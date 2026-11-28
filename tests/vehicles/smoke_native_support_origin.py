@@ -10,7 +10,10 @@ work=out/str(time.time_ns());work.mkdir()
 names=runpy.run_path(str(root/'tests/vehicles/smoke_native_parked_phase.py'))['NAMES']
 names+=['NativeVehicleSupportScene','NativeVehicleTread','NativeMovingSupport','NativeClimbController','NativeRapierClimbQueries']
 library=root/f'local-only/native-physics/macos-{platform.machine()}'
-files=[root/'ios/App'/f'{n}.swift'for n in names]+[Path(__file__).with_suffix('.swift'),Path(__file__),library/'libzgtasa_native_physics.a']
+sources=[root/'ios/App'/f'{n}.swift' for n in names]
+sources += [root/'ios/App/NativeOriginalPathQuery.swift',
+            root/'native-installer/swift/NativeOriginalZoneInitialization.swift']
+files=sources+[Path(__file__).with_suffix('.swift'),Path(__file__),library/'libzgtasa_native_physics.a']
 sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
 frozen={str(p):sha(p)for p in files}
 report={'status':'RUNNING','startedAt':time.time(),'sourceHashes':frozen}
@@ -18,7 +21,7 @@ def save():(work/'report.json').write_text(json.dumps(report,indent=2)+'\n')
 save()
 try:
  cmd=['xcrun','swiftc','-parse-as-library','-whole-module-optimization','-Onone','-num-threads','1','-j','1','-module-cache-path',str(out/'modules'),'-I',str(root/'native-physics/include')]
- cmd+=[str(root/'ios/App'/f'{n}.swift')for n in names]+[str(Path(__file__).with_suffix('.swift')),'-L',str(library),'-lzgtasa_native_physics','-framework','Security','-framework','CoreFoundation','-o',str(work/'verify')]
+ cmd += [str(source) for source in sources]+[str(Path(__file__).with_suffix('.swift')),'-L',str(library),'-lzgtasa_native_physics','-framework','Security','-framework','CoreFoundation','-o',str(work/'verify')]
  for label,cmd in [('compile',cmd),('runtime',[str(work/'verify'),str(work/'cases.json')])]:
   result=subprocess.run(cmd,capture_output=True,text=True,timeout=600);(work/(label+'.log')).write_text(result.stdout+result.stderr)
   report[label+'Exit']=result.returncode;save();assert result.returncode==0,label

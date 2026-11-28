@@ -26,7 +26,7 @@ def main():
     inputs={n:(root/n).read_text() for n in names};vc=inputs[names[0]]
     traffic=ROOT/'ios/App/NativeTrafficVehicleEntry.swift'
     inputs['ios/App/NativeTrafficVehicleEntry.swift']=traffic.read_text()
-    availability=vc.index('        var acceptsInput = active && presentedViewController == nil && network.isReady')
+    availability=vc.index('        var acceptsInput = active && presentedViewController == nil &&')
     availability_end=vc.index('\n',vc.index('        inputWasAvailable = acceptsInput',availability))
     select='        let controller = GCController.controllers().compactMap(\\.extendedGamepad).first'
     owner_new='        pollControllerMenu(controller)' in vc
@@ -51,7 +51,11 @@ def main():
              'private func performBinding(','@objc private func jump()',
              'override func present(_ viewControllerToPresent:']
     if owner_new:markers+=['private func resetControllerMenuInput()','private func pollControllerMenu(']
+    if 'private func cancelTrafficApproach()' in vc:
+        markers.append('private func cancelTrafficApproach()')
     methods='\n'.join(method(vc,m) for m in markers)
+    session=method(vc,'private var sessionPlayable:') if 'private var sessionPlayable:' in vc else 'var sessionPlayable:Bool { network.isReady }'
+    methods=methods+'\n'+session
     audio=inputs[names[4]]
     audio_methods=method(audio,'    func cancelHornInput()')+'\n'+method(audio,'    func vehicleHornInput(')
     skeleton=(ROOT/'tests/ui/smoke_native_controller_navigation.swift').read_text()

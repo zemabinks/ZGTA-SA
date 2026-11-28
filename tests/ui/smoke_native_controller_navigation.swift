@@ -32,7 +32,10 @@ final class Button {let layer=Layer()}
 final class Text {var text=""}
 final class Weapons {var selected=22}
 struct Vehicle {let id:String,code:String}
-final class Network {var isReady=true,originalInputBlocked=false,health=100,passive=false}
+final class Network {
+    var isReady=true,originalInputBlocked=false,health=100,passive=false
+    func cancelTrafficVehicleRequest(_ id: UInt16) {}
+}
 final class Renderer {
     var originalCoughing=false,vehicleLights=false,isClimbing=false,swimming=false,isChuting=false,wearingJetpack=false
     var hasLandingGear=false,hasJetNozzle=false,hasVehicleWorkingControls=false,vehicleWorkingIsTow=false,canUnhitchVehicle=false
@@ -55,6 +58,11 @@ final class Radio {func previous(){}}
 struct Link {let timestamp:Double}
 struct PollFrame {let allowed:Bool,forward:Float,sideways:Float,running:Bool,firing:Bool,horn:Bool,siren:Bool}
 final class Harness:UIViewController {
+    enum InstalledWorld {case offline, multiplayer}
+    var installedWorld:InstalledWorld?
+    var installedWorldReady=false,installedServerPlaced=false,waitingForInstalledPlay=false
+    let worldLoading=Visibility()
+    final class Visibility {var isHidden=true}
     var applicationActive=true,legacySelection=false;let network=Network();var renderer:Renderer?=Renderer()
     let stick=TouchStick(),lookStick=TouchStick(),audio=Audio(),radio=Radio(),weapons=Weapons(),status=Text(),runButton=Button()
     var currentVehicle:Vehicle?,context=NativeGameBindings.Context(),usingMelee=false
@@ -91,6 +99,13 @@ if expectedHistorical {
     h.performBinding(.pause);check(h.events==[.pause],"historical direct-dispatch test hides the polling defect")
     print("Historical controller navigation negative PASS \(checks)")
 }else{
+    do {
+        let (h,p)=setup()
+        h.network.isReady=false;h.installedWorld = .offline;h.installedWorldReady=true
+        p.leftThumbstick.yAxis.value=0.8
+        let frame=h.poll()
+        check(frame.allowed && frame.forward>0,"controller movement works in the installed world without a connection")
+    }
     for state in ["ready","connecting","reconnecting","stopped","freeze","selection"] {
         let (h,p)=setup();h.network.isReady = !["connecting","reconnecting","stopped"].contains(state)
         h.network.originalInputBlocked=state=="freeze";h.legacySelection=state=="selection";_ = h.poll()

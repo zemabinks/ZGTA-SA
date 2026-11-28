@@ -40,7 +40,9 @@ def main():
             'tests/network/smoke_samp_spawn_info.py','tests/network/smoke_samp_spawn_info.swift','tests/resources/smoke_native_actor_selection.py']
     inputs={p:(ROOT/p).read_bytes()for p in paths}
     network=inputs['ios/App/NativeMultiplayerClient.swift'].decode();vc=inputs['ios/App/NativeGameViewController.swift'].decode()
-    wire='\n\n'.join(extract(network,'struct '+name+' {')for name in ['NativeVehicleSeatSession','RemotePlayer','RemoteVehicle'])
+    wire='\n\n'.join(extract(network,marker) for marker in (
+        'struct NativeVehicleSeatSession {', 'struct RemotePlayer {', 'struct RemoteVehicle {',
+        'struct NativeCouplingLink: Equatable {'))
     protocol=extract(network,'protocol NativeLegacyWorldConnection:')
     function=extract(vc,'private func receiveLegacyEvent(')
     def case(name):
