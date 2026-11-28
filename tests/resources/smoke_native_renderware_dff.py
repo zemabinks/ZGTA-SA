@@ -14,6 +14,7 @@ if str(_ZGTA_ROOT) not in _zgta_sys.path: _zgta_sys.path.insert(0, str(_ZGTA_ROO
 
 import argparse
 import hashlib
+from copy import deepcopy
 import json
 import math
 from pathlib import Path
@@ -94,9 +95,9 @@ def synthetic(**change):
                  frame_list + geometry_list + atomic + chunk(3))
 
 
-def delayed_uv_synthetic(first_predecessor):
+def delayed_uv_synthetic(first_predecessor, middle_time=0.375):
     name = b'authored_uv'.ljust(32, b'\0')
-    keys = [(0.125, 0.25, first_predecessor), (0.375, 0.5, 0), (1.0, 1.125, 1)]
+    keys = [(0.125, 0.25, first_predecessor), (middle_time, 0.5, 0), (1.0, 1.125, 1)]
     data = pack('IIIIfI', 0x100, 0x1c1, len(keys), 0, 1.0, 0) + name + pack('8I', *([0] * 8))
     for time, offset, previous in keys:
         data += pack('7fi', time, 0, 1, 1, 0, offset, 0, previous)
@@ -299,14 +300,19 @@ def main():
         expected.append(reference(path, full) if valid else None)
     baseline = synthetic()
     add('generated-rig-two-uv-material-reference', baseline, valid=True, full=True)
-    baseline_description = reference(Path(cases[-1]['path']), True)
-    for material in baseline_description['geometryData'][0]['materials']:
-        material['uvScroll'] = {
-            'duration': 1.0, 'times': [0.125, 0.375, 1.0],
-            'offsets': [[0.125, 0.0], [0.625, 0.0], [0.125, 0.0]],
-        }
-    add('generated-delayed-uv-first-key', delayed_uv_synthetic(-1), full=True, inspect_uv=True)
-    expected[-1] = baseline_description
+    baseline_description = expected[-1]
+    for name, middle_time, offsets in [
+        ('first-key', 0.375, [0.125, 0.25, 0.625, 0.125]),
+        ('first-step', 0.125, [0.25, 0.5, 0.5 + 0.625 * 3 / 7, 0.25]),
+    ]:
+        description = deepcopy(baseline_description)
+        for material in description['geometryData'][0]['materials']:
+            material['uvScroll'] = {
+                'duration': 1.0, 'times': [0.125, middle_time, 1.0],
+                'offsets': [[offset, 0.0] for offset in offsets],
+            }
+        add('generated-delayed-uv-' + name, delayed_uv_synthetic(-1, middle_time), full=True, inspect_uv=True)
+        expected[-1] = description
     add('generated-delayed-uv-invalid-predecessor', delayed_uv_synthetic(-2))
     add('generated-rw-matrix-padding', synthetic(matrix_padding=float('nan')), valid=True, full=True)
     add('generated-untextured-static', static_synthetic(), valid=True, full=True)

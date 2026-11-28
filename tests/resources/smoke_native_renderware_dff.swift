@@ -45,7 +45,7 @@ import simd
                     if let surface = material.surface { m["surface"] = f3(surface) }
                     if inspectUV, let scroll = material.uvScroll {
                         m["uvScroll"] = ["duration": scroll.duration, "times": scroll.keys.map(\.time),
-                                          "offsets": [0, 0.5, 1].map { f2(scroll.offset(at: $0)) }] as [String: Any]
+                                          "offsets": [0, 0.125, 0.5, 1].map { f2(scroll.offset(at: $0)) }] as [String: Any]
                     }
                     return m
                 }]

@@ -85,7 +85,10 @@ struct NativeRenderWareDFF {
                 else { upper = middle }
             }
             let a = keys[lower], b = keys[upper]
-            let share = (time - a.time) / (b.time - a.time)
+            let interval = b.time - a.time
+            // A delayed track may start with an authored step. Before that step
+            // there is no usable interval to extrapolate, so keep its left value.
+            let share = interval > 0 ? (time - a.time) / interval : 0
             let offset = a.offset + (b.offset - a.offset) * share
             let p = a.parameters + (b.parameters - a.parameters) * share
             var arc = (b.parameters.x - a.parameters.x).truncatingRemainder(dividingBy: 2 * .pi)
