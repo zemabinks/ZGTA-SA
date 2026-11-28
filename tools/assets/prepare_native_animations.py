@@ -136,7 +136,9 @@ def quat_mat(q, translation):
 
 
 def clips_from_anp3(path, wanted=CLIPS):
-    data = path.read_bytes()
+    return decode_anp3_clips(path.read_bytes(), wanted)
+
+def decode_anp3_clips(data, wanted):
     if data[:4] != b'ANP3' or len(data) < 36:
         raise ValueError('Expected ANP3 pedestrian animations')
     count = struct.unpack_from('<I', data, 32)[0]

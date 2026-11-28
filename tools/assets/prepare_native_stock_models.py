@@ -58,10 +58,13 @@ def generate(game_root,asset_root,url_prefix='game',extra_ides=()):
                 key=parts[1].strip().replace('\\','/').lower()
                 if key not in paths:raise ValueError('Missing explicitly loaded IDE '+key)
                 if key not in active:active.append(key)
+    supplemental = set()
     for value in extra_ides:
         key=str(value).replace('\\','/').lower()
         if key not in paths:raise ValueError('Missing supplemental IDE '+key)
-        if key not in active:active.append(key)
+        if key not in active:
+            active.append(key)
+            supplemental.add(key)
     if len(active)>256:raise ValueError('IDE file limit')
     models={};parents={};parent_sources={};ignored={}
     for key in active:
@@ -85,7 +88,17 @@ def generate(game_root,asset_root,url_prefix='game',extra_ides=()):
                 model_id=int(fields[0]);model=name(fields[1]);dictionary=name(fields[2])
                 if not 0<=model_id<=19999:raise ValueError('Stock model ID outside published namespace')
                 entry={'id':model_id,'kind':SECTIONS[section],'model':model,'txd':dictionary,'source':key,'line':line_number}
-                if model_id in models:raise ValueError('Duplicate model ID '+str(model_id))
+                previous = models.get(model_id)
+                if previous:
+                    # The SA-MP IDE assigns skins 300–311 to slots occupied by
+                    # the retail default IDE's cutscene-only hierarchy rows.
+                    replaces_cutscene_slot = (
+                        key in supplemental and 300 <= model_id <= 311 and entry['kind'] == 'ped'
+                        and previous['kind'] == 'hierarchy' and previous['source'] == 'data/default.ide'
+                        and previous['model'] == f'cutobj{model_id - 299:02d}'
+                    )
+                    if not replaces_cutscene_slot:
+                        raise ValueError('Duplicate model ID '+str(model_id))
                 models[model_id]=entry
             else:ignored[section or 'none']=ignored.get(section or 'none',0)+1
     if len(models)>30000:raise ValueError('Model count limit')

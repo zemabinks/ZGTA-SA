@@ -6,6 +6,7 @@ const fsp = require('node:fs/promises');
 const crypto = require('node:crypto');
 
 const SECTOR = 2048;
+const MAX_ZERO_TAIL = 64 * 1024;
 const NAME = /^[a-z0-9_#()+.\-]{1,128}$/;
 const SHA = /^[0-9a-f]{64}$/;
 const integer = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
@@ -106,7 +107,7 @@ class StockIMGAssetProvider {
       const originals = records.get(entry.name);
       if (!originals || originals.length !== 1 || !sameRange(entry, originals[0]) || this.assets.has(entry.name) ||
           !integer(entry.bytes, 12, this.limits.fileBytes) || entry.bytes > this.limits.residentBytes ||
-          entry.bytes > entry.allocatedBytes || entry.allocatedBytes - entry.bytes >= SECTOR ||
+          entry.bytes > entry.allocatedBytes || entry.allocatedBytes - entry.bytes > MAX_ZERO_TAIL ||
           !integer(entry.crc32, 0, 0xffffffff) || !SHA.test(entry.sha256) ||
           entry.path !== index.prefix + '/' + entry.sha256 + entry.name.slice(-4)) throw failure('INDEX', 'Invalid logical IMG asset');
       const prior = this.paths.get('/' + entry.path);
@@ -171,7 +172,10 @@ class StockIMGAssetProvider {
     const owner = this.archives.get(entry.archive), { handle } = owner;
     if (fingerprint(await handle.stat({ bigint: true })) !== owner.fingerprint) throw failure('INTEGRITY', 'IMG source changed');
     const data = await exact(handle, entry.bytes, entry.offset, signal);
-    const kind = data.readUInt32LE(0), rootEnd = 12 + data.readUInt32LE(4), expected = entry.name.endsWith('.dff') ? 16 : 22;
+    const expected = entry.name.endsWith('.dff') ? 16 : 22;
+    const root = expected === 16 && data.readUInt32LE(0) === 43 ? 12 + data.readUInt32LE(4) : 0;
+    if (root > data.length - 12) throw failure('INTEGRITY', 'UV animation dictionary extent');
+    const kind = data.readUInt32LE(root), rootEnd = root + 12 + data.readUInt32LE(root + 4);
     if (kind !== expected || rootEnd > data.length) throw failure('INTEGRITY', 'RW root extent');
     if (rootEnd !== data.length) {
       if (expected !== 16 || data.length - rootEnd < 12 || data.readUInt32LE(rootEnd) !== 3 ||

@@ -119,17 +119,31 @@ const CATALOG_FILE = path.join(__dirname, 'local-only', 'selfhost', 'client-cata
 let clientCatalog = {vehicles: [], homes: []};
 try { clientCatalog = JSON.parse(fs.readFileSync(CATALOG_FILE, 'utf8')); }
 catch (error) { if (error.code !== 'ENOENT') console.error('Could not load local client catalog:', error.message); }
+// Prepare polygon bounds once. Movement and oxygen updates query this table
+// repeatedly for each online player.
+function prepareWater(rows) {
+  const table=[];
+  for (const record of rows) {
+    const row = Array.isArray(record) ? record : record?.vertices;
+    if (!Array.isArray(row) || ![9,12].includes(row.length) || !row.every(Number.isFinite)) continue;
+    const points=Array.from({length:row.length/3},(_,n)=>row.slice(n*3,n*3+3));
+    const xs=points.map(p=>p[0]), ys=points.map(p=>p[1]);
+    const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
+    const shallow = typeof record.shallow === 'boolean' ? record.shallow :
+      Math.min(...points.map(p=>p[2]))>1 && maxX-minX<=40 && maxY-minY<=40;
+    table.push({points,minX,maxX,minY,maxY,drop:shallow?6:200});
+  }
+  return table;
+}
+const originalExteriorWater = process.env.ZGTA_WATER_DATA
+  ? prepareWater(require('./original_water').loadExteriorRows(process.env.ZGTA_WATER_DATA, {withFlags:true})) : null;
 let waterPolygons = [];
-try { waterPolygons = JSON.parse(fs.readFileSync(path.join(__dirname, 'local-only/site/game/world/index.json'), 'utf8')).water || []; }
+try { waterPolygons = prepareWater(JSON.parse(fs.readFileSync(path.join(__dirname, 'local-only/site/game/world/index.json'), 'utf8')).water || []); }
 catch (error) { if (error.code !== 'ENOENT') console.error('Could not load water geometry:', error.message); }
-function waterHeight(x, y, z) {
+function waterHeight(x, y, z, polygons = waterPolygons) {
   if (Math.abs(x) > 3000 || Math.abs(y) > 3000) return 0;
   let highest = null;
-  for (const row of waterPolygons) {
-    if (!Array.isArray(row) || ![9, 12].includes(row.length)) continue;
-    const points = Array.from({length: row.length / 3}, (_, n) => row.slice(n * 3, n * 3 + 3));
-    const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
-    const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  for (const {points,minX,maxX,minY,maxY,drop} of polygons) {
     if (x < minX || x > maxX || y < minY || y > maxY) continue;
     let surface;
     if (points.length === 4) {
@@ -144,8 +158,7 @@ function waterHeight(x, y, z) {
       if (u < 0 || v < 0 || u+v > 1) continue;
       surface = u*a[2]+v*b[2]+(1-u-v)*c[2];
     }
-    const shallow = Math.min(...points.map(p => p[2])) > 1 && maxX-minX <= 40 && maxY-minY <= 40;
-    if (Number.isFinite(surface) && surface-z <= (shallow ? 6 : 200) && (highest === null || surface > highest)) highest = surface;
+    if (Number.isFinite(surface) && surface-z <= drop && (highest === null || surface > highest)) highest = surface;
   }
   return highest;
 }
@@ -472,6 +485,7 @@ class LocalGame {
     // A claim refers to this particular vehicle object and transport peer;
     // neither an account number nor a reused wire ID grants driving rights.
     this.vehicleClaims = new Map();
+    this.trafficDoorRequests = new Map();
     // Bind accepted foot stand-ins to their exact registered vehicle object.
     // A weak key releases the old proof when the peer replaces its report.
     this.parkedVehicleReports = new WeakMap();
@@ -480,14 +494,18 @@ class LocalGame {
     // may still be in flight behind the acknowledged fatal-health message.
     // This record grants no seat, driving, reservation or repair authority.
     this.terminalVehicleReports = new Map();
+    this.spawnSpot=PlayerPlacement.spawnForRegion(process.env.ZGTA_SPAWN_REGION);
     this.placement=PlayerPlacement.create({
+      spawnSpot:this.spawnSpot,
       isCurrent:peer=>this.peers.has(peer)&&peer.ready&&!peer.closed,
       validFoot:(player,value)=>this.validPlacementFoot(player,value),
       validTarget:(player,value)=>this.validPlacementTarget(player,value),
+      validSwim:(player,value)=>this.validSurfaceSwim(player,value),
     });
     this.browserPlacement=PlayerPlacement.createBrowser({
       isCurrent:peer=>this.peers.has(peer)&&peer.ready&&!peer.closed,
-      select:player=>this.placement.select(player),
+      select:(player,allowSwim)=>this.placement.select(player,allowSwim),
+      validSwim:(player,value)=>this.validSurfaceSwim(player,value),
       validFoot:(player,value)=>this.validPlacementFoot(player,value),
     });
     this.coupling=VehicleCoupling?.create(couplingCatalog) || null;
@@ -700,19 +718,52 @@ class LocalGame {
       const home=this.placementHome(player,value.home),entry=home&&clientCatalog.interior_spawns?.[home.kind];
       if(!Array.isArray(entry)||entry.length!==4||!entry.every(Number.isFinite)||
          Math.hypot(x-entry[0],y-entry[1],z-entry[2])>80)return false;
-    } else if(z< -200||z>1000)return false;
+    } else {
+      if(z< -200||z>1000)return false;
+      // A final walking report can still arrive as the actor enters swimming.
+      // Preserve the supported wading/land position for ground-only clients.
+      if(originalExteriorWater) {
+        const water=waterHeight(x,y,z,originalExteriorWater);
+        if(water!==null && water-z>1.6)return false;
+      }
+    }
     // Reuse the bounded SCL2 downward query and its coverage flag. This is a
     // grounded-foot admission check, not capsule clearance or anti-cheat.
     const ground=worldCollision.height(x,y,z);
-    // height() also searches above its input for other physics callers. Such
-    // a ceiling/floor is not a verified foot anchor; permit numerical dust only.
-    return worldCollision.lastQueryComplete&&Number.isFinite(ground)&&ground<=z+1e-6;
+    // The browser serializes feet to four decimal places. An original floor
+    // may round down on the wire, e.g. 12.3828125 becomes 12.3828. Accept
+    // that exact representation while still rejecting a lower wire step.
+    return worldCollision.lastQueryComplete&&Number.isFinite(ground)&&
+      (ground<=z+1e-6 || Math.round(ground*10000)/10000===z);
+  }
+
+  movementWaterHeight(player,x,y,z) {
+    if (![x,y,z].every(Number.isFinite)) return null;
+    const table = originalExteriorWater && !player.insideHome ? originalExteriorWater : waterPolygons;
+    return waterHeight(x,y,z,table);
+  }
+
+  validSurfaceSwim(player,value) {
+    const [x,y,z]=value.spot;
+    const extent=Math.max(Math.abs(x),Math.abs(y));
+    if(value.home!==null || player.health<=0 || extent>6000) return false;
+    if(extent>3000) return z<=0 && z>=-3;
+    if(!originalExteriorWater) return false;
+    const surface=waterHeight(x,y,z,originalExteriorWater);
+    if(surface===null || z>surface || z<surface-3) return false;
+    // Original water polygons can extend underneath dry terrain. Require a
+    // submerged floor or an unobstructed water column in a known SCL2 cell.
+    const floor=worldCollision.height(x,y,surface,200);
+    if(!worldCollision.lastQueryComplete) return false;
+    if(floor!==null) return floor<=z;
+    const above=worldCollision.trace([x,y,z],[0,0,1],Math.max(1,700-z));
+    return worldCollision.lastQueryComplete && above===null;
   }
 
   validPlacementTarget(player,value) {
     const same=(a,b)=>a.length===b.length&&a.every((v,i)=>Math.abs(v-b[i])<1e-9);
     if(value.source==='spawn'||value.source==='respawn')
-      return value.home===null&&same(value.spot,PlayerPlacement.DEFAULT_SPOT);
+      return value.home===null&&same(value.spot,this.spawnSpot);
     if(value.source.startsWith('home.')) {
       const home=this.placementHome(player,value.context);
       const inside=value.source==='home.enter';
@@ -731,6 +782,7 @@ class LocalGame {
   }
 
   sendTeleport(peer,packet,options) {
+    this.trafficDoorRequests.delete(peer);
     if(!peer.positionAckEnabled&&!peer.browserRecoveryEnabled){peer.send(packet);return;}
     const wire=peer.positionAckEnabled?this.placement.issue(peer,packet,options):
       this.browserPlacement.issue(peer,packet,options);
@@ -1254,8 +1306,10 @@ class LocalGame {
       peer.lastRespawnSequence=message.s;
       peer.nativeOxygen=1150;peer.nativeDrownFraction=0;peer.nativeOxygenTime=0;
       peer.nativeOxygenAt=Date.now();changed=true;
-      if(peer.positionAckEnabled)this.sendTeleport(peer,{t:'tp',x:1480,y:-1738,z:13,h:0,g:1},
-        {source:'respawn'});
+      if(peer.positionAckEnabled){
+        const [x,y,z,h]=this.spawnSpot;
+        this.sendTeleport(peer,{t:'tp',x,y,z,h,g:1},{source:'respawn'});
+      }
     }
     if (changed) this.save();
     reply();
@@ -1810,32 +1864,77 @@ class LocalGame {
       peer.send({t:'veh',v:vehicle.row.slice()});
   }
 
+  trafficDoorPosition(peer,now) {
+    const state=peer.state;
+    if(!peer.trafficEnabled||!this.peers.has(peer)||peer.closed||!peer.ready||peer.player.health<=0||
+       peer.player.insideHome||this.passengerClaim(peer)||!this.onFoot(peer)||state.driving===true||!this.validVehiclePose(state)||
+       now-peer.lastSeen>10000||peer.positionAckEnabled&&!this.placement.matches(peer,state.placement))return null;
+    return [state.x,state.y,state.z];
+  }
+
   materializeTraffic(peer,id,why) {
-    const now=Date.now(),state=peer.state;
-    if(!this.traffic||!peer.trafficEnabled||why!=='door'||!Number.isInteger(id)||id<0||id>65534||
-       !this.peers.has(peer)||peer.closed||!peer.ready||peer.player.health<=0||peer.player.insideHome||
-       !this.onFoot(peer)||state.driving===true||!this.validVehiclePose(state)||now-peer.lastSeen>10000||
-       peer.positionAckEnabled&&!this.placement.matches(peer,state.placement))return false;
-    const position=[state.x,state.y,state.z];
+    const now=Date.now(),position=this.trafficDoorPosition(peer,now);
+    if(!this.traffic||!position||why!=='door'||!Number.isInteger(id)||id<0||id>65534)return false;
     const previous=[...this.vehicles.values()].find(v=>v.trafficOrigin?.id===id);
     if(previous){
       if(Math.hypot(...position.map((v,i)=>v-previous.row[3+i]))>8)return false;
       this.publishVehicle(previous);return true;
     }
     if([...this.vehicles.values()].filter(v=>v.trafficOrigin).length>=64)return false;
-    const actor=this.traffic.promotable(peer,id,position,now),pose=actor&&this.traffic.poseAt(actor,now);if(!actor||!pose)return false;
+    const door=this.traffic.nearbyDoor(peer,id,position,now);
+    if(!door)return false;
+    const {actor,pose}=door;
+    const pending=this.trafficDoorRequests.get(peer);
+    if(pending)return pending.actor===actor && now<pending.until;
+    for(const request of this.trafficDoorRequests.values())if(request.actor===actor)return false;
+    if(pose.speed>0){
+      // Keep the compact driver and the actual lane clock until braking finishes.
+      // A player cannot stop a passing car whose normal stopping distance puts it out of reach.
+      const travel=this.traffic.stoppingDistance(pose.speed);
+      if(Math.hypot(pose.position[0]+pose.direction[0]*travel-position[0],
+                    pose.position[1]+pose.direction[1]*travel-position[1],pose.position[2]-position[2])>8)return false;
+      this.trafficDoorRequests.set(peer,{actor,requestedAt:now,until:now+2500,placement:peer.positionAckEnabled ? peer.state.placement : null});
+      return true;
+    }
+    if(!this.registerTrafficVehicle(actor,pose,now))return false;
+    this.publishTraffic(now,false);
+    return true;
+  }
+
+  registerTrafficVehicle(actor,pose,now) {
+    if([...this.vehicles.values()].filter(v=>v.trafficOrigin).length>=64)return false;
+    const id=actor.id;
     const registered='traffic-'+id+'-'+actor.generation;
     if(this.vehicles.has(registered))return false;
     // Compact body translation and registered wire rows both use the model's
     // ground anchor. Mesh/model origin is added by the native car owner once.
     const row=[registered,'Traffic',`${actor.model.id}.${actor.colors[0]}.${actor.colors[1]}.0.`,
-      ...pose.position.map(value=>rounded(value)),rounded(-pose.heading),0,0,actor.health,'',null,null,null,id,null,0];
-    const vehicle={id:registered,row,trafficOrigin:{id,generation:actor.generation},lastTrafficObserved:now};
+      ...pose.position.map(value=>rounded(value)),rounded(-pose.heading),0,0,actor.health,'',null,null,this.traffic.registeredDriver(actor),id,null,0];
+    const vehicle={id:registered,row,trafficOrigin:{id,generation:actor.generation,exit:actor.model.driverExit},lastTrafficObserved:now};
     if(!this.traffic.retire(id,actor.generation))return false;
     this.vehicles.set(registered,vehicle);
     // The registry identity reaches each socket before compact removal. No
     // enter ACK or local driving permission is fabricated by this transfer.
-    this.publishVehicle(vehicle);this.publishTraffic(now,false);return true;
+    this.publishVehicle(vehicle);return true;
+  }
+
+  pendingTrafficStops(now,registerStopped) {
+    const braking=new Map();
+    for(const [peer,request] of this.trafficDoorRequests){
+      const actor=request.actor,position=this.trafficDoorPosition(peer,now);
+      if(now>=request.until||!position||(request.placement && !this.placement.matches(peer,request.placement))||
+         this.traffic.actors.get(actor.id)!==actor||!this.traffic.interest.get(peer)?.has(actor.id)||
+         Math.hypot(...actor.pose.position.map((value,i)=>value-position[i]))>8){
+        this.trafficDoorRequests.delete(peer);
+        continue;
+      }
+      if(registerStopped&&actor.state.speed===0&&actor.state.wanted===0){
+        const pose=this.traffic.poseAt(actor,now);
+        this.trafficDoorRequests.delete(peer);
+        if(pose&&pose.speed===0)this.registerTrafficVehicle(actor,pose,now);
+      }else braking.set(actor,request.requestedAt);
+    }
+    return braking;
   }
 
   releaseVehicleClaim(claim,{publish=true,removeActor=false}={}) {
@@ -1843,6 +1942,7 @@ class LocalGame {
     this.vehicleClaims.delete(claim.vehicle.id);
     if(this.vehicles.get(claim.vehicle.id)!==claim.vehicle)return;
     claim.vehicle.row[11]=null;
+    if(claim.driving && claim.vehicle.trafficOrigin)claim.vehicle.row[13]=null;
     if(claim.driving)this.saveVehicleGarage(claim.vehicle,true);
     if(!claim.driving || !publish)return;
     if(removeActor)for(const other of this.peers)if(other.ready&&other!==claim.peer)
@@ -2016,6 +2116,31 @@ class LocalGame {
       const claim=change.claim,vehicle=claim.vehicle;
       if(peer.player.health<=0) {this.releaseVehicleClaim(claim,{removeActor:claim.driving});return;}
       if(change.start)vehicle.parkedPublicationLifetime={};
+      let sitterChanged=false;
+      const sitter=vehicle.trafficOrigin && vehicle.row[13];
+      if(sitter && change.start){
+        const side=message.act===6 || claim.trafficSide===1 ? 1:-1;
+        const profile=vehicle.trafficOrigin.exit;
+        const exit=side===1 ? profile?.right ?? profile : profile;
+        if(sitter[1]===0 && exit && this.population){
+          // Use the stopped server body. A queued first driver report may
+          // already have a different position; subsequent reports cannot move the victim.
+          const [x,y]=exit.offset,heading=vehicle.row[6],pitch=vehicle.row[7],roll=-vehicle.row[8];
+          const rx=x*Math.cos(roll),rz=-x*Math.sin(roll);
+          const ry=y*Math.cos(pitch)-rz*Math.sin(pitch);
+          const feet=[vehicle.row[3]+rx*Math.cos(heading)-ry*Math.sin(heading),
+            vehicle.row[4]+rx*Math.sin(heading)+ry*Math.cos(heading),
+            vehicle.row[5]+y*Math.sin(pitch)+rz*Math.cos(pitch)];
+          vehicle.trafficOrigin.release={skin:sitter[0],feet,readyAt:Date.now()+1000*(exit.opening+exit.duration),recovery:exit.recovery};
+        }
+        vehicle.row[13]=[sitter[0],side===1?41:40];
+        claim.trafficPullAt=Date.now();
+      }
+      if(sitter && (message.act===5 || message.act===6))claim.trafficPullSeen=true;
+      if(sitter && !change.start && message.act!==5 && message.act!==6 &&
+         (claim.trafficPullSeen || Date.now()-claim.trafficPullAt>=4000)){
+        vehicle.row[13]=null;sitterChanged=true;
+      }
       claim.driving=true;
       vehicle.row[11]=String(peer.player.number);
       // An explicit browser exit supplies the final body pose before the next
@@ -2027,7 +2152,7 @@ class LocalGame {
         // confirms the driven body exists. vgone would create a60s tombstone.
         this.publishVehicle(vehicle);
         this.publishPlayerRows();
-      }
+      }else if(sitterChanged)this.publishVehicle(vehicle);
     }
     if(change.release) {
       const claim=change.release,vehicle=claim.vehicle;
@@ -3229,6 +3354,13 @@ class LocalGame {
     } catch (error) { return json(res, 400, {error: error.message}); }
   }
 
+  trafficOccupantCatalog(req,res) {
+    if(!this.authorized(req))return json(res,401,{error:'Join code required'});
+    if(req.method!=='GET' && req.method!=='HEAD'){res.writeHead(405,{Allow:'GET, HEAD'});return res.end();}
+    if(!this.traffic?.occupants)return json(res,404,{error:'Traffic occupant catalog unavailable'});
+    return json(res,200,this.traffic.occupants);
+  }
+
   async http(req, res) {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname === '/api/local/status' && req.method === 'GET')
@@ -3359,7 +3491,8 @@ class LocalGame {
         if(!this.browserPlacement.canAdmit(peer,message)){
           if(this.browserPlacement.matches(peer,message.browserPlacement)&&message.walking===true&&
             message.driving!==true&&message.air!==true)peer.send({t:'browserPlacement',accepted:false,
-              browserPlacement:this.browserPlacement.view(peer)});
+              browserPlacement:this.browserPlacement.view(peer),
+              ...(this.browserPlacement.retryArrival(peer,message)?{retry:true}:{})});
           return;
         }
       }else if(message.t==='me'&&!this.browserPlacement.matches(peer,message.browserPlacement))return;
@@ -3388,13 +3521,16 @@ class LocalGame {
       if(peer.browserRecoveryEnabled&&(message.nativeInventory===true||message.inventoryAck===1||
         message.healthAck===1||message.positionAck===1)){peer.close();return;}
       if(!wasReady&&message.browserRecovery===1&&message.nativeInventory!==true&&
-        message.inventoryAck!==1&&message.healthAck!==1&&message.positionAck!==1)
+        message.inventoryAck!==1&&message.healthAck!==1&&message.positionAck!==1){
         peer.browserRecoveryEnabled=true;
+        peer.browserSwimRecovery=message.surfaceSwim===1;
+      }
       if(!peer.positionAckEnabled&&!peer.browserRecoveryEnabled)peer.player.insideHome = null;
       peer.inventoryEnabled = peer.inventoryEnabled || message.nativeInventory === true;
       peer.populationEnabled=!!this.population&&(!peer.inventoryEnabled||message.npcProtocol===38);
+      peer.driverRecoveryEnabled=peer.inventoryEnabled && message.driverRecovery===1;
       peer.trafficEnabled=!!this.traffic&&(!peer.inventoryEnabled||message.trafficProtocol===38);
-      if(!peer.trafficEnabled)this.traffic?.forget(peer);
+      if(!peer.trafficEnabled){this.traffic?.forget(peer);this.trafficDoorRequests.delete(peer);}
       if (peer.inventoryEnabled && message.inventoryAck===1) {
         peer.inventoryAckEnabled=true;
         peer.inventoryConnection ||= crypto.randomBytes(18).toString('base64url');
@@ -3414,11 +3550,11 @@ class LocalGame {
       const browserPlacement=peer.browserRecoveryEnabled?this.browserPlacement.begin(peer):null;
       peer.send({t: 'hello', protocol: 38, time: Date.now(), day: {shift: 0, hold: null},
         weather: 0, account: true, admin: false, rank: 'player',
-        spot: placement?.spot || (browserPlacement?this.browserPlacement.state(peer).target.spot:[1480, -1738, 13, 0]),
-        life: [peer.player.health, peer.player.armour],...this.healthState(peer), out: [1480, -1738],
+        spot: placement?.spot || (browserPlacement?this.browserPlacement.state(peer).target.spot:[...this.spawnSpot]),
+        life: [peer.player.health, peer.player.armour],...this.healthState(peer), out: this.spawnSpot.slice(0,2),
         zombies: false, traffic: peer.trafficEnabled?1:0, peds: peer.populationEnabled?1:0, party: 0,
         ...(peer.populationEnabled?{paths:this.population.graph.crc32,npcProtocol:38}:{}),
-        ...(peer.trafficEnabled?{roads:this.traffic.graph.crc32,trafficProtocol:38}:{}),
+        ...(peer.trafficEnabled?{roads:this.traffic.graph.crc32,trafficProtocol:38,trafficDoorBrake:1}:{}),
         ...(peer.inventoryAckEnabled ? {inventoryAck:1,inventoryConnection:peer.inventoryConnection}: {}),
         ...(peer.ordinaryShotGroupsEnabled?{ordinaryShots:1}:{}),
         ...(placement?{positionAck:1,placement:placement.placement}:{}),
@@ -3489,7 +3625,7 @@ class LocalGame {
       peer.lastSeen = Date.now();
       if(Number.isInteger(message.skin)&&message.skin>=0&&message.skin<=20000)peer.lastSkin=message.skin;
       if(this.coupling?.prune(this.vehicles,this.peers))this.broadcastCouplings();
-      const surface = [message.x,message.y,message.z].every(Number.isFinite) ? waterHeight(message.x,message.y,message.z) : null;
+      const surface = this.movementWaterHeight(peer.player,message.x,message.y,message.z);
       if (peer.inventoryEnabled) {
         // The native public-client swim states use a 1,150-unit oxygen pool:
         // under consumes 100/s, glide 50/s, recovery 100/s, drowning 49.5/s.
@@ -3636,12 +3772,24 @@ class LocalGame {
           ...(Number.isSafeInteger(message.request)&&message.request>0?{request:message.request}:{}),
           ok:this.requestPassengerEntry(peer,message.v,seat)});
       }
+      const target=this.vehicles.get(message.v);
+      const emptyTraffic=message.t==='jack' && target?.trafficOrigin && !target.row[13];
+      const ok=!emptyTraffic && this.requestVehicleEntry(peer,message.v);
+      if(ok && message.t==='jack'){
+        const claim=this.vehicleClaims.get(message.v);
+        if(!claim.driving && claim.vehicle.trafficOrigin && claim.vehicle.row[13] && claim.trafficSide===undefined)
+          claim.trafficSide=message.s===1?1:-1;
+      }
       return peer.send({t: message.t, v: message.v,
         ...(Number.isSafeInteger(message.request)&&message.request>0?{request:message.request}:{}),
-        ok: this.requestVehicleEntry(peer,message.v)});
+        ok});
     }
     if(message.t==='tcar'){
       if(!this.materializeTraffic(peer,message.id,message.why))peer.send({t:'note',text:'This traffic vehicle is no longer available nearby.'});
+      return;
+    }
+    if(message.t==='tcarCancel'){
+      if(this.trafficDoorRequests.get(peer)?.actor.id===message.id)this.trafficDoorRequests.delete(peer);
       return;
     }
     if (message.t === 'who' && Array.isArray(message.ids))
@@ -3824,9 +3972,9 @@ class LocalGame {
       heading:parkedOwner.row[6],pitch:parkedOwner.row[7],roll:parkedOwner.row[8],
       health:parkedOwner.row[9],damage:parkedOwner.row[10]}:null:s.parked;
     const point = Array.isArray(s.at) ? s.at : Array.isArray(s.position) ? s.position : null;
-    const x = finite(s.x, point ? finite(point[0]) : 1480);
-    const y = finite(s.y, point ? finite(point[1]) : -1738);
-    const z = finite(s.z, point ? finite(point[2]) : 13);
+    const x = finite(s.x, point ? finite(point[0]) : this.spawnSpot[0]);
+    const y = finite(s.y, point ? finite(point[1]) : this.spawnSpot[1]);
+    const z = finite(s.z, point ? finite(point[2]) : this.spawnSpot[2]);
     const row = Array(50).fill(null);
     row[0] = String(peer.player.number);
     row[1] = peer.player.name;
@@ -3883,7 +4031,7 @@ class LocalGame {
 
   fullState(peer) {
     return {t: 'all', protocol: 38, number: peer.player.number, world: 1,
-      id: String(peer.player.number), you: peer.player.name, out: [1480, -1738],
+      id: String(peer.player.number), you: peer.player.name, out: this.spawnSpot.slice(0,2),
       time: Date.now(), cash: peer.player.cash, cars: [...this.peers].filter(p => p !== peer &&
         (p.player.insideHome || null) === (peer.player.insideHome || null)).map(p => this.row(p)).filter(Boolean),
       chat: this.chat.slice(-50), vehicles: [...this.vehicles.values()].map(vehicle => vehicle.row),
@@ -3952,7 +4100,9 @@ class LocalGame {
       for(const peer of this.peers){const at=position(peer);if(at)obstacles.push(peer.state.driving?
         vehicleObstacle(peer.state.car,at,finite(peer.state.heading,finite(peer.state.h))):{position:at,length:1,width:0.7});}
       for(const actor of this.population?.actors.values()||[])if(actor.health>0)obstacles.push({position:actor.position,length:0.7,width:0.7});
-      this.traffic.tick(now,observers,obstacles.slice(0,4096));
+      const braking=this.pendingTrafficStops(now,false);
+      this.traffic.tick(now,observers,obstacles.slice(0,4096),braking);
+      if(braking.size)this.pendingTrafficStops(now,true);
       for(const vehicle of this.vehicles.values())if(vehicle.trafficOrigin){
         if(observers.some(p=>Math.hypot(...p.map((v,i)=>v-vehicle.row[3+i]))<150))vehicle.lastTrafficObserved=now;
         if(now-vehicle.lastTrafficObserved>60000&&!this.vehicleClaim(vehicle)&&
@@ -3969,11 +4119,37 @@ class LocalGame {
 
   publishPopulation(now,advance) {
     if(!this.population)return;
+    const arrivals=[];
     const position=peer=>peer.ready&&!peer.closed&&peer.state&&now-peer.lastSeen<10000&&!peer.player.insideHome?
       [peer.state.x,peer.state.y,peer.state.z]:null;
-    if(advance)this.population.tick(now,[...this.peers].map(position).filter(Boolean));
+    if(advance){
+      const observers=[...this.peers].map(position).filter(Boolean);
+      for(const vehicle of this.vehicles.values()){
+        const source=vehicle.trafficOrigin,pending=source?.release;
+        if(!pending||now<pending.readyAt)continue;
+        if(now>pending.readyAt+4000){delete source.release;continue;}
+        if(!observers.some(p=>Math.hypot(...p.map((n,i)=>n-pending.feet[i]))<110))continue;
+        const actor=this.population.releaseDriver(pending.skin,pending.feet,now,pending.recovery);
+        if(actor){
+          // One outgoing driver can be visible in only one place. A client's
+          // final boarding report can arrive after the pedestrian is ready.
+          const occupant=vehicle.row[13];
+          if(occupant?.[0]===pending.skin && (occupant[1]===40 || occupant[1]===41)){
+            vehicle.row[13]=null;
+            this.publishVehicle(vehicle);
+          }
+          arrivals.push({t:'driverFoot',vehicle:vehicle.id,id:actor.id,skin:actor.skin,seed:actor.seed});
+          delete source.release;
+        }
+      }
+      this.population.tick(now,observers);
+    }
     for(const peer of this.peers)if(peer.ready&&peer.populationEnabled&&typeof peer.sendBinary==='function'){
-      for(const packet of this.population.packets(peer,position(peer),now))peer.sendBinary(packet);
+      const packets=this.population.packets(peer,position(peer),now);
+      if(peer.driverRecoveryEnabled && peer.trafficEnabled){
+        for(const arrival of arrivals)if(this.population.interest.get(peer)?.has(arrival.id))peer.send(arrival);
+      }
+      for(const packet of packets)peer.sendBinary(packet);
     }
   }
 
@@ -3987,6 +4163,7 @@ class LocalGame {
   }
 
   remove(peer) {
+    this.trafficDoorRequests.delete(peer);
     this.population?.forget(peer);
     this.traffic?.forget(peer);
     this.terminalVehicleReports.delete(peer);
