@@ -5,7 +5,7 @@ import CoreFoundation
 /// Inventory and ammunition are owned by the Mac server. Local firing is
 /// predicted for immediate input response and reconciled by WebSocket replies.
 final class NativeWeaponState {
-    enum Policy { case acknowledgedSelfHost, originalWorld, legacySAMP }
+    enum Policy { case acknowledgedSelfHost, originalWorld, legacySAMP, installedOffline }
     var usesClientOwnedInventory: Bool { policy != .acknowledgedSelfHost }
     let policy: Policy
     private var originalArsenal: NativeOriginalWorldArsenal?
@@ -71,6 +71,52 @@ final class NativeWeaponState {
     var rounds: Int { usesClientOwnedInventory ? originalArsenal?.ammo?.clip ?? 0 : prediction.connection != nil ? prediction.rounds(selected)?.clip ?? 0 : ammunition[String(selected)]?.first ?? 0 }
     var reserve: Int { usesClientOwnedInventory ? originalArsenal?.ammo?.reserve ?? 0 : prediction.connection != nil ? prediction.rounds(selected)?.reserve ?? 0 : ammunition[String(selected)]?.last ?? 0 }
     var reloading: Bool { usesClientOwnedInventory ? reloadUntil > clock() : serverReloading || reloadRequest != nil }
+
+    func useInstalledPresentation(_ weapons: [Weapon]) {
+        guard policy == .acknowledgedSelfHost || policy == .installedOffline else { return }
+        let additions = weapons.filter { $0.id > 0 }.sorted { $0.id < $1.id }
+        guard !additions.isEmpty else { return }
+        let ids = Set(additions.map(\.id))
+        catalog.removeAll { ids.contains($0.id) }
+        catalog.append(contentsOf: additions)
+        onChange?()
+    }
+
+    func configureOfflineArsenal(_ definitions: [NativeOriginalWorldArsenal.Definition]) {
+        guard policy == .installedOffline else { return }
+        originalArsenal = NativeOriginalWorldArsenal(definitions: definitions)
+        originalDefinitionsReady = true
+        originalLastTick = clock()
+        synchronizeOriginalPresentation()
+    }
+
+    var offlineRounds: [(id: Int, clip: Int, reserve: Int)] {
+        guard policy == .installedOffline, let arsenal = originalArsenal else { return [] }
+        return arsenal.items.map { ($0.id, $0.clip, $0.reserve) }
+    }
+
+    func restoreOfflineRounds(_ rows: [(id: Int, clip: Int, reserve: Int)], selected: Int) {
+        guard policy == .installedOffline, let arsenal = originalArsenal else { return }
+        arsenal.restoreOfflineRounds(rows, selected: selected)
+        synchronizeOriginalPresentation()
+    }
+
+    func offlinePickupNeedsSwap(_ id: Int) -> Bool {
+        guard policy == .installedOffline, let arsenal = originalArsenal,
+              let definition = arsenal.definition(for: id) else { return false }
+        return arsenal.items.contains { $0.slot == definition.slot && $0.id != id }
+    }
+
+    @discardableResult func collectOfflineWeapon(_ id: Int, amount: Int, swap: Bool = false) -> Bool {
+        guard policy == .installedOffline, amount > 0, let arsenal = originalArsenal,
+              swap || !offlinePickupNeedsSwap(id) else { return false }
+        tick()
+        let previous = arsenal.selectedID
+        guard arsenal.give(id, amount: Double(amount)) else { return false }
+        if previous != 0 && previous != id { _ = arsenal.take(previous) }
+        synchronizeOriginalPresentation()
+        return true
+    }
 
     /// An injected monotonic clock also permits deterministic inventory and
     /// animation-event transition tests without fetching a server catalog.
@@ -164,6 +210,7 @@ final class NativeWeaponState {
     /// A fresh socket must announce its own nonce before snapshots can enable
     /// firing. HTTP or delayed old-socket state cannot negotiate this boundary.
     func setConnection(_ nonce: String?) {
+        guard policy != .installedOffline else { return }
         if usesClientOwnedInventory { if nonce == nil { beginOriginalSession() }; return }
         guard nonce != prediction.connection else { return }
         if let nonce, !nonce.isEmpty { prediction.connected(nonce) } else { prediction.disconnected() }
@@ -175,6 +222,7 @@ final class NativeWeaponState {
 
     var pendingShotCount: Int { prediction.pending.count }
     var synchronized: Bool {
+        if policy == .installedOffline { return originalArsenal != nil }
         if policy == .legacySAMP {return originalDefinitionsReady && legacySessionReady && originalArsenal != nil}
         if policy == .originalWorld {return originalDefinitionsReady && originalArsenal?.synchronized == true}
         return prediction.connection != nil ? prediction.synchronized && !prediction.needsResync : allowLegacySnapshots
@@ -300,7 +348,7 @@ final class NativeWeaponState {
     /// Original sessions have no acknowledged nonce. Clear the distinct owner
     /// at every connection boundary rather than manufacturing a self-host ACK.
     func beginOriginalSession() {
-        guard usesClientOwnedInventory else { return }
+        guard policy == .originalWorld || policy == .legacySAMP else { return }
         originalArsenal?.disconnect();pendingClientEvents.removeAll();originalLastTick=clock()
         clientInventoryGeneration &+= 1;clientQueueOverflowed=false
         legacySessionReady=false;clientZeroAmmoWeapons.removeAll()

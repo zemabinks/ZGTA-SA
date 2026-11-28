@@ -111,6 +111,15 @@ final class NativeGameManagementController: NativeDEPanelViewController, UITextF
     }
 
     private func buildIndex() {
+        let explore = button("PLAY OFFLINE") { [weak self] in
+            guard let self, self.active, self.presentedViewController == nil else { return }
+            let next = NativeGameViewController(server: .installedResources, installedWorld: .offline)
+            next.modalPresentationStyle = .fullScreen
+            self.present(next, animated: !self.menuMotionReduced)
+        }
+        explore.accessibilityIdentifier = "game.exploreEastLosSantos"
+        explore.accessibilityHint = "Play offline using the installed original streets, or select your original PC disc image."
+
         column.addArrangedSubview(label(server?.display ?? "NO SERVER SELECTED"))
         button("GAME FILES") { [weak self] in
             guard let self,self.active,self.presentedViewController == nil else{return}

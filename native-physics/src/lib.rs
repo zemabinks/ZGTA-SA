@@ -278,6 +278,24 @@ pub unsafe extern "C" fn zgtaphys_body_state(
     1
 }
 #[no_mangle]
+pub unsafe extern "C" fn zgtaphys_body_velocity_at_point(
+    ptr: *mut ZGTAPhysicsWorld,
+    id: Id,
+    point: *const f32,
+    out: *mut f32,
+) -> u32 {
+    let Some(w) = world(ptr) else { return 0 };
+    let Some(p) = floats(point, 3) else { return 0 };
+    if out.is_null() { return 0; }
+    let Some(handle) = w.body_ids.get(&id) else { return 0 };
+    let Some(body) = w.bodies.get(*handle) else { return 0 };
+    let velocity = body.velocity_at_point(vector(p));
+    let values = [velocity.x, velocity.y, velocity.z];
+    if !values.iter().all(|v| v.is_finite()) { return 0; }
+    slice::from_raw_parts_mut(out, 3).copy_from_slice(&values);
+    1
+}
+#[no_mangle]
 pub unsafe extern "C" fn zgtaphys_body_set_state(
     ptr: *mut ZGTAPhysicsWorld,
     id: Id,

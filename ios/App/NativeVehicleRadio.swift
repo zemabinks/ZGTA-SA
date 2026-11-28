@@ -11,6 +11,8 @@ final class NativeVehicleRadio {
     private struct Index: Decodable { let stations: [[Track]]; let adverts: [Track]; let songs: [Song] }
     private let server: ServerAddress
     private let local:NativeLocalRadioProvider
+    private let installedPacksOnly: Bool
+    private var installedStations: [Int]?
     private let stations: [Station] = [
         Station(name: "Playback FM", file: "CH"), Station(name: "K-Rose", file: "CO"),
         Station(name: "K-DST", file: "CR"), Station(name: "Bounce FM", file: "DS"),
@@ -46,23 +48,26 @@ final class NativeVehicleRadio {
     private var timeAnchor: (milliseconds: Double, uptime: Double)?
     private(set) var index = -1
     var onStatus: ((String) -> Void)?
+    var canSelectStation: Bool { vehicleType == 0 || vehicleType == 2 }
     var stationID: Int { specialStation ?? (index < 0 ? 13 : index + 1) }
-    var stationName: String { specialStation == 0 ? "RADIO" : index < 0 ? "RADIO OFF" : stations[index].name.uppercased() }
+    var stationName: String { specialStation == 0 ? "RADIO" : specialStation == 13 || index < 0 ? "RADIO OFF" : stations[index].name.uppercased() }
     var volume: Float = 0.6 {
         didSet { player?.volume = max(0, min(1, volume)); pcm?.volume = volume }
     }
-    private var preferenceKey: String { "ZGTA.radio.\(server.path("").absoluteString)" }
+    private var preferenceKey: String {
+        (installedPacksOnly ? "ZGTA.radio.original." : "ZGTA.radio.") + server.path("").absoluteString
+    }
 
     func applySettings(_ snapshot:NativeAppSettings.Snapshot) {
         volume=snapshot.validated().effectiveRadioGain
     }
 
-    init(server: ServerAddress,local:NativeLocalRadioProvider=NativeLocalRadioProvider()) {
-        self.server = server;self.local=local
+    init(server: ServerAddress,local:NativeLocalRadioProvider=NativeLocalRadioProvider(),installedPacksOnly:Bool=false) {
+        self.server = server;self.local=local;self.installedPacksOnly=installedPacksOnly
         if let saved = UserDefaults.standard.object(forKey: preferenceKey) as? Int,
            saved >= -1, saved < stations.count { index = saved }
         installNotifications()
-        loadProgram()
+        if !installedPacksOnly { loadProgram() }
     }
     deinit {
         request?.cancel(); programRequest?.cancel(); indexRequest?.cancel(); dial?.cancel()
@@ -74,6 +79,9 @@ final class NativeVehicleRadio {
     private func installNotifications() {
         let center = NotificationCenter.default
         notifications = [
+            center.addObserver(forName: NativeAppSettings.didChange, object: NativeAppSettings.shared, queue: .main) { [weak self] _ in
+                self?.applySettings(NativeAppSettings.shared.snapshot)
+            },
             center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
                 guard let self, let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
                       let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
@@ -95,7 +103,18 @@ final class NativeVehicleRadio {
     func cycle(_ direction: Int) {
         guard direction != 0 else { return }
         guard vehicleType == 0 || vehicleType == 2 else { return }
-        let choices = following ? Array(1...11) + [13] : program == nil && tracks.isEmpty && !songs.isEmpty ? [12, 13] : Array(1...13)
+        let choices: [Int]
+        if installedPacksOnly {
+            guard vehicleModel != nil else { return }
+            guard let installedStations else {
+                let token = generation
+                readInstalledStations(token: token) { [weak self] in self?.cycle(direction) }
+                return
+            }
+            choices = installedStations + [13]
+        } else {
+            choices = following ? Array(1...11) + [13] : program == nil && tracks.isEmpty && !songs.isEmpty ? [12, 13] : Array(1...13)
+        }
         guard let selected = NativeRadioSelection.cycle(stationID, choices: choices, direction: direction) else { return }
         specialStation = nil
         index = selected == 13 ? -1 : selected - 1
@@ -119,6 +138,10 @@ final class NativeVehicleRadio {
         releasePlayback()
     }
     func resume() {
+        if installedPacksOnly, let vehicleModel {
+            configureVehicleStation(model: vehicleModel)
+            return
+        }
         vehicleType = 0; wantsPlayback = index >= 0
         if index >= 0 { tune() }
     }
@@ -139,6 +162,20 @@ final class NativeVehicleRadio {
         else if wantsPlayback, dialOwner == nil { tune() }
     }
     private func configureVehicleStation(model: Int, play: Bool = true) {
+        if installedPacksOnly {
+            guard NativeRadioSelection.hasInstalledMusicRadio(model) else {
+                vehicleType = 1; specialStation = 13; wantsPlayback = false
+                releasePlayback()
+                return
+            }
+            specialStation = nil
+            vehicleType = 0
+            if let followedStation { index = (1...11).contains(followedStation) ? followedStation - 1 : -1 }
+            if index >= 11 { index = -1 }
+            wantsPlayback = index >= 0
+            if play { tune() }
+            return
+        }
         guard let program else {
             vehicleType = 0; wantsPlayback = index >= 0
             if play, wantsPlayback { tune() }; return
@@ -212,6 +249,24 @@ final class NativeVehicleRadio {
         guard stationID != 13 else { onStatus?("RADIO OFF"); return }
         guard !interrupted, wantsPlayback else { return }
         let token=generation,selected=stationID
+        if installedPacksOnly {
+            readInstalledStations(token: token) { [weak self] in
+                guard let self else { return }
+                guard self.installedStations?.contains(selected) == true else {
+                    self.onStatus?("Selected station is missing. Choose another radio station.")
+                    return
+                }
+                self.onStatus?("TUNING " + self.stationName)
+                self.local.originalTimeline(station: selected) { [weak self] result in
+                    guard let self, self.generation == token, self.stationID == selected, !self.interrupted, self.wantsPlayback else { return }
+                    switch result {
+                    case .success(let timeline): self.startPCM(program:timeline,local:self.local)
+                    case .failure: self.onStatus?("Station recordings need verification in Game Files")
+                    }
+                }
+            }
+            return
+        }
         if selected<=11,let program {
             onStatus?("TUNING \(stationName)")
             // Canonical prepared resources need no generated native/index.
@@ -229,7 +284,21 @@ final class NativeVehicleRadio {
         }
         tuneFallback(token:token)
     }
-    private func startPCM(program:NativeRadioProgram,local:NativeRadioWindowSource?) {
+    private func readInstalledStations(token: Int, ready: @escaping () -> Void) {
+        local.loadCatalogue { [weak self] result in
+            guard let self, self.generation == token, self.vehicleModel != nil, !self.interrupted else { return }
+            switch result {
+            case .success(.available(let stations)):
+                let playable = stations.filter { (1...11).contains($0) }.sorted()
+                guard !playable.isEmpty else { self.onStatus?("Install vehicle radio in Game Files"); return }
+                self.installedStations = playable
+                ready()
+            case .success(.absent): self.onStatus?("Install vehicle radio in Game Files")
+            case .failure: self.onStatus?("Installed radio needs verification in Game Files")
+            }
+        }
+    }
+    private func startPCM(program:NativeRadioTimeline,local:NativeRadioWindowSource?) {
         let playback = NativeRadioPlayback(program: program, tracks: tracks,local:local, clock: { [weak self] in
             self?.now() ?? Date().timeIntervalSince1970 * 1_000
         })

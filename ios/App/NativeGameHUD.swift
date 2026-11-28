@@ -1,8 +1,7 @@
 import UIKit
 import simd
 
-/// Browser-derived font advances and HUD textures are fetched from the Mac.
-/// No extracted game image or font table is bundled in the native executable.
+/// Glyph advances in the original font table, shared by both resource paths.
 struct NativeHUDFontTable: Decodable {
     let widths: [Int]
     let fixed: Int
@@ -66,6 +65,24 @@ final class NativeHUDResources {
             font1=nil;font2=nil;table1=nil;table2=nil;sprites.removeAll();glyphs.removeAll();places.removeAll()
             NotificationCenter.default.post(name:Self.changed,object:self)
         }
+    }
+    func installOriginal(_ assets: NativeOriginalGameplayHUD.Assets) {
+        resourceOwner.cancel()
+        font1 = UIImage(cgImage: assets.font1)
+        font2 = UIImage(cgImage: assets.font2)
+        let first = assets.metrics1, second = assets.metrics2
+        table1 = NativeHUDFontTable(widths: first.widths, fixed: first.fixed, space: first.space)
+        table2 = NativeHUDFontTable(widths: second.widths, fixed: second.fixed, space: second.space)
+        sprites = assets.sprites.mapValues { UIImage(cgImage: $0) }
+        glyphs.removeAll()
+        places.removeAll()
+        NotificationCenter.default.post(name: Self.changed, object: self)
+    }
+
+    func clearSource() {
+        resourceOwner.cancel()
+        font1=nil;font2=nil;table1=nil;table2=nil;sprites.removeAll();glyphs.removeAll();places.removeAll()
+        NotificationCenter.default.post(name:Self.changed,object:self)
     }
 
     func glyph(_ index: Int, menu: Bool) -> UIImage? {
@@ -380,6 +397,28 @@ final class NativeWantedHUDView: UIView {
 /// controls remain outside this view and do not affect the HUD's lettering.
 final class NativeGameHUD: UIView {
     let radar = NativeRadarView()
+    private var installedMedia=false
+    private var installedWeaponID = 0
+    private var installedWeaponIcons: [Int: UIImage] = [:]
+
+    func useOriginalGameplayMedia(tiles: [Int: Data], artwork: NativeOriginalGameplayHUD.Assets? = nil,
+                                  weaponIcons: [Int: CGImage] = [:]) {
+        if !installedMedia {
+            installedMedia=true
+            weaponIconRequest?.cancel();weaponIconRequest=nil;weaponIconToken=UUID();weaponIcon.image=nil
+            NativeHUDResources.shared.clearSource()
+        }
+        if let artwork {
+            NativeHUDResources.shared.installOriginal(artwork)
+        }
+        installedWeaponIcons = weaponIcons.mapValues { UIImage(cgImage: $0) }
+        updateInstalledWeaponIcon()
+        radar.useInstalledTiles(tiles, sprites: artwork == nil ? [:] : NativeHUDResources.shared.sprites)
+    }
+    private func updateInstalledWeaponIcon() {
+        weaponIcon.image = installedWeaponID == 0 ? NativeHUDResources.shared.sprites["fist"]
+                                                  : installedWeaponIcons[installedWeaponID]
+    }
     let weaponIcon = UIImageView()
     let clock = NativeBitmapLabel()
     let cash = NativeBitmapLabel()
@@ -510,6 +549,11 @@ final class NativeGameHUD: UIView {
             binding.contentID ?? "",binding.developmentOrigin ?? "",binding.playable ? "ready":"unverified",String(weapon)].joined(separator:"|")
     }
     func loadWeaponIcon(server: ServerAddress, weapon id: Int) {
+        if installedMedia {
+            installedWeaponID = id
+            updateInstalledWeaponIcon()
+            return
+        }
         let key=weaponIconSource(server:server,weapon:id)
         if weaponIconSourceKey != key {
             weaponIconRequest?.cancel();weaponIconRequest=nil
@@ -533,7 +577,7 @@ final class NativeGameHUD: UIView {
         }
         weaponIconRequest=request;request.resume()
     }
-    func loadFont(server: ServerAddress) { NativeHUDResources.shared.load(server: server) }
+    func loadFont(server: ServerAddress) { if !installedMedia {NativeHUDResources.shared.load(server: server)} }
     func setAiming(_ on: Bool, scoped: Bool = false) {
         aim.isHidden = !on; aim.scoped = scoped; aim.setNeedsDisplay()
     }
@@ -592,6 +636,32 @@ struct NativeRadarMarker {
 }
 
 final class NativeRadarView: UIView {
+    private(set) var installedTiles: [Int: Data]?
+    private(set) var installedSprites: [String: UIImage] = [:]
+    private let decodedTiles = NSCache<NSNumber, UIImage>()
+    var hasInstalledTiles: Bool { installedTiles?.isEmpty == false }
+
+    func useInstalledTiles(_ tiles: [Int: Data], sprites: [String: UIImage] = [:]) {
+        installedSprites = sprites
+        mapOwner.cancel()
+        mapImage = nil
+        decodedTiles.removeAllObjects()
+        decodedTiles.countLimit = 12
+        decodedTiles.totalCostLimit = 8*1024*1024
+        installedTiles = tiles
+        setNeedsDisplay()
+    }
+
+    private func drawInstalledTiles(_ tiles: [Int: Data], in rect: CGRect) {
+        for slot in NativeRadarTileGrid.visible(center: position, span: span, in: rect) {
+            let key = NSNumber(value: slot.id)
+            if let cached = decodedTiles.object(forKey: key) { cached.draw(in: slot.rect); continue }
+            guard let bytes = tiles[slot.id], let tile = UIImage(data: bytes), let cg = tile.cgImage else { continue }
+            decodedTiles.setObject(tile, forKey: key, cost: cg.height * cg.bytesPerRow)
+            tile.draw(in: slot.rect)
+        }
+    }
+
     var mapImage: UIImage? { didSet { setNeedsDisplay() } }
     var position = SIMD2<Float>(1480, -1738) { didSet { setNeedsDisplay() } }
     var playerPosition: SIMD2<Float>? { didSet { setNeedsDisplay() } }
@@ -603,6 +673,7 @@ final class NativeRadarView: UIView {
     var markers: [NativeRadarMarker] = [] { didSet { setNeedsDisplay() } }
     var span: CGFloat = 400 { didSet { setNeedsDisplay() } }
     var circular = true { didSet { setNeedsDisplay() } }
+    var showsMapTiles = true { didSet { if oldValue != showsMapTiles { setNeedsDisplay() } } }
     var showWorldMarkers = true { didSet { setNeedsDisplay() } }
     private let mapOwner=NativeHUDAssetOwner<NativeHUDResourceIdentity>()
     private var observer: NSObjectProtocol?
@@ -614,6 +685,7 @@ final class NativeRadarView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
     deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
     func loadMap(server:ServerAddress) {
+        guard installedTiles == nil else { return }
         let identity=NativeHUDResourceIdentity.current(server:server)
         guard mapOwner.needsLoad(for:identity)else{return}
         let changed=mapOwner.key != identity
@@ -679,16 +751,20 @@ final class NativeRadarView: UIView {
     }
     override func draw(_ rect: CGRect) {
         guard let context = UIGraphicsGetCurrentContext() else { return }
-        let sprites = NativeHUDResources.shared.sprites
+        let sprites = installedTiles == nil ? NativeHUDResources.shared.sprites : installedSprites
         let inner = circular ? rect.insetBy(dx: 4, dy: 4) : rect
         context.saveGState()
         (circular ? UIBezierPath(ovalIn: inner) : UIBezierPath(rect: inner)).addClip()
-        UIColor(red: 0.43, green: 0.54, blue: 0.67, alpha: 1).setFill(); context.fill(inner)
-        if let mapImage {
-            let side = rect.width * 6000 / span
-            let left = rect.midX - CGFloat(position.x + 3000) / 6000 * side
-            let top = rect.midY - CGFloat(3000 - position.y) / 6000 * side
-            mapImage.draw(in: CGRect(x: left, y: top, width: side, height: side))
+        if showsMapTiles {
+            let background = installedTiles == nil ? UIColor(red: 0.43, green: 0.54, blue: 0.67, alpha: 1) : UIColor(white: 0.16, alpha: 1)
+            background.setFill(); context.fill(inner)
+            if let installedTiles { drawInstalledTiles(installedTiles, in: rect) }
+            else if let mapImage {
+                let side = rect.width * 6000 / span
+                let left = rect.midX - CGFloat(position.x + 3000) / 6000 * side
+                let top = rect.midY - CGFloat(3000 - position.y) / 6000 * side
+                mapImage.draw(in: CGRect(x: left, y: top, width: side, height: side))
+            }
         }
         if showWorldMarkers {
             for marker in markers {

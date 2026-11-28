@@ -11,6 +11,7 @@ final class NativeClimbController {
     struct Durations {var jump:Double;var pull:Double;var stand:Double;var vault:Double}
     struct CarrierFrame {
         var position:V,rotation:simd_quatd
+        /// Linear velocity at position, including an offset mass centre.
         var velocity=V.zero,spin=V.zero
         var validated:Self? {
             let q=rotation.vector,magnitude=simd_length_squared(q)

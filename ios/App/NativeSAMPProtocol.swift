@@ -165,12 +165,39 @@ enum NativeSAMPProtocol {
         }
         return(-Float(atan2(-2*(x*z-w*y),1-2*(y*y+z*z))),Float(pitch),0)
     }
+    /// The final four bytes of driver sync are a vehicle-specific union.
+    /// On aircraft with retractable gear the separate landing gear byte is 1 when raised.
+    static let retractableAircraft: Set<Int> = [476, 519, 520, 553, 577, 592]
+
+    static func flightKit(model: Int, gearRaised: Bool, thrust: UInt32, previous: [Float]?) -> [Float]? {
+        guard retractableAircraft.contains(model) else { return nil }
+        var kit = [Float](repeating: 0, count: 7)
+        if model == 520 {
+            // Preserve the last displayable angle when a third-party peer sends
+            // a packed value outside the supported open.mp reactor range.
+            kit[5] = thrust <= 5000 ? Float(thrust) / 5000 : previous.flatMap { $0.indices.contains(5) ? $0[5] : nil } ?? 1
+        }
+        kit[6] = gearRaised ? 1 : 0
+        return kit
+    }
+
     struct Car {
         var id:UInt16;var position:SIMD3<Float>;var quaternion:SIMD4<Float>
         var velocity=SIMD3<Float>.zero;var health:Float=1000
         var playerHealth:UInt8=100,armour:UInt8=0,weapon:UInt8=0,siren:UInt8=0,gear:UInt8=0
         var specialKeys:UInt8=0
         var lr:Int16=0,ud:Int16=0,keys:UInt16=0,trailer:UInt16=0;var trainSpeed:Float=0
+        var hydraThrust: UInt32?
+
+        mutating func applyFlightKit(_ kit: [NSNumber]?, model: Int) {
+            gear = 0
+            hydraThrust = nil
+            guard NativeSAMPProtocol.retractableAircraft.contains(model) else { return }
+            gear = kit.flatMap { $0.indices.contains(6) ? $0[6].doubleValue : nil } == 1 ? 1 : 0
+            guard model == 520 else { return }
+            let tilt = kit.flatMap { $0.indices.contains(5) ? $0[5].doubleValue : nil } ?? 1
+            hydraThrust = tilt.isFinite ? UInt32((min(1, max(0, tilt)) * 5000).rounded()) : 5000
+        }
     }
     static func car(_ frame:Car)throws->Data {
         guard frame.id>0,frame.health.isFinite,frame.trainSpeed.isFinite,frame.weapon<=46,frame.specialKeys<=3,
@@ -181,8 +208,92 @@ enum NativeSAMPProtocol {
         for v in [frame.quaternion.x,frame.quaternion.y,frame.quaternion.z,frame.quaternion.w]{w.float(v)}
         w.vector(frame.position);w.vector(frame.velocity);w.float(frame.health)
         for v in [frame.playerHealth,frame.armour,frame.weapon | (frame.specialKeys << 6),frame.siren,frame.gear]{w.integer(UInt32(v),size:1)}
-        w.integer(UInt32(frame.trailer),size:2);w.float(frame.trainSpeed);return w.data
+        w.integer(UInt32(frame.trailer),size:2)
+        w.integer(frame.hydraThrust ?? frame.trainSpeed.bitPattern,size:4)
+        return w.data
     }
+    /// Packet 210 carries an uncompressed GTA quaternion in w,x,y,z order.
+    /// Only a server broadcast includes the sending player's ID.
+    struct Trailer {
+        let id: UInt16
+        var position: SIMD3<Float>
+        let rotation: SIMD4<Float>
+        let velocity: SIMD3<Float>
+        let angularVelocity: SIMD3<Float>
+
+        var valid: Bool {
+            let norm = rotation.x*rotation.x + rotation.y*rotation.y + rotation.z*rotation.z + rotation.w*rotation.w
+            return id > 0 && id != UInt16.max && norm.isFinite && abs(norm - 1) < 0.01 &&
+                [position, velocity, angularVelocity].allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite }
+        }
+    }
+
+    static func trailer(_ frame: Trailer) throws -> Data {
+        guard frame.valid else { throw Error.invalid }
+        var w = Writer()
+        w.integer(210, size: 1)
+        w.integer(UInt32(frame.id), size: 2)
+        w.vector(frame.position)
+        for component in [frame.rotation.x, frame.rotation.y, frame.rotation.z, frame.rotation.w] { w.float(component) }
+        w.vector(frame.velocity)
+        w.vector(frame.angularVelocity)
+        return w.data
+    }
+
+    static func remoteTrailer(_ data: Data) throws -> (player: UInt16, frame: Trailer) {
+        var r = try Reader(data)
+        guard try r.integer(1) == 210 else { throw Error.invalid }
+        let player = UInt16(try r.integer(2)), id = UInt16(try r.integer(2))
+        let position = try r.vector(), rotation = try SIMD4(r.float(), r.float(), r.float(), r.float())
+        let frame = try Trailer(id: id, position: position, rotation: rotation, velocity: r.vector(), angularVelocity: r.vector())
+        guard frame.valid, r.remaining == 0 else { throw Error.invalid }
+        return (player, frame)
+    }
+
+    struct RemotePassenger {
+        let playerID: UInt16
+        let vehicleID: UInt16
+        let seat: Int
+        let health: Int
+        let armour: Int
+        let weapon: Int
+        let position: SIMD3<Float>
+    }
+
+    static func passenger(vehicleID: UInt16, seat: Int, position: SIMD3<Float>,
+                          health: UInt8, armour: UInt8) throws -> Data {
+        guard vehicleID > 0, (1...63).contains(seat),
+              [position.x, position.y, position.z].allSatisfy(\.isFinite) else { throw Error.invalid }
+        var writer = Writer()
+        writer.integer(211, size: 1)
+        writer.integer(UInt32(vehicleID), size: 2)
+        writer.integer(UInt32(seat), size: 2)
+        writer.integer(UInt32(health), size: 1)
+        writer.integer(UInt32(armour), size: 1)
+        for _ in 0..<3 { writer.integer(0, size: 2) } // No drive-by controls.
+        writer.vector(position)
+        return writer.data
+    }
+
+    /// Server broadcast layout from open.mp v1.6.7.3218 Shared/NetCode/vehicle.hpp.
+    static func remotePassenger(_ data: Data) throws -> RemotePassenger {
+        var reader = try Reader(data)
+        guard try reader.integer(1) == 211 else { throw Error.unsupported }
+        let playerID = UInt16(try reader.integer(2))
+        let vehicleID = UInt16(try reader.integer(2))
+        let flags = try reader.integer(2)
+        let seat = Int(flags & 0x3f)
+        guard vehicleID > 0, seat > 0 else { throw Error.invalid }
+        let health = Int(try reader.integer(1))
+        let armour = Int(try reader.integer(1))
+        for _ in 0..<3 { _ = try reader.integer(2) } // LR, UD and keys.
+        let position = try reader.vector()
+        guard reader.remaining == 0 else { throw Error.invalid }
+        return RemotePassenger(playerID: playerID, vehicleID: vehicleID, seat: seat,
+                               health: health, armour: armour, weapon: Int((flags >> 8) & 0x3f),
+                               position: position)
+    }
+
     static func bullet(weapon:Int,origin:SIMD3<Float>,hit:SIMD3<Float>,target:UInt16?,offset:SIMD3<Float> = .zero)throws->Data{
         guard (0...46).contains(weapon),[origin,hit,offset].allSatisfy({$0.x.isFinite && $0.y.isFinite && $0.z.isFinite})else{throw Error.invalid}
         var w=Writer();w.integer(206,size:1);w.integer(target == nil ? 0:1,size:1);w.integer(UInt32(target ?? 65535),size:2)

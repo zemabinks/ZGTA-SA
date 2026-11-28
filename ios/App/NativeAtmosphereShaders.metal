@@ -42,6 +42,13 @@ fragment half4 nativeWeatherSpriteFragment(AtmosphereRaster in [[stage_in]],text
     if (alpha < 0.003) discard_fragment(); return half4(half3(outputSRGB(tex.rgb*in.tint.rgb)),half(alpha));
 }
 fragment half4 nativeAtmosphereColorFragment(AtmosphereRaster in [[stage_in]]) { return half4(in.tint); }
+fragment half4 nativeTrafficSignalFragment(AtmosphereRaster in [[stage_in]]) {
+    float radius = length(in.uv);
+    float lens = 1.0 - smoothstep(0.42, 0.70, radius);
+    float glow = 0.24 * (1.0 - smoothstep(0.44, 1.0, radius));
+    float core = 0.20 * (1.0 - smoothstep(0.0, 0.52, radius));
+    return half4(half3(mix(in.tint.rgb, float3(1.0), core)), half(in.tint.a * max(lens, glow)));
+}
 fragment half4 nativeRainbowFragment(AtmosphereRaster in [[stage_in]]) {
     const float3 colors[] = {float3(30,0,0),float3(30,15,0),float3(30,30,0),float3(10,30,10),float3(0,0,30),float3(15,0,30)};
     float at=clamp(1.0-in.uv.y,0.0,1.0)*5.0; uint first=uint(min(floor(at),4.0));

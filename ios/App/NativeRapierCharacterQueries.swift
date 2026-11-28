@@ -51,7 +51,10 @@ final class NativeRapierCharacterQueries: NativeCharacterQueries {
             excludingColliders: excludingColliders, excludingBodies: excludingBodies) else {
             return NativeCharacterMovement(translation: .zero, normals: [])
         }
-        return NativeCharacterMovement(translation: d(value.translation), normals: value.collisions.map { d($0.normal) })
+        let contacts=value.collisions.map {
+            NativeCharacterSurface(normal:d($0.normal),body:world.colliderInfo($0.collider)?.body,point:d($0.point))
+        }
+        return NativeCharacterMovement(translation: d(value.translation), normals: value.collisions.map { d($0.normal) }, contacts: contacts)
     }
     func ray(origin: V, distance: Double, groups: UInt32,
              excludingBodies: Set<UInt64>) -> NativeCharacterHit? {

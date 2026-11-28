@@ -8,6 +8,24 @@ enum NativeOriginalWorldProtocol {
     static let supportedProtocol = 38
     static let referenceBuild = "202611100434"
 
+    struct Arrival: Equatable {
+        let point: SIMD3<Float>
+        let heading: Float
+    }
+
+    // The first-party client uses this exterior arrival when hello supplies
+    // no saved position. The native renderer still requires installed support.
+    static let defaultArrival = Arrival(point: SIMD3(1154.13, -1771.15, 16.6), heading: -3.7064 * .pi / 180)
+
+    static func initialArrival(spot: Any?) -> Arrival {
+        guard let fields = spot as? [NSNumber], fields.count == 4,
+              fields.allSatisfy({ CFGetTypeID($0) != CFBooleanGetTypeID() && $0.floatValue.isFinite }) else {
+            return defaultArrival
+        }
+        return Arrival(point: SIMD3(fields[0].floatValue, fields[1].floatValue, fields[2].floatValue),
+                       heading: -fields[3].floatValue)
+    }
+
     enum Error: Swift.Error { case invalidOrigin, invalidBuild, invalidIdentifier }
 
     static func origin(_ url: URL) throws -> URL {

@@ -64,6 +64,9 @@ enum NativeRenderWareCollision {
         let faceGroups: [FaceGroup]
         let shadowMesh: Mesh?
         var hasCollisionVolumes: Bool { !spheres.isEmpty || !boxes.isEmpty || !mesh.faces.isEmpty }
+        /// The modern decoder verifies this flag against every physical count
+        /// and rejects unsupported primitives before returning the model.
+        var isAuthoredNonSolid: Bool { flags.map { $0 & 2 == 0 } == true && !hasCollisionVolumes }
     }
     struct Embedded {
         let pluginOffset: Int
@@ -89,8 +92,11 @@ private struct COLReader {
     var at: Int
     let end: Int
     var remaining: Int { end - at }
-    mutating func require(_ n: Int) throws {
-        guard n >= 0, n <= remaining else { throw NativeRenderWareCollision.Failure.malformed("truncated field at \(at)") }
+    mutating func require(_ n: Int, section: String? = nil) throws {
+        guard n >= 0, n <= remaining else {
+            let detail = section.map { "\($0) at byte \(at) requires \(n) bytes with \(remaining) left in the record" }
+            throw NativeRenderWareCollision.Failure.malformed(detail ?? "truncated field at \(at)")
+        }
     }
     mutating func u8() throws -> UInt8 { try require(1); defer { at += 1 }; return bytes[at] }
     mutating func u16() throws -> UInt16 {
@@ -181,7 +187,8 @@ private final class COLDecoder {
         try newModel()
         var r = COLReader(bytes: bytes,at: start,end: end)
         let b = try bounds(&r,legacy: true)
-        let sphereCount = try count(r.u32(),limits.spheres,"spheres"); try r.require(sphereCount*20)
+        let sphereCount = try count(r.u32(),limits.spheres,"spheres")
+        try r.require(sphereCount * 20, section: "legacy sphere section")
         var spheres: [COL.Sphere] = []
         for _ in 0..<sphereCount {
             let radius = try r.f32(), center = try r.v3(), s = try surface(&r)
@@ -189,16 +196,19 @@ private final class COLDecoder {
             spheres.append(COL.Sphere(center: center,radius: radius,surface: s))
         }
         guard try r.u32() == 0 else { throw COL.Failure.unsupported("legacy suspension lines") }
-        let boxCount = try count(r.u32(),limits.boxes,"boxes"); try r.require(boxCount*28)
+        let boxCount = try count(r.u32(),limits.boxes,"boxes")
+        try r.require(boxCount * 28, section: "legacy box section")
         var boxes: [COL.Box] = []
         for _ in 0..<boxCount {
             let lo = try r.v3(), hi = try r.v3(), s = try surface(&r); try ordered(lo,hi)
             boxes.append(COL.Box(minimum: lo,maximum: hi,surface: s))
         }
-        let vertices = try count(r.u32(),limits.vertices,"vertices"); try r.require(vertices*12)
+        let vertices = try count(r.u32(),limits.vertices,"vertices")
+        try r.require(vertices * 12, section: "legacy vertex section")
         var points: [SIMD3<Float>] = []
         for _ in 0..<vertices { points.append(try r.v3()) }
-        let faces = try count(r.u32(),limits.faces,"faces"); try r.require(faces*16)
+        let faces = try count(r.u32(),limits.faces,"faces")
+        try r.require(faces * 16, section: "legacy face section")
         var triangles: [COL.Face] = []
         for _ in 0..<faces {
             let a = try r.u32(), b = try r.u32(), c = try r.u32(), s = try surface(&r)
@@ -338,11 +348,14 @@ private final class COLDecoder {
         return result
     }
     func embedded() throws -> [COL.Embedded] {
-        let top = try rwChunks(start: 0,end: bytes.count,padding: true)
+        var top = try rwChunks(start: 0,end: bytes.count,padding: true)[...]
+        if top.first?.kind == 0x2b { top = top.dropFirst() }
         guard top.count == 1 || top.count == 2, top.first?.kind == 16,
-              top.count == 1 || top[1].kind == 3 else { throw COL.Failure.malformed("DFF clump header") }
-        if top.count == 2 { _ = try rwChunks(start: top[1].start,end: top[1].end) }
-        let clump = try rwChunks(start: top[0].start,end: top[0].end)
+              let root = top.first, top.count == 1 || top.last?.kind == 3 else { throw COL.Failure.malformed("DFF clump header") }
+        if top.count == 2, let extensionChunk = top.last {
+            _ = try rwChunks(start: extensionChunk.start,end: extensionChunk.end)
+        }
+        let clump = try rwChunks(start: root.start,end: root.end)
         var found: [COL.Embedded] = []
         for ext in clump where ext.kind == 3 {
             for plugin in try rwChunks(start: ext.start,end: ext.end) where plugin.kind == 0x253f2fa {

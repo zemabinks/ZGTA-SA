@@ -35,7 +35,18 @@ final class NativeRegionalWeather {
             guard let sequence = document.sequences[name] else { return false }
             return !sequence.isEmpty && sequence.allSatisfy({ (0..<23).contains($0) })
         }) else { throw Error.invalidSequences }
-        sequences = document.sequences
+        replaceSequences(document.sequences)
+    }
+
+    /// The installer validates the regional lists against the owned disc.
+    func replaceSequences(_ values: [String: [Int]]) {
+        sequences = values
+        lastMinute = -1
+        lastAutomatic = nil
+        release = 0
+        from = 0
+        to = 0
+        blend = 0
     }
     static func region(x: Float,y: Float) -> String {
         if x > 1000 && y > 910 { return "lv" }

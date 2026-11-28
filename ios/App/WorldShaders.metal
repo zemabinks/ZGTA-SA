@@ -103,9 +103,19 @@ fragment half4 nativeWeaponFlashFragment(Raster in [[stage_in]],
     return nativeAtlasColor(in,atlas,uniforms)*half4(in.tint)*half4(uniforms.tintColor);
 }
 
+// WRL2's fourth dusk component is a model time flag, not opacity.
+// Apply it only to world surfaces; ordinary actors keep their own shading.
+static bool worldPresent(float encoded, float night) {
+    float when = floor(encoded * 255.0 + 0.5);
+    if (when <= 1.0) return night >= 0.5;
+    if (when == 2.0) return night < 0.5;
+    return true;
+}
+
 fragment half4 worldFragment(Raster in [[stage_in]],
                              texture2d<half> atlas [[texture(0)]],
                              constant Uniforms &uniforms [[buffer(1)]]) {
+    if (!worldPresent(in.dusk.a, uniforms.settings.z)) discard_fragment();
     half4 textureColor = nativeAtlasColor(in,atlas,uniforms);
     if (textureColor.a * in.tint.a < 0.1) discard_fragment();
     // Exterior prelighting is an illumination term, separate from model tint.
@@ -202,6 +212,7 @@ fragment half4 worldSharpFragment(Raster in [[stage_in]],
     texture2d<half> atlas [[texture(0)]],texture2d_array<half> sharpImages [[texture(1)]],
     sampler originalSampler [[sampler(0)]],constant Uniforms &uniforms [[buffer(1)]],
     constant uint *sharpMap [[buffer(2)]]) {
+    if (!worldPresent(in.dusk.a, uniforms.settings.z)) discard_fragment();
     half4 textureColor=nativeAtlasColor(in,atlas,uniforms);
     float layer=round(in.layer);
     if(isfinite(layer) && layer>=0.0 && layer<float(sharpMap[0])) {
@@ -225,6 +236,7 @@ fragment half4 worldSharpFragment(Raster in [[stage_in]],
 // The indexed solid prefix is cut out but opaque. The clear suffix retains
 // source alpha and belongs to the later, non-depth-writing surface phase.
 static half4 worldSurfaceShade(Raster in,half4 texel,constant Uniforms &uniforms,uint clear) {
+    if (!worldPresent(in.dusk.a, uniforms.settings.z)) discard_fragment();
     half opacity=texel.a*half(in.tint.a);
     if (clear!=0 ? opacity<0.03h : opacity<0.1h) discard_fragment();
     half3 day=min(half3(in.tint.rgb)+half3(0.30h),half3(1.0h));

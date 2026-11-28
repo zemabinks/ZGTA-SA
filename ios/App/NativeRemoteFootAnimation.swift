@@ -145,7 +145,12 @@ final class NativeRemoteFootAnimation {
             }
         }
         life = sum
-        let script = state.life > 0 && !state.riding ? Self.manual(state.script) : nil
+        let obstacleJump = state.script == NativeFootAnimation.obstacleJumpWireAnimation
+        let falling = state.script == NativeFootAnimation.fallingWireAnimation &&
+            state.airborne && action == 0 && state.life > 0 && !state.riding
+        // The browser can present this through its existing generic script
+        // field. Native keeps it in the air lane, with no rooted/script owner.
+        let script = state.life > 0 && !state.riding && !obstacleJump && !falling ? Self.manual(state.script) : nil
         if script?.wire != previousScript {
             let old = previousScript;previousScript = script?.wire
             if let old,animator.tagged == old { animator.rest() }
@@ -176,7 +181,9 @@ final class NativeRemoteFootAnimation {
             var current = flight ?? Flight(at:now,jumped:velocity.z > 0)
             current.fastest = max(current.fastest,-velocity.z)
             if velocity.z < -5 && state.position.z-(ground ?? -.infinity) > 4 { current.fell = true }
-            input.air = current.fell ? "fall" : current.jumped ? "jump" : now-current.at > 350 ? "glide" : nil
+            if falling {current.fell=true}
+            input.air = obstacleJump && action == 0 && state.life > 0 && !state.riding ? "climbJump" :
+                current.fell ? "fall" : current.jumped ? "jump" : now-current.at > 350 ? "glide" : nil
             flight = current
         } else {
             ground = state.position.z

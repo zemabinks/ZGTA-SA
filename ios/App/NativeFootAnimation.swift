@@ -21,8 +21,18 @@ struct NativeFootAnimationStyle {
     var run = "ped/run_player"
     var sprint = "ped/sprint_civi"
     var idle = "ped/idle_stance"
-    var turn = 50 * 9 * Double.pi / 180
+    // Original data expresses heading change in degrees per 50 Hz gameplay tick.
+    static func radiansPerSecond(headingChange: Double) -> Double { headingChange * (50 * Double.pi / 180) }
+    var turn = NativeFootAnimationStyle.radiansPerSecond(headingChange: 9)
     var skates: SIMD2<Double>?
+
+    mutating func setMovementClips(walk: String, run: String, sprint: String, idle: String, block: String?) {
+        self.walk = walk
+        self.run = run
+        self.sprint = sprint
+        self.idle = idle
+        skates = block == "skate" ? SIMD2(5.0 / 15, 8.0 / 15) : nil
+    }
 }
 
 /// Reads the original archived /game/world/peds.json and applies 66799.r's
@@ -59,10 +69,9 @@ final class NativeFootAnimationDefinitions {
             if library.contains("ped/" + name) { return "ped/" + name }
             return library.contains(block + "/" + name) ? block + "/" + name : fallback
         }
-        result.walk = named("walk", result.walk); result.run = named("run", result.run)
-        result.sprint = named("sprint", result.sprint); result.idle = named("idle", result.idle)
-        result.turn = 50 * ped.turn * Double.pi / 180
-        if block == "skate" { result.skates = SIMD2(5.0 / 15, 8.0 / 15) }
+        result.setMovementClips(walk: named("walk", result.walk), run: named("run", result.run),
+                                sprint: named("sprint", result.sprint), idle: named("idle", result.idle), block: block)
+        result.turn = NativeFootAnimationStyle.radiansPerSecond(headingChange: ped.turn)
         return result
     }
 }
@@ -71,6 +80,11 @@ final class NativeFootAnimationDefinitions {
 /// flinch, scripted actions and death. Distances come from ANP3 bone-zero
 /// tracks, including cycle wrap, rather than a native metres/second stride.
 final class NativeFootAnimation {
+    /// Existing four-part animation wire format. This marker describes the
+    /// airborne association; it must not become rooted ledge action 20.
+    static let obstacleJumpWireAnimation = "ped/climb_jump/o/0"
+    /// Hold the non-looping fall association until the foot task releases it.
+    static let fallingWireAnimation = "ped/fall_fall/h/0"
     struct GunAim { var pitch: Double = 0; var yaw: Double = 0 }
     struct GunControl { var fire = false; var aim = false; var held = false; var pushed = false; var ready = true }
     struct Input {
@@ -163,8 +177,11 @@ final class NativeFootAnimation {
     private var directionWeights = SIMD4<Double>.zero
     private var directionTargets = SIMD4<Double>.zero
     private var strafePhase: Double = 0
-    private var airWeights = SIMD3<Double>.zero
-    private var airTimes = SIMD3<Double>.zero
+    private var airWeights = SIMD4<Double>.zero
+    private var airTimes = SIMD4<Double>.zero
+    /// Only the admitted obstacle-jump air association owns this interval.
+    /// A rooted climbing script is a separate movement task.
+    var climbJumpActive: Bool { airWeights.w > 0 && airTimes.w < duration("ped/climb_jump") }
     private var airTime: Double = 0
     private var fell = false
     private var stoppedRatio: Double = 0
@@ -226,7 +243,7 @@ final class NativeFootAnimation {
     var onStep: ((String) -> Void)?
 
     static let actions: [String: String] = [
-        "jump":"jump_glide", "glide":"fall_glide", "fall":"fall_fall",
+        "jump":"jump_glide", "glide":"fall_glide", "fall":"fall_fall", "climbJump":"climb_jump",
         "launch":"jump_launch", "launchR":"jump_launch_r", "getUp":"getup", "getUpFront":"getup_front",
         "land":"jump_land", "fallLand":"fall_land", "collapse":"fall_collapse", "fallFront":"fall_front",
         "stop":"run_stop", "stopR":"run_stopr", "crouch":"weapon_crouch", "crouchFwd":"guncrouchfwd", "crouchBwd":"guncrouchbwd",
@@ -433,6 +450,7 @@ final class NativeFootAnimation {
         return duration(clip)
     }
     @discardableResult func launch() -> Double {
+        airWeights.w=0;airTimes.w=0
         // Use the last evaluated gait associations. Idle/random initialization
         // alone is not an active association and cannot select the launch foot.
         var weight = gaitAssociationWeights.z
@@ -530,8 +548,8 @@ final class NativeFootAnimation {
         if var prior = priorWeapon { prior.fade -= 8 * dt; priorWeapon = prior.fade <= 0 ? nil : prior }
         let priorHeld = priorWeapon.map { $0.held * $0.fade } ?? 0
         let priorGuard = priorWeapon.flatMap { $0.definition.clip("guardIdle") == nil ? nil : $0.guarding * $0.fade } ?? 0
-        let airKinds = ["jump","glide","fall"], airRates = [8.0,4,4]
-        for index in 0..<3 {
+        let airKinds = ["jump","glide","fall","climbJump"], airRates = [8.0,4,4,8]
+        for index in 0..<4 {
             airWeights[index] = fade(airWeights[index], input.air == airKinds[index], airRates[index], 6)
             airTimes[index] = airWeights[index] > 0 ? airTimes[index] + dt : 0
         }
@@ -634,7 +652,7 @@ final class NativeFootAnimation {
                 travel += displacement(clip, previous * length, crouchPhase * length, wrapped) * (crouch * crouchMoving)
             }
         } else { crouchVelocity = 0; crouchMoving = 0; crouchClip = nil }
-        for index in 0..<3 {
+        for index in 0..<4 {
             if let clip = named(airKinds[index]), airWeights[index] > 0 { add(clip, min(airTimes[index], duration(clip)), airWeights[index], replace: true) }
         }
         if let current = action, let down = current.down, current.time >= duration(current.clip) {

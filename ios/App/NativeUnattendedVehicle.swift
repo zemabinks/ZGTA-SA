@@ -14,6 +14,7 @@ final class NativeUnattendedVehicle {
     let bike:NativeBikeDynamics?
     let damage:NativeVehicleDamage
     var fallen=false
+    var towingBody:SwiftRapierWorld.BodyID?
     var onSparks:((NativeVehicleDamage.Event,NativeVehicleDamage.Body)->Void)?
     var random:()->Double={Double.random(in:0..<1)}
     private(set) var speedWas:V?
@@ -92,11 +93,15 @@ final class NativeUnattendedVehicle {
         guard let current=state else{return}
         car?.setTyres(damage.wheels);bike?.setTyres(damage.wheels)
         speedWas=V(current.linearVelocity)
-        let input=Self.controls(velocity:speedWas!,wetness:wetness,held:held,fallen:fallen)
+        var input=Self.controls(velocity:speedWas!,wetness:wetness,held:held,fallen:fallen)
+        if held,let towingBody,let parent=world.bodyState(towingBody) {
+            input.movingTow=parent.linearVelocity != .zero
+        }
         let state=NativeVehicleDynamics.BodyState(position:V(current.position),rotation:Self.quaternion(current.rotation),linearVelocity:V(current.linearVelocity),angularVelocity:V(current.angularVelocity))
         let ray:(V,V,Double)->NativeVehicleDynamics.RayHit? = {[world,body] origin,direction,distance in
             guard let hit=world.raycast(origin:SIMD3<Float>(origin),direction:SIMD3<Float>(direction),distance:Float(distance),excludingBody:body) else{return nil}
-            return .init(distance:Double(hit.distance),normal:V(hit.normal),surface:hit.coarseSurface,material:hit.coarseMaterial)
+            let velocity=hit.body.flatMap { world.velocity(at:hit.point,of:$0) }.map { V($0) } ?? .zero
+            return .init(distance:Double(hit.distance),normal:V(hit.normal),surface:hit.coarseSurface,material:hit.coarseMaterial,surfaceVelocity:velocity)
         }
         let gravity=world.legacyGravity.map(Double.init)
         let result=bike?.step(delta:delta,input:input,body:state,gravity:gravity,raycast:ray) ?? car!.step(delta:delta,input:input,body:state,gravity:gravity ?? 0.008,raycast:ray)

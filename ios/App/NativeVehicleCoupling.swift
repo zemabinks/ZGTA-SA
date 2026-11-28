@@ -143,7 +143,7 @@ final class NativeVehicleCoupling {
                 }
                 break
             }
-            guard let promoted=ground?.haulOtherVehicle(id:link.trailer),let other=promoted.body,other != body else{break}
+            guard let promoted=ground?.haulOtherVehicle(id:link.trailer,towingBody:body),let other=promoted.body,other != body else{break}
             guard let joint=world.createSphericalJoint(body1:body,body2:other,anchor1:SIMD3<Float>(bar),anchor2:SIMD3<Float>(hook),contactsEnabled:false) else{
                 ground?.unhaulOtherVehicle(id:link.trailer);break
             }

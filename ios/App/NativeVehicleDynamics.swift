@@ -78,11 +78,15 @@ final class NativeVehicleDynamics {
         let normal: Vector
         var surface = 2
         var material = -1
+        /// Rapier world-space contact velocity in units/s, including body rotation.
+        var surfaceVelocity = Vector.zero
     }
     struct Input {
         struct Drive {var throttle=0.0,steer=0.0;var handbrake=false;var accelerate:Double?,brake:Double?;var pedals:SIMD2<Double>?}
         var throttle = 0.0, steer = 0.0, lean = 0.0
         var handbrake = false, abandoned = false, pad = false
+        /// A physical tow parent's linear motion suppresses the idle stop.
+        var movingTow = false
         var riderless = false, hop = false
         var accelerate: Double? = nil, brake: Double? = nil
         var pedals: SIMD2<Double>? = nil
@@ -181,6 +185,7 @@ final class NativeVehicleDynamics {
         let index: Int, front: Bool, left: Bool
         let radius: Double, spring: Double, length: Double, start: Vector
         var compression = 1.0, counts = 0.0, state = 0, offset: Double
+        var groundVelocity = Vector.zero
         var point = Vector.zero, normal = Vector(0,1,0)
         var surface = 2, material = -1, tyre = 0
         var spin = 0.0, road = 0.0
@@ -510,12 +515,14 @@ final class NativeVehicleDynamics {
         for wheel in wheels {
             let offset = input.suspensionOffsets.indices.contains(wheel.index) ? input.suspensionOffsets[wheel.index] : 0
             let start = orientation.act(wheel.start - Vector(0,configuration.origin + offset,0)) + place
+            wheel.groundVelocity = .zero
             let contact = flight?.gearUp == true ? nil : raycast(start, -up, wheel.length)
             if let hit = contact, wheel.tyre < 2 {
                 var fraction = hit.distance / wheel.length
                 if wheel.tyre == 1 && 100 > floor(random() * (floor(40 * Swift.abs(simd_dot(move, forward))) + 98)) {
                     fraction = min(1, fraction + wheel.radius / wheel.length / 4)
                 }
+                wheel.groundVelocity = hit.surfaceVelocity / 50
                 wheel.point = start - up * hit.distance - place
                 wheel.normal = hit.normal; wheel.surface = hit.surface; wheel.material = hit.material
                 let radiusShare = 1 - wheel.spring / wheel.length
@@ -530,6 +537,7 @@ final class NativeVehicleDynamics {
                     let radiusShare = 1 - wheel.spring / wheel.length
                     wheel.compression = min(1,(distance / wheel.length - radiusShare) / (1 - radiusShare))
                     wheel.offset = min(table.upper,table.upper + wheel.radius - distance) - offset
+                    wheel.groundVelocity = .zero
                     wheel.point = start - up * distance - place; wheel.normal = Vector(0,1,0); wheel.surface = 2
                 }
             }
@@ -574,7 +582,7 @@ final class NativeVehicleDynamics {
             push(normal * force, at: wheel.point)
         }
         for wheel in wheels where wheel.compression < 1 {
-            contactSpeeds[wheel.index] = speed(at: wheel.point)
+            contactSpeeds[wheel.index] = speed(at: wheel.point) - wheel.groundVelocity
             if wheel.normal.y > 0.35 { dampingDirections[wheel.index] = -wheel.normal }
         }
         for wheel in wheels where wheel.compression < 1 {
@@ -594,7 +602,7 @@ final class NativeVehicleDynamics {
         for wheel in wheels {
             contactPoints[wheel.index] = wheel.compression >= 1 ?
                 orientation.act(wheel.start - Vector(0,configuration.origin + wheel.length,0)) : wheel.point
-            contactSpeeds[wheel.index] = speed(at: contactPoints[wheel.index])
+            contactSpeeds[wheel.index] = speed(at: contactPoints[wheel.index]) - wheel.groundVelocity
         }
         let forwardSpeed = simd_dot(move, forward), brakeForce = gearbox.brake * braking * stepSize
         var grounded = 0, drivenContacts = 0
@@ -682,7 +690,7 @@ final class NativeVehicleDynamics {
             } else if steer != 0 && allows(forward, steer) { pushTurn(right * (steer * amount), at: bodyCentre + up) }
             if lean != 0 && allows(right, lean) { pushTurn(up * (lean * amount), at: bodyCentre + forward) }
         }
-        if gas == 0 && !(flight != nil && originalInput.throttle != 0) && table.model != 539 && Swift.abs(move.x) < 0.0045 && Swift.abs(move.y) < 0.0045 && Swift.abs(move.z) < 0.0045 && wheels.contains(where: { $0.compression < 1 }) {
+        if gas == 0 && !input.movingTow && !(flight != nil && originalInput.throttle != 0) && table.model != 539 && Swift.abs(move.x) < 0.0045 && Swift.abs(move.y) < 0.0045 && Swift.abs(move.z) < 0.0045 && wheels.contains(where: { $0.compression < 1 }) {
             move = .zero; turn.y = 0
         }
         if wheels.count < 3 && buoyancy?.hasBoat != true && configuration.kind != "trailer" {

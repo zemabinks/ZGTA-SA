@@ -1,0 +1,305 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import CryptoKit
+import Foundation
+import Darwin
+
+/// Reads the PC sound bank table and its uncompressed, signed 16-bit mono samples.
+/// Bank/slot IDs below are the supported cars' independently observed audio routing.
+enum NativeOriginalVehicleSFX {
+    struct Voice {
+        let runUp: Int, idle: Int, horn: Int, hornPitch: Double
+    }
+    struct Sample: Equatable {
+        let wav: Data, frames: Int, rate: Int, loop: Int
+    }
+    struct Library {
+        let samples: [String:Sample]
+        var receiptDigest = Data()
+        var sourceTables = Data()
+        var format = ""
+    }
+    static let currentFormat = "VSF7"
+
+    static func verifiedUpgrade(_ data: Data, for base: Library) throws -> Library {
+        let library = try decode(data)
+        guard library.format == currentFormat, base.receiptDigest.count == 32,
+              library.sourceTables == base.sourceTables,
+              base.samples.allSatisfy({ library.samples[$0.key] == $0.value }) else {
+            throw Failure("the selected disc does not match the installed original sounds")
+        }
+        return library
+    }
+
+    private static let familySedan = Voice(runUp: 95, idle: 94, horn: 7, hornPitch: 1.122)
+    private static let previousVoices = [404: familySedan, 492: familySedan,
+        411: Voice(runUp: 38, idle: 37, horn: 8, hornPitch: 1.122),
+        420: Voice(runUp: 87, idle: 86, horn: 5, hornPitch: 1.122),
+        438: Voice(runUp: 26, idle: 25, horn: 4, hornPitch: 1.059)]
+    private static let vsf4Voices = previousVoices.merging([
+        445: Voice(runUp: 87, idle: 86, horn: 3, hornPitch: 1),
+        467: Voice(runUp: 17, idle: 16, horn: 2, hornPitch: 1),
+        560: Voice(runUp: 87, idle: 86, horn: 7, hornPitch: 1.189),
+        596: Voice(runUp: 87, idle: 86, horn: 2, hornPitch: 1.059),
+    ]) { first, _ in first }
+    static let voices = vsf4Voices.merging([
+        468: Voice(runUp: 48, idle: 47, horn: 6, hornPitch: 0.891),
+    ]) { first, _ in first }
+    static let propellerBanks = [460: 120, 476: 53, 511: 134, 512: 120, 513: 53, 553: 134, 593: 120]
+    static let helicopterBanks = [417: 12, 425: 12, 447: 104, 469: 104, 487: 85, 488: 85, 497: 85, 548: 12, 563: 12]
+    static let jets = [519, 520, 577, 592]
+    static let jetSamples = [10, 11, 14, 26]
+    static let boatBanks = Dictionary(uniqueKeysWithValues: [430, 446, 452, 453, 454, 472, 473, 484, 493, 595].map { ($0, 21) })
+    struct SpecialVoice {
+        let kind: String
+        let bank: Int
+        var horn: Int = -1
+        var hornPitch: Double = 1
+    }
+    static let specialVoices = [
+        441: SpecialVoice(kind: "rcCar", bank: 118), 564: SpecialVoice(kind: "rcCar", bank: 112),
+        464: SpecialVoice(kind: "rcPlane", bank: 106), 465: SpecialVoice(kind: "rcHeli", bank: 108),
+        501: SpecialVoice(kind: "rcHeli", bank: 108), 539: SpecialVoice(kind: "hover", bank: 77),
+        457: SpecialVoice(kind: "golf", bank: 63, horn: 1, hornPitch: 1.26)
+    ]
+    static let sirens = ["wail": "74_10", "yelp": "74_11"]
+    private static let header = 4 + 400 * 12
+    static let maximumBytes = 4 * 1024 * 1024
+    private static let legacyVoices = previousVoices.filter { [411, 420, 438].contains($0.key) }
+    private static func selections(for vehicles: [Int: Voice]) -> [Int: [Int]] {
+        var slots: [Int:Set<Int>] = [:]
+        for v in vehicles.values {
+            slots[v.runUp,default:[]].formUnion(0...2)
+            slots[v.idle,default:[]].formUnion(0...1)
+            slots[74,default:[]].insert(v.horn)
+        }
+        return slots.mapValues { $0.sorted() }
+    }
+    private static func gameplaySelections(for fleet: [Int: Voice]) -> [Int: Set<Int>] {
+        var slots = selections(for: fleet).mapValues(Set.init)
+        for shot in NativeOriginalEffectRoutes.weapons.values {
+            slots[143, default: []].formUnion(shot.prefix(5).map(Int.init).filter { $0 >= 0 })
+        }
+        for reload in NativeOriginalEffectRoutes.reloads.values {
+            slots[143, default: []].formUnion(reload)
+        }
+        for sound in NativeOriginalEffectRoutes.streams.values {
+            slots[sound.bank, default: []].insert(sound.slot)
+        }
+        return slots
+    }
+    private static func extendedSelections(for fleet: [Int: Voice]) -> [Int: [Int]] {
+        var slots = gameplaySelections(for: fleet)
+        slots[74, default: []].formUnion([10, 11])
+        slots[39, default: []].formUnion(20...24)
+        slots[28, default: []].formUnion(0...2)
+        return slots.mapValues { $0.sorted() }
+    }
+    private static func selectionsWithBoatsAndAircraft() -> [Int: [Int]] {
+        var slots = extendedSelections(for: voices).mapValues(Set.init)
+        // VSF6 contains only the original Dodo and Dinghy banks.
+        slots[120, default: []].formUnion([0, 1])
+        slots[21, default: []].insert(0)
+        slots[138, default: []].formUnion([16, 17])
+        slots[39, default: []].formUnion([3, 66])
+        return slots.mapValues { $0.sorted() }
+    }
+    private static func fleetSelections() -> [Int: [Int]] {
+        var slots = selectionsWithBoatsAndAircraft().mapValues(Set.init)
+        for bank in propellerBanks.values { slots[bank, default: []].formUnion([0, 1]) }
+        for bank in helicopterBanks.values { slots[bank, default: []].formUnion([0, 1, 3]) }
+        slots[138, default: []].insert(3)
+        slots[138, default: []].formUnion(jetSamples)
+        for voice in specialVoices.values {
+            slots[voice.bank, default: []].insert(0)
+            if voice.horn >= 0 { slots[74, default: []].insert(voice.horn) }
+        }
+        return slots.mapValues { $0.sorted() }
+    }
+    struct Failure: LocalizedError {
+        let reason:String
+        init(_ reason:String){self.reason=reason}
+        var errorDescription:String? { "Original vehicle audio: " + reason }
+    }
+    private static func get<T: FixedWidthInteger>(_ data:Data,_ offset:Int,_ type:T.Type) throws -> T {
+        guard offset>=0,offset<=data.count-MemoryLayout<T>.size else { throw Failure("truncated bank field") }
+        return data.withUnsafeBytes { T(littleEndian:$0.loadUnaligned(fromByteOffset:offset,as:T.self)) }
+    }
+    private static func put<T: FixedWidthInteger>(_ number:T, in data:inout Data) {
+        var value=number.littleEndian
+        withUnsafeBytes(of:&value) { data.append(contentsOf:$0) }
+    }
+    static func prepare(packNames: Data, bankLookup: Data, general: URL) throws -> Data {
+        do {
+            return try preparePack(packNames:packNames,bankLookup:bankLookup,url:general,pack:"GENRL",signature:"VSF7",selected:fleetSelections())
+        } catch is Failure {}
+        do {
+            return try preparePack(packNames:packNames,bankLookup:bankLookup,url:general,pack:"GENRL",signature:"VSF6",selected:selectionsWithBoatsAndAircraft())
+        } catch is Failure {}
+        do {
+            return try preparePack(packNames:packNames,bankLookup:bankLookup,url:general,pack:"GENRL",signature:"VSF5",selected:extendedSelections(for: voices))
+        } catch is Failure {}
+        do {
+            return try preparePack(packNames:packNames,bankLookup:bankLookup,url:general,pack:"GENRL",signature:"VSF4",selected:extendedSelections(for: vsf4Voices))
+        } catch is Failure {}
+        do {
+            return try preparePack(packNames:packNames,bankLookup:bankLookup,url:general,pack:"GENRL",signature:"VSF3",
+                                   selected:gameplaySelections(for: previousVoices).mapValues { $0.sorted() })
+        } catch is Failure {}
+        // Compatible older sources may provide the initial road voices only.
+        return try preparePack(packNames:packNames,bankLookup:bankLookup,url:general,pack:"GENRL",signature:"VSF2",selected:selections(for: previousVoices))
+    }
+    static func preparePack(packNames: Data, bankLookup: Data, url: URL, pack: String,
+                            signature: String, selected: [Int:[Int]]) throws -> Data {
+        guard !packNames.isEmpty,packNames.count<=52*256,packNames.count%52==0,
+              !bankLookup.isEmpty,bankLookup.count<=12*4096,bankLookup.count%12==0 else { throw Failure("invalid pack or bank table size") }
+        var generalIndices:[Int]=[]
+        for i in 0..<packNames.count/52 {
+            let field=packNames[(i*52)..<((i+1)*52)]
+            guard let end=field.firstIndex(of:0),let name=String(data:field[..<end],encoding:.ascii) else { throw Failure("unterminated pack name") }
+            if name.uppercased()==pack { generalIndices.append(i) }
+        }
+        guard generalIndices.count==1,let generalIndex=generalIndices.first else { throw Failure(pack+" pack identity is ambiguous or missing") }
+        let fd=Darwin.open(url.path,O_RDONLY|O_NOFOLLOW|O_CLOEXEC)
+        guard fd>=0 else { throw Failure("cannot open "+pack) }
+        defer { Darwin.close(fd) }
+        var info=stat()
+        guard fstat(fd,&info)==0,info.st_mode&S_IFMT==S_IFREG,info.st_size>0,info.st_size<=64*1024*1024 else { throw Failure("unsupported "+pack+" size or type") }
+        let size=Int(info.st_size)
+        func read(_ offset:Int,_ count:Int)throws->Data {
+            guard offset>=0,count>=0,count<=maximumBytes,offset<=size-count else { throw Failure("bank extends beyond "+pack) }
+            var data=Data(count:count)
+            try data.withUnsafeMutableBytes { (bytes:UnsafeMutableRawBufferPointer) in
+                var done=0
+                while done<count {
+                    let n=pread(fd,bytes.baseAddress!.advanced(by:done),count-done,off_t(offset+done))
+                    if n<0,errno==EINTR {continue}
+                    guard n>0 else {throw Failure("short bank read")}
+                    done+=n
+                }
+            }
+            return data
+        }
+        var output=Data(signature.utf8)
+        put(UInt32(selected.values.reduce(0){$0+$1.count}),in:&output)
+        // A caller's outer receipt hashes this entire derivative and associates
+        // it with the selected ISO. These two hashes retain its table identities.
+        output.append(contentsOf:SHA256.hash(data:packNames));output.append(contentsOf:SHA256.hash(data:bankLookup))
+        for bank in selected.keys.sorted() {
+            let row=bank*12
+            guard row+12<=bankLookup.count,Int(bankLookup[row])==generalIndex else { throw Failure("required bank is absent from "+pack) }
+            let position=Int(try get(bankLookup,row+4,UInt32.self)),bytes=Int(try get(bankLookup,row+8,UInt32.self))
+            guard bytes>0,position<=size-header,bytes<=size-position-header else {throw Failure("invalid bank extent")}
+            let meta=try read(position,header),count=Int(try get(meta,0,UInt32.self))
+            guard (1...400).contains(count) else {throw Failure("invalid bank sample directory")}
+            var offsets:[Int]=[]
+            for slot in 0..<count {
+                let start=Int(try get(meta,4+slot*12,UInt32.self))
+                guard start%2==0,start<bytes,offsets.last.map({start>$0}) ?? (start==0) else {throw Failure("overlapping bank samples")}
+                offsets.append(start)
+            }
+            offsets.append(bytes)
+            for slot in selected[bank]! {
+                guard slot<count else {throw Failure("missing vehicle sample")}
+                let entry=4+slot*12,length=offsets[slot+1]-offsets[slot],frames=length/2
+                let rate=try get(meta,entry+8,UInt16.self),loop=try get(meta,entry+4,Int32.self)
+                guard length%2==0,frames>0,rate>=4000,loop >= -1,Int(loop)<frames,
+                      output.count+16+length<=maximumBytes else {throw Failure("invalid sample rate, loop or size")}
+                put(UInt16(bank),in:&output);put(UInt16(slot),in:&output)
+                put(UInt32(rate),in:&output);put(loop,in:&output);put(UInt32(frames),in:&output)
+                output.append(try read(position+header+offsets[slot],length))
+            }
+        }
+        var after=stat()
+        guard fstat(fd,&after)==0,after.st_size==info.st_size,after.st_mtimespec.tv_sec==info.st_mtimespec.tv_sec,
+              after.st_mtimespec.tv_nsec==info.st_mtimespec.tv_nsec,after.st_ctimespec.tv_sec==info.st_ctimespec.tv_sec,
+              after.st_ctimespec.tv_nsec==info.st_ctimespec.tv_nsec else {throw Failure(pack+" changed during conversion")}
+        return output
+    }
+    static func decode(_ data: Data) throws -> Library {
+        if data.starts(with: Data("VSF7".utf8)) {
+            return try decodePack(data, signature: "VSF7", selected: fleetSelections())
+        }
+        if data.starts(with: Data("VSF6".utf8)) {
+            return try decodePack(data, signature: "VSF6", selected: selectionsWithBoatsAndAircraft())
+        }
+        if data.starts(with: Data("VSF1".utf8)) {
+            return try decodePack(data, signature: "VSF1", selected: selections(for: legacyVoices))
+        }
+        if data.starts(with: Data("VSF3".utf8)) {
+            return try decodePack(data, signature: "VSF3", selected: gameplaySelections(for: previousVoices).mapValues { $0.sorted() })
+        }
+        if data.starts(with: Data("VSF4".utf8)) {
+            return try decodePack(data, signature: "VSF4", selected: extendedSelections(for: vsf4Voices))
+        }
+        if data.starts(with: Data("VSF5".utf8)) {
+            return try decodePack(data, signature: "VSF5", selected: extendedSelections(for: voices))
+        }
+        return try decodePack(data, signature: "VSF2", selected: selections(for: previousVoices))
+    }
+    static func decodePack(_ data: Data, signature:String, selected:[Int:[Int]]) throws -> Library {
+        guard data.count>=72,data.count<=maximumBytes,data.starts(with:Data(signature.utf8)),
+              try get(data,4,UInt32.self)==UInt32(selected.values.reduce(0){$0+$1.count}) else {throw Failure("invalid vehicle audio header")}
+        var at=72,samples:[String:Sample]=[:]
+        for bank in selected.keys.sorted() {
+            for slot in selected[bank]! {
+                guard try get(data,at,UInt16.self)==bank,try get(data,at+2,UInt16.self)==slot else {throw Failure("unexpected vehicle sample identity")}
+                let rate=Int(try get(data,at+4,UInt32.self)),loop=Int(try get(data,at+8,Int32.self)),frames=Int(try get(data,at+12,UInt32.self))
+                at+=16
+                guard (4000...65535).contains(rate),frames>0,frames<=(data.count-at)/2,
+                      loop >= -1, loop<frames else {throw Failure("invalid saved sample bounds")}
+                let length=frames*2
+                var wav=Data("RIFF".utf8);put(UInt32(36+length),in:&wav)
+                wav.append(Data("WAVEfmt ".utf8));put(UInt32(16),in:&wav)
+                put(UInt16(1),in:&wav);put(UInt16(1),in:&wav);put(UInt32(rate),in:&wav)
+                put(UInt32(rate*2),in:&wav);put(UInt16(2),in:&wav);put(UInt16(16),in:&wav)
+                wav.append(Data("data".utf8));put(UInt32(length),in:&wav);wav.append(data[at..<at+length])
+                samples["\(bank)_\(slot)"]=Sample(wav:wav,frames:frames,rate:rate,loop:loop)
+                at+=length
+            }
+        }
+        guard at==data.count else {throw Failure("unexpected bytes after last sample")}
+        return Library(samples:samples, receiptDigest: Data(SHA256.hash(data:data)), sourceTables:data.subdata(in:8..<72), format:signature)
+    }
+}
+
+/// Playback routing for the existing native effects mixer. Sample contents
+/// and loop points come exclusively from the disc's bank and lookup table.
+enum NativeOriginalEffectRoutes {
+    struct Loop {
+        let bank: Int, slot: Int
+        let rate: Float, gain: Float
+        var sample: String { "\(bank)_\(slot)" }
+    }
+
+    // Five GENRL bank 143 layers, followed by base pitch, level in dB and
+    // pitch for the final layer. A negative layer disables it.
+    static let weapons: [Int: [Double]] = [
+        22: [52, 53, 6, 7, 8, 1.41421, 0, 1],
+        23: [76, 77, 24, 24, -1, 1, -7, 1],
+        24: [52, 53, 6, 7, 8, 0.94387, 0, 1],
+        25: [73, 74, 21, 22, 23, 1, 0, 1],
+        26: [73, 74, 21, 22, 23, 0.7937, 0, 0.93],
+        27: [73, 74, 21, 22, 23, 1, 0, 1],
+        28: [29, 30, 0, 1, 2, 1, 0, 1],
+        29: [29, 30, 17, 18, 2, 1, 0, 1],
+        30: [33, 53, 3, 4, 5, 1, 0, 1],
+        31: [33, 53, 3, 4, 5, 1, 0, 1],
+        32: [29, 30, 0, 1, 2, 1.25992, 0, 1],
+        33: [52, 53, 26, 27, 23, 0.89, 0, 1],
+        34: [52, 53, 26, 27, 23, 1, 0, 1],
+    ]
+    static let reloads: [Int: [Int]] = [
+        22: [55, 66], 23: [55, 66], 24: [55, 51], 25: [72, 71], 26: [70, 69],
+        27: [72, 71], 28: [85, 84], 29: [85, 84], 30: [32, 31], 31: [32, 31],
+        32: [85, 84], 33: [32, 32], 34: [55, 32],
+    ]
+    static let streams: [String: Loop] = [
+        "minigun": .init(bank: 143, slot: 11, rate: 1, gain: 0.8),
+        "flame": .init(bank: 138, slot: 26, rate: 0.7937, gain: 0.5),
+        "spray": .init(bank: 143, slot: 28, rate: 1, gain: 0.35),
+        "foam": .init(bank: 143, slot: 9, rate: 0.7937, gain: 0.4),
+        "fire": .init(bank: 52, slot: 0, rate: 1, gain: 0.6),
+        "jetIdle": .init(bank: 143, slot: 10, rate: 0.56, gain: 0.3),
+        "jetThrust": .init(bank: 138, slot: 26, rate: 1, gain: 0.45),
+    ]
+}

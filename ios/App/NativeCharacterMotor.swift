@@ -43,6 +43,13 @@ struct NativeCharacterHit {
 struct NativeCharacterMovement {
     var translation: SIMD3<Double>
     var normals: [SIMD3<Double>]
+    var contacts: [NativeCharacterSurface] = []
+}
+
+struct NativeCharacterSurface {
+    var normal: SIMD3<Double>
+    var body: UInt64? = nil
+    var point = SIMD3<Double>.zero
 }
 
 /// Literal state/force translation of archived module 39943.jE. The separate
@@ -70,6 +77,13 @@ final class NativeCharacterMotor {
     private var current: V = .zero
     private var desired: V = .zero
     private var lastNormals: [V] = []
+    /// Contact normals from the resolved motor movement, in Rapier axes.
+    /// External velocity-owning tasks consume these on their next fixed tick,
+    /// including when resource streaming pauses between physical ticks.
+    var collisionNormals: [V] { lastNormals }
+    /// Physical contacts survive an input/streaming pause. The separate
+    /// `pressed` event list can be cleared without losing their response.
+    private(set) var collisionContacts: [NativeCharacterSurface] = []
     private var contactDirection = V.zero
     private var delta: Double = 0
     private(set) var grounded = false
@@ -99,6 +113,7 @@ final class NativeCharacterMotor {
         normal = V(0,1,0); barrier = .zero; carryingBody = nil
         ignoredBodies.removeAll(); avoidedColliders.removeAll()
         current = .zero; desired = .zero; lastNormals.removeAll()
+        collisionContacts.removeAll()
         contactDirection = .zero; delta = 0
     }
     /// These results belong to the most recent actual movement tick. They
@@ -174,7 +189,9 @@ final class NativeCharacterMotor {
         let result = world.movement(center: current+V(0,0.225,0),desired: value,
                                    excludingColliders: avoidedColliders.union([world.walker]),
                                    excludingBodies: ignoredBodies)
-        lastNormals = result.normals; current += result.translation
+        lastNormals = result.normals
+        collisionContacts = result.contacts.isEmpty ? result.normals.map { .init(normal: $0) } : result.contacts
+        current += result.translation
         return result.translation
     }
     private func collidedHorizontally() -> Bool {

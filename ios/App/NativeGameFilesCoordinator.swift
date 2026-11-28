@@ -49,12 +49,13 @@ private final class NativeGameFilesRawStoreService:NativeGameFilesRawService {
 /// App-owned presentation state survives navigation away from Game Files.
 /// All public calls and callbacks use the main thread; installation work does not.
 final class NativeGameFilesCoordinator {
-    static let shared=NativeGameFilesCoordinator(service:NativeGameFilesStoreService(.shared),rawService:NativeGameFilesRawStoreService(.shared),originPreference:.userDefaults,navigationLoader:NativeOriginalNavigationLoader(source:NativeRawResourceStore.shared))
-    enum Kind:String {case importing="Importing prepared resources",verifying="Verifying installed resources",caching="Caching development resources",inspecting="Inspecting ISO source",extracting="Extracting original raw resources",verifyingRaw="Verifying saved raw resources",validatingNavigation="Checking original navigation"}
+    static let shared=NativeGameFilesCoordinator(service:NativeGameFilesStoreService(.shared),rawService:NativeGameFilesRawStoreService(.shared),radioService:NativeGameFilesRawStoreService(.originalRadio),originPreference:.userDefaults,navigationLoader:NativeOriginalNavigationLoader(source:NativeRawResourceStore.shared))
+    enum Kind:String {case importing="Importing prepared resources",verifying="Verifying installed resources",caching="Caching development resources",inspecting="Inspecting ISO source",extracting="Extracting original raw resources",extractingRadio="Installing vehicle radio",verifyingRaw="Verifying saved raw resources",validatingNavigation="Checking original navigation",installingSAMP="Installing the SA-MP add-on",installingSAMPRetailTextures="Installing SA-MP retail textures"}
     struct Activity {let id:UUID;let kind:Kind;var progress:NativeResourceStore.Progress?;var cancelling=false}
     struct State {
         var resources:NativeResourceStore.Snapshot
         var raw=NativeRawResourceStore.Snapshot.empty
+        var radio=NativeRawResourceStore.Snapshot.empty
         // UI draft only: never substitutes for the store's committed origin.
         var requestedOrigin:String?
         var suggestedOrigin:String{requestedOrigin ?? resources.developmentOrigin ?? ""}
@@ -72,12 +73,13 @@ final class NativeGameFilesCoordinator {
         var read:()->String?
         var write:(String)->Void
         static var userDefaults:OriginPreference{
-            let key="gameFiles.lastRequestedOrigin.v1"
+            let key = NativeResourceProfile.current.isolated ? "gameFiles.discQA.lastRequestedOrigin.v1" : "gameFiles.lastRequestedOrigin.v1"
             return .init(read:{UserDefaults.standard.string(forKey:key)},write:{UserDefaults.standard.set($0,forKey:key)})
         }
     }
     private let service:NativeGameFilesService,scope:SecurityScope,rawService:NativeGameFilesRawService?,originPreference:OriginPreference?
     private let navigationLoader:NativeOriginalNavigationLoader?
+    private let radioService:NativeGameFilesRawService?
     private var serviceObserver:UUID?
     private var observers:[UUID:(State)->Void]=[:]
     // An injected coordinator also keeps its asynchronous job and provider
@@ -90,9 +92,10 @@ final class NativeGameFilesCoordinator {
     private(set) var state:State
 
     convenience init(store:NativeResourceStore,scope:SecurityScope=SecurityScope()){self.init(service:NativeGameFilesStoreService(store),scope:scope)}
-    init(service:NativeGameFilesService,scope:SecurityScope=SecurityScope(),rawService:NativeGameFilesRawService?=nil,originPreference:OriginPreference?=nil,navigationLoader:NativeOriginalNavigationLoader?=nil){
-        self.service=service;self.scope=scope;self.rawService=rawService;self.originPreference=originPreference;self.navigationLoader=navigationLoader;state=State(resources:service.snapshot)
+    init(service:NativeGameFilesService,scope:SecurityScope=SecurityScope(),rawService:NativeGameFilesRawService?=nil,radioService:NativeGameFilesRawService?=nil,originPreference:OriginPreference?=nil,navigationLoader:NativeOriginalNavigationLoader?=nil){
+        self.service=service;self.scope=scope;self.rawService=rawService;self.radioService=radioService;self.originPreference=originPreference;self.navigationLoader=navigationLoader;state=State(resources:service.snapshot)
         state.raw=rawService?.snapshot ?? .empty
+        state.radio=radioService?.snapshot ?? .empty
         state.requestedOrigin=originPreference?.read().flatMap(Self.normalizedOrigin)?.absoluteString
         serviceObserver=service.observe{[weak self] snapshot in
             guard let self else{return};self.onMain{self.state.resources=snapshot;self.publish()}
@@ -100,7 +103,9 @@ final class NativeGameFilesCoordinator {
     }
     deinit {if let serviceObserver{service.removeObserver(serviceObserver)}}
     @discardableResult func observe(_ update:@escaping(State)->Void)->UUID {
-        precondition(Thread.isMainThread);let id=UUID();observers[id]=update;update(state);return id
+        precondition(Thread.isMainThread)
+        if !state.busy, let radioService { state.radio = radioService.snapshot }
+        let id=UUID();observers[id]=update;update(state);return id
     }
     func removeObserver(_ id:UUID){precondition(Thread.isMainThread);observers.removeValue(forKey:id)}
     private func onMain(_ action:@escaping()->Void){if Thread.isMainThread{action()}else{DispatchQueue.main.async(execute:action)}}
@@ -142,16 +147,61 @@ final class NativeGameFilesCoordinator {
         let cancel=service.importFolder(folder,progress:{[weak self] in self?.progress($0,id:id)},completion:{[weak self] in self?.finish($0,id:id)})
         attach(cancel,to:id);return true
     }
+    @discardableResult func importSAMPAddOn(_ folder: URL) -> Bool {
+        importSAMPResource(from: folder, kind: .installingSAMP, totalSteps: 4,
+                           success: { "SA-MP add-on installed. \($0) static models have matching model and texture files." },
+                           run: NativeSAMPInstalledAddOn.install)
+    }
+
+    @discardableResult func importSAMPRetailTextures(_ iso: URL) -> Bool {
+        importSAMPResource(from: iso, kind: .installingSAMPRetailTextures, totalSteps: 3,
+                           success: { "Saved \($0) original retail texture dictionaries for SA-MP." },
+                           run: NativeSAMPInstalledAddOn.installRetailTextures)
+    }
+
+    private func importSAMPResource(from source: URL, kind: Kind, totalSteps: Int, success: @escaping (Int) -> String,
+                                    run: @escaping (URL, URL, NativeISOExtraction.Cancellation, (Int, String) -> Void) throws -> Int) -> Bool {
+        guard let id = start(kind, source: source) else { return false }
+        let operation = NativeISOExtraction.Cancellation()
+        attach({ operation.cancel() }, to: id)
+        inspectionQueue.async { [weak self] in
+            let outcome = Result {
+                try run(source, NativeSAMPInstalledAddOn.root, operation) { completed, step in
+                    self?.progress(.init(phase: kind.rawValue, completedFiles: completed, totalFiles: totalSteps,
+                                         completedBytes: 0, totalBytes: 0, currentPath: step), id: id)
+                }
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.state.activity?.id == id else { return }
+                self.cancellation = nil
+                self.releaseSource?()
+                self.releaseSource = nil
+                self.state.activity = nil
+                self.activeLifetime = nil
+                switch outcome {
+                case .success(let count):
+                    self.state.message = success(count)
+                    self.state.failed = false
+                case .failure(let error):
+                    self.state.message = operation.isCancelled ? "SA-MP resource installation cancelled." : error.localizedDescription
+                    self.state.failed = !operation.isCancelled
+                }
+                self.publish()
+            }
+        }
+        return true
+    }
+
     @discardableResult func verifyInstalled()->Bool{
         guard let id=start(.verifying)else{return false}
         let cancel=service.verify(progress:{[weak self] in self?.progress($0,id:id)},completion:{[weak self] in self?.finish($0,id:id)})
         attach(cancel,to:id);return true
     }
-    @discardableResult func extractRawISO(_ source:URL)->Bool{
+    @discardableResult func extractRawISO(_ source:URL,radioOnly:Bool=false)->Bool{
         precondition(Thread.isMainThread)
-        guard let rawService else{return rawUnavailable()}
-        guard let id=start(.extracting,source:source)else{return false}
-        let cancel=rawService.extractISO(source,progress:{[weak self] in self?.progress($0,id:id)},completion:{[weak self] in self?.finishRaw($0,id:id)})
+        guard let selected = radioOnly ? radioService : rawService else{return rawUnavailable()}
+        guard let id=start(radioOnly ? .extractingRadio : .extracting,source:source)else{return false}
+        let cancel=selected.extractISO(source,progress:{[weak self] in self?.progress($0,id:id)},completion:{[weak self] in self?.finishRaw($0,id:id)})
         attach(cancel,to:id);return true
     }
     @discardableResult func verifyRawResources()->Bool{
@@ -168,13 +218,20 @@ final class NativeGameFilesCoordinator {
     private func finishRaw(_ result:Result<NativeRawResourceStore.Snapshot,Error>,id:UUID){onMain{[weak self] in
         guard let self,self.state.activity?.id==id else{return}
         let cancelling=self.state.activity?.cancelling==true
+        let radio = self.state.activity?.kind == .extractingRadio
         self.cancellation=nil;self.releaseSource?();self.releaseSource=nil;self.state.activity=nil;self.activeLifetime=nil
         switch result {
+        case .success(let snapshot) where radio:
+            self.state.radio=snapshot
+            self.state.failed=false
+            self.state.message="Vehicle radio installed. In a hosted car, use the radio control to play original station recordings in archive order."
         case .success(let snapshot):
             self.state.raw=snapshot;self.state.failed=false
             self.state.message=(cancelling ? "The raw operation completed before cancellation took effect. ":"")+"Raw resources prepared and checked. Supported original radio can be used with prepared native resources. Native conversion is still required for the remaining raw resources; no playable installation was activated."
         case .failure(let error):
-            self.state.raw=self.rawService?.snapshot ?? .empty;self.state.failed = !cancelling
+            if radio { self.state.radio=self.radioService?.snapshot ?? .empty }
+            else { self.state.raw=self.rawService?.snapshot ?? .empty }
+            self.state.failed = !cancelling
             self.state.message=cancelling ? "Raw operation cancelled. Previously saved raw and installed resources are preserved.":error.localizedDescription
         }
         self.publish()

@@ -60,6 +60,19 @@ final class NativeOriginalWorldArsenal {
         clear(); time = 0; synchronized = false; acknowledgedSignature = ""
         lastSent = -.infinity; lastCheck = -.infinity; stagedReturn = nil; stagedAt = 0
     }
+    func restoreOfflineRounds(_ rows: [(id: Int, clip: Int, reserve: Int)], selected: Int) {
+        var restored = Array<Item?>(repeating: nil, count: slots.count)
+        for row in rows {
+            guard let definition = definitions[row.id], definition.usesAmmo, definition.slot > 0,
+                  (0...definition.capacity).contains(row.clip), (0...9_999).contains(row.reserve),
+                  row.clip + row.reserve > 0 else { continue }
+            guard restored[definition.slot] == nil else { return }
+            restored[definition.slot] = Item(id: row.id, slot: definition.slot, clip: row.clip, reserve: row.reserve)
+        }
+        clear()
+        slots = restored
+        _ = take(selected)
+    }
     @discardableResult func give(_ id: Int, amount: Double = 500) -> Bool {
         guard id != 0, let definition = definitions[id] else { return false }
         let amount = definition.usesAmmo ? max(1,min(9999,Int(max(1,min(9999,(amount.isFinite ? amount : 0).rounded(.toNearestOrAwayFromZero)))))) : 1

@@ -106,6 +106,12 @@ final class NativeOtherVehicles {
     private var now=0.0
     init(world:SwiftRapierWorld){self.world=world}
     func load(_ definitions:[String:NativeGroundVehicle.Definition]){clear();self.definitions=definitions}
+    /// The ISO map owns a separate renderer. Replacing one installed model keeps
+    /// other cars and their existing contact bodies alive.
+    func setInstalledDefinition(_ definition: NativeGroundVehicle.Definition?, model: String) {
+        for id in order.filter({ entries[$0]?.model == model }) { remove(id) }
+        definitions[model] = definition
+    }
     func setCouplingDefinitions(_ profiles:[String:NativeGroundVehicle.CouplingDefinition]) {
         couplingDefinitions=profiles;workingGeneration &+= 1
         for entry in entries.values{applyWorkingCollisionPose(entry);updateTrailerSupport(entry)}
@@ -163,6 +169,7 @@ final class NativeOtherVehicles {
             let model=String(source.code.split(separator:".").first ?? "")
             guard let definition=definitions[model],source.position.x.isFinite,source.position.y.isFinite,source.position.z.isFinite,
                   source.heading.isFinite,source.pitch.isFinite,source.roll.isFinite else{continue}
+            let installedRail = definition.trainConfiguration != nil && definition.configuration.wheels.isEmpty
             // A locally simulated body survives distance culling until the
             // source rest/fall demotion rules have run below.
             if entries[source.id]?.rig == nil && simd_distance(source.position,viewer)>=160{continue}
@@ -194,13 +201,14 @@ final class NativeOtherVehicles {
                         }
                     } else {
                         entry.target=Self.pose(source)
-                        entry.floorAligned=false
+                        entry.floorAligned=installedRail
                     }
                     entry.lastRaw=source
                 }
             } else {
                 let entry=Entry(source,model:model,definition:definition,pose:Self.pose(source));entries[source.id]=entry;order.append(source.id)
-                if !source.occupied && source.pitch==0 && source.roll==0 {
+                entry.floorAligned = installedRail
+                if !installedRail && !source.kept && !source.occupied && source.pitch==0 && source.roll==0 {
                     // ej initially has no asynchronously loaded model: its
                     // exact fallback probe dimensions are1.6m and.8m.
                     entry.floorAligned=align(&entry.pose,heading:-Double(source.heading),definition:nil)
@@ -235,7 +243,7 @@ final class NativeOtherVehicles {
                 entry.rotor=NativeFlightDynamics.stoppedTurning(kind:entry.definition.configuration.kind,amount:entry.rotor,ticks:50*delta)
             }
             if entry.rig == nil {
-                if !entry.floorAligned && !entry.source.occupied && entry.source.pitch==0 && entry.source.roll==0 {
+                if !entry.floorAligned && !entry.source.kept && !entry.source.occupied && entry.source.pitch==0 && entry.source.roll==0 {
                     // Collision cells can arrive after the first native row.
                     // Retry the same four source probes once geometry exists.
                     entry.floorAligned=align(&entry.target,heading:-Double(entry.source.heading),definition:entry.definition)
@@ -379,7 +387,7 @@ final class NativeOtherVehicles {
     }
     /// Confirmed coupling pins the actual solver; distance/rest must not turn
     /// one end of a live joint into a replacement kinematic body.
-    @discardableResult func haul(_ id:String)->Bool {
+    @discardableResult func haul(_ id:String,towingBody:SwiftRapierWorld.BodyID?=nil)->Bool {
         guard let entry=entries[id],entry.health>0,!entry.source.occupied,!entry.source.foreignAI,!entry.source.kept,
               entry.definition.configuration.kind != "train" else{return false}
         // The archived haul transition creates a fresh solver at the current
@@ -392,10 +400,12 @@ final class NativeOtherVehicles {
         }
         entry.hauled=true;promote(entry)
         guard entry.rig != nil else{entry.hauled=false;return false}
+        entry.rig?.towingBody=towingBody
         entry.rest=0;rebuildColliders();return true
     }
     func unhaul(_ id:String) {
         guard let entry=entries[id],entry.hauled else{return}
+        entry.rig?.towingBody=nil
         entry.hauled=false;entry.rest=0
         updateTrailerSupport(entry);rebuildColliders()
         // Retain the current body/velocities; ordinary unattended rest rules

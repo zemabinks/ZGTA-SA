@@ -21,6 +21,8 @@ zgta_installer_limits zgta_installer_default_limits(void);
 /* Metadata only; source is opened O_RDONLY. Call serially per handle. The
  * cancellation callback/zgta_installer_cancel may run on another thread. */
 zgta_installer *zgta_installer_open_iso(const char *iso_path,const zgta_installer_limits *limits,zgta_installer_cancelled cancelled,void *context,char *error,size_t error_capacity);
+/* Index ordinary files on an ISO9660 volume without interpreting containers. */
+zgta_installer *zgta_installer_open_volume(const char *iso_path,const zgta_installer_limits *limits,zgta_installer_cancelled cancelled,void *context,char *error,size_t error_capacity);
 void zgta_installer_close(zgta_installer *handle);
 void zgta_installer_cancel(zgta_installer *handle);
 uint32_t zgta_installer_entry_count(const zgta_installer *handle);

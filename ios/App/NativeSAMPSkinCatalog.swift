@@ -31,6 +31,22 @@ struct NativeSAMPSkinCatalog {
         }
         mappings=result;activityProfiles=profiles
     }
+    /// These IDs come from the converted ISO pedestrian receipts used by the
+    /// installed renderer. Its own catalog keeps the original ID namespace.
+    init(installedModels: [Int: String], hasCompositePlayer: Bool = false) throws {
+        guard !installedModels.isEmpty, installedModels.count <= (hasCompositePlayer ? 312 : 311) else { throw Error.invalid }
+        var rows: [Int: Mapping] = [:]
+        for (id, name) in installedModels {
+            guard (id == 0 ? (hasCompositePlayer && name == "null") : (1...311).contains(id) && name != "null"),
+                  (1...40).contains(name.utf8.count),
+                  name.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 95 })
+            else { throw Error.invalid }
+            rows[id] = Mapping(legacyID: id, nativeID: id, model: name)
+        }
+        sourceIdentity = nil
+        mappings = rows
+        activityProfiles = [:]
+    }
     private static func integer(_ value:Any?)->Int?{
         guard let number=value as?NSNumber,CFGetTypeID(number) != CFBooleanGetTypeID(),number.doubleValue.isFinite,
               let value=Int(exactly:number.doubleValue)else{return nil};return value

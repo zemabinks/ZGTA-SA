@@ -219,6 +219,12 @@ final class SwiftRapierWorld {
             linearVelocity: SIMD3(result[7], result[8], result[9]),
             angularVelocity: SIMD3(result[10], result[11], result[12]))
     }
+    /// Actual body velocity at a world point, including its mass-centre offset.
+    func velocity(at point: SIMD3<Float>, of id: BodyID) -> SIMD3<Float>? {
+        var value = [Float](repeating: 0, count: 3)
+        guard zgtaphys_body_velocity_at_point(handle, id, [point.x, point.y, point.z], &value) != 0 else { return nil }
+        return SIMD3(value[0], value[1], value[2])
+    }
     @discardableResult
     func setBodyState(_ state: BodyState, for id: BodyID) -> Bool {
         zgtaphys_body_set_state(handle, id, state.values) != 0

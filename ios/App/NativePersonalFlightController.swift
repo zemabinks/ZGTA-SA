@@ -23,6 +23,24 @@ final class NativePersonalFlightController {
     var pitch:Double {flying ? jetPitch:lean*Self.radians}
     var roll:Double {flying ? jetRoll:chuteRoll*Self.radians}
     var linearVelocity:V {flying ? velocity:V(velocity.x,rise,velocity.z)}
+    /// The collision motor owns contact resolution. Retire only speed into
+    /// its surfaces; preserve tangential motion and movement away from them.
+    func resolveCollision(normals:[V]) {
+        for normal in normals {resolveCollision(normal:normal)}
+    }
+    func resolveCollision(normal:V,surfaceVelocity:V = .zero) {
+        guard on else{return}
+        let size=simd_length_squared(normal)
+        guard size.isFinite,size>1e-12 else{return}
+        let inward=simd_dot(linearVelocity-surfaceVelocity,normal)
+        guard inward<0 else{return}
+        let resolved=linearVelocity-normal*(inward/size)
+        if flying {velocity=resolved}
+        else {velocity=V(resolved.x,0,resolved.z);rise=resolved.y}
+    }
+    func setFacing(_ angle: Double) {
+        if on, angle.isFinite { heading = angle }
+    }
     func wear(_ value:Bool) {
         worn=value;if !value {flying=false}
         jetPitch=0;jetRoll=0;jetVertical=0;velocity = .zero
@@ -60,12 +78,13 @@ final class NativePersonalFlightController {
         return ((value.truncatingRemainder(dividingBy:turn)+turn).truncatingRemainder(dividingBy:turn))-Double.pi
     }
     private var axes:(forward:V,right:V) {(V(-sin(heading),0,-cos(heading)),V(cos(heading),0,-sin(heading)))}
-    func step(delta:Double,grounded:Bool=false,heading:Double=0,height:Double?=nil)->Step? {
-        if chuting {return parachuteStep(delta,grounded:grounded)}
+    func step(delta:Double,grounded:Bool=false,heading:Double=0,height:Double?=nil,gravityAcceleration:Double=20)->Step? {
+        let gravity=gravityAcceleration.isFinite ? gravityAcceleration:20
+        if chuting {return parachuteStep(delta,grounded:grounded,gravity:gravity)}
         if chute==State.landed.rawValue {elapsed += delta;if elapsed>=2.17 {chute=0}}
-        return flying ? jetpackStep(delta,grounded:grounded,heading:heading,height:height):nil
+        return flying ? jetpackStep(delta,grounded:grounded,heading:heading,height:height,gravity:gravity):nil
     }
-    private func parachuteStep(_ delta:Double,grounded:Bool)->Step {
+    private func parachuteStep(_ delta:Double,grounded:Bool,gravity:Double)->Step {
         let ticks=25*delta,ease=1-pow(0.95,ticks)
         elapsed += delta
         if chute<=State.diveRight.rawValue {
@@ -74,7 +93,7 @@ final class NativePersonalFlightController {
             let way=axes.forward;forward = -lean/30*32
             let drag=1-pow(0.99,ticks)
             velocity.x += (way.x*forward-velocity.x)*drag;velocity.z += (way.z*forward-velocity.z)*drag
-            let falling=rise-20*delta
+            let falling=rise-gravity*delta
             rise=max(-30,falling*pow(max(0,1-abs(falling)/8750),50*delta))
             maximumFall=max(maximumFall,-rise)
             if abs(x)>0.3125 || abs(y)>0.3125 {
@@ -105,7 +124,7 @@ final class NativePersonalFlightController {
         }
         return Step(move:movement,rise:rising,landed:landing)
     }
-    private func jetpackStep(_ delta:Double,grounded:Bool,heading:Double,height:Double?)->Step? {
+    private func jetpackStep(_ delta:Double,grounded:Bool,heading:Double,height:Double?,gravity:Double)->Step? {
         let ticks=50*delta
         self.heading=Self.angle(self.heading+Self.clamp(Self.angle(heading-self.heading),-9*delta,9*delta))
         let direction=axes
@@ -116,7 +135,9 @@ final class NativePersonalFlightController {
         if stopping {jetRoll=0}
         else if x != 0 {jetRoll=Self.clamp(jetRoll+2.5*(x>0 ? 1:-1)*delta,-1,1)}
         else {jetRoll=abs(jetRoll)<=5*delta ? 0:jetRoll-5*(jetRoll>0 ? 1:-1)*delta}
-        var force=V(0,-20,0)
+        // Ambient gravity is server-controlled; nominal, full, strafe and
+        // braking thrust keep their independent original tuning below.
+        var force=V(0,-gravity,0)
         if stopping {
             force.y += 20
             let speed=simd_length(velocity)

@@ -53,8 +53,13 @@ final class NativeVehicleSupportScene:NativeMovingSupport.Scene {
     }
     func body(_ id:UInt64)->NativeMovingSupport.Body? {
         guard let state=world.bodyState(id),let kind=world.bodyKind(id) else{return nil}
+        var originVelocity:V?
+        if kind == .dynamic {
+            guard let value=world.velocity(at:state.position,of:id)else{return nil}
+            originVelocity=V(value)
+        }
         return .init(id:id,position:V(state.position),rotation:NativeUnattendedVehicle.quaternion(state.rotation),dynamic:kind == .dynamic,
-            velocity:V(state.linearVelocity),spin:V(state.angularVelocity))
+            velocity:V(state.linearVelocity),spin:V(state.angularVelocity),originVelocity:originVelocity)
     }
     func ray(origin:V,distance:Double,groups:UInt32)->NativeMovingSupport.Ray? {
         guard let hit=world.raycast(origin:SIMD3<Float>(origin),direction:SIMD3(0,-1,0),distance:Float(distance),groups:groups),let body=hit.body else{return nil}

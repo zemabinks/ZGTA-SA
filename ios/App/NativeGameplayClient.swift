@@ -4,6 +4,7 @@ import Foundation
 /// nonce and world baseline must be ready before gameplay actions are accepted.
 final class NativeGameplayClient {
     private let server:ServerAddress
+    private let session: URLSession
     private(set) var state:[String:Any]=[:]
     private var generation:UInt64=0
     private var connectionGeneration:UInt64=0
@@ -19,7 +20,10 @@ final class NativeGameplayClient {
     }
     var onState:(([String:Any])->Void)?
     var onResult:((String)->Void)?
-    init(server:ServerAddress){self.server=server}
+    init(server: ServerAddress, session: URLSession = .shared) {
+        self.server = server
+        self.session = session
+    }
     deinit {for task in tasks.values{task.cancel()}}
 
     func setConnectionReady(_ ready:Bool) {
@@ -41,7 +45,7 @@ final class NativeGameplayClient {
         guard connectionReady,actionID==nil,refreshID==nil else{return}
         let id=UUID(),epoch=generation,connection=inventoryConnection
         refreshID=id
-        let task=URLSession.shared.dataTask(with:request("api/local/state")) { [weak self] data,response,error in
+        let task=session.dataTask(with:request("api/local/state")) { [weak self] data,response,error in
             let next=data.flatMap{try? JSONSerialization.jsonObject(with:$0) as? [String:Any]}
             DispatchQueue.main.async {
                 guard let self,self.connectionReady,self.generation==epoch,self.inventoryConnection==connection,self.refreshID==id else{return}
@@ -66,7 +70,7 @@ final class NativeGameplayClient {
         var request=request("api/local/action");request.httpMethod="POST"
         request.setValue("application/json",forHTTPHeaderField:"Content-Type")
         request.httpBody=try? JSONSerialization.data(withJSONObject:payload.merging(["action":action]){_,new in new})
-        let task=URLSession.shared.dataTask(with:request) { [weak self] data,response,error in
+        let task=session.dataTask(with:request) { [weak self] data,response,error in
             let body=data.flatMap{try? JSONSerialization.jsonObject(with:$0) as? [String:Any]} ?? [:]
             DispatchQueue.main.async {
                 guard let self,self.connectionReady,self.generation==epoch,self.inventoryConnection==connection,self.actionID==id else{return}

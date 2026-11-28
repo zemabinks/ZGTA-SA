@@ -34,7 +34,65 @@ struct NativeMeleeDefinitions {
             return true
         }
     }
+    struct OriginalUnarmed {
+        let definition: Definition
+        let guardStart, guardEnd, groundRepeat: Double
+
+        init(_ data: Data) throws {
+            let invalid = CocoaError(.fileReadCorruptFile)
+            guard (1...65_536).contains(data.count), let text = String(data: data, encoding: .isoLatin1) else { throw invalid }
+            let rows = text.split(whereSeparator: \.isNewline).map {
+                $0.prefix(while: { $0 != "#" }).split(whereSeparator: \.isWhitespace)
+            }.filter { !$0.isEmpty }
+            let starts = rows.indices.filter { rows[$0] == ["START_COMBO", "UNARMED_1"] }
+            guard starts.count == 1, let start = starts.first,
+                  let end = rows.indices.dropFirst(start + 1).first(where: { rows[$0] == ["END_COMBO"] }) else { throw invalid }
+            var table: [String: [Substring]] = [:]
+            for row in rows[(start + 1)..<end] {
+                guard table.updateValue(Array(row.dropFirst()), forKey: String(row[0])) == nil else { throw invalid }
+            }
+            guard table["ANIMGROUP"] == ["melee_1"], let rangeRow = table["RANGES"], rangeRow.count == 1,
+                  let range = Float(rangeRow[0]), (0.5...4).contains(range),
+                  let flagRow = table["FLAGS"], flagRow.count == 1, flagRow[0].hasPrefix("0x"),
+                  let flags = UInt32(flagRow[0].dropFirst(2), radix: 16), flags & 3 == 3,
+                  let block = table["ABLOCK"], block.count == 2, let a = Double(block[0]), let b = Double(block[1]),
+                  (0...100).contains(a), (a...120).contains(b), let floor = table["AGROUND"], floor.count == 8,
+                  let repeatAt = Double(floor[7]), (0...120).contains(repeatAt) else { throw invalid }
+            func blow(_ row: [Substring]?) throws -> Blow {
+                guard let row, (7...8).contains(row.count), let hit = Double(row[0]), let chain = Double(row[1]),
+                      let radius = Float(row[2]), let damage = Double(row[4]) else { throw invalid }
+                let value = Blow(hit: hit, chain: chain, radius: radius, level: String(row[3]), damage: damage)
+                guard value.valid, chain <= 120, damage <= 1_000 else { throw invalid }
+                return value
+            }
+            let strikes = try ["ATTACK1", "ATTACK2", "ATTACK3"].map { try blow(table[$0]) }
+            let ground = try blow(floor)
+            guard repeatAt < ground.hit else { throw invalid }
+            definition = try .init(id: 0, range: range, blocks: true,
+                combo: .init(group: "melee_1", attacks: strikes, flags: String(flagRow[0])),
+                moving: blow(table["AMOVING"]), ground: ground)
+            guardStart = a / 30
+            guardEnd = b / 30
+            groundRepeat = repeatAt / 30
+        }
+
+        func animation(duration: (String) -> Double?) -> NativeFootWeaponAnimation? {
+            func swing(_ clip: String, _ blow: Blow, repeatAt: Double? = nil) -> NativeFootWeaponAnimation.Swing? {
+                guard let length = duration(clip), length.isFinite, length >= blow.hit / 30 else { return nil }
+                let end = min(length, blow.chain / 30)
+                return .init(clip: clip, loop: .init(start: 0, end: end, fire: blow.hit / 30, every: end, again: repeatAt))
+            }
+            let swings = definition.combo.attacks.enumerated().compactMap { swing("ped/fighta_" + String($0.offset + 1), $0.element) }
+            guard swings.count == 3, let moving = definition.moving.flatMap({ swing("ped/fighta_m", $0) }),
+                  let ground = definition.ground.flatMap({ swing("ped/fighta_g", $0, repeatAt: groundRepeat) }),
+                  (duration("ped/fighta_block") ?? 0) >= guardEnd, (duration("ped/fightidle") ?? 0) > 0 else { return nil }
+            return .init(id: 0, loop: swings[0].loop, crouched: swings[0].loop, twin: false, arm: false,
+                reloads: false, through: true, clips: ["fire": swings[0].clip, "guardIdle": "ped/fightidle", "guardBlock": "ped/fighta_block"],
+                swings: swings, moving: moving, ground: ground, guardAt: guardStart, guardTo: guardEnd, use: "melee", aims: false)
+        }
+    }
     private let entries:[Int:Definition]
+    init(unarmed: OriginalUnarmed) { entries = [0: unarmed.definition] }
     init(data:Data)throws {
         struct Document:Decodable {let version:Int;let weapons:[Definition]}
         let doc=try JSONDecoder().decode(Document.self,from:data)

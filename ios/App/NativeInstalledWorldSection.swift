@@ -1,108 +1,490 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import CoreGraphics
 import Metal
 import simd
 
-extension NativeRenderWareModel {
-    struct Bounds {
-        private(set) var low = SIMD3<Float>(repeating: .infinity)
-        private(set) var high = SIMD3<Float>(repeating: -.infinity)
-        var center: SIMD3<Float> { low + (high - low) * 0.5 }
-        var radius: Float { simd_length(high - low) * 0.5 }
+struct NativeInstalledWalkAvatar {
+    let source: NativeISOAvatarInstallation.Avatar
+    let gpu: NativeRenderWarePedModel.Uploaded
+    let pipelines: NativeRenderWarePedModel.Pipelines
 
-        init() {}
+    let peers: [String: NativeInstalledWalkAvatar]
 
-        init(plan: Plan) throws {
-            self.init()
-            let meshes = plan.geometries.map { mesh in
-                var box = Bounds()
-                for index in mesh.indices { box.extend(to: mesh.vertices[Int(index)].position) }
-                return box
-            }
-            for instance in plan.instances where !plan.geometries[instance.geometry].parts.isEmpty {
-                extend(to: meshes[instance.geometry], transformedBy: instance.frameTransform)
-            }
-            guard radius.isFinite, radius > 0 else { throw Failure.malformed("invalid model bounds") }
+    init(source: NativeISOAvatarInstallation.Avatar, gpu: NativeRenderWarePedModel.Uploaded,
+         pipelines: NativeRenderWarePedModel.Pipelines) {
+        self.source = source
+        self.gpu = gpu
+        self.pipelines = pipelines
+        peers = [:]
+    }
+
+    init(source: NativeISOAvatarInstallation.Avatar, device: MTLDevice, sharedPipelines: NativeRenderWarePedModel.Pipelines? = nil) throws {
+        self.source = source
+        guard let metal = device.makeDefaultLibrary() else { throw NativeRenderWarePedModel.Failure.gpu("missing character shaders") }
+        let pipelines = try sharedPipelines ?? NativeRenderWarePedModel.Pipelines(device: device, library: metal, color: .bgra8Unorm)
+        self.pipelines = pipelines
+        var others: [String: NativeInstalledWalkAvatar] = [:]
+        for peer in source.peers.values {
+            others[peer.modelName] = try .init(source: peer, device: device, sharedPipelines: pipelines)
         }
-
-        private mutating func extend(to point: SIMD3<Float>) {
-            low = simd_min(low, point)
-            high = simd_max(high, point)
-        }
-
-        mutating func extend(to box: Bounds, transformedBy transform: simd_float4x4) {
-            for x in [box.low.x, box.high.x] {
-                for y in [box.low.y, box.high.y] {
-                    for z in [box.low.z, box.high.z] {
-                        let p = transform * SIMD4(x, y, z, 1)
-                        extend(to: SIMD3(p.x, p.y, p.z))
-                    }
-                }
+        peers = others
+        gpu = try .init(plan: source.plan, device: device)
+        let roles = source.locomotion
+        for clip in [roles.idle, roles.walk, roles.run, roles.sprint] {
+            guard gpu.actor.pose(clip: clip, elapsed: 0, library: source.library) != nil else {
+                throw NativeRenderWarePedModel.Failure.incompatible("missing \(clip) pose for the installed character")
             }
+        }
+    }
+}
+
+private struct NativeInstalledJetpack {
+    let mesh: NativeRenderWareModel.Uploaded
+    let nodes: [NativeFlightAssets.Node]
+    let frameByInstance: [Int]
+    let inverseFrames: [simd_float4x4]
+
+    init(_ source: NativeISOWeaponModels.Jetpack, device: MTLDevice) throws {
+        mesh = try .init(plan: source.plan, device: device)
+        frameByInstance = source.frameByInstance
+        nodes = source.frames.map { frame in
+            let matrix = frame.localTransform
+            let values = (0..<4).flatMap { column in (0..<4).map { row in matrix[column][row] } }
+            return NativeFlightAssets.Node(name: frame.name?.lowercased() ?? "", parent: frame.parent, matrix: values)
+        }
+        inverseFrames = try source.frames.map { frame in
+            let determinant = simd_determinant(frame.worldTransform)
+            guard determinant.isFinite, abs(determinant) > 1e-6 else {
+                throw NativeRenderWareModel.Failure.malformed("invalid original jetpack frame")
+            }
+            return simd_inverse(frame.worldTransform)
+        }
+    }
+
+    func encode(_ jet: NativeFlightAnimation.Jet, encoder: MTLRenderCommandEncoder, pipelines: NativeRenderWareModel.Pipelines,
+                matrix: simd_float4x4, transform: simd_float4x4, opacity: Float) throws {
+        let poses = NativeFlightAssets.jetPose(jet, nodes: nodes)
+        guard poses.count == nodes.count else { throw NativeRenderWareModel.Failure.malformed("invalid original jetpack pose") }
+        for (index, draw) in mesh.plan.draws.enumerated() {
+            let frame = frameByInstance[draw.instance]
+            let overrides = NativeRenderWareModel.DrawOverrides(transform: poses[frame] * inverseFrames[frame],
+                                                                tint: SIMD4(1, 1, 1, opacity))
+            try mesh.encode(drawIndex: index, encoder: encoder, pipelines: pipelines,
+                            viewProjection: matrix, modelTransform: transform, overrides: overrides)
         }
     }
 }
 
 /// Local static IPL geometry drawn in GTA coordinates inside the world render pass.
 final class NativeInstalledWorldSection {
-    private struct Draw {
-        let model: NativeRenderWareModel.Uploaded
-        let index: Int
-        let transform: simd_float4x4
-        let center: SIMD3<Float>
+    typealias Doorway = (door: NativeWorldPlacement.EntryExit, arrival: NativeWorldPlacement.EntryExit, room: String?, exteriorDoor: Int)
+
+    struct WeaponPickup {
+        let source: NativeOriginalZoneInitialization.WeaponPickup
+        let weapon: Int
     }
+    private let exteriorGeometry: NativeInstalledWorldGeometry
+    private let interiorRegions: [String: NativeISORegionInstallation.Region]
+    private let interiorGeometry: [String: NativeInstalledWorldGeometry]
+    private let exteriorDoorways: [Doorway]
+    private(set) var activeRoom: String?
+    private(set) var activeExteriorDoor = 0
+    private var activeInteriorDoors: NativeISORegionInstallation.InteriorDoors? {
+        activeRoom.flatMap { interiorRegions[$0]?.interiorDoors }
+    }
+    var activeInterior: Int { Int(activeInteriorDoors?.interior.destinationArea ?? 0) }
+    var hasCompleteExteriorWater: Bool { activeRoom == nil && region.hasCompleteExteriorReceipts }
+    private var geometry: NativeInstalledWorldGeometry {
+        activeRoom.flatMap { interiorGeometry[$0] } ?? exteriorGeometry
+    }
+    var streamIssue: String? { geometry.streamIssue }
+    var residentModelCount: Int { geometry.residentModelCount }
+    var residentPlacementCount: Int { geometry.residentPlacementCount }
+    func trafficSignalLamps(eye: SIMD3<Float>, forward: SIMD3<Float>, matrix: simd_float4x4,
+                            hour: Float, time: TimeInterval) -> [NativeInstalledWorldGeometry.SignalLamp] {
+        geometry.trafficSignalLamps(eye: eye, forward: forward, matrix: matrix, hour: hour, time: time)
+    }
+
+    var startingPoint: SIMD3<Float>? { region.cells.first?.center }
     let summary: String
     private let region: NativeISORegionInstallation.Region
-    private let pipelines: NativeRenderWareModel.Pipelines
-    private let solid: [Draw]
-    private let transparent: [Draw]
-    private let center: SIMD3<Float>
-    private let radius: Float
+    // Accessed only by the renderer's serial RenderWare import queue.
+    private lazy var legacyAddOn = Result { try NativeSAMPInstalledAddOn.open(in: NativeSAMPInstalledAddOn.root) }
+    private lazy var legacyRetailDictionaries: NativeISOModelInstallation.ExactDictionaryIndex = {
+        var index = NativeISOModelInstallation.ExactDictionaryIndex()
+        for source in [region] + Array(interiorRegions.values) {
+            // Complete exterior keeps the pages reachable through each model
+            // even after discarding the installation's conversion lookup table.
+            for page in source.modelPages.values { index.include(page.dictionary) }
+            for page in source.dictionaryPages.values { index.include(page) }
+        }
+        return index
+    }()
+
+    /// Reuse a verified static model and its authored collision from the disc
+    /// installation. A model absent from these receipts needs its own importer.
+    func prepareLegacyStockObject(_ id: Int) throws -> NativeSAMPInstalledAddOn.Asset? {
+        if region.visibilityHours[id] == nil, region.rigidAnimations[id] == nil, !region.tagModelIDs.contains(id),
+           let collision = try region.collisions[id] ?? region.collisionPages[id]?.model() {
+            if let plan = region.models[id] { return .init(plan: plan, collisions: [collision]) }
+            if let page = region.modelPages[id] {
+                return .init(plan: try page.plan(textures: page.dictionary.textures), collisions: [collision])
+            }
+        }
+        return try legacyAddOn.get()?.prepare(id, retailDictionary: { try self.legacyRetailDictionaries.data(named: $0) })
+    }
+    private var verifiedVehicleOrigins: [Int: Float] = [:]
+    private weak var vehicleCoordinateSession: NativeSAMPWorldConnection?
+    var initialVehicleOrigins: [Int: Float] {
+        let indexed = region.vehiclePages.compactMapValues(\.bodyOrigin)
+        return indexed.merging(region.installedVehicles.mapValues(\.bodyOrigin)) { _, resident in resident }
+            .merging(verifiedVehicleOrigins) { _, verified in verified }
+    }
+
+    var unplacedLegacyVehicleRoots: [(model: Int, root: SIMD3<Float>)] {
+        vehicleCoordinateSession?.unplacedVehicleRoots ?? []
+    }
+
+    func trackVehicleOrigins(in session: NativeSAMPWorldConnection) {
+        vehicleCoordinateSession = session
+        session.shouldWaitForVehiclePage = { [weak self] id in
+            guard let self else { return false }
+            let key = String(id)
+            return self.region.vehiclePages[id] != nil && self.roadCars[key] == nil &&
+                !self.unavailableVehicles.contains(key)
+        }
+    }
+
+    func bindInstalledResources(to session: NativeSAMPWorldConnection, avatar: NativeInstalledWalkAvatar) throws -> NativeSAMPSkinCatalog {
+        let skins = try session.installOriginalResources(region: region, avatar: avatar.source, vehicleOrigins: initialVehicleOrigins)
+        trackVehicleOrigins(in: session)
+        return skins
+    }
+    func pedestrianPage(_ id: Int) -> NativeISOAvatarInstallation.PedestrianPage? { region.pedestrianPages[id] }
+    func pedestrianTurningRate(model: String) -> Double? {
+        region.pedestrianHeadingRates[model].map { NativeFootAnimationStyle.radiansPerSecond(headingChange: $0) }
+    }
+    var hasAdditionalPedestrians: Bool { !region.pedestrianPages.isEmpty }
+    func makeCivilianPopulation() -> NativeInstalledCivilianPopulation? {
+        guard let graph = region.roadPaths, let tables = region.population, hasAdditionalPedestrians else { return nil }
+        let models = Dictionary(uniqueKeysWithValues: region.pedestrianPages.values.map { ($0.entry.model, $0.entry.id) })
+        return NativeInstalledCivilianPopulation(graph: graph, tables: tables, models: models)
+    }
+    func makeTrafficPopulation() -> NativeInstalledTrafficPopulation? {
+        guard let graph = region.roadPaths, let tables = region.population else { return nil }
+        var cars: [String: UInt16] = [:]
+        for (id, page) in region.vehiclePages where page.descriptor.sourceClass == "car" {
+            cars[page.descriptor.model] = UInt16(id)
+        }
+        for car in roadCars.values where car.physics?.configuration.kind == "car" {
+            cars[car.source.modelName] = UInt16(car.source.modelID)
+        }
+        return cars.isEmpty ? nil : NativeInstalledTrafficPopulation(graph: graph, tables: tables, models: cars)
+    }
+    var originalHUD: NativeOriginalGameplayHUD.Assets? {region.originalHUD}
+    var installedFootSFX: NativeOriginalFootSFX.Library? { region.installedFootSFX }
+    let installedVehicleSFX: NativeOriginalVehicleSFX.Library?
+    var radarTiles: [Int: Data] { region.radarTiles }
+    var roadPaths: NativeOriginalPathGraph? { region.roadPaths }
+
+    // Only the serial queue reads this lazy value. Prepare it once for this installed world.
+    private let hostedPathQueue = DispatchQueue(label: "zgtasa.installed-hosted-paths", qos: .utility)
+    private lazy var hostedPaths: NativeAmbientPedestrianPaths? = {
+        guard let graph = region.roadPaths, let bytes = try? graph.encodeHostedPedestrianPaths() else { return nil }
+        return try? NativeAmbientPedestrianPaths(data: bytes, expectedCRC: NativeAmbientPedestrianPaths.crc32(bytes))
+    }()
+
+    func matchingHostedPaths(_ hash: String, completion: @escaping (NativeAmbientPedestrianPaths?) -> Void) {
+        hostedPathQueue.async { [weak self] in
+            let paths = self?.hostedPaths
+            let match = paths?.crc32 == hash ? paths : nil
+            DispatchQueue.main.async { completion(match) }
+        }
+    }
+    private lazy var hostedRoads: NativeAmbientTrafficRoads? = {
+        guard let graph = region.roadPaths, let bytes = try? graph.encodeHostedTrafficRoads() else { return nil }
+        return try? NativeAmbientTrafficRoads(data: bytes, expectedCRC: NativeAmbientPedestrianPaths.crc32(bytes))
+    }()
+
+    func matchingHostedRoads(_ hash: String, completion: @escaping (NativeAmbientTrafficRoads?) -> Void) {
+        hostedPathQueue.async { [weak self] in
+            let roads = self?.hostedRoads
+            let match = roads?.crc32 == hash ? roads : nil
+            DispatchQueue.main.async { completion(match) }
+        }
+    }
+    var originalTrainTracks: NativeTrainTracks? { region.originalTrainTracks }
+    var parkedGenerators: [NativeISORegionInstallation.ParkedGenerator] { region.parkedGenerators }
+    var water: NativeWorldWater? { region.water }
+    let waterTexture: MTLTexture?
+    var environment: NativeWorldEnvironment? { region.environment }
+    var originalWeather: NativeOriginalWeatherTables? { region.originalWeather }
+    var installedFirearms: [Int: [NativeISOWeaponModels.Firearm]] { region.installedFirearms }
+    func weaponPickups() -> [WeaponPickup] {
+        (region.population?.weaponPickups ?? []).compactMap { source in
+            guard let weapon = NativeISOWeaponModels.firearmID(sourceModel: source.model),
+                  heldWeapons[weapon] != nil else { return nil }
+            return .init(source: source, weapon: weapon)
+        }
+    }
+    var installedUnarmedMelee: NativeMeleeDefinitions.OriginalUnarmed? { region.weaponAssets.unarmedMelee }
+    var installedWeaponIcons: [Int: CGImage] { region.weaponAssets.icons }
+    private(set) var roadCars: [String: NativeInstalledRoadCar]
+    private let device: MTLDevice
+    private let vehicleLoader = DispatchQueue(label: "zgtasa.installed-vehicles", qos: .userInitiated)
+    private let vehicleCacheBudget = 48 << 20
+    private var streamedVehicles: [String: Int] = [:]
+    private var requestedVehicles: [String] = []
+    private var unavailableVehicles = Set<String>()
+    private var deferredVehicles = Set<String>()
+    private var loadingVehicle: String?
+    var onVehicleChange: ((String, NativeInstalledRoadCar?) -> Void)?
+    let heldWeapons: [Int: NativeRenderWareModel.Uploaded]
+    let doorMarker: NativeRenderWareModel.Uploaded?
+    let flightCanopy: NativeRenderWarePedModel.Uploaded?
+    private let installedJetpack: NativeInstalledJetpack?
+    let pipelines: NativeRenderWareModel.Pipelines
     private var heading: Float = -1.2
     private var elevation: Float = 0.66
     private var zoom: Float = 1
 
-    init(region: NativeISORegionInstallation.Region, device: MTLDevice) throws {
+    init(region: NativeISORegionInstallation.Region, device: MTLDevice, streaming: Bool = false,
+         interiors: [String: NativeISORegionInstallation.Region] = [:], updatedEngineSounds: NativeOriginalVehicleSFX.Library? = nil) throws {
+        self.installedVehicleSFX = updatedEngineSounds ?? region.installedVehicleSFX
         self.region = region
+        self.device = device
         guard let library = device.makeDefaultLibrary() else { throw NativeRenderWareModel.Failure.gpu("missing model shaders") }
-        pipelines = try .init(device: device, library: library, color: .bgra8Unorm)
-        var resources: [Int: (model: NativeRenderWareModel.Uploaded, bounds: NativeRenderWareModel.Bounds)] = [:]
-        var solid: [Draw] = [], transparent: [Draw] = []
-        var box = NativeRenderWareModel.Bounds()
-        for row in region.instances {
-            let transform = try row.worldTransform()
-            if resources[row.modelID] == nil {
-                guard let plan = region.models[row.modelID], !plan.draws.isEmpty else {
-                    throw NativeRenderWareModel.Failure.malformed("missing installed geometry for IPL model \(row.modelID)")
-                }
-                resources[row.modelID] = (try .init(plan: plan, device: device), try .init(plan: plan))
+        let modelPipelines = try NativeRenderWareModel.Pipelines(device: device, library: library, color: .bgra8Unorm)
+        pipelines = modelPipelines
+        waterTexture = try region.waterSurfaceTexture.map { surface in
+            guard surface.hasValidLayout else { throw NativeRenderWareModel.Failure.malformed("invalid original water texture") }
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: surface.width, height: surface.height, mipmapped: false)
+            guard let texture = device.makeTexture(descriptor: descriptor) else { throw NativeRenderWareModel.Failure.gpu("original water texture") }
+            surface.rgba8.withUnsafeBytes { bytes in
+                texture.replace(region: MTLRegionMake2D(0, 0, surface.width, surface.height),
+                                mipmapLevel: 0, withBytes: bytes.baseAddress!, bytesPerRow: surface.width * 4)
             }
-            guard let resource = resources[row.modelID] else { throw NativeRenderWareModel.Failure.gpu("missing uploaded IPL model") }
-            let p = transform * SIMD4(resource.bounds.center, 1)
-            let position = SIMD3(p.x, p.y, p.z)
-            box.extend(to: resource.bounds, transformedBy: transform)
-            let plan = resource.model.plan
-            for (index, part) in plan.draws.enumerated() {
-                let geometry = plan.geometries[plan.instances[part.instance].geometry]
-                let draw = Draw(model: resource.model, index: index, transform: transform, center: position)
-                if geometry.materials[geometry.parts[part.part].material].usesBlending { transparent.append(draw) }
-                else { solid.append(draw) }
-            }
+            return texture
         }
-        radius = box.radius
-        guard radius.isFinite, radius > 0 else { throw NativeRenderWareModel.Failure.malformed("empty or invalid IPL bounds") }
-        center = box.center
-        self.solid = solid
-        self.transparent = transparent
-        let filename = URL(fileURLWithPath: region.placementPath).lastPathComponent
-        let collision = region.collisions.isEmpty ? "" : " · \(region.collisions.count) collision models"
-        summary = "Rendered \(filename) · \(region.instances.count) placements · \(resources.count) models\(collision)"
+        var cars: [String: NativeInstalledRoadCar] = [:]
+        for (id, asset) in region.installedVehicles {
+            cars[String(id)] = try NativeInstalledRoadCar(source: asset, device: device)
+        }
+        roadCars = cars
+        heldWeapons = try region.installedWeapons.mapValues { try .init(plan: $0, device: device) }
+        doorMarker = region.doorMarker.flatMap { try? NativeRenderWareModel.Uploaded(plan: $0, device: device) }
+        installedJetpack = try region.weaponAssets.jetpack.map { try NativeInstalledJetpack($0, device: device) }
+        flightCanopy = try region.weaponAssets.canopy.map { try .init(plan: $0, device: device, allowAccessory: true) }
+        var warnings = cars.keys.sorted().compactMap { cars[$0]?.warning }
+        if let issue=region.hudIssue {warnings.append("Original HUD unavailable: " + issue)}
+        if let issue = region.footSoundIssue { warnings.append("Original footsteps unavailable: " + issue) }
+        if let issue = region.vehicleSoundIssue { warnings.append("Original vehicle audio unavailable: " + issue) }
+        exteriorGeometry = try NativeInstalledWorldGeometry(region: region, device: device, pipelines: pipelines, streaming: streaming)
+        interiorRegions = interiors
+        exteriorDoorways = interiors.keys.sorted().flatMap { room -> [Doorway] in
+            guard let doors = interiors[room]?.interiorDoors else { return [] }
+            return doors.exteriorDoors.enumerated().map { ($0.element, doors.interior, room, $0.offset) }
+        }
+        interiorGeometry = try interiors.mapValues {
+            try NativeInstalledWorldGeometry(region: $0, device: device, pipelines: modelPipelines,
+                                             streaming: true, deferInitialUpload: true)
+        }
+        let filename = region.exteriorTileStartIndex == nil ? URL(fileURLWithPath: region.placementPath).lastPathComponent : "San Andreas exterior"
+        let physicalCount = region.collisions.values.filter(\.hasCollisionVolumes).count + region.collisionPages.values.filter { $0.bounds != nil }.count
+        let collision = physicalCount == 0 ? "" : " · \(physicalCount) collision models"
+        let omitted = region.skipped.isEmpty ? "" : " · \(region.skipped.count) placements omitted"
+        summary = "Rendered \(filename) · \(region.instances.count) placements · \(exteriorGeometry.totalModelCount) models\(collision)\(omitted)" + warnings.map { "\n" + $0 }.joined()
     }
 
-    func registerCollision(in world: SwiftRapierWorld?) throws -> NativeInstalledSectionCollision? {
-        guard !region.collisions.isEmpty else { return nil } // Earlier visual-only installation.
+    var hasAdditionalVehicles: Bool { !region.vehiclePages.isEmpty }
+
+    func installedVehicleOrigin(_ model: String) -> Float? {
+        if let car = roadCars[model] { return car.source.bodyOrigin }
+        return Int(model).flatMap { verifiedVehicleOrigins[$0] ?? region.vehiclePages[$0]?.bodyOrigin }
+    }
+
+    /// Requested IDs are sorted nearest-first, with the local active vehicle
+    /// pinned first. Point queries never run texture conversion on the draw loop.
+    func streamVehicles(_ models: [String]) {
+        var seen = Set<String>()
+        var nearby: [String] = []
+        // A server may assign the player a vehicle between ordinary streaming ticks.
+        let assigned = vehicleCoordinateSession?.requestedSeatModel
+        let prioritized = assigned.map { [String($0)] + models } ?? models
+        let desired = prioritized.flatMap { model -> [String] in
+            guard let id = Int(model), let carriage = NativeOriginalCarPhysics.carriageModel(for: id) else { return [model] }
+            return [model, String(carriage)]
+        }
+        for model in desired {
+            guard let id = Int(model), region.vehiclePages[id] != nil,
+                  !unavailableVehicles.contains(model), seen.insert(model).inserted else { continue }
+            nearby.append(model)
+            if nearby.count == 8 { break }
+        }
+        if requestedVehicles != nearby {
+            requestedVehicles = nearby
+            deferredVehicles.removeAll()
+            for model in streamedVehicles.keys.filter({ !seen.contains($0) }).sorted() {
+                removeStreamedVehicle(model)
+            }
+        }
+        loadRequestedVehicle()
+    }
+
+    private func removeStreamedVehicle(_ model: String) {
+        streamedVehicles[model] = nil
+        roadCars[model] = nil
+        onVehicleChange?(model, nil)
+    }
+
+    private func loadRequestedVehicle() {
+        guard loadingVehicle == nil,
+              let model = requestedVehicles.first(where: { roadCars[$0] == nil && !unavailableVehicles.contains($0) && !deferredVehicles.contains($0) }),
+              let id = Int(model), let page = region.vehiclePages[id] else { return }
+        loadingVehicle = model
+        let device = self.device
+        let budget = self.vehicleCacheBudget
+        vehicleLoader.async { [weak self] in
+            guard self != nil else { return }
+            let prepared = autoreleasepool { () -> (NativeInstalledRoadCar, Int)? in
+                do {
+                    let source = try page.load()
+                    // Both the CPU plan and GPU packet survive while the car
+                    // is visible. The same source textures may be shared.
+                    let bytes = (source.plan.meshByteCount + source.plan.textureByteCount) * 2
+                        + (source.physicsInputs?.dff.count ?? 0)
+                    guard (1...budget).contains(bytes) else { return nil }
+                    return (try NativeInstalledRoadCar(source: source, device: device), bytes)
+                } catch { return nil }
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.loadingVehicle = nil
+                if let (car, bytes) = prepared, let priority = self.requestedVehicles.firstIndex(of: model) {
+                    var occupied = self.streamedVehicles.values.reduce(0, +)
+                    for lower in self.requestedVehicles.dropFirst(priority + 1).reversed() where bytes > budget - occupied {
+                        if let cost = self.streamedVehicles[lower] {
+                            occupied -= cost
+                            self.removeStreamedVehicle(lower)
+                            self.deferredVehicles.insert(lower)
+                        }
+                    }
+                    if bytes <= budget - occupied {
+                        self.roadCars[model] = car
+                        self.streamedVehicles[model] = bytes
+                        self.verifiedVehicleOrigins[car.source.modelID] = car.source.bodyOrigin
+                        self.onVehicleChange?(model, car)
+                        self.vehicleCoordinateSession?.updateInstalledVehicleOrigin(car.source.bodyOrigin, model: car.source.modelID)
+                        self.vehicleCoordinateSession?.flushServerEnter()
+                    } else {
+                        // Retry after the set of relevant vehicles changes.
+                        self.deferredVehicles.insert(model)
+                    }
+                } else if prepared == nil {
+                    self.unavailableVehicles.insert(model)
+                    self.vehicleCoordinateSession?.flushServerEnter()
+                }
+            }
+        }
+    }
+
+    func stream(near point: SIMD3<Float>) { geometry.stream(near: point) }
+    func hasScene(near point: SIMD3<Float>, waterDrawnAtFocus: Bool) -> Bool {
+        geometry.hasScene(near: point, waterDrawnAtFocus: waterDrawnAtFocus)
+    }
+
+    func unavailableNetworkPosition(_ point: SIMD3<Float>, requiresGround: Bool) -> String {
+        let coordinates = String(format: "%.1f, %.1f, %.1f", point.x, point.y, point.z)
+        var reason = "The server requested (\(coordinates)) outside the available map."
+        if let issue = region.unavailableSectorDescription {
+            return reason + " " + issue
+        }
+        if let expected = region.plannedStreetCells?.count {
+            reason += " Loaded \(region.cells.count) of \(expected) world sectors."
+        }
+        if requiresGround {
+            reason += " This placement requires solid ground."
+        } else if region.water == nil {
+            reason += " This installation has no original water table."
+        }
+        return reason
+    }
+
+    /// Use the destination exterior even when the current camera is in a room.
+    func exteriorSurface(at point: SIMD3<Float>, collision: NativeInstalledSectionCollision) -> NativeWorldWater.Surface? {
+        region.water?.exteriorSurface(at: point, fullWorld: region.hasCompleteExteriorReceipts,
+                                      within: collision.containsMappedPosition)
+    }
+
+    func supportsInterior(_ area: Int) -> Bool {
+        area == 0 || interiorRegions.values.contains { Int($0.interiorDoors?.interior.destinationArea ?? 0) == area }
+    }
+
+    func interiorRoom(in area: Int, near point: SIMD3<Float>, preferred: String?) -> String? {
+        func distance(to room: NativeISORegionInstallation.Region) -> Float? {
+            guard let doors = room.interiorDoors, Int(doors.interior.destinationArea) == area,
+                  let cell = room.cells.first else { return nil }
+            let offset = point - cell.center
+            guard abs(offset.z) <= cell.radius,
+                  simd_length_squared(SIMD2(offset.x, offset.y)) <= cell.radius * cell.radius else { return nil }
+            return simd_length_squared(offset)
+        }
+        if let preferred {
+            guard let room = interiorRegions[preferred], distance(to: room) != nil else { return nil }
+            return preferred
+        }
+        // A server sends a numeric area and position. More than one original room can share the area.
+        var nearest: (id: String, distance: Float)?
+        for (id, room) in interiorRegions {
+            guard let candidate = distance(to: room) else { continue }
+            if let nearest, candidate > nearest.distance || (candidate == nearest.distance && id >= nearest.id) { continue }
+            nearest = (id, candidate)
+        }
+        return nearest?.id
+    }
+
+    var interiorSky: UInt8? { activeInteriorDoors?.interior.sky }
+
+    func interiorDoorway(near point: SIMD3<Float>) -> Doorway? {
+        if let doors = activeInteriorDoors {
+            return (doors.interior, doors.exteriorDoors[activeExteriorDoor], nil, activeExteriorDoor)
+        }
+        return exteriorDoorways.min {
+            simd_distance_squared($0.door.entrance, point) < simd_distance_squared($1.door.entrance, point)
+        }
+    }
+
+    func activateInterior(_ room: String?, via exteriorDoor: Int, warmStreet: Bool) {
+        if let room {
+            guard let cell = interiorRegions[room]?.cells.first, let scene = interiorGeometry[room] else {
+                preconditionFailure("Unverified installed room")
+            }
+            scene.stream(near: cell.center)
+        }
+        if let previous = activeRoom, previous != room { interiorGeometry[previous]?.evictScene() }
+        activeRoom = room
+        activeExteriorDoor = activeInteriorDoors?.exteriorDoors.indices.contains(exteriorDoor) == true ? exteriorDoor : 0
+        if warmStreet, let doors = activeInteriorDoors {
+            // A cold indoor reopen may start with outside scenery from the default spawn.
+            // Prepare the actual return street in the background while the room is active.
+            exteriorGeometry.stream(near: doors.exteriorDoors[activeExteriorDoor].exit)
+        }
+    }
+
+    func registerCollision(in world: SwiftRapierWorld?, streaming: Bool = false, room: String? = nil) throws -> NativeInstalledSectionCollision? {
+        let source: NativeISORegionInstallation.Region
+        if let room {
+            guard let installed = interiorRegions[room] else { return nil }
+            source = installed
+        } else { source = region }
+        guard !source.collisions.isEmpty || !source.collisionPages.isEmpty else { return nil } // Earlier visual-only installation.
         guard let world else { throw NativeRenderWareCollisionWorld.Failure.bridge("local physics world") }
-        let collision = try NativeInstalledSectionCollision(world: world, instances: region.instances,
-                                                           sourceSlots: region.sourceSlots, collisions: region.collisions)
+        let collision = try NativeInstalledSectionCollision(world: world, instances: source.instances,
+                                                           sourceSlots: source.sourceSlots, collisions: source.collisions, collisionPages: source.collisionPages,
+                                                           walkingAreas: source.cells.map { ($0.center, $0.radius) },
+                                                           usesAuthoredFootprintCoverage: source.hasCompleteExteriorReceipts,
+                                                           streamingNear: streaming ? source.cells.first?.center : nil,
+                                                           acceptsVisualOnlyPlacements: room != nil)
         guard world.step() else { throw NativeRenderWareCollisionWorld.Failure.bridge("section broad phase") }
         return collision
     }
@@ -120,19 +502,52 @@ final class NativeInstalledWorldSection {
     func camera(aspect: Float, verticalFov: Float) -> NativeSAMPGameCamera.Pose {
         let halfFov = verticalFov * Float.pi / 360
         let narrow = atan(tan(halfFov) * min(1, aspect))
-        let distance = 1.05 * radius * zoom / sin(narrow)
+        let distance = 1.05 * geometry.radius * zoom / sin(narrow)
         let axis = SIMD3(cos(heading) * cos(elevation), sin(heading) * cos(elevation), sin(elevation))
-        return .init(eye: center + distance * axis, target: center)
+        return .init(eye: geometry.center + distance * axis, target: geometry.center)
     }
 
-    func encode(encoder: MTLRenderCommandEncoder, matrix: simd_float4x4, eye: SIMD3<Float>) throws {
-        func encode(_ draw: Draw) throws {
-            try draw.model.encode(drawIndex: draw.index, encoder: encoder, pipelines: pipelines,
-                                  viewProjection: matrix, modelTransform: draw.transform)
+    func encode(encoder: MTLRenderCommandEncoder, matrix: simd_float4x4, eye: SIMD3<Float>, hour: Float,
+                textureAnimationSeconds: Float = 0) throws {
+        try geometry.encode(encoder: encoder, matrix: matrix, eye: eye, hour: hour, textureAnimationSeconds: textureAnimationSeconds)
+    }
+
+    @discardableResult
+    func encodeHeldWeapon(_ id: Int, encoder: MTLRenderCommandEncoder, matrix: simd_float4x4,
+                          transform: simd_float4x4, opacity: Float) throws -> Bool {
+        guard let model = heldWeapons[id] else { return false }
+        let overrides = NativeRenderWareModel.DrawOverrides(tint: SIMD4(1, 1, 1, opacity))
+        for index in model.plan.draws.indices {
+            try model.encode(drawIndex: index, encoder: encoder, pipelines: pipelines,
+                             viewProjection: matrix, modelTransform: transform, overrides: overrides)
         }
-        for draw in solid { try encode(draw) }
-        for draw in transparent.sorted(by: { simd_distance_squared(eye, $0.center) > simd_distance_squared(eye, $1.center) }) {
-            try encode(draw)
+        return true
+    }
+
+    func encodeJetpack(_ jet: NativeFlightAnimation.Jet, encoder: MTLRenderCommandEncoder, matrix: simd_float4x4,
+                       transform: simd_float4x4, opacity: Float) throws -> Bool {
+        guard let installedJetpack, jet.visible else { return false }
+        try installedJetpack.encode(jet, encoder: encoder, pipelines: pipelines,
+                                    matrix: matrix, transform: transform, opacity: opacity)
+        return true
+    }
+}
+
+
+extension NativeSAMPWorldConnection {
+    /// Bind only peds and models restored from the same verified installation
+    /// that the full Metal world will draw. The RakNet socket is still closed.
+    @discardableResult
+    func installOriginalResources(region: NativeISORegionInstallation.Region,
+                                  avatar: NativeISOAvatarInstallation.Avatar, vehicleOrigins: [Int: Float]) throws -> NativeSAMPSkinCatalog {
+        var names = region.pedestrianPages.mapValues { $0.entry.model }
+        names.merge(avatar.peers.mapValues(\.modelName)) { _, resident in resident }
+        names[avatar.modelID] = avatar.modelName
+        let skins = try NativeSAMPSkinCatalog(installedModels: names, hasCompositePlayer: avatar.peers[0]?.modelName == "null")
+        let coordinates = try NativeSAMPVehicleCoordinates(installedOrigins: vehicleOrigins)
+        guard bindOriginalMetadata(skins: skins, coordinates: coordinates) else {
+            throw NativeRenderWareModel.Failure.malformed("The original ISO resources must be bound before connecting to the server.")
         }
+        return skins
     }
 }

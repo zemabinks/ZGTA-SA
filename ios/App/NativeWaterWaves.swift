@@ -20,17 +20,25 @@ final class NativeWaterWaves {
         let components: [[Double]]
     }
     enum Error: Swift.Error { case invalidTable }
+    private static let sourceComponents: [[Double]] = [
+        [5000, 1.0 / 64, 1.0 / 64, 2], [3500, 1.0 / 26, 1.0 / 52, 1], [3000, 0, 1.0 / 20, 0.5]
+    ]
+    private static let neutralFactors = [Double](repeating: 1, count: 8)
     private var table: Document?
+    private var originalTable: Document?
+    private var profile: Document? { usesOriginalSurface ? originalTable : table }
+    private(set) var usesOriginalSurface = false
     private var request: NativeResourceTask?
     private var lastRegion: Int?
     private var phases = SIMD3<Double>.zero
     private var roughness: Double = 0
     private var eye = SIMD2<Double>.zero
     private let override: SIMD2<Double>?
-    var isLoaded: Bool { table != nil }
+    var isLoaded: Bool { table != nil || usesOriginalSurface }
     var rough: Float { Float(roughness) }
-    var xFactors: [Float] { table?.xFactors.map(Float.init) ?? [] }
-    var yFactors: [Float] { table?.yFactors.map(Float.init) ?? [] }
+    var xFactors: [Float] { (profile?.xFactors ?? Self.neutralFactors).map(Float.init) }
+    var yFactors: [Float] { (profile?.yFactors ?? Self.neutralFactors).map(Float.init) }
+    private var waveComponents: [[Double]] { profile?.components ?? Self.sourceComponents }
 
     init(amplitudes: SIMD2<Float>? = nil) {
         override = amplitudes.map { SIMD2(Double($0.x),Double($0.y)) }
@@ -39,6 +47,13 @@ final class NativeWaterWaves {
         self.init(amplitudes: amplitudes); try install(data)
     }
     deinit { request?.cancel() }
+    func useOriginalSurface(_ enabled: Bool, weather: (wind: [Double], xFactors: [Double], yFactors: [Double])? = nil) {
+        usesOriginalSurface = enabled
+        originalTable = enabled ? weather.map {
+            Document(regions: [], xFactors: $0.xFactors, yFactors: $0.yFactors, wind: $0.wind, components: Self.sourceComponents)
+        } : nil
+        if !isLoaded { roughness = 0; phases = .zero }
+    }
     func load(server: ServerAddress, completion: (() -> Void)? = nil) {
         request?.cancel()
         request = NativeResourceTransport.dataTask(with: server.path("game/native/water-waves.json")) { [weak self] data,response,_ in
@@ -58,15 +73,17 @@ final class NativeWaterWaves {
         table = value; lastRegion = nil
     }
     func weatherRoughness(from: Int,to: Int,blend: Float) -> Float {
-        guard let table else { return 0 }
+        guard let table = profile else { return usesOriginalSurface ? 0.3 : 0 }
         let a = table.wind.indices.contains(from) ? table.wind[from] : 0
         let b = table.wind.indices.contains(to) ? table.wind[to] : 0
         return Float(min(1,min(1,a*(1-Double(blend))+b*Double(blend))+0.3))
     }
     func set(timeMilliseconds: Double,roughness: Float) {
-        guard let table,timeMilliseconds.isFinite,roughness.isFinite else { return }
+        guard isLoaded,timeMilliseconds.isFinite,roughness.isFinite else { return }
         self.roughness = Double(roughness)
-        for i in 0..<3 { phases[i] = timeMilliseconds.truncatingRemainder(dividingBy: table.components[i][0])/table.components[i][0]*2*Double.pi }
+        for (i, component) in waveComponents.enumerated() {
+            phases[i] = timeMilliseconds.truncatingRemainder(dividingBy: component[0]) / component[0] * 2 * Double.pi
+        }
     }
     func look(x: Float,y: Float) { eye = SIMD2(Double(x),Double(y)) }
     func heights(x: Float,y: Float) -> SIMD2<Float>? {
@@ -89,16 +106,26 @@ final class NativeWaterWaves {
     /// The public renderer's 265×265 half-metre replacement net. Sea values
     /// contain base height, the two amplitudes, and shoreline visibility. The
     /// one-metre samples and interpolation/edge treatment match its JS exactly.
-    func nearGrid(origin: SIMD2<Float>,ground: (Float,Float) -> Float?) -> [SIMD4<Float>]? {
-        guard let table else { return nil }
+    func nearGrid(origin: SIMD2<Float>,ground: (Float,Float) -> Float?,
+                  original: ((Float,Float) -> (height: Float, waves: SIMD2<Float>?)?)? = nil) -> [SIMD4<Float>]? {
+        guard isLoaded else { return nil }
         let x = Double(origin.x),y = Double(origin.y)
-        let overlap = x-66 < -2999 || y-66 < -2999 || x+66 > 2999 || y+66 > 2999 || table.regions.contains { x+66 >= $0[0] && x-66 <= $0[2] && y+66 >= $0[1] && y-66 <= $0[3] }
+        let overlap = original != nil || x-66 < -2999 || y-66 < -2999 || x+66 > 2999 || y+66 > 2999 ||
+            table?.regions.contains { x+66 >= $0[0] && x-66 <= $0[2] && y+66 >= $0[1] && y-66 <= $0[3] } == true
         guard overlap else { return nil }
         var values = [SIMD4<Float>](repeating: .zero,count: 265*265),any = false
         for row in stride(from: 0,through: 264,by: 2) {
             for col in stride(from: 0,through: 264,by: 2) {
                 let px = origin.x+Float(col)*0.5-66,py = origin.y+Float(row)*0.5-66
-                let height = ground(px,py),wave = heights(x: px,y: py)
+                let height: Float?, wave: SIMD2<Float>?
+                if let original {
+                    let source = original(px, py)
+                    height = source?.height
+                    wave = source?.waves
+                } else {
+                    height = ground(px, py)
+                    wave = heights(x: px, y: py)
+                }
                 values[row*265+col] = SIMD4(height ?? 0,wave?.x ?? 0,wave?.y ?? 0,height != nil && wave != nil ? 1 : -1)
                 if height != nil && wave != nil { any = true }
             }
@@ -127,8 +154,9 @@ final class NativeWaterWaves {
         table?.regions.contains { $0[0] == Double(min.x) && $0[1] == Double(min.y) && $0[2] == Double(max.x) && $0[3] == Double(max.y) } ?? false
     }
 
-    func rise(x: Float,y: Float) -> Sample {
-        guard let table,roughness > 0,let heights = amplitudes(Double(x),Double(y)) else {
+    func rise(x: Float,y: Float, source: SIMD2<Float>? = nil) -> Sample {
+        let heights = usesOriginalSurface ? source.map(SIMD2<Double>.init) : amplitudes(Double(x),Double(y))
+        guard isLoaded, roughness > 0, let heights else {
             return Sample(height: 0,normal: SIMD3(0,0,1))
         }
         func factor(_ values: [Double],_ coordinate: Double) -> Double {
@@ -136,10 +164,11 @@ final class NativeWaterWaves {
             let index = Int(whole.truncatingRemainder(dividingBy: 8))
             return values[index]*(1-share)+values[(index+1)%8]*share
         }
-        let scale = factor(table.xFactors,Double(x))*factor(table.yFactors,Double(y))*roughness
+        let scale = factor(profile?.xFactors ?? Self.neutralFactors,Double(x))
+            * factor(profile?.yFactors ?? Self.neutralFactors,Double(y)) * roughness
         var height: Double = 0,dx: Double = 0,dy: Double = 0
-        for i in 0..<3 {
-            let component = table.components[i],amplitude = component[3]*heights[i == 0 ? 0 : 1]*scale
+        for (i, component) in waveComponents.enumerated() {
+            let amplitude = component[3]*heights[i == 0 ? 0 : 1]*scale
             if amplitude == 0 { continue }
             let phase = phases[i]+(abs(Double(x))*component[1]+abs(Double(y))*component[2])*2*Double.pi
             height += sin(phase)*amplitude

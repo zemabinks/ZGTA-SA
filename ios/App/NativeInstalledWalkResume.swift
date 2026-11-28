@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import Darwin
+import Foundation
+
+/// The last grounded position and offline inventory in the installed world.
+struct NativeInstalledWalkResume: Codable, Equatable {
+    struct Inventory: Codable, Equatable {
+        struct Rounds: Codable, Equatable {
+            let id: Int
+            let clip: Int
+            let reserve: Int
+        }
+        struct PickupCooldown: Codable, Equatable {
+            let id: Int
+            let remaining: TimeInterval
+        }
+        let selected: Int
+        let weapons: [Rounds]
+        var pickups: [PickupCooldown]? = nil
+
+        var isValid: Bool {
+            if let pickups {
+                guard pickups.count <= 1024, Set(pickups.map(\.id)).count == pickups.count, pickups.allSatisfy({
+                    (1..<16 * 1024 * 1024).contains($0.id) && (0...36).contains($0.remaining)
+                }) else { return false }
+            }
+            return weapons.count <= 12 && Set(weapons.map(\.id)).count == weapons.count &&
+                (selected == 0 || weapons.contains { $0.id == selected }) && weapons.allSatisfy {
+                    (1...46).contains($0.id) && (0...9_999).contains($0.clip) &&
+                        (0...9_999).contains($0.reserve) && $0.clip + $0.reserve > 0
+                }
+        }
+    }
+
+    let feet: SIMD3<Float>
+    let facing: Float
+    let cameraHeading: Float
+    let cameraPitch: Float
+    var inventory: Inventory? = nil
+    var interior: UInt8? = nil
+    var exteriorDoor: UInt8? = nil
+    var interiorRoom: String? = nil
+
+    private static let filename = "east-los-santos-walk-v1.json"
+    private static let maximumBytes = 64 << 10
+
+    private var valid: Bool {
+        feet.x.isFinite && feet.y.isFinite && feet.z.isFinite && facing.isFinite && cameraHeading.isFinite && cameraPitch.isFinite
+    }
+
+    func save(in root: URL) throws {
+        guard valid, inventory?.isValid != false else { throw CocoaError(.fileWriteInvalidFileName) }
+        try JSONEncoder().encode(self).write(to: root.appendingPathComponent(Self.filename), options: .atomic)
+    }
+
+    static func load(from root: URL) -> Self? {
+        let file = root.appendingPathComponent(filename)
+        let fd = Darwin.open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(fd, &info) == 0, UInt32(info.st_mode) & UInt32(S_IFMT) == UInt32(S_IFREG),
+              (1...Int64(Self.maximumBytes)).contains(info.st_size),
+              let data = try? handle.read(upToCount: Self.maximumBytes + 1), Int64(data.count) == info.st_size,
+              let saved = try? JSONDecoder().decode(Self.self, from: data), saved.valid else { return nil }
+        return saved
+    }
+}
+
+extension NativeInstalledWalkResume {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        feet = try values.decode(SIMD3<Float>.self, forKey: .feet)
+        facing = try values.decode(Float.self, forKey: .facing)
+        cameraHeading = try values.decode(Float.self, forKey: .cameraHeading)
+        cameraPitch = try values.decode(Float.self, forKey: .cameraPitch)
+        interior = try values.decodeIfPresent(UInt8.self, forKey: .interior)
+        exteriorDoor = try? values.decode(UInt8.self, forKey: .exteriorDoor)
+        interiorRoom = try? values.decode(String.self, forKey: .interiorRoom)
+        let restored = try? values.decode(Inventory.self, forKey: .inventory)
+        inventory = restored?.isValid == true ? restored : nil
+    }
+}

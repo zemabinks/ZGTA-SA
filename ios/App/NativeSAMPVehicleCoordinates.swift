@@ -8,7 +8,7 @@ import simd
 /// Metadata is owner-generated; no original model data is embedded here.
 struct NativeSAMPVehicleCoordinates {
     enum Failure:Error{case metadata,missingModel(Int),invalidPose}
-    private let origins:[Int:Float]
+    private var origins:[Int:Float]
     init(metadata:Data)throws {
         guard metadata.count<=32*1024*1024,
               let document=try JSONSerialization.jsonObject(with:metadata)as?[String:Any],
@@ -22,6 +22,19 @@ struct NativeSAMPVehicleCoordinates {
         }
         origins=values
     }
+    /// ISO DFF conversion computes each original body's origin before Metal upload.
+    init(installedOrigins: [Int: Float]) throws {
+        guard installedOrigins.allSatisfy({ (400...611).contains($0.key) && $0.value.isFinite && abs($0.value) <= 100 })
+        else { throw Failure.metadata }
+        origins = installedOrigins
+    }
+    /// Older installations can supply a corrected floor when a verified vehicle is first paged in.
+    mutating func updateInstalledOrigin(_ origin: Float, model: Int) -> Bool {
+        guard (400...611).contains(model), origin.isFinite, abs(origin) <= 100, origins[model] != origin else { return false }
+        origins[model] = origin
+        return true
+    }
+
     var count:Int{origins.count}
     func offset(model:Int,rotation:SIMD4<Float>)throws->SIMD3<Float> {
         guard let origin=origins[model]else{throw Failure.missingModel(model)}

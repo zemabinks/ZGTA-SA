@@ -1,8 +1,8 @@
 import Foundation
 import simd
 
-/// Direct translation of the archived client's module7508 time/color
-/// interpolation. The table is served from the Mac and stays outside GitHub.
+/// Interpolates the eight daily samples for each authored weather. The table
+/// can come from the installed PC disc or an existing prepared resource.
 final class NativeWorldEnvironment {
     struct Conditions {
         let skyTop: SIMD4<Float>
@@ -31,6 +31,50 @@ final class NativeWorldEnvironment {
         try install(data)
     }
 
+    convenience init(original: Data) throws {
+        self.init()
+        guard (1...262_144).contains(original.count), let text = String(data: original, encoding: .ascii) else {
+            throw Error.invalidTable
+        }
+        var names: [String] = [], colors: [[[Float]]] = []
+        for line in text.split(whereSeparator: \.isNewline) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("////") {
+                let name = String(trimmed.drop(while: { $0 == "/" })).trimmingCharacters(in: .whitespaces)
+                guard names.count < 23, (colors.last?.count ?? 8) == 8, (1...64).contains(name.utf8.count),
+                      !names.contains(name) else { throw Error.invalidTable }
+                names.append(name)
+                colors.append([])
+                continue
+            }
+            let values = trimmed.prefix(while: { $0 != "/" }).split(whereSeparator: \.isWhitespace)
+            if values.isEmpty { continue }
+            guard let weather = colors.indices.last, colors[weather].count < 8 else { throw Error.invalidTable }
+            let offset: Int
+            switch values.count {
+            case 51: offset = 0
+            case 49:
+                // On the original US disc one ambient RGB group contains
+                // only a single value. Its tab-separated fields still identify
+                // the sky, clip and water columns unambiguously.
+                let groups = trimmed.split(separator: "\t")
+                guard groups.count >= 7, groups[0].split(whereSeparator: \.isWhitespace).count == 1,
+                      groups[1...6].allSatisfy({ $0.split(whereSeparator: \.isWhitespace).count == 3 }) else { throw Error.invalidTable }
+                offset = -2
+            default: throw Error.invalidTable
+            }
+            let row = values.compactMap { Float($0) }
+            guard row.count == values.count, row.allSatisfy(\.isFinite) else { throw Error.invalidTable }
+            let rgb = row[(9 + offset)..<(15 + offset)]
+            let clip = row[(27 + offset)..<(29 + offset)]
+            let water = row[(36 + offset)..<(40 + offset)]
+            guard rgb.allSatisfy({ (0...255).contains($0) }), water.allSatisfy({ (0...255).contains($0) }),
+                  clip.first! > 0 else { throw Error.invalidTable }
+            colors[weather].append(Array(rgb) + Array(clip) + Array(water))
+        }
+        try install(Document(hours: [0, 5, 6, 7, 12, 19, 20, 22], weatherNames: names, colors: colors))
+    }
+
     deinit { request?.cancel() }
 
     func load(server: ServerAddress, completion: (() -> Void)? = nil) {
@@ -46,7 +90,10 @@ final class NativeWorldEnvironment {
     }
 
     private func install(_ data: Data) throws {
-        let document = try JSONDecoder().decode(Document.self, from: data)
+        try install(JSONDecoder().decode(Document.self, from: data))
+    }
+
+    private func install(_ document: Document) throws {
         guard document.hours.count == 8, document.hours.first == 0,
               zip(document.hours, document.hours.dropFirst()).allSatisfy({ $0 < $1 }),
               document.hours.allSatisfy({ $0.isFinite && $0 < 24 }),
@@ -62,7 +109,7 @@ final class NativeWorldEnvironment {
     }
 
     func sample(weatherFrom: Int, to weatherTo: Int, blend: Float,
-                hour: Float, altitude: Float) -> Conditions {
+                hour: Float, altitude: Float, interiorSky: UInt8? = nil) -> Conditions {
         guard isLoaded else {
             return Conditions(skyTop: SIMD4(0.54, 0.70, 0.81, 1),
                               skyBottom: SIMD4(0.7, 0.8, 0.86, 1),
@@ -78,7 +125,14 @@ final class NativeWorldEnvironment {
         let share = (time - hours[bin]) / (hours[bin + 1] - hours[bin])
         let from = weatherRow(weatherFrom, bin: bin, next: next, share: share, altitude: height)
         let to = weatherRow(weatherTo, bin: bin, next: next, share: share, altitude: height)
-        let result = zip(from, to).map { $0 * (1 - weatherBlend) + $1 * weatherBlend }
+        var result = zip(from, to).map { $0 * (1 - weatherBlend) + $1 * weatherBlend }
+        if let interiorSky, (1...16).contains(interiorSky) {
+            let index = Int(interiorSky) - 1
+            let extra = colors[21 + index / 8][index % 8]
+            // An all-zero sky top preserves the active weather's sky.
+            let startsAt = extra.prefix(3).allSatisfy { $0 == 0 } ? 6 : 0
+            result.replaceSubrange(startsAt..<result.count, with: extra[startsAt...])
+        }
         var far = result[6]
         if height > 200 && far > 1000 {
             far = height <= 500 ? far + (1000 - far) * ((height - 200) / 300) : 1000

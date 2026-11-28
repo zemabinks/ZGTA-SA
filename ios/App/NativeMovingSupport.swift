@@ -8,6 +8,8 @@ final class NativeMovingSupport {
     struct Body {
         let id:UInt64,position:V,rotation:simd_quatd,dynamic:Bool
         var velocity=V.zero,spin=V.zero
+        /// Captured at the body origin; velocity remains COM speed for jumps.
+        var originVelocity:V?
     }
     /// Scene owners update these objects in place while an entity lives. A
     /// ride keeps the same live presentation/driver reference between ticks.
@@ -57,6 +59,26 @@ final class NativeMovingSupport {
         return entry.rotation.act(ride.local)+entry.position
     }
     func drop(){ride=nil;free=false}
+    /// Transfer support momentum to the airborne foot task once. A jump uses
+    /// the standing entity's linear velocity; natural departure consumes its
+    /// already resolved release velocity. A jump from static ground clears
+    /// residual free carry instead of adding the former parent's speed again.
+    func takeAirVelocity(jumping:Bool)->V? {
+        let velocity:V
+        if jumping {
+            if let ride {
+                guard let body=scene.body(ride.handle)else{drop();return nil}
+                velocity=body.dynamic ? body.velocity:ride.entry?.velocity ?? body.velocity
+                drop()
+            }else if free{velocity = .zero;drop()}
+            else{return nil}
+        }else{
+            guard free else{return nil}
+            velocity=freeVelocity;free=false
+        }
+        guard velocity.x.isFinite,velocity.z.isFinite else{return nil}
+        return V(velocity.x,0,velocity.z)
+    }
     private func release(_ velocity:V?) {
         ride=nil;free=velocity.map{simd_length_squared($0)>0.09} ?? false
         if let velocity,free{freeVelocity=velocity;freeVelocity.y=0}
@@ -72,7 +94,7 @@ final class NativeMovingSupport {
     }
     private func velocity(_ body:Body,entry:Entry?,feet:V,change:V,delta:Double)->V {
         var value:V
-        if body.dynamic{value=body.velocity+simd_cross(body.spin,feet-body.position)}
+        if body.dynamic{value=(body.originVelocity ?? body.velocity)+simd_cross(body.spin,feet-body.position)}
         else if let entry,let velocity=entry.velocity{value=velocity+(entry.spin.map{simd_cross($0,feet-entry.position)} ?? .zero)}
         else{value=change/max(delta,1e-4)}
         value.y=0;return value

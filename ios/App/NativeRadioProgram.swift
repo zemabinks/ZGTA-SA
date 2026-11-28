@@ -2,7 +2,13 @@ import Foundation
 
 /// Sample-clock translation of public module19737.mY. Program data is served
 /// by the owner's Mac; no station recordings are included in this source.
-final class NativeRadioProgram {
+protocol NativeRadioTimeline {
+    var rate: Int { get }
+    func at(station: Int, milliseconds: Double) -> NativeRadioProgram.Cursor?
+    func after(_ cursor: NativeRadioProgram.Cursor) -> NativeRadioProgram.Cursor?
+}
+
+final class NativeRadioProgram: NativeRadioTimeline {
     struct Piece: Equatable, Codable {
         let id: Int
         let kind: String

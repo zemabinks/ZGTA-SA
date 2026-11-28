@@ -220,15 +220,26 @@ static const UnshieldIoCallbacks callbacks={io_open,io_seek,io_tell,io_read,io_w
 static pthread_once_t logging_once=PTHREAD_ONCE_INIT;
 static void quiet_decoder(void){unshield_set_log_level(0);}
 zgta_installer_limits zgta_installer_default_limits(void){return (zgta_installer_limits){10000,4096,HDR_LIMIT,UINT32_MAX,32ULL*1024*1024*1024,64ULL*1024*1024*1024};}
-zgta_installer *zgta_installer_open_iso(const char *path,const zgta_installer_limits *limits,zgta_installer_cancelled cancel,void *context,char *error,size_t capacity){
+static zgta_installer *open_volume(const char *path,const zgta_installer_limits *limits,zgta_installer_cancelled cancel,void *context,char *error,size_t capacity,bool include_installer){
     zgta_installer *h=calloc(1,sizeof(*h));if(!h){if(error&&capacity)snprintf(error,capacity,"Extractor allocation failed");return NULL;}h->iso_fd=-1;h->output_fd=-1;atomic_init(&h->stop,false);h->limits=limits?*limits:zgta_installer_default_limits();h->cancelled=cancel;h->cancel_context=context;
     if(!path||!h->limits.max_entries||h->limits.max_entries>100000||!h->limits.max_directories||h->limits.max_directories>4096||!h->limits.max_metadata_bytes||h->limits.max_metadata_bytes>HDR_LIMIT||!h->limits.max_file_bytes||h->limits.max_file_bytes>UINT32_MAX||!h->limits.max_output_bytes||h->limits.max_output_bytes>256ULL*1024*1024*1024||!h->limits.max_input_bytes||h->limits.max_input_bytes>1024ULL*1024*1024*1024){fail(h,"Extractor limits invalid");goto failed;}
     h->iso_fd=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);struct stat info;if(h->iso_fd<0||fstat(h->iso_fd,&info)||!S_ISREG(info.st_mode)||info.st_size<18*SECTOR){fail(h,"Readable regular ISO file required");goto failed;}h->iso_size=(uint64_t)info.st_size;
-    if(!scan_iso(h)||!prepare_header(h))goto failed;
-    pthread_once(&logging_once,quiet_decoder);h->unshield=unshield_open2("/iso/DATA1.CAB",&callbacks,h);if(!h->unshield){fail(h,"InstallShield decoder refused the validated metadata");goto failed;}
+    if(!scan_iso(h))goto failed;
+    if(include_installer){
+        if(!prepare_header(h))goto failed;
+        pthread_once(&logging_once,quiet_decoder);
+        h->unshield=unshield_open2("/iso/DATA1.CAB",&callbacks,h);
+        if(!h->unshield){fail(h,"InstallShield decoder refused the validated metadata");goto failed;}
+    }
     for(uint32_t i=0;i<h->iso_count;i++){char *name=strdup(h->iso[i].path);if(!add_entry(h,name,"",h->iso[i].bytes,ZGTA_INSTALLER_LOOSE,(int)i))goto failed;}
     if(error&&capacity)error[0]=0;return h;
 failed:if(error&&capacity)snprintf(error,capacity,"%s",h->error[0]?h->error:"Unsupported installer source");zgta_installer_close(h);return NULL;
+}
+zgta_installer *zgta_installer_open_iso(const char *path,const zgta_installer_limits *limits,zgta_installer_cancelled cancel,void *context,char *error,size_t capacity){
+    return open_volume(path,limits,cancel,context,error,capacity,true);
+}
+zgta_installer *zgta_installer_open_volume(const char *path,const zgta_installer_limits *limits,zgta_installer_cancelled cancel,void *context,char *error,size_t capacity){
+    return open_volume(path,limits,cancel,context,error,capacity,false);
 }
 void zgta_installer_cancel(zgta_installer *h){if(h)atomic_store(&h->stop,true);}
 uint32_t zgta_installer_entry_count(const zgta_installer *h){return h?h->count:0;}

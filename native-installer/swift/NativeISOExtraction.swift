@@ -7,6 +7,7 @@ import CZGTAInstaller
 /// dispatches work off the UI thread. One operation at a time per instance.
 /// Produces staged original bytes only, never a playable native installation.
 final class NativeISOExtraction {
+    enum Contents {case installer, volume}
     struct Entry:Equatable {
         enum Source:Int32 {case cabinet=1,looseISO=2}
         let index:Int,path:String,group:String,bytes:UInt64,source:Source
@@ -30,6 +31,7 @@ final class NativeISOExtraction {
     private let handle:OpaquePointer,context:Context
     let entries:[Entry]
     let cancellation:Cancellation
+
     static func withCoordinatedRead<T>(of url: URL, _ read: (URL) throws -> T) throws -> T {
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
@@ -42,12 +44,13 @@ final class NativeISOExtraction {
         throw error ?? CocoaError(.fileReadUnknown)
     }
 
-    init(source:URL,limits:zgta_installer_limits=zgta_installer_default_limits(),cancellation:Cancellation=Cancellation())throws{
-        guard source.isFileURL else{throw Failure.invalid("Select a local original ISO file.")}
+    init(source:URL,contents:Contents = .installer,limits:zgta_installer_limits=zgta_installer_default_limits(),cancellation:Cancellation=Cancellation())throws{
+        guard source.isFileURL else{throw Failure.invalid("Select a local ISO file.")}
         self.cancellation=cancellation;let context=Context(cancellation);self.context=context
         var limits=limits,error=[CChar](repeating:0,count:512)
         let opened=source.resolvingSymlinksInPath().path.withCString{path in
-            zgta_installer_open_iso(path,&limits,nativeISOIsCancelled,Unmanaged.passUnretained(context).toOpaque(),&error,error.count)
+            let open = contents == .installer ? zgta_installer_open_iso : zgta_installer_open_volume
+            return open(path,&limits,nativeISOIsCancelled,Unmanaged.passUnretained(context).toOpaque(),&error,error.count)
         }
         guard let opened else{if cancellation.isCancelled{throw Failure.cancelled};throw Failure.invalid(String(cString:error))}
         handle=opened

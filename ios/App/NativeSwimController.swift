@@ -44,6 +44,18 @@ final class NativeSwimController {
                  haul.from.y+(haul.to.y+0.02-haul.from.y)*(1-(1-up)*(1-up)),
                  haul.from.z+(haul.to.z-haul.from.z)*across)
     }
+    /// Strokes and buoyancy act on the same velocity that the motor collides.
+    /// A held haul keeps its own root rather than taking collision impulses.
+    func resolveCollision(normals:[V]) {
+        for normal in normals {resolveCollision(normal:normal)}
+    }
+    func resolveCollision(normal:V,surfaceVelocity:V = .zero) {
+        guard on,haul==nil else{return}
+        let size=simd_length_squared(normal)
+        guard size.isFinite,size>1e-12 else{return}
+        let inward=simd_dot(velocity-surfaceVelocity,normal)
+        if inward<0 {velocity -= normal*(inward/size)}
+    }
     private func clamp(_ value: Double,_ lo: Double,_ hi: Double) -> Double { min(hi,max(lo,value)) }
     private func offset(_ state: State) -> Double { state == .crawl ? 0.2 : state == .breast ? 0.4 : 0.55 }
     func setSpeeds(breast: Double?,crawl: Double?,under: Double?) {

@@ -6,6 +6,7 @@ struct NativeRWVertex {
     float3 position;
     float3 normal;
     float2 uv;
+    uchar4 nightColor;
     float4 color;
 };
 struct NativeRWUniforms {
@@ -15,6 +16,9 @@ struct NativeRWUniforms {
     float4 color;
     float4 lightDirectionAmbient;
     float4 settings;
+    float4 textureBasis;
+    float2 textureOffset;
+    float nightShare;
 };
 struct NativeRWOut {
     float4 position [[position]];
@@ -29,8 +33,9 @@ vertex NativeRWOut native_rw_model_vertex(uint index [[vertex_id]],
     NativeRWOut out;
     out.position = u.viewProjection * u.model * float4(v.position, 1);
     out.normal = (u.normalMatrix * float4(v.normal, 0)).xyz;
-    out.uv = v.uv;
-    out.color = (u.settings.z > 0.5f ? float4(1) : v.color) * u.color;
+    out.uv = u.textureBasis.xy * v.uv.x + u.textureBasis.zw * v.uv.y + u.textureOffset;
+    const float4 prelight = mix(v.color, float4(v.nightColor) / 255.0f, u.nightShare);
+    out.color = (u.settings.z > 0.5f ? float4(1) : prelight) * u.color;
     return out;
 }
 static float4 nativeRWMaterial(float2 uv, float4 vertexColor, float3 normal,
@@ -56,8 +61,7 @@ fragment float4 native_rw_model_fragment(NativeRWOut in [[stage_in]],
     return nativeRWMaterial(in.uv, in.color, in.normal, image, imageSampler, u);
 }
 
-// The skinned stage adds clip-W depth. The existing static-object interface and
-// uniforms stay unchanged; both fragments share the exact material operation.
+// The skinned stage adds clip-W depth. Both fragments share the material operation.
 struct NativeRWPedSceneOut {
     float4 position [[position]]; float2 uv; float4 color; float3 normal; float depth;
 };

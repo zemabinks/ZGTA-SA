@@ -1,6 +1,45 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Foundation
 import CryptoKit
+import Darwin
+
+/// Select one application-support namespace for every Game Files operation,
+/// including diagnostics that write an independent raw or radio catalogue.
+struct NativeResourceProfile {
+    enum Directory: String, CaseIterable {
+        case installed = "Resources-v1"
+        case raw = "RawResources-v1"
+        case radio = "RadioResources-v1"
+        case samp = "SAMPAddOn-v1"
+    }
+    static let current = NativeResourceProfile(
+        applicationSupport: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!,
+        arguments: ProcessInfo.processInfo.arguments
+    )
+    private let base: URL
+    let isolated: Bool
+
+    init(applicationSupport: URL, arguments: [String]) {
+        isolated = arguments.contains("--isolated-original-disc-test")
+        var directory = isolated ? "ZGTA-SA-DiscQA" : "ZGTA-SA"
+        let prefix = "--original-disc-test-slot="
+        if isolated, let argument = arguments.first(where: { $0.hasPrefix(prefix) }),
+           let slot = UInt16(argument.dropFirst(prefix.count)), slot > 0 {
+            directory += "-\(slot)"
+        }
+        base = applicationSupport.appendingPathComponent(directory, isDirectory: true)
+    }
+
+    func root(_ directory: Directory) -> URL {
+        let root = base.appendingPathComponent(directory.rawValue, isDirectory: true)
+        #if targetEnvironment(simulator)
+        // The isolated QA profile can live on the developer's external test
+        // volume. Resolve its configured root before no-follow file operations.
+        if isolated { return root.resolvingSymlinksInPath() }
+        #endif
+        return root
+    }
+}
 
 /// Persistent content-addressed resource storage shared by installation and
 /// development streaming. App updates do not change the Application Support root.
@@ -85,11 +124,16 @@ final class NativeResourceStore {
         let key:String?
         let file:FileIdentity?
     }
-    static let shared: NativeResourceStore = {
-        let parent = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        return NativeResourceStore(root: parent.appendingPathComponent("ZGTA-SA/Resources-v1", isDirectory: true))
-    }()
+    private enum InstallationSource {
+        case local(URL)
+        case download(URL)
+    }
+    static let shared = NativeResourceStore(profile: .current)
+    convenience init(profile: NativeResourceProfile) {
+        self.init(root: profile.root(.installed))
+    }
     let root: URL
+    private static let texturePreviewLimit = 17 * 1_024 * 1_024
     private let files = FileManager.default
     private let lock = NSLock()
     private let worker = DispatchQueue(label: "org.zgtasa.resources.install", qos: .utility)
@@ -98,6 +142,8 @@ final class NativeResourceStore {
     private var catalogue: NativeResourceManifest?
     private var entries: [String: NativeResourceManifest.Resource] = [:]
     private var cacheSizes: [String: Int64] = [:]
+    private var installedByteCount: Int64 = 0
+    private var cachedByteCount: Int64 = 0
     private var issues: [String] = []
     private var usable = false
     private var busy = false
@@ -123,6 +169,15 @@ final class NativeResourceStore {
             try? location.setResourceValues(values)
             if let bytes = try? Data(contentsOf: root.appendingPathComponent("settings.json")),
                let saved = try? JSONDecoder().decode(Settings.self, from: bytes) { settings = saved }
+            // Both catalogues can reference the same blob many times. Share
+            // observations only during this opening of the store.
+            var measured: [String: Int64] = [:]
+            func measuredSize(_ digest: String) -> Int64 {
+                if let size = measured[digest] { return size }
+                let size = Self.size(blobURL(digest)) ?? -1
+                measured[digest] = size
+                return size
+            }
             let active=root.appendingPathComponent("active.json"),quarantined=root.appendingPathComponent("active.unverified.json")
             let receiptURL=files.fileExists(atPath:active.path) ? active:quarantined
             if let bytes = try? Data(contentsOf: receiptURL) {
@@ -135,24 +190,52 @@ final class NativeResourceStore {
                 receiptAdmissionID=receipt.admissionID
                 admissionBlocked=receipt.invalidAdmission==true || receiptURL==quarantined
                 invalidDigests=Set(receipt.invalidDigests ?? [])
+                installedByteCount = saved.totalBytes
                 catalogue = saved; entries = Dictionary(uniqueKeysWithValues: saved.resources.map { ($0.path, $0) })
                 // Import/verify commits this receipt only after complete validation.
                 // Reads still revalidate actual bytes before returning them.
                 refreshInvalidAdmission()
-                let missing=saved.resources.filter{Self.size(blobURL($0.sha256)) != $0.bytes}
+                let missing = saved.resources.filter { measuredSize($0.sha256) != $0.bytes }
                 if !missing.isEmpty{admissionBlocked=true;invalidDigests.formUnion(missing.map(\.sha256));persistInvalidAdmission()}
                 usable = !admissionBlocked && admissionStorageWritable() && Self.validValidationIdentity(validationIdentity) && runtimeValidator != nil && receipt.validationIdentity==validationIdentity && missing.isEmpty
                 if !usable { issues = ["Installation is incomplete. Verify or repair it from the existing resource source."] }
             }
             if let data = try? Data(contentsOf: root.appendingPathComponent("cache-index.json")),
                let index = try? JSONDecoder().decode([String: Int64].self, from: data) {
-                cacheSizes = index.filter { NativeResourceManifest.validDigest($0.key) && Self.size(blobURL($0.key)) == $0.value }
+                cacheSizes = index.filter { $0.value >= 0 && NativeResourceManifest.validDigest($0.key) && measuredSize($0.key) == $0.value }
+                cachedByteCount = cacheSizes.values.reduce(0, +)
             }
-            for digest in invalidDigests{cacheSizes.removeValue(forKey:digest)}
+            for digest in invalidDigests { setCacheSize(nil, for: digest) }
             if !invalidDigests.isEmpty{try? JSONEncoder().encode(cacheSizes).write(to:root.appendingPathComponent("cache-index.json"),options:.atomic)}
         } catch { issues = [String(describing: error)] }
     }
     var snapshot: Snapshot { lock.lock(); defer { lock.unlock() }; return state() }
+    /// The optional texture has a separate receipt and cannot change runtime admission.
+    func saveTexturePreview(_ png: Data) throws {
+        guard !png.isEmpty, png.count <= Self.texturePreviewLimit else {
+            throw Failure.invalid("Converted texture exceeds the preview size limit")
+        }
+        var receipt = Data(SHA256.hash(data: png))
+        receipt.append(png)
+        try receipt.write(to: texturePreviewURL, options: .atomic)
+    }
+
+    func readTexturePreview() throws -> Data? {
+        guard files.fileExists(atPath: texturePreviewURL.path) else { return nil }
+        guard Self.size(texturePreviewURL) != nil else { throw Failure.checksum("Texture preview") }
+        let file = try FileHandle(forReadingFrom: texturePreviewURL)
+        defer { try? file.close() }
+        let limit = Self.texturePreviewLimit + SHA256.Digest.byteCount
+        guard let receipt = try file.read(upToCount: limit + 1), receipt.count <= limit,
+              receipt.count > SHA256.Digest.byteCount else { throw Failure.checksum("Texture preview") }
+        let png = receipt.dropFirst(SHA256.Digest.byteCount)
+        guard receipt.prefix(SHA256.Digest.byteCount).elementsEqual(SHA256.hash(data: png)) else {
+            throw Failure.checksum("Texture preview")
+        }
+        return png
+    }
+
+    private var texturePreviewURL: URL { root.appendingPathComponent("texture-preview-v1") }
     var runtimeBinding: RuntimeBinding {
         lock.lock(); defer { lock.unlock() }
         return .init(generation:admissionGeneration,mode:settings.mode,contentID:catalogue?.contentID,
@@ -173,7 +256,7 @@ final class NativeResourceStore {
         let missing=catalogue?.resources.filter{Self.size(blobURL($0.sha256)) != $0.bytes} ?? []
         if !missing.isEmpty {
             admissionBlocked=true;invalidDigests.formUnion(missing.map(\.sha256))
-            for digest in invalidDigests{cacheSizes.removeValue(forKey:digest)}
+            for digest in invalidDigests { setCacheSize(nil, for: digest) }
             persistInvalidAdmission()
             try? JSONEncoder().encode(cacheSizes).write(to:root.appendingPathComponent("cache-index.json"),options:.atomic)
         }
@@ -182,10 +265,16 @@ final class NativeResourceStore {
         else if catalogue != nil{issues=["Verify the existing resources with the current native runtime before playing. Reimporting the ISO is not required."]}
         DispatchQueue.main.async{self.publish()}
     }
+    /// Call with the resource lock held, or while initializing the store.
+    private func setCacheSize(_ size: Int64?, for digest: String) {
+        let old = cacheSizes[digest] ?? 0
+        cacheSizes[digest] = size
+        cachedByteCount += (size ?? 0) - old
+    }
     private func state() -> Snapshot {
         Snapshot(mode: settings.mode, installedContentID: catalogue?.contentID,
-                 installedFiles: catalogue?.resources.count ?? 0, installedBytes: catalogue?.totalBytes ?? 0,
-                 cachedFiles: cacheSizes.count, cachedBytes: cacheSizes.values.reduce(0,+),
+                 installedFiles: catalogue?.resources.count ?? 0, installedBytes: installedByteCount,
+                 cachedFiles: cacheSizes.count, cachedBytes: cachedByteCount,
                  hasPlayableInstallation: usable, developmentOrigin: settings.developmentOrigin, issues: issues)
     }
     @discardableResult func observe(_ callback: @escaping (Snapshot) -> Void) -> UUID {
@@ -208,23 +297,33 @@ final class NativeResourceStore {
     }
     private func blobURL(_ digest: String) -> URL { root.appendingPathComponent("blobs").appendingPathComponent(digest) }
     private static func size(_ url: URL) -> Int64? {
-        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey]),
-              values.isRegularFile == true, values.isSymbolicLink != true, let n = values.fileSize else { return nil }
-        return Int64(n)
+        var info = stat()
+        guard Darwin.lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size >= 0 else { return nil }
+        return info.st_size
     }
-    private func digest(_ url: URL, operation: Operation? = nil) throws -> (Int64,String) {
+    private func digest(_ url: URL, expectedBytes: Int64, operation: Operation?,
+                        copyingTo output: FileHandle? = nil) throws -> (Int64,String) {
         guard Self.size(url) != nil else { throw Failure.missing(url.lastPathComponent) }
         let file = try FileHandle(forReadingFrom: url); defer { try? file.close() }
         var hash = SHA256(), bytes: Int64 = 0
-        while let data = try file.read(upToCount: 1_024 * 1_024), !data.isEmpty {
-            try operation?.check(); bytes += Int64(data.count); hash.update(data: data)
+        while bytes < expectedBytes {
+            try operation?.check()
+            let limit = Int(min(1_024 * 1_024, expectedBytes - bytes))
+            guard let data = try file.read(upToCount: limit), !data.isEmpty else { break }
+            try output?.write(contentsOf: data)
+            bytes += Int64(data.count)
+            hash.update(data: data)
+        }
+        try operation?.check()
+        if let extra = try file.read(upToCount: 1), !extra.isEmpty {
+            return (bytes + 1, "")
         }
         return (bytes,hash.finalize().map { String(format: "%02x",$0) }.joined())
     }
     private func matches(_ item: NativeResourceManifest.Resource, at url: URL, operation: Operation?) throws -> Bool {
         guard Self.size(url) == item.bytes else { return false }
         do {
-            let actual = try digest(url, operation: operation)
+            let actual = try digest(url, expectedBytes: item.bytes, operation: operation)
             return actual.0 == item.bytes && actual.1 == item.sha256
         } catch {
             try operation?.check()
@@ -272,7 +371,7 @@ final class NativeResourceStore {
             }catch{admissionBlocked=true;invalidDigests.formUnion(entries.values.map(\.sha256))}
         }
         if admissionBlocked{usable=false}
-        for digest in invalidDigests{cacheSizes.removeValue(forKey:digest)}
+        for digest in invalidDigests { setCacheSize(nil, for: digest) }
     }
     /// Caller owns the Store lock (or is still constructing the Store).
     /// Emergency staging metadata and a blocked receipt preserve admission if
@@ -317,7 +416,7 @@ final class NativeResourceStore {
            let bytes=try? Data(contentsOf:active),let receipt=try? JSONDecoder().decode(Receipt.self,from:bytes),
            Self.admissionKey(receipt.manifest.contentID,receipt.admissionID) != read.key {lock.unlock();return}
         admissionBlocked=true;usable=false;faultRevision &+= 1
-        invalidDigests.insert(item.sha256);cacheSizes.removeValue(forKey:item.sha256)
+        invalidDigests.insert(item.sha256);setCacheSize(nil, for: item.sha256)
         issues=["Resource verification failed: \(item.path). Verify or repair the existing installation."]
         persistInvalidAdmission()
         try? JSONEncoder().encode(cacheSizes).write(to:root.appendingPathComponent("cache-index.json"),options:.atomic)
@@ -411,12 +510,11 @@ final class NativeResourceStore {
                               completion: @escaping(Result<Snapshot,Error>)->Void) -> Operation {
         perform(progress:progress,completion:completion) { operation,update in
             let manifestURL = folder.appendingPathComponent(NativeResourceManifest.filename)
-            guard Self.size(manifestURL) != nil else { throw Failure.missing(NativeResourceManifest.filename) }
+            guard let manifestSize = Self.size(manifestURL) else { throw Failure.missing(NativeResourceManifest.filename) }
+            guard manifestSize <= 64 * 1_024 * 1_024 else { throw Failure.invalid("Resource catalogue is too large") }
             let manifest = try NativeResourceManifest.decode(Data(contentsOf: manifestURL))
             try self.install(manifest,origin:nil,operation:operation,update:update) { item in
-                let source = folder.appendingPathComponent("blobs").appendingPathComponent(item.sha256)
-                guard try self.matches(item,at:source,operation:operation) else { throw Failure.checksum(item.path) }
-                return source
+                .local(folder.appendingPathComponent("blobs").appendingPathComponent(item.sha256))
             }
         }
     }
@@ -431,19 +529,22 @@ final class NativeResourceStore {
             defer { try? self.files.removeItem(at:temporary) }
             let manifest = try NativeResourceManifest.decode(Data(contentsOf:temporary))
             try self.install(manifest,origin:base.absoluteString,operation:operation,update:update) { item in
-                try self.download(base.appendingPathComponent("game/native/resource-blobs/\(item.sha256)"),maximum:item.bytes,operation:operation)
+                .download(try self.download(base.appendingPathComponent("game/native/resource-blobs/\(item.sha256)"),maximum:item.bytes,operation:operation))
             }
         }
     }
     private func install(_ manifest: NativeResourceManifest, origin:String?, operation: Operation,
                          update: @escaping(Progress)->Void,
-                         acquire: (NativeResourceManifest.Resource)throws->URL) throws {
+                         acquire: (NativeResourceManifest.Resource)throws->InstallationSource) throws {
         var completed: Int64 = 0
         let staging = root.appendingPathComponent("staging")
+        let totalBytes = manifest.totalBytes
         for (index,item) in manifest.resources.enumerated() {
             try operation.check()
-            update(Progress(phase:"Verifying resources",completedFiles:index,totalFiles:manifest.resources.count,
-                            completedBytes:completed,totalBytes:manifest.totalBytes,currentPath:item.path))
+            if index % 32 == 0 {
+                update(Progress(phase:"Verifying resources",completedFiles:index,totalFiles:manifest.resources.count,
+                                completedBytes:completed,totalBytes:totalBytes,currentPath:item.path))
+            }
             let target = blobURL(item.sha256)
             lock.lock()
             let activeRead:(NativeResourceManifest.Resource,ReadAdmission)?
@@ -453,20 +554,28 @@ final class NativeResourceStore {
             lock.unlock()
             if !(try matches(item,at:target,operation:operation)) {
                 if let activeRead{runtimeFault(activeRead.0,read:activeRead.1)}
-                let source = try acquire(item)
-                let copy = staging.appendingPathComponent(UUID().uuidString+".partial")
-                defer { try? files.removeItem(at:copy) }
-                // Streaming downloads already live under this app-owned staging root.
-                let downloaded = source.deletingLastPathComponent().standardizedFileURL == staging.standardizedFileURL
-                defer { if downloaded { try? files.removeItem(at:source) } }
-                try copyResource(from:source,to:copy,operation:operation)
-                guard try matches(item,at:copy,operation:operation) else { throw Failure.checksum(item.path) }
+                let staged: URL
+                switch try acquire(item) {
+                case .local(let source):
+                    staged = staging.appendingPathComponent(UUID().uuidString + ".partial")
+                    do { try stageResource(item, from: source, to: staged, operation: operation) }
+                    catch { try? files.removeItem(at: staged); throw error }
+                case .download(let source):
+                    staged = source
+                    do {
+                        guard try matches(item, at: staged, operation: operation) else { throw Failure.checksum(item.path) }
+                    } catch { try? files.removeItem(at: staged); throw error }
+                }
+                defer { try? files.removeItem(at: staged) }
                 try operation.check()
-                if files.fileExists(atPath:target.path) { try files.removeItem(at:target) }
-                try files.moveItem(at:copy,to:target)
+                // A verified sibling replaces the old blob in one filesystem operation.
+                guard rename(staged.path, target.path) == 0 else {
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
             }
-            lock.lock(); cacheSizes[item.sha256] = item.bytes; let sizes = cacheSizes; lock.unlock()
-            if index % 32 == 0 || index == manifest.resources.count-1 {
+            lock.lock(); setCacheSize(item.bytes, for: item.sha256); lock.unlock()
+            if index % 512 == 0 || index == manifest.resources.count-1 {
+                lock.lock(); let sizes = cacheSizes; lock.unlock()
                 try JSONEncoder().encode(sizes).write(to:root.appendingPathComponent("cache-index.json"),options:.atomic)
                 try JSONSerialization.data(withJSONObject:["contentID":manifest.contentID,"verifiedFiles":index+1,"totalFiles":manifest.resources.count]).write(to:root.appendingPathComponent("checkpoint.json"),options:.atomic)
             }
@@ -475,14 +584,14 @@ final class NativeResourceStore {
         try operation.check()
         try validateBootstrap(manifest)
         update(Progress(phase:"Validating native resource graph",completedFiles:manifest.resources.count,totalFiles:manifest.resources.count,
-                        completedBytes:completed,totalBytes:manifest.totalBytes,currentPath:nil))
+                        completedBytes:completed,totalBytes:totalBytes,currentPath:nil))
         let validatedBy=try validateRuntime(manifest,operation:operation)
         try operation.check()
         // Catalogue and origin change at one commit point. A failed/cancelled
         // import cannot make an older host use a different package's entries.
         try commitAdmission(manifest,origin:origin,validatedBy:validatedBy)
         update(Progress(phase:"Prepared installation verified",completedFiles:manifest.resources.count,totalFiles:manifest.resources.count,
-                        completedBytes:completed,totalBytes:manifest.totalBytes,currentPath:nil))
+                        completedBytes:completed,totalBytes:totalBytes,currentPath:nil))
     }
     private func commitAdmission(_ manifest:NativeResourceManifest,origin:String?,validatedBy:String,
                                  expected:(UUID,UInt64)?=nil,verifiedSizes:[String:Int64]=[:])throws {
@@ -514,11 +623,12 @@ final class NativeResourceStore {
         let oldKey=admissionKey,newID=UUID().uuidString
         let receipt=Receipt(manifest:manifest,developmentOrigin:origin,validationIdentity:validatedBy,
                             admissionID:newID,invalidAdmission:false,invalidDigests:nil)
-        for(digest,size)in verifiedSizes{cacheSizes[digest]=size}
+        for (digest, size) in verifiedSizes { setCacheSize(size, for: digest) }
         try JSONEncoder().encode(cacheSizes).write(to:root.appendingPathComponent("cache-index.json"),options:.atomic)
         // New receipt/identity is published first, while runtime fault reports
         // are serialized by the same lock. Old keyed markers cannot poison it.
         try JSONEncoder().encode(receipt).write(to:root.appendingPathComponent("active.json"),options:.atomic)
+        installedByteCount = manifest.totalBytes
         catalogue=manifest;entries=Dictionary(uniqueKeysWithValues:manifest.resources.map{($0.path,$0)})
         receiptAdmissionID=newID;receiptValidationIdentity=validatedBy;settings.developmentOrigin=origin
         admissionGeneration=UUID();admissionBlocked=false;invalidDigests=[];usable=true;issues=[]
@@ -539,13 +649,13 @@ final class NativeResourceStore {
         })
         return identity
     }
-    private func copyResource(from source:URL,to target:URL,operation:Operation) throws {
-        let input=try FileHandle(forReadingFrom:source);defer{try? input.close()}
+    private func stageResource(_ item: NativeResourceManifest.Resource, from source: URL, to target: URL,
+                               operation: Operation) throws {
+        guard Self.size(source) == item.bytes else { throw Failure.checksum(item.path) }
         guard files.createFile(atPath:target.path,contents:nil) else {throw Failure.invalid("Cannot create staged resource")}
         let output=try FileHandle(forWritingTo:target);defer{try? output.close()}
-        while let data=try input.read(upToCount:1_024*1_024),!data.isEmpty {
-            try operation.check();try output.write(contentsOf:data)
-        }
+        let (bytes, digest) = try digest(source, expectedBytes: item.bytes, operation: operation, copyingTo: output)
+        guard bytes == item.bytes, digest == item.sha256 else { throw Failure.checksum(item.path) }
         try output.synchronize()
     }
     private func validateBootstrap(_ manifest: NativeResourceManifest) throws {
@@ -566,6 +676,7 @@ final class NativeResourceStore {
         perform(progress:progress,completion:completion) { operation,update in
             self.lock.lock(); let manifest = self.catalogue,expected=(self.admissionGeneration,self.faultRevision); self.lock.unlock()
             guard let manifest else { throw Failure.invalid("No prepared installation has been committed") }
+            let totalBytes = manifest.totalBytes
             var bytes: Int64 = 0, failures: [String] = []
             var verifiedSizes=[String:Int64]()
             for (index,item) in manifest.resources.enumerated() {
@@ -574,16 +685,17 @@ final class NativeResourceStore {
                 if !(try self.matches(item,at:self.blobURL(item.sha256),operation:operation)) { failures.append(item.path);self.runtimeFault(item,read:read) }
                 else{verifiedSizes[item.sha256]=item.bytes}
                 bytes += item.bytes
-                update(Progress(phase:"Checking installed resources",completedFiles:index+1,totalFiles:manifest.resources.count,
-                                completedBytes:bytes,totalBytes:manifest.totalBytes,currentPath:item.path))
+                if index % 32 == 0 || index == manifest.resources.count-1 {
+                    update(Progress(phase:"Checking installed resources",completedFiles:index+1,totalFiles:manifest.resources.count,
+                                    completedBytes:bytes,totalBytes:totalBytes,currentPath:item.path))
+                }
             }
-            self.lock.lock(); self.usable = false; self.issues = failures; self.lock.unlock()
             guard failures.isEmpty else { throw Failure.invalid("Repair required: "+failures.prefix(12).joined(separator:", ")) }
             let validatedBy:String
             do {
                 try self.validateBootstrap(manifest)
                 update(Progress(phase:"Validating native resource graph",completedFiles:manifest.resources.count,totalFiles:manifest.resources.count,
-                                completedBytes:bytes,totalBytes:manifest.totalBytes,currentPath:nil))
+                                completedBytes:bytes,totalBytes:totalBytes,currentPath:nil))
                 validatedBy=try self.validateRuntime(manifest,operation:operation)
                 try operation.check()
             }catch{

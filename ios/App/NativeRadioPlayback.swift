@@ -5,7 +5,7 @@ import Foundation
 /// Native PCM scheduling follows the shared station clock, including joins in
 /// the middle of songs and sample-contiguous intro/outro/DJ transitions.
 final class NativeRadioPlayback {
-    private let program: NativeRadioProgram
+    private let program: NativeRadioTimeline
     private let tracks: [Int: URL]
     private let local:NativeRadioWindowSource?
     private let decoderWorker=DispatchQueue(label:"ZGTA.radio-file-decoder",qos:.utility)
@@ -33,7 +33,7 @@ final class NativeRadioPlayback {
     var onFailure: (() -> Void)?
     var volume: Float = 0.6 { didSet { engine.mainMixerNode.outputVolume = max(0, min(1, volume)) } }
 
-    init(program: NativeRadioProgram, tracks: [Int: URL],local:NativeRadioWindowSource?=nil, clock: @escaping () -> Double) {
+    init(program: NativeRadioTimeline, tracks: [Int: URL],local:NativeRadioWindowSource?=nil, clock: @escaping () -> Double) {
         self.program = program; self.tracks = tracks; self.local=local;self.clock = clock
         format = AVAudioFormat(standardFormatWithSampleRate: Double(program.rate), channels: 2)!
         engine.attach(node)
@@ -50,7 +50,7 @@ final class NativeRadioPlayback {
     }
 
     func start(station: Int) throws {
-        stop()
+        if cursor != nil || pending != nil || timer != nil || engine.isRunning { stop() }
         guard let cursor = program.at(station: station, milliseconds: clock() + 60) else { return }
         self.station = station; self.cursor = cursor; offset = cursor.into
         fadeFrames = Int(Double(program.rate) * 0.03)

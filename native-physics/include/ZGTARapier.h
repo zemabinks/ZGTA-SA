@@ -24,6 +24,9 @@ uint32_t zgtaphys_joint_remove(ZGTAPhysicsWorld*,uint64_t joint,uint32_t wake_up
 uint32_t zgtaphys_joint_info(ZGTAPhysicsWorld*,uint64_t joint,uint64_t *bodies,float *anchors,uint32_t *contacts_enabled);
 /* state[13]: position xyz, quaternion xyzw, linear xyz, angular xyz. */
 uint32_t zgtaphys_body_state(ZGTAPhysicsWorld*,uint64_t body,float *state);
+/* Read-only velocity at a WORLD point, including rotation about world COM.
+ * point[3] and velocity[3] are required; nonfinite inputs/results fail. */
+uint32_t zgtaphys_body_velocity_at_point(ZGTAPhysicsWorld*,uint64_t body,const float *point,float *velocity);
 uint32_t zgtaphys_body_set_state(ZGTAPhysicsWorld*,uint64_t body,const float *state);
 uint32_t zgtaphys_body_set_velocities(ZGTAPhysicsWorld*,uint64_t body,const float *linear_angular_xyz);
 uint32_t zgtaphys_body_set_mass(ZGTAPhysicsWorld*,uint64_t body,const float *mass);

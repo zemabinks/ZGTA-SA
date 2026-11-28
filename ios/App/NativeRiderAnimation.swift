@@ -9,6 +9,42 @@ struct NativeRiderDefinitions: Decodable {
         var special:Int
         var shuffle:String
         var fallOff:[String?]?=nil
+        var jacked:[String?]?=nil
+    }
+    struct DriverEjection {
+        let clip:String,opening:Double,length:Double
+        let start:SIMD3<Double>,ground:Double
+
+        init?(definition:NativeRiderDefinitions.Definition,side:Int,doorOpen:Bool,
+              duration:(String)->Double?,root:(String,Double)->SIMD3<Double>) {
+            guard !definition.astride,definition.afloat != true,
+                  let seat=definition.seats.first,let at=seat.position,
+                  let group=definition.group,let choices=group.jacked else{return nil}
+            let index=(seat.side==0 ? side:seat.side)<0 ? 0:1
+            func available(_ paths:[String?])->(String,Double)? {
+                for i in [index,1-index] where paths.indices.contains(i) {
+                    guard let name=paths[i]?.replacingOccurrences(of:":",with:"/"),
+                          let value=duration(name),value.isFinite,value>0 else{continue}
+                    return (name,value)
+                }
+                return nil
+            }
+            guard let pulled=available(choices) else{return nil}
+            clip=pulled.0;length=pulled.1
+            opening=seat.opens && !doorOpen && group.special&64==0 ? available(group.open)?.1 ?? 0:0
+            start=SIMD3<Double>(at)-root(clip,0)
+            ground=1-definition.origin
+        }
+        func sample(at elapsed:Double)->(time:Double,anchor:SIMD3<Float>,blend:Double)? {
+            guard elapsed.isFinite,elapsed>=opening else{return nil}
+            let time=min(length,elapsed-opening),end=min(length,1.7),begin=max(0,end-0.5)
+            func smooth(_ x:Double)->Double {
+                let t=min(1,max(0,x));return t*t*(3-2*t)
+            }
+            var at=start
+            at.z+=(ground-start.z)*smooth((time-begin)/(end-begin))
+            return (time,SIMD3<Float>(at),smooth(time/0.25))
+        }
     }
     struct Seat: Decodable {
         var at: [Float]
@@ -71,7 +107,7 @@ struct NativeRiderDefinitions: Decodable {
 /// supplied independently by the raw rider poser, never by the foot motor.
 final class NativeRiderAnimation {
     struct Configuration { var astride: Bool;var clips: [String:String];var passenger = false;var side: Int = -1 }
-    struct Input { var speed: Double = 0;var steer: Double = 0;var lean: Double = 0;var tuck: Double = 0;var pedal: Int?;var crank: Double?;var hop: Double = 0;var dead = false }
+    struct Input { var speed: Double = 0;var steer: Double = 0;var lean: Double = 0;var tuck: Double = 0;var pedal: Int?;var crank: Double?;var hop: Double = 0;var dead = false;var hopClipTime:Double?;var hopClipWeight:Double? }
     struct Sample { var clip: String;var time: Double;var weight: Double }
     struct Frame { var base: String?;var time: Double = 0;var mixes: [Sample] = [] }
     private let duration:(String)->Double?
@@ -118,8 +154,13 @@ final class NativeRiderAnimation {
                 mix("pedal",phase*length,pedal)
                 if let clip=clip("sprint"),let duration=duration(clip){mix("sprint",phase*duration,sprint)}
                 if let clip=clip("bunnyhop"),let length=duration(clip){
-                    hopTime=t.hop<0 ? hopTime+1.5*dt:0;hop += ((t.hop != 0 ? 1.0:0)-hop)*min(1,8*dt)
-                    mix("bunnyhop",t.hop<0 ? min(length,0.2+hopTime):0.2*t.hop,hop)
+                    if let time=t.hopClipTime,let weight=t.hopClipWeight,time.isFinite,weight.isFinite {
+                        hopTime=max(0,time-0.2);hop=min(1,max(0,weight))
+                        mix("bunnyhop",min(length,max(0,time)),hop)
+                    } else {
+                        hopTime=t.hop<0 ? hopTime+1.5*dt:0;hop += ((t.hop != 0 ? 1.0:0)-hop)*min(1,8*dt)
+                        mix("bunnyhop",t.hop<0 ? min(length,0.2+hopTime):0.2*t.hop,hop)
+                    }
                 }
             }
             return result

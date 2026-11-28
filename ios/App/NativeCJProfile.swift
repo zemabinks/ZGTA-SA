@@ -66,17 +66,23 @@ struct NativeCJProfile: Codable {
                 throw Failure.invalid("body checksum: " + file.role)
             }
         }
-        let names: [NativeCJAssembly.Component: String] = [.torso:"vest", .head:"head", .hands:"hands", .legs:"jeans", .feet:"sneaker"]
+        let prepared = try Self.assemble(dataByRole)
+        guard prepared.contentIdentity == contentIdentity else { throw Failure.invalid("prepared body content identity") }
+        return prepared
+    }
+
+    /// Both a prepared file profile and the original ISO use this fixed body graph.
+    static func assemble(_ dataByRole: [String: Data]) throws -> NativeCJResources.Prepared {
+        guard Set(dataByRole.keys) == Set(filenames.keys) else { throw Failure.invalid("incomplete player resources") }
         var components: [NativeCJAssembly.Component: NativeCJResources.ComponentSource] = [:]
         for component in NativeCJAssembly.Component.allCases {
-            components[component] = .init(modelName:names[component]!, dff:dataByRole["part:" + component.rawValue]!)
+            let role = "part:" + component.rawValue
+            components[component] = .init(modelName:String(filenames[role]!.dropLast(4)), dff:dataByRole[role]!)
         }
         var dictionaries: [String: Data] = [:]
         for (role, data) in dataByRole where role.hasPrefix("dictionary:") { dictionaries[String(role.dropFirst(11))] = data }
-        let prepared = try NativeCJResources.prepare(.init(template:dataByRole["template"]!, components:components,
+        return try NativeCJResources.prepare(.init(template:dataByRole["template"]!, components:components,
             dictionaries:dictionaries, recipes:Self.recipes, clothesRules:dataByRole["rules"]!))
-        guard prepared.contentIdentity == contentIdentity else { throw Failure.invalid("prepared body content identity") }
-        return prepared
     }
     static var recipes: [NativeCJTextures.Recipe] {
         [.init(output:"torso", base:.init(dictionary:"player_torso", texture:"torso"), nonzeroAlphaCuts:[.init(dictionary:"vest", texture:"vest")]),

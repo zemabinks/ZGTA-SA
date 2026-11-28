@@ -42,7 +42,7 @@ enum NativeRenderWareTXD {
         let decodedByteCount: Int
     }
 
-    struct Texture {
+    struct Texture: Equatable {
         /// Original ASCII stream names, without NUL padding. Never used as paths.
         let name: String
         let maskName: String
@@ -59,7 +59,7 @@ enum NativeRenderWareTXD {
         var containsTransparentPixels: Bool { mipLevels.contains { $0.containsTransparentPixels } }
     }
 
-    struct MipLevel {
+    struct MipLevel: Equatable {
         let width: Int
         let height: Int
         let encodedByteCount: Int
@@ -135,7 +135,11 @@ enum NativeRenderWareTXD {
             }
             let declaredCount = Int(u16(info.body.lowerBound))
             let deviceID = u16(info.body.lowerBound + 2)
-            guard deviceID == 0 || deviceID == 2 else {
+            // The PC disc's empty CHANGEME dictionary advertises device 6.
+            // It has no native raster to interpret as a PC texture.
+            let emptyPlaceholder = deviceID == 6 && declaredCount == 0 &&
+                children.allSatisfy { $0.kind == 1 || $0.kind == 3 }
+            guard deviceID == 0 || deviceID == 2 || emptyPlaceholder else {
                 throw DecodeError.unsupported("dictionary device ID \(deviceID); only PC D3D9 is supported")
             }
             guard declaredCount <= limits.maximumTextureCount else { throw DecodeError.limitExceeded("texture count") }

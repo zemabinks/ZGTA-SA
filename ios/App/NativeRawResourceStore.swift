@@ -24,6 +24,20 @@ final class NativeRawResourceStore {
                 try reader.extract(indices:selected.map(\.index),to:stage,progress:progress)
             })
         }
+        static let originalRadio = Extractor(identity: "zgta-station-packs-v1") { url, cancellation in
+            let reader = try NativeISOExtraction(source: url, cancellation: cancellation)
+            let tables: Set<String> = ["audio/config/strmpaks.dat", "audio/config/traklkup.dat"]
+            let stations = ["ch","co","cr","ds","hc","mh","mr","nj","re","rg","tk"].map { "audio/streams/" + $0 }
+            let accepted = tables.union(stations)
+            let entries = try reader.gameResources().filter { accepted.contains($0.path.lowercased()) }
+            let found = Set(entries.map { $0.path.lowercased() })
+            guard tables.isSubset(of: found), !found.isDisjoint(with: stations) else {
+                throw Failure.invalid("The disc requires both radio index tables and at least one station pack.")
+            }
+            return Input(members: entries) { stage, progress in
+                try reader.extract(indices: entries.map(\.index), to: stage, progress: progress)
+            }
+        }
     }
     struct Resource:Codable {
         let path:String,bytes:Int64,sha256:String,group:String,source:Int
@@ -51,7 +65,8 @@ final class NativeRawResourceStore {
         var schema=1,activeSourceID:String?,sources:[String:String]=[:]
     }
     final class Operation {
-        let cancellation=NativeISOExtraction.Cancellation()
+        let cancellation: NativeISOExtraction.Cancellation
+        init(cancellation: NativeISOExtraction.Cancellation = .init()) { self.cancellation = cancellation }
         func cancel(){cancellation.cancel()}
         fileprivate func check()throws{if cancellation.isCancelled{throw Failure.cancelled}}
     }
@@ -62,10 +77,15 @@ final class NativeRawResourceStore {
         case .cancelled:return "Raw extraction cancelled. Previously saved raw and installed resources were preserved."
         }}
     }
-    static let shared:NativeRawResourceStore={
-        let parent=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first!
-        return NativeRawResourceStore(root:parent.appendingPathComponent("ZGTA-SA/RawResources-v1",isDirectory:true))
-    }()
+    enum Contents { case gameFiles, vehicleRadio }
+    static let shared = NativeRawResourceStore(profile: .current, contents: .gameFiles)
+    static let originalRadio = NativeRawResourceStore(profile: .current, contents: .vehicleRadio)
+    convenience init(profile: NativeResourceProfile, contents: Contents) {
+        switch contents {
+        case .gameFiles: self.init(root: profile.root(.raw))
+        case .vehicleRadio: self.init(root: profile.root(.radio), extractor: .originalRadio)
+        }
+    }
     let root:URL
     private let extractor:Extractor,files=FileManager.default,lock=NSLock()
     private let worker=DispatchQueue(label:"org.zgtasa.raw-resources",qos:.userInitiated)
@@ -190,9 +210,10 @@ final class NativeRawResourceStore {
             done+=item.bytes;update(.init(phase:"Verifying saved raw resources",completedFiles:index+1,totalFiles:receipt.resources.count,completedBytes:done,totalBytes:total,currentPath:item.path))
         }
     }
-    private func perform(progress:@escaping(NativeResourceStore.Progress)->Void,completion:@escaping(Result<Snapshot,Error>)->Void,invalidateOnFailure:Bool=false,
+    private func perform(cancellation: NativeISOExtraction.Cancellation = .init(),
+                         progress:@escaping(NativeResourceStore.Progress)->Void,completion:@escaping(Result<Snapshot,Error>)->Void,invalidateOnFailure:Bool=false,
                          work:@escaping(Operation,@escaping(NativeResourceStore.Progress)->Void)throws->Snapshot)->Operation{
-        let operation=Operation();lock.lock();let alreadyBusy=busy;if !alreadyBusy{busy=true};lock.unlock()
+        let operation=Operation(cancellation: cancellation);lock.lock();let alreadyBusy=busy;if !alreadyBusy{busy=true};lock.unlock()
         guard !alreadyBusy else{DispatchQueue.main.async{completion(.failure(Failure.invalid("A raw resource operation is already running")))};return operation}
         worker.async{
             var lastProgressTime = -Double.infinity,lastPhase=""
@@ -223,8 +244,9 @@ final class NativeRawResourceStore {
             DispatchQueue.main.async{completion(result)}
         };return operation
     }
-    @discardableResult func extractISO(_ source:URL,progress:@escaping(NativeResourceStore.Progress)->Void,completion:@escaping(Result<Snapshot,Error>)->Void)->Operation{
-        perform(progress:progress,completion:completion){operation,update in
+    @discardableResult func extractISO(_ source:URL, cancellation: NativeISOExtraction.Cancellation = .init(),
+                                     progress:@escaping(NativeResourceStore.Progress)->Void,completion:@escaping(Result<Snapshot,Error>)->Void)->Operation{
+        perform(cancellation: cancellation, progress:progress,completion:completion){operation,update in
             guard source.isFileURL else{throw Failure.invalid("Choose your original local ISO in Files")}
             let source=source.resolvingSymlinksInPath(),before=try self.sourceStamp(source)
             guard before.size<=64*1024*1024*1024,source.lastPathComponent.utf8.count<=1024 else{throw Failure.invalid("The original source exceeds the supported bounded ISO size or name")}

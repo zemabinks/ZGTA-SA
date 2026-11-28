@@ -37,6 +37,10 @@ final class NativeFlightDynamics {
         nozzle=jets ? 5000:0
     }
     func setGear(_ value:Bool) { gearUp=value }
+    func restoreNozzle(_ value: Double) {
+        guard jets, value.isFinite, (0...5000).contains(value) else { return }
+        nozzle = value
+    }
     func setTurning(_ value:Double) {
         if kind=="heli" { rotor=Self.clamp(value,0,0.22) }
         else { propeller=Self.clamp(value,0,0.34) }

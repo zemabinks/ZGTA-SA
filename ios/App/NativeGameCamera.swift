@@ -22,6 +22,7 @@ final class NativeGameCamera {
         var crouching = false
         var holdingLedge = false
         var parachuting = false
+        var deployedCanopy = false
         var sight: String?
         /// Committed horizontal motor speed in world units/second. Fixed-step
         /// poses may repeat between display frames or camera substeps; their
@@ -92,6 +93,23 @@ final class NativeGameCamera {
     enum Error: Swift.Error { case invalidTable }
     private let persistViews: Bool
     private var table: Document?
+    private var usesInstalledWorldProfile = false
+    // Maintain the previous 4.5 m middle view for installed worlds. The
+    // ordinary solver adds two metres to its zoom values.
+    private static let installedFootDistances = [1.0, 2.5, 4.0]
+    private static let installedScope = Sight(first: 70, least: 15, most: 70)
+    private static let installedAimFov = [30: 50.0, 31: 50.0, 33: 35.0]
+    // Follow distances are added to the body length. Only road cars use
+    // this local profile until the corresponding installed vehicle families
+    // have their own handling and seating data.
+    private static let installedRoadDistances = [0.6, 2.5, 4.8]
+    private static let installedRoadAngles = [0.15, 0.19, 0.24]
+    private static let installedRoadProfile = [1.15, 0.9, 0.15, 0.8, 12, 0.9, 0.04, 0,
+                                               0.88, 0.11, 0.9, 0.22, 1, 0.50, 1.20]
+    private static let installedRoadCinematic = [12.0, 6.0, 3.2, 32.0]
+    private var footDistances: [Double]? {
+        table?.footDistances ?? (usesInstalledWorldProfile ? Self.installedFootDistances : nil)
+    }
     private var request: NativeResourceTask?
     private var requestToken = UUID()
     var trace: ((SIMD3<Float>,SIMD3<Float>,Float) -> Float?)?
@@ -114,6 +132,7 @@ final class NativeGameCamera {
     /// The same smoothed drop owns the missing-hand hip-fire fallback.
     var footShotCrouchDrop:Double {crouchDrop}
     private var ledgeClock: Double = 0
+    private var canopyFraming: Double = 0
     private var feetAnchor = SIMD3<Double>.zero,previousFeet = SIMD3<Double>.zero
     private var chaseSource = SIMD3<Double>.zero,chaseBack = SIMD3<Double>.zero
     private var chase = false,previousDistance: Double = 0
@@ -133,6 +152,7 @@ final class NativeGameCamera {
     private var cinematicSource: SIMD3<Double>?
     private var cinematicSide = 0
     var isLoaded: Bool { table != nil }
+    var hasFootProfile: Bool { isLoaded || usesInstalledWorldProfile }
     var footTurning: Float { Float(sight.flatMap { sightFov[$0] }.map { $0/80 } ?? ((70+(targetFov-70)*aimShare)/70)) }
     var vehicleViewName: String { ["near","middle","far","eye","bumper","cinematic"][vehicleView-1] }
     init(persistViews: Bool = true) {
@@ -178,7 +198,28 @@ final class NativeGameCamera {
         if abs(near-nearPlane) > 0.15*nearPlane || abs(far-farPlane) > 1 { nearPlane = near;farPlane = far }
         return Planes(near: nearPlane,far: farPlane)
     }
-    func sightForWeapon(_ weapon: Int) -> String? { table?.weaponSights[String(weapon)] }
+    func sightForWeapon(_ weapon: Int) -> String? {
+        if let table { return table.weaponSights[String(weapon)] }
+        return usesInstalledWorldProfile && weapon == 34 ? "scope" : nil
+    }
+    private func sightProfile(_ name: String) -> Sight? {
+        if let table { return table.footSights[name] }
+        return usesInstalledWorldProfile && name == "scope" ? Self.installedScope : nil
+    }
+    private func aimFov(_ weapon: Int) -> Double {
+        if let table { return table.footWeaponFov.first { Int($0[0]) == weapon }?[1] ?? 70 }
+        return usesInstalledWorldProfile ? Self.installedAimFov[weapon] ?? 70 : 70
+    }
+    func setInstalledWorldProfile(_ enabled: Bool) {
+        guard enabled != usesInstalledWorldProfile else { return }
+        usesInstalledWorldProfile = enabled
+        if enabled && table == nil {
+            carKind = "car"
+            carDistance = Self.installedRoadDistances[carZoom - 1]
+        }
+        resetFoot(heading: heading, pitch: pitch)
+        beginVehicle()
+    }
     func setDirection(heading: Float,pitch: Float) {
         guard heading.isFinite, pitch.isFinite else { return }
         self.heading = heading;self.pitch = pitch
@@ -190,9 +231,10 @@ final class NativeGameCamera {
     func resetFoot(heading: Float, pitch: Float) {
         setDirection(heading: heading, pitch: max(-1.4835299, min(.pi / 4, pitch)))
         footNeedsReset = true; chase = false; previousDistance = 0; ledgeClock = 0
+        canopyFraming = 0
         footAim = false; oldFootAim = false; aimShare = 0; aimStart = 0; aimClock = 0
         crouchDrop = 0; aimDrop = 0; footAimSource = nil; sight = nil; sightVelocity = 0; sightClock = 0
-        if let table { footDistance = table.footDistances[footZoom - 1] }
+        if let footDistances { footDistance = footDistances[footZoom - 1] }
         cancelLookInput()
     }
     /// Keep the direction currently on screen on vehicle exit. Angles differing
@@ -245,7 +287,7 @@ final class NativeGameCamera {
         lookPixels(x: x*scale,y: y*scale*0.6*(inverted ? -1 : 1),driving: driving)
     }
     func zoomSight(_ delta: Float) {
-        guard let sight,let config = table?.footSights[sight] else { return }
+        guard let sight,let config = sightProfile(sight) else { return }
         let factor = abs(delta) > 1 ? 1.084 : pow(1.0255,0.07*50)
         sightTarget[sight] = Self.clamp((sightTarget[sight] ?? config.first)*(delta < 0 ? 1/factor : factor),config.least,config.most)
     }
@@ -283,13 +325,15 @@ final class NativeGameCamera {
     }
 
     private func processFoot(_ input: Foot,delta: Float) -> Frame? {
-        guard let table, delta.isFinite, delta >= 0, Self.finite(input.position), input.actorHeading.isFinite else { return nil }
+        guard let footDistances, delta.isFinite, delta >= 0, Self.finite(input.position), input.actorHeading.isFinite else { return nil }
         let dt = footNeedsReset ? 0 : Double(delta), feet = Self.double(input.position), speed = 50 * dt
         footNeedsReset = false
-        footAim = input.aiming && input.sight == nil
-        if input.sight != sight {
-            sight = table.footSights[input.sight ?? ""] != nil ? input.sight : nil
-            if let sight,let config = table.footSights[sight] { sightTarget[sight] = config.first;sightFov[sight] = config.first;sightVelocity = 0;sightClock = 0 }
+        let profile = input.aiming ? input.sight.flatMap { sightProfile($0) } : nil
+        let nextSight = profile == nil ? nil : input.sight
+        footAim = input.aiming && nextSight == nil
+        if nextSight != sight {
+            sight = nextSight
+            if let sight,let config = profile { sightTarget[sight] = config.first;sightFov[sight] = config.first;sightVelocity = 0;sightClock = 0 }
         }
         ledgeClock = input.holdingLedge ? 0.6 : max(0,ledgeClock-dt)
         feetAnchor = ledgeClock > 0 && dt > 0 ? feetAnchor+(feet-feetAnchor)*min(1,9*dt) : feet
@@ -300,12 +344,12 @@ final class NativeGameCamera {
         let drop: Double = input.crouching ? (moving ? 0.2 : 0.7) : 0,aimCrouch: Double = input.crouching ? 0.35 : 0
         if footAim != oldFootAim || dt <= 0 {
             oldFootAim = footAim;if !footAim { footAimSource = nil };aimStart = aimShare;aimClock = 0;crouchDrop = drop;aimDrop = aimCrouch
-            if footAim { targetFov = input.weapon == 33 ? 70 : table.footWeaponFov.first(where: { Int($0[0]) == input.weapon })?[1] ?? 70 }
+            if footAim { targetFov = input.weapon == 33 ? 70 : aimFov(input.weapon) }
         }
         aimClock += dt
         aimShare = footAim ? aimStart+(1-aimStart)*(0.5-0.5*cos(Double.pi*min(1,aimClock/0.4))) : aimStart*(0.5+0.5*cos(Double.pi*Self.clamp((aimClock/0.35-0.1)/0.9,0,1)))
         if footAim {
-            let desired = table.footWeaponFov.first(where: { Int($0[0]) == input.weapon })?[1] ?? 70
+            let desired = aimFov(input.weapon)
             targetFov = targetFov > desired ? max(desired,targetFov-speed) : min(desired,targetFov+speed)
             aimDrop += (aimCrouch-aimDrop)*min(1,0.13*speed)
         } else { crouchDrop += (drop-crouchDrop)*min(1,0.1*speed) }
@@ -326,10 +370,13 @@ final class NativeGameCamera {
             let source = feetAnchor+SIMD3(0,0,1.62-crouchDrop)
             return frame(source: source,target: source+forward*10,fov: fov,hidesPlayer: true)
         }
-        var focus = feetAnchor+SIMD3(0,0,1.6)
-        let back = -forward,wanted = table.footDistances[footZoom-1],rate = 6*dt
+        let canopyTarget: Double = usesInstalledWorldProfile && input.deployedCanopy ? 1 : 0
+        let transition = 1 - exp(-dt / 0.55)
+        canopyFraming += (canopyTarget - canopyFraming) * transition
+        var focus = feetAnchor + SIMD3(0, 0, 1.6 + 2.4 * canopyFraming)
+        let back = -forward,wanted = footDistances[footZoom-1],rate = 6*dt
         footDistance = footDistance < wanted ? min(wanted,footDistance+rate) : max(wanted,footDistance-rate)
-        let distance = footDistance+(footZoom == 3 && input.parachuting ? 4 : 2)
+        let distance = footDistance + (footZoom == 3 && input.parachuting ? 4 : 2) + 4.8 * canopyFraming
         var follow = distance
         if aimShare > 0 || dt <= 0 || chase && simd_length_squared(focus-chaseSource) > 100 { chase = false }
         var flat = SIMD3(forward.x,forward.y,0)
@@ -410,11 +457,23 @@ final class NativeGameCamera {
         return actual
     }
     private func processVehicle(_ input: Vehicle,delta: Float,look: String? = nil) -> Frame? {
-        guard let table, delta.isFinite, delta >= 0, Self.finite(input.position), Self.finite(input.forward), Self.finite(input.right),
+        guard delta.isFinite, delta >= 0, Self.finite(input.position), Self.finite(input.forward), Self.finite(input.right),
               Self.finite(input.moveSpeed), Self.finite(input.turnSpeed), input.up.map(Self.finite) ?? true else { return nil }
-        let kind = table.vehicleProfiles[input.kind] != nil ? input.kind : "car"
-        setVehicleKind(kind)
-        let p = table.vehicleProfiles[kind]!,desiredDistance = table.vehicleDistances[kind]![carZoom-1]
+        let kind: String
+        let p: [Double], desiredDistance: Double, defaultAngle: Double
+        if let table {
+            kind = table.vehicleProfiles[input.kind] != nil ? input.kind : "car"
+            setVehicleKind(kind)
+            p = table.vehicleProfiles[kind]!
+            desiredDistance = table.vehicleDistances[kind]![carZoom - 1]
+            defaultAngle = table.vehicleAngles[kind]![carZoom - 1]
+        } else {
+            guard usesInstalledWorldProfile, input.kind == "car" || input.kind == "bike" else { return nil }
+            kind = input.kind
+            p = Self.installedRoadProfile
+            desiredDistance = Self.installedRoadDistances[carZoom - 1]
+            defaultAngle = Self.installedRoadAngles[carZoom - 1]
+        }
         let step = Double(delta)*50,position = Self.double(input.position),forward = Self.double(input.forward),right = Self.double(input.right)
         let move = Self.double(input.moveSpeed),turn = Self.double(input.turnSpeed),up = input.up.map(Self.double)
         let maxX = Double(input.bounds.maxX),minY = Double(input.bounds.minY),maxZ = Double(input.bounds.maxZ)
@@ -422,7 +481,7 @@ final class NativeGameCamera {
         defer { carLook = .zero }
         carDistance = carDistance < desiredDistance ? min(desiredDistance,carDistance+0.12*step) : max(desiredDistance,carDistance-0.12*step)
         var center = position
-        var slope = table.vehicleAngles[kind]![carZoom-1]
+        var slope = defaultAngle
         let length = 2*abs(minY)
         var distance = carDistance+p[1]+length
         let minimumDistance = length*p[3]
@@ -520,11 +579,10 @@ final class NativeGameCamera {
         return vehicleFrame(source: finalSource,target: target,around: around,fov: carFov)
     }
     private func cockpit(_ input: Vehicle,kind: String,step: Double,manual: SIMD2<Double>,look: String?,fov: Double) -> Frame? {
-        guard let table else { return nil }
         let position = Self.double(input.position),forward = Self.double(input.forward),right = Self.double(input.right)
         let up = input.up.map(Self.double) ?? Self.normalized(simd_cross(right,forward))
         if vehicleView == 6 {
-            let profile = table.cinematic[kind == "heli" || kind == "plane" ? "air" : "ground"]!
+            let profile = table?.cinematic[kind == "heli" || kind == "plane" ? "air" : "ground"] ?? Self.installedRoadCinematic
             if cinematicSource == nil || simd_distance(cinematicSource!,position) > profile[3] {
                 var direction = Self.double(input.moveSpeed);direction.z = 0
                 if simd_length_squared(direction) < 0.0004 { direction = forward;direction.z = 0 }
@@ -562,7 +620,9 @@ final class NativeGameCamera {
             requested=distance+0.3
             let hit=collision(around,direction,distance+0.3)
             contact=hit
-            if let hit,hit < distance+0.3 { source = around+direction*max(0,hit-0.3) }
+            let clamped = min(distance, hit.map { max(0, $0 - 0.3) } ?? distance)
+            let covered = usesInstalledWorldProfile ? availableReach(around, direction, clamped, padding: 0.3) : clamped
+            if covered < distance { source = around + direction * covered }
         }
         if onVehicleObservation != nil {
             vehicleTraceGeometry = .init(around:around,desired:desired,resolved:source,requestedDistance:requested,hit:contact)

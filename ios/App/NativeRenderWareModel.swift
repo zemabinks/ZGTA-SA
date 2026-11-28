@@ -17,8 +17,9 @@ enum NativeRenderWareModel {
         var meshBytes = 128 * 1024 * 1024
         var textureBytes = 128 * 1024 * 1024
     }
-    enum Failure: Error, CustomStringConvertible {
+    enum Failure: LocalizedError, CustomStringConvertible {
         case malformed(String), unsupported(String), limit(String), gpu(String)
+        var errorDescription: String? { description }
         var description: String {
             switch self {
             case .malformed(let s): return "Malformed static RW model: \(s)"
@@ -38,6 +39,8 @@ enum NativeRenderWareModel {
         var position: SIMD3<Float>
         var normal: SIMD3<Float>
         var uv: SIMD2<Float>
+        // Fits in the alignment gap preceding the float RGBA.
+        var nightColor: SIMD4<UInt8> = .zero
         var color: SIMD4<Float>
     }
     struct Sampler: Hashable {
@@ -69,6 +72,7 @@ enum NativeRenderWareModel {
         let indices: [UInt32]
         let parts: [Part]
         let materials: [Material]
+        var lights: [NativeRenderWareDFF.Light] = []
     }
     struct Instance {
         let sourceAtomic: Int
@@ -118,6 +122,7 @@ enum NativeRenderWareModel {
                 guard source.positions.count == source.vertexCount, source.vertexCount > 0 else { throw Failure.malformed("missing static positions") }
                 guard source.normals.isEmpty || source.normals.count == source.vertexCount,
                       source.prelitColors.isEmpty || source.prelitColors.count == source.vertexCount,
+                      source.nightColors.isEmpty || source.nightColors.count == source.vertexCount,
                       source.textureCoordinates.first == nil || source.textureCoordinates[0].count == source.vertexCount else { throw Failure.malformed("vertex attribute count") }
                 guard source.vertexCount <= limits.vertices - vertexCount,
                       source.triangles.count <= (limits.indices - indexCount) / 3 else { throw Failure.limit("vertices or triangle indices") }
@@ -135,7 +140,9 @@ enum NativeRenderWareModel {
                     let uv = source.textureCoordinates.first?[index] ?? SIMD2<Float>(repeating: 0)
                     guard finite(p), finite(normal), uv.x.isFinite, uv.y.isFinite else { throw Failure.malformed("non-finite vertex attribute") }
                     let c = source.prelitColors.isEmpty ? SIMD4<UInt8>(repeating: 255) : source.prelitColors[index]
-                    vertices.append(Vertex(position: p, normal: normal, uv: uv, color: SIMD4(Float(c.x), Float(c.y), Float(c.z), Float(c.w)) / 255))
+                    let night = source.nightColors.isEmpty ? c : source.nightColors[index]
+                    vertices.append(Vertex(position: p, normal: normal, uv: uv, nightColor: night,
+                                           color: SIMD4<Float>(c) / 255))
                 }
                 var buckets = [[UInt32]](repeating: [], count: source.materials.count)
                 for triangle in source.triangles {
@@ -178,8 +185,17 @@ enum NativeRenderWareModel {
                     // librw Texture::read adds a reference on a dictionary hit;
                     // streamRead applies the DFF request only at refCount == 1.
                     // Preserve both raw fields; use the found texture's state.
-                    let sampler = try sampler(texture?.filterAddressing ?? material.textureFilterAndAddressing ?? 0x1102)
-                    let prelitAlpha = buckets[materialIndex].contains { source.prelitColors.isEmpty ? false : source.prelitColors[Int($0)].w != 255 }
+                    var packedSampler = texture?.filterAddressing ?? material.textureFilterAndAddressing ?? 0x1102
+                    // Some SA-MP native texture dictionaries leave the entire
+                    // sampler word empty. The material still states its sampler.
+                    if packedSampler == 0, let materialSampler = material.textureFilterAndAddressing {
+                        packedSampler = materialSampler
+                    }
+                    let sampler = try sampler(packedSampler)
+                    let prelitAlpha = buckets[materialIndex].contains { index in
+                        let vertex = vertices[Int(index)]
+                        return vertex.color.w < 1 || vertex.nightColor.w < 255
+                    }
                     let modulatesMaterial = source.flags & 0x40 != 0
                     materials.append(Material(source: material, textureIndex: selected, sampler: sampler,
                                               usesBlending: material.color.w != 255 || prelitAlpha || (texture?.containsTransparentPixels ?? false),
@@ -191,7 +207,8 @@ enum NativeRenderWareModel {
                 }
                 if source.morphTargets.count > 1 { diagnostics.append(.additionalMorphTargets(geometry: atomic.geometry)) }
                 geometryIndex = geometries.count; geometryIndices[atomic.geometry] = geometryIndex
-                geometries.append(Geometry(sourceIndex: atomic.geometry, vertices: vertices, textureCoordinates: source.textureCoordinates, indices: indices, parts: parts, materials: materials))
+                geometries.append(Geometry(sourceIndex: atomic.geometry, vertices: vertices, textureCoordinates: source.textureCoordinates,
+                                           indices: indices, parts: parts, materials: materials, lights: source.lights))
             }
             let parts = geometries[geometryIndex].parts
             guard parts.count <= limits.draws - draws.count else { throw Failure.limit("draw count across repeated atomics") }
@@ -238,6 +255,8 @@ enum NativeRenderWareModel {
         var materialColorOverride: SIMD4<Float>?
         var blendOverride: Bool?
         var ignoreVertexColor = false
+        var textureAnimationSeconds: Float = 0
+        var nightShare: Float = 0
     }
     struct Uniforms {
         var viewProjection: simd_float4x4
@@ -246,6 +265,9 @@ enum NativeRenderWareModel {
         var color: SIMD4<Float>
         var lightDirectionAmbient: SIMD4<Float>
         var settings: SIMD4<Float>
+        var textureBasis: SIMD4<Float> = SIMD4(1, 0, 0, 1)
+        var textureOffset: SIMD2<Float> = .zero
+        var nightShare: Float = 0
     }
     struct Pipelines {
         let opaque: MTLRenderPipelineState
@@ -270,6 +292,30 @@ enum NativeRenderWareModel {
             opaqueDepth = a; blendedDepth = b
         }
     }
+    /// Metal's homogeneous clip volume has z in [0, w]. Keep a placement
+    /// when its world-space box crosses any plane, including the near plane.
+    struct Frustum {
+        private let planes: [SIMD4<Float>]
+        init(_ viewProjection: simd_float4x4) {
+            let rows = viewProjection.transpose.columns
+            planes = [rows.3 + rows.0, rows.3 - rows.0, rows.3 + rows.1,
+                      rows.3 - rows.1, rows.2, rows.3 - rows.2]
+        }
+
+        func intersects(center: SIMD3<Float>, halfExtent: SIMD3<Float>) -> Bool {
+            for plane in planes {
+                let n = SIMD3(plane.x, plane.y, plane.z)
+                let reach = simd_dot(abs(n), halfExtent)
+                let distance = simd_dot(n, center) + plane.w
+                // Keep borderline placements even when large world coordinates
+                // nearly cancel the camera translation in a single-precision dot.
+                let tolerance = 8 * Float.ulpOfOne * (1 + abs(plane.w) + reach + simd_dot(abs(n), abs(center)))
+                if distance + reach < -tolerance { return false }
+            }
+            return true
+        }
+    }
+
     final class Uploaded {
         struct Buffers { let vertices: MTLBuffer; let indices: MTLBuffer }
         let plan: Plan
@@ -278,7 +324,9 @@ enum NativeRenderWareModel {
         let whiteTexture: MTLTexture
         let samplers: [Sampler: MTLSamplerState]
 
-        init(plan: Plan, device: MTLDevice) throws {
+        /// An install owner may supply already-uploaded textures from the same
+        /// verified source dictionary on this device. Ordinary callers upload independently.
+        init(plan: Plan, device: MTLDevice, reusingTextures: [String: MTLTexture] = [:]) throws {
             self.plan = plan
             var buffers: [Buffers] = []
             for geometry in plan.geometries {
@@ -293,6 +341,13 @@ enum NativeRenderWareModel {
             for source in plan.textures {
                 let resident = source.mipLevels.prefix { $0.rgba8 != nil }
                 guard let base = resident.first else { throw Failure.gpu("texture base mip missing") }
+                if let texture = reusingTextures[source.lookupName], texture.device === device,
+                   texture.pixelFormat == .rgba8Unorm, texture.textureType == .type2D,
+                   texture.width == base.width, texture.height == base.height,
+                   texture.mipmapLevelCount == resident.count, texture.usage.contains(.shaderRead) {
+                    images.append(texture)
+                    continue
+                }
                 let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: base.width, height: base.height, mipmapped: resident.count > 1)
                 d.mipmapLevelCount = resident.count; d.storageMode = .shared; d.usage = .shaderRead
                 guard let texture = device.makeTexture(descriptor: d) else { throw Failure.gpu("texture \(source.name)") }
@@ -338,7 +393,8 @@ enum NativeRenderWareModel {
             let determinant = simd_determinant(model)
             guard finite(viewProjection), finite(model), determinant.isFinite, abs(determinant) > 1e-12,
                   overrides.tint.x.isFinite, overrides.tint.y.isFinite, overrides.tint.z.isFinite, overrides.tint.w.isFinite,
-                  overrides.alphaCutoff.isFinite, overrides.ambient.isFinite, overrides.diffuse.isFinite, finite(overrides.lightDirection) else { throw Failure.malformed("draw transform/lighting") }
+                  overrides.alphaCutoff.isFinite, overrides.ambient.isFinite, overrides.diffuse.isFinite,
+                  (0...1).contains(overrides.nightShare), finite(overrides.lightDirection) else { throw Failure.malformed("draw transform/lighting") }
             let normalMatrix = simd_transpose(simd_inverse(model))
             guard finite(normalMatrix) else { throw Failure.malformed("normal transform overflow") }
             let sourceColor = material.modulatesMaterial
@@ -347,10 +403,13 @@ enum NativeRenderWareModel {
             let materialColor = overrides.materialColorOverride ?? sourceColor
             guard materialColor.x.isFinite, materialColor.y.isFinite, materialColor.z.isFinite, materialColor.w.isFinite else { throw Failure.malformed("material color override") }
             let boundTexture = overrides.textureOverride ?? material.textureIndex.map { textures[$0] }
+            let textureTransform = material.source.uvScroll?.transform(at: overrides.textureAnimationSeconds) ?? .identity
             var uniforms = Uniforms(viewProjection: viewProjection, model: model, normalMatrix: normalMatrix,
                                     color: materialColor * overrides.tint,
                                     lightDirectionAmbient: SIMD4(overrides.lightDirection, overrides.ambient),
-                                    settings: SIMD4(overrides.diffuse, max(0, min(1, overrides.alphaCutoff)), overrides.ignoreVertexColor ? 1:0, boundTexture == nil ? 0:1))
+                                    settings: SIMD4(overrides.diffuse, max(0, min(1, overrides.alphaCutoff)), overrides.ignoreVertexColor ? 1:0, boundTexture == nil ? 0:1),
+                                    textureBasis: textureTransform.basis, textureOffset: textureTransform.offset,
+                                    nightShare: overrides.nightShare)
             let blend = overrides.blendOverride ?? (material.usesBlending || materialColor.w < 1 || overrides.tint.w < 1)
             encoder.setRenderPipelineState(blend ? pipelines.blended : pipelines.opaque)
             encoder.setDepthStencilState(blend ? pipelines.blendedDepth : pipelines.opaqueDepth)
@@ -362,6 +421,73 @@ enum NativeRenderWareModel {
             encoder.setFragmentSamplerState(overrides.samplerOverride ?? samplers[material.sampler], index: 0)
             encoder.drawIndexedPrimitives(type: .triangle, indexCount: part.indexCount, indexType: .uint32,
                                           indexBuffer: geometries[instance.geometry].indices, indexBufferOffset: part.indexStart * 4)
+        }
+    }
+}
+
+extension NativeRenderWareModel {
+    struct Bounds: Codable, Equatable {
+        private(set) var low = SIMD3<Float>(repeating: .infinity)
+        private(set) var high = SIMD3<Float>(repeating: -.infinity)
+        var center: SIMD3<Float> { low + (high - low) * 0.5 }
+        var radius: Float { simd_length(high - low) * 0.5 }
+        var isValid: Bool {
+            radius.isFinite && radius > 0 && (0..<3).allSatisfy { low[$0] <= high[$0] }
+        }
+
+        init() {}
+
+        /// A receipt retains Float32 extrema of transformed model vertices. SIMD matrix
+        /// multiplication can round its multiply-adds differently on Intel and ARM.
+        func matchesStreamingBounds(_ other: Bounds) -> Bool {
+            guard isValid, other.isValid else { return false }
+            for axis in 0..<3 {
+                let scale = max(1, abs(low[axis]), abs(high[axis]), abs(other.low[axis]), abs(other.high[axis]))
+                let tolerance = min(0.001, 4 * scale.ulp)
+                guard abs(low[axis] - other.low[axis]) <= tolerance,
+                      abs(high[axis] - other.high[axis]) <= tolerance else { return false }
+            }
+            return true
+        }
+
+        init(plan: Plan) throws {
+            self.init()
+            let meshes = plan.geometries.map { mesh in
+                var box = Bounds()
+                for index in mesh.indices { box.extend(to: mesh.vertices[Int(index)].position) }
+                return box
+            }
+            for instance in plan.instances where !plan.geometries[instance.geometry].parts.isEmpty {
+                extend(to: meshes[instance.geometry], transformedBy: instance.frameTransform)
+            }
+            guard isValid else { throw Failure.malformed("invalid model bounds") }
+        }
+
+        private mutating func extend(to point: SIMD3<Float>) {
+            low = simd_min(low, point)
+            high = simd_max(high, point)
+        }
+
+        mutating func extend(to box: Bounds) {
+            extend(to: box.low)
+            extend(to: box.high)
+        }
+
+        mutating func includeRotationSweep(radius: Float) {
+            let extent = SIMD3<Float>(repeating: radius)
+            extend(to: -extent)
+            extend(to: extent)
+        }
+
+        mutating func extend(to box: Bounds, transformedBy transform: simd_float4x4) {
+            for x in [box.low.x, box.high.x] {
+                for y in [box.low.y, box.high.y] {
+                    for z in [box.low.z, box.high.z] {
+                        let p = transform * SIMD4(x, y, z, 1)
+                        extend(to: SIMD3(p.x, p.y, p.z))
+                    }
+                }
+            }
         }
     }
 }

@@ -5,17 +5,35 @@ import Foundation
 /// and LOD indices remain in their source space, ready for the owning map group.
 /// Format reference: plugin-sdk's tBinaryIplFile and CFileObjectInstance layouts.
 enum NativeWorldStreamIPL {
+    struct CarGenerator: Codable, Equatable {
+        let position: SIMD3<Float>
+        let headingRadians: Float
+        let modelID: Int
+        let primaryColor: Int
+        let secondaryColor: Int
+        let flags: UInt32
+        let alarmChance: Int
+        let lockChance: Int
+        let minimumDelay: Int
+        let maximumDelay: Int
+
+        var forced: Bool { flags & 1 != 0 }
+        var ignoresPopulationLimit: Bool { flags & 2 != 0 }
+    }
+
     struct Contents {
         let instances: [NativeWorldPlacement.Instance]
-        let carGeneratorCount: Int
+        let carGenerators: [CarGenerator]
+        var carGeneratorCount: Int { carGenerators.count }
     }
 
     enum Failure: LocalizedError {
-        case header, section(String), instance(Int)
+        case header, section(String), instance(Int), carGenerator(Int)
         var errorDescription: String? {
             switch self {
             case .header: return "Invalid or unsupported streamed IPL header."
             case .section(let name): return "Invalid streamed IPL \(name) section."
+            case .carGenerator(let row): return "Invalid parked vehicle placement at streamed IPL row \(row)."
             case .instance(let row): return "Invalid object placement at streamed IPL row \(row)."
             }
         }
@@ -66,7 +84,22 @@ enum NativeWorldStreamIPL {
                 instances.append(.init(modelID: id, modelName: nil, interiorFlags: word(at + 32),
                                        position: position, rotation: rotation, lodIndex: lod))
             }
-            return Contents(instances: instances, carGeneratorCount: generators.count / 48)
+            var cars = [CarGenerator]()
+            cars.reserveCapacity(generators.count / 48)
+            for at in stride(from: generators.lowerBound, to: generators.upperBound, by: 48) {
+                let position = SIMD3(scalar(at), scalar(at + 4), scalar(at + 8))
+                let heading = scalar(at + 12), model = signed(at + 16)
+                guard position.x.isFinite, position.y.isFinite, position.z.isFinite, heading.isFinite, model >= -1 else {
+                    throw Failure.carGenerator(cars.count)
+                }
+                // -1 can request a population-selected model, colour or delay.
+                // Keep each authored value, including colour indices beyond 255.
+                cars.append(.init(position: position, headingRadians: heading, modelID: model,
+                                  primaryColor: signed(at + 20), secondaryColor: signed(at + 24), flags: word(at + 28),
+                                  alarmChance: signed(at + 32), lockChance: signed(at + 36),
+                                  minimumDelay: signed(at + 40), maximumDelay: signed(at + 44)))
+            }
+            return Contents(instances: instances, carGenerators: cars)
         }
     }
 }

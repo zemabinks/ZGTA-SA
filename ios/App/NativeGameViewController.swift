@@ -1,14 +1,53 @@
 import UIKit
 import GameController
 import MetalKit
+import UniformTypeIdentifiers
 
-final class NativeGameViewController: UIViewController {
+final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate {
+    enum InstalledWorld { case offline, multiplayer }
+    let installedWorld: InstalledWorld?
+    private let selectDiscOnOpen: Bool
+    private let updateEngineSoundsFromDisc: Bool
+    private let updateCharactersFromDisc: Bool
+    private var didOpenDiscPicker = false
+    private var waitingForInstalledPlay = false
+    private let worldLoading = NativeWorldLoadingView()
+    private static let installationQueue = DispatchQueue(label: "org.zgtasa.gameplay.original-world", qos: .userInitiated,
+                                                         autoreleaseFrequency: .workItem)
+    private var installation: NativeISOExtraction.Cancellation?
+    private var installedWorldReady = false
+    private let recordIsolatedGameplay = ProcessInfo.processInfo.arguments.contains("--isolated-original-disc-test")
+    private var airborneFrames = 0
+    private var isolatedSimulationSteps = 0
+    private var isolatedPlacementCount = 0
+    private var isolatedUnarmedStrikes = 0
+    private var lastOfflineSave: TimeInterval = 0
+    private var lastWrittenPosition: NativeInstalledWalkResume?
+    private var networkStarted = false
+    private var installedServerPlaced = false
+    private var offlineVehicles: [RemoteVehicle] = []
+    private var offlineParkingFocus: SIMD3<Float>?
+    private var offlineParkingVehicleGeneration: Int?
+    private var relocatedOfflineVehicles: [String: RemoteVehicle] = [:]
+    private var offlineDamageRemainder: Double = 0
+    private var installationIssue: String?
+    private var sessionPlayable: Bool {
+        switch installedWorld {
+        case .offline: return installedWorldReady && !waitingForInstalledPlay && worldLoading.isHidden
+        case .multiplayer: return installedWorldReady && installedServerPlaced && network.isReady
+        case nil: return network.isReady
+        }
+    }
+    private var registeredCars: [RemoteVehicle] {
+        installedWorld == .offline ? offlineVehicles : network.orderedVehicles
+    }
+
     private let server: ServerAddress
     private let network: NativeMultiplayerClient
     private let gameplay: NativeGameplayClient
     private let radio: NativeVehicleRadio
     private let weapons: NativeWeaponState
-    private let audio: NativeGameAudio
+    let audio: NativeGameAudio
     private let renderer: NativeWorldRenderer?
     private let appSettings: NativeAppSettings
     private var settingsObserver: NSObjectProtocol?
@@ -16,7 +55,7 @@ final class NativeGameViewController: UIViewController {
     private let players = NativeHUDTextLabel()
     private let objective = NativeHUDTextLabel()
     private let chatFeed = NativeHUDTextLabel()
-    private let gameHUD = NativeGameHUD()
+    let gameHUD = NativeGameHUD()
     private let mapButton = UIButton(type: .custom)
     private let vehicleButton = NativeIconButton()
     private let radioButton = NativeIconButton()
@@ -106,7 +145,7 @@ final class NativeGameViewController: UIViewController {
     private var vehicleTuck:Double=0
     private var heldKeys: Set<UIKeyboardHIDUsage> = []
     private var canNavigateMenus:Bool { applicationActive && viewIfLoaded?.window != nil && presentedViewController == nil }
-    private var acceptsHeldInput: Bool { canNavigateMenus && network.isReady && !legacySelection && !network.originalInputBlocked && renderer?.originalCoughing != true }
+    private var acceptsHeldInput: Bool { canNavigateMenus && sessionPlayable && !legacySelection && !network.originalInputBlocked && renderer?.originalCoughing != true }
     override var canBecomeFirstResponder: Bool { true }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -114,7 +153,17 @@ final class NativeGameViewController: UIViewController {
         applicationActive = UIApplication.shared.applicationState == .active
         if !gameStopped{NativeGameplayIdleTimer.shared.claim(idleOwner,active:applicationActive)}
         applyAppSettings()
-        network.setApplicationActive(applicationActive)
+        if networkStarted { network.setApplicationActive(applicationActive) }
+        if installedWorld != nil, !installedWorldReady, installation == nil {
+            if installationIssue != nil { presentInstallationIssue() }
+            else if selectDiscOnOpen {
+                if !didOpenDiscPicker {
+                    didOpenDiscPicker = true
+                    presentOriginalDiscPicker()
+                }
+            }
+            else { loadInstalledWorld(from: nil) }
+        } else if installedWorld == .multiplayer, installedWorldReady { startGameConnection() }
         becomeFirstResponder()
     }
     override func viewDidLayoutSubviews() {
@@ -137,16 +186,22 @@ final class NativeGameViewController: UIViewController {
     @objc private func applicationResigned() {
         NativeGameplayIdleTimer.shared.setActive(idleOwner,false)
         pauseEscapeHandoff?.release()
-        applicationActive = false;network.setApplicationActive(false); frameClock.reset();renderer?.resetDisplayClock(); resetControls()
+        saveOfflinePosition()
+        applicationActive = false;if networkStarted {network.setApplicationActive(false)}; frameClock.reset();renderer?.resetDisplayClock(); resetControls()
     }
     @objc private func applicationReturned() {
         guard !gameStopped else{return}
         NativeGameplayIdleTimer.shared.setActive(idleOwner,true)
-        applicationActive = true;network.setApplicationActive(true); frameClock.reset();renderer?.resetDisplayClock(); resetControls()
+        applicationActive = true;if networkStarted {network.setApplicationActive(true)}; frameClock.reset();renderer?.resetDisplayClock(); resetControls()
     }
     private var trafficVehicleEntry=NativeTrafficVehicleEntry()
-    private func resetControls() {
+    private func cancelTrafficApproach() {
+        guard let pending = trafficVehicleEntry.pending else { return }
         trafficVehicleEntry.cancel()
+        network.cancelTrafficVehicleRequest(pending.trafficID)
+    }
+    private func resetControls() {
+        cancelTrafficApproach()
         legacyKeys=0;legacyAxes = .zero;legacySpecialKeys=0;legacyCrouchUntil=0
         heldKeys.removeAll(); stick.reset(); lookStick.reset(); controllerGate.reset()
         previousPad = .init(); resetControllerMenuInput(); weaponCycle.cancel()
@@ -178,7 +233,7 @@ final class NativeGameViewController: UIViewController {
             if heldKeys.insert(.keyboardEscape).inserted {performBinding(.pause)}
             return
         }
-        guard network.isReady,!network.originalInputBlocked,renderer?.originalCoughing != true else{return}
+        guard sessionPlayable,!network.originalInputBlocked,renderer?.originalCoughing != true else{return}
         var firstKeys:[UIKeyboardHIDUsage]=[]
         for press in presses {
             guard let code=press.key?.keyCode else {continue}
@@ -230,14 +285,15 @@ final class NativeGameViewController: UIViewController {
         case .lights:renderer?.vehicleLights.toggle()
         case .gear:toggleGear()
         case .unhitch:renderer?.releaseVehicleCoupling()
-        case .radioPrevious:radio.previous();updateRadioControl()
+        case .radioPrevious:
+            if currentVehicle != nil && renderer?.vehicleKind != "bicycle" {radio.previous();updateRadioControl()}
         case .radioNext:nextRadioStation()
         case .pause:openPause()
         case .attack:attack()
         }
     }
     private func cycleWeapon(_ direction:Int) {
-        if network.usesClientOwnedWeapons {
+        if weapons.usesClientOwnedInventory {
             guard currentVehicle==nil,renderer?.isClimbing != true,renderer?.swimming != true,renderer?.isChuting != true,weapons.synchronized else{return}
             renderer?.cancelWeaponInput();_ = weapons.cycleOriginalWeapon(direction);updateWeaponHUD();return
         }
@@ -276,26 +332,43 @@ final class NativeGameViewController: UIViewController {
 
     init(server: ServerAddress, settings: NativeAppSettings = .shared,
          networkServer: ServerAddress? = nil, networkSession: URLSession = .shared,
-         flavor: NativeMultiplayerClient.Flavor = .selfHost, legacy:NativeLegacyWorldConnection?=nil) {
+         flavor: NativeMultiplayerClient.Flavor = .selfHost, legacy:NativeLegacyWorldConnection?=nil,
+         installedWorld: InstalledWorld? = nil, selectDiscOnOpen: Bool = false, updateCharactersFromDisc: Bool = false, updateEngineSoundsFromDisc: Bool = false) {
+        self.installedWorld = installedWorld
+        self.updateEngineSoundsFromDisc = updateEngineSoundsFromDisc && installedWorld == .offline
+        self.selectDiscOnOpen = (selectDiscOnOpen || updateCharactersFromDisc || updateEngineSoundsFromDisc) && installedWorld == .offline
+        self.updateCharactersFromDisc = updateCharactersFromDisc && installedWorld == .offline
         self.server = server
         self.appSettings = settings
         self.network = NativeMultiplayerClient(server: networkServer ?? server, session:networkSession,flavor:flavor,legacy:legacy)
-        self.gameplay = NativeGameplayClient(server: networkServer ?? server)
-        self.radio = NativeVehicleRadio(server: server)
+        self.gameplay = NativeGameplayClient(server: networkServer ?? server, session: networkSession)
+        self.radio = installedWorld == nil ? NativeVehicleRadio(server:server) : NativeVehicleRadio(server:server,local:.forInstalledGameplay(),installedPacksOnly:true)
         let original:Bool = {if case .originalWorld=flavor{return true};return false}()
-        self.weapons = NativeWeaponState(server: server,policy:legacy != nil ? .legacySAMP:original ? .originalWorld:.acknowledgedSelfHost)
-        self.audio = NativeGameAudio(server: server)
+        if installedWorld == .offline {
+            self.weapons = NativeWeaponState(policy: .installedOffline)
+        } else {
+            self.weapons = NativeWeaponState(server: server, policy: legacy != nil ? .legacySAMP : original ? .originalWorld : .acknowledgedSelfHost)
+        }
+        self.audio = NativeGameAudio(server:server,installedOnly:installedWorld != nil)
         self.renderer = NativeWorldRenderer()
         super.init(nibName: nil, bundle: nil)
+        if installedWorld == .multiplayer, legacy == nil, let origin = networkServer {
+            renderer?.hostedPopulationConnection = (origin, { request, limit, completion in
+                NativeBoundedResourceTask(request: request, maximumBytes: limit,
+                    configuration: networkSession.configuration, completion: completion)
+            })
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        if installedWorld != nil { gameHUD.useOriginalGameplayMedia(tiles:[:]) }
         view.backgroundColor = .black
         if let renderer {
-            renderer.server = server
+            renderer.view.accessibilityIdentifier = "gameplay.world"
+            renderer.server = installedWorld == nil ? server : nil
             if network.legacy != nil {renderer.networkInterior=0}
             renderer.view.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(renderer.view)
@@ -307,12 +380,15 @@ final class NativeGameViewController: UIViewController {
             ])
             renderer.onStatus = { [weak self] text in self?.status.text = text }
             renderer.onActorSelectionChanged = { [weak self] state in self?.actorSelectionChanged(state) }
-            renderer.loadNearby()
-            renderer.loadModelIndex()
+            if installedWorld == nil {
+                renderer.loadNearby()
+                renderer.loadModelIndex()
+            }
         } else {
             status.text = "METAL IS UNAVAILABLE ON THIS DEVICE"
         }
         installHUD()
+        if installedWorld != nil { installWorldLoadingView() }
         settingsObserver = NotificationCenter.default.addObserver(forName: NativeAppSettings.didChange,
             object: nil, queue: .main) { [weak self] notification in
                 guard let self, notification.object as? NativeAppSettings === self.appSettings else { return }
@@ -389,7 +465,15 @@ final class NativeGameViewController: UIViewController {
             if result.startGas{self.originalEffects.whiff(by:hit.source)}
             if result.douse{self.originalEffects.douse(0.3)}
         }
-        if network.usesOriginalWorldProtocol {
+        if installedWorld == .offline {
+            renderer?.onLocalDamage = { [weak self] amount, _ in
+                guard let self, amount.isFinite, amount > 0, self.network.health > 0 else { return }
+                let remaining = max(0, Double(self.network.health) - self.offlineDamageRemainder - amount)
+                let next = remaining < 1 ? 0 : Int(remaining.rounded())
+                self.offlineDamageRemainder = next == 0 ? 0 : Double(next) - remaining
+                if next != self.network.health { self.network.reportLocalHealth(next) }
+            }
+        } else if network.usesOriginalWorldProtocol {
             renderer?.onLocalDamage = { [weak self] damage,weapon in
                 guard let self else{return};_=self.network.applyOriginalDamage(.init(damage:damage,weapon:weapon,quiet:true),context:.init(swimming:self.renderer?.swimming==true))
             }
@@ -435,10 +519,19 @@ final class NativeGameViewController: UIViewController {
                 visible:renderer.hasClearShot) != nil
         }
         network.onConnectionState = { [weak self] state in self?.connectionChanged(state) }
-        network.onStatus = { [weak self] text in self?.status.text = text }
+        network.onStatus = { [weak self] text in
+            guard let self else { return }
+            if self.installedWorld == .multiplayer, self.network.usesOriginalWorldProtocol,
+               self.network.isReady, !self.installedServerPlaced, text.hasPrefix("ONLINE AS ") {
+                self.status.text = text + " · WAITING FOR SERVER SPAWN"
+            } else {
+                self.status.text = text
+            }
+        }
         network.onPresence = { [weak self] count, names in
-            self?.players.text = "\(count) PLAYER\(count == 1 ? "" : "S") ONLINE" +
-                (names.count > 1 ? "  ·  " + names.joined(separator: ", ") : "")
+            let countText = "\(count) PLAYER\(count == 1 ? "" : "S") ONLINE"
+            let roster = names.prefix(3).joined(separator: ", ")
+            self?.players.text = names.count > 1 ? countText + "  ·  " + roster : countText
         }
         network.onPlayers = { [weak self] players in
             guard let self else {return}
@@ -447,6 +540,9 @@ final class NativeGameViewController: UIViewController {
         }
         network.onAmbientPedestrianConfiguration = {[weak self]level,paths in
             self?.renderer?.configureAmbientPedestrians(level:level,paths:paths)
+        }
+        network.onReleasedTrafficDriver = {[weak self]car,id,skin,seed in
+            self?.renderer?.receiveReleasedTrafficDriver(car:car,id:id,skin:skin,seed:seed)
         }
         network.onAmbientPedestrianEvent = {[weak self]event,serverNow,received in
             self?.renderer?.receiveAmbientPedestrians(event,serverNow:serverNow,received:received)
@@ -470,20 +566,8 @@ final class NativeGameViewController: UIViewController {
                 self.status.text = "VEHICLE ACCESS DENIED"
                 return
             }
-            self.trafficVehicleEntry.cancel()
-            self.currentVehicle = vehicle
-            self.audio.cancelReload()
-            let kind = self.vehicleModelType(vehicle)
-            self.renderer?.enter(vehicle, kind: kind)
-            self.vehicleButton.setTitle("EXIT CAR", for: .normal)
-            let modelName = self.vehicleModelName(vehicle)
-            self.status.text = kind == "plane" ? "PILOTING \(modelName.uppercased()) · RIGHT STICK UP TO CLIMB" :
-                kind == "helicopter" ? "PILOTING \(modelName.uppercased()) · GAS TO RISE" :
-                "DRIVING \(modelName.uppercased())"
-            self.gameHUD.updateVehicle(name: modelName, speed: 0)
-            self.setDrivingControls(true)
-            self.radio.enter(model:Int(vehicle.code.split(separator:".").first ?? "") ?? 0)
-            self.updateRadioControl()
+            guard self.admitInstalledSeat(vehicle, seat: 0) else { return }
+            self.enterAsDriver(vehicle)
         }
         network.onPassengerEnter = { [weak self] id,seat,accepted in
             guard let self,let renderer=self.renderer else{return}
@@ -494,9 +578,21 @@ final class NativeGameViewController: UIViewController {
                 }
                 self.status.text="PASSENGER SEAT UNAVAILABLE";return
             }
-            guard let vehicle=self.network.vehicles[id],renderer.enterPassenger(vehicle,seat:seat,kind:self.vehicleModelType(vehicle))else{
-                self.network.sendPassengerExit(renderer.position,heading:renderer.direction);self.status.text="PASSENGER RESOURCES ARE NOT READY";return
+            guard let vehicle = self.network.vehicles[id], self.admitInstalledSeat(vehicle, seat: seat) else { return }
+            if self.network.legacy != nil, self.currentVehicle != nil {
+                renderer.revokeVehicleForServerPlacement()
+                self.currentVehicle = nil
+                self.setDrivingControls(false)
+                self.vehicleButton.setTitle("ENTER CAR", for: .normal)
+                self.gameHUD.updateVehicle(name: nil, speed: 0)
+                self.radio.stop()
             }
+            guard renderer.enterPassenger(vehicle, seat: seat, kind: self.vehicleModelType(vehicle)) else {
+                self.network.sendPassengerExit(renderer.position, heading: renderer.direction)
+                self.status.text = "PASSENGER RESOURCES ARE NOT READY"
+                return
+            }
+            self.cancelTrafficApproach()
             self.currentVehicle=vehicle;self.vehicleButton.setTitle("EXIT CAR",for:.normal)
             self.audio.cancelReload()
             self.status.text="PASSENGER · \(self.vehicleModelName(vehicle).uppercased())"
@@ -521,7 +617,7 @@ final class NativeGameViewController: UIViewController {
             }
             self.resetControls()
             self.audio.cancelReload()
-            self.renderer?.teleport(x: point.x, y: point.y, z: point.z, direction: heading)
+            _ = self.placeServerPlayer(at: point, heading: heading)
         }
         network.onEnvironment = { [weak self] weather, shift, hold in
             guard let self else{return}
@@ -561,11 +657,12 @@ final class NativeGameViewController: UIViewController {
         gameplay.onResult = { [weak self] result in self?.status.text = result.uppercased() }
         radio.onStatus = { [weak self] message in self?.status.text = message;self?.updateRadioControl() }
         configureLegacyArtwork()
-        network.connect()
-        gameplay.refresh()
-        gameHUD.radar.loadMap(server: server)
-        gameHUD.loadFont(server: server)
-        gameHUD.loadWeaponIcon(server: server, weapon: 0)
+        if installedWorld == nil {
+            startGameConnection()
+            gameHUD.radar.loadMap(server: server)
+            gameHUD.loadFont(server: server)
+            gameHUD.loadWeaponIcon(server: server, weapon: 0)
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(applicationResigned), name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(applicationReturned), name: UIApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(controllerChanged), name: .GCControllerDidConnect, object: nil)
@@ -574,6 +671,337 @@ final class NativeGameViewController: UIViewController {
         link.add(to: .main, forMode: .common)
         displayLink = link
         applyAppSettings()
+    }
+
+    private func startGameConnection() {
+        guard !gameStopped, !networkStarted, installedWorld != .offline else { return }
+        networkStarted = true
+        players.text = "CONNECTING TO MULTIPLAYER"
+        players.isHidden = false
+        network.connect()
+        network.setApplicationActive(applicationActive)
+        gameplay.refresh()
+    }
+
+    private func loadInstalledWorld(from url: URL?) {
+        guard !gameStopped, installation == nil, !installedWorldReady, let renderer,
+              let device = renderer.view.device else { return }
+        let operation = NativeISOExtraction.Cancellation()
+        let store = NativeResourceStore.shared
+        let updateSounds = updateEngineSoundsFromDisc
+        let updateCharacters = updateCharactersFromDisc
+        let installsFullWorld = !updateCharacters && !updateSounds
+        installation = operation
+        installationIssue = nil
+        status.text = url == nil ? "OPENING INSTALLED STREETS" : "OPENING ORIGINAL DISC"
+        worldLoading.show(title: url == nil ? "LOADING SAN ANDREAS" : "INSTALLING GAME FILES",
+                          detail: url == nil ? "Checking your saved installation…" : "Reading your original disc…")
+        Self.installationQueue.async { [weak self] in
+            let showArtwork: (NativeISOGeographicSection.LoadingArtwork) -> Void = { [weak self] artwork in
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.installation === operation, !operation.isCancelled else { return }
+                    self.worldLoading.setArtwork(artwork)
+                }
+            }
+            func showInstalledArtwork() {
+                if let artwork = try? NativeISOGeographicSection.installedLoadingArtwork(in: store.root) { showArtwork(artwork) }
+            }
+            showInstalledArtwork()
+            let result = Result { () throws -> (NativeInstalledWorldSection, NativeInstalledWalkAvatar, String?) in
+                let region: NativeISORegionInstallation.Region
+                let actor: NativeISOAvatarInstallation.Avatar
+                var warning: String?
+                let progress: (String) -> Void = { [weak self] text in
+                    DispatchQueue.main.async {
+                        guard let self, self.installation === operation else { return }
+                        self.status.text = text
+                        self.worldLoading.report(text)
+                    }
+                }
+                if let url, installsFullWorld {
+                    let installed = try NativeISOWalkingWorldInstallation.install(from: url, store: store, cancellation: operation,
+                        requirePlayableAvatar: true, pagingGeometry: true, completeExterior: true,
+                        loadingArtwork: showArtwork, progress: progress)
+                    showInstalledArtwork()
+                    region = installed.region
+                    actor = try installed.avatar.get()
+                } else {
+                    if let url, updateCharacters {
+                        try NativeISOGeographicSection.updateInstalledPedestrians(from: url, store: store,
+                            cancellation: operation, progress: progress)
+                    }
+                    guard let installed = try NativeISORegionInstallation.loadWalkingCoverage(from: store, pagingGeometry: true,
+                        cancellation: operation, loadingArtwork: showArtwork, progress: progress, onMissingExtension: { issue in
+                        warning = "Some installed streets need repair. " + issue.localizedDescription
+                    }) else { throw NativeISOExtraction.Failure.invalid("Select your original San Andreas PC disc image to install the streets and character on this device.") }
+                    guard let receipt = installed.walkingAvatarReceipt else {
+                        throw NativeISOExtraction.Failure.invalid("This installation has no verified character. Select your original disc image to install it.")
+                    }
+                    region = installed
+                    actor = try NativeISOAvatarInstallation.restore(receipt)
+                }
+                guard !operation.isCancelled else { throw NativeISOExtraction.Failure.cancelled }
+                typealias Installation = NativeISORegionInstallation
+                var interiors: [String: Installation.Region] = [:]
+                for original in Installation.OriginalInterior.supported {
+                    do {
+                        if original.id == Installation.OriginalInterior.house.id, let issue = region.houseImportIssue {
+                            warning = [warning, "The Johnson house could not be installed. " + issue].compactMap { $0 }.joined(separator: "\n")
+                        } else {
+                            interiors[original.id] = try Installation.loadOriginalInterior(from: store,
+                                receipt: region.receipt(for: original), original: original,
+                                pagingGeometry: true, cancellation: operation)
+                        }
+                    } catch NativeISOExtraction.Failure.cancelled {
+                        throw NativeISOExtraction.Failure.cancelled
+                    } catch {
+                        let issue = "The installed " + original.name + " requires repair. " + error.localizedDescription
+                        warning = [warning, issue].compactMap { $0 }.joined(separator: "\n")
+                    }
+                }
+                let sounds: NativeOriginalVehicleSFX.Library?
+                if let url, updateSounds {
+                    guard let base = region.installedVehicleSFX else { throw NativeISOExtraction.Failure.invalid("Install the original vehicle sounds before updating them.") }
+                    sounds = try NativeISOGeographicSection.updateInstalledEngineSounds(from:url,base:base,in:store.root,cancellation:operation,progress:progress)
+                } else {
+                    sounds = NativeISOGeographicSection.updatedEngineSounds(for:region.installedVehicleSFX,in:store.root)
+                }
+                return (try NativeInstalledWorldSection(region: region, device: device, streaming: true, interiors: interiors, updatedEngineSounds:sounds),
+                        try NativeInstalledWalkAvatar(source: actor, device: device), warning)
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.installation === operation, !self.gameStopped else { return }
+                let finish = { [weak self] (radioWarning: String?) in
+                    guard let self, self.installation === operation, !self.gameStopped,
+                          let renderer = self.renderer else { return }
+                    self.installation = nil
+                    do {
+                        let (section, avatar, warning) = try result.get()
+                        guard !operation.isCancelled else { throw NativeISOExtraction.Failure.cancelled }
+                        let saved = self.installedWorld == .offline ? NativeInstalledWalkResume.load(from: store.root) : nil
+                        let feet = try renderer.beginInstalledGameplay(section: section, avatar: avatar, resuming: saved,
+                                                                      offline: self.installedWorld == .offline)
+                        if let session = self.network.legacy as? NativeSAMPWorldConnection {
+                            let catalog = try section.bindInstalledResources(to: session, avatar: avatar)
+                            try renderer.useInstalledLegacySkinCatalog(catalog)
+                        }
+                        self.applyOriginalGameplayMedia(section)
+                        let originalFirearms = section.installedFirearms.compactMap { id, variants in
+                            renderer.hasInstalledFirearmAnimation(id) ? variants.first { $0.skill == 1 } : nil
+                        }
+                        self.weapons.useInstalledPresentation(originalFirearms.map { row in
+                            let pellets = self.installedWorld == .offline && (25...27).contains(row.id) ? 15
+                                : (self.weapons.definition(for: row.id)?.pellets ?? 1)
+                            return .init(id: row.id, name: row.name, model: row.model, range: row.range,
+                                capacity: row.capacity, interval: row.interval, animation: row.animationGroup, fireKind: "INSTANT_HIT",
+                                damage: row.damage, pellets: pellets, accuracy: row.accuracy)
+                        })
+                        if self.network.legacy == nil { self.network.setLocalSkin(avatar.source.modelID) }
+                        self.waitingForInstalledPlay = self.selectDiscOnOpen && url != nil
+                        self.installedWorldReady = true
+                        self.updateAuxiliaryControls()
+                        self.updateWeaponHUD()
+                        renderer.view.isAccessibilityElement = true
+                        renderer.view.accessibilityLabel = section.summary
+                        self.lastWrittenPosition = saved
+                        self.frameClock.reset()
+                        self.previousAudioPosition = nil
+                        self.gameHUD.updateVitals(health: self.network.health, armour: self.network.armour)
+                        if self.installedWorld == .offline {
+                            if avatar.source.peers[0] != nil { _ = renderer.setLocalSkin(0) }
+                            renderer.enableInstalledCivilianPopulation()
+                            renderer.enableInstalledUnarmedMelee()
+                            self.weapons.configureOfflineArsenal(originalFirearms.map { row in
+                                .init(id: row.id, slot: row.slot, capacity: row.capacity, kind: "INSTANT_HIT",
+                                      wait: 0, reload: renderer.installedReloadDuration(row.id) ?? row.interval)
+                            })
+                            if let inventory = saved?.inventory {
+                                self.weapons.restoreOfflineRounds(inventory.weapons.map { ($0.id, $0.clip, $0.reserve) },
+                                                                  selected: inventory.selected)
+                            }
+                            renderer.enableInstalledWeaponPickups(resuming: saved?.inventory?.pickups ?? [])
+                            self.offlineVehicles = renderer.makeInstalledParkedVehicles(near: feet, heading: renderer.direction)
+                            self.refreshInstalledParking(renderer)
+                        } else if self.view.window != nil {
+                            self.worldLoading.show(title: "JOINING MULTIPLAYER", detail: "Waiting for the server to place your character…")
+                            self.startGameConnection()
+                        }
+                        let notes = [warning, avatar.source.playerIssue, radioWarning].compactMap { $0 }
+                        self.status.text = notes.isEmpty
+                            ? (self.installedWorld == .offline ? "SAN ANDREAS" : "CONNECTING TO MULTIPLAYER")
+                            : notes.joined(separator: "\n")
+                    } catch {
+                        renderer.endInstalledGameplay()
+                        self.showInstallationIssue(Self.originalWorldErrorMessage(error), canImport: true)
+                    }
+                }
+                guard let url, installsFullWorld, case .success = result, !operation.isCancelled else { finish(nil); return }
+                let accessing = url.startAccessingSecurityScopedResource()
+                let title = "Installing original vehicle radio"
+                self.worldLoading.report(title + "…")
+                NativeRawResourceStore.originalRadio.extractISO(url, cancellation: operation, progress: { [weak self] value in
+                    guard let self, self.installation === operation, !operation.isCancelled else { return }
+                    let fraction = value.totalBytes > 0 ? Float(Double(value.completedBytes) / Double(value.totalBytes)) : nil
+                    self.worldLoading.report("\(title)\n\(value.phase)", fraction: fraction)
+                }, completion: { result in
+                    if accessing { url.stopAccessingSecurityScopedResource() }
+                    switch result {
+                    case .success: finish(nil)
+                    case .failure(let error): finish("Vehicle radio requires repair. " + error.localizedDescription)
+                    }
+                })
+            }
+        }
+    }
+
+    private func refreshInstalledParking(_ renderer: NativeWorldRenderer) {
+        let focus = renderer.driving ? renderer.vehicleWirePosition : renderer.position
+        if offlineParkingVehicleGeneration == renderer.installedVehicleGeneration,
+           let previous = offlineParkingFocus, simd_distance_squared(previous, focus) < 32 * 32 { return }
+        offlineParkingFocus = focus
+        offlineParkingVehicleGeneration = renderer.installedVehicleGeneration
+        let generated = "zgta-original-parked/"
+        var vehicles = offlineVehicles.filter { !$0.id.hasPrefix(generated) }
+        vehicles += renderer.installedParkedVehicles(near: focus).filter { relocatedOfflineVehicles[$0.id] == nil }
+        vehicles += relocatedOfflineVehicles.values.filter { simd_distance_squared($0.position, focus) <= 140 * 140 }
+        if let currentVehicle, !vehicles.contains(where: { $0.id == currentVehicle.id }) { vehicles.append(currentVehicle) }
+        offlineVehicles = vehicles
+        renderer.remoteVehicles = registeredCars
+    }
+
+    private func placeServerPlayer(at point: SIMD3<Float>, heading: Float?, ground: Bool = false) -> Bool {
+        guard let renderer else { return false }
+        guard installedWorld == .multiplayer else {
+            renderer.teleport(x: point.x, y: point.y, z: point.z, direction: heading)
+            return true
+        }
+        do {
+            try renderer.placeInstalledNetworkPlayer(at: point, heading: heading, interior: renderer.networkInterior ?? 0, ground: ground)
+            installedServerPlaced = true
+            if recordIsolatedGameplay { isolatedPlacementCount += 1 }
+            lastNetwork = 0
+            return true
+        } catch {
+            installedServerPlaced = false
+            network.disconnect()
+            showInstallationIssue(error.localizedDescription, canImport: false)
+            return false
+        }
+    }
+
+    private var canRepairInstallation = true
+    private static func originalWorldErrorMessage(_ error: Error) -> String {
+        let failure = error as NSError
+        let underlying = failure.userInfo[NSUnderlyingErrorKey] as? NSError
+        if [failure, underlying].compactMap({ $0 }).contains(where: {
+            ($0.domain == NSCocoaErrorDomain && $0.code == CocoaError.fileWriteOutOfSpace.rawValue)
+            || ($0.domain == NSPOSIXErrorDomain && $0.code == Int(POSIXErrorCode.ENOSPC.rawValue))
+        }) {
+            return "There isn’t enough free storage to install the original world. Free up space on this device and select the same ISO to retry."
+        }
+        return error.localizedDescription
+    }
+
+    private func showInstallationIssue(_ message: String, canImport: Bool) {
+        installationIssue = message
+        canRepairInstallation = canImport
+        worldLoading.dismiss()
+        status.text = message
+        presentInstallationIssue()
+    }
+    private func presentInstallationIssue() {
+        guard let message = installationIssue, presentedViewController == nil, view.window != nil, !gameStopped else { return }
+        let alert = UIAlertController(title: "Original world", message: message, preferredStyle: .alert)
+        if canRepairInstallation {
+            let manager = FileManager.default
+            if let folder = manager.urls(for: .documentDirectory, in: .userDomainMask).first,
+               let files = try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey], options: [.skipsHiddenFiles]) {
+                let images = files.filter { url in
+                    guard url.pathExtension.lowercased() == "iso",
+                          let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else { return false }
+                    return values.isRegularFile == true && values.isSymbolicLink == false
+                }
+                if images.count == 1, let local = images.first {
+                    alert.addAction(UIAlertAction(title: "Install " + local.lastPathComponent, style: .default) { [weak self, weak alert] _ in
+                        alert?.dismiss(animated: true) {
+                            guard let self, !self.gameStopped else { return }
+                            self.loadInstalledWorld(from: local)
+                        }
+                    })
+                }
+            }
+            alert.addAction(UIAlertAction(title: "Select original ISO", style: .default) { [weak self, weak alert] _ in
+                alert?.dismiss(animated: true) {
+                    guard let self, !self.gameStopped else { return }
+                    self.presentOriginalDiscPicker()
+                }
+            })
+        }
+        alert.addAction(UIAlertAction(title: "Back", style: .cancel) { [weak self, weak alert] _ in
+            alert?.dismiss(animated: true) { self?.close() }
+        })
+        present(alert, animated: true)
+    }
+    private func presentOriginalDiscPicker() {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType(filenameExtension: "iso") ?? .data], asCopy: false)
+        picker.delegate = self
+        picker.view.accessibilityIdentifier = "gameplay.originalDiscPicker"
+        present(picker, animated: true)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        if let url = urls.first { loadInstalledWorld(from: url) }
+    }
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        controller.dismiss(animated: true) { [weak self] in
+            guard let self else { return }
+            if self.selectDiscOnOpen && self.installationIssue == nil { self.close() }
+            else { self.presentInstallationIssue() }
+        }
+    }
+
+    private func installWorldLoadingView() {
+        worldLoading.translatesAutoresizingMaskIntoConstraints = false
+        worldLoading.play.addTarget(self, action: #selector(playInstalledWorld), for: .touchUpInside)
+        worldLoading.back.addTarget(self, action: #selector(close), for: .touchUpInside)
+        view.addSubview(worldLoading)
+        NSLayoutConstraint.activate([
+            worldLoading.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            worldLoading.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            worldLoading.topAnchor.constraint(equalTo: view.topAnchor),
+            worldLoading.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+    }
+
+    @objc private func playInstalledWorld() {
+        guard installedWorldReady, waitingForInstalledPlay else { return }
+        waitingForInstalledPlay = false
+        worldLoading.dismiss()
+    }
+
+    private func updateWorldLoading(renderer: NativeWorldRenderer) {
+        guard installedWorldReady, !worldLoading.isHidden else { return }
+        if installedWorld == .multiplayer && legacySelection { worldLoading.dismiss(); return }
+        if let issue = renderer.installedSpawnIssue {
+            worldLoading.report("Loading nearby original scenery failed. " + issue)
+        }
+        guard renderer.installedGameplayFrameCompleted, renderer.installedAvatarEncoded,
+              installedWorld == .offline || sessionPlayable else { return }
+        if waitingForInstalledPlay { worldLoading.ready() }
+        else { worldLoading.dismiss() }
+    }
+
+    private func saveOfflinePosition() {
+        guard installedWorld == .offline, installedWorldReady, let renderer, !renderer.driving,
+              renderer.installedWalkGrounded, var saved = renderer.installedWalkResume else { return }
+        let rounds = weapons.offlineRounds.map { NativeInstalledWalkResume.Inventory.Rounds(id: $0.id, clip: $0.clip, reserve: $0.reserve) }
+        let pickups = renderer.installedPickupCooldowns
+        if !rounds.isEmpty || !pickups.isEmpty {
+            saved.inventory = .init(selected: weapons.selected, weapons: rounds, pickups: pickups.isEmpty ? nil : pickups)
+        }
+        guard saved != lastWrittenPosition else { return }
+        do { try saved.save(in: NativeResourceStore.shared.root); lastWrittenPosition = saved }
+        catch { status.text = "Could not save your position. " + error.localizedDescription }
     }
 
     /// One complete snapshot applies to both display clocks and every live
@@ -610,10 +1038,11 @@ final class NativeGameViewController: UIViewController {
     }
     private func connectionChanged(_ state:NativeMultiplayerClient.ConnectionState) {
         if state == .ready {
-            resetControls();gameplay.setConnectionReady(true)
+            resetControls();gameplay.setConnectionReady(network.legacy == nil && !network.usesOriginalWorldProtocol)
             lastNetwork=0;lastGameplay=0;gameplay.refresh()
             return
         }
+        installedServerPlaced = false
         gameplay.setConnectionReady(false)
         audio.cancelReload()
         legacyClassSkin=nil;renderer?.cancelActorSelection()
@@ -642,6 +1071,11 @@ final class NativeGameViewController: UIViewController {
     }
 
     private func stopGame() {
+        guard !gameStopped else { return }
+        installation?.cancel()
+        installation = nil
+        saveOfflinePosition()
+        renderer?.endInstalledGameplay()
         gameStopped=true;NativeGameplayIdleTimer.shared.release(idleOwner)
         legacyClassSkin=nil;renderer?.cancelActorSelection()
         legacyArtwork?.cancel();legacyArtwork=nil;renderer?.clearLegacyWorld()
@@ -656,13 +1090,16 @@ final class NativeGameViewController: UIViewController {
 
     private func installHUD() {
         let menu = button("MENU", action: #selector(openPause))
+        menu.accessibilityIdentifier = "gameplay.menu"
         styleControl(menu, icon: "Touch_pause", fallback: "pause.fill", accessibility: "Open game menu")
         view.addSubview(menu)
         let missions = button("JOBS / GARAGE", action: #selector(openGameplay))
         styleControl(missions, icon: nil, fallback: "briefcase.fill", accessibility: "Jobs and garage")
+        missions.isHidden = installedWorld == .offline
         view.addSubview(missions)
         let chat = button("CHAT", action: #selector(openChat))
         styleControl(chat, icon: nil, fallback: "bubble.left.and.bubble.right.fill", accessibility: "Open multiplayer chat")
+        chat.isHidden = installedWorld == .offline
         view.addSubview(chat)
         status.text = "LOADING LOCAL CITY"
         status.textColor = .white
@@ -670,10 +1107,11 @@ final class NativeGameViewController: UIViewController {
         status.backgroundColor = UIColor.black.withAlphaComponent(0.38)
         status.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(status)
-        players.text = "CONNECTING TO MULTIPLAYER"
+        players.isHidden = true
         players.textColor = .white
         players.font = .systemFont(ofSize: 10, weight: .semibold, width: .condensed)
         players.backgroundColor = UIColor.black.withAlphaComponent(0.38)
+        players.lineBreakMode = .byTruncatingTail
         players.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(players)
         objective.textColor = .white
@@ -696,6 +1134,13 @@ final class NativeGameViewController: UIViewController {
         mapButton.accessibilityLabel = "Open city map"
         mapButton.addTarget(self, action: #selector(openMap), for: .touchUpInside)
         view.addSubview(mapButton)
+        stick.accessibilityIdentifier = "gameplay.move"
+        stick.accessibilityLabel = "Move"
+        stick.isAccessibilityElement = true
+        runButton.accessibilityIdentifier = "gameplay.run"
+        jumpButton.accessibilityIdentifier = "gameplay.jump"
+        gasButton.accessibilityIdentifier = "gameplay.gas"
+        brakeButton.accessibilityIdentifier = "gameplay.brake"
         stick.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stick)
         let look = lookStick
@@ -814,6 +1259,7 @@ final class NativeGameViewController: UIViewController {
             status.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
             status.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 9),
             players.leadingAnchor.constraint(equalTo: status.leadingAnchor),
+            players.trailingAnchor.constraint(lessThanOrEqualTo: chat.leadingAnchor, constant: -8),
             players.topAnchor.constraint(equalTo: status.bottomAnchor, constant: 4),
             objective.leadingAnchor.constraint(equalTo: status.leadingAnchor),
             objective.topAnchor.constraint(equalTo: players.bottomAnchor, constant: 5),
@@ -946,18 +1392,29 @@ final class NativeGameViewController: UIViewController {
         panel.escapeHandoff=escapeState
         panel.controlsHint=NativeGameBindings.legend(bindingContext)
         panel.cameraName = { [weak self] in self?.renderer?.cameraViewName ?? "middle" }
-        panel.onJobs = { [weak self] in self?.openGameplay() }
+        if installedWorld != .offline { panel.onJobs = { [weak self] in self?.openGameplay() } }
         panel.onCamera = { [weak self] in self?.cycleCameraPreference() }
         panel.onMap = { [weak self] in self?.openMap() }
         panel.onOptions = { [weak self] in self?.openOptions() }
         panel.onAnimations = { [weak self] in self?.openAnimations() }
         panel.onRadio = { [weak self] in self?.nextRadioStation() }
-        panel.onFlightGear = { [weak self] in self?.openFlightEquipment() }
-        panel.weatherName = { [weak self] in self?.renderer?.weatherAuto == true ? "REGIONAL AUTO" : "SERVER" }
+        if installedWorld != .offline { panel.onFlightGear = { [weak self] in self?.openFlightEquipment() } }
+        panel.weatherName = { [weak self] in
+            if self?.renderer?.weatherAuto == true { return "REGIONAL AUTO" }
+            return self?.installedWorld == .offline ? "GAME CLOCK" : "SERVER"
+        }
         panel.onWeather = { [weak self] in
             self?.appSettings.update { $0.regionalWeather.toggle() }
         }
-        panel.onLeave = { [weak self] in self?.close() }
+        panel.onLeave = { [weak self] in
+            guard let self else { return }
+            if let menu = self.view.window?.rootViewController as? MainMenuViewController {
+                self.stopGame()
+                menu.dismiss(animated: true)
+            } else {
+                self.close()
+            }
+        }
         panel.modalPresentationStyle = .overFullScreen;present(panel,animated:true)
     }
     @objc private func openOptions() {
@@ -994,6 +1451,8 @@ final class NativeGameViewController: UIViewController {
         guard presentedViewController == nil else { return }
         heldKeys.removeAll();firePressed=false
         let map = NativeCityMapViewController(image: gameHUD.radar.mapImage,
+                                              installedTiles: gameHUD.radar.installedTiles,
+                                              installedSprites: gameHUD.radar.installedSprites,
                                               position: gameHUD.radar.position,
                                               players: gameHUD.radar.players,
                                               vehicles: gameHUD.radar.vehicles,
@@ -1046,6 +1505,7 @@ final class NativeGameViewController: UIViewController {
     @objc private func pressBrake() { if acceptsHeldInput { brakePressed = true } }
     @objc private func releaseBrake() { brakePressed = false }
     private func updateRadioControl() {
+        radioButton.isHidden = currentVehicle == nil || renderer?.vehicleKind == "bicycle" || !radio.canSelectStation
         radioButton.setTitle(radio.stationName, for: .normal)
         // The icon keeps its action name; the selected station is its value.
         radioButton.accessibilityLabel = "Change radio station"
@@ -1054,7 +1514,7 @@ final class NativeGameViewController: UIViewController {
     }
 
     @objc private func nextRadioStation() {
-        guard acceptsHeldInput, currentVehicle != nil else { return }
+        guard acceptsHeldInput, currentVehicle != nil, renderer?.vehicleKind != "bicycle" else { return }
         radio.next()
         updateRadioControl()
     }
@@ -1151,7 +1611,9 @@ final class NativeGameViewController: UIViewController {
         aimButton.isHidden = currentVehicle != nil || ((!usingPistol || usingMelee) && renderer?.canNativeFootMeleeGuard != true)
         ammoLabel.text = weapons.reloading ? "RELOADING" : "\(weapons.current.name.uppercased()) · \(magazine) / \(reserve)"
         gameHUD.updateWeapon(id: weapons.selected, name: weapons.current.name, magazine: magazine, reserve: reserve)
-        gameHUD.loadWeaponIcon(server: server, weapon: weapons.selected)
+        if installedWorld == nil || installedWorldReady {
+            gameHUD.loadWeaponIcon(server: server, weapon: weapons.selected)
+        }
         styleControl(weaponButton,icon:"Touch_weapons",fallback:"circle.grid.2x2.fill",accessibility:"Choose weapon")
         styleControl(reloadButton,icon:"Touch_reload",fallback:"arrow.clockwise",accessibility:weapons.selected == 39 ? "Detonate planted satchels" : "Reload")
         attackButton.setTitle(network.health == 0 ? "RESPAWN" :
@@ -1165,7 +1627,8 @@ final class NativeGameViewController: UIViewController {
     private func setDrivingControls(_ driving: Bool) {
         resetControls()
         vehicleButton.isHidden = false
-        radioButton.isHidden = !driving
+        let bicycle = driving && renderer?.vehicleKind == "bicycle"
+        radioButton.isHidden = !driving || bicycle || !radio.canSelectStation
         runButton.isHidden = driving
         let controls=driving && renderer?.isPassenger != true
         let roadVehicle = controls && !["plane","helicopter","boat","train"].contains(renderer?.vehicleKind ?? "car")
@@ -1178,10 +1641,10 @@ final class NativeGameViewController: UIViewController {
         let helicopter = driving && renderer?.vehicleKind == "helicopter"
         styleControl(gasButton, icon: helicopter ? nil : "Touch_gas",
                      fallback: helicopter ? "arrow.up" : "pedal.accelerator.fill",
-                     accessibility: helicopter ? "Climb" : "Accelerate")
+                     accessibility: helicopter ? "Climb" : bicycle ? "Pedal" : "Accelerate")
         styleControl(brakeButton, icon: nil,
                      fallback: helicopter ? "arrow.down" : "minus.circle.fill",
-                     accessibility: helicopter ? "Descend" : "Brake or reverse")
+                     accessibility: helicopter ? "Descend" : bicycle ? "Brake" : "Brake or reverse")
         if driving {updateAuxiliaryControls()}else{updateWeaponHUD()}
         if driving { setAiming(false); firePressed = false }
         if !driving { gasPressed = false; brakePressed = false; handbrakePressed = false }
@@ -1227,13 +1690,15 @@ final class NativeGameViewController: UIViewController {
             }
             return
         }
-        let deploy=renderer?.isChuting == true,detonator=weapons.selected==40
+        let chuting = renderer?.isChuting == true
+        let deploy = renderer?.canDeployParachute == true
+        let detonator = weapons.selected == 40
         let canGuard=renderer?.canNativeFootMeleeGuard == true
-        weaponButton.isHidden=false
-        reloadButton.isHidden = dead || deploy || !usingPistol || (weapons.selected != 39 && (magazine>=weapons.current.capacity || reserve==0))
-        aimButton.isHidden = dead || deploy || (!canGuard && (!usingPistol || renderer?.supportsFootWeaponAim != true))
-        crouchButton.isHidden=false
-        attackButton.isHidden = !dead && !deploy && !detonator && !weapons.current.supportsAttack
+        weaponButton.isHidden = chuting
+        reloadButton.isHidden = dead || chuting || !usingPistol || (weapons.selected != 39 && (magazine>=weapons.current.capacity || reserve==0))
+        aimButton.isHidden = dead || chuting || (!canGuard && (!usingPistol || renderer?.supportsFootWeaponAim != true))
+        crouchButton.isHidden = chuting
+        attackButton.isHidden = !dead && (chuting ? !deploy : !detonator && !weapons.current.supportsAttack)
         styleControl(crouchButton,icon:nil,fallback:"arrow.down.to.line",accessibility:"Toggle crouch")
         styleControl(aimButton,icon:nil,fallback:"viewfinder",accessibility:canGuard ? "Toggle melee guard":"Toggle aim")
         styleControl(attackButton,icon:usingPistol && !dead && !deploy ? "Touch_fire":nil,
@@ -1324,7 +1789,8 @@ final class NativeGameViewController: UIViewController {
         case .teleport(let jump):
             guard network.health>0 else{return}
             resetControls();leaveForOriginalTeleport()
-            renderer?.teleport(x:Float(jump.point.x),y:Float(jump.point.y),z:Float(jump.point.z),direction:jump.nativeHeading ?? renderer?.cameraDirection)
+            let at = SIMD3(Float(jump.point.x), Float(jump.point.y), Float(jump.point.z))
+            _ = placeServerPlayer(at: at, heading: jump.nativeHeading ?? renderer?.cameraDirection, ground: jump.ground)
         case .day(let shift,let hold):renderer?.dayShift=shift;renderer?.dayHold=hold
         case .weather(let weather):renderer?.setWeatherOverride(weather)
         case .cash:gameHUD.updateCash(network.cash)
@@ -1347,6 +1813,15 @@ final class NativeGameViewController: UIViewController {
         renderer.setOriginalActorEffects(burning:originalEffects.burning,coughing:originalEffects.coughing)
         processOriginalFatal()
     }
+    private func applyLegacyInterior(_ interior: Int?) {
+        renderer?.networkInterior = interior
+        guard installedWorld == .multiplayer, let interior, interior != 0,
+              renderer?.supportsInstalledInterior(interior) != true else { return }
+        installedServerPlaced = false
+        network.disconnect()
+        showInstallationIssue("Server interior " + String(interior) + " is unavailable in this installation.", canImport: false)
+    }
+
     private func receiveLegacyEvent(_ event:[String:Any]) {
         switch event["t"]as?String {
         case "class":
@@ -1354,8 +1829,16 @@ final class NativeGameViewController: UIViewController {
             showLegacyClass(skin:event["skin"]as?Int ?? 7)
         case "spawnInfo":
             if let skin=event["skin"]as?Int{refreshLegacySpawnInfo(skin:skin,selection:event["selection"]as?Bool==true)}
+        case "sampTrailers":
+            guard let generation = event["generation"] as? UInt64, generation == network.sampGameplayGeneration,
+                  let links = event["links"] as? [NativeCouplingLink], let revision = event["revision"] as? Int else { return }
+            let connection = "samp-\(generation)"
+            renderer?.setVehicleCouplingConnection(connection)
+            renderer?.applyVehicleCouplings(links, revision: revision, connection: connection)
+            updateAuxiliaryControls()
         case "sampGameplay":
             guard let command=event["event"]as?NativeSAMPGameplayCommands.Event else{return}
+            if command.command == .reset { renderer?.setVehicleCouplingConnection(nil) }
             renderer?.receiveLegacyGameplay(command)
             if network.serverInputBlocked{resetControls()}
         case "spawn":
@@ -1364,7 +1847,11 @@ final class NativeGameViewController: UIViewController {
             weapons.resetClientWeapons();weapons.setClientWeaponReady(true)
             if let skin=event["skin"]as?Int{renderer?.setLegacySkin(skin)}
         case "skin":if let skin=event["id"]as?Int{renderer?.setLegacySkin(skin)}
-        case "interior":renderer?.networkInterior=event["id"]as?Int
+        case "facing":
+            if let facing = event["heading"] as? Float, installedWorld != .multiplayer || installedServerPlaced {
+                renderer?.setLegacyPlayerFacing(facing)
+            }
+        case "interior": applyLegacyInterior(event["id"] as? Int)
         case "specialAction":
             if let action=event["id"]as?Int,let renderer {renderer.setFlightGear(parachute:weapons.weapons.contains{$0.id==46},jetpack:action==2)}
         case "weapon":
@@ -1394,20 +1881,27 @@ final class NativeGameViewController: UIViewController {
     }
     private func configureLegacyArtwork() {
         guard let legacy=network.legacy as?NativeSAMPWorldConnection,legacy.client.version == .dl else{return}
+        legacy.importedPedestrianAvailable = { [weak self] skin in self?.renderer?.hasImportedLegacyPedestrian(skin) == true }
         do {
             let root=FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask)[0].appendingPathComponent("SAMPModels",isDirectory:true)
             let cache=try NativeSAMPArtworkCache(root:root,namespace:legacy.client.address)
             let session=try NativeSAMPArtworkSession(cache:cache,sendRPC:{[weak legacy] rpc in
                 var payload=NativeSAMPProtocol.Writer();payload.bytes(rpc.payload)
                 return legacy?.client.sendRPC(rpc.id,payload)==true
-            },importer:{[weak self] model,dff,txd,completion in
+            },importer:{[weak self, weak legacy] model,dff,txd,completion in
                 guard let renderer=self?.renderer else{completion(.failure(NativeSAMPArtwork.Failure.cancelled));return}
                 let source=self?.legacyArtwork?.sourceURL(for:model.txd)
                 let dictionary=source?.pathExtension.lowercased()=="txd" ? source?.deletingPathExtension().lastPathComponent:nil
-                renderer.importLegacyModel(model,dff:dff,txd:txd,dictionary:dictionary,completion:completion)
+                renderer.importLegacyModel(model,dff:dff,txd:txd,dictionary:dictionary) { result in
+                    completion(result)
+                    if case .success = result, model.type == 1 { legacy?.refreshImportedPedestrians() }
+                }
             })
             session.onWorld = {[weak self]in self?.renderer?.legacyVirtualWorld=$0}
-            session.onReset = {[weak self]in self?.renderer?.clearLegacyModels()}
+            session.onReset = { [weak self, weak legacy] in
+                self?.renderer?.clearLegacyModels()
+                legacy?.refreshImportedPedestrians()
+            }
             session.onGenerationChanged = {[weak self]_ in self?.renderer?.invalidateLegacyImports()}
             session.onStatus = {[weak self] state in
                 guard let self else{return}
@@ -1510,12 +2004,23 @@ final class NativeGameViewController: UIViewController {
     }
 
     @objc private func toggleWeapon() {
-        if network.usesClientOwnedWeapons {
+        if weapons.usesClientOwnedInventory {
             guard currentVehicle==nil,presentedViewController==nil else{return};resetControls()
             let menu=UIAlertController(title:"WEAPONS",message:nil,preferredStyle:.actionSheet)
             for weapon in weapons.weapons {menu.addAction(UIAlertAction(title:weapon.name,style:.default){[weak self]_ in
                 guard let self else{return};self.renderer?.cancelWeaponInput();_ = self.weapons.selectOriginalWeapon(weapon.id);self.updateWeaponHUD()
             })}
+            if installedWorld == .offline, let renderer,
+               let pickup = renderer.nearbyInstalledWeaponPickups().first(where: { weapons.offlinePickupNeedsSwap($0.weapon) }),
+               let name = weapons.definition(for: pickup.weapon)?.name {
+                menu.addAction(UIAlertAction(title: "Swap for \(name)", style: .default) { [weak self] _ in
+                    guard let self else { return }
+                    self.renderer?.collectInstalledWeaponPickup(at: ProcessInfo.processInfo.systemUptime,
+                                                                matching: pickup.source.id) { [weapons = self.weapons] id, ammunition in
+                        weapons.collectOfflineWeapon(id, amount: ammunition, swap: true)
+                    }
+                })
+            }
             menu.addAction(UIAlertAction(title:"Cancel",style:.cancel))
             menu.popoverPresentationController?.sourceView=weaponButton;menu.popoverPresentationController?.sourceRect=weaponButton.bounds
             present(menu,animated:true);return
@@ -1584,8 +2089,14 @@ final class NativeGameViewController: UIViewController {
         if weapons.selected == 39 { network.detonateSatchels(); return }
         guard usingPistol else { return }
         guard !weapons.reloading, magazine < weapons.current.capacity, reserve > 0 else { return }
-        if network.usesClientOwnedWeapons {
-            if weapons.reloadOriginal(){renderer?.cancelWeaponInput();audio.reload(weapon:weapons.selected);updateWeaponHUD()};return
+        if weapons.usesClientOwnedInventory {
+            if weapons.reloadOriginal() {
+                renderer?.cancelWeaponInput()
+                _ = renderer?.playInstalledReload()
+                audio.reload(weapon: weapons.selected)
+                updateWeaponHUD()
+            }
+            return
         }
         let requestID=weapons.beginReloadRequest()
         let connection=network.inventoryConnection
@@ -1602,8 +2113,10 @@ final class NativeGameViewController: UIViewController {
         }
         dispatchReturned=true
         guard !synchronouslyRejected,acceptsHeldInput,network.inventoryConnection==connection else{return}
-        let clips = NativeWeaponAnimation.forWeapon(weapons.selected)
-        renderer?.fireWeapon(clip: renderer?.crouching == true ? clips.crouchReload : clips.reload, duration: 1.8)
+        if renderer?.playInstalledReload() != true {
+            let clips = NativeWeaponAnimation.forWeapon(weapons.selected)
+            renderer?.fireWeapon(clip: renderer?.crouching == true ? clips.crouchReload : clips.reload, duration: 1.8)
+        }
         audio.reload(weapon: weapons.selected)
         updateWeaponHUD()
     }
@@ -1632,7 +2145,7 @@ final class NativeGameViewController: UIViewController {
         if weapons.current.isMelee {
             // Damage belongs to the accepted animation's hit marker. A rejected
             // request, missing definition or a buffered press cannot hit early.
-            guard weapons.canFire,renderer.hasNativeFootMeleeTiming else{return}
+            guard (weapons.canFire || canUseOfflineUnarmedMelee),renderer.hasNativeFootMeleeTiming else{return}
             _ = renderer.requestFootMeleeAttack()
             return
         }
@@ -1673,13 +2186,34 @@ final class NativeGameViewController: UIViewController {
         return people+pedestrians
     }
 
+    private func respawnInInstalledWorld() {
+        guard let renderer else { return }
+        do {
+            if currentVehicle != nil {
+                renderer.revokeVehicleForServerPlacement()
+                currentVehicle = nil
+                setDrivingControls(false)
+                vehicleButton.setTitle("ENTER CAR", for: .normal)
+                gameHUD.updateVehicle(name: nil, speed: 0)
+                radio.stop()
+            }
+            try renderer.respawnInInstalledWorld()
+            offlineDamageRemainder = 0
+            previousAudioPosition = nil
+            saveOfflinePosition()
+            status.text = "EAST LOS SANTOS"
+        } catch { showInstallationIssue(String(describing: error), canImport: false) }
+    }
+
     private func finishRespawn() {
         audio.cancelReload()
         resetControls()
+        if installedWorld == .offline { respawnInInstalledWorld(); return }
         if network.usesOriginalWorldProtocol{
             leaveForOriginalTeleport()
             if network.originalRespawnWasDead{originalEffects.reset();renderer?.setOriginalActorEffects(burning:false,coughing:false);weapons.reviveOriginalWeapons()}
-            renderer?.teleport(x:1154.13,y:-1771.15,z:16.6,direction:-3.7064 * .pi/180)
+            let arrival = NativeOriginalWorldProtocol.defaultArrival
+            guard placeServerPlayer(at: arrival.point, heading: arrival.heading) else { return }
             status.text="RESPAWNED";return
         }
         if network.positionAcknowledgements {
@@ -1696,12 +2230,21 @@ final class NativeGameViewController: UIViewController {
         renderer?.teleport(x:1480,y:-1738,z:13);status.text="RESPAWNED AT THE CITY CENTRE"
     }
 
+    private var canUseOfflineUnarmedMelee: Bool {
+        installedWorld == .offline && installedWorldReady && weapons.selected == 0 && renderer?.hasNativeFootMeleeTiming == true
+    }
+
     private func consumeFootMeleeHit(_ event:NativeMeleeEvent)->Bool {
         guard let renderer,applicationActive,presentedViewController == nil,currentVehicle == nil,!weaponCycle.busy,
               network.health>0,!network.passive,!renderer.swimming,!renderer.isChuting,
-              renderer.hasNativeFootMeleeTiming,weapons.selected==event.weapon,weapons.current.isMelee,weapons.canFire,
-              renderer.canEmitFootCombatMarker,
-              network.recordMeleeStrike(weapon:event.weapon) else{return false}
+              renderer.hasNativeFootMeleeTiming,weapons.selected==event.weapon,weapons.current.isMelee,
+              renderer.canEmitFootCombatMarker else{return false}
+        if canUseOfflineUnarmedMelee {
+            if recordIsolatedGameplay { isolatedUnarmedStrikes += 1 }
+            if renderer.strikeInstalledCivilian(event) { audio.meleeHit() }
+            return true
+        }
+        guard weapons.canFire, network.recordMeleeStrike(weapon:event.weapon) else { return false }
         // A valid miss still advances the remote animation counter. Damage
         // remains conditional on a selected visible victim and live transport.
         guard let target=NativeMeleeTargeting.select(event:event,candidates:meleeCandidates,visible:renderer.hasClearShot),
@@ -1717,7 +2260,7 @@ final class NativeGameViewController: UIViewController {
               renderer.hasNativeFootWeaponTiming, weapons.selected == weapon, usingPistol,
               renderer.canEmitFootWeaponShot,
               let ray=currentShotRay(weapon:weapon,left:left) else { return false }
-        if network.usesClientOwnedWeapons {
+        if weapons.usesClientOwnedInventory {
             return NativeWeaponShotDelivery.deliver(weapon:weapon,left:left,inventory:weapons,
                 readiness:{renderer.weaponReady=$0},emission:{[self] weapon,left in
                     updateWeaponHUD();emitWeaponShot(weapon:weapon,left:left,ticket:nil,ray:ray)
@@ -1768,10 +2311,12 @@ final class NativeGameViewController: UIViewController {
             renderer.presentLocalShot(frame,input:input,left:left,beforePellets:{[audio]in
                 if weapon != 38{audio.shot(weapon:weapon)}
             })
-            network.sendOrdinaryShotBatch(weapon:weapon,claims:frame.claims,ticket:ticket)
+            if installedWorld == .offline { renderer.applyInstalledCivilianShots(frame, input: input) }
+            else { network.sendOrdinaryShotBatch(weapon:weapon,claims:frame.claims,ticket:ticket) }
             return
         }
         audio.shot(weapon: weapon)
+        guard installedWorld != .offline else { return }
         if NativeStreamShotTargets.weapons.contains(weapon) {
             let candidates=renderer.livingRemotePlayers.map {
                 NativeShotTargeting.Candidate(id:$0.id,point:$0.position+SIMD3(0,0,0.9))
@@ -1832,15 +2377,16 @@ final class NativeGameViewController: UIViewController {
         guard let renderer else { return }
         if renderer.isClimbing {renderer.letGoOfLedge();return}
         if renderer.canDropJetpack {network.sendChat("/dropjetpack");return}
-        if trafficVehicleEntry.pending != nil{trafficVehicleEntry.cancel();status.text="VEHICLE ENTRY CANCELLED";return}
+        if trafficVehicleEntry.pending != nil{cancelTrafficApproach();status.text="VEHICLE ENTRY CANCELLED";return}
         if network.pendingVehicleEntry != nil{network.cancelVehicleEntry();status.text="VEHICLE ENTRY CANCELLED";return}
         if currentVehicle != nil {
-            if [1,3].contains(renderer.riderWireAction) {status.text="ENTERING VEHICLE";return}
+            if [1,3,5,6].contains(renderer.riderWireAction) {status.text="ENTERING VEHICLE";return}
             if renderer.beginVehicleExit(onReady:{[weak self] in self?.completeVehicleExit()}) {return}
             completeVehicleExit();return
         }
+        let registered = nearestRegisteredVehicleForEntry(using: renderer)
         if let traffic=nearbyTrafficVehicleForEntry {
-            let distance=network.orderedVehicles.map{simd_distance(renderer.predictedVehicle($0).position,renderer.position)}.min() ?? .infinity
+            let distance = registered.map { simd_distance($0.position, renderer.position) } ?? .infinity
             if simd_distance(SIMD3<Float>(traffic.body.position),renderer.position)<distance {
                 if trafficVehicleEntry.request(traffic.identity.id,at:ProcessInfo.processInfo.systemUptime) {
                     if network.requestTrafficVehicle(traffic.identity.id){status.text="APPROACHING VEHICLE"}
@@ -1849,14 +2395,68 @@ final class NativeGameViewController: UIViewController {
                 return
             }
         }
-        requestNearestRegisteredVehicle()
+        requestRegisteredVehicle(registered)
     }
-    private func requestNearestRegisteredVehicle() {
-        guard acceptsHeldInput,currentVehicle==nil,let renderer else{return}
-        guard let nearest = network.orderedVehicles.map(renderer.predictedVehicle).min(by: {
-            simd_distance($0.position, renderer.position) < simd_distance($1.position, renderer.position)
-        }), simd_distance(nearest.position, renderer.position) <= 8 else {
-            status.text = "MOVE WITHIN 8 M OF A VEHICLE"
+    private func admitInstalledSeat(_ vehicle: RemoteVehicle, seat: Int) -> Bool {
+        guard installedWorld == .multiplayer else { return true }
+        guard let renderer else { return false }
+        let predicted = renderer.predictedVehicle(vehicle)
+        if installedServerPlaced, renderer.registeredVehicleReadyForEntry(predicted, serverDriver: seat == 0 && network.legacy is NativeSAMPWorldConnection) { return true }
+        let message = "This vehicle or its road is outside the verified original installation."
+        if network.legacy != nil || network.usesOriginalWorldProtocol {
+            installedServerPlaced = false
+            network.disconnect()
+            showInstallationIssue(message, canImport: false)
+        } else {
+            if seat == 0 { network.releaseUnusableDriverGrant(vehicle.id) }
+            else { network.sendPassengerExit(renderer.position, heading: renderer.direction) }
+            status.text = message
+        }
+        return false
+    }
+
+    private func enterAsDriver(_ vehicle: RemoteVehicle) {
+        saveOfflinePosition()
+        cancelTrafficApproach()
+        currentVehicle = vehicle
+        audio.cancelReload()
+        let kind = vehicleModelType(vehicle)
+        renderer?.enter(vehicle, kind: kind)
+        vehicleButton.setTitle(kind == "bicycle" ? "DISMOUNT" : kind == "boat" ? "EXIT BOAT" : "EXIT CAR", for: .normal)
+        let modelName = vehicleModelName(vehicle)
+        status.text = kind == "plane" ? "PILOTING \(modelName.uppercased()) · RIGHT STICK UP TO CLIMB" :
+                kind == "helicopter" ? "PILOTING \(modelName.uppercased()) · GAS TO RISE" :
+                "\(kind == "bicycle" ? "RIDING" : "DRIVING") \(modelName.uppercased())"
+        gameHUD.updateVehicle(name: modelName, speed: 0)
+        setDrivingControls(true)
+        if kind == "bicycle" { radio.stop() }
+        else { radio.enter(model:Int(vehicle.code.split(separator:".").first ?? "") ?? 0) }
+        updateRadioControl()
+    }
+
+    private func nearestRegisteredVehicleForEntry(using renderer: NativeWorldRenderer, matching targetID: String? = nil) -> RemoteVehicle? {
+        let withinReach = registeredCars.filter { targetID == nil || $0.id == targetID }
+            .map(renderer.predictedVehicle)
+            .map { (vehicle: $0, distance: simd_distance_squared($0.position, renderer.position)) }
+            .filter { candidate in
+                guard candidate.distance <= 64 else { return false }
+                let model = Int(candidate.vehicle.code.split(separator: ".").first ?? "")
+                return model.map(NativeOriginalCarPhysics.isRemoteControlled) != true
+            }
+            .sorted { $0.distance < $1.distance }
+        return withinReach.first {
+            installedWorld == nil || renderer.registeredVehicleReadyForEntry($0.vehicle)
+        }?.vehicle
+    }
+
+    private func requestRegisteredVehicle(_ candidate: RemoteVehicle?) {
+        guard acceptsHeldInput, currentVehicle == nil, let renderer else { return }
+        guard let nearest = candidate else {
+            status.text = "NO AVAILABLE VEHICLE WITHIN 8 M"
+            return
+        }
+        if installedWorld == .offline {
+            enterAsDriver(nearest)
             return
         }
         let occupied=nearest.driverID != nil || network.orderedPlayers.contains{$0.vehicleID==nearest.id}
@@ -1867,7 +2467,7 @@ final class NativeGameViewController: UIViewController {
     }
 
     private func sendCurrentPosition(moving:Bool,running:Bool,tuck:Double,paused:Bool) {
-        guard network.isReady,let renderer else{return}
+        guard network.isReady, installedWorld == nil || installedServerPlaced, let renderer else{return}
         if network.legacySpectating {
             if let eye=renderer.legacySpectatorPosition{_=network.sendSpectatorPosition(point:eye,keys:legacyKeys,axes:legacyAxes)}
             return
@@ -1891,13 +2491,26 @@ final class NativeGameViewController: UIViewController {
                                  movement:renderer.footWireMovementRatio,aim:renderer.footWireAim,
                                  action:currentVehicle != nil ? renderer.riderWireAction:renderer.footWireAction,
                                  velocity:renderer.currentWireVelocity,angularVelocity:renderer.currentWireAngularVelocity,
-                                 kit:renderer.vehicleWireKit(tuck:tuck),vehicleWork:renderer.vehicleWorkingValue,paused:paused,support:renderer.footWireSupport,down:renderer.footWireDown,legacyRotation:renderer.legacyVehicleQuaternion,legacyKeys:legacyKeys,legacyAxes:legacyAxes,legacySpecialKeys:legacySpecialKeys)
+                                 kit:renderer.vehicleWireKit(tuck:tuck, preciseAircraftNozzle:network.legacy is NativeSAMPWorldConnection),vehicleWork:renderer.vehicleWorkingValue,paused:paused,support:renderer.footWireSupport,down:renderer.footWireDown,legacyRotation:renderer.legacyVehicleQuaternion,legacyKeys:legacyKeys,legacyAxes:legacyAxes,legacySpecialKeys:legacySpecialKeys)
+        if let legacy = network.legacy as? NativeSAMPWorldConnection, let currentVehicle,
+           let cab = UInt16(currentVehicle.id), let trailer = renderer.legacyTrailerBody {
+            legacy.sendTrailerBody(trailer, cab: cab)
+        }
     }
 
     private func requestVehicleCoupling(_ request:NativeVehicleCoupling.Request)->Bool {
         // A broken physical constraint must still be released while a menu
         // covers player input. Attaching a new target remains an input action.
         let detaching=request.trailer==nil
+        if let legacy = network.legacy as? NativeSAMPWorldConnection {
+            guard detaching || acceptsHeldInput, network.isReady, network.health > 0,
+                  request.parent == currentVehicle?.id, let cab = UInt16(request.parent) else { return false }
+            if let target = request.trailer {
+                guard let trailer = UInt16(target) else { return false }
+                return legacy.client.changeDriverTrailer(cab: cab, trailer: trailer)
+            }
+            return legacy.client.changeDriverTrailer(cab: cab, trailer: nil)
+        }
         guard (detaching || acceptsHeldInput),network.isReady,network.health>0,
               network.couplingAcknowledgements,network.couplingRevision != nil,
               let vehicle=currentVehicle,let renderer,let connection=network.inventoryConnection else{return false}
@@ -1937,7 +2550,20 @@ final class NativeGameViewController: UIViewController {
             }
             return
         }
-        if let currentVehicle {
+        if installedWorld == .offline, var parkedCar = currentVehicle {
+            parkedCar.position = parked
+            parkedCar.heading = heading
+            parkedCar.pitch = pitch
+            parkedCar.roll = roll
+            parkedCar.health = health
+            parkedCar.damage = damage
+            parkedCar.work = work ?? parkedCar.work
+            if parkedCar.id.hasPrefix("zgta-original-parked/") { relocatedOfflineVehicles[parkedCar.id] = parkedCar }
+            if let index = offlineVehicles.firstIndex(where: { $0.id == parkedCar.id }) {
+                offlineVehicles[index] = parkedCar
+            }
+            renderer.remoteVehicles = registeredCars
+        } else if let currentVehicle {
             if passenger{network.sendPassengerExit(renderer.position,heading:renderer.direction)}else{network.sendExit(renderer.position, parked: parked, heading: heading, pitch: pitch, roll: roll,
                              vehicle: currentVehicle, vehicleHealth:health,vehicleDamage:damage,vehicleWork:work,
                              footHeading:renderer.direction,legacyRotation:legacyRotation)}
@@ -2031,26 +2657,28 @@ final class NativeGameViewController: UIViewController {
     }
 
     @objc private func tick(_ link: CADisplayLink) {
-        network.tickConnection(now:ProcessInfo.processInfo.systemUptime)
+        if networkStarted { network.tickConnection(now:ProcessInfo.processInfo.systemUptime) }
+        guard installedWorld == nil || installedWorldReady else { return }
         let active = applicationActive && view.window != nil
         renderer?.advanceRemoteFootPresentation(at:ProcessInfo.processInfo.systemUptime,active:active)
         renderer?.advanceAmbientPedestrians(at:ProcessInfo.processInfo.systemUptime,active:active)
         renderer?.advanceAmbientTraffic(at:ProcessInfo.processInfo.systemUptime,active:active)
         if trafficVehicleEntry.pending != nil,let renderer {
-            if !acceptsHeldInput || currentVehicle != nil{trafficVehicleEntry.cancel()}
+            if !acceptsHeldInput || currentVehicle != nil{cancelTrafficApproach()}
             else {
                 let vehicles=network.orderedVehicles.map{NativeTrafficVehicleEntry.Vehicle(id:$0.id,trafficID:$0.trafficSourceID)}
                 let result=trafficVehicleEntry.poll(at:ProcessInfo.processInfo.systemUptime,vehicles:vehicles,ready:{id in
-                    self.network.vehicles[id].map{renderer.registeredVehicleReadyForEntry($0)} ?? false
+                    self.nearestRegisteredVehicleForEntry(using: renderer, matching: id) != nil
                 })
                 switch result {
-                case .ready:requestNearestRegisteredVehicle()
+                case .ready(let id):requestRegisteredVehicle(nearestRegisteredVehicleForEntry(using: renderer, matching: id))
                 case .expired:status.text="SERVER DID NOT MAKE THIS VEHICLE AVAILABLE"
                 case .waiting:break
                 }
             }
         }
         let timing = frameClock.advance(timestamp: link.timestamp, active: active)
+        if recordIsolatedGameplay { isolatedSimulationSteps += timing.steps.count }
         if timing.discontinuity {
             // A foreground render hitch skips simulation debt, but cannot
             // synthesize releases for a held stick/key or the touch aim latch.
@@ -2066,7 +2694,7 @@ final class NativeGameViewController: UIViewController {
         }
         let controller = GCController.controllers().compactMap(\.extendedGamepad).first
         pollControllerMenu(controller)
-        var acceptsInput = active && presentedViewController == nil && network.isReady && !legacySelection && !network.originalInputBlocked
+        var acceptsInput = active && presentedViewController == nil && sessionPlayable && !legacySelection && !network.originalInputBlocked
         if !acceptsInput && inputWasAvailable { resetControls() }
         inputWasAvailable = acceptsInput
         // Over-full-screen panels leave the game visible, so UIKit does not
@@ -2234,13 +2862,32 @@ final class NativeGameViewController: UIViewController {
         let legacyFrame=NativeSAMPInput.encode(legacyInput)
         legacyKeys=legacyFrame.keys;legacyAxes=SIMD2(legacyFrame.leftRight,legacyFrame.upDown);legacySpecialKeys=legacyFrame.special
         renderer?.weaponReloading = weapons.reloading
-        renderer?.weaponReady = weapons.canFire && !weaponCycle.busy
+        renderer?.weaponReady = (weapons.canFire || canUseOfflineUnarmedMelee) && !weaponCycle.busy
         renderer?.beginGameplayFrame()
         for step in timing.steps {
             renderer?.move(forward: forward, sideways: sideways,
                            turn: steering, delta: Float(step), running: running,
                            lookVertical: lookVertical, lift: lift)
             reconcileAimOwnership()
+        }
+        if acceptsInput, installedWorld == .offline, currentVehicle == nil {
+            if let renderer {
+                do {
+                    if try renderer.advanceInstalledInteriorDoor() {
+                        resetControls()
+                        worldLoading.show(title: "LOADING SAN ANDREAS", detail: "Opening the original area…")
+                        saveOfflinePosition()
+                    }
+                } catch {
+                    status.text = "The original doorway is unavailable. " + error.localizedDescription
+                }
+            }
+            renderer?.collectInstalledWeaponPickup(at: ProcessInfo.processInfo.systemUptime) { [weapons] weapon, amount in
+                weapons.collectOfflineWeapon(weapon, amount: amount)
+            }
+        }
+        if recordIsolatedGameplay, installedWorldReady, let renderer, !renderer.driving, !renderer.installedWalkGrounded {
+            airborneFrames += 1
         }
         let triggerHeld=firePressed || gamepadAttacking
         if !triggerHeld || magazine>0 || autoReloadWeapon != weapons.selected {autoReloadWeapon=nil}
@@ -2275,16 +2922,61 @@ final class NativeGameViewController: UIViewController {
         }
         if link.timestamp - lastHUD > 0.1, let renderer {
             lastHUD = link.timestamp
+            updateWorldLoading(renderer: renderer)
+            if installedWorld == .offline, sessionPlayable { refreshInstalledParking(renderer) }
+            if installedWorldReady, recordIsolatedGameplay {
+                let p = renderer.driving ? renderer.vehicleWirePosition : renderer.position
+                let mode = renderer.driving ? "driving" : renderer.installedWalkGrounded ? "grounded" : "airborne"
+                renderer.view.accessibilityValue = String(format: "%@ %.3f %.3f %.3f speed=%.3f airborneFrames=%d",
+                                                           mode, p.x, p.y, p.z, renderer.drivingSpeed, airborneFrames)
+                let resident = renderer.installedResidency
+                renderer.view.accessibilityValue? += " gpu=\(renderer.installedGameplayFrameCompleted) actor=\(renderer.installedAvatarEncoded) models=\(resident.models) placements=\(resident.placements) bodies=\(resident.bodies) seatedDriver=\(renderer.installedSeatedDriverEncoded) seatedPassenger=\(renderer.installedSeatedPassengerEncoded) remoteActors=\(renderer.installedRemoteAvatarsEncoded) cars=\(renderer.installedRoadVehiclesEncoded) held=\(renderer.installedHeldWeaponsEncoded.sorted().map(String.init).joined(separator: ",")) playable=\(sessionPlayable)"
+                renderer.view.accessibilityValue? += " transportReady=\(network.isReady) admitted=\(installedServerPlaced) serverPlacements=\(isolatedPlacementCount) steps=\(isolatedSimulationSteps) baselines=\(network.connectionBaselineStatus)"
+                renderer.view.accessibilityValue? += " shoulderCamera=\(renderer.installedShoulderCamera) audioEvent=\(audio.lastEvent) audioSamples=\(audio.loadedSampleCount)"
+                renderer.view.accessibilityValue? += " roadCamera=\(renderer.installedRoadCameraView ?? "none") swimming=\(renderer.swimming) waterDrawn=\(renderer.installedWaterEncoded) civilians=\(renderer.installedCiviliansEncoded) area=\(renderer.installedGameplayArea)"
+                if !renderer.installedWaterWeather.isEmpty {
+                    renderer.view.accessibilityValue? += " originalWeather=\(renderer.installedWaterWeather) lastSwimStroke=\(renderer.installedLastSwimStroke)"
+                }
+                if !renderer.installedHostedNPCDraws.isEmpty {
+                    renderer.view.accessibilityValue? += " originalHostedNPCs=\(renderer.installedHostedNPCDraws.sorted().joined(separator: ","))"
+                }
+                if !renderer.installedHostedTrafficDraws.isEmpty {
+                    renderer.view.accessibilityValue? += " originalHostedCars=\(renderer.installedHostedTrafficDraws.sorted().joined(separator: ","))"
+                }
+                if !renderer.installedHostedSeatDraws.isEmpty {
+                    renderer.view.accessibilityValue? += " originalHostedSeats=\(renderer.installedHostedSeatDraws.sorted().joined(separator: ","))"
+                }
+                if let pull=renderer.installedLastTrafficPull {
+                    renderer.view.accessibilityValue? += " originalTrafficPull=\(pull)"
+                }
+                if let recovery=renderer.installedLastDriverRecovery {
+                    renderer.view.accessibilityValue? += " originalDriverRecovery=\(recovery)"
+                }
+                if installedWorld == .offline {
+                    renderer.view.accessibilityValue? += " civilianTrace=\(renderer.installedCivilianTrace) unarmedStrikes=\(isolatedUnarmedStrikes) trafficTrace=\(renderer.installedTrafficTrace) pickupModel=\(renderer.installedPickupModel ?? 0)"
+                    renderer.view.accessibilityValue? += " localAmmo=\(weapons.selected),\(magazine),\(reserve)"
+                } else if network.legacy != nil {
+                    renderer.view.accessibilityValue? += " originalRemoteSeats=\(renderer.installedRemoteSeatDraws.sorted().joined(separator: ","))"
+                    renderer.view.accessibilityValue? += " customObjects=\(renderer.legacyCustomObjectsEncoded.sorted().map(String.init).joined(separator: ","))"
+                    renderer.view.accessibilityValue? += " stockObjects=\(renderer.legacyStockObjectsEncoded.sorted().map(String.init).joined(separator: ","))"
+                    renderer.view.accessibilityValue? += " customSkins=\(renderer.legacyCustomSkinsEncoded.sorted().map(String.init).joined(separator: ","))"
+                }
+            }
+            if installedWorld == .offline, link.timestamp - lastOfflineSave > 10 {
+                saveOfflinePosition()
+                lastOfflineSave = link.timestamp
+            }
             // Successful/current loads stay cached; only failed or replaced
             // static HUD resources start another bounded request batch.
             gameHUD.loadFont(server:server)
             gameHUD.radar.loadMap(server:server)
             gameHUD.loadWeaponIcon(server:server,weapon:weapons.selected)
             status.expireIfNeeded()
+            gameHUD.radar.showsMapTiles = renderer.installedGameplayArea == 0
             gameHUD.radar.position = SIMD2(renderer.position.x, renderer.position.y)
             gameHUD.radar.heading = renderer.direction
             gameHUD.radar.players = renderer.presentedRemotePlayers.map { SIMD2($0.position.x, $0.position.y) }
-            gameHUD.radar.vehicles = network.vehicles.values.map { SIMD2($0.position.x, $0.position.y) }
+            gameHUD.radar.vehicles = registeredCars.map { SIMD2($0.position.x, $0.position.y) }
             gameHUD.updateVehicle(name: currentVehicle.map(vehicleModelName), speed: renderer.drivingSpeed)
             gameHUD.updateClock(hour: renderer.gameHour)
             gameHUD.updateBreath(renderer.swimmingBreath)
@@ -2299,9 +2991,8 @@ final class NativeGameViewController: UIViewController {
                         fallback:climbing ? "hand.raised.slash":dropping ? "arrow.down.to.line":"car.side.fill",
                         accessibility:climbing ? "Let go":dropping ? "Remove jetpack":"Enter vehicle")
                 }
-                vehicleButton.isHidden = !climbing && !dropping && !network.orderedVehicles.map(renderer.predictedVehicle).contains {
-                    simd_distance($0.position, renderer.position) <= 8
-                } && nearbyTrafficVehicleForEntry == nil
+                vehicleButton.isHidden = !climbing && !dropping &&
+                    nearestRegisteredVehicleForEntry(using: renderer) == nil && nearbyTrafficVehicleForEntry == nil
             }
         }
         let legacyClient=(network.legacy as?NativeSAMPWorldConnection)?.client
@@ -2309,6 +3000,12 @@ final class NativeGameViewController: UIViewController {
         if network.isReady, link.timestamp - lastNetwork >= positionInterval-0.000001 {
             lastNetwork = link.timestamp
             sendCurrentPosition(moving:walking,running:running,tuck:Double(lookVertical),paused:!acceptsInput)
+        } else if active, installedWorld == .multiplayer, installedServerPlaced, network.needsOriginalArrivalPose,
+                  link.timestamp - lastNetwork >= positionInterval, let renderer, renderer.installedWalkGrounded {
+            // A first-party session can wait for a valid foot pose before it
+            // publishes world state. Input still waits for the full baseline.
+            lastNetwork = link.timestamp
+            network.sendPosition(renderer.position, heading: renderer.direction, moving: false, running: false, originalArrival: true)
         }
         if link.timestamp - lastGameplay > 1.5 {
             lastGameplay = link.timestamp
@@ -2331,6 +3028,148 @@ private final class NativeTransientStatusLabel: UILabel {
 
     func expireIfNeeded() {
         if ProcessInfo.processInfo.systemUptime >= expiresAt { alpha = 0 }
+    }
+}
+
+private final class NativeWorldLoadingView: UIView {
+    private let heading = UILabel()
+    private let artworkView = UIImageView()
+    private let detail = UILabel()
+    let play = UIButton(type: .system)
+    let back = UIButton(type: .system)
+    private let activity = UIActivityIndicatorView(style: .medium)
+    private let meter = UIProgressView(progressViewStyle: .bar)
+    private var centeredStatus: NSLayoutConstraint!
+    private var artworkStatus: NSLayoutConstraint!
+
+    override init(frame: CGRect = .zero) {
+        super.init(frame: frame)
+        backgroundColor = UIColor(red: 0.065, green: 0.058, blue: 0.049, alpha: 1)
+        accessibilityViewIsModal = true
+        accessibilityIdentifier = "gameplay.worldLoading"
+        isHidden = true
+        artworkView.translatesAutoresizingMaskIntoConstraints = false
+        artworkView.contentMode = .scaleAspectFit
+        artworkView.isAccessibilityElement = false
+        artworkView.accessibilityIdentifier = "gameplay.originalLoadingArtwork"
+        artworkView.isUserInteractionEnabled = false
+        addSubview(artworkView)
+        let accent = UIColor(red: 0.93, green: 0.72, blue: 0.38, alpha: 1)
+        heading.font = .systemFont(ofSize: 32, weight: .black)
+        heading.textColor = accent
+        heading.accessibilityTraits.insert(.header)
+        detail.font = .preferredFont(forTextStyle: .body)
+        detail.adjustsFontForContentSizeCategory = true
+        detail.textColor = .white
+        detail.accessibilityIdentifier = "gameplay.installationProgress"
+        for label in [heading, detail] {
+            label.textAlignment = .center
+            label.numberOfLines = 0
+        }
+        activity.color = accent
+        meter.progressTintColor = accent
+        meter.trackTintColor = .darkGray
+        meter.accessibilityLabel = "Current loading step"
+        meter.accessibilityIdentifier = "gameplay.worldLoadingMeter"
+        meter.isHidden = true
+        var action = UIButton.Configuration.filled()
+        action.title = "PLAY"
+        action.baseBackgroundColor = accent
+        action.baseForegroundColor = .black
+        play.configuration = action
+        play.accessibilityIdentifier = "gameplay.playInstalledWorld"
+        back.tintColor = .white
+        back.accessibilityIdentifier = "gameplay.cancelWorldLoading"
+        let stack = UIStackView(arrangedSubviews: [heading, detail, activity, meter, play, back])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        let safe = safeAreaLayoutGuide
+        centeredStatus = stack.centerYAnchor.constraint(equalTo: safe.centerYAnchor)
+        artworkStatus = stack.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -4)
+        NSLayoutConstraint.activate([
+            artworkView.topAnchor.constraint(equalTo: safe.topAnchor),
+            artworkView.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+            artworkView.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+            artworkView.bottomAnchor.constraint(equalTo: stack.topAnchor, constant: -8),
+            stack.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
+            centeredStatus,
+            stack.widthAnchor.constraint(lessThanOrEqualToConstant: 540),
+            meter.widthAnchor.constraint(equalToConstant: 192),
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: safe.leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: safe.trailingAnchor, constant: -24),
+            play.widthAnchor.constraint(greaterThanOrEqualToConstant: 144),
+            play.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
+            back.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("Programmatic loading view") }
+
+    func setArtwork(_ artwork: NativeISOGeographicSection.LoadingArtwork) {
+        guard let provider = CGDataProvider(data: artwork.rgba as CFData),
+              let image = CGImage(width: artwork.width, height: artwork.height, bitsPerComponent: 8, bitsPerPixel: 32,
+                  bytesPerRow: artwork.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue), provider: provider,
+                  decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return }
+        artworkView.image = UIImage(cgImage: image)
+        centeredStatus.isActive = false
+        artworkStatus.isActive = true
+    }
+
+    func show(title: String, detail: String) {
+        heading.text = title
+        play.isHidden = true
+        back.setTitle("Cancel", for: .normal)
+        report(detail)
+        isHidden = false
+    }
+
+    func report(_ text: String, fraction: Float? = nil) {
+        detail.text = text
+        let fraction = fraction ?? Self.measuredFraction(in: text)
+        if let fraction, fraction.isFinite {
+            let progress = min(1, max(0, fraction))
+            activity.stopAnimating()
+            meter.isHidden = false
+            meter.setProgress(progress, animated: !isHidden && progress >= meter.progress)
+            meter.accessibilityValue = "\(Int(progress * 100)) percent"
+        } else {
+            meter.isHidden = true
+            activity.startAnimating()
+        }
+    }
+
+    private static func measuredFraction(in text: String) -> Float? {
+        let step = text.prefix { $0 != "\n" }
+        if step.hasPrefix("Extracting the original world archive · "), step.hasSuffix("%"),
+           let percent = step.split(separator: " ").last.flatMap({ Float($0.dropLast()) }) {
+            return percent / 100
+        }
+        let fields = step.split(separator: " ")
+        guard fields.count >= 3, fields[fields.count - 2] == "of",
+              let count = Float(fields[fields.count - 3]), let total = fields.last.flatMap({ Float($0.dropLast()) }),
+              step.hasSuffix("…"), count >= 0, total > 0, count <= total else { return nil }
+        return count / total
+    }
+
+    func ready() {
+        guard play.isHidden else { return }
+        heading.text = "READY TO PLAY"
+        detail.text = "Your game files are installed on this device."
+        activity.stopAnimating()
+        meter.isHidden = true
+        back.setTitle("Back", for: .normal)
+        play.isHidden = false
+        UIAccessibility.post(notification: .layoutChanged, argument: play)
+    }
+
+    func dismiss() {
+        activity.stopAnimating()
+        meter.isHidden = true
+        isHidden = true
     }
 }
 

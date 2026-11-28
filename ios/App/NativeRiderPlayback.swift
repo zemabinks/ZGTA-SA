@@ -81,6 +81,7 @@ final class NativeRiderPlayback {
     private var capture:Capture?
     private var serial=0
     private var timedCommandAt:Double?
+    private var simulatedFrame: Frame?
     private(set) var state:State = .out
     init?(definition:NativeRiderDefinitions.Definition,seat:Int=0,library:NativeSkeletalAnimationLibrary){
         guard let configuration=Self.configuration(definition,seat:seat) else{return nil}
@@ -141,6 +142,23 @@ final class NativeRiderPlayback {
             return frame
         }
     }
+    /// A locally controlled driver advances on simulation steps. Keep the
+    /// newest pose and any unpresented transition capture for the next draw.
+    @discardableResult func advanceSimulation(delta: Double, input: NativeRiderAnimation.Input) -> (Int, Double)? {
+        guard var frame = update(delta: delta, input: input) else { return nil }
+        if frame.capture == nil { frame.capture = simulatedFrame?.capture }
+        let release = frame.releasedDoor
+        frame.releasedDoor = nil
+        simulatedFrame = frame
+        return release
+    }
+
+    func consumeSimulationPose() -> Frame? {
+        let frame = simulatedFrame
+        simulatedFrame?.capture = nil
+        return frame
+    }
+
     func update(delta dt:Double,input:NativeRiderAnimation.Input)->Frame? {
         guard state != .out else{return nil}
         // Suspension/invalid samples hold the clock; they do not become old

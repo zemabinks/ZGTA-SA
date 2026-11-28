@@ -191,6 +191,10 @@ struct NativeSAMPGameCamera {
                 pendingLookAt=nil;pose.target=lookAt!.at(now)
             }else{diagnostics.insert(.lookAtMovePolicyRequired)}
         }
+        // Position and target commands supply no roll. Level the new view
+        // against world up before orthogonalizing it to its new direction.
+        // A spectator provider below can still supply its own orientation.
+        if position != nil || lookAt != nil { pose.up = SIMD3(0,0,1) }
         if spectating,let spectator {
             if let frame=subjectProvider(spectator.subject,spectator.mode) {
                 guard valid(frame.focus) else{

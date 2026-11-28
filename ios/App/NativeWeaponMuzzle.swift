@@ -19,6 +19,10 @@ enum NativeWeaponMuzzle {
         enum Error:Swift.Error {case invalidDocument}
         private var selected:[Int:Definition]=[:]
         private var levels:[Int:[Int:Definition]]=[:]
+        init(standard: [Definition], variants: [Definition]) {
+            selected = Dictionary(uniqueKeysWithValues: standard.map { ($0.weapon, $0) })
+            for variant in variants { levels[variant.weapon, default: [:]][variant.skill] = variant }
+        }
         init(data:Data) throws {
             guard let doc=try JSONSerialization.jsonObject(with:data) as? [String:Any],
                   let stats=doc["stats"] as? [String:[String:Any]] else{throw Error.invalidDocument}
