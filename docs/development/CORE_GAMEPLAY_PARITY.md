@@ -1,3 +1,29 @@
+## Standalone acceptance and retail comparison
+
+The PC 1.0 US retail release is the behavior reference. Test the standalone
+Files import, persistent resources and offline gameplay before expanding
+multiplayer. A verified result applies to the named scenario and platform.
+
+| Area | Current status | Remaining acceptance |
+| --- | --- | --- |
+| Files import and offline reopen | Tested with an original PC disc in Simulator and on iPhone. Build 385 reopened the retained world on iPhone 12 Pro with the Mac asset server unavailable. | Recheck the current full import from Files at an integration milestone, including interruption and restart. |
+| World models, surfaces and streaming | Tested with original exterior archives, streamed sectors, marked interior doors and separate local receipts. | Compare missing or approximate materials, fades, shadows, scheduling and room coverage with a working retail runtime. |
+| Movement, camera and animation | Implemented across the core movement modes with source and normal native gameplay evidence for specific transitions. | Compare input response, root motion, collision, recovery and camera timing against matched retail trials. |
+| Vehicle controls and interactions | Implemented and tested for selected vehicles and entry, release, coupling and support scenarios. | Run matched retail handling and interactions across road, air, water and rail vehicles. |
+| Ambient population, police and wanted levels | Original navigation, pedestrian crossings and selected traffic routines are tested. Complete offline emergency response and wanted progression remain open. | Compare civilian reactions, traffic escalation, pursuits, arrests and return to normal population. |
+| Combat and damage | Implemented for selected weapons, melee, driving collisions, fall damage and recovery. | Verify retail weapon behavior, targeting, reactions, injury and death using matched situations. |
+| Interiors, services and progression | Selected interiors and authored exits are tested. Purchases, services, exercise activities and complete character progression remain open. | Exercise each supported activity through normal offline controls and compare with retail. |
+| Audio, environment and presentation | Installed radio, HUD, original loading media, weather tables and native sound effects have individual checks. | Verify availability during a fresh offline run and compare source timing, mixes and day/night transitions against retail. |
+
+Game Files can resume publication after the original world has finished
+converting. The Simulator recovered 53 already verified original packs and
+rendered the native world after a cold reopen. The ISO and Mac asset server
+were unavailable to the app in both runs. The first run published the files
+and exceeded the frame test's deadline. The cold reopen confirmed the resulting
+receipt, character and world in the ordinary offline game. A fresh import,
+an interruption before the conversion finishes, and this recovery on the
+physical iPhone require separate verification.
+
 ## Original-disc installation and walkable world coverage
 
 | Check | Verified result |

@@ -205,8 +205,12 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
         statusDetail.text="\(installation)\nInstalled: \(resources.installedFiles) files · \(bytes(resources.installedBytes))\nReusable cache: \(resources.cachedFiles) files · \(bytes(resources.cachedBytes))" + (resources.developmentOrigin.map{"\nMac resource origin: \($0)"} ?? "")
         issues.text=resources.issues.prefix(12).joined(separator:"\n") + (resources.issues.count>12 ? "\nAnd \(resources.issues.count-12) more issues.":"")
         issues.isHidden=resources.issues.isEmpty
-        let world = NativeResourceStore.shared.root.appendingPathComponent(NativeISORegionInstallation.receiptName)
-        playDiscButton.isHidden = !FileManager.default.fileExists(atPath: world.path)
+        let root = NativeResourceStore.shared.root
+        let world = root.appendingPathComponent(NativeISORegionInstallation.receiptName)
+        let installedWorld = FileManager.default.fileExists(atPath: world.path)
+        let resumableWorld = !state.busy && !installedWorld && NativeISOGeographicSection.hasResumablePlayableWorld(in: root)
+        playDiscButton.setTitle(resumableWorld ? "RESUME INSTALLATION" : "PLAY OFFLINE", for: .normal)
+        playDiscButton.isHidden = !installedWorld && !resumableWorld
         for button in sourceButtons {button.isEnabled = !state.busy}
         sampRetailTexturesButton.isHidden = !NativeSAMPInstalledAddOn.hasSavedAddOn
         installedButton.isEnabled = !state.busy && resources.hasPlayableInstallation

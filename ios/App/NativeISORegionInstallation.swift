@@ -731,6 +731,7 @@ enum NativeISORegionInstallation {
     }
 
     static func loadWalkingCoverage(from store: NativeResourceStore, pagingGeometry: Bool = false,
+                                    requirePlayableRecovery: Bool = false,
                                     cancellation: NativeISOExtraction.Cancellation? = nil,
                                     loadingArtwork: ((NativeISOGeographicSection.LoadingArtwork) -> Void)? = nil,
                                     progress: ((String) -> Void)? = nil, onMissingExtension: ((Error) -> Void)? = nil) throws -> Region? {
@@ -738,7 +739,8 @@ enum NativeISORegionInstallation {
                                pagingGeometry: pagingGeometry, published: true)
         if initial == nil {
             if let recovered = try NativeISOGeographicSection.recoverInterruptedInstallation(in: store, pagingGeometry: pagingGeometry,
-                cancellation: cancellation, loadingArtwork: loadingArtwork, progress: progress) { return recovered }
+                requirePlayableWorld: requirePlayableRecovery, cancellation: cancellation,
+                loadingArtwork: loadingArtwork, progress: progress) { return recovered }
             // Another importer may have committed while recovery acquired its locks.
             initial = try read(store.root.appendingPathComponent(receiptName), cancellation: cancellation, retainingDictionaries: true,
                                pagingGeometry: pagingGeometry, published: true)

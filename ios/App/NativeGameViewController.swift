@@ -731,6 +731,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                             cancellation: operation, progress: progress)
                     }
                     guard let installed = try NativeISORegionInstallation.loadWalkingCoverage(from: store, pagingGeometry: true,
+                        requirePlayableRecovery: true,
                         cancellation: operation, loadingArtwork: showArtwork, progress: progress, onMissingExtension: { issue in
                         warning = "Some installed streets need repair. " + issue.localizedDescription
                     }) else { throw NativeISOExtraction.Failure.invalid("Select your original San Andreas PC disc image to install the streets and character on this device.") }

@@ -65,7 +65,7 @@ final class AVAudioPlayer {
  var duration:Double{1}
  weak var delegate:AnyObject?
  init(data:Data)throws{name=String(data:data,encoding:.utf8)!}
- func play(){Sink.played.append(name)}
+ @discardableResult func play()->Bool{Sink.played.append(name);return true}
  func stop(){Sink.stopped.append(name)}
 }
 final class Graph {
@@ -176,12 +176,14 @@ final class Scene {
  var onReloadTaskCancelled:(()->Void)?
  var isClimbing=false,swimming=false,isChuting=false,crouching=false,passengerOK=true
  var cancels=0,entries=0,teleports=0
+ var installedReloads=0,installedReloadAvailable=false
  var breathConnections:[String?]=[]
  func setSelfhostBreathConnection(_ nonce:String?){breathConnections.append(nonce)}
  func setFlightGear(parachute:Bool,jetpack:Bool){}
  func setVehicleCouplingConnection(_ nonce:String?){}
  func cancelWeaponInput(){}
  func cancelReloadAnimation(){cancels+=1}
+ func playInstalledReload()->Bool{installedReloads+=1;return installedReloadAvailable}
  func enter(_ source:Vehicle,kind:String){entries+=1}
  func enterPassenger(_ source:Vehicle,seat:Int,kind:String)->Bool{passengerOK}
  func revokePassenger(at point:SIMD3<Float>?=nil){}
@@ -195,6 +197,7 @@ final class Scene {
 final class OwnedWeapons {
  struct Item {let id:Int;var name="Fixture";var capacity=17}
  var selected=22,reloading=false,weapons:[Item]=[],current=Item(id:22),onChange:(()->Void)?
+ var usesClientOwnedInventory=false
  func setConnection(_ nonce:String?){}
  func reloadOriginal()->Bool{true}
  func beginReloadRequest()->String{reloading=true;return "request"}
@@ -210,6 +213,7 @@ final class Peer {
  var onInventoryConnection:((String?)->Void)?
  func sendPassengerExit(_ point:SIMD3<Float>,heading:Float){}
  func cancelOriginalFatal(){}
+ func cancelTrafficVehicleRequest(_ id:UInt16){}
  func detonateSatchels(){}
 }
 final class Actions {
@@ -221,6 +225,9 @@ final class Actions {
 final class WeaponCycle {func disconnected(){}}
 final class Effects {func reset(){}}
 enum NativeMultiplayerClient {enum ConnectionState {case ready,reconnecting,stopped}}
+enum NativeOriginalWorldProtocol {
+ static let defaultArrival = (point: SIMD3<Float>.zero, heading: Float.zero)
+}
 struct NativeWeaponAnimation {
  var reload="fixture/reload",crouchReload="fixture/crouchReload"
  static func forWeapon(_ id:Int)->Self{Self()}
@@ -292,6 +299,10 @@ let rejected=controller();rejected.reload();rejected.gameplay.pending.removeFirs
 check(Sink.played==["143_11"] && rejected.renderer!.cancels==1,"actual HTTP rejection retained delayed phase")
 let acceptedReload=controller();acceptedReload.reload();acceptedReload.gameplay.pending.removeFirst()(true);drain()
 check(Sink.played==["143_11","143_12"],"actual accepted HTTP reload canceled its phase")
+let offline=controller();offline.weapons.usesClientOwnedInventory=true;offline.renderer!.installedReloadAvailable=true
+offline.reload();drain()
+check(Sink.played==["143_11","143_12"] && offline.renderer!.installedReloads==1 && offline.gameplay.pending.isEmpty,
+      "offline reload must use the installed animation and audio without issuing a request")
 let oldPeer=controller();oldPeer.reload();oldPeer.network.inventoryConnection="replacement"
 oldPeer.network.onInventoryConnection?("replacement");oldPeer.audio.reload(weapon:25)
 oldPeer.gameplay.pending.removeFirst()(false);drain()
@@ -319,9 +330,12 @@ def gvc_carrier(vc):
                  '        network.onTeleport =', '        network.onVitals =',
                  '        renderer?.onReloadTaskCancelled =']
     observers = '\n'.join(declaration(vc, item) for item in callbacks)
-    methods = '\n'.join(declaration(vc, item).replace('@objc ', '').replace('private ', '') for item in [
+    markers = [
         '    private func enterAsDriver(', '    @objc private func reload()', '    private func leaveForOriginalTeleport()',
-        '    private func finishRespawn()'])
+        '    private func finishRespawn()']
+    if '    private func cancelTrafficApproach()' in vc:
+        markers.append('    private func cancelTrafficApproach()')
+    methods = '\n'.join(declaration(vc, item).replace('@objc ', '').replace('private ', '') for item in markers)
     # Preserve the exact ready/nonready control-flow prefix, omitting only the
     # unrelated UI/world cleanup tail after cancellation was already admitted.
     connection = declaration(vc, '    private func connectionChanged(')

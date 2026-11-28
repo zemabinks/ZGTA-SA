@@ -1445,12 +1445,27 @@ enum NativeISOGeographicSection {
         return candidates.sorted { $0.1 > $1.1 }.map(\.0)
     }
 
-    private static func matchesSource(_ stage: URL, stamp: Section.Stamp) -> Bool {
+    private static func stagedSourceStamp(_ stage: URL) -> Section.Stamp? {
         let marker = stage.appendingPathComponent(resumeMarker)
         guard let info = try? marker.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
               info.isRegularFile == true, info.isSymbolicLink != true, let bytes = info.fileSize, (1...4_096).contains(bytes),
-              let encoded = try? Data(contentsOf: marker) else { return false }
-        return (try? JSONDecoder().decode(Section.Stamp.self, from: encoded)) == stamp
+              let encoded = try? Data(contentsOf: marker) else { return nil }
+        return try? JSONDecoder().decode(Section.Stamp.self, from: encoded)
+    }
+
+    private static func matchesSource(_ stage: URL, stamp: Section.Stamp) -> Bool {
+        stagedSourceStamp(stage) == stamp
+    }
+
+    static func hasResumablePlayableWorld(in root: URL) -> Bool {
+        let staging = root.appendingPathComponent("staging", isDirectory: true)
+        guard let stages = try? worldStages(in: staging) else { return false }
+        return stages.contains { stage in
+            guard stagedSourceStamp(stage) != nil else { return false }
+            let finished = (try? exists(stage.appendingPathComponent(Section.receiptName))) == true
+            let sealed = (try? exists(stage.appendingPathComponent(assemblyPlanName))) == true
+            return finished || sealed
+        }
     }
 
     private static func convertedSectorsURL(_ group: Int, stage: URL) -> URL {
@@ -1720,53 +1735,63 @@ enum NativeISOGeographicSection {
     /// A killed installer can leave every required converted file on disk.
     /// Adopt a fully verifiable batch only when no installation is active.
     static func recoverInterruptedInstallation(in store: NativeResourceStore, pagingGeometry: Bool = false,
+                                               requirePlayableWorld: Bool = false,
                                                cancellation: NativeISOExtraction.Cancellation? = nil,
                                                loadingArtwork: ((LoadingArtwork) -> Void)? = nil,
                                                progress: ((String) -> Void)? = nil) throws -> Section.Region? {
-        try recoverStagedInstallation(in: store, pagingGeometry: pagingGeometry, cancellation: cancellation,
+        try recoverStagedInstallation(in: store, pagingGeometry: pagingGeometry, requirePlayableWorld: requirePlayableWorld,
+                                      cancellation: cancellation,
                                       loadingArtwork: loadingArtwork, progress: progress ?? { _ in })
     }
 
     private static func recoverStagedInstallation(in store: NativeResourceStore, pagingGeometry: Bool,
                                                    matchingSource: Section.Stamp? = nil,
+                                                   requirePlayableWorld: Bool = false,
                                                    cancellation: NativeISOExtraction.Cancellation? = nil,
                                                    loadingArtwork: ((LoadingArtwork) -> Void)? = nil,
                                                    progress: (String) -> Void = { _ in }) throws -> Section.Region? {
         let root = store.root, target = root.appendingPathComponent(Section.receiptName)
         if matchingSource == nil, try exists(target) { return nil }
+        let verifyPlayableWorld = matchingSource != nil || requirePlayableWorld
         let staging = root.appendingPathComponent("staging", isDirectory: true)
         var lastIssue: Error?
         for stage in try worldStages(in: staging) {
             try check(cancellation)
             let finished = try exists(stage.appendingPathComponent(Section.receiptName))
-            let hasPlan = matchingSource != nil ? try exists(stage.appendingPathComponent(assemblyPlanName)) : false
+            let hasPlan = verifyPlayableWorld ? try exists(stage.appendingPathComponent(assemblyPlanName)) : false
             guard finished || hasPlan else { continue }
             let lock: Int32
             do { lock = try lockedDirectory(stage, wait: false) }
             catch let error as NSError where error.domain == NSPOSIXErrorDomain && (error.code == Int(EWOULDBLOCK) || error.code == Int(ENOENT)) { continue }
             defer { Darwin.close(lock) }
-            if let matchingSource, !matchesSource(stage, stamp: matchingSource) { continue }
+            if matchingSource == nil, try exists(target) { return nil }
+            if verifyPlayableWorld {
+                // Only the complete conversion records carry this source stamp.
+                guard let stamp = stagedSourceStamp(stage), matchingSource.map({ $0 == stamp }) ?? true else { continue }
+            }
             do {
                 if finished, let loadingArtwork, let artwork = try? installedLoadingArtwork(in: stage) {
                     loadingArtwork(artwork)
                 }
-                if let cancellation, matchingSource != nil, try !exists(stage.appendingPathComponent(Section.receiptName)) {
+                if hasPlan, try !exists(stage.appendingPathComponent(Section.receiptName)) {
                     let plan = try readAssemblyRecord(AssemblyPlan.self, from: stage.appendingPathComponent(assemblyPlanName), limit: assemblyPlanLimit)
-                    guard let tiles = plan.primary.exteriorTiles, !tiles.isEmpty,
+                    guard let tiles = plan.primary.exteriorTiles, !tiles.isEmpty, let avatar = plan.avatar,
                           (1..<(ExteriorTile.maximumCount + 500)).contains(plan.neighbors.count),
-                          (plan.avatar?.count ?? 0) == plan.primary.avatarBytes else { throw fail("Invalid saved original world conversion.") }
+                          avatar.count == plan.primary.avatarBytes, Section.digest(avatar) == plan.primary.avatarSHA256 else {
+                        throw fail("Invalid saved original world conversion.")
+                    }
                     if let loadingArtwork, let source = plan.primary.loadingArtwork, let artwork = try? source.readStaged(in: stage) {
                         loadingArtwork(artwork)
                     }
                     progress("Resuming assembly of the converted original world…")
-                    try assemble(plan, in: stage, completeExterior: true, cancellation: cancellation, progress: progress)
-                } else if matchingSource != nil {
+                    try assemble(plan, in: stage, completeExterior: true, cancellation: cancellation ?? .init(), progress: progress)
+                } else if verifyPlayableWorld {
                     progress("Resuming verification of the original world sectors…")
                 }
                 let region = try verifyAndPublish(stage: stage, root: root, onlyIfEmpty: matchingSource == nil,
-                    cancellation: cancellation, pagingGeometry: pagingGeometry, verifyPlayableAvatar: matchingSource != nil,
+                    cancellation: cancellation, pagingGeometry: pagingGeometry, verifyPlayableAvatar: verifyPlayableWorld,
                     progress: progress)
-                if matchingSource != nil, region != nil { try? FileManager.default.removeItem(at: stage) }
+                if verifyPlayableWorld, region != nil { try? FileManager.default.removeItem(at: stage) }
                 return region
             } catch NativeISOExtraction.Failure.cancelled { throw NativeISOExtraction.Failure.cancelled }
             catch NativeISOExtraction.Failure.invalid(let detail) {

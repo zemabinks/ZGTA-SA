@@ -72,7 +72,7 @@ final class Renderer {
         // ACTUAL_CHUTE_ENTRY
     }
     func enterClimb()->Bool {beginClimb(state:.init(),extended:false)}
-    func startFlight() {
+    func startFlight(state: NativeCharacterController.Output = .init()) {
         personalFlight.wear(true);personalFlight.steer(up:true)
         // ACTUAL_TAKEOFF
         // ACTUAL_FLIGHT_AIM_GATE
