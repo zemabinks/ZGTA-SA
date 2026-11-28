@@ -40,7 +40,12 @@ private final class Carrier {
     var camera=SIMD3<Float>(999,999,999),drivingSpeed:Float=0,heading:Float=0.3,vehiclePitch:Float=0.1,steeringInput:Float=0.5
     struct InstalledFixture {
         struct Car {struct Source {let bodyOrigin:Float};let source:Source}
+        struct Page {let bodyOrigin:Float}
+        struct Region {var vehiclePages: [Int:Page] = [:]}
         var roadCars: [String:Car]
+        var verifiedVehicleOrigins: [Int:Float] = [:]
+        var region = Region()
+        // ACTUAL_INSTALLED_VEHICLE_ORIGIN
     }
     var installedSection:InstalledFixture?
     var groundVehicle:GroundFixture?,nativeVehicleTransform:simd_float4x4?
@@ -134,6 +139,10 @@ private final class Carrier {
         origins.installedSection=InstalledFixture(roadCars:["411":.init(source:.init(bodyOrigin:0.75))])
         check(origins.vehicleModelOrigin("411.8.2")==0.75,"Exact installed DFF body origin must override the prepared fallback")
         check(origins.vehicleModelOrigin("420.1.3")==0.4,"Prepared origin remains available when the installed catalog does not own the vehicle")
+        origins.installedSection?.region.vehiclePages[420] = .init(bodyOrigin:0.6)
+        check(origins.vehicleModelOrigin("420.1.3")==0.6,"An installed streaming page supplies its authored origin")
+        origins.installedSection?.verifiedVehicleOrigins[420] = 0.7
+        check(origins.vehicleModelOrigin("420.1.3")==0.7,"The decoded origin takes precedence over the streaming page")
         let rig=authoredRig()
         let a=player("driver-a","car-a"),b=player("driver-b","car-b",code:"420.1.1",roll:-0.45,steer:-0.6,health:0,missingWheel:false,lights:false,work:2)
         remotePlayers=[a,b];appendRemote(a);appendRemote(b)

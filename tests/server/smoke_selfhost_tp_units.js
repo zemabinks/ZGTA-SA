@@ -46,7 +46,7 @@ function fixture(degrees){
     state:{walking:true,skin:7,x:100,y:200,z:20,heading:radians,pitch:0,roll:0},
     send:m=>packets.push(structuredClone(m))};
   Object.assign(game,{spawnSpot:PlayerPlacement.DEFAULT_SPOT,peers:new Set([peer]),passengerClaims:new Map(),vehicles:new Map(),
-    vehicleClaims:new Map(),terminalVehicleReports:new Map(),race:null});
+    vehicleClaims:new Map(),terminalVehicleReports:new Map(),trafficDoorRequests:new Map(),race:null});
   game.expireRace=()=>{};game.note=()=>{};game.gameplayState=()=>({});game.save=()=>{};
   let created=0;game.addMissionVehicle=()=>created++;
   return{game,player,peer,packets,home,entry,airports,created:()=>created};
