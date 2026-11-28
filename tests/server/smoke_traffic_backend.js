@@ -57,7 +57,10 @@ async function connect(hello){
   check(native.messages.find(m=>m.t==='hello').trafficProtocol===38,'Native traffic capability missing');
   check(browser.messages.find(m=>m.t==='hello').traffic===1,'Browser compact traffic not announced');
   check(game.population===null&&native.messages.find(m=>m.t==='hello').peds===0,'Traffic incorrectly requires/enables pedestrian population');
-  game.publishTraffic(Date.now(),true);
+  let trafficClock = Date.now();
+  // Socket waits do not choose the physical step or the heading at transfer.
+  const advanceTraffic = (milliseconds = 50) => game.publishTraffic(trafficClock += milliseconds, true);
+  advanceTraffic(0);
   await wait(()=>native.binary.some(r=>r.tag===4)&&browser.binary.some(r=>r.tag===4),'Shared binary traffic base missing');
   const actor=[...game.traffic.actors.values()][0],id=actor.id;
   check(native.binary.find(r=>r.tag===4).payload.readUInt16BE(4)===id&&browser.binary.find(r=>r.tag===4).payload.readUInt16BE(4)===id,'Clients received different traffic identities');
@@ -93,7 +96,7 @@ async function connect(hello){
   await wait(()=>game.trafficDoorRequests.has(nativePeer),'Second approach did not start');
   native.send({t:'me',walking:true,skin:7,x:near.x+24,y:near.y,z:near.z,h:0,weapon:0});
   await wait(()=>nativePeer.state.x===near.x+24,'Player walking away was not reported');
-  game.publishTraffic(Date.now(),true);
+  advanceTraffic();
   check(!game.trafficDoorRequests.size && game.traffic.actors.get(id)===actor,'Walking out of reach still took the taxi');
   native.send({t:'me',walking:true,skin:7,...near,h:0,weapon:0});
   await wait(()=>nativePeer.state.x===near.x,'Player did not return to the road');
@@ -101,13 +104,18 @@ async function connect(hello){
   const initial=actor.pose.position.slice();
   native.send({t:'tcar',id,why:'door'});
   await wait(()=>game.trafficDoorRequests.has(nativePeer),'Cancelled approach could not be retried');
+  // Begin this authored braking window at the request's real receipt time.
+  // Earlier asynchronous fixture setup has no pending physical steps.
+  assert.equal(game.traffic.remainder, 0);
+  trafficClock = game.trafficDoorRequests.get(nativePeer).requestedAt;
+  game.traffic.previousTime = trafficClock;
   const speeds=[];
   for(let step=0;step<32 && game.trafficDoorRequests.size;step++){
     native.send({t:'me',walking:true,skin:7,...near,h:0,weapon:0});
-    await delay(55);game.publishTraffic(Date.now(),true);speeds.push(actor.state.speed);
+    await delay(55);advanceTraffic();speeds.push(actor.state.speed);
   }
   check(speeds.some(speed=>speed>0&&speed<3)&&speeds.at(-1)===0,'The transfer did not brake across physical steps');
-  check(speeds.every((speed,index)=>index===0||speed<=speeds[index-1]),'Door approach accelerated before its transfer');
+  check(speeds.every((speed,index)=>index===0||speed<=speeds[index-1]),'Door approach accelerated before its transfer: '+speeds.join(', '));
   await wait(()=>[...game.vehicles.values()].some(v=>v.trafficOrigin?.id===id),'Nearby traffic not materialized');
   const vehicle=[...game.vehicles.values()].find(v=>v.trafficOrigin?.id===id),registered=vehicle.id;
   check(Math.hypot(...vehicle.row.slice(3,6).map((v,i)=>v-initial[i]))>.1&&

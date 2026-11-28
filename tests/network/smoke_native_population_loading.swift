@@ -37,6 +37,7 @@ final class Renderer {
     let ambientPedestrians=NativeAmbientPedestrians()
     var ambientPathTask:NativeResourceTask?,ambientPathToken=UUID(),ambientPathSource:String?,ambientPathRetryAfter:Double=0
     var presentedAmbientPedestrians:[Int]=[],ambientAnimations:[Int:Int]=[:],ambientGround:[Int:Int]=[:]
+    var releasedTrafficDrivers: [Int:Int] = [:], releasedTrafficBlends: [Int:Int] = [:]
     var ambientBodies:Bodies?=Bodies(),source="first"
     var server:Server?=Server(url:URL(string:"http://127.0.0.1:18942")!)
     var onStatus:((String)->Void)?
@@ -95,8 +96,12 @@ final class Renderer {
         TestClock.now=500;renderer.advanceAmbientPedestrians(at:TestClock.now,active:true)
         renderer.configureAmbientPedestrians(level:2,paths:hash)
         try check(NativeResourceTransport.requests.count==3,"Ready graph reloaded on tick/level update")
+        renderer.releasedTrafficDrivers[1] = 1
+        renderer.releasedTrafficBlends[1] = 1
         renderer.source="second";renderer.reloadAmbientPedestrianSourceIfChanged()
         try check(NativeResourceTransport.requests.count==4 && renderer.ambientPedestrians.graph==nil,"Source replacement retained previous graph")
+        try check(renderer.releasedTrafficDrivers.isEmpty && renderer.releasedTrafficBlends.isEmpty,
+                  "Source replacement retained released traffic presentation from the previous world")
         let fourth=NativeResourceTransport.requests[3]
         let alternate=graph(shift:2),alternateHash=NativeAmbientPedestrianPaths.crc32(alternate)
         renderer.configureAmbientPedestrians(level:1,paths:alternateHash)
