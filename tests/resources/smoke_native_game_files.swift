@@ -38,6 +38,33 @@ private final class FixtureService:NativeGameFilesService {
 @main struct GameFilesSmoke {
     static func main()throws {
         let root=URL(fileURLWithPath:CommandLine.arguments[1]),service=FixtureService()
+        let ordinary = NativeResourceProfile(applicationSupport: root, arguments: [])
+        let isolated = NativeResourceProfile(applicationSupport: root, arguments: ["app","--isolated-original-disc-test"])
+        check(!ordinary.isolated && isolated.isolated, "Incorrect original-disc test profile")
+        // Exercise the checkout's real factories against isolated work folders.
+        // Sentinel bytes represent the existing installation in each family.
+        for family in NativeResourceProfile.Directory.allCases {
+            let original = ordinary.root(family), qa = isolated.root(family)
+            check(original == root.appendingPathComponent("ZGTA-SA/" + family.rawValue, isDirectory: true), "Production path changed")
+            check(qa == root.appendingPathComponent("ZGTA-SA-DiscQA/" + family.rawValue, isDirectory: true), "QA path escapes isolation")
+            try FileManager.default.createDirectory(at: original, withIntermediateDirectories: true)
+            let sentinel = original.appendingPathComponent("retained")
+            try Data("preexisting".utf8).write(to: sentinel)
+            let writer: URL
+            switch family {
+            case .installed: writer = NativeResourceStore(profile: isolated).root
+            case .raw: writer = NativeRawResourceStore(profile: isolated, contents: .gameFiles).root
+            case .radio: writer = NativeRawResourceStore(profile: isolated, contents: .vehicleRadio).root
+            case .samp: writer = isolated.root(.samp)
+            }
+            check(writer.standardizedFileURL.resolvingSymlinksInPath() == qa.standardizedFileURL.resolvingSymlinksInPath(), "Writer opened wrong Game Files profile")
+            if family != .samp {
+                check(FileManager.default.fileExists(atPath: qa.appendingPathComponent("staging").path), "QA writer has no staging directory")
+            }
+            let prior = try Data(contentsOf: sentinel)
+            let oldTree = try FileManager.default.contentsOfDirectory(atPath: original.path)
+            check(prior == Data("preexisting".utf8) && oldTree == ["retained"], "QA writer mutated production")
+        }
         var acquired=0,released=0
         let coordinator=NativeGameFilesCoordinator(service:service,scope:.init(begin:{_ in acquired+=1;return true},end:{_ in released+=1}))
         var notifications=0,allMain=true

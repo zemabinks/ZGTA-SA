@@ -219,4 +219,24 @@ connectionCheck(!staleConnection,"Old connection completion reopened game after 
 connectionCheck(success(result {superseded.loadProfile($0)})==renamed,"Reconnect lost existing saved account")
 connectionCheck(report()["players"] as? Int==2,"Connection regressions created extra accounts")
 clearAccess();_=control("")
+let regularToken = HTTPCookieStorage.shared.cookies(for: a.url)?.first { $0.name == "zgta_local" }?.value
+connectionCheck(regularToken != nil, "Regular session fixture is missing its guest cookie")
+let disposableSession = URLSession(configuration: .ephemeral)
+let disposableMenu = NativeMenuProfileClient(server: a, isolatedSession: disposableSession)
+connected(connect(disposableMenu), "Isolated connection failed")
+let disposableProfile = success(result { disposableMenu.loadProfile($0) })
+let disposableToken = disposableSession.configuration.httpCookieStorage?.cookies(for: a.url)?.first { $0.name == "zgta_local" }?.value
+connectionCheck(disposableToken != nil && disposableToken != regularToken && disposableProfile.number != profile.number,
+                "The isolated client borrowed the regular profile or failed to hand off its own token")
+connectionCheck(HTTPCookieStorage.shared.cookies(for: a.url)?.first { $0.name == "zgta_local" }?.value == regularToken,
+                "The isolated guest replaced the regular shared cookie")
+let runtimeProfile: (Data?, URLResponse?, Error?) = result { done in
+    disposableSession.dataTask(with: a.path("api/local/profile")) { done(($0, $1, $2)) }.resume()
+}
+let runtimeObject = try JSONSerialization.jsonObject(with: runtimeProfile.0 ?? Data()) as? [String: Any]
+connectionCheck((runtimeProfile.1 as? HTTPURLResponse)?.statusCode == 200 &&
+                runtimeObject?["number"] as? Int == disposableProfile.number,
+                "The gameplay URLSession did not use the guest admitted by the menu")
+let postTest = NativeMenuProfileClient(server: a)
+connectionCheck(success(result { postTest.loadProfile($0) }) == renamed, "The isolated guest replaced the saved regular identity")
 print("PASS native connect: \(connectionChecks) real HTTP checks; original management checks preserved: \(checks)")

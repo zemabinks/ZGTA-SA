@@ -50,6 +50,12 @@ final class Effects {var clears=0;func clear(){clears+=1}}
 final class RemoteGunOwner {var clears=0;func clear()->[Int]{clears+=1;return []}}
 final class DamageOwner {var resets=0;func reset(){resets+=1}}
 final class Renderer {
+ var endedInstalledGameplay=0,placedPoint:SIMD3<Float>?,rejectInstalledPlacement=false
+ func endInstalledGameplay(){endedInstalledGameplay+=1}
+ @discardableResult func placeInstalledNetworkPlayer(at point:SIMD3<Float>,heading:Float?,interior:Int,ground:Bool) throws -> SIMD3<Float> {
+   if rejectInstalledPlacement { throw CocoaError(.fileReadCorruptFile) }
+   placedPoint=point;teleport(x:point.x,y:point.y,z:point.z,direction:heading);return point
+ }
  var displayResets=0
  func resetDisplayClock(){displayResets+=1}
  var actorSelectionCancels=0
@@ -57,6 +63,8 @@ final class Renderer {
  var legacyWorldClears=0
  func clearLegacyWorld(){legacyWorldClears+=1;ownerCalls.append("legacy-world-clear")}
  var networkInterior:Int?=3,actorEffectResets=0
+ var installedInteriors = Set<Int>()
+ func supportsInstalledInterior(_ area: Int) -> Bool { installedInteriors.contains(area) }
  func setOriginalActorEffects(burning:Bool,coughing:Bool){precondition(!burning && !coughing);actorEffectResets+=1}
  let localHitReaction=DamageOwner();var footDeathKind:String?="old";var pendingFootHit:SIMD3<Double>?=SIMD3(1,2,3)
  let groundVehicle:Body?=Body(),personalFlight=Flight()
@@ -104,7 +112,7 @@ enum ButtonState {case normal}
 final class Radar {var target:SIMD2<Float>?=SIMD2(1,2)}
 final class HUD {let radar=Radar();var vehicle:String?="OLD";func updateVehicle(name:String?,speed:Float){vehicle=name}}
 final class Gameplay {var ready=false,refreshes=0;func setConnectionReady(_ value:Bool){ready=value};func refresh(){precondition(ready);refreshes+=1}}
-final class Network {var positionAcknowledgements=false;var onTeleport:((SIMD3<Float>,Float?)->Void)?;var passengerExitWrites=0;func sendPassengerExit(_ point:SIMD3<Float>,heading:Float){passengerExitWrites+=1};var legacy:AnyObject?;var stops=0,activities=[Bool]();func setApplicationActive(_ value:Bool){activities.append(value)};func disconnect(){stops+=1;ownerCalls.append("network-disconnect")}}
+final class Network {var usesOriginalWorldProtocol=false;var positionAcknowledgements=false;var onTeleport:((SIMD3<Float>,Float?)->Void)?;var passengerExitWrites=0;func sendPassengerExit(_ point:SIMD3<Float>,heading:Float){passengerExitWrites+=1};var legacy:AnyObject?;var stops=0,activities=[Bool]();func setApplicationActive(_ value:Bool){activities.append(value)};func disconnect(){stops+=1;ownerCalls.append("network-disconnect")}}
 final class Audio {var stops=0,reloadCancels=0;func stop(){stops+=1};func cancelReload(){reloadCancels+=1}}
 final class Display {var invalidated=false;func invalidate(){invalidated=true;ownerCalls.append("display-invalidate")}}
 struct Clock {var resets=0;mutating func reset(){resets+=1}}
@@ -120,7 +128,14 @@ final class Artwork {
 }
 class Parent {func viewWillDisappear(_ animated:Bool){}}
 enum NativeMultiplayerClient {typealias ConnectionState=NativeConnectionRecovery.State}
+enum InstalledWorld {case offline,multiplayer}
+final class Installation { var cancelled=false;func cancel(){cancelled=true} }
 final class Game:Parent {
+ var installedWorld:InstalledWorld?,installedServerPlaced=false,networkStarted=true
+ var recordIsolatedGameplay=false,isolatedPlacementCount=0
+ var installation:Installation?,saved=0,issue:String?
+ func saveOfflinePosition(){if installedWorld == .offline {saved+=1}}
+ func showInstallationIssue(_ text:String,canImport:Bool){issue=text}
  let idleOwner=UUID();var gameStopped=false
  var applicationActive=true,pauseEscapeHandoff:Handoff?=Handoff()
  var legacyClassSkin:Int?
@@ -136,10 +151,31 @@ final class Game:Parent {
  var isBeingDismissed=false,isMovingFromParent=false,presentingViewController:Presenter?=Presenter()
  func resetControls(){heldKeys=[];controlResets+=1}
  func setDrivingControls(_ value:Bool){drivingControls=value}
-'''+ '\n func installPlacementCallback(){\n'+method(vc,'        network.onTeleport =')+'\n}\n'+method(vc,'    private func connectionChanged(')+method(vc,'    private func vehicleRemoved(')+method(vc,'    private func stopGame()')+method(vc,'    override func viewWillDisappear(')+method(vc,'    @objc private func applicationResigned()')+method(vc,'    @objc private func applicationReturned()')+r'''
+'''+ '\n func installPlacementCallback(){\n'+method(vc,'        network.onTeleport =')+'\n}\n'+method(vc,'    private func placeServerPlayer(')+method(vc,'    private func applyLegacyInterior(')+method(vc,'    private func connectionChanged(')+method(vc,'    private func vehicleRemoved(')+method(vc,'    private func stopGame()')+method(vc,'    override func viewWillDisappear(')+method(vc,'    @objc private func applicationResigned()')+method(vc,'    @objc private func applicationReturned()')+r'''
 }
 var checks=0
 func check(_ value:Bool,_ message:String){checks+=1;precondition(value,message)}
+let hosted=Game();hosted.installedWorld = .multiplayer;hosted.installPlacementCallback()
+let road=SIMD3<Float>(2000,-1500,13)
+hosted.network.onTeleport?(road,0.6)
+check(hosted.installedServerPlaced && hosted.renderer?.placedPoint==road && hosted.lastNetwork==0,"accepted installed spawn uses grounded admission")
+hosted.renderer?.rejectInstalledPlacement=true
+hosted.network.onTeleport?(SIMD3(0,0,0),nil)
+check(!hosted.installedServerPlaced && hosted.network.stops==1 && hosted.issue != nil && hosted.renderer?.placedPoint==road,"rejected placement held position and closed the socket")
+let inside=Game();inside.installedWorld = .multiplayer;inside.installedServerPlaced=true
+inside.applyLegacyInterior(0)
+check(inside.installedServerPlaced && inside.network.stops==0 && inside.renderer?.networkInterior==0,"supported exterior interrupted the admitted session")
+inside.renderer?.installedInteriors.insert(3)
+inside.applyLegacyInterior(3)
+check(inside.installedServerPlaced && inside.network.stops==0 && inside.renderer?.networkInterior==3 && inside.issue==nil,"installed room interrupted the admitted session")
+inside.applyLegacyInterior(7)
+check(!inside.installedServerPlaced && inside.network.stops==1 && inside.issue?.contains("interior 7")==true,"standalone interior RPC left ISO exterior state eligible for sync")
+let preparedInterior=Game();preparedInterior.applyLegacyInterior(7)
+check(preparedInterior.renderer?.networkInterior==7 && preparedInterior.network.stops==0 && preparedInterior.issue==nil,"prepared legacy interior transition was rejected")
+let offline=Game();offline.installedWorld = .offline;offline.networkStarted=false
+offline.applicationResigned();offline.applicationReturned()
+check(offline.network.activities.isEmpty && offline.saved==1,"offline lifecycle contacted network or lost position")
+ownerCalls.removeAll()
 NativeMenuKeyLatch.reset()
 let game=Game(),oldPosition=game.renderer!.camera
 NativeGameplayIdleTimer.shared.claim(game.idleOwner,active:true)
@@ -273,6 +309,8 @@ print("PASS connection owners: \(checks) actual extracted controller/renderer li
 with tempfile.TemporaryDirectory(prefix='zgta-connection-owners-') as directory:
  root=Path(directory);source=root/'main.swift';binary=root/'verify'
  source.write_text(inputs[paths[2]]+'\n'+inputs[paths[3]]+'\n'+inputs[paths[4]]+'\n'+inputs[paths[5]]+'\n'+code)
- subprocess.run(['xcrun','swiftc','-whole-module-optimization','-Onone','-num-threads','1','-module-cache-path',str(OUT/'modules'),str(source),'-o',str(binary)],check=True,timeout=900)
- result=subprocess.run([str(binary)],check=True,capture_output=True,text=True);print(result.stdout,end='')
+ subprocess.run(['xcrun','swiftc','-whole-module-optimization','-Onone','-num-threads','1','-module-cache-path',str(Path(directory)/'modules'),str(source),'-o',str(binary)],check=True,timeout=900)
+ result=subprocess.run([str(binary)],capture_output=True,text=True)
+ if result.returncode: raise RuntimeError(result.stdout+result.stderr)
+ print(result.stdout,end='')
  (OUT/'report.json').write_text(json.dumps({'pass':True,'output':result.stdout,'scope':__doc__,'sources':{p:hashlib.sha256(value.encode()).hexdigest() for p,value in inputs.items()}},indent=2)+'\n')

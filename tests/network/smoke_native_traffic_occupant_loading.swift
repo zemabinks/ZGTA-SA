@@ -18,6 +18,7 @@ private final class Traffic {struct Configuration {var level=1.0};var traffic=Co
 private final class Renderer {
     let ambientTraffic=Traffic()
     var server=ServerAddress("http://127.0.0.1:18942"),source="first"
+    var hostedPopulationConnection: (origin: ServerAddress, request: NativeResourceTransport.BoundedFactory)?
     var trafficOccupantCatalog:(source:String,value:NativeTrafficOccupants.Catalog)?
     var trafficOccupantTask:NativeResourceTask?,trafficOccupantToken=UUID(),trafficOccupantSource:String?
     var trafficOccupantRetryAfter=0.0
@@ -77,5 +78,13 @@ private final class Renderer {
         try check(third.cancels==1 && renderer.trafficOccupantTask==nil && renderer.trafficOccupantSource==nil && renderer.trafficOccupantRetryAfter==0,"Disable/reset retained loader ownership")
         try check(renderer.trafficOccupantCatalog?.source=="first","Cancelled callback published new metadata")
         renderer.loadTrafficOccupantsIfNeeded();try check(requests.count==6,"Disabled loader retried")
+        renderer.server=nil;renderer.source="joined-server";renderer.ambientTraffic.traffic.level=1
+        renderer.hostedPopulationConnection = (ServerAddress("http://127.0.0.1:18944")!, { request, limit, completion in
+            let result=Request(request,limit,completion);requests.append(result);return result
+        })
+        renderer.loadTrafficOccupantsIfNeeded()
+        try check(requests.count==7 && requests[6].request.url?.port==18944 && requests[6].maximum==65536,"Joined server occupant table did not use its bounded connection")
+        requests[6].finish(data);try drain()
+        try check(renderer.trafficOccupantCatalog?.source=="joined-server","Joined server's verified occupant table was not admitted")
     }
 }

@@ -225,7 +225,16 @@ struct NativeWeaponAnimation {
  var reload="fixture/reload",crouchReload="fixture/crouchReload"
  static func forWeapon(_ id:Int)->Self{Self()}
 }
+typealias RemoteVehicle=Vehicle
+enum InstalledWorld {case offline,multiplayer}
 final class Controller {
+ var installedWorld:InstalledWorld?,installedServerPlaced=false
+ func respawnInInstalledWorld(){}
+ func saveOfflinePosition(){}
+ func admitInstalledSeat(_ vehicle:Vehicle,seat:Int)->Bool{true}
+ @discardableResult func placeServerPlayer(at point:SIMD3<Float>,heading:Float?)->Bool{
+     renderer?.teleport(x:point.x,y:point.y,z:point.z,direction:heading);return true
+ }
  let audio=Audio(),weapons=OwnedWeapons(),network=Peer(),gameplay=Actions(),weaponCycle=WeaponCycle()
  var renderer:Scene?=Scene(),currentVehicle:Vehicle?,guardWeapon=22,touchMeleeGuard=false
  let status=Label(),vitals=Label(),gameHUD=HUD(),radio=Radio(),vehicleButton=Button(),attackButton=Button()
@@ -311,7 +320,7 @@ def gvc_carrier(vc):
                  '        renderer?.onReloadTaskCancelled =']
     observers = '\n'.join(declaration(vc, item) for item in callbacks)
     methods = '\n'.join(declaration(vc, item).replace('@objc ', '').replace('private ', '') for item in [
-        '    @objc private func reload()', '    private func leaveForOriginalTeleport()',
+        '    private func enterAsDriver(', '    @objc private func reload()', '    private func leaveForOriginalTeleport()',
         '    private func finishRespawn()'])
     # Preserve the exact ready/nonready control-flow prefix, omitting only the
     # unrelated UI/world cleanup tail after cancellation was already admitted.
@@ -372,7 +381,7 @@ def main():
             entry.write_text(carrier(text, envelope, vc=vc, historical=historical))
             binary = work / 'verify'
             build = subprocess.run(['xcrun', 'swiftc', '-j', '1', '-whole-module-optimization', '-Onone',
-                '-num-threads', '1', '-module-cache-path', str(OUT / 'modules'),
+                '-num-threads', '1', '-module-cache-path', str(Path(folder) / 'modules'),
                 str(ROOT/'ios/App/NativeTrafficVehicleEntry.swift'),str(entry), '-o', str(binary)], text=True, capture_output=True, timeout=900)
             (OUT / (mode + '-build.log')).write_text(build.stdout + build.stderr)
             build.check_returncode()

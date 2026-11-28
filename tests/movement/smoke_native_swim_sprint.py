@@ -12,7 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 JS = r'''
-const fs=require('node:fs'),{archivedModules}=require(process.argv[2]+'/smoke_vehicle_dynamics'),load=archivedModules();
+const fs=require('node:fs'),{archivedModules}=require(process.argv[2]+'/tests/vehicles/smoke_vehicle_dynamics'),load=archivedModules();
 const originalSprint=load(34719),originalSwim=load(19863),T=load(85339);
 const sprint=[];
 for(const mode of ['foot','bike','water','under']){

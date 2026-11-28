@@ -11,7 +11,7 @@ import hashlib,json,subprocess,tempfile
 
 ROOT=Path(__file__).resolve().parents[2]
 OUT=ROOT/'local-only/native-physics/tests/respawn-dispatch';OUT.mkdir(parents=True,exist_ok=True)
-APP=['NativeOriginalWorldVitals','NativeOriginalWorldEffects','ServerAddress','NativeInventoryPrediction','NativeOriginalWorldArsenal','NativeWeaponState','NativeWeaponShotDelivery']
+APP=['NativeOriginalWorldVitals','NativeOriginalWorldEffects','NativeOriginalWorldProtocol','ServerAddress','NativeInventoryPrediction','NativeOriginalWorldArsenal','NativeWeaponState','NativeWeaponShotDelivery']
 FILES=[f'ios/App/{name}.swift' for name in APP]+['ios/App/NativeGameViewController.swift','ios/App/NativeMultiplayerClient.swift','ios/App/NativeActorAnimation.swift','tests/network/smoke_native_respawn_dispatch.py']
 inputs={p:(ROOT/p).read_bytes() for p in FILES}
 def extract(source,marker):
@@ -23,7 +23,7 @@ vc=inputs['ios/App/NativeGameViewController.swift'].decode()
 mp=inputs['ios/App/NativeMultiplayerClient.swift'].decode()
 prediction=extract(mp,'struct NativeHealthPrediction {')
 network_methods='\n'.join(extract(mp,marker) for marker in ['    func cancelOriginalFatal()','    func respawn()','    func syncVitals(','    private func sendHealthRequest(','    @discardableResult private func applyAcknowledgedVitals('])
-game_methods='\n'.join(extract(vc,marker) for marker in ['@objc private func attack()','    private func finishRespawn()','    private func leaveForOriginalTeleport()'])
+game_methods='\n'.join(extract(vc,marker) for marker in ['@objc private func attack()','    private func placeServerPlayer(','    private func finishRespawn()','    private func leaveForOriginalTeleport()'])
 callback='\n'.join(extract(vc,marker) for marker in ['        network.onVitals =','        network.onRespawn ='])
 animation=extract(inputs['ios/App/NativeActorAnimation.swift'].decode(),'struct NativeWeaponAnimation {')
 SWIFT=r'''
@@ -72,6 +72,11 @@ final class HUD {var samples:[Int]=[],vehicleUpdates=0;func updateVitals(health:
 struct WeaponCycle {var busy=false}
 struct Ray {}
 final class Renderer {
+    var networkInterior:Int?,rejectInstalled=false
+    func placeInstalledNetworkPlayer(at point:SIMD3<Float>,heading:Float?,interior:Int,ground:Bool)throws {
+        guard !rejectInstalled && interior==0 else {throw NSError(domain:"Installed coverage",code:1)}
+        teleport(x:point.x,y:point.y,z:point.z,direction:heading)
+    }
     var isChuting=false,isClimbing=false,swimming=false,wearingJetpack=false,crouching=false
     var canRequestFootWeaponFire=true,canUseFootUtility=true
     var hasNativeFootWeaponTiming=false,hasNativeFootMeleeTiming=false
@@ -89,7 +94,12 @@ final class Renderer {
     func teleport(x:Float,y:Float,z:Float,direction:Float?=nil){feet=SIMD3(x,y,z);teleports.append(feet)}
 }
 final class ReloadAudio {var cancels=0;func cancelReload(){cancels+=1}}
+enum InstalledWorld {case offline,multiplayer}
 final class Game {
+    var installedWorld:InstalledWorld?,installedServerPlaced=false,lastNetwork=10.0,issue:String?,offlineRespawns=0
+    var recordIsolatedGameplay=false,isolatedPlacementCount=0
+    func respawnInInstalledWorld(){offlineRespawns+=1}
+    func showInstallationIssue(_ explanation:String,canImport:Bool){issue=explanation}
     var acceptsHeldInput=true,currentVehicle:Int?=42,renderer:Renderer?=Renderer(),weaponCycle=WeaponCycle()
     let originalEffects=NativeOriginalWorldEffects()
     let audio=ReloadAudio()
@@ -174,6 +184,11 @@ final class Game {
             check(original.renderer!.effectClears==(wasDead ? 1:0) && original.originalEffects.burning == !wasDead && original.originalEffects.coughing == !wasDead,"Original living teleport cleared effects or dead respawn retained them")
         }
 
+        let originalISO=Game();originalISO.installedWorld = .multiplayer;originalISO.network.usesOriginalWorldProtocol=true
+        originalISO.renderer!.rejectInstalled=true;originalISO.finishRespawn()
+        check(originalISO.renderer!.teleports.isEmpty && originalISO.issue != nil && !originalISO.network.isReady && !originalISO.installedServerPlaced && originalISO.status.text != "RESPAWNED","Unsupported original-service respawn reported success or published an unverified position")
+        let offlineISO=Game();offlineISO.installedWorld = .offline;offlineISO.finishRespawn()
+        check(offlineISO.offlineRespawns==1 && offlineISO.network.requests.isEmpty && offlineISO.renderer!.teleports.isEmpty && offlineISO.resets==1,"Offline ISO respawn must use only the current installed original ground after resetting input")
         let offline=Game();offline.network.begin();offline.acceptsHeldInput=false;offline.attack()
         check(offline.network.requests.isEmpty && offline.renderer!.teleports.isEmpty,"Offline input requested a respawn")
         offline.acceptsHeldInput=true;offline.network.isReady=false;offline.attack()

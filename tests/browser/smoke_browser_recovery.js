@@ -24,7 +24,7 @@ const foot=()=>({t:'me',walking:true,health:73,armour:11,x:100,y:100,z:20,headin
 function client(){let active=true,now=1000;const sent=[],notes=[];
   const c=coordinator({send:v=>sent.push(v),status:v=>notes.push(v),isCurrent:()=>active,clock:()=>now});
   return{c,sent,notes,advance:ms=>now+=ms,replace:()=>{active=false;},
-    begin(){same(c.outgoing({t:'hi'},true),{t:'hi',browserRecovery:1},'Capability negotiation');
+    begin(){same(c.outgoing({t:'hi'},true),{t:'hi',browserRecovery:1,surfaceSwim:1},'Capability negotiation');
       c.receive(hello(),()=>{});c.receive(all(),()=>{});},
     apply(packet=tp()){c.receive(packet,()=>{check(c.didApplyTeleport({x:packet.x,y:packet.y,z:packet.z,
       heading:packet.h,ground:packet.g===1}),'Matching normal callback completion');});}};}
@@ -115,6 +115,38 @@ async function main(){
     const nested=client();nested.begin();nested.c.receive(tp(),()=>nested.apply(tp(scope(1))));
     same(nested.c.placement,scope(1),'Reentrant newer TP scope wins');same(nested.c.phase,'foot','Outer callback cannot rewind newer witness');
 
+  });
+  await scenario('nearby provisional foot reports can retry without gaining an action grant',async()=>{
+    const browser=client();browser.begin();browser.apply();
+    check(browser.c.outgoing({...foot(),z:19.8},true),'Only a real initial report reaches admission');
+    same(browser.c.outgoing(foot(),true),null,'While waiting, no duplicate candidate reaches the server');
+    browser.c.receive({t:'browserPlacement',accepted:false,retry:true,browserPlacement:scope()},()=>{});
+    same(browser.c.phase,'pending','Retry invalidates the original placement witness');
+    same(browser.c.actionGrant(),null,'A retry cannot grant actions');
+    same(browser.c.outgoing(foot(),true),null,'Real foot alone cannot admit after rejection');
+    same(browser.sent.length,0,'Retry remains rate-limited');
+    browser.advance(500);browser.c.outgoing(foot(),true);
+    same(browser.sent,[{t:'browserPlacementRequest',browserPlacement:scope()}],'Request uses the current ordinary game transport');
+    browser.apply();browser.c.outgoing(foot(),true);
+    browser.c.receive({t:'browserPlacement',accepted:true,browserPlacement:scope()},()=>{});
+    same(browser.c.phase,'ready','Only a fresh successfully placed foot report admits');
+
+    const {backend,foot:backendFoot}=fixture(),h=backend(),account=await h.auth();
+    const native=h.connect(account);native.send(backendFoot(native,125,140));native.close();
+    const peer=h.connect(account,{hi:{t:'hi',browserRecovery:1}}), env=peer.hello().browserPlacement;
+    const original=h.game.validPlacementFoot.bind(h.game);
+    h.game.validPlacementFoot=(player,value)=>value.spot[2]>=20&&original(player,value);
+    const report={...backendFoot(peer,125,140),browserPlacement:env};
+    peer.send({...report,x:150,z:19.8});
+    check(peer.packets.at(-1).retry!==true,'Far-away report gets no retry');
+    for(let attempt=0;attempt<4;attempt++){
+      peer.send({...report,z:19.8});
+      same(peer.packets.at(-1).retry===true,attempt<3,'Nearby rejected first arrivals have a finite retry budget');
+      check(!peer.peer.state,'A lower foot report never became authoritative');
+    }
+    peer.send(report);
+    check(peer.peer.state?.walking&&peer.packets.at(-1).accepted===true,'A legitimate supported report still admits');
+    h.stop();
   });
   await scenario('independently authored callback instrumentation sensitivity and input/identity preservation',()=>{
     const original='globalThis.owner={onTeleport:e=>{if(!active||dead)return;driver=false;pose=[e.x,e.y,e.z];health=health}};';
@@ -347,7 +379,7 @@ async function main(){
     const a=new root.WebSocket('ws://localhost:1/api/world/live');let seen;
     a.onmessage=e=>{seen=e;const p=JSON.parse(e.data);if(p.t==='tp'){
       a.send(JSON.stringify({t:'exit',v:'old'}));root.ZGTABrowserRecovery.didApplyTeleport({x:p.x,y:p.y,z:p.z,heading:p.h,ground:p.g===1});}};
-    a.send(JSON.stringify({t:'hi'}));same(a.sent.at(-1),{t:'hi',browserRecovery:1},'Actual wrapper decorates hi');
+    a.send(JSON.stringify({t:'hi'}));same(a.sent.at(-1),{t:'hi',browserRecovery:1,surfaceSwim:1},'Actual wrapper decorates hi');
     a.emit(hello());a.emit(all());const event=a.emit(tp());check(seen===event,'Original MessageEvent identity retained');
     check(!a.sent.some(p=>p.t==='exit'),'Normal callback cannot leak obsolete park/exit write');
     a.send(JSON.stringify(foot()));same(a.sent.at(-1).browserPlacement,scope(),'Actual send stamps applied foot');

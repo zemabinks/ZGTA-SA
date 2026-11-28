@@ -8,6 +8,14 @@ var checks=0
 func require(_ value:@autoclosure()->Bool,_ reason:String){checks+=1;if !value(){fatalError(reason)}}
 struct View {let colorPixelFormat:MTLPixelFormat = .rgba8Unorm,depthStencilPixelFormat:MTLPixelFormat = .depth32Float}
 final class Ground {let world=SwiftRapierWorld()!}
+final class NativeInstalledWorldSection {
+    struct Asset {
+        let plan: NativeRenderWareModel.Plan
+        let collisions: [NativeRenderWareCollision.Model]
+        let inventoryAbsent: Bool
+    }
+    func prepareLegacyStockObject(_ id: Int) throws -> Asset? { nil }
+}
 // Only the additional reset boundary is a spy here. The separately compiled
 // stock-pedestrian runtime test executes the real resource owner and upload.
 final class StockPedResetWitness {var resets=0;func reset(){resets+=1}}
@@ -24,6 +32,9 @@ final class Carrier {
     let pipeline:MTLRenderPipelineState,depth:MTLDepthStencilState
     var server:ServerAddress?,gameHour=12.0
     var resourceGeneration=0
+    var installedSection: NativeInstalledWorldSection?
+    var legacyCustomObjectsEncoded = Set<Int32>(), legacyStockObjectsEncoded = Set<Int32>()
+    let recordIsolatedDrawing = false
     var stockPedRuntime:StockPedResetWitness?,stockPedIDs:[String:Int32]=[:],stockPedCatalogueSHA:String?,stockPedErrors=Set<Int32>(),stockPedDrawn=Set<Int32>()
     func fixedCJSourceIdentity()->String { (server?.display ?? "none")+"|generation:\(resourceGeneration)" }
     var statuses:[String]=[]

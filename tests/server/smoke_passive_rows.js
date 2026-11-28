@@ -16,7 +16,7 @@ function block(marker){
 const helpers=['finite','limited','rounded'].map(n=>block('function '+n+'(')).join('\n');
 const Type=vm.runInNewContext(helpers+'\nclass Rows {\n'+block('  row(peer) {')+'\n'+block('  passengerClaim(peer) {')+'\n}\nRows;');
 const game=Object.create(Type.prototype);
-Object.assign(game,{passengerClaims:new Map(),parkedVehicleReports:new WeakMap(),vehicles:new Map()});
+Object.assign(game,{spawnSpot:require('../../player_placement').DEFAULT_SPOT,passengerClaims:new Map(),parkedVehicleReports:new WeakMap(),vehicles:new Map()});
 let checks=0;
 for(const value of [false,true,0,1,'true','1',null,undefined]){
   const player={number:42,name:'Authored actor',health:73,armour:11,passive:value};

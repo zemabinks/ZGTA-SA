@@ -46,6 +46,20 @@ for _ in 0..<3{intro.bit(false)};intro.integer(3,size:4);intro.integer(42,size:2
 intro.integer(12,size:1);intro.integer(10,size:1);intro.float(0.008)
 let minimal=intro
 intro.bit(true);intro.integer(0,size:4);intro.bit(false);intro.integer(45,size:4);intro.integer(75,size:4);intro.integer(60,size:4)
+var jet = NativeSAMPProtocol.Car(id: 7, position: .zero, quaternion: SIMD4(1,0,0,0))
+for (gear, tilt) in [(0, 5000), (1, 2500), (0, 0)] {
+    let kit: [NSNumber] = [0,0,0,0,0,NSNumber(value: Double(tilt)/5000),NSNumber(value: gear)]
+    jet.applyFlightKit(kit, model: 520)
+    let bytes = try NativeSAMPProtocol.car(jet)
+    check(bytes[57] == UInt8(gear) && Array(bytes.suffix(4)) == [UInt8(tilt&255),UInt8(tilt>>8),0,0], "Aircraft gear and reactor word")
+    let received = NativeSAMPProtocol.flightKit(model: 520, gearRaised: gear==1, thrust: UInt32(tilt), previous: nil)!
+    check(received[5] == Float(tilt)/5000 && received[6] == Float(gear), "Decoded aircraft controls")
+}
+jet.applyFlightKit(nil, model: 537)
+jet.trainSpeed = -2.5
+let train = try NativeSAMPProtocol.car(jet)
+check(Array(train.suffix(4)) == [0,0,32,192], "Train speed retains its own union encoding")
+check(NativeSAMPProtocol.flightKit(model: 537, gearRaised: true, thrust: 5000, previous: nil) == nil, "Train treated as an aircraft")
 var fullReader=try NativeSAMPProtocol.Reader(intro.data,bits:intro.bits)
 let full=try NativeSAMPProtocol.introduction(&fullReader)
 check(full.id==42 && full.classes==3 && full.footMilliseconds==45 && full.carMilliseconds==75 && full.weaponMilliseconds==60,"Unaligned server-negotiated sync intervals")

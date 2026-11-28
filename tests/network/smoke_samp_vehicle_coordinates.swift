@@ -5,6 +5,15 @@ let catalog=try NativeSAMPVehicleCoordinates(metadata:data)
 precondition(catalog.count==212)
 var checks=0
 func check(_ value:Bool,_ why:String){precondition(value,why);checks+=1}
+var oldInstall = try NativeSAMPVehicleCoordinates(installedOrigins: [530: 0.6086118])
+let rotation = try NativeSAMPVehicleCoordinates.rotation(heading: 1.2, pitch: 0.5, roll: -0.1)
+let fixedRoot = SIMD3<Float>(100, 200, 20)
+let oldBody = try oldInstall.body(fixedRoot, model: 530, rotation: rotation)
+check(oldInstall.updateInstalledOrigin(0.6394244, model: 530), "Authenticated page replaces the old floor")
+let currentBody = try oldInstall.body(fixedRoot, model: 530, rotation: rotation)
+check(abs(simd_distance(currentBody, oldBody) - 0.0308126) < 0.00002, "Streamed vehicle applies the floor along its rotated chassis axis")
+check(simd_distance(try oldInstall.root(currentBody, model: 530, rotation: rotation), fixedRoot) < 0.00002, "Corrected body maps back to the same wire root")
+check(!oldInstall.updateInstalledOrigin(0.6394244, model: 530) && !oldInstall.updateInstalledOrigin(.infinity, model: 530), "Unchanged and invalid offsets do not replace a verified floor")
 for id in values.keys.sorted(){
  let model=Int(id)!,origin=(values[id]!["origin"]as!NSNumber).floatValue
  for h:Float in [-3.1,0,1.2,3.1]{for p:Float in [-1.4,0,0.8]{for r:Float in [-1.5,0,2.3]{

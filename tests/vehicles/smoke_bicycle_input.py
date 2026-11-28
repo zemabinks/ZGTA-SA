@@ -36,6 +36,8 @@ func rendererInput(_ vehicle:NativeGroundVehicle,_ context:RendererInputContext)
  let hasVehicleWorkingControls=false,vehicleWorkingControl:Float=0
  var steeringInput:Float=0
  var groundVehicle:NativeGroundVehicle?=vehicle
+ func advanceDriverBoarding(delta: Double) {}
+ let delta: Float = 1.0 / 60.0
  __PREFIX__
  guard let groundVehicle else{fatalError("Missing test vehicle")}
  __MAPPING__

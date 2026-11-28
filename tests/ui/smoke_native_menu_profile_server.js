@@ -62,8 +62,11 @@ async function main(){
   }
   child=spawn(process.argv[3],listeners.map(s=>'http://127.0.0.1:'+s.address().port),{stdio:'inherit'});
   const code=await new Promise(resolve=>child.once('exit',resolve));
-  assert.equal(code,0);assert.equal(game.players.size,2,'Menu created extra anonymous players');
-  const names=[...game.players.values()].map(p=>p.name).sort();assert.deepEqual(names,['Menu Alice','Menu Bob']);
+  assert.equal(code,0);
+  assert.equal(game.players.size,3,'Expected two regular accounts and one disposable test guest');
+  const names=[...game.players.values()].map(p=>p.name).sort();
+  assert.match(names[0],/^Local \d+$/);
+  assert.deepEqual(names.slice(1),['Menu Alice','Menu Bob']);
   const alice=[...game.players.values()].find(p=>p.name==='Menu Alice');
   assert.equal(alice.cash,12345);assert.equal(alice.xp,2700);assert.equal(alice.jobsDone,6);
   assert.deepEqual(alice.cars,[410]);assert.deepEqual(alice.homes,['starter']);

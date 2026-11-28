@@ -96,14 +96,15 @@ private final class RawService:NativeGameFilesRawService{
         check(try Data(contentsOf:root.appendingPathComponent("catalogue.json"))==originalCatalogue,"Ambiguous source replaced existing raw data")
 
         let slow=NativeRawResourceStore(root:root,extractor:fixtureExtractor(Counter(),slow:true))
-        var cancelled:Result<NativeRawResourceStore.Snapshot,Error>?,operation:NativeRawResourceStore.Operation?,startedSlow=false
-        operation=slow.extractISO(other,progress:{value in if value.phase=="Extracting original raw resources"{startedSlow=true}}){cancelled=$0}
+        let installation = NativeISOExtraction.Cancellation()
+        var cancelled:Result<NativeRawResourceStore.Snapshot,Error>?,startedSlow=false
+        slow.extractISO(other,cancellation:installation,progress:{value in if value.phase=="Extracting original raw resources"{startedSlow=true}}){cancelled=$0}
         wait{startedSlow}
         var contended:Result<NativeRawResourceStore.Snapshot,Error>?
         _=reopened.verifyRaw(progress:{_ in}){contended=$0};wait{contended != nil}
         if case .success=contended!{preconditionFailure("Concurrent store instance bypassed the file lock")};checks+=1
         check(!(try FileManager.default.contentsOfDirectory(atPath:root.appendingPathComponent("staging").path)).isEmpty,"Contending store cleaned the live stage")
-        operation?.cancel()
+        installation.cancel()
         wait{cancelled != nil}
         if case .success=cancelled!{preconditionFailure("Cancelled raw extraction committed")};checks+=1
         check(try Data(contentsOf:root.appendingPathComponent("catalogue.json"))==originalCatalogue,"Cancellation changed active raw resources")

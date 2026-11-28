@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import shutil
 import tempfile
+from smoke_native_iso_avatar import host_inputs
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -23,12 +24,10 @@ def main():
         binary = Path(temporary) / "check"
         command = ["xcrun", "swiftc", "-parse-as-library", "-D", "ZGTA_ISO_SUITE", "-whole-module-optimization", "-j", "1", "-num-threads", "1",
                    "-module-cache-path", str(out / "modules"), "-I", "native-installer/include"]
-        sources = [f"native-installer/swift/{name}.swift" for name in ["NativeISOExtraction", "NativeRawResourceSelection", "NativeVER2Archive", "NativeWorldPlacement"]]
-        sources += [f"ios/App/{name}.swift" for name in ["NativeResourceManifest", "NativeResourceStore", "NativeRawResourceLease", "NativeRenderWareDFF", "NativeRenderWareTXD",
-                                                         "NativeRenderWareCollision", "NativeRenderWareModel", "NativeISOModelInstallation", "NativeISOArchiveModel", "NativeISORegionInstallation"]]
+        sources, links = host_inputs(whole_section=True, verify_physics=False)
         sources += [f"tests/resources/smoke_native_iso_{name}.swift" for name in ["model_install", "archive_model", "region"]]
         snapshot = [shutil.copyfile(ROOT / path, Path(temporary) / Path(path).name) for path in sources]
-        command += snapshot + ["local-only/native-installer/host/libzgtasa_installer.a", "-lz", "-o", str(binary)]
+        command += snapshot + links + ["-o", str(binary)]
         subprocess.run(command, cwd=ROOT, check=True)
         subprocess.run([str(binary), str(iso), str(archive)], cwd=ROOT, check=True)
 

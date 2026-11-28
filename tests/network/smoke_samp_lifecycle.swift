@@ -5,16 +5,92 @@ var checks=0
 func check(_ value:@autoclosure()->Bool,_ message:String){checks+=1;precondition(value(),message)}
 func payload(_ fill:(inout NativeSAMPProtocol.Writer)->Void)->NativeSAMPProtocol.Writer{var w=NativeSAMPProtocol.Writer();fill(&w);return w}
 func rpc(_ client:NativeSAMPClient,_ id:UInt8,_ fill:(inout NativeSAMPProtocol.Writer)->Void)throws{try client.receive(NativeSAMPProtocol.rpc(id,payload(fill)))}
-func remoteFoot(_ id:UInt16,_ point:SIMD3<Float>)->Data{
+func remoteFoot(_ id:UInt16,_ point:SIMD3<Float>,action:UInt32=0)->Data{
     var w=NativeSAMPProtocol.Writer();w.integer(207,size:1);w.integer(UInt32(id),size:2)
     w.bit(false);w.bit(false);w.integer(0,size:2);w.vector(point)
     for _ in 0..<4{w.bit(false)};for _ in 0..<3{w.integer(0,size:2)}
-    w.integer(255,size:1);w.integer(24,size:1);w.integer(0,size:1);w.float(0);return w.data
+    w.integer(255,size:1);w.integer(24,size:1);w.integer(action,size:1);w.float(0);return w.data
 }
 func remoteCar(_ id:UInt16,_ point:SIMD3<Float>)->Data{
     var w=NativeSAMPProtocol.Writer();w.integer(200,size:1);w.integer(UInt32(id),size:2);w.integer(1,size:2)
     for _ in 0..<3{w.integer(0,size:2)};for _ in 0..<4{w.bit(false)};for _ in 0..<3{w.integer(0,size:2)}
     w.vector(point);w.float(0);w.integer(900,size:2);w.integer(255,size:1);w.integer(28,size:1);return w.data
+}
+func remotePassenger(seat: UInt8 = 2) -> Data {
+    // Tag 211, player 22, vehicle 1, seat/cuffed/drive-by flags, packed
+    // weapon and key, separate health and armour, axes/keys, then position.
+    Data([211, 22, 0, 1, 0, 0xc0 | seat, 0x9c, 93, 34, 0x80, 0xff, 0, 0, 4, 0,
+          0, 0, 0x20, 0x41, 0, 0, 0xa0, 0x41, 0, 0, 0xf0, 0x41])
+}
+do {
+    let skins = try NativeSAMPSkinCatalog(installedModels: [7: "verified_a", 105: "verified_b"])
+    let fleet = try NativeSAMPVehicleCoordinates(installedOrigins: [411: 0.625])
+    check(skins.nativeSkin(forLegacy: 105) == 105 && skins.model(forLegacy: 105) == "verified_b", "The ISO renderer preserves its exact source ID and rig mapping")
+    check(skins.nativeSkin(forLegacy: 195) == nil, "A partial installation must not alias another skin")
+    let root = SIMD3<Float>(10, 20, 30)
+    let body = try fleet.body(root, model: 411, rotation: SIMD4(1, 0, 0, 0))
+    check(body == SIMD3(10, 20, 29.375), "Installed DFF origin was not applied exactly once")
+    let roundTrip = try fleet.root(body, model: 411, rotation: SIMD4(1, 0, 0, 0))
+    check(roundTrip == root, "Outgoing installed body lost its legacy model root")
+    let missingOrigin = try? fleet.offset(model: 420, rotation: SIMD4(1, 0, 0, 0))
+    check(missingOrigin == nil, "An absent vehicle must not acquire a substitute origin")
+    for version in [NativeSAMPProtocol.Version.v037, .dl] {
+        let client = NativeSAMPClient(address: "127.0.0.1:1", nickname: "ISO_QA", version: version, installationID: "A")
+        let adapter = NativeSAMPWorldConnection(client: client, requiresInstalledResources: true)
+        var status = ""
+        adapter.onStatus = { status = $0 }
+        adapter.connect()
+        check(client.state == .stopped && status.contains("verified original ISO"), "An unbound ISO session must not open the UDP socket")
+        check(adapter.bindOriginalMetadata(skins: skins, coordinates: fleet), "The closed transport did not accept its verified metadata")
+        var visible: [RemotePlayer] = []
+        adapter.onPlayers = { visible = $0 }
+        try rpc(client,32) { w in
+            w.integer(17,size:2);w.integer(0,size:1);w.integer(105,size:4)
+            if version == .dl { w.integer(0,size:4) }
+            w.vector(SIMD3(10,20,31));w.float(0);w.integer(0,size:4)
+            for _ in 0..<6 { w.integer(0,size:1) }
+        }
+        for action: UInt32 in [1,0,10,1] {
+            try client.receive(remoteFoot(17,SIMD3(10,20,31),action:action))
+            check(visible.first?.crouching == (action==1) && visible.first?.swimState == 0,
+                  "Original SA-MP foot state did not preserve duck, or turned an unrelated server action into swimming")
+        }
+        try rpc(client,163) { $0.integer(17,size:2) }
+        let verified = NativeSAMPClient.Player(id: 1, name: "Verified", skin: 105)
+        let missing = NativeSAMPClient.Player(id: 2, name: "Missing", skin: 195)
+        let composite = NativeSAMPClient.Player(id: 3, name: "Composite", skin: 0)
+        let custom = NativeSAMPClient.Player(id: 4, name: "Custom", skin: 105, customSkin: 20001)
+        client.onPlayers?([verified, missing, composite, custom])
+        check(visible.map(\.id) == ["1"] && visible.first?.code == "s105", "Imported ISO rows must omit absent original and unprepared custom appearances")
+        var ready: Set<Int> = [20002]
+        adapter.importedPedestrianAvailable = { ready.contains($0) }
+        client.onPlayers?([custom])
+        check(visible.isEmpty, "A different uploaded custom model must never substitute for the requested skin")
+        ready.insert(20001)
+        client.onPlayers?([custom])
+        if version == .dl {
+            check(visible.count == 1 && visible.first?.skin == 20001 && visible.first?.code == "s20001", "0.3.DL must admit the exact uploaded custom actor")
+        } else {
+            check(visible.isEmpty, "0.3.7 must never borrow 0.3.DL artwork")
+        }
+        ready.removeAll()
+        client.onPlayers?([custom])
+        check(visible.isEmpty, "Resetting session-owned artwork must remove the remote skin")
+        if version == .dl {
+            try rpc(client, 32) { writer in
+                writer.integer(4,size:2); writer.integer(0,size:1); writer.integer(105,size:4)
+                writer.integer(20001,size:4); writer.vector(SIMD3(10,20,31))
+                writer.float(90); writer.integer(0,size:4)
+            }
+            check(visible.isEmpty && client.players[4]?.customSkin==20001, "Pending .DL appearance must retain the actual incoming player")
+            ready.insert(20001)
+            adapter.refreshImportedPedestrians()
+            check(visible.first?.id=="4" && visible.first?.skin==20001, "Completed GPU import must redraw a stationary streamed custom peer without another network packet")
+            ready.removeAll()
+            adapter.refreshImportedPedestrians()
+            check(visible.isEmpty, "Resetting the verified GPU catalog must remove a stationary custom peer")
+        }
+    }
 }
 for version in [NativeSAMPProtocol.Version.v037,.dl]{
     let client=NativeSAMPClient(address:"127.0.0.1:1",nickname:"Local_QA",version:version,installationID:"A")
@@ -65,6 +141,100 @@ for version in [NativeSAMPProtocol.Version.v037,.dl]{
     check(client.players[21]?.vehicle==1 && client.players[21]?.weapon==28,"Real decoded car sync lost driver/weapon")
     check(client.players[21]?.customSkin==(version == .dl ? 20001:nil),"InCar sync discarded custom skin")
     if version == .dl{check(actors.last?.first?.position==SIMD3(104,205,306),"Remote driver body received pedestrian correction")}
+
+    func passengerRow() -> RemotePlayer? { actors.last?.first { $0.id == "22" } }
+    func vehicle(_ at: SIMD3<Float>) throws {
+        try rpc(client,164) { w in
+            w.integer(1,size:2);w.integer(411,size:4);w.vector(at);w.float(0)
+            w.integer(1,size:1);w.integer(1,size:1);w.float(900)
+        }
+    }
+    try join(22,"Passenger_QA")
+    try client.receive(remotePassenger())
+    check(client.players[22] == nil && passengerRow() == nil, "Passenger sync spawned an offstream player")
+    try stream(22,base:0,custom:20002)
+    try client.receive(remotePassenger())
+    let passengerSkin = version == .dl ? 20002 : 0
+    check(passengerRow()?.code == "s\(passengerSkin)" && passengerRow()?.vehicleID == nil,
+          "Passenger rendered as a second driver")
+    check(passengerRow()?.ridingVehicleID == "1" && passengerRow()?.ridingSeat == 2,
+          "Packed flags changed the passenger seat identity")
+    check(passengerRow()?.life == 93 && passengerRow()?.armour == 34 && passengerRow()?.weapon == 28,
+          "Passenger health, armour or weapon fields were decoded incorrectly")
+    check(passengerRow()?.position == SIMD3(104,205,306) && client.players[22]?.position == SIMD3(10,20,30),
+          "Passenger did not use the shared vehicle origin")
+    try client.receive(remoteCar(21,SIMD3(110,205,306)))
+    check(passengerRow()?.position == SIMD3(110,205,306), "Driver movement did not carry the passenger")
+    do {
+        try client.receive(remotePassenger(seat: 0))
+        preconditionFailure("Seat zero accepted as passenger sync")
+    } catch NativeSAMPProtocol.Error.invalid {}
+    do {
+        try client.receive(Data(remotePassenger().dropLast()))
+        preconditionFailure("Truncated passenger sync accepted")
+    } catch NativeSAMPProtocol.Error.truncated {}
+    check(passengerRow()?.ridingSeat == 2, "Invalid packet mutated a valid seat")
+    try rpc(client,165) { $0.integer(1,size:2) }
+    check(passengerRow() == nil, "Vehicle removal retained passenger appearance")
+    try client.receive(remotePassenger())
+    try vehicle(SIMD3(200,201,202))
+    check(passengerRow() == nil, "Reused vehicle ID revived an old passenger sync")
+    try client.receive(remotePassenger(seat: 1))
+    check(passengerRow()?.ridingSeat == 1 && passengerRow()?.position == SIMD3(200,201,202),
+          "Fresh passenger sync did not attach to the replacement vehicle")
+    try client.receive(remoteFoot(22,SIMD3(201,202,203)))
+    check(passengerRow()?.ridingVehicleID == nil && passengerRow()?.position == SIMD3(201,202,202),
+          "Foot sync did not clear the seat and restore pedestrian coordinates")
+    try client.receive(remotePassenger())
+    try client.receive(remoteFoot(21,SIMD3(200,200,200)))
+    try client.receive(remoteCar(22,SIMD3(203,204,205)))
+    check(passengerRow()?.ridingVehicleID == nil && passengerRow()?.vehicleID == "1",
+          "Driver sync retained the earlier passenger attachment")
+    try rpc(client,165) { $0.integer(1,size:2) }
+    check(client.players[22]?.vehicle == nil && passengerRow() == nil,
+          "Vehicle stream-out kept a stale driver assignment")
+    try client.receive(remoteCar(22,SIMD3(205,206,207)))
+    try vehicle(SIMD3(300,301,302))
+    check(client.players[22]?.vehicle == nil && passengerRow() == nil,
+          "An out-of-stream driver packet claimed a replacement vehicle")
+    try client.receive(remoteCar(22,SIMD3(302,303,304)))
+    check(passengerRow()?.vehicleID == "1" && passengerRow()?.position == SIMD3(302,303,304),
+          "Fresh driver sync did not take ownership of the replacement vehicle")
+    try stream(22,base:0,custom:20002)
+    check(passengerRow()?.vehicleID == nil && passengerRow()?.ridingVehicleID == nil &&
+          passengerRow()?.position == SIMD3(100,200,299) && passengerRow()?.weapon == 0,
+          "A new player spawn reused the preceding driver's pose or weapon")
+    try client.receive(remoteCar(22,SIMD3(302,303,304)))
+    do {
+        try rpc(client,166) { $0.integer(22,size:1) }
+        preconditionFailure("Truncated remote death was accepted")
+    } catch NativeSAMPProtocol.Error.truncated {}
+    check(passengerRow()?.life == 100, "Malformed death modified a streamed player")
+    try rpc(client,166) { $0.integer(22,size:2) }
+    check(passengerRow()?.life == 0 && passengerRow()?.vehicleID == nil &&
+          passengerRow()?.velocity == .zero, "Authoritative death retained a live driver")
+    try client.receive(remoteCar(22,SIMD3(501,502,503)))
+    try client.receive(remoteFoot(22,SIMD3(10,20,30)))
+    try client.receive(remotePassenger())
+    check(passengerRow()?.life == 0 && client.vehicles[1]?.position == SIMD3(302,303,304),
+          "Late movement revived the dead actor or moved the vehicle")
+    try rpc(client,163) { $0.integer(22,size:2) }
+    try rpc(client,166) { $0.integer(22,size:2) }
+    check(passengerRow() == nil && client.roster[22] != nil, "An offstream death created an actor")
+    try stream(22,base:0,custom:20002)
+    try client.receive(remoteFoot(22,SIMD3(201,202,203)))
+    check(passengerRow()?.life == 100 && passengerRow()?.position == SIMD3(201,202,202),
+          "Remote respawn retained the death state")
+    try client.receive(remotePassenger())
+    try client.receive(remoteCar(21,SIMD3(310,311,312)))
+    try rpc(client,166) { $0.integer(22,size:2) }
+    check(passengerRow()?.life == 0 && passengerRow()?.ridingVehicleID == nil &&
+          passengerRow()?.position == SIMD3(310,311,311),
+          "Passenger death used stale coordinates or retained its vehicle seat")
+    try rpc(client,138) { $0.integer(22,size:2) }
+    try client.receive(remotePassenger())
+    check(client.players[22] == nil && passengerRow() == nil, "Disconnected passenger was revived")
+
     let countBefore=presence.count
     try rpc(client,163){$0.integer(21,size:2)}
     check(client.players.isEmpty && client.roster[21]=="Persistent_Name","163 removed persistent metadata or retained streamed actor")
@@ -88,10 +258,17 @@ for version in [NativeSAMPProtocol.Version.v037,.dl]{
         w.integer(12,size:1);w.integer(10,size:1);w.float(0.008)
     }
     check(client.roster==[7:"Local_QA"] && presence.last==1,"Local identity missing/duplicated")
+    let beforeSpawnPosition=teleports.count
+    try rpc(client,19){$0.float(180)}
+    check(teleports.count==beforeSpawnPosition && events.last?["t"]as?String=="facing",
+          "A heading before the first spawn fabricated a local position")
     try rpc(client,12){$0.vector(SIMD3(10,20,30))}
     check(teleports.last==SIMD3(10,20,29),"Server SetPlayerPos root was not converted once")
+    let priorPlacements=teleports.count
     try rpc(client,19){$0.float(90)}
-    check(teleports.last==SIMD3(10,20,29),"Heading-only update double-converted saved native feet")
+    check(teleports.count==priorPlacements && events.last?["point"]==nil,"SetPlayerFacingAngle fabricated a teleport")
+    check(events.last?["t"]as?String=="facing" && abs((events.last?["heading"]as?Float ?? 0) + .pi/2)<0.00001,
+          "SetPlayerFacingAngle dropped or reversed the west-facing angle")
     for custom in [0,-1,20000,20001,30000,30001]{
         try skin(7,custom:custom)
         let expected=version == .dl && (20001...30000).contains(custom) ? custom:287
@@ -117,4 +294,4 @@ for z:Float in [-100,0,9.8203125,1006.171875,1051.53125]{
     let feet=SIMD3<Float>(12,34,z),root=NativeSAMPPedCoordinates.root(feet)
     check(root.z==z+1 && NativeSAMPPedCoordinates.feet(root)==feet,"Ped coordinate boundary failed exact roundtrip")
 }
-print("PASS: \(checks) actual client/adapter roster, stream lifecycle and DL custom-skin regressions")
+print("PASS: \(checks) actual client/adapter roster, stream lifecycle, passenger sync and DL custom-skin regressions")

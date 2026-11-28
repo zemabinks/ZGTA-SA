@@ -3,7 +3,7 @@ import simd
 
 // Only rendering dependencies unrelated to this actual camera call are spies.
 final class CameraMotionHarness {
-    final class Flight {var chuting=false,flying=false}
+    final class Flight {var chuting=false,flying=false,state=0}
     final class Swim {var hauled:Int?}
     let gameCamera:NativeGameCamera
     let personalFlight=Flight(),swimController=Swim()
@@ -103,6 +103,104 @@ final class CameraMotionHarness {
                 let expected=b.followFoot(.init(position:p,crouching:true),delta:1/60)!
                 check(actual.source==expected.source && actual.target==expected.target,"invalid hint changed archived contract")
             }
+        }
+        for hz in [30, 60, 120] {
+            let installed = NativeGameCamera(persistViews: false)
+            let feet = SIMD3<Float>(2046, -1613, 12.4)
+            let idle = NativeGameCamera.Foot(position: feet, planarSpeed: 0)
+            check(installed.followFoot(idle, delta: 0) == nil, "untuned camera unexpectedly owned the view")
+            installed.setInstalledWorldProfile(true)
+            installed.resetFoot(heading: 0, pitch: 0)
+            let normal = installed.followFoot(idle, delta: 0)!
+            check(installed.hasFootProfile && !installed.isLoaded && abs(normal.source.y - feet.y + 4.5) < 0.001,
+                  "installed foot profile lost the middle camera distance")
+            var aim = idle
+            aim.aiming = true
+            aim.weapon = 22
+            var frame = normal
+            for _ in 0..<hz {
+                frame = installed.followFoot(aim, delta: 1 / Float(hz))!
+            }
+            check(frame.source.x > feet.x + 0.19 && frame.source.y > normal.source.y + 1,
+                  "installed aim remained centred or too far behind")
+            check(frame.aimSource != nil && frame.target.x == frame.source.x && !frame.hidesPlayer,
+                  "third-person installed aim lacks its real forward ray")
+            installed.trace = { _, direction, distance in direction.y < -0.5 && distance > 0.8 ? 0.8 : nil }
+            let occluded = installed.followFoot(aim, delta: 1 / Float(hz))!
+            check(occluded.source.y > feet.y - 0.7 && occluded.source.y < feet.y,
+                  "installed aiming camera crossed authored collision")
+            installed.trace = nil
+            _ = installed.followFoot(idle, delta: 1 / Float(hz))
+            for _ in 0..<hz { frame = installed.followFoot(idle, delta: 1 / Float(hz))! }
+            check(frame.aimSource == nil && abs(frame.source.x - feet.x) < 0.001,
+                  "installed aim shoulder or ray survived release")
+            let hosted = try NativeGameCamera(data: data)
+            installed.resetFoot(heading: 0, pitch: 0)
+            hosted.resetFoot(heading: 0, pitch: 0)
+            var scoped = idle
+            scoped.weapon = 34
+            scoped.aiming = true
+            scoped.sight = installed.sightForWeapon(scoped.weapon)
+            check(scoped.sight == "scope" && installed.sightForWeapon(33) == nil,
+                  "installed sniper and country rifle must use separate camera modes")
+            let scope = installed.followFoot(scoped, delta: 0)!
+            let baseline = hosted.followFoot(scoped, delta: 0)!
+            check(scope.hidesPlayer && scope.source == baseline.source && scope.verticalFov == baseline.verticalFov,
+                  "installed scope needs the same eye and initial zoom without a camera download")
+            for _ in 0..<30 {
+                installed.zoomSight(-2)
+                hosted.zoomSight(-2)
+            }
+            var reference = baseline
+            for _ in 0..<(2 * hz) {
+                frame = installed.followFoot(scoped, delta: 1 / Float(hz))!
+                reference = hosted.followFoot(scoped, delta: 1 / Float(hz))!
+            }
+            check(frame.hidesPlayer && frame.verticalFov < scope.verticalFov / 2 &&
+                  abs(frame.verticalFov - reference.verticalFov) < 0.001, "installed scope zoom diverged from the configured view")
+            scoped.aiming = false
+            check(!installed.followFoot(scoped, delta: 1 / Float(hz))!.hidesPlayer,
+                  "scope stayed active after aim release")
+            installed.lookAnalog(x: 0, y: 0.7, delta: 1 / Float(hz))
+            check(abs(installed.pitch) > 0.0001, "installed look input ignored camera pitch")
+            installed.resetFoot(heading: 0, pitch: 0)
+            var canopy = idle
+            canopy.parachuting = true
+            canopy.deployedCanopy = true
+            for _ in 0..<(3 * hz) { frame = installed.followFoot(canopy, delta: 1 / Float(hz))! }
+            check(frame.target.z > feet.z + 3.9 && simd_distance(frame.source, frame.target) > 9,
+                  "installed canopy remained outside the walking camera")
+            for _ in 0..<(5 * hz) { frame = installed.followFoot(idle, delta: 1 / Float(hz))! }
+            check(simd_distance(frame.source, normal.source) < 0.01, "landing retained the canopy view")
+
+            let car = NativeGameCamera.Vehicle(position: feet, forward: SIMD3(0, 1, 0), right: SIMD3(1, 0, 0),
+                bounds: .init(maxX: 1, minY: -2.2, maxZ: 1), heightAboveRoad: 0.4, eye: SIMD3(-0.38, 0, 0.5))
+            installed.beginVehicle()
+            let step = 1 / Float(hz)
+            var sources: [SIMD3<Float>] = []
+            for view in 1...6 {
+                installed.setVehicleView(view)
+                for _ in 0..<(2 * hz) { frame = installed.followVehicle(car, delta: step)! }
+                check(frame.source.x.isFinite && frame.source.y.isFinite && frame.source.z.isFinite &&
+                      simd_distance(frame.source, frame.target) > 0.1, "invalid installed vehicle view \(view)")
+                sources.append(frame.source)
+            }
+            check(Set(sources).count == 6, "multiple installed vehicle views share a fallback")
+            installed.setVehicleView(2)
+            installed.beginVehicle()
+            let behind = installed.followVehicle(car, delta: step)!
+            installed.lookTouch(x: 64, y: 0, driving: true)
+            let rotated = installed.followVehicle(car, delta: step)!
+            check(abs(rotated.source.x - behind.source.x) > 0.1, "installed car ignored drag to orbit")
+            installed.unavailableDistance = { _, _, _ in 2.5 }
+            let boundary = installed.followVehicle(car, delta: step)!
+            check(simd_distance(boundary.source, boundary.target) <= 2.201, "installed car camera crossed missing map")
+            installed.trace = { _, _, _ in 1.5 }
+            let wall = installed.followVehicle(car, delta: step)!
+            check(simd_distance(wall.source, wall.target) <= 1.201, "installed car camera crossed a wall")
+            installed.setInstalledWorldProfile(false)
+            check(installed.followFoot(idle, delta: 0) == nil, "installed camera survived scene teardown")
+            check(installed.followVehicle(car, delta: 0) == nil, "installed car profile survived scene teardown")
         }
         let shaken=try NativeGameCamera(data:data),normal=try NativeGameCamera(data:data)
         let vehicle=NativeGameCamera.Vehicle(position:SIMD3(0,0,1),forward:SIMD3(0,1,0),right:SIMD3(1,0,0),

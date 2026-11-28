@@ -5,7 +5,7 @@ import Foundation
 import simd
 
 final class SwiftRapierWorld {
-    struct ColliderInfo {}
+    struct ColliderInfo { var material: Int }
     var legacyGravityAcceleration: Double?
     var steps = 0
     func step() { steps += 1 }

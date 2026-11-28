@@ -249,6 +249,20 @@ import Darwin
     }
     static func rendererOwnershipChecks()throws {
         let f=try F.fixture(F.authored),clock=RendererCarrier()
+        for rate in [30, 60, 120] {
+            let simulated = try F.playback(f)
+            simulated.enter()
+            try check(simulated.consumeSimulationPose() == nil && !simulated.inside, "Driver skipped its boarding sequence")
+            for _ in 0..<(4 * rate) {
+                simulated.advanceSimulation(delta: 1.0 / Double(rate), input: .init())
+            }
+            try check(simulated.inside, "The simulated driver can stay locked out when Metal presents no frames")
+            let firstDraw = simulated.consumeSimulationPose()
+            try check(firstDraw?.state == .inside && firstDraw?.capture != nil, "Boarding lost its final transition while the draw was skipped")
+            let repeatDraw = simulated.consumeSimulationPose()
+            try check(repeatDraw?.state == .inside && repeatDraw?.capture == nil, "A repeated draw consumed the driver transition twice")
+        }
+
         clock.riderDefinitions = .init(models:["invented":f.0])
         clock.now=100;_=clock.successfulDraw()
         let own=try F.playback(f);own.sit(at:100);clock.ownRiderPlayback=own

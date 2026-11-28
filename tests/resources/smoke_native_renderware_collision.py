@@ -120,9 +120,9 @@ def compare(a,b,where='model'):
 def main():
     OUT.mkdir(parents=True,exist_ok=True);fixtures=OUT/'fixtures';fixtures.mkdir(exist_ok=True)
     cases,expected,owner_hashes=[],[],{}
-    def add(name,data,expect=None,mode=None,prefix=None,limit=None):
+    def add(name,data,expect=None,mode=None,prefix=None,limit=None,refusal=None):
         path=fixtures/(name+'.bin');path.write_bytes(data)
-        cases.append(dict(path=str(path),mode=mode,prefix=prefix,limit=limit));expected.append(expect)
+        cases.append(dict(path=str(path),mode=mode,prefix=prefix,limit=limit,refusal=refusal));expected.append(expect)
         return path
     originals={v:fixture(v)for v in[1,2,3]}
     oracle=load_oracle()
@@ -165,12 +165,23 @@ def main():
     mutate('legacy-lines',96,'I',1,version=1)
     mutate('legacy-vertex-index',176,'I',3,version=1)
     mutate('legacy-negative-sphere',76,'f',-1,version=1)
+    sample = originals[1]
+    body = sample[32:72] + pack('I', 16) + sample[76:96] * 16 + pack('II', 0, 133) + bytes(336)
+    invalid_boxes = pack('4sI22sH', b'COLL', len(body) + 24, b'bad-box-count', 1) + body
+    refusal = 'Malformed COL: legacy box section at byte 404 requires 3724 bytes with 336 left in the record'
+    add('legacy-boxes-exceed-record', invalid_boxes, refusal=refusal)
+    # The combined file is large enough for the invalid count. The first record is not.
+    add('legacy-boxes-cannot-consume-next-record', invalid_boxes + sample * 24, refusal=refusal)
     for limit in['bytes','spheres','boxes','faces','vertices','groups','totalPrimitives','totalVertices']:
         add('limit-'+limit,base,limit=limit)
     add('limit-models',b''.join(originals.values()),limit='models')
     embedded=rw(16,rw(1,pack('3I',0,0,0))+rw(3,rw(0x253f2fa,base)))
     off=12+24+12+12
     add('embedded-col3',embedded,dict(embedded=[dict(offset=off,bytes=len(base),legacy=False,models=[golden(3)])]),mode='embedded')
+    uv=rw(43,rw(1,pack('I',0)))
+    add('uv-dictionary-before-embedded-col3',uv+embedded,
+        dict(embedded=[dict(offset=off+len(uv),bytes=len(base),legacy=False,models=[golden(3)])]),mode='embedded')
+    add('duplicate-uv-dictionary',uv+uv+embedded,mode='embedded')
     legacy=originals[1][32:];embedded_legacy=rw(16,rw(1,pack('3I',0,0,0))+rw(3,rw(0x253f2fa,legacy)))
     add('embedded-col1',embedded_legacy,dict(embedded=[dict(offset=off,bytes=len(legacy),legacy=True,models=[golden(1,legacy=True)])]),mode='embedded')
     add('no-collision-fallback',rw(16,rw(1,pack('3I',0,0,0))+rw(3)),dict(embedded=[]),mode='embedded')
@@ -211,7 +222,7 @@ def main():
                 # while making that weaker coverage explicit in the report.
                 cases.append(dict(path=str(path.resolve()),mode='embedded'));expected.append('accepted-only')
     manifest=OUT/'manifest.json';manifest.write_text(json.dumps(cases))
-    compile_=subprocess.run(['xcrun','swiftc','-O','-module-cache-path',str(OUT/'module-cache'),
+    compile_=subprocess.run(['xcrun','swiftc','-O','-j','1','-num-threads','1','-module-cache-path',str(OUT/'module-cache'),
         str(ROOT/'ios/App/NativeRenderWareCollision.swift'),str(ROOT/'tests/resources/smoke_native_renderware_collision.swift'),
         '-o',str(OUT/'collision-tests')],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
     (OUT/'build.log').write_text(compile_.stdout);assert compile_.returncode==0,compile_.stdout
@@ -222,6 +233,8 @@ def main():
     for case,actual,value in zip(cases,results,expected):
         try:
             assert actual['accepted']==(value is not None),actual.get('error','unexpected acceptance')
+            if case.get('refusal'):
+                assert actual.get('error') == case['refusal'], actual
             if isinstance(value,dict):compare({k:v for k,v in actual.items()if k!='accepted'},value)
         except AssertionError as error:failures.append(dict(path=case['path'],prefix=case.get('prefix'),error=str(error)))
     for path,digest in owner_hashes.items():assert hashlib.sha256(Path(path).read_bytes()).hexdigest()==digest,'owner source modified'

@@ -253,6 +253,11 @@ if !cpuOnly, let device = MTLCreateSystemDefaultDevice() {
     let library = try device.makeLibrary(source: source, options: nil)
     let pipelines = try Model.Pipelines(device: device,library: library,color: .rgba8Unorm)
     let gpu = try Model.Uploaded(plan: plan,device: device)
+    let textureKey = plan.textures[0].lookupName
+    let shared = try Model.Uploaded(plan: plan, device: device, reusingTextures: [textureKey: gpu.textures[0]])
+    require(shared.textures[0] === gpu.textures[0], "verified dictionary texture is shared across meshes")
+    let wrongShape = try Model.Uploaded(plan: plan, device: device, reusingTextures: [textureKey: gpu.whiteTexture])
+    require(wrongShape.textures[0] !== gpu.whiteTexture, "incompatible texture dimensions must not replace the authored mips")
     require(gpu.textures[0].width == 2 && gpu.textures[0].height == 2 && gpu.textures[0].mipmapLevelCount == 2, "original mip dimensions uploaded")
     var basePixels = [UInt8](repeating: 0,count: 16)
     gpu.textures[0].getBytes(&basePixels,bytesPerRow: 8,from: MTLRegionMake2D(0,0,2,2),mipmapLevel: 0)

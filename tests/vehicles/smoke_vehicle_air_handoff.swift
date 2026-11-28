@@ -48,7 +48,11 @@ import simd
     if snapshot.dynamic {
      check(actual.frontSpin==snapshot.frontSpin && actual.rearSpin==snapshot.rearSpin && actual.offsets==snapshot.offsets,"Actual renderer omitted dynamic parked wheels")
     } else {
-     check(actual.frontSpin==initial.frontSpin && actual.rearSpin==initial.rearSpin && actual.offsets==initial.offsets,"Demoted renderer overwrote nonphysical wheel history")
+     check(actual.frontSpin==snapshot.frontSpin && actual.rearSpin==snapshot.rearSpin && actual.offsets==initial.offsets,"Demoted renderer lost wheel history or applied dynamic suspension offsets")
+    }
+    if model=="520" {
+     let streamed=rendererAirInput(fleet,id:"air",player:nil,model:520,initial:initial,parkedKit:[0,0,0,0,0,0.25,1])
+     check(streamed.gearUp && streamed.nozzle==1250,"Parked renderer lost the last synchronized Hydra equipment")
     }
     for gearFlag:Float in [0,1] {
      let player=RendererAirPlayer(kit:[0,0,0,0,0,0.42,gearFlag])

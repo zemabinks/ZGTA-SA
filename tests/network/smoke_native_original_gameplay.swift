@@ -20,11 +20,18 @@ final class NetworkCarrier {
  func setOriginalArmour(_ value:Double){_=vitals.setArmour(value)}
  func setLocalSkin(_ value:Int){localSkin=value}
  func killOriginalPlayer(){vitals.kill()}
+ func disconnect(){isReady=false}
  func cancelOriginalFatal(){vitals.cancelPendingFatal()}
  func clearOriginalChat(){clears+=1}
  func respawnOriginalPlayer(){respawns+=1;vitals.respawn()}
 }
 final class RendererCarrier {
+ var networkInterior: Int?, acceptInstalled = true, groundRequested = false
+ func placeInstalledNetworkPlayer(at point: SIMD3<Float>, heading: Float?, interior: Int, ground: Bool) throws {
+    guard acceptInstalled && interior==0 else {throw NSError(domain:"Installed coverage",code:1)}
+    groundRequested = ground
+    teleport(x:point.x,y:point.y,z:point.z,direction:heading)
+ }
  var vehicleKind="car",drivingSpeed:Float=1,vehicleHealth=1000,cameraDirection:Float=0.7
  var swimming=false,underwater=false,parry=false,hasOriginalWorldFire=false,hasOriginalWorldGas=false
  var originalCoughing=false,burning=false,jetpack=false,parachute=false,localSkin=7,repairs=0,flips=0,cancels=0,abandons=0
@@ -52,7 +59,11 @@ final class ButtonCarrier {func setTitle(_ value:String,for state:StateCarrier){
 final class StatusCarrier {var text=""}
 final class RadioCarrier {var stops=0;func stop(){stops+=1}}
 final class ReloadAudioCarrier {var cancels=0;func cancelReload(){cancels+=1}}
+enum InstalledWorld { case multiplayer }
 final class Game {
+ var installedWorld: InstalledWorld?,installedServerPlaced=false,lastNetwork=1.0,issue:String?
+ var recordIsolatedGameplay=false,isolatedPlacementCount=0
+ func showInstallationIssue(_ issue:String,canImport:Bool){check(!canImport,"Unsupported spawn offered to reimport the same source");self.issue=issue}
  let network=NetworkCarrier(),weapons=ArsenalCarrier(),gameHUD=HUDCarrier(),vehicleButton=ButtonCarrier(),status=StatusCarrier(),radio=RadioCarrier()
  let audio=ReloadAudioCarrier()
  var renderer:RendererCarrier?=RendererCarrier(),currentVehicle:VehicleCarrier?,originalExitToken:UInt64?
@@ -69,6 +80,17 @@ final class Game {
  func command(_ packet:[String:Any]){for event in NativeOriginalWorldCommands.decode(packet){receiveOriginalEvent(event,packet:packet)}}
  init(){network.onResult={[weak self] result,hit in guard let self else{return};if result.startBurning{_=self.originalEffects.light(by:hit.source)};if result.startGas{self.originalEffects.whiff(by:hit.source,random:{0.5})};if result.douse{self.originalEffects.douse(0.3)}}}
  // ACTUAL_METHODS
+}
+do {
+ let game=Game(); game.installedWorld = .multiplayer
+ game.command(["t":"tp","x":100,"y":200,"z":12,"h":90])
+ check(game.installedServerPlaced && game.lastNetwork==0 && game.renderer!.point==SIMD3(100,200,12),"verified original server placement must open outgoing sync")
+ check(!game.renderer!.groundRequested, "an ordinary teleport must preserve the requested height")
+ game.command(["t":"tp","x":100,"y":200,"z":12,"h":90,"g":1])
+ check(game.renderer!.groundRequested, "grounded teleport must pass the server's request to installed collision")
+ game.renderer!.acceptInstalled=false
+ game.command(["t":"tp","x":440,"y":990,"z":50,"h":180])
+ check(!game.installedServerPlaced && !game.network.isReady && game.issue != nil && game.renderer!.point==SIMD3(100,200,12),"unsupported original teleport must stop sync and preserve last admitted feet")
 }
 for kind in ["car","bike","boat"]{for speed in [Float(0.5),0.5001,-1]{
  let game=Game();game.currentVehicle=VehicleCarrier(id:"owned");game.renderer!.vehicleKind=kind;game.renderer!.drivingSpeed=speed

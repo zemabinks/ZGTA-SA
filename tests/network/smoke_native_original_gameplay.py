@@ -15,7 +15,7 @@ def main():
  names=['NativeOriginalWorldCommands','NativeOriginalWorldVitals','NativeOriginalWorldEffects']
  paths=[f'ios/App/{name}.swift'for name in names]+['ios/App/NativeGameViewController.swift','tests/network/smoke_native_original_gameplay.py','tests/network/smoke_native_original_gameplay.swift']
  before={name:(ROOT/name).read_bytes()for name in paths};controller=before['ios/App/NativeGameViewController.swift'].decode()
- methods='\n'.join(function(controller,marker)for marker in ['    private func receiveOriginalHit(','    private func processOriginalFatal(','    private func originalStaffKill(','    private func leaveForOriginalTeleport(','    private func receiveOriginalEvent(','    private func stepOriginalGameplay('])
+ methods='\n'.join(function(controller,marker)for marker in ['    private func placeServerPlayer(','    private func receiveOriginalHit(','    private func processOriginalFatal(','    private func originalStaffKill(','    private func leaveForOriginalTeleport(','    private func receiveOriginalEvent(','    private func stepOriginalGameplay('])
  source=before['tests/network/smoke_native_original_gameplay.swift'].decode().replace('// ACTUAL_METHODS',methods)
  with tempfile.TemporaryDirectory(dir=out,prefix='snapshot-')as temporary:
   work=Path(temporary);sources=[]
@@ -26,6 +26,6 @@ def main():
   (out/'compile.log').write_text(result.stdout+result.stderr)
   if result.returncode:print(result.stdout+result.stderr);result.check_returncode()
   result=subprocess.run([str(work/'verify')],capture_output=True,text=True);same=all((ROOT/name).read_bytes()==data for name,data in before.items())
-  report={'status':'PASS'if result.returncode==0 and same else'FAIL','sourceUnchanged':same,'sourceHashes':{name:hashlib.sha256(data).hexdigest()for name,data in before.items()},'output':result.stdout+result.stderr,'limits':['Actual extracted six GameVC methods with real fractional vitals, effect timers and typed command decoding','Network/UI/arsenal/renderer adapters are explicit carriers; real WebSocket, physical placement and arsenal FIFO have separate gates','No authenticated original-site join, rendered device acceptance or retail1:1 claim']}
+  report={'status':'PASS'if result.returncode==0 and same else'FAIL','sourceUnchanged':same,'sourceHashes':{name:hashlib.sha256(data).hexdigest()for name,data in before.items()},'output':result.stdout+result.stderr,'limits':['Actual extracted GameVC methods with real fractional vitals, effect timers and typed command decoding','Network/UI/arsenal/renderer adapters are explicit carriers; real WebSocket, physical placement and arsenal FIFO have separate gates','No authenticated original-site join, rendered device acceptance or retail1:1 claim']}
   (out/'report.json').write_text(json.dumps(report,indent=2)+'\n');print(result.stdout+result.stderr,end='');result.check_returncode();assert same
 if __name__=='__main__':main()

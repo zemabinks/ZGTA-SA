@@ -19,6 +19,8 @@ enum NativeSAMPObjectMaterials {
     struct Texture {let image:Resource}
 }
 final class Carrier {
+    var installedSection: Resource?
+    var legacyInstalledStockSection: ObjectIdentifier?
     typealias Key=NativeSAMPObjectMaterials.TextureRequest
     var generation=0
     func fixedCJSourceIdentity()->String{"\(server?.value ?? "none")|\(generation)"}

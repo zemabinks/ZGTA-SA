@@ -7,6 +7,7 @@ import Darwin
 // This disposable host carrier is never linked into the App.
 final class OwnedWheelEntryProbe {
     let groundVehicle:NativeGroundVehicle
+    var entryFlightKit: [Float]?
     var pendingVehicleSnapshot:NativeOtherVehicles.Snapshot?
     var activeVehicleModel="900",camera=SIMD3<Float>.zero,heading:Float=0,vehiclePitch:Float=0,vehicleFallbackRoll:Float=0
     var currentVehicleID:String?="authored-owner"

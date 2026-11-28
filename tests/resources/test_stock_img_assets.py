@@ -42,19 +42,23 @@ def archive(path,rows):
 with tempfile.TemporaryDirectory(dir=OUT,prefix='generated-') as temporary:
     work=Path(temporary);first=work/'generated.img';second=work/'other.img'
     extension=dff+fixture.chunk(3)
+    uv_dff=fixture.chunk(43,fixture.chunk(1,struct.pack('<I',0)))+extension
     rows=[('panel.dff',dff,0,False),('extra.dff',extension,0,False),('child.txd',txd,0,False),('unique.txd',txd,0,False),
           ('bad.dff',struct.pack('<III',16,0xffffffff,0),0,False),('nonzero.txd',txd,0,True),
-          ('wholezero.txd',txd,1,False),('uv_anim.dff',fixture.chunk(43),0,False)]
+          ('wholezero.txd',txd,1,False),('oversized_tail.txd',txd,32,False),
+          ('uv_anim.dff',fixture.chunk(43),0,False),('uv_clump.dff',uv_dff,0,False),
+          ('uv_overrun.dff',struct.pack('<III',43,0xffffffff,0)+dff,0,False)]
     archive(first,rows);archive(second,[('child.txd',txd,0,False)])
     manifest={'schema':1,'models':[{'id':1000,'kind':'object','model':'panel','txd':'child','source':'data/test.ide','line':1},
                                 {'id':1001,'kind':'object','model':'extra','txd':'unique','source':'data/test.ide','line':2}],
               'parents':{},'vehicleDictionary':'vehicle','vehicleGenericFirst':True,
               'assets':{'child.txd':{'path':'unrelated/fallback.txd','bytes':12,'crc32':0,'sha256':'0'*64}}}
     index,stock,report=img.generate([first,second],manifest)
-    check(len(index['entries'])==3 and len(index['unavailable'])==4 and len(index['ambiguous'])==1)
+    check(len(index['entries'])==5 and len(index['unavailable'])==5 and len(index['ambiguous'])==1)
     check('child.txd' not in stock['assets'])
     check(report['modelsWithCompleteAssetMetadata']==1 and report['modelsMissingAssets'][0]['files']==['child.txd'])
-    for name,data in [('panel.dff',dff),('extra.dff',extension),('unique.txd',txd)]:
+    verified_files=[('panel.dff',dff),('extra.dff',extension),('unique.txd',txd),('uv_clump.dff',uv_dff),('wholezero.txd',txd)]
+    for name,data in verified_files:
         entry=next(item for item in index['entries'] if item['name']==name)
         check(entry['bytes']==len(data) and entry['sha256']==hashlib.sha256(data).hexdigest())
         check(entry['zeroTailBytes']==entry['allocatedBytes']-len(data))
@@ -89,7 +93,7 @@ with tempfile.TemporaryDirectory(dir=OUT,prefix='generated-') as temporary:
     finally:img.logical=original;first.write_bytes(base)
     config={'index':str(work/'index.json'),'archives':{'generated.img':str(first),'other.img':str(second)},'expected':{},'invalidIndexes':[]}
     img.write_json(config['index'],index)
-    for name,data in [('panel.dff',dff),('extra.dff',extension),('unique.txd',txd)]:
+    for name,data in verified_files:
         path=work/name;path.write_bytes(data);config['expected'][name]=str(path)
     for label,change in [('forged-range',lambda value:value['entries'][0].update(offset=value['entries'][0]['offset']+2048)),
                          ('forged-url',lambda value:value['entries'][0].update(path='../escape.dff')),

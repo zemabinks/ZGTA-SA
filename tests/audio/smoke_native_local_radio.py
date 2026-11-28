@@ -28,7 +28,7 @@ from tests.resources.native_raw_test_support import pinned_host_archive,bridge_m
 
 ROOT=Path(__file__).resolve().parents[2]
 NAMES=['NativeResourceManifest','NativeResourceStore','NativeRawResourceLease','NativeRawResourceStore',
-       'NativeRadioArchive','NativeRadioProgram','NativeRadioPCMWindow','NativeLocalRadioProvider','ServerAddress','NativeRadioPlayback']
+       'NativeRadioArchive','NativeRadioProgram','NativeOriginalRadioTimeline','NativeRadioPCMWindow','NativeLocalRadioProvider','ServerAddress','NativeRadioPlayback']
 SDK_NAMES=['NativeAppSettings','NativeRadioSelection','NativeVehicleRadio']
 
 
@@ -93,6 +93,7 @@ def main():
     source=source.replace('// ACTUAL_ADVANCE',function(playback,'    private func advance('))
     source=source.replace('// ACTUAL_FINISH',function(playback,'    private func finish('))
     source=source.replace('// ACTUAL_TUNE',function(vehicle,'    private func tune('))
+    source=source.replace('// ACTUAL_INSTALLED_STATIONS',function(vehicle,'    private func readInstalledStations('))
     source=source.replace('// ACTUAL_ROUTING_CANCEL_DIAL',function(vehicle,'    private func cancelDial('))
     source=source.replace('// ACTUAL_ENTER','\n'.join(function(vehicle,marker) for marker in
         ['    func enter(','    private func configureVehicleStation(','    private func cancelDial(']))

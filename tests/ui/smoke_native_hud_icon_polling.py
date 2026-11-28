@@ -16,11 +16,22 @@ code=fixture.read_text().split('@main private enum Main {')[0].replace('// ACTUA
 code+='''
 private final class Radar{func loadMap(server:ServerAddress){}}
 private extension HUD{var radar:Radar{Radar()};func loadFont(server:ServerAddress){}}
-private final class Renderer{}
+private final class RenderView { var accessibilityValue: String? }
+private final class Renderer {
+ let view = RenderView(), driving = false, drivingSpeed: Float = 0, installedWalkGrounded = true
+ let position = SIMD3<Float>.zero, vehicleWirePosition = SIMD3<Float>.zero
+ let installedResidency = (models: 0, placements: 0, bodies: 0)
+ let installedGameplayFrameCompleted = false, installedAvatarEncoded = false, installedSeatedDriverEncoded = false
+ let installedSeatedPassengerEncoded = false, installedRemoteAvatarsEncoded = 0, installedRoadVehiclesEncoded = 0
+}
 private struct Weapons{var selected=0}
 private struct Link{let timestamp:Double}
 private final class Controller{
  let server=ServerAddress("http://authored.invalid"),gameHUD=HUD(),renderer:Renderer?=Renderer(),weapons=Weapons()
+ enum World { case offline }
+ var installedWorld: World?, lastOfflineSave = 0.0
+ let installedWorldReady = false, recordIsolatedGameplay = false, airborneFrames = 0
+ func saveOfflinePosition() { fatalError("This development-server HUD probe must never save an offline game") }
  var lastHUD=0.0
  func tick(_ timestamp:Double){let link=Link(timestamp:timestamp)
 '''+prefix+'''
@@ -40,10 +51,21 @@ private final class Controller{
   guard c.gameHUD.weaponIcon.image?.value=="recovered-fist" else{fatalError("Recovered icon did not publish")}
   for n in 41...80{c.tick(Double(n)*0.2)}
   guard NativeResourceTransport.requests.count==2 else{fatalError("Ready icon repeatedly refetched by the visible HUD tick")}
+  // INSTALLED_ICON_CHECKS
   print("PASS actual idle HUD prefix plus actual icon owner: retry recovers and loaded/in-flight polls deduplicate; explicit image/store/radar/font boundaries, no UIKit/App/network/retail claim")
  }
 }
 '''
+installed_checks = '''
+  c.gameHUD.installedMedia = true
+  NativeHUDResources.shared.sprites["fist"] = UIImage(data:Data("img:disc-fist".utf8))
+  c.tick(20)
+  guard c.gameHUD.weaponIcon.image?.value == "disc-fist" else { fatalError("Installed fist ignored its resource source") }
+  c.gameHUD.loadWeaponIcon(server:c.server,weapon:25)
+  guard c.gameHUD.weaponIcon.image == nil, c.gameHUD.installedWeaponID == 25,
+        NativeResourceTransport.requests.count == 2 else { fatalError("Missing installed icon initiated a server download or kept a stale image") }
+''' if 'if installedMedia' in methods else ''
+code = code.replace('// INSTALLED_ICON_CHECKS', installed_checks)
 paths=[hud,controller,fixture,Path(__file__).resolve()];frozen={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in paths};out=base/str(time.time_ns());out.mkdir();(out/'Gate.swift').write_text(code)
 report=dict(status='RUNNING',startedAt=time.time(),root=str(root),expectHistoricalFailure=args.expect_old,inputHashes=frozen,scope='Literal actual visible HUD tick prefix and complete actual icon fields/source/load/deinit, with explicitly inert image/transport/store/radar/font/controller interfaces. Real main-queue and monotonic retry. No UIKit, real asset, socket, App or retail comparison.')
 def save():

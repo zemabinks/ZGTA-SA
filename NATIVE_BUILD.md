@@ -104,26 +104,25 @@ links the real C ABI against their SDKs. Cached libraries alone do not establish
 server interoperability. See [server compatibility](docs/development/SERVER_COMPATIBILITY.md)
 for the separately verified join/gameplay boundaries.
 
-### Install original models from Files
+### Install original resources from Files
 
-In the native app, open **Game → Game Files → Original Game Source**. Choose
-**Install / View Original Model** for the textured plant or **Install / View
-East Los Santos** for the bridge and road section. Tap **Select ISO** and pick
-your compatible original San Andreas PC installer disc image in Files. The app
-reads the installer cabinet on the phone. The map section temporarily extracts
-the disc’s world archive, so leave enough free space for that archive during
-import.
+Open **Game → Game Files → Install from Original ISO** in the native app.
+Choose the playable installation action and select a compatible original
+San Andreas PC installer ISO in Files. The app extracts and validates the
+cabinet and game archives on the device. Allow space for the temporary archives
+and the verified installation. Then open **Play Offline** from Game
+Files. Once installation succeeds, the saved world can reopen without the ISO
+or a Mac asset server.
 
-The map viewer places both models at their authored positions and rotations,
-loads their material textures and registers their original collision geometry.
-Drag to orbit and pinch to zoom. Each viewer reopens its own verified local
-installation after closing the app. You can disconnect the Mac and move the
-source ISO after a successful import. A complete free-roam world still requires
-a prepared installation.
+For SA-MP resources, import a locally supplied folder containing
+`SAMP.ide`, `SAMP.img` and `SAMPCOL.img`. **Add SA-MP Retail Textures From ISO**
+installs dictionaries the add-on references from the original disc. Use
+**Join SA-MP / open.mp** for compatible servers. Multiplayer requires a
+reachable server.
 
-The placement regression uses generated text and binary fixtures. The second
-command also exercises a compatible disc and its matching, locally extracted
-world archive. Keep both inputs outside the source checkout.
+The placement regression can run with generated fixtures. The regional
+import regression can also use a compatible disc and its matching local world
+archive. Keep game inputs and generated resources outside the tracked sources.
 
 ```sh
 python3 tests/resources/smoke_native_world_placement.py

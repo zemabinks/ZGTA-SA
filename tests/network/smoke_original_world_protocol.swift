@@ -43,6 +43,13 @@ check(visibility.near([["24",29,0]],serverTime:0,now:1300).count==1&&visibility.
 let hi=try NativeOriginalWorldProtocol.hello();check(hi["t"] as? String=="hi","hi");check((hi["c"] as? [String:Int])?.isEmpty==true,"no unimplemented AI capability");let browserHi=try NativeOriginalWorldProtocol.hello(supportsAIDriving:true);check((browserHi["c"] as? [String:Int])?["aidrive"]==1,"explicit implemented capability");check(hi["inventoryAck"]==nil,"no fake independent ACK")
 for build in ["", "20261110043x", "2026111004345"]{do{_ = try NativeOriginalWorldProtocol.hello(build:build);fatalError("invalidbuild")}catch{checks+=1}}
 check(NativeOriginalWorldProtocol.acceptsProtocol(38),"protocol38");check(!NativeOriginalWorldProtocol.acceptsProtocol(39),"new protocol rejected");check(!NativeOriginalWorldProtocol.acceptsProtocol(true),"bool protocol rejected");check(!NativeOriginalWorldProtocol.acceptsProtocol(nil),"unknown protocol")
+let defaultArrival = NativeOriginalWorldProtocol.defaultArrival
+check(defaultArrival.point == SIMD3(1154.13, -1771.15, 16.6) && defaultArrival.heading < 0, "unplaced browser arrival")
+let savedArrival = NativeOriginalWorldProtocol.initialArrival(spot: [2014, -1614, 12.5, 0.4])
+check(savedArrival.point == SIMD3(2014, -1614, 12.5) && savedArrival.heading == -0.4, "saved arrival coordinate and radians")
+for invalid: Any? in [nil, NSNull(), [1, 2, 3], [1, 2, 3, 4, 5], [true, 2, 3, 4], [1, 2, 3, "4"], [1, 2, 3, Double.infinity], [1, Double.greatestFiniteMagnitude, 3, 4]] {
+    check(NativeOriginalWorldProtocol.initialArrival(spot: invalid) == defaultArrival, "invalid spot uses browser arrival")
+}
 let live=try NativeOriginalWorldProtocol.liveURL(deviceID:String(repeating:"a",count:32));check(live.scheme=="wss" && live.host=="play.samp.directory","endpoint")
 check(live.query=="device="+String(repeating:"a",count:32),"device")
 for url in ["http://play.samp.directory", "https://play.samp.directory.attacker.invalid", "https://u:p@play.samp.directory", "https://play.samp.directory:444/"]{do{_ = try NativeOriginalWorldProtocol.origin(URL(string:url)!);fatalError("origin")}catch{checks+=1}}

@@ -29,7 +29,7 @@ final class FrameCarrier {
  final class Section {
   var encodeBody:(Encoder)throws->Void
   init(_ encodeBody:@escaping(Encoder)throws->Void){self.encodeBody=encodeBody}
-  func encode(encoder:Encoder,matrix:simd_float4x4,eye:SIMD3<Float>) throws {try encodeBody(encoder)}
+  func encode(encoder:Encoder,matrix:simd_float4x4,eye:SIMD3<Float>,hour:Float) throws {precondition(hour == 22.5);try encodeBody(encoder)}
  }
  final class Command {
   var error:Error?,handlers:[(Command)->Void]=[]
@@ -44,7 +44,7 @@ final class FrameCarrier {
  func encodeTransparentVehicles(_ rows:[Int],encoder:Encoder){events.append("standalone-vehicle");receivedVehicles=rows}
  func drawLegacyObjects(encoder:Encoder,matrix:simd_float4x4,eye:SIMD3<Float>){events.append("legacy-solid")}
  func encodeWorldAndVehicleSurfaces(vehicles:[Int],encoder:Encoder){precondition(deferredWorldSurfaces==[11]);events.append("surface-pass");receivedVehicles=vehicles}
- func run(){let matrix=matrix_identity_float4x4,eye=SIMD3<Float>.zero,delta:Float=0.02
+ func run(){let matrix=matrix_identity_float4x4,eye=SIMD3<Float>.zero,delta:Float=0.02,hour:Float=22.5
  ACTUAL_FRAME
  }
 }

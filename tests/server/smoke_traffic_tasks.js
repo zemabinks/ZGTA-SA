@@ -51,6 +51,24 @@ check(Math.hypot(...actor.pose.position.map((v,i)=>v-before[i]))===0,'Reversed c
 // separate open intersection/retail driving policy. The player is a real
 // task obstacle input, not a forced zero-speed or visibility callback.
 const largeBytes=square(200),largeGraph=new TrafficRoads(largeBytes,crc32(largeBytes)),observer=[50,20,13];
+// The same door input at 1.17s may arrive between two server broadcasts.
+// Older physical steps must retain the route speed when the next broadcast catches up.
+function doorStop(interval){
+ const simulation=make({graph:largeGraph});simulation.tick(0,[observer]);
+ const car=[...simulation.actors.values()][0];
+ for(let now=interval;now<=3000;now+=interval){
+  const doors=now>=1170?new Map([[car,1170]]):undefined;
+  simulation.tick(now,[observer],[],doors);
+ }
+ return car;
+}
+const fineStop=doorStop(10);
+for(const interval of [50,100,200,300,500]){
+ const coarseStop=doorStop(interval);
+ check(coarseStop.state.speed===0&&fineStop.state.speed===0,'Door did not finish braking');
+ check(Math.hypot(...coarseStop.pose.position.map((v,i)=>v-fineStop.pose.position[i]))<1e-8,
+  'A delayed server broadcast applied the door brake before input arrived');
+}
 const stopping=make({graph:largeGraph});stopping.tick(0,[observer]);actor=[...stopping.actors.values()][0];
 check(actor.pose.direction[0]>.99&&actor.pose.position[0]<150,'Straight braking fixture did not start before obstacle');
 const pedestrian={position:[160,0,13],length:1,width:.7};let peakSpeed=0;

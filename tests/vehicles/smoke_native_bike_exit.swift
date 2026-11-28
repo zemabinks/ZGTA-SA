@@ -6,7 +6,14 @@ final class ExitPlayback {enum State{case stood,seated};var state=State.seated;v
 struct ExitFeet {var position:SIMD3<Float>;var heading:Float}
 final class ExitCamera {var trace:((SIMD3<Float>,SIMD3<Float>,Float)->Float?)?;var resumedHeading:Float?;func resumeFoot(from:Int?,fallbackHeading:Float,fallbackPitch:Float)->SIMD2<Float>{SIMD2(resumedHeading ?? fallbackHeading,fallbackPitch)}}
 final class ExitPedestrian {func perform(_ clip:String,duration:Double){}}
-struct ExitVehicle {var id:String;var code:String;var work=0}
+struct ExitVehicle {
+ var id:String
+ var code:String
+ var work=0
+ var position=SIMD3<Float>.zero
+ var heading:Float=0,pitch:Float=0,roll:Float=0
+ var health=1000,damage=""
+}
 final class BikeExitRenderer {
  let groundVehicle:NativeGroundVehicle?,character:NativeCharacterController?
  let ownCameraVisibility=ExitOwner(),vehicleCoupling:ExitOwner?=ExitOwner(),gameCamera=ExitCamera(),pedestrian=ExitPedestrian()
@@ -24,6 +31,7 @@ final class BikeExitRenderer {
  var driving=true,drivingSpeed:Float=25,flightVerticalSpeed:Float=1,vehiclePitch:Float=0,vehicleFallbackRoll:Float=0,activeModelOrigin:Float=1
  var activeVehicleDamage="",pendingVehicleSnapshot:Int?,activeHandling:Int?,vehicleKind="bike"
  var climb:Int?,climbPhase:Int?,pendingClimbPull=false,pendingClimbDrop=false,airGrabTicks=0
+ var pendingClimbRelease:SIMD3<Double>?
  var ownRiderPrevious:Int?,ownRiderCapture:Int?,footAnimationFrame:Int?
  var footAirTime=0.0,footAirFall=0.0,footAirFell=false,footJumped=false,footJumpMinimum=0.0,footLaunchRemaining:Double?,footAirVelocity=SIMD2<Double>.zero
  var cameraPitch:Float=0,gameCameraFrame:Int?,cameraWasDriving=true,characterActive=false,crouching=true
@@ -73,8 +81,12 @@ final class ExitButton {var title="";func setTitle(_ text:String,for state:ExitB
 final class ExitHUD {var hidden=false;func updateVehicle(name:String?,speed:Float){hidden=name==nil}}
 final class ExitRadio {var stops=0;func stop(){stops+=1}}
 final class BikeExitController {
+ enum InstalledWorld { case offline }
  var renderer:BikeExitRenderer?,currentVehicle:ExitVehicle?=ExitVehicle(id:"bike",code:"522.0.0.0.")
  let network=ExitNetwork(),vehicleButton=ExitButton(),gameHUD=ExitHUD(),radio=ExitRadio()
+ var installedWorld:InstalledWorld?
+ var offlineVehicles:[ExitVehicle]=[]
+ var registeredCars:[ExitVehicle] { offlineVehicles }
  var drivingControls=true
  func setDrivingControls(_ on:Bool){drivingControls=on}
  // ACTUAL_CONTROLLER_EXIT
@@ -116,6 +128,22 @@ for model in ["522","481"]{for force in [0.0,100,2500]{for velocity:SIMD3<Double
  check(controller.network.packets.count==1 && losses.count<=1,"Duplicate forced exit replayed ownership/damage")
 }}}
 print("PASS actual bike Renderer/controller exit: \(checks) checks; real animation/motor/parked physics with explicit network and UI spies")
+
+do {
+ let app=try BikeExitRenderer(root:root,model:"481",library:library,profile:profiles[0]!)
+ let parked=app.vehicleWirePosition
+ let controller=BikeExitController()
+ controller.renderer=app
+ controller.installedWorld = .offline
+ let car=ExitVehicle(id:"car",code:"411.0.0.0.",position:SIMD3(5,20,1))
+ controller.currentVehicle=ExitVehicle(id:"bike",code:"481.0.0.0.")
+ controller.offlineVehicles=[car,controller.currentVehicle!]
+ controller.leave(nil)
+ check(controller.offlineVehicles.count==2 && controller.offlineVehicles[0].position==car.position &&
+       controller.offlineVehicles[1].position==parked && app.remoteVehicles.map(\.id)==["car","bike"],
+       "Offline BMX dismount replaced the other parked vehicle or lost the updated bike")
+ check(controller.network.packets.isEmpty,"Offline BMX dismount emitted a network exit")
+}
 
 for model in ["420","522","481","430","519","487"]{for wasAlive in [true,false]{
  let app=try BikeExitRenderer(root:root,model:model,library:library,profile:profiles[0]!)

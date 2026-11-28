@@ -64,9 +64,9 @@ private final class Harness {
   for y in 0..<128{for x in 0..<256{let value=x<128 ? first:second,p=(y*2048+x)*4;for k in 0..<4{pixels[p+k]=value[k]}}}
   return try texture(2048,128,pixels)
  }
- private func mesh(_ texture:MTLTexture,_ z:Float,_ layer:Float=0)throws->Mesh {
+ private func mesh(_ texture:MTLTexture,_ z:Float,_ layer:Float=0,presence:UInt8=255)throws->Mesh {
   let positions:[SIMD4<Float>]=[SIMD4(-1,-1,z,1),SIMD4(3,-1,z,1),SIMD4(-1,3,z,1)]
-  let vertices=positions.map{NativeVertex(position:$0,uvLayer:SIMD4(0.5,0.5,layer,0),tint:SIMD4(repeating:1),dusk:SIMD4(repeating:1))},indices:[UInt32]=[0,1,2]
+  let vertices=positions.map{NativeVertex(position:$0,uvLayer:SIMD4(0.5,0.5,layer,0),tint:SIMD4(repeating:1),dusk:SIMD4(1,1,1,Float(presence)/255))},indices:[UInt32]=[0,1,2]
   guard let v=device.makeBuffer(bytes:vertices,length:vertices.count*MemoryLayout<NativeVertex>.stride),let i=device.makeBuffer(bytes:indices,length:12)else{throw Failed.check("mesh buffers")}
   return Mesh(vertices:v,indices:i,indexCount:3,atlas:texture)
  }
@@ -181,6 +181,46 @@ private final class Harness {
   }
   try close(sharp,SIMD4(0,64,191,255),"HD opaque prefix and unmapped base transparent suffix coexist")
   _=try render{e in for range in [NativeWorldDrawPlan.Range(start:-1,count:3),.init(start:1,count:3),.init(start:0,count:4),.init(start:Int.max,count:3)] {try check(!encodeWorldSurface(mesh:solid,range:range,uniforms:uniforms(solid),native:nil,clear:false,encoder:e),"Invalid GPU range rejected before encoding")}}
+  // Exercise the actual generic mesh encoder with a nonzero index offset.
+  let rangeTexture=try atlas([255,0,0,255],[0,255,0,255])
+  var rangeVertices:[NativeVertex]=[]
+  for layer:Float in [0,1] {for p:SIMD4<Float> in [SIMD4(-1,-1,0.5,1),SIMD4(3,-1,0.5,1),SIMD4(-1,3,0.5,1)] {
+   rangeVertices.append(.init(position:p,uvLayer:SIMD4(0.5,0.5,layer,0),tint:SIMD4(repeating:1),dusk:SIMD4(repeating:1)))
+  }}
+  let rangeIndices:[UInt32]=[0,1,2,3,4,5]
+  let rangeMesh=Mesh(vertices:device.makeBuffer(bytes:rangeVertices,length:rangeVertices.count*MemoryLayout<NativeVertex>.stride)!,indices:device.makeBuffer(bytes:rangeIndices,length:24)!,indexCount:6,atlas:rangeTexture)
+  for (start,color) in [(0,SIMD4<UInt8>(255,0,0,255)),(3,SIMD4<UInt8>(0,255,0,255))] {
+   let pixel=try render{e in e.setRenderPipelineState(pipeline);draw(mesh:rangeMesh,cellSize:128,matrix:matrix_identity_float4x4,encoder:e,ranges:[.init(start:start,count:3)])}
+   try close(pixel,color,"Actual far range byte offset")
+  }
+  let empty=try render{e in e.setRenderPipelineState(pipeline);draw(mesh:rangeMesh,cellSize:128,matrix:matrix_identity_float4x4,encoder:e,ranges:[])}
+  try close(empty,SIMD4(0,0,0,255),"Fully replaced far mesh submits no triangles")
+  let timedTexture=try atlas([255,255,255,255],[0,0,0,255])
+  let sharpDescriptor=oldDescriptor.copy() as! MTLRenderPipelineDescriptor
+  sharpDescriptor.fragmentFunction=library.makeFunction(name:"worldSharpFragment")
+  let sharpLegacy=try device.makeRenderPipelineState(descriptor:sharpDescriptor)
+  func timed(_ presence:UInt8,_ night:Float,_ path:Int)throws->SIMD4<UInt8> {
+   let value=try mesh(timedTexture,0.5,presence:presence)
+   var u=uniforms(value);u.settings.z=night
+   return try render{e in
+    if path<2 {
+     e.setRenderPipelineState(path==0 ? oldPipeline:sharpLegacy)
+     e.setVertexBuffer(value.vertices,offset:0,index:0);e.setVertexBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
+     e.setFragmentBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1);e.setFragmentTexture(timedTexture,index:0)
+     if path==1{try native.bind(encoder:e,queue:queue)}
+     e.drawIndexedPrimitives(type:.triangle,indexCount:3,indexType:.uint32,indexBuffer:value.indices,indexBufferOffset:0)
+    }else{
+     try check(encodeWorldSurface(mesh:value,range:.init(start:0,count:3),uniforms:u,native:path==3 ? native:nil,clear:false,encoder:e),"Timed indexed surface")
+    }
+   }
+  }
+  for path in 0..<4 {for night:Float in [0,0.49,0.5,1] {
+   let both=try timed(255,night,path);try check(both.x>0 || both.y>0 || both.z>0,"Timed-model positive control was empty")
+   for presence:UInt8 in [0,1,2] {
+    let visible=presence==2 ? night<0.5:night>=0.5
+    try close(try timed(presence,night,path),visible ? both:SIMD4(0,0,0,255),"Time-specific world model, shader path \(path), flag \(presence), night \(night)")
+   }
+  }}
   return ["status":"PASS","gpu":"PASS","device":device.name,"checks":checks,"renders":renders,"scope":"Authored surfaces, actual production range/encoder/order/pipeline statements, real Metal; no installed scene, water/particle sorting or retail claim"]
  }
 }

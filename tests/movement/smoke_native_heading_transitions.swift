@@ -7,6 +7,22 @@ import simd
     static func main() throws {
         let root=URL(fileURLWithPath:CommandLine.arguments[1])
         var report:[[String:Any]]=[],checks=0,largestBefore=0.0,largestAfter=0.0,frames=0
+        let facing = ServerFacing()
+        var stick = NativeFootLocomotion.Input();stick.stick=SIMD2(0,1)
+        for _ in 0..<30 { _=facing.footLocomotion.update(delta:1/60,input:stick) }
+        let pace=facing.footLocomotion.reportedRatio
+        precondition(pace>0)
+        facing.setLegacyPlayerFacing(-.pi/2)
+        precondition(distance(facing.footLocomotion.heading,-.pi/2)<0.00001 && facing.footLocomotion.reportedRatio==pace)
+        let velocity=SIMD3<Double>(0.8,4,-2)
+        facing.personalFlight.wear(true);facing.personalFlight.takeOff(heading:.pi/2,velocity:velocity)
+        facing.setLegacyPlayerFacing(.pi/3)
+        precondition(distance(facing.personalFlight.heading,-.pi/3)<0.00001 && facing.personalFlight.linearVelocity==velocity)
+        let active=facing.actorHeading
+        facing.setLegacyPlayerFacing(.nan);precondition(facing.actorHeading==active)
+        facing.driving=true;facing.setLegacyPlayerFacing(-1);precondition(facing.actorHeading==active)
+        facing.driving=false;facing.climb=1;facing.setLegacyPlayerFacing(-1);precondition(facing.actorHeading==active)
+        checks+=6
         for hz in [30,60,120] {
             for start in [0.0,Double.pi/2,359*Double.pi/180,-179*Double.pi/180] {
                 let foot=NativeFootLocomotion(),flight=NativePersonalFlightController(),handoff=NativeHeadingContinuity()

@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import Foundation
+import simd
+
+struct TrailerTestFailure: Error, CustomStringConvertible { let description: String }
+let address = CommandLine.arguments[1]
+let coordinates = try NativeSAMPVehicleCoordinates(metadata: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[3])))
+let installation = try NativeSAMPProtocol.installationID(source: Data("0123456789ABCDEFGHIJ".utf8))
+func exercise(_ version: NativeSAMPProtocol.Version, towTruck: Bool) throws -> [String: Any] {
+    let profile = version == .dl ? "dl" : "037"
+    let cabModel = towTruck ? 525 : 403
+    let loadModel = towTruck ? 411 : 435
+    let driverName = (towTruck ? "TowHook_" : "TowDriver_") + profile
+    let driver = NativeSAMPClient(address: address, nickname: driverName, version: version, installationID: installation)
+    let observer = NativeSAMPClient(address: address, nickname: "TowViewer_" + profile, version: version, installationID: installation)
+    let input = NativeSAMPWorldConnection(client: driver, vehicleCoordinates: coordinates)
+    let view = NativeSAMPWorldConnection(client: observer, vehicleCoordinates: coordinates)
+    var rows = [RemoteVehicle](), phase = "stream both original models"
+    var errors = [String]()
+    driver.onStatus = { errors.append($0) }; observer.onStatus = { errors.append($0) }
+    driver.onClass = { _ in driver.requestSpawn() }; observer.onClass = { _ in observer.requestSpawn() }
+    var observedLinks = [NativeCouplingLink]()
+    view.onEvent = { event in
+        if let links = event["links"] as? [NativeCouplingLink] { observedLinks = links }
+    }
+    view.onVehicles = { rows = $0 }
+    driver.connect(automaticPolling: false); observer.connect(automaticPolling: false)
+    defer { driver.disconnect(); observer.disconnect(); withExtendedLifetime(view) {} }
+    let foot = NativeSAMPProtocol.Foot(position: SIMD3(1510,-1720,13.5), heading: 0)
+    var tick = -Double.infinity, driving = false
+    var submit: () -> Void = {}
+    func until(_ predicate: () -> Bool) throws {
+        let end = ProcessInfo.processInfo.systemUptime + 16
+        while !predicate() && ProcessInfo.processInfo.systemUptime < end {
+            driver.poll(); observer.poll()
+            let now = ProcessInfo.processInfo.systemUptime
+            if now-tick > 0.07 {
+                if !driving { _ = driver.sendFoot(foot) }
+                _ = observer.sendFoot(foot); submit(); tick = now
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.004))
+        }
+        guard predicate() else { throw TrailerTestFailure(description: "\(profile) \(phase) \(errors.suffix(4)); driver \(driver.vehicles), observer \(observer.vehicles)") }
+    }
+    try until { driver.state == .spawned && observer.state == .spawned && rows.contains { $0.code.hasPrefix("\(loadModel).") } && driver.vehicles.values.contains { $0.model == loadModel } }
+    guard let cab = driver.vehicles.values.first(where: { $0.model == cabModel }), let trailer = driver.vehicles.values.first(where: { $0.model == loadModel }) else {
+        throw TrailerTestFailure(description:"Missing original vehicle")
+    }
+    driving = true
+    let rotation = try NativeSAMPVehicleCoordinates.rotation(heading: 0.42, pitch: -0.12, roll: 0.08)
+    var root = trailer.position + SIMD3<Float>(3,-1,0.4)
+    let cabBody = try coordinates.body(cab.position, model: cabModel, rotation: SIMD4(1,0,0,0))
+    func position() { _ = input.send(["t":"me","driving":true,"vehicle":String(cab.id),"x":cabBody.x,"y":cabBody.y,"z":cabBody.z,"health":1000,"life":100,"rotation":[1,0,0,0]]) }
+    guard driver.enterVehicle(cab.id) else { throw TrailerTestFailure(description:"Driver entry failed") }
+    submit = position
+    phase = "remote driver"; try until { driver.localID.flatMap { observer.players[$0]?.vehicle } == cab.id }
+    driver.sendChat("/attach")
+    phase = "scripted attachment"; try until { driver.vehicles[cab.id]?.trailerID == trailer.id }
+    var body = try coordinates.body(root, model: loadModel, rotation: rotation)
+    submit = {
+        position()
+        _ = input.sendTrailerBody(.init(id:trailer.id,position:body,rotation:rotation,velocity:SIMD3(0.03,0,0),angularVelocity:SIMD3(0,0,0.01)),cab:cab.id)
+    }
+    func observed() -> Bool {
+        guard let row=rows.first(where: { $0.id == String(trailer.id) }) else { return false }
+        let link = NativeCouplingLink(parent:String(cab.id), trailer:String(trailer.id), kind:towTruck ? "tow":"trailer")
+        return observedLinks.contains(link) && row.externallyTowed && simd_distance(row.position,body)<0.01 && abs(row.heading-0.42)<0.002 && abs(row.pitch+0.12)<0.002 && abs(row.roll-0.08)<0.002
+    }
+    phase = "remote trailer body and full rotation"; try until(observed)
+    guard let own = driver.vehicles[trailer.id], simd_distance(own.position, root) < 0.001 else {
+        throw TrailerTestFailure(description: "Driver retained a stale trailer model origin")
+    }
+    driver.sendChat("/detach")
+    phase = "scripted release"; try until { driver.vehicles[cab.id]?.trailerID == nil && observer.vehicles[cab.id]?.trailerID == nil }
+    guard driver.changeDriverTrailer(cab:cab.id,trailer:trailer.id) else {throw TrailerTestFailure(description:"Driver could not reacquire hitch")}
+    root.x += 8
+    body = try coordinates.body(root,model:loadModel,rotation:rotation)
+    phase = "driver acquired and moved trailer"; try until(observed)
+    guard driver.changeDriverTrailer(cab:cab.id,trailer:nil) else {throw TrailerTestFailure(description:"Driver could not release hitch")}
+    phase = "driver released"; try until { observer.vehicles[cab.id]?.trailerID == nil && rows.first(where: { $0.id==String(trailer.id) })?.externallyTowed == false }
+    guard driver.changeDriverTrailer(cab:cab.id,trailer:trailer.id) else { throw TrailerTestFailure(description:"Cannot reattach before driver leaves") }
+    phase = "observer sees controlled trailer before driver exit"; try until(observed)
+    submit = {}; driving = false
+    phase = "departed driver releases remote trailer control"
+    try until {
+        guard let id = driver.localID, observer.players[id]?.occupancy == .onFoot else { return false }
+        return rows.first(where: { $0.id == String(trailer.id) })?.externallyTowed == false
+    }
+    return ["driverExitReleasedControl":true,"profile":profile,"cab":cab.model,"trailer":trailer.model,"observedMetres":8,"scriptedAttachDetach":true,"driverAttachDetach":true]
+}
+let results = try [false,true].flatMap { tow in try [exercise(.v037,towTruck:tow),exercise(.dl,towTruck:tow)] }
+try JSONSerialization.data(withJSONObject: results, options:.prettyPrinted).write(to:URL(fileURLWithPath:CommandLine.arguments[2]), options:.atomic)
+print(results)

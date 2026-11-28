@@ -120,6 +120,13 @@ func reentrantTrafficConfiguration(){
 func connected(){
  print("WIRE original join phase");fflush(stdout)
  let client=NativeMultiplayerClient(server:server,flavor:flavor);clients.append(client)
+ check(!client.needsOriginalArrivalPose,"Disconnected client cannot publish an arrival")
+ client.onTeleport={point,heading in
+  guard readyCount==0 else{return}
+  check(client.needsOriginalArrivalPose && !client.isReady && point==SIMD3(1,2,3),"Validated hello exposes only the arrival path")
+  client.sendPosition(SIMD3(99,99,99),heading:0,moving:true,running:false)
+  client.sendPosition(point,heading:heading ?? 0,moving:false,running:false,originalArrival:true)
+ }
  client.onOriginalCommand={packet in
   guard packet["t"]as?String=="gangs"else{return}
   trafficCrews+=1
@@ -180,7 +187,7 @@ func connected(){
  }
  client.onConnectionState={state in
   guard state == .ready else{return};readyCount+=1
-  check(client.usesClientOwnedWeapons&&client.inventoryConnection==nil&&client.reserveShot()==nil,"Original explicit owner without ACK")
+  check(!client.needsOriginalArrivalPose && client.usesClientOwnedWeapons&&client.inventoryConnection==nil&&client.reserveShot()==nil,"Original explicit owner without ACK")
   if readyCount==1 {
    check(trafficKinds==[4,9,33,36,34,37,6,31,5]&&trafficLevels==[1,3,2],"Typed traffic delivery/configuration order")
    check(trafficCrews==1,"Original traffic crew configuration was swallowed")
@@ -212,7 +219,7 @@ func badVersion(){
  client.connect()
 }
 let guest=NativeMultiplayerClient(server:server,flavor:flavor);clients.append(guest)
-guest.onAuthenticationRequired={auth+=1;check(auth==1 && !guest.isReady&&guest.state == .stopped,"Guest login cannot bypass service");guest.onAuthenticationRequired=nil;badVersion()}
+guest.onAuthenticationRequired={auth+=1;check(auth==1 && !guest.isReady && !guest.needsOriginalArrivalPose && guest.state == .stopped,"Guest login cannot bypass service");guest.onAuthenticationRequired=nil;badVersion()}
 print("WIRE guest phase");fflush(stdout)
 guest.connect()
 DispatchQueue.main.asyncAfter(deadline:.now()+20){fatalError("Native original fixture timeout")}

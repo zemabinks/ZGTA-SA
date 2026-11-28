@@ -9,7 +9,7 @@ from tests.vehicles.smoke_native_vehicle_transparency import block
 def main():
  p=argparse.ArgumentParser();p.add_argument('--require-gpu',action='store_true');args=p.parse_args()
  out=ROOT/'local-only/research/world-transparency-147/gpu'/str(time.time_ns());out.mkdir(parents=True)
- names=['WorldBinary.swift','NativeWorldSharpLayout.swift','NativeWorldSharpManifest.swift','NativeWorldSharpTextures.swift','NativeWorldDrawPlan.swift','NativeWeaponFlash.swift']
+ names=['WorldBinary.swift','NativeWorldSharpLayout.swift','NativeWorldSharpManifest.swift','NativeWorldSharpTextures.swift','NativeWorldDrawPlan.swift','NativeWorldLOD.swift','NativeWeaponFlash.swift']
  files=[ROOT/'ios/App'/n for n in names]+[ROOT/'ios/App/NativeWorldRenderer.swift',ROOT/'ios/App/WorldShaders.metal',ROOT/'ios/App/NativeVehicleRig.swift',Path(__file__),Path(__file__).with_suffix('.swift')]
  hashes={str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest()for p in files}
  renderer=(ROOT/'ios/App/NativeWorldRenderer.swift').read_text();rig=(ROOT/'ios/App/NativeVehicleRig.swift').read_text();source=Path(__file__).with_suffix('.swift').read_text()
@@ -24,7 +24,7 @@ def main():
  (out/'main.swift').write_text(source)
  shader=(ROOT/'ios/App/WorldShaders.metal').read_text()+'''\nfragment half4 vehiclePaintABIProbe(Raster in [[stage_in]],constant float4 &paint [[buffer(3)]]) {return half4(paint);}\n'''
  (out/'production.metal').write_text(shader)
- command=['xcrun','swiftc','-parse-as-library','-j','1','-whole-module-optimization','-num-threads','1','-Onone','-module-cache-path',str(out/'modules'),*[str(ROOT/'ios/App'/n)for n in names],str(out/'main.swift'),'-o',str(out/'probe')]
+ command=['xcrun','swiftc','-parse-as-library','-j','1','-whole-module-optimization','-num-threads','1','-Onone','-module-cache-path',str(out.parent/'modules'),*[str(ROOT/'ios/App'/n)for n in names],str(out/'main.swift'),'-o',str(out/'probe')]
  with(out/'compile.log').open('w')as log:r=subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,timeout=300)
  if r.returncode:print((out/'compile.log').read_text()[-9000:]);r.check_returncode()
  with(out/'runtime.log').open('w')as log:r=subprocess.run([str(out/'probe'),str(out),*(['--require-gpu']if args.require_gpu else[])],stdout=log,stderr=subprocess.STDOUT,timeout=180)

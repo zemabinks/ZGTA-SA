@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+@main enum ForwardJumpSmoke {
+ static func main() throws {
+  let root=URL(fileURLWithPath:CommandLine.arguments[1])
+  let output=URL(fileURLWithPath:CommandLine.arguments[2])
+  let legacy=CommandLine.arguments.dropFirst(3).contains("legacy")
+  var rows=[[String:Any]](),differences=0
+  for hz in [15,30,60,120,144] {
+   for angle in [0.0,Double.pi/2,Double.pi,-Double.pi/2] {
+    for kind in ["open","front-beam","rear-beam","disabled-beam","high-beam","vehicle-beam","ped-beam"] {
+     let task=try ClimbRuntimeHarness(root:root,top:0.1,depth:2)
+     task.footLaunchRemaining=nil
+     let feet=SIMD3<Float>(50,0,0)
+     task.character!.reset(feet:feet,active:true,grounded:true)
+     task.actorHeading=Float(angle);task.heading=Float(angle);task.footLocomotion.reset(heading:angle)
+     let forward=SIMD3<Float>(Float(sin(angle)),0,Float(-cos(angle)))
+     let origin=SwiftRapierWorld.gtaToRapier(feet)
+     if kind != "open" {
+      let height:Float=kind == "high-beam" ? 3.5:1.85
+      let direction:Float=kind == "rear-beam" ? -1:1
+      let position=origin+forward*(0.48*direction)+SIMD3(0,height,0)
+      let rotation=simd_quatf(angle:Float(-angle),axis:SIMD3(0,1,0))
+      let body=kind == "vehicle-beam" ? task.world.addBody(kind:.kinematicPosition,position:position,rotation:rotation):nil
+      let beam=task.world.addBox(halfExtents:SIMD3(2,0.025,0.035),body:body,position:body == nil ? position:.zero,rotation:body == nil ? rotation:simd_quatf(ix:0,iy:0,iz:0,r:1))!
+      task.world.setColliderGroups(beam,collision:0x0087ffff,solver:0xffffffff)
+      task.world.setColliderQueryMetadata(beam,surface:2,material:kind == "ped-beam" ? 62:17)
+      if body != nil {task.character!.otherColliders.insert(beam)}
+      if kind == "disabled-beam" {task.world.setCollider(beam,enabled:false)}
+      // Removed only after the actual launch query/motion is observed.
+      // This authored boundary isolates in-air force from later beam contact.
+      task.launchBeam=beam
+     }
+     task.world.step()
+     let excluded:Set<UInt64>=[task.character!.queries.walker,task.character!.queries.probe]
+     let forwardHits=task.world.sphereIntersections(center:origin+forward*0.25+SIMD3(0,1.85,0),radius:0.25,flags:8,excludingColliders:excluded).filter{$0.material != 62}
+     let expectVertical=kind == "front-beam" || kind == "vehicle-beam"
+     precondition(!forwardHits.isEmpty == expectVertical,"Forward-sphere fixture geometry did not match its control")
+     precondition(task.character!.hasJumpClearance(feet:feet),"The separate raised body clearance must remain free")
+     task.jump()
+     precondition(task.footLaunchRemaining != nil,"Actual input did not start its actual original CLP launch")
+     for _ in 0..<hz {
+      _=task.frame(1/Double(hz))
+      if task.launchMotorRows.count>=8 {break}
+     }
+     precondition(task.climb==nil,"This is an unaccepted ledge, not a rooted climb task")
+     guard let launch=task.firstLaunch,let clips=task.firstLaunchClips else{preconditionFailure("No actual first launch tick")}
+     precondition(task.launchMotorRows.count>=8)
+     let speed=hypot(launch.x,launch.y)
+     let velocityCorrect=expectVertical ? speed<0.000001:speed>4.9
+     let poseCorrect=expectVertical ? clips.contains("ped/climb_jump") && !clips.contains("ped/jump_glide"):clips.contains("ped/jump_glide") && !clips.contains("ped/climb_jump")
+     let profile=Array(task.launchMotorRows.prefix(8))
+     let expectedAcceleration=expectVertical ? 13.0:20.0
+     var forceCorrect=true
+     for index in 1..<profile.count {
+      // Keep the already-tested motor's velocity drag. This gate verifies
+      // which task force reaches it, not a drag-free substitute trajectory.
+      let expectedVelocity=NativeCharacterMotor.gravity(profile[index-1][1],1/60,acceleration:expectedAcceleration)
+      forceCorrect = forceCorrect && abs(profile[index][1]-expectedVelocity)<0.000000001
+     }
+     precondition(abs(launch.z-6.07)<0.000001,"Unrelated vertical launch impulse changed")
+     if !expectVertical {precondition(velocityCorrect && poseCorrect && forceCorrect,"Normal launch control changed")}
+     let differs = !velocityCorrect || !poseCorrect || !forceCorrect
+     if differs{differences += 1}
+     var retirement="normal-second-jump"
+     if kind == "front-beam" {
+      // Health is an authored server-acknowledgement boundary in this CPU
+      // carrier. The actual foot task must stop the upward assist on death.
+      retirement="death"
+      task.health=0
+      let start=task.launchMotorRows.count
+      for _ in 0..<hz {
+       _=task.frame(1/Double(hz))
+       if task.launchMotorRows.count>=start+4 {break}
+      }
+      for index in start..<task.launchMotorRows.count {
+       let expected=NativeCharacterMotor.gravity(task.launchMotorRows[index-1][1],1/60,acceleration:20)
+       precondition(abs(task.launchMotorRows[index][1]-expected)<0.000000001,"Dead foot owner retained obstacle-jump assistance")
+      }
+     } else {
+      for _ in 0..<(5*hz) {
+       let state=task.frame(1/Double(hz))
+       if state.grounded && task.footAirTime==0 && task.footAnimator?.busy==false {break}
+      }
+      precondition(task.character!.state.grounded && task.footAirTime==0 && task.footAnimator?.busy==false,"Jump did not complete its actual landing task")
+      task.firstLaunch=nil;task.firstLaunchClips=nil;task.launchMotorRows=[]
+      task.jump()
+      precondition(task.footLaunchRemaining != nil,"Normal second jump did not accept actual input")
+      for _ in 0..<hz {
+       _=task.frame(1/Double(hz))
+       if task.launchMotorRows.count>=4 {break}
+      }
+      guard let second=task.firstLaunch,let secondClips=task.firstLaunchClips else{preconditionFailure("No normal second launch")}
+      precondition(hypot(second.x,second.y)>4.9 && secondClips.contains("ped/jump_glide") && !secondClips.contains("ped/climb_jump"),"Obstacle-jump pose or velocity leaked into a normal second jump")
+      for index in 1..<task.launchMotorRows.count {
+       let expected=NativeCharacterMotor.gravity(task.launchMotorRows[index-1][1],1/60,acceleration:20)
+       precondition(abs(task.launchMotorRows[index][1]-expected)<0.000000001,"Obstacle-jump assistance leaked past normal landing/relaunch")
+      }
+     }
+     rows.append(["hz":hz,"heading":angle,"kind":kind,"forwardSphereHits":forwardHits.count,"expectedObstacleJump":expectVertical,"actualInitialHorizontalSpeed":speed,"actualVerticalLaunch":launch.z,"actualLaunchClips":clips,"actualMotorRows":profile,"velocityCorrect":velocityCorrect,"poseCorrect":poseCorrect,"forceCorrect":forceCorrect,"retirement":retirement,"retirementChecked":true,"differs":differs])
+    }
+   }
+  }
+  let report:[String:Any]=["status":differences>0 ? "ACTUAL_NATIVE_FORWARD_JUMP_DIFFERENCES":"PASS","cases":rows,"differences":differences,"scope":"Actual byte-preserved Renderer, local original CLP, native controller/motor and Rapier. Authored beam removal after actual launch admission isolates later physical gravity. Pinned community reconstruction establishes this contract; no original-PC timing, complete collision policy, normal App, hardware or full1:1 acceptance."]
+  try JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]).write(to:output)
+  print("Actual forward jump:",rows.count,"cases;",differences,"differences")
+  precondition(differences==(legacy ? 40:0),"Unexpected actual-owner result")
+  exit(differences>0 ? 42:0)
+ }
+}

@@ -7,6 +7,10 @@ private final class UIImage:NSObject {
  init?(data:Data){guard let s=String(data:data,encoding:.utf8),s.hasPrefix("img:")else{return nil};value=String(s.dropFirst(4));super.init()}
 }
 private final class IconView {var image:UIImage?}
+private final class NativeHUDResources {
+ static let shared = NativeHUDResources()
+ var sprites: [String: UIImage] = [:]
+}
 private struct ServerAddress {
  let url:URL
  init(_ value:String){url=URL(string:value)!}
@@ -37,6 +41,8 @@ private enum NativeResourceTransport {
  }
 }
 private final class HUD {
+ var installedMedia = false
+ var installedWeaponID = 0
  let weaponIcon=IconView()
  // ACTUAL_FIELDS
  // ACTUAL_METHODS
