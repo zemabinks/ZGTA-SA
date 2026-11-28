@@ -7,30 +7,31 @@ ROOT=Path(__file__).resolve().parents[2]
 base=ROOT/'local-only/research/hud-icon-polling';base.mkdir(parents=True,exist_ok=True);owner=ROOT
 p=argparse.ArgumentParser();p.add_argument('--root',type=Path,default=owner);p.add_argument('--expect-old',action='store_true');args=p.parse_args();root=args.root.resolve()
 assert os.getpriority(os.PRIO_PROCESS,0)==15
-sys.path.insert(0,str(root));from tests.ui.smoke_native_weapon_icons import block
+sys.path.insert(0,str(root));from tests.ui.smoke_native_weapon_icons import block,installed_icon_owner
 hud=root/'ios/App/NativeGameHUD.swift';controller=root/'ios/App/NativeGameViewController.swift';fixture=root/'tests/ui/smoke_native_weapon_icons.swift';s=hud.read_text();start=s.index('final class NativeGameHUD:');s=s[start:]
 fields=s[s.index('    private var weapon'):s.index('    private var wantedLevel')].replace('private ','')
 methods=block(s,'    private func weaponIconSource(')+'\n'+block(s,'    func loadWeaponIcon(')+'\n'+block(s,'    deinit ')
+methods+=installed_icon_owner(s)
 c=controller.read_text();start=c.index('        if link.timestamp - lastHUD > 0.1, let renderer {');end=c.index('            status.expireIfNeeded()',start);prefix=c[start:end]+'        }'
+# Isolated QA accessibility diagnostics use a full renderer and network session.
+# Keep the actual HUD cadence and media calls in this asset-free fixture.
+diagnostics='            if installedWorldReady, recordIsolatedGameplay {'
+if diagnostics in prefix:
+    prefix=prefix.replace(block(prefix,diagnostics),'',1)
 code=fixture.read_text().split('@main private enum Main {')[0].replace('// ACTUAL_FIELDS',fields).replace('// ACTUAL_METHODS',methods)
 code+='''
 private final class Radar{func loadMap(server:ServerAddress){}}
 private extension HUD{var radar:Radar{Radar()};func loadFont(server:ServerAddress){}}
-private final class RenderView { var accessibilityValue: String? }
-private final class Renderer {
- let view = RenderView(), driving = false, drivingSpeed: Float = 0, installedWalkGrounded = true
- let position = SIMD3<Float>.zero, vehicleWirePosition = SIMD3<Float>.zero
- let installedResidency = (models: 0, placements: 0, bodies: 0)
- let installedGameplayFrameCompleted = false, installedAvatarEncoded = false, installedSeatedDriverEncoded = false
- let installedSeatedPassengerEncoded = false, installedRemoteAvatarsEncoded = 0, installedRoadVehiclesEncoded = 0
-}
+private final class Renderer {}
 private struct Weapons{var selected=0}
 private struct Link{let timestamp:Double}
 private final class Controller{
  let server=ServerAddress("http://authored.invalid"),gameHUD=HUD(),renderer:Renderer?=Renderer(),weapons=Weapons()
  enum World { case offline }
  var installedWorld: World?, lastOfflineSave = 0.0
- let installedWorldReady = false, recordIsolatedGameplay = false, airborneFrames = 0
+ let sessionPlayable = false
+ func updateWorldLoading(renderer:Renderer) {}
+ func refreshInstalledParking(_ renderer:Renderer) {}
  func saveOfflinePosition() { fatalError("This development-server HUD probe must never save an offline game") }
  var lastHUD=0.0
  func tick(_ timestamp:Double){let link=Link(timestamp:timestamp)

@@ -72,8 +72,9 @@ def synthetic(**change):
     data += floats([0., .5, 0., 1., .5, 0., 0., .5, 1.])
     texture = chunk(6, chunk(1, pack('I', 0x1106)) + chunk(2, b'custom_skin\0') +
                     chunk(2, b'skin_alpha\0') + chunk(3))
+    material_plugins = change.get('material_plugins', b'')
     material = chunk(7, chunk(1, pack('I4BII3f', 7, 20, 12, 13, 60, 0, 1, .75, .25, .5)) +
-                     texture + chunk(3))
+                     texture + chunk(3, material_plugins))
     material_list = chunk(8, chunk(1, pack('Iii', 2, -1, change.get('material_reference', 0))) + material)
     used = change.get('used_bones', [0, 1])
     skin = pack('4B', 2, len(used), change.get('max_weights', 2), 0) + bytes(used)
@@ -91,6 +92,17 @@ def synthetic(**change):
                                    change.get('atomic_geometry', 0), 5, 0)) + chunk(3))
     return chunk(16, chunk(1, pack('III', change.get('atomic_count', 1), 0, 0)) +
                  frame_list + geometry_list + atomic + chunk(3))
+
+
+def delayed_uv_synthetic(first_predecessor):
+    name = b'authored_uv'.ljust(32, b'\0')
+    keys = [(0.125, 0.25, first_predecessor), (0.375, 0.5, 0), (1.0, 1.125, 1)]
+    data = pack('IIIIfI', 0x100, 0x1c1, len(keys), 0, 1.0, 0) + name + pack('8I', *([0] * 8))
+    for time, offset, previous in keys:
+        data += pack('7fi', time, 0, 1, 1, 0, offset, 0, previous)
+    dictionary = chunk(0x2b, chunk(1, pack('I', 1)) + chunk(0x1b, data))
+    binding = chunk(0x120, pack('3I', 5, 5, 0)) + chunk(0x135, chunk(1, pack('I', 1) + name))
+    return dictionary + synthetic(material_plugins=binding)
 
 
 def static_synthetic():
@@ -281,12 +293,21 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     fixtures = OUT / 'fixtures'; fixtures.mkdir(exist_ok=True)
     cases, expected = [], []
-    def add(name, data, valid=False, full=False, limits=None):
+    def add(name, data, valid=False, full=False, limits=None, inspect_uv=False):
         path = fixtures / (name + '.dff'); path.write_bytes(data)
-        cases.append({'path': str(path), 'full': full, 'limits': limits})
+        cases.append({'path': str(path), 'full': full, 'limits': limits, 'inspectUV': inspect_uv})
         expected.append(reference(path, full) if valid else None)
     baseline = synthetic()
     add('generated-rig-two-uv-material-reference', baseline, valid=True, full=True)
+    baseline_description = reference(Path(cases[-1]['path']), True)
+    for material in baseline_description['geometryData'][0]['materials']:
+        material['uvScroll'] = {
+            'duration': 1.0, 'times': [0.125, 0.375, 1.0],
+            'offsets': [[0.125, 0.0], [0.625, 0.0], [0.125, 0.0]],
+        }
+    add('generated-delayed-uv-first-key', delayed_uv_synthetic(-1), full=True, inspect_uv=True)
+    expected[-1] = baseline_description
+    add('generated-delayed-uv-invalid-predecessor', delayed_uv_synthetic(-2))
     add('generated-rw-matrix-padding', synthetic(matrix_padding=float('nan')), valid=True, full=True)
     add('generated-untextured-static', static_synthetic(), valid=True, full=True)
     padded = baseline + bytes((-len(baseline)) % 2048)
