@@ -10,15 +10,16 @@ The focused Simulator Files import saved 108 retail texture dictionaries for
 SA-MP. All 68 dictionaries in the independent original-archive comparison
 matched their expected hashes. After removing the test ISO, the normal native
 app rendered an object that required the saved pack in separate owned open.mp
-0.3.7 and 0.3.DL sessions. Both sessions still need a stable landing and server
-removal pass for that object. A separate native physics check held the player on
-the original collider and let the player fall when it was removed.
+0.3.7 and 0.3.DL sessions. In both sessions, Metal rendered a second client,
+the player stood on the object's original collision surface and the player
+dropped back to the runway when the server removed the object.
 
 The newest exporter fixes were verified with actual add-on sources through
-the native decoder and Metal upload on the Mac. The latest source checkpoint
-still needs iPhone acceptance. The original game campaign, a full retail
-gameplay parity pass, and current compatibility of every multiplayer
-destination remain open.
+the native decoder and Metal upload on the Mac. The iPhone 12 Pro ran the
+installed world through the ordinary Play Offline menu with the Mac asset
+server unavailable. The isolated save was byte-identical afterward. The
+original campaign, retail gameplay comparison, multiplayer on the physical
+iPhone and additional server compatibility remain open.
 
 ## Core209: successful climb poses follow the completion cause
 

@@ -74,6 +74,7 @@ final class Renderer {
  var driving=true,currentVehicleID:String?="old-car",drivingSpeed:Float=25,flightVerticalSpeed:Float=4
  var vehiclePitch:Float=0.2,vehicleFallbackRoll:Float=0.1,activeModelOrigin:Float=1
  var pendingVehicleSnapshot:Int?=1,activeVehicleModel="410",activeHandling:Int?=1,vehicleKind="car"
+ var entryFlightKit:[Float]?=[1,0,0]
  var pendingExitPlacement:(()->Void)?={},vehicleExitSerial:UInt64=0
  var pendingVehicleExit:(()->Void)?={},ownRiderPlayback:Int?=1,ownRiderPrevious:Int?=1,ownRiderCapture:Int?=1,ownRiderFeet:Int?=1
  var ownRiderAnimation:Int?=1,vehicleHorn=true,vehicleSiren=true,vehicleHop=true
@@ -192,6 +193,7 @@ check(game.legacyDialog==nil&&oldDialog.invalidations==1&&oldOverlay.clears==1 &
 check(!game.gameplay.ready && game.currentVehicle==nil && !game.drivingControls,"loss clears gameplay/driver ownership")
 check(game.renderer!.camera==oldPosition,"loss manufactured a car-exit offset")
 check(!game.renderer!.driving && game.renderer!.currentVehicleID==nil && !game.renderer!.groundVehicle!.active,"old body is discarded before welcome")
+check(game.renderer!.entryFlightKit==nil,"old aircraft equipment survives a connection change")
 check(game.renderer!.groundVehicle!.otherIDs.isEmpty && game.renderer!.groundVehicle!.clears==1,"old session retains promoted parked bodies")
 check(game.renderer!.couplingConnection==nil && game.renderer!.couplingSnapshot==nil && game.renderer!.vehicleCoupling!.connection==nil,"old session coupling namespace/topology survives")
 check(game.renderer!.vehicleCoupling!.owner==nil && !game.renderer!.groundVehicle!.workingTowed,"loss retains tow ownership or working state")

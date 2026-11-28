@@ -47,8 +47,11 @@ have been tested. Original archives, indexes and converted files stay local.
 The app exposes a real server-address/profile form, class selection, spawn,
 chat/commands, weapon/health/interior commands, streamed players/vehicles,
 on-foot and driver synchronization, dialogs, basic TextDraws and click replies.
-The asset origin remains the owner's prepared Mac server. It is distinct from
-the selected UDP gameplay destination. See [HOSTING.md](../../HOSTING.md) for required
+Installed mode verifies the legacy catalogues through the app's local resource
+store. When an original ISO installation supplies the active world, the legacy
+session loads the installed map and characters. Development mode uses the
+configured Mac resource server. Both modes send gameplay to the selected UDP
+server. See [HOSTING.md](../../HOSTING.md) for required
 skin and weapon sidecars and [NATIVE_BUILD.md](../../NATIVE_BUILD.md) for Go/Rust/SDK
 requirements.
 
@@ -91,7 +94,14 @@ handles, queues, packets and asynchronous close. Host race tests, actual C ABI
 links and iPhone/universal Simulator SDK links are separate gates. No ReSA code
 or original website implementation is included in the public source.
 
-Known incomplete areas include passenger/drive-by/incoming aim and bullet presentation,
+Server-assigned and player-initiated passenger seats use the native entry and
+exit controls. Two clients rendered the shared vehicle, with an occupant in
+the passenger seat, on an owned open.mp server in Simulator. Both legacy
+profiles also passed the installed-object checks with a rendered second client.
+Physical iPhone multiplayer and compatibility with arbitrary servers still need
+verification.
+
+Known incomplete areas include drive-by, incoming aim and bullet presentation,
 complete combat damage and attribution, full server RPC/pickup/checkpoint coverage,
 stock and supplemental object assets, sprite/model-preview TextDraws,
 all server menus, client-specific anti-cheat/CEF/voice integrations, large-ammo
