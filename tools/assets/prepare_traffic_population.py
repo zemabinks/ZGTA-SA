@@ -14,10 +14,13 @@ import os
 import re
 import stat
 import subprocess
+import sys
 import tempfile
 import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 def read(path, maximum):
     path = Path(path).resolve(strict=True)
@@ -33,10 +36,7 @@ def read(path, maximum):
 
 def read_driver_banks(archive,groups):
     """Read only the requested original ANP3 members from a bounded VER2 archive."""
-    if __package__:
-        from .prepare_native_stock_img import directory,exact
-    else:
-        from prepare_native_stock_img import directory,exact
+    from tools.assets.prepare_native_stock_img import directory,exact
     archive=Path(archive).resolve(strict=True)
     _,records,identity=directory(archive)
     selected={}
@@ -63,10 +63,7 @@ def read_driver_banks(archive,groups):
 
 def driver_exits(models, riders, ped_ifp, animation_img=None):
     """Measure where a displaced driver reaches the ground in model space."""
-    if __package__:
-        from .prepare_native_animations import decode_anp3_clips
-    else:
-        from prepare_native_animations import decode_anp3_clips
+    from tools.assets.prepare_native_animations import decode_anp3_clips
     roles = {}
     names = set()
     for model in models:

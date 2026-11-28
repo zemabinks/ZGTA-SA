@@ -6,7 +6,13 @@ from pathlib import Path
 import subprocess
 import shutil
 import tempfile
-from smoke_native_iso_avatar import host_inputs
+import sys as _zgta_sys
+from pathlib import Path as _zgta_Path
+_ZGTA_ROOT = _zgta_Path(__file__).resolve().parents[2]
+if str(_ZGTA_ROOT) not in _zgta_sys.path:
+    _zgta_sys.path.insert(0, str(_ZGTA_ROOT))
+
+from tests.resources.smoke_native_iso_avatar import host_inputs
 
 ROOT = Path(__file__).resolve().parents[2]
 

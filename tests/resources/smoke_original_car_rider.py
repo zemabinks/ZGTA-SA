@@ -6,7 +6,13 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
-from smoke_native_iso_avatar import clip_names, reference
+import sys as _zgta_sys
+from pathlib import Path as _zgta_Path
+_ZGTA_ROOT = _zgta_Path(__file__).resolve().parents[2]
+if str(_ZGTA_ROOT) not in _zgta_sys.path:
+    _zgta_sys.path.insert(0, str(_ZGTA_ROOT))
+
+from tests.resources.smoke_native_iso_avatar import clip_names, reference
 
 p = argparse.ArgumentParser()
 p.add_argument("vehicle", type=Path)
