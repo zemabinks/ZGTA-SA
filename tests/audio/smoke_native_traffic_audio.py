@@ -92,10 +92,13 @@ final class Renderer {
         f=out/name;f.write_text('func productionHandoff(_ audio:Audio,network:Network,renderer:Renderer){\n'+statement+'\n}\n');return f
     handoffFile=handoff(statement,'Handoff.swift')
     helperNames=['NativeAmbientPedestrianProtocol','NativeAmbientPedestrianPaths','NativeAmbientTrafficProtocol','NativeAmbientTrafficRoads','NativeAmbientTraffic','NativeAmbientTrafficMotion','NativeAmbientTrafficPresentation','NativeAmbientTrafficScene']
-    for name in helperNames:
-        n='ios/App/'+name+'.swift';frozen[n]=hashlib.sha256((ROOT/n).read_bytes()).hexdigest()
+    helper_paths = ['ios/App/'+name+'.swift' for name in helperNames]
+    helper_paths += ['ios/App/NativeOriginalPathQuery.swift',
+                     'native-installer/swift/NativeOriginalZoneInitialization.swift']
+    for path in helper_paths:
+        frozen[path]=hashlib.sha256((ROOT/path).read_bytes()).hexdigest()
     sources=[]
-    for n in [*names[:2],*['ios/App/'+n+'.swift'for n in helperNames]]:
+    for n in [*names[:2],*helper_paths]:
         f=out/Path(n).name;f.write_bytes((ROOT/n).read_bytes());sources.append(f)
     test=out/'Gate.swift';test.write_bytes((ROOT/names[5]).read_bytes());sources += [carrier,test]
     report=dict(status='PREPARED',sourceHashes=frozen,literalConsumerSHA256=hashlib.sha256(method.encode()).hexdigest(),rendererAdapterSHA256=hashlib.sha256(production.encode()).hexdigest(),controllerStatementSHA256=hashlib.sha256(statement.encode()).hexdigest(),compilerInvoked=False,scope=__doc__,limits=['Authored sound tables, records and clock; inert voice/preload sink and GTA-axis boundary carrier','Actual spatial selection, sound dynamics and unchanged complete production consumer body','Literal renderer source property and GVC handoff execute with real typed frames; full tick, resource readiness, audio backend, GPU, network and audibility not executed','Existing130m native traffic scene admission still limits far candidates below the source150m allowance'])

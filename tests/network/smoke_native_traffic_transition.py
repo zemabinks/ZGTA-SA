@@ -14,6 +14,8 @@ def main():
     out=ROOT/'local-only/research/traffic-transition-native-165'/str(time.time_ns());out.mkdir(parents=True)
     names=['NativeAmbientPedestrianProtocol','NativeAmbientPedestrianPaths','NativeAmbientTrafficProtocol','NativeAmbientTrafficRoads','NativeAmbientTraffic','NativeAmbientTrafficMotion','NativeAmbientTrafficPresentation','NativeAmbientTrafficScene']
     files=[ROOT/'ios/App'/(n+'.swift')for n in names]
+    files += [ROOT/'ios/App/NativeOriginalPathQuery.swift',
+              ROOT/'native-installer/swift/NativeOriginalZoneInitialization.swift']
     renderer=ROOT/'ios/App/NativeAmbientTrafficScene.swift';test=Path(__file__).with_suffix('.swift')
     inputs=[*files,renderer,test,Path(__file__).resolve()]+([args.historical_scene.resolve()]if args.historical_scene else[])
     frozen={str(f):hashlib.sha256(f.read_bytes()).hexdigest()for f in inputs}
