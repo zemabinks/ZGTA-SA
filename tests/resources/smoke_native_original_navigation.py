@@ -12,6 +12,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from tests.resources.native_raw_test_support import pinned_host_archive
+from tests.resources.smoke_native_game_files import SOURCES as GAME_FILES_SOURCES, WRAPPERS as INSTALLER_WRAPPERS
 
 
 def main():
@@ -19,12 +20,9 @@ def main():
     output = ROOT / 'local-only/research/original-navigation-142'
     output.mkdir(parents=True, exist_ok=True)
     archive = pinned_host_archive(os.environ.get('ZGTA_RAW_TEST_ARCHIVE'))
-    names = ['NativeResourceManifest', 'NativeResourceStore', 'NativeRawResourceLease',
-             'NativeRawResourceStore', 'NativeGameSourceInspector', 'NativeOriginalPathQuery',
-             'NativeOriginalNavigationLoader', 'NativeGameFilesCoordinator']
-    sources = [ROOT / 'ios/App' / (name + '.swift') for name in names]
+    sources = [ROOT / 'ios/App' / (name + '.swift') for name in GAME_FILES_SOURCES]
     sources += [ROOT / 'native-installer/swift' / (name + '.swift') for name in
-                ['NativeISOExtraction', 'NativeRawResourceSelection']]
+                INSTALLER_WRAPPERS]
     tests = [ROOT / 'tests/resources' / name for name in
              ['smoke_native_original_paths.swift', 'smoke_native_original_navigation.swift']]
     captured = {path: path.read_bytes() for path in sources + tests + [Path(__file__)]}
@@ -34,7 +32,7 @@ def main():
         for path, data in captured.items():
             (work / path.name).write_bytes(data)
         for name, selected, test in [
-            ('paths', [sources[names.index('NativeOriginalPathQuery')]], tests[0]),
+            ('paths', [ROOT / 'ios/App/NativeOriginalPathQuery.swift'], tests[0]),
             ('loader', sources, tests[1]),
         ]:
             executable = work / name

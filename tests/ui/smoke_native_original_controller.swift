@@ -33,13 +33,19 @@ final class NativeMultiplayerClient {
 }
 final class NativeGameplayClient {
  let server:ServerAddress;var calls=0,state:[String:Any]=[:]
- init(server:ServerAddress){self.server=server}
+ init(server:ServerAddress,session:URLSession){self.server=server}
  func perform(_ action:String,payload:[String:Any]=[:],reportSuccess:Bool=true,completion:((Bool?)->Void)?=nil){calls+=1;completion?(false)}
 }
-final class NativeVehicleRadio {let server:ServerAddress;init(server:ServerAddress){self.server=server}}
+final class NativeVehicleRadio {
+ struct Local {static func forInstalledGameplay()->Self{Self()}}
+ let server:ServerAddress,installedPacksOnly:Bool
+ init(server:ServerAddress,local:Local?=nil,installedPacksOnly:Bool=false){
+  self.server=server;self.installedPacksOnly=installedPacksOnly
+ }
+}
 final class NativeGameAudio {
- let server:ServerAddress;var shots=0,reloads=0,reloadCancels=0
- init(server:ServerAddress){self.server=server}
+ let server:ServerAddress,installedOnly:Bool;var shots=0,reloads=0,reloadCancels=0
+ init(server:ServerAddress,installedOnly:Bool){self.server=server;self.installedOnly=installedOnly}
  func shot(weapon:Int){shots+=1}
  func reload(weapon:Int){reloads+=1}
  func cancelReload(){reloadCancels+=1}
@@ -55,6 +61,9 @@ final class NativeWorldRenderer {
  var muzzleAvailable=true,clear=true
  var aimDirection=SIMD3<Float>(0,1,0)
  var records=0,cancels=0,reloadCancels=0,fireStarts=0
+ typealias PopulationCompletion = (Data?, URLResponse?, Error?) -> Void
+ typealias PopulationRequest = (URLRequest, Int, @escaping PopulationCompletion) -> NativeBoundedResourceTask
+ var hostedPopulationConnection: (origin:ServerAddress, request:PopulationRequest)?
  func weaponMuzzle(weapon:Int,left:Bool)->Muzzle? {
   guard muzzleAvailable else{return nil};let p=SIMD3<Float>(left ? -0.15:0.15,0,1)
   return .init(origin:p,safetyOrigin:p)
@@ -63,13 +72,18 @@ final class NativeWorldRenderer {
  func captureLocalShot(weapon:Int,left:Bool,range:Float,pellets:Int,accuracy:Double,damage:Double,muzzle:Muzzle,barrelClear:Bool)->NativeLocalShots.Input?{nil}
  func resolveLocalShot(_ input:NativeLocalShots.Input)->NativeLocalShots.Frame?{preconditionFailure("Separate local-shot gate")}
  func presentLocalShot(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input,left:Bool,beforePellets:()->Void){preconditionFailure("Separate local-shot gate")}
+ func applyInstalledCivilianShots(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input){preconditionFailure("Separate local-shot gate")}
  func recordWeaponShot(weapon:Int,origin:SIMD3<Float>,direction:SIMD3<Float>){records+=1}
  func cancelWeaponInput(){cancels+=1}
  func cancelReloadAnimation(){reloadCancels+=1}
+ func playInstalledReload()->Bool{false}
  func fireWeapon(clip:String,duration:Double){fireStarts+=1}
 }
 final class Status {var text=""}
 final class Game:HarnessBase {
+ enum InstalledWorld {case offline,multiplayer}
+ let installedWorld:InstalledWorld?
+ let selectDiscOnOpen:Bool,updateCharactersFromDisc:Bool,updateEngineSoundsFromDisc:Bool
  let server:ServerAddress,appSettings:NativeAppSettings,network:NativeMultiplayerClient,gameplay:NativeGameplayClient,radio:NativeVehicleRadio,audio:NativeGameAudio
  var weapons:NativeWeaponState,renderer:NativeWorldRenderer?
  var applicationActive=true,presentedViewController:Int?,currentVehicle:Int?,aiming=false
@@ -82,6 +96,14 @@ final class Game:HarnessBase {
  // ACTUAL_METHODS
 }
 let assets=ServerAddress("http://127.0.0.1:1")!,world=ServerAddress("http://127.0.0.1:2")!
+let offline=Game(server:assets,installedWorld:.offline,updateEngineSoundsFromDisc:true)
+check(offline.weapons.policy == .installedOffline && offline.radio.installedPacksOnly && offline.audio.installedOnly,
+      "Offline controller uses its installed inventory and audio owners")
+check(offline.selectDiscOnOpen && offline.updateEngineSoundsFromDisc && offline.renderer?.hostedPopulationConnection == nil,
+      "Offline sound refresh must open Files without adding a hosted asset route")
+let hosted=Game(server:assets,networkServer:world,installedWorld:.multiplayer,selectDiscOnOpen:true)
+check(!hosted.selectDiscOnOpen && hosted.renderer?.hostedPopulationConnection?.origin.url == world.url,
+      "Hosted installed world uses the selected server for its population data")
 var clock=0.0
 let defs:[NativeOriginalWorldArsenal.Definition]=[
  .init(id:22,slot:2,capacity:17,kind:"INSTANT_HIT",wait:0,reload:1),

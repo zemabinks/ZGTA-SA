@@ -50,8 +50,9 @@ function received(p,m){
   if(p.index===6){
    check(m.inventoryAck===1&&m.npcProtocol===38,'Default inventory/population capabilities');
    const nonce='traffic-peer-000000000000';p.baseline=true;
-   send(p,{t:'hello',inventoryAck:1,inventoryConnection:nonce,npcProtocol:38,traffic:1,roads:'1234abcd',life:[100,0]});
+   send(p,{t:'hello',inventoryAck:1,inventoryConnection:nonce,npcProtocol:38,peds:1,paths:'1234abcd',traffic:1,roads:'1234abcd',life:[100,0]});
    send(p,traffic(),true);send(p,{t:'gangs',g:[['authored',0,[7],[420]]]});
+   send(p,pedestrianWire.free([{id:202,skin:7,flags:0,seed:1,position:[1,2,3],goal:[4,5],speed:1,desiredSpeed:1}],Date.now()),true);
    send(p,{t:'inventory',state:{revision:0,selected:0,weapons:[],ack:{connection:nonce,processedShot:0}}});
    send(p,{t:'all',you:'Negotiated traffic peer',cash:0,cars:[],vehicles:[],chat:[]});negotiatedDefault=true;return;
   }
