@@ -30,6 +30,8 @@ final class FixtureRenderer {
     func captureLocalShot(weapon:Int,left:Bool,range:Float,pellets:Int,accuracy:Double,damage:Double,muzzle:NativeWeaponMuzzle.Sample,barrelClear:Bool)->NativeLocalShots.Input? {localConfig}
     func resolveLocalShot(_ input:NativeLocalShots.Input)->NativeLocalShots.Frame? {localResolver.fire(input,people:localPeople,world:{_ in self.localWorld})}
     func presentLocalShot(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input,left:Bool,beforePellets:()->Void){beforePellets();localFrames.append(frame)}
+    var installedCivilianFrames: [NativeLocalShots.Frame] = []
+    func applyInstalledCivilianShots(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input) { installedCivilianFrames.append(frame) }
     var position=SIMD3<Float>.zero,aimDirection=SIMD3<Float>(0,1,0)
     var eventFeet:SIMD3<Float>?
     var shotFeet:SIMD3<Float> {eventFeet ?? position}
@@ -68,6 +70,8 @@ final class FixtureNetwork {
     }
 }
 final class ShotEmissionHarness {
+    enum InstalledWorld { case offline }
+    var installedWorld: InstalledWorld?
     var renderer:FixtureRenderer?=FixtureRenderer()
     let weapons=FixtureWeapons(),audio=FixtureAudio(),network=FixtureNetwork()
     var aiming=true

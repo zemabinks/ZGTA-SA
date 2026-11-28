@@ -4,7 +4,7 @@ import simd
 private final class Renderer {
  struct Frame {var source=SIMD3<Float>(0,-103,1.6),target=SIMD3<Float>(0,-102,1.6),aimSource:SIMD3<Float>?,hidesPlayer=true}
  struct Override {var active=true}
- var driving=false,equippedWeapon=34,isInterior=false
+ var driving=false,equippedWeapon=34,isInterior=false,usesInstalledGameplay=false
  var legacyCameraSample:Override?,gameCameraFrame:Frame?=Frame()
  var shotFeet=SIMD3<Float>(0,-100,0)
  var collisionRequests=NativeCollisionRequests()
@@ -47,6 +47,7 @@ private final class Renderer {
   inactive{$0.equippedWeapon=33};inactive{$0.gameCameraFrame?.hidesPlayer=false}
   inactive{$0.driving=true};inactive{$0.legacyCameraSample=Renderer.Override()}
   inactive{$0.gameCameraFrame=nil};inactive{$0.gameCameraFrame?.target.x = .nan}
+  inactive{$0.usesInstalledGameplay=true}
   let interior=Renderer();interior.isInterior=true;interior.activeDetails=["i120"];interior.drawPhase()
   check(interior.requested==["i120","i136","i152"],"Scope inferred scene identity from ray altitude")
   let aimed=Renderer();aimed.gameCameraFrame?.aimSource=SIMD3(0,1,1.6);aimed.drawPhase()

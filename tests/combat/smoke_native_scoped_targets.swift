@@ -26,10 +26,17 @@ private final class Renderer {
  var camera=SIMD3<Float>.zero,scenePosition=SIMD3<Float>.zero
  var presentedRemotePlayers:[Person]=[],presentedAmbientPedestrians:[NPC]=[]
  var skeletalActors=["authored":1],pedModels=["7":"authored"]
+ struct CivilianPopulation {
+  struct Walker { let id: UInt64, model: Int, health: Double, feet: SIMD3<Double>, heading: Double }
+  let walkers: [Walker]
+ }
+ var installedCivilianPopulation: CivilianPopulation?
+ var installedActors: [String: Int] = [:]
  var ambientBodies:Bodies?,ambientTrafficBodies:Bodies?,groundVehicle:Bodies?
  let localShots=NativeLocalShots()
  var remotePlayers:[Person]{presentedRemotePlayers}
  func actorName(code:String)->String?{code=="s7" ? "authored":nil}
+ func visibleCharacterPosition(_ person:Person)->SIMD3<Float>?{person.position}
  func remoteSupportPosition(_ person:Person)->SIMD3<Float>?{nil}
  func currentLocalShotVehicleFrames()->[VehicleFrame]{[]}
  func localVehicleShotHits(_ ray:NativeLocalShots.Ray,frames:[VehicleFrame])->[NativeLocalShots.Hit]{[]}

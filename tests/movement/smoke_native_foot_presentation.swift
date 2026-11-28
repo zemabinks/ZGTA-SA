@@ -9,6 +9,9 @@ final class SwiftRapierWorld {
     var legacyGravityAcceleration: Double?
     var steps = 0
     func step() { steps += 1 }
+    func velocity(at point: SIMD3<Float>, of body: UInt64) -> SIMD3<Float>? {
+        fatalError("Moving contacts are outside this display timing fixture")
+    }
     static func gtaToRapier(_ p: SIMD3<Float>) -> SIMD3<Float> { SIMD3(p.x, p.z, -p.y) }
     static func rapierToGTA(_ p: SIMD3<Float>) -> SIMD3<Float> { SIMD3(p.x, -p.z, p.y) }
     func sphereIntersections(center: SIMD3<Float>, radius: Float,
@@ -24,17 +27,27 @@ final class NativeRapierCharacterQueries {
     init?(world: SwiftRapierWorld) {}
     func setTranslation(_ body: UInt64, _ p: SIMD3<Double>) { translation = p }
 }
+struct NativeCharacterSurface {
+    var normal: SIMD3<Double>
+    var body: UInt64?
+    var point: SIMD3<Double>
+}
 final class NativeCharacterMotor {
-    struct Press {}
+    struct Press {
+        var body: UInt64
+        var direction: SIMD2<Double>
+        var point: SIMD3<Double>
+    }
     var otherColliders: Set<UInt64> = []
     var grounded = false, propped = false
     var rising = 0.0, gravityAcceleration = 20.0
     var pressed: [Press] = []
+    var collisionContacts: [NativeCharacterSurface] = []
     private var oldEasing = 0.0, newEasing = 0.0
     init(world: NativeRapierCharacterQueries) {}
     func setActive(_ active: Bool) { resetMotion() }
     func stand() { grounded = true }
-    func clearContactEvents() { pressed = [] }
+    func clearContactEvents() { pressed.removeAll(); collisionContacts.removeAll() }
     func resetMotion() { rising = 0; oldEasing = 0; newEasing = 0 }
     func eased(_ alpha: Double = 1) -> Double { oldEasing + (newEasing - oldEasing) * alpha }
     func setEasing(previous: Double, current: Double) { oldEasing = previous; newEasing = current }

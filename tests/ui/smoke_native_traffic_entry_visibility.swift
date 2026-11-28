@@ -7,7 +7,10 @@ import simd
 enum NativeAmbientTrafficScene {
     struct Frame {let id:Int;let body:Body;struct Body {let position:SIMD3<Double>}}
 }
-struct RemoteVehicle { var id = "registered"; let position: SIMD3<Float>; var eligible = true }
+struct RemoteVehicle { var id = "registered"; let position: SIMD3<Float>; var eligible = true; var code = "400.0.0." }
+enum NativeOriginalCarPhysics {
+    // ACTUAL_REMOTE_CONTROL_CLASSIFIER
+}
 final class Network {var canRequestTrafficVehicle=false;var orderedVehicles:[RemoteVehicle]=[]}
 final class NativeWorldRenderer {
     var position=SIMD3<Float>.zero
@@ -56,6 +59,11 @@ final class Harness {
             h.update(dropping:true);check(!h.vehicleButton.isHidden,"Jetpack removal lost its existing control")
         }
         h.network.canRequestTrafficVehicle=false;h.network.orderedVehicles=[.init(position:SIMD3(100,200,7))];h.update();check(!h.vehicleButton.isHidden,"Traffic capability broke ordinary registered entry")
+        if VERIFY_REMOTE_CONTROL_FILTER {
+            h.network.orderedVehicles=[.init(position:SIMD3(100,200,7),code:"441.0.0.")]
+            h.update()
+            check(h.vehicleButton.isHidden,"Remote-controlled model exposed a normal vehicle entry")
+        }
         if VERIFY_INSTALLED_FILTER {
             h.installedWorld = true
             h.network.orderedVehicles = [.init(position: SIMD3(100,200,7), eligible: false)]

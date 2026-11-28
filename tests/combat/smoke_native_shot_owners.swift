@@ -61,6 +61,11 @@ final class Harness {
     let ambientTraffic=NativeAmbientTrafficScene(),trafficRiderRetention=Retention()
     var trafficOccupantSeats:[Seat]=[],trafficRiderOwners:[String:Rider]=[:]
     var groundVehicle:GroundSnapshot?=GroundSnapshot()
+    struct InstalledSection {
+        var origin: Float
+        func installedVehicleOrigin(_ model: String) -> Float? { origin }
+    }
+    var installedSection: InstalledSection?
     func fixedCJSourceIdentity()->String{source}
     func riderMonotonicNow()->Double{now}
     // ACTUAL_DRIVER_ROLE
@@ -139,6 +144,9 @@ final class Harness {
         h=base(driver:true);h.groundVehicle!.origin=2;h.remotePlayers=[player(driver:true,position:SIMD3(10,20,5),heading:.pi/2)]
         let rotated=h.currentLocalShotVehicleFrames()[0].body*SIMD4<Double>(1,0,0,1)
         check(close(SIMD3(rotated.x,rotated.y,rotated.z),SIMD3(10,19,7)),"Yaw sign or original model origin changed")
+        h.installedSection = .init(origin: 2.75)
+        let installed=h.currentLocalShotVehicleFrames()[0].body*SIMD4<Double>(1,0,0,1)
+        check(close(SIMD3(installed.x,installed.y,installed.z),SIMD3(10,19,7.75)),"Shot geometry ignored the installed vehicle origin")
         h=base();var exact=matrix_identity_float4x4;exact.columns.3=SIMD4(7,8,9,1)
         h.groundVehicle!.origin=100;h.groundVehicle!.snapshots["car"] = .init(position:SIMD3(90,80,70),transform:exact)
         frames=h.currentLocalShotVehicleFrames()

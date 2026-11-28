@@ -20,8 +20,10 @@ def main():
  carrier=carrier.replace('// ACTUAL_DRAW_RADIUS',block(renderer,'    private var remoteDrawDistance:'))
  carrier=carrier.replace('// ACTUAL_PASSIVE_ADMISSION',(block(renderer,'    var nonPassiveRemotePlayers:')+'\n'+block(renderer,'    var livingRemotePlayers:')).replace('[RemotePlayer]','[Person]'))
  carrier=carrier.replace('// ACTUAL_RESOLVE',block(source,'    func resolveLocalShot('))
- start=source.index('        for player in remotePlayers where simd_distance(',source.index('    private func synchronizeStockPedDemand('))
- carrier=carrier.replace('// ACTUAL_RESOURCE_DEMAND',block(source[start:],'        for player in remotePlayers where simd_distance('))
+ demand=block(source,'    private func synchronizeStockPedDemand(')
+ old_loop='        for player in remotePlayers where simd_distance('
+ player_loop=old_loop if old_loop in demand else '        for player in presentedRemotePlayers {'
+ carrier=carrier.replace('// ACTUAL_RESOURCE_DEMAND',block(demand,player_loop))
  guard=next(line.strip()for line in source.splitlines()if 'guard simd_distance(player.position,scenePosition)<'in line)
  carrier=carrier.replace('// ACTUAL_DRAW_GUARD',guard.replace('else{continue}','else{return false}'))
  (out/'Gate.swift').write_text(carrier)
