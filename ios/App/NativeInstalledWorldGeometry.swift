@@ -139,7 +139,8 @@ final class NativeInstalledWorldGeometry {
     let pipelines: NativeRenderWareModel.Pipelines
 
     init(region: NativeISORegionInstallation.Region, device: MTLDevice, pipelines: NativeRenderWareModel.Pipelines,
-         streaming: Bool, deferInitialUpload: Bool = false) throws {
+         streaming: Bool, deferInitialUpload: Bool = false, cancellation: NativeISOExtraction.Cancellation? = nil) throws {
+        try cancellation?.check()
         self.region = region
         self.device = device
         self.pipelines = pipelines
@@ -151,6 +152,7 @@ final class NativeInstalledWorldGeometry {
         var textureIDs = region.textureDictionaryIDs
         func append(_ row: NativeWorldPlacement.Instance, detail: Detail = .ordinary,
                     hours: NativeISORegionInstallation.Hours? = nil) throws {
+            try cancellation?.check()
             let transform = try row.worldTransform()
             if localBounds[row.modelID] == nil {
                 if let page = region.modelPages[row.modelID] {
@@ -238,6 +240,7 @@ final class NativeInstalledWorldGeometry {
         var sectors = NativeInstalledSectorIndex()
         if streaming {
             for (index, placement) in placements.enumerated() {
+                try cancellation?.check()
                 sectors.add(index, footprint: placement.footprint, radius: placement.admissionRadius)
             }
         }
@@ -250,7 +253,8 @@ final class NativeInstalledWorldGeometry {
         } else {
             let focus = streaming ? region.cells.first?.center : nil
             let initial = focus.map { Self.select(placements, sectors: sectors, near: $0, resident: []) } ?? Set(placements.indices)
-            scene = try Self.prepare(initial, reusing: Scene(), placements: placements, region: region, lodPages: lodPages, textureIDs: textureIDs, device: device)
+            scene = try Self.prepare(initial, reusing: Scene(), placements: placements, region: region,
+                                     lodPages: lodPages, textureIDs: textureIDs, device: device, cancellation: cancellation)
             lastFocus = focus
             sceneFocus = focus
         }
@@ -267,7 +271,7 @@ final class NativeInstalledWorldGeometry {
 
     private static func prepare(_ indices: Set<Int>, reusing previous: Scene,
                                 placements: [Placement], region: NativeISORegionInstallation.Region, lodPages: [Int: NativeISOLODInstallation.MeshPage],
-                                textureIDs: [Int: String], device: MTLDevice) throws -> Scene {
+                                textureIDs: [Int: String], device: MTLDevice, cancellation: NativeISOExtraction.Cancellation? = nil) throws -> Scene {
         var next = Scene(indices: indices)
         let required = Set(indices.map { placements[$0].model })
         next.models = previous.models.filter { required.contains($0.key) }
@@ -282,6 +286,7 @@ final class NativeInstalledWorldGeometry {
         for (id, model) in previous.models { remember(model, id: id) }
         var dictionaryCache = NativeISOModelInstallation.DictionaryCache()
         for index in indices.sorted() {
+            try cancellation?.check()
             let row = placements[index]
             let model: NativeRenderWareModel.Uploaded
             if let reused = next.models[row.model] { model = reused }

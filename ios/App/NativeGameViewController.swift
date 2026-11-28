@@ -767,7 +767,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 } else {
                     sounds = NativeISOGeographicSection.updatedEngineSounds(for:region.installedVehicleSFX,in:store.root)
                 }
-                return (try NativeInstalledWorldSection(region: region, device: device, streaming: true, interiors: interiors, updatedEngineSounds:sounds),
+                progress("Preparing nearby scenery and character models…")
+                return (try NativeInstalledWorldSection(region: region, device: device, streaming: true,
+                                                        interiors: interiors, updatedEngineSounds: sounds, cancellation: operation),
                         try NativeInstalledWalkAvatar(source: actor, device: device), warning)
             }
             DispatchQueue.main.async { [weak self] in

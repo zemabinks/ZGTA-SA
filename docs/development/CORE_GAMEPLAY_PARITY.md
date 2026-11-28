@@ -24,6 +24,10 @@ receipt, character and world in the ordinary offline game. A fresh import,
 an interruption before the conversion finishes, and this recovery on the
 physical iPhone require separate verification.
 
+Startup now reports scenery preparation after verification and checks
+cancellation while preparing models for Metal. A focused test with the saved
+original packs refused to admit a scene after cancellation.
+
 ## Original-disc installation and walkable world coverage
 
 | Check | Verified result |

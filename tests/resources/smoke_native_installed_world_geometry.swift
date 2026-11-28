@@ -239,6 +239,17 @@ private struct EncodedFrame {
         let shader = try String(contentsOfFile: "ios/App/NativeRenderWareModel.metal", encoding: .utf8)
         let library = try device.makeLibrary(source: shader, options: nil)
         let pipelines = try NativeRenderWareModel.Pipelines(device: device, library: library, color: .bgra8Unorm)
+        let cancelled = NativeISOExtraction.Cancellation()
+        cancelled.cancel()
+        do {
+            _ = try NativeInstalledWorldGeometry(region: region, device: device, pipelines: pipelines,
+                                                 streaming: true, cancellation: cancelled)
+            throw Failure.check("Cancelled scene preparation admitted a Metal scene")
+        } catch NativeISOExtraction.Failure.cancelled {}
+        if CommandLine.arguments.contains("--cancel-only") {
+            print("PASS cancelled startup before admitting an original world Metal scene")
+            return
+        }
         let scene = try NativeInstalledWorldGeometry(region: region, device: device, pipelines: pipelines, streaming: true)
         let footprints = try FootprintOracle(region)
         try footprints.checkBoundaries()
@@ -253,7 +264,10 @@ private struct EncodedFrame {
             // Both near and distant pages must retain the open generation.
             let primary = store.root.appendingPathComponent(NativeISORegionInstallation.receiptName)
             try FileManager.default.moveItem(at: primary, to: store.root.appendingPathComponent("detached-primary.zgta"))
-            if let finalID = region.additionalReceiptIDs.last ?? region.adjacentReceiptID {
+            if let finalPack = region.sectorPacks?.last {
+                let final = store.root.appendingPathComponent("walking-world-" + finalPack.digest + ".zgtapack")
+                try FileManager.default.moveItem(at: final, to: store.root.appendingPathComponent("detached-final.zgtapack"))
+            } else if let finalID = region.additionalReceiptIDs.last ?? region.adjacentReceiptID {
                 let final = store.root.appendingPathComponent("walking-east-" + finalID + ".zgta")
                 try FileManager.default.moveItem(at: final, to: store.root.appendingPathComponent("detached-final.zgta"))
             }

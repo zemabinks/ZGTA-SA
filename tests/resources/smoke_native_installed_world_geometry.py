@@ -24,6 +24,7 @@ def main():
     parser.add_argument("receipt_store", type=Path, help="Directory with a verified original primary region and linked adjacent regions")
     parser.add_argument("--require-lod", action="store_true", help="Require an actual near/far linked pair from the saved district")
     parser.add_argument("--paged", action="store_true", help="Exercise the gameplay reader and the same Metal frames with disk-backed models")
+    parser.add_argument("--cancel-only", action="store_true", help="Check cancellation on the verified original scene without repeating the streaming replay")
     args = parser.parse_args()
     source = args.receipt_store.resolve(strict=True)
     if not (source / "installed-lae-section-v1.zgta").is_file():
@@ -38,7 +39,8 @@ def main():
         # the original installation read-only by building this private view of it.
         store = temp / "store"
         store.mkdir()
-        for item in [source / "installed-lae-section-v1.zgta", *source.glob("walking-east-*.zgta")]:
+        for item in [source / "installed-lae-section-v1.zgta", *source.glob("walking-east-*.zgta"),
+                     *source.glob("walking-world-*.zgtapack")]:
             if item.is_symlink() or not item.is_file():
                 raise ValueError("Expected regular committed resource")
             try:
@@ -69,7 +71,8 @@ def main():
             linked = temp / "residency"
             subprocess.run(command + swift + links + ["-o", str(linked)], cwd=ROOT, check=True)
             linked.replace(binary)
-        flags = [flag for flag, enabled in [("--require-lod", args.require_lod), ("--paged", args.paged)] if enabled]
+        flags = [flag for flag, enabled in [("--require-lod", args.require_lod), ("--paged", args.paged),
+                                            ("--cancel-only", args.cancel_only)] if enabled]
         subprocess.run([str(binary), str(store), *flags], cwd=ROOT, check=True)
 
 
