@@ -123,16 +123,33 @@ def renderer_carrier(source):
     return r'''
 final class SelectionCJ {var isReady=false}
 final class SelectionVisibility {var resets=0;func reset(){resets+=1}}
+enum NativeRenderWareModel {enum Failure:Error {case malformed(String)}}
+struct SelectionInstalledActor {
+    struct Source {let modelID:Int}
+    let source:Source
+}
+struct SelectionInstalledSection {
+    struct Page {
+        struct Entry {let model:String}
+        let entry:Entry
+    }
+    let pages:[Int:Page]
+    func pedestrianPage(_ id:Int)->Page?{pages[id]}
+}
 final class SelectionRenderer {
     var source="source-a",localSkin=7,localLegacySkin:Int?
     var pedModels:[String:String]=[:],legacyPedModels:[String:Int]=[:]
     var fixedCJ:SelectionCJ?=SelectionCJ()
+    var installedActors:[String:SelectionInstalledActor]=[:],installedSection:SelectionInstalledSection?
+    var usesInstalledGameplay=false,failedInstalledPedestrians=Set<Int>()
+    var streamedPedestrians=0
     var ownRiderCapture:Int?=1,ownRiderPrevious:Int?=2,ownRiderFeet:Int?=3
     let ownCameraVisibility=SelectionVisibility()
     var ensures=0,forces:[Bool]=[],loaded:[String]=[],prepared=0,onStatus:((String)->Void)?
     func fixedCJSourceIdentity()->String{source}
     func ensureFixedCJ(force:Bool=false){ensures+=1;forces.append(force)}
     func loadActor(_ model:String){loaded.append(model)}
+    func streamInstalledPedestrians(time:Double,force:Bool){if force{streamedPedestrians+=1}}
     func prepareFootAnimation(){prepared+=1}
     SELECTION
     // Authored readiness boundary; only the production resolver decides which
@@ -144,6 +161,23 @@ func rendererChecks() {
         ["legacyID":3,"nativeID":3,"model":"authored_three"],
         ["legacyID":5,"nativeID":14,"model":"authored_five"],
         ["legacyID":6,"nativeID":NSNull(),"model":"unavailable"]]])
+    do {
+        let owner=SelectionRenderer()
+        owner.usesInstalledGameplay=true
+        owner.pedModels=["7":"authored_default"]
+        owner.installedSection = .init(pages:[3:.init(entry:.init(model:"authored_three"))])
+        let data=try! JSONSerialization.data(withJSONObject:["schema":1,"skins":[
+            ["legacyID":3,"nativeID":3,"model":"authored_three"]]])
+        let installed=try! NativeSAMPSkinCatalog(data:data,sourceIdentity:owner.source)
+        try! owner.useInstalledLegacySkinCatalog(installed)
+        check(!owner.setLegacySkin(3) && owner.pendingLegacySkin==3 && owner.streamedPedestrians==1,
+              "Installed class should wait for the verified model page")
+        owner.installedActors["authored_three"] = .init(source:.init(modelID:3))
+        owner.pedModels["3"]="authored_three"
+        owner.resumeActorSelection()
+        check(owner.localSkin==3 && owner.actorSelectionState?.phase == .applied,
+              "Installed model arrival did not resume the current class")
+    }
     for next in [3,5,20001] {
         let owner=SelectionRenderer()
         var states:[NativeActorSelection.State]=[]

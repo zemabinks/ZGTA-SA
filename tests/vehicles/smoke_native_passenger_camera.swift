@@ -38,6 +38,20 @@ final class CameraGroundStorage {
     func otherVehicle(_ id:String)->Other?{others[id]}
     func otherVehicleColliders(id:String)->Set<UInt64>{colliders[id] ?? []}
 }
+struct CameraInstalledSection {
+    struct RoadCar {
+        struct Physics {
+            struct Bounds {
+                let maxX:Float,minY:Float,maxZ:Float
+                let minimum:SIMD3<Float>,maximum:SIMD3<Float>
+            }
+            struct Configuration {let origin:Double}
+            let bounds:Bounds,configuration:Configuration
+        }
+        let physics:Physics
+    }
+    let roadCars:[String:RoadCar]
+}
 final class CameraAdapterHarness {
     // ACTUAL_CAMERA_DEFINITION
     // ACTUAL_SHARED_FRAME_TYPE
@@ -46,6 +60,7 @@ final class CameraAdapterHarness {
     var currentVehicleID:String?,passengerFrame:SharedVehicleFrame?
     var activeVehicleModel="900",vehicleKind="car",driving=true
     var groundVehicle:CameraGroundStorage?=CameraGroundStorage()
+    var installedSection:CameraInstalledSection?
     var cameraVehicleDefinitions:[String:CameraVehicleDefinition]=[:]
     var riderDefinitions:NativeRiderDefinitions?
     var camera=SIMD3<Float>.zero,heading:Float=0,vehiclePitch:Float=0,vehicleFallbackRoll:Float=0
@@ -161,6 +176,14 @@ final class CameraAdapterHarness {
             try check(h.nativeCameraVehicle()!.eye==nil,"missing selected seat invented driver eye")
             h.passengerSeat=2
             try near(h.nativeCameraVehicle()!.eye!,h.riderDefinitions!.models["900"]!.seats[2].position!,"rear seat camera uses front seat")
+            let installedBounds=CameraInstalledSection.RoadCar.Physics.Bounds(maxX:1.2,minY:-2.3,maxZ:1.6,
+                minimum:SIMD3(-1.2,-2.3,-0.4),maximum:SIMD3(1.2,2.3,1.6))
+            h.installedSection = .init(roadCars:["900":.init(physics:.init(bounds:installedBounds,configuration:.init(origin:0.55)))])
+            let installed=h.nativeCameraVehicle()!
+            try check(installed.kind=="car" && installed.bounds.maxX==installedBounds.maxX && installed.heightAboveRoad==0.55,
+                      "Installed passenger camera must use its verified vehicle bounds and origin")
+            try near(installed.position,column(m,3),"Installed camera applied the model origin to its shared root again")
+            h.installedSection=nil
 
             // Preserve the owned-driver fast path despite stale passenger data.
             h.passengerSeat=nil;h.vehicleKind="helicopter"
