@@ -93,7 +93,9 @@ enum NativeISOLODInstallation {
         let geometryID: String
         let textureID: String
         let additionalTextureID: String?
-        var textureCacheKey: String { additionalTextureID.map { textureID + ":" + $0 } ?? textureID }
+        var textureCacheKey: String {
+            NativeISOModelInstallation.dictionaryIdentity(textureID, supplement: additionalTextureID)
+        }
     }
 
     struct Part: Codable {

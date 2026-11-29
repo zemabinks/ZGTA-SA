@@ -84,9 +84,10 @@ import simd
                   let row = near[source], let asset = restored[source], let def = world.definitions[id] else { fatalError("Missing original child") }
             let loaded = try archive.prepare(modelName: def.modelName, textureName: def.textureName,
                 parentTextureNames: world.parentTextureNames(for: def.textureName), cancellation: cancel)
-            let region = NativeISORegionInstallation.Region(placementPath: map, models: [id: loaded.plan], instances: [row],
+            let region = NativeISORegionInstallation.Region(placementPath: map, models: [id: loaded.plan, 3880: plan], instances: [row],
                 sourceSlots: [source.originalSlot], collisions: [:], walkingAvatarReceipt: nil, sources: [source], cell: .init(center: row.position, radius: 1),
-                lodBySource: [source: asset])
+                textureDictionaryIDs: [id: child, 3880: combined], lodBySource: [source: asset],
+                geometryIDs: [3880: asset.geometryID])
             let scene = try NativeInstalledWorldGeometry(region: region, device: device, pipelines: pipelines, streaming: true)
             for (distance, expected) in [(Float(97), Set([0])), (103, Set([1])), (597, Set([1])), (610, Set<Int>())] {
                 let reference = distance > 500 ? asset.instance.position : row.position
