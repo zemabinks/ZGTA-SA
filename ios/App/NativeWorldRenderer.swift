@@ -623,6 +623,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     var dayShift: Double = 0
     var dayHold: Double?
     private var offlineWorldClock: NativeInstalledWalkResume.WorldClock?
+    private var installedPopulationSeconds: Double = 0
     var offlineClockMilliseconds: Double? { offlineWorldClock?.milliseconds }
     private var gameClockMilliseconds: Double {
         offlineClockMilliseconds ?? dayHold ?? (Date().timeIntervalSince1970 * 1000 + dayShift)
@@ -633,7 +634,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             .truncatingRemainder(dividingBy: 7)
         return day == 0 || day == 6
     }
-    func advanceOfflineClock(by seconds: Double) { offlineWorldClock?.advance(by: seconds) }
+    func advanceOfflineClock(by seconds: Double) {
+        guard seconds > 0, seconds <= 0.5 else { return }
+        offlineWorldClock?.advance(by: seconds)
+        installedPopulationSeconds += seconds
+    }
     func setWeather(_ id: Int) {
         guard (0..<23).contains(id) else { return }
         manualWeatherSelection = id
@@ -1798,6 +1803,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedExteriorCollision = nil
         installedOffline = false
         offlineWorldClock = nil
+        installedPopulationSeconds = 0
         waitsForInteriorDoorDeparture = false
         for actor in installedActors.values {
             pedModels.removeValue(forKey: String(actor.source.modelID))
@@ -4902,10 +4908,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
     func advanceAmbientPedestrians(at time:Double,active:Bool) {
         if let civilians = installedCivilianPopulation, let collision = installedSectionCollision {
+            if installedOffline && !active { return }
             var excluded = groundVehicle?.otherColliders ?? []
             excluded.formUnion(groundVehicle?.chassisColliders ?? [])
             if let character { excluded.formUnion([character.queries.walker, character.queries.probe]) }
-            civilians.step(time: time, focus: SIMD3<Double>(position), hour: Double(gameHour), weekend: gameWeekend,
+            civilians.step(time: installedOffline ? installedPopulationSeconds : time,
+                            focus: SIMD3<Double>(position), hour: Double(gameHour), weekend: gameWeekend,
                             active: active, ground: { point in
                 collision.support(near: SIMD3<Float>(point), above: 0.5, below: 1.4, excluding: excluded).map { SIMD3<Double>($0) }
             }, walkSpeed: { [self] id in
@@ -5238,12 +5246,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     func advanceAmbientTraffic(at time:Double,active:Bool) {
         if let population = installedTrafficPopulation, let section = installedSection,
            let ground = installedSectionCollision {
+            if installedOffline && !active { return }
             var excluded = groundVehicle?.otherColliders ?? []
             excluded.formUnion(groundVehicle?.chassisColliders ?? [])
             excluded.formUnion(ambientTrafficBodies?.colliders ?? [])
             if let queries = character?.queries { excluded.formUnion([queries.walker, queries.probe]) }
             let obstacles = [SIMD3<Double>(position)] + remoteVehicles.map { SIMD3<Double>($0.position) }
-            presentedAmbientTraffic = population.advance(at: time, near: SIMD3<Double>(position),
+            presentedAmbientTraffic = population.advance(at: installedOffline ? installedPopulationSeconds : time,
+                near: SIMD3<Double>(position),
                 hour: Double(gameHour), weekend: gameWeekend, active: active, obstacles: obstacles, length: { model in
                     section.roadCars[String(model)]?.physics?.length
                 }, ground: { point in
@@ -6835,7 +6845,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             } else { section.stream(near: focus) }
         }
         if let installedSection {
-            let lamps = installedSection.trafficSignalLamps(eye: eye, forward: forward, matrix: matrix, hour: hour, time: now)
+            let lamps = installedSection.trafficSignalLamps(eye: eye, forward: forward, matrix: matrix, hour: hour,
+                                                           time: installedOffline ? installedPopulationSeconds : now)
             drawTrafficSignalLamps(lamps, eye: eye, matrix: matrix, encoder: encoder)
         }
         if let atmosphereSnapshot { drawAtmosphereQuads(atmosphereSnapshot.quads.filter { !$0.paintedOnSky },matrix: matrix,encoder: encoder) }

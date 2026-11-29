@@ -2708,13 +2708,16 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         if networkStarted { network.tickConnection(now:ProcessInfo.processInfo.systemUptime) }
         guard installedWorld == nil || installedWorldReady else { return }
         let active = applicationActive && view.window != nil
-        let timing = frameClock.advance(timestamp: link.timestamp, active: active)
-        if installedWorld == .offline, canNavigateMenus, sessionPlayable {
+        let offline = installedWorld == .offline
+        let simulationActive = active && (!offline || presentedViewController == nil)
+        let populationActive = simulationActive && (!offline || sessionPlayable)
+        let timing = frameClock.advance(timestamp: link.timestamp, active: simulationActive)
+        if offline, populationActive {
             renderer?.advanceOfflineClock(by: timing.delta)
         }
         renderer?.advanceRemoteFootPresentation(at:ProcessInfo.processInfo.systemUptime,active:active)
-        renderer?.advanceAmbientPedestrians(at:ProcessInfo.processInfo.systemUptime,active:active)
-        renderer?.advanceAmbientTraffic(at:ProcessInfo.processInfo.systemUptime,active:active)
+        renderer?.advanceAmbientPedestrians(at:ProcessInfo.processInfo.systemUptime,active:populationActive)
+        renderer?.advanceAmbientTraffic(at:ProcessInfo.processInfo.systemUptime,active:populationActive)
         if trafficVehicleEntry.pending != nil,let renderer {
             if !acceptsHeldInput || currentVehicle != nil{cancelTrafficApproach()}
             else {

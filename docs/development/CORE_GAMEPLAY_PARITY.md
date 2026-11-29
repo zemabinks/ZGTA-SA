@@ -55,6 +55,8 @@ The offline day/night clock advances with active gameplay and saves alongside
 the player's position. Focused checks passed at 20, 30, 60 and 120 FPS. The
 Simulator exercised the pause menu and Home suspension, then reopened the
 persisted clock and displayed the corresponding hour in the installed world.
+An eight-second offline pause suspended the frame-driven world simulation.
+Traffic, pedestrians and signal lamps use the same active simulation time.
 
 An interrupted conversion keeps complete sector batches preceding a damaged
 record or a missing staged model. If a near sector has to be rebuilt, its
