@@ -69,10 +69,26 @@ enum NativeISOAvatarInstallation {
         }
     }
 
+    /// Original IDE population classes. Script-filled aliases stay unclassified
+    /// unless the original numbered definition names that exact source model.
+    struct PedestrianTypes: Codable {
+        let definitionsSHA256: String
+        let values: [String: String]
+
+        func validate(models: Set<String>) throws {
+            guard NativeResourceManifest.validDigest(definitionsSHA256), values.count <= 312,
+                  Set(values.keys).isSubset(of: models), values.keys.allSatisfy(validName),
+                  values.values.allSatisfy(validName) else {
+                throw fail("Invalid original pedestrian population types.")
+            }
+        }
+    }
+
     struct PedestrianCatalog: Codable {
         let entries: [Entry]
         var sourceRevision: Int? = nil
         var headingRates: HeadingRates? = nil
+        var types: PedestrianTypes? = nil
         static let totalLimit = 112 << 20
         static let currentRevision = 2
         static let filename = "original-pedestrians-v2.resources"
@@ -104,6 +120,10 @@ enum NativeISOAvatarInstallation {
                   (1...311).contains(ids.count), ids == ids.sorted(), Set(ids).count == ids.count,
                   Set(entries.map(\.model)).count == entries.count else { throw fail("Invalid original pedestrian catalogue.") }
             try headingRates?.validate(models: Set(entries.map(\.model)))
+            try types?.validate(models: Set(entries.map(\.model)))
+            if let headingRates, let types, headingRates.definitionsSHA256 != types.definitionsSHA256 {
+                throw fail("Pedestrian movement and population definitions differ.")
+            }
             var total = 0
             for entry in entries {
                 guard (1...311).contains(entry.id), validName(entry.model), entry.model != "null", validName(entry.dictionary),
@@ -177,7 +197,7 @@ enum NativeISOAvatarInstallation {
 
     private static let idePath = "data/peds.ide"
     private static let statsPath = "data/pedstats.dat"
-    private typealias Definition = (model: String, dictionary: String, group: String, stat: String?)
+    private typealias Definition = (model: String, dictionary: String, group: String, stat: String?, kind: String?)
 
     private static func readTables(from iso: URL, paths: [String], optional: Set<String> = [], scratch: URL,
                                    cancellation: NativeISOExtraction.Cancellation) throws -> ([String: Data], hasCutscenes: Bool) {
@@ -211,7 +231,7 @@ enum NativeISOAvatarInstallation {
                 if let row {
                     guard (290...299).contains(id), row.model == String(format: "special%02d", id - 289) else { continue }
                 }
-                definitions[id] = (model, model, row?.group ?? missionSlot.group, row?.stat)
+                definitions[id] = (model, model, row?.group ?? missionSlot.group, row?.stat, row?.kind)
             }
         }
         return definitions
@@ -253,12 +273,19 @@ enum NativeISOAvatarInstallation {
 
     static func addingHeadingRates(to catalog: PedestrianCatalog, from iso: URL, scratch: URL, required: Bool = true,
                                    cancellation: NativeISOExtraction.Cancellation) throws -> PedestrianCatalog {
-        guard catalog.headingRates == nil else { return catalog }
+        guard catalog.headingRates == nil || catalog.types == nil else { return catalog }
         let (tables, _) = try readTables(from: iso, paths: [idePath, statsPath], optional: required ? [] : [statsPath], scratch: scratch, cancellation: cancellation)
         if !required && tables[statsPath] == nil { return catalog }
         guard let ide = tables[idePath], let stats = tables[statsPath] else { throw fail("Missing original heading definitions.") }
         var result = catalog
-        result.headingRates = try headingRates(for: catalog.entries, definitions: multiplayerDefinitions(ide), ide: ide, stats: stats)
+        if let previous = catalog.headingRates, previous.definitionsSHA256 != digest(ide) {
+            throw fail("Choose the same original pedestrian definitions as the installed characters.")
+        }
+        if result.headingRates == nil {
+            result.headingRates = try headingRates(for: catalog.entries, definitions: multiplayerDefinitions(ide), ide: ide, stats: stats)
+        }
+        if result.types == nil { result.types = try pedestrianTypes(for: catalog.entries, ide: ide) }
+        _ = try result.validatedSize()
         return result
     }
 
@@ -321,6 +348,7 @@ enum NativeISOAvatarInstallation {
         if let stats = tables[statsPath] {
             catalog.headingRates = try headingRates(for: entries, definitions: definitions, ide: ide, stats: stats)
         }
+        catalog.types = try pedestrianTypes(for: entries, ide: ide)
         let size = try catalog.validatedSize()
         guard try output.offset() == UInt64(size) else { throw fail("Original pedestrian catalogue size mismatch.") }
         try output.synchronize()
@@ -466,7 +494,7 @@ enum NativeISOAvatarInstallation {
             if id == 2 {
                 // Multiplayer assigns Maccer to slot 2. This mission model
                 // lives in gta3.img outside the normal numbered peds.ide rows.
-                peer = ("maccer", "maccer", "man", nil)
+                peer = ("maccer", "maccer", "man", nil, nil)
             } else if let row = definitions[id] {
                 peer = row
             } else { continue }
@@ -615,6 +643,17 @@ enum NativeISOAvatarInstallation {
         return plan
     }
 
+    private static func pedestrianTypes(for entries: [PedestrianCatalog.Entry], ide: Data) throws -> PedestrianTypes {
+        let definitions = try pedDefinitions(ide)
+        var values: [String: String] = [:]
+        for entry in entries {
+            guard let row = definitions[entry.id], row.model == entry.model, row.dictionary == entry.dictionary,
+                  let kind = row.kind else { continue }
+            values[entry.model] = kind
+        }
+        return PedestrianTypes(definitionsSHA256: digest(ide), values: values)
+    }
+
     private static func pedDefinitions(_ bytes: Data) throws -> [Int: Definition] {
         guard bytes.count <= 1024 * 1024, let text = String(data: bytes, encoding: .isoLatin1) else { throw fail("Unreadable original pedestrian definitions.") }
         var inPeds = false
@@ -632,7 +671,9 @@ enum NativeISOAvatarInstallation {
             let group = row[5].trimmingCharacters(in: .whitespaces)
             guard validName(name), validName(dictionary), validName(group) else { throw fail("Invalid pedestrian model or texture dictionary name.") }
             let stat = row[4].trimmingCharacters(in: .whitespaces)
-            found[id] = (name, dictionary, group, stat.isEmpty ? nil : stat)
+            let kind = row[3].trimmingCharacters(in: .whitespaces)
+            guard kind.isEmpty || validName(kind) else { throw fail("Invalid original pedestrian population type.") }
+            found[id] = (name, dictionary, group, stat.isEmpty ? nil : stat, kind.isEmpty ? nil : kind)
         }
         return found
     }

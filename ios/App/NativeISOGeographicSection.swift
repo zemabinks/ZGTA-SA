@@ -797,6 +797,7 @@ enum NativeISOGeographicSection {
                 struct Rates: Decodable { let statisticsSHA256: String }
                 let sourceRevision: Int?
                 let headingRates: Rates?
+                let types: NativeISOAvatarInstallation.PedestrianTypes?
             }
             let schema: Int
             let sectorPacks: [SectorPack]?
@@ -810,7 +811,7 @@ enum NativeISOGeographicSection {
             let value = try JSONDecoder().decode(Index.self, from: primaryIndex(file, length: info.st_size))
             guard value.schema == 4, value.sectorPacks?.isEmpty == false, let catalog = value.pedestrianCatalog else { return false }
             return catalog.sourceRevision == nil ||
-                (catalog.sourceRevision == NativeISOAvatarInstallation.PedestrianCatalog.currentRevision && catalog.headingRates == nil)
+                (catalog.sourceRevision == NativeISOAvatarInstallation.PedestrianCatalog.currentRevision && (catalog.headingRates == nil || catalog.types == nil))
         } catch { return false }
     }
 
@@ -842,7 +843,7 @@ enum NativeISOGeographicSection {
         }
         let previousSize = try previous.validatedSize()
         let replaceModels = previous.sourceRevision != NativeISOAvatarInstallation.PedestrianCatalog.currentRevision
-        if !replaceModels && previous.headingRates != nil {
+        if !replaceModels && previous.headingRates != nil && previous.types != nil {
             progress("The installed character catalogue is current.")
             return
         }
@@ -869,7 +870,7 @@ enum NativeISOGeographicSection {
                     in: work, scratch: work, cancellation: cancellation)
             }
         } else {
-            progress("Reading pedestrian movement settings from your original disc…")
+            progress("Reading pedestrian movement and population settings from your original disc…")
             catalog = try NativeISOAvatarInstallation.addingHeadingRates(to: previous, from: iso, scratch: work, cancellation: cancellation)
         }
         guard try Section.sourceStamp(iso) == stamp else { throw fail("The selected disc changed during the character update.") }
@@ -1304,7 +1305,7 @@ enum NativeISOGeographicSection {
                     interiorArchive: interiors, stage: stage, scratch: sourceScratch, store: store,
                     cancellation: cancellation, progress: progress)
                 var primary = upgraded.primary
-                if let old = primary.pedestrianCatalog, old.sourceRevision == nil || old.headingRates == nil {
+                if let old = primary.pedestrianCatalog, old.sourceRevision == nil || old.headingRates == nil || old.types == nil {
                     let refreshed: NativeISOAvatarInstallation.PedestrianCatalog
                     if old.sourceRevision == nil {
                         progress("Updating original character models in the saved installation…")
@@ -3470,6 +3471,7 @@ enum NativeISOGeographicSection {
         section.originalTrainTracks = rails
         section.pedestrianPages = pedestrians
         section.pedestrianHeadingRates = value.pedestrianCatalog?.headingRates?.degrees ?? [:]
+        section.pedestrianTypes = value.pedestrianCatalog?.types?.values ?? [:]
         section.rigidAnimations = rigidAnimations
         section.collisionPages = collisionPages
         if keepOwners { section.dictionaryPages = dictionaryPages }

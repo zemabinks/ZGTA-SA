@@ -35,6 +35,24 @@ disabled, preserving existing packs and the isolated save. The reviewed frames
 and material regressions cover this integration; retail weather presentation
 still needs a matched runtime comparison.
 
+The original-ISO importer retains pedestrian population types alongside the
+existing character catalogue. Game Files can add this metadata to an existing
+current-format installation without converting its models again. An original-disc update
+added 265 classifications to the 298-model catalogue while preserving the
+entire body, turning rates, rooms and 53 world packs; cancellation and a retry
+without the disc passed. Script-filled aliases remain unclassified rather than
+inheriting a NULL slot's type. Random indoor admission requires a known type;
+script aliases remain unclassified. Outdoor admission and separately owned actors are unchanged.
+
+Random indoor eligibility follows the selected [community population reference](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Population.cpp).
+Area activation immediately retires the prior area's random actors, including
+when simulation is paused, and keeps actor IDs distinct. Authored context tests
+cover 15/30/60/120 Hz. The normal Game Files update and cold native Zip launch
+rendered permitted civilian types. The update launch used one assisted PLAY
+click after the helper omitted its confirmation; the cold launch was automated.
+Original staff, attractors, population density and complete NPC behavior remain
+partial and need retail comparison.
+
 Game Files can resume publication after the original world has finished
 converting. The Simulator recovered 53 already verified original packs and
 rendered the native world after a cold reopen. The ISO and Mac asset server

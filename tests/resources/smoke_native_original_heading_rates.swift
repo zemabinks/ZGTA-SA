@@ -46,6 +46,8 @@ import Foundation
             throw CocoaError(.fileReadCorruptFile)
         }
         precondition(world.pedestrianHeadingRates == expected && Set(expected.values) == [6, 7.5, 9, 15])
+        precondition(world.pedestrianTypes["wfypro"] == "prostitute" && world.pedestrianTypes["lapd1"] == "cop")
+        precondition(world.pedestrianTypes["wmost"] == "civmale" && world.pedestrianTypes["truth"] == nil)
         for degrees in Set(expected.values).sorted() {
             let value = NativeFootAnimationStyle.radiansPerSecond(headingChange: degrees)
             // Turn from zero toward a quarter turn. First compare a fixed interval before alignment.

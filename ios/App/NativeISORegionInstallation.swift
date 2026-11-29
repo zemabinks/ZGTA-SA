@@ -330,6 +330,7 @@ enum NativeISORegionInstallation {
         let vehiclePages: [Int: NativeISOVehicleInstallation.Page]
         var pedestrianPages: [Int: NativeISOAvatarInstallation.PedestrianPage] = [:]
         var pedestrianHeadingRates: [String: Double] = [:]
+        var pedestrianTypes: [String: String] = [:]
         var population: NativeOriginalPopulationTables? = nil
         var originalTrainTracks: NativeTrainTracks? = nil
         let weaponAssets: NativeISOWeaponModels.Installed

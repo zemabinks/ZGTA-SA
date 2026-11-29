@@ -57,6 +57,8 @@ import Foundation
         precondition(expected == Int(size) && Set(catalog.entries.map(\.id)) == expectedIDs)
         let names = Dictionary(uniqueKeysWithValues: catalog.entries.map { ($0.id, $0.model) })
         precondition(names[1] == "truth" && names[65] == "kendl" && names[292] == "cesar" && names[299] == "claude")
+        precondition(catalog.types?.values["wfypro"] == "prostitute" && catalog.types?.values["lapd1"] == "cop")
+        precondition(catalog.types?.values["wmost"] == "civmale" && catalog.types?.values["truth"] == nil)
         try input.seek(toOffset: 0)
         let pages = try NativeISOAvatarInstallation.restorePedestrians(catalog, input: input, reading: { bytes, offset in
             try reader.seek(toOffset: offset)

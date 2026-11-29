@@ -1433,6 +1433,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         if driving { revokeVehicleForServerPlacement() }
         section.activateInterior(room, via: exteriorDoor, warmStreet: installedOffline)
+        installedCivilianPopulation?.enterArea(section.activeInterior, at: installedPopulationSeconds)
         installedSectionCollision = collision
         let feet = placement.feet
         teleport(x: feet.x, y: feet.y, z: feet.z, direction: heading)
@@ -4914,7 +4915,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             excluded.formUnion(groundVehicle?.chassisColliders ?? [])
             if let character { excluded.formUnion([character.queries.walker, character.queries.probe]) }
             civilians.step(time: installedOffline ? installedPopulationSeconds : time,
-                            focus: SIMD3<Double>(position), hour: Double(gameHour), weekend: gameWeekend,
+                            focus: SIMD3<Double>(position), hour: Double(gameHour), weekend: gameWeekend, area: installedGameplayArea,
                             active: active, ground: { point in
                 collision.support(near: SIMD3<Float>(point), above: 0.5, below: 1.4, excluding: excluded).map { SIMD3<Double>($0) }
             }, walkSpeed: { [self] id in

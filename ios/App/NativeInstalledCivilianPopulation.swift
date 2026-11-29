@@ -79,15 +79,37 @@ final class NativeInstalledCivilianPopulation {
     private let graph: NativeOriginalPathGraph
     private let tables: NativeOriginalPopulationTables
     private let models: [String: Int]
+    private let pedestrianTypes: [Int: String]
+    private var activeArea: Int?
     private var nextID: UInt64 = 0
     private var timestamp: Double?
     private var nextAdmission = 0.0
     private(set) var walkers: [Walker] = []
 
-    init(graph: NativeOriginalPathGraph, tables: NativeOriginalPopulationTables, models: [String: Int]) {
+    init(graph: NativeOriginalPathGraph, tables: NativeOriginalPopulationTables, models: [String: Int],
+         pedestrianTypes: [Int: String] = [:]) {
         self.graph = graph
         self.tables = tables
         self.models = models
+        self.pedestrianTypes = pedestrianTypes
+    }
+
+    /// Applies only to random civilian admission, never scripted/server actors.
+    static func permitsInterior(type: String?) -> Bool {
+        guard let type, !type.isEmpty else { return false }
+        let excluded: Set<String> = ["cop", "gang1", "gang2", "gang3", "gang4", "gang5", "gang6", "gang7", "gang8", "gang9", "gang10",
+                                     "dealer", "medic", "fireman", "criminal", "bum", "prostitute"]
+        return !excluded.contains(type.lowercased())
+    }
+
+    /// Scene changes must retire the old area's random actors immediately,
+    /// even when a paused game does not advance population simulation.
+    func enterArea(_ area: Int, at time: Double) {
+        guard time.isFinite, (0...255).contains(area), activeArea != area else { return }
+        walkers.removeAll(keepingCapacity: true)
+        activeArea = area
+        nextAdmission = time
+        timestamp = nil
     }
 
     func strike(_ event: NativeMeleeEvent, damage: Double, loaded: (Int) -> Bool,
@@ -122,10 +144,12 @@ final class NativeInstalledCivilianPopulation {
         return true
     }
 
-    func step(time: Double, focus: SIMD3<Double>, hour: Double, weekend: Bool,
+    func step(time: Double, focus: SIMD3<Double>, hour: Double, weekend: Bool, area: Int = 0,
               active: Bool, ground: (SIMD3<Double>) -> SIMD3<Double>?, walkSpeed: (Int) -> Double?,
               turningRate: (Int) -> Double? = { _ in nil }, lookDuration: (Int) -> Double?) {
-        guard active, time.isFinite else { timestamp = nil; return }
+        guard time.isFinite, (0...255).contains(area) else { timestamp = nil; return }
+        enterArea(area, at: time)
+        guard active else { timestamp = nil; return }
         guard timestamp.map({ time >= $0 }) ?? true else { return }
         defer { timestamp = time }
         let elapsed = min(0.075, max(0, time - (timestamp ?? time)))
@@ -135,7 +159,7 @@ final class NativeInstalledCivilianPopulation {
         }
         if time >= nextAdmission {
             nextAdmission = time + 1.5
-            admit(at: focus, hour: hour, weekend: weekend, ground: ground)
+            admit(at: focus, hour: hour, weekend: weekend, area: area, ground: ground)
         }
         guard elapsed > 0 else { return }
         for index in walkers.indices {
@@ -161,12 +185,13 @@ final class NativeInstalledCivilianPopulation {
         }
     }
 
-    private func admit(at focus: SIMD3<Double>, hour: Double, weekend: Bool,
+    private func admit(at focus: SIMD3<Double>, hour: Double, weekend: Bool, area: Int,
                        ground: (SIMD3<Double>) -> SIMD3<Double>?) {
         guard let row = tables.cycle(at: SIMD3<Float>(focus), hour: hour, weekend: weekend),
               walkers.count < min(5, Int(row[0]) * Int(row[5]) / 100) else { return }
         let groups = tables.civilianGroups(at: SIMD3<Float>(focus), hour: hour, weekend: weekend).compactMap { group -> ([Int], Int)? in
-            let installed = group.models.compactMap { models[$0] }.prefix(21)
+            let installed = group.models.compactMap { models[$0] }
+                .filter { area == 0 || Self.permitsInterior(type: pedestrianTypes[$0]) }.prefix(21)
             return installed.isEmpty ? nil : (Array(installed), Int(group.weight))
         }
         let weight = groups.reduce(0) { $0 + $1.1 }

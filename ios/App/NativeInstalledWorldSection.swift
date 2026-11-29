@@ -178,7 +178,10 @@ final class NativeInstalledWorldSection {
     func makeCivilianPopulation() -> NativeInstalledCivilianPopulation? {
         guard let graph = region.roadPaths, let tables = region.population, hasAdditionalPedestrians else { return nil }
         let models = Dictionary(uniqueKeysWithValues: region.pedestrianPages.values.map { ($0.entry.model, $0.entry.id) })
-        return NativeInstalledCivilianPopulation(graph: graph, tables: tables, models: models)
+        let types = Dictionary(uniqueKeysWithValues: region.pedestrianPages.values.compactMap { page -> (Int, String)? in
+            region.pedestrianTypes[page.entry.model].map { (page.entry.id, $0) }
+        })
+        return NativeInstalledCivilianPopulation(graph: graph, tables: tables, models: models, pedestrianTypes: types)
     }
     func makeTrafficPopulation() -> NativeInstalledTrafficPopulation? {
         guard let graph = region.roadPaths, let tables = region.population else { return nil }

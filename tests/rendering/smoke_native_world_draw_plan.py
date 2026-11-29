@@ -24,6 +24,10 @@ final class FrameCarrier {
  var indoors=true,usesInstalledGameplay=false,driving=false
  let camera=SIMD3<Float>(100,200,10),vehicleWirePosition=SIMD3<Float>(50,60,7)
  let depth=1,pipeline=2
+ // Explicit non-GPU environment carrier; production forwarding is checked below.
+ struct Uniforms {let viewProjection:simd_float4x4;let settings:SIMD4<Float>;var fogColor=SIMD4<Float>.zero,fogSettings=SIMD4<Float>.zero}
+ struct Environment {let fogColor:SIMD4<Float>,fogSettings:SIMD4<Float>}
+ func configureEnvironment(_ value:inout Uniforms){value.fogColor=SIMD4(0.2,0.4,0.6,1);value.fogSettings=SIMD4(10,800,1,0)}
  var installedSection:Section?,installedSectionCompletion:((Result<Void,Error>)->Void)?
  enum Issue:Error { case encode,gpu }
  final class Encoder {
@@ -36,8 +40,9 @@ final class FrameCarrier {
   var sceneReady=true,residentPlacementCount=1
   var streamedFocus:[SIMD3<Float>]=[]
   init(_ encodeBody:@escaping(Encoder)throws->Void){self.encodeBody=encodeBody}
-  func encode(encoder:Encoder,matrix:simd_float4x4,eye:SIMD3<Float>,hour:Float,textureAnimationSeconds:Float) throws {
+  func encode(encoder:Encoder,matrix:simd_float4x4,eye:SIMD3<Float>,hour:Float,textureAnimationSeconds:Float,environment:Environment) throws {
    precondition(hour == 22.5 && abs(textureAnimationSeconds - 12.345)<0.0001)
+   precondition(environment.fogColor==SIMD4(0.2,0.4,0.6,1) && environment.fogSettings==SIMD4(10,800,1,0))
    try encodeBody(encoder)
   }
   func hasScene(near focus:SIMD3<Float>,waterDrawnAtFocus:Bool)->Bool{sceneReady || waterDrawnAtFocus}
