@@ -23,7 +23,7 @@ private func fixtureExtractor(_ counter:Counter,fail:Bool=false,duplicate:Bool=f
             try FileManager.default.createDirectory(at:stage,withIntermediateDirectories:false)
             for (index,item) in members.enumerated(){
                 if token.isCancelled{throw NativeISOExtraction.Failure.cancelled}
-                let target=stage.appendingPathComponent(physicalCaseAliases ? item.path.lowercased() : item.path)
+                let target=stage.appendingPathComponent(physicalCaseAliases || radio ? item.path.lowercased() : item.path)
                 try FileManager.default.createDirectory(at:target.deletingLastPathComponent(),withIntermediateDirectories:true)
                 try Data(item.path.utf8).write(to:target)
                 update(.init(path:item.path,completedBytes:UInt64(index+1),totalBytes:UInt64(members.count),completedFiles:UInt32(index+1),totalFiles:UInt32(members.count)))
@@ -81,7 +81,9 @@ private final class RawService:NativeGameFilesRawService{
         let original=try active(root),originalCatalogue=try Data(contentsOf:root.appendingPathComponent("catalogue.json"))
         let index=try original.2.casefoldIndex()
         check(index["audio/config/authored.dat"]?.path=="audio/CONFIG/Authored.dat","Case-insensitive complete-path index lost original spelling")
-        check(original.2.resources.map(\.path).contains("AUDIO/STREAMS/AUTHORED") && original.2.resources.map(\.path).contains("audio/CONFIG/Authored.dat"),"Windows spelling or nested identities were changed")
+        let actualPaths = Set(try FileManager.default.subpathsOfDirectory(atPath: original.1.appendingPathComponent("files").path))
+        check(index["audio/streams/authored"] != nil && original.2.resources.allSatisfy { actualPaths.contains($0.path) },
+              "Saved resource paths do not match their on-disk spelling")
         check(!String(data:try JSONEncoder().encode(original.2),encoding:.utf8)!.contains("buildNumber"),"Raw identity was tied to the App build")
         let reopened=NativeRawResourceStore(root:root,extractor:factory)
         check(reopened.snapshot.sourceID==first.sourceID && reopened.snapshot.files==4 && !reopened.snapshot.verified,"Restart lost raw data or claimed an unperformed fresh hash scan")
@@ -174,6 +176,8 @@ private final class RawService:NativeGameFilesRawService{
         let aliasSnapshot=try extract(aliases,source).get(),aliasReceipt=try active(aliasRoot)
         check(aliasSnapshot.verified && aliasSnapshot.files==4,"Case-aliased extraction did not commit checked output")
         check(Set(aliasReceipt.2.resources.map{$0.path.lowercased()})==Set(original.2.resources.map{$0.path.lowercased()}),"Physical spelling changed Windows resource identities")
+        check(aliasReceipt.2.resources.allSatisfy { $0.path == $0.path.lowercased() },
+              "A case-insensitive filesystem hid an alias in the saved receipt")
         let aliasRestart=NativeRawResourceStore(root:aliasRoot,extractor:aliasFactory)
         check(aliasRestart.snapshot.files==4 && aliasRestart.snapshot.issues.isEmpty,"Strict retained lookup could not reopen aliased extraction")
         var aliasVerified:Result<NativeRawResourceStore.Snapshot,Error>?
@@ -219,9 +223,18 @@ private final class RawService:NativeGameFilesRawService{
         let radioOpens = Counter()
         let radio = NativeRawResourceStore(root: radioRoot, extractor: fixtureExtractor(radioOpens, radio: true))
         let originalRadio = try extract(radio, source).get()
+        check(try active(radioRoot).2.resources.contains { $0.path == "audio/streams/ch" },
+              "The radio receipt stored an archive alias instead of the extracted file spelling")
         check(!radio.canFinishRadio, "Completed vehicle radio left a finish action")
         let interrupted = NativeRawResourceStore(root: radioRoot, extractor: fixtureExtractor(radioOpens, radio: true, cancelAfterExtraction: true))
         if case .success = extract(interrupted, other) { preconditionFailure("Interrupted radio activated before verification") }; checks += 1
+        let pendingURL = radioRoot.appendingPathComponent("pending-radio-v1.json")
+        var legacy = try JSONSerialization.jsonObject(with: Data(contentsOf: pendingURL)) as! [String: Any]
+        var legacyFiles = legacy["files"] as! [[String: Any]]
+        let stationIndex = legacyFiles.firstIndex { $0["path"] as? String == "audio/streams/ch" }!
+        legacyFiles[stationIndex]["path"] = "AUDIO/STREAMS/CH"
+        legacy["files"] = legacyFiles
+        try JSONSerialization.data(withJSONObject: legacy).write(to: pendingURL, options: .atomic)
         let recoveredRadio = NativeRawResourceStore(root: radioRoot, extractor: fixtureExtractor(radioOpens, radio: true))
         check(recoveredRadio.canFinishRadio && recoveredRadio.snapshot.sourceID == originalRadio.sourceID,
               "Restart did not advertise completed extraction alongside the existing active radio")
@@ -237,16 +250,17 @@ private final class RawService:NativeGameFilesRawService{
         let detachedHash = sha(try Data(contentsOf: removedSource))
         check(recovered.verified && recovered.files == 3 && recovered.sourceID == detachedHash,
               "Finishing radio without the ISO did not activate the verified staged source")
+        check(try active(radioRoot).2.resources.contains { $0.path == "audio/streams/ch" },
+              "Finishing a legacy checkpoint propagated its archive alias into the active receipt")
         check(radioOpens.value == 2 && !recoveredRadio.canFinishRadio, "Finishing staged radio reopened an ISO or left an extra checkpoint")
         try FileManager.default.moveItem(at: removedSource, to: other)
 
         let third = folder.appendingPathComponent("another.iso")
         try Data("authored third radio source".utf8).write(to: third)
         if case .success = extract(interrupted, third) { preconditionFailure("Interrupted radio published a third source") }; checks += 1
-        let pendingURL = radioRoot.appendingPathComponent("pending-radio-v1.json")
         let pending = try JSONSerialization.jsonObject(with: Data(contentsOf: pendingURL)) as! [String: Any]
         let staged = radioRoot.appendingPathComponent("generations/" + (pending["generation"] as! String))
-        let station = staged.appendingPathComponent("files/AUDIO/STREAMS/CH")
+        let station = staged.appendingPathComponent("files/audio/streams/ch")
         let stationSize = try Data(contentsOf: station).count
         try Data(repeating: 66, count: stationSize).write(to: station)
         if case .success = finishRadio(recoveredRadio) { preconditionFailure("Changed staged radio was published") }; checks += 1

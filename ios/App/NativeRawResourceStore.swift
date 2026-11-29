@@ -79,6 +79,21 @@ final class NativeRawResourceStore {
         let generation: String, sourceID: String, sourceName: String, sourceBytes: Int64
         let files: [File]
     }
+    private struct ExtractedNames {
+        private var directories: [URL: [String: [String]]] = [:]
+
+        mutating func component(in directory: URL, named name: String) throws -> String {
+            if directories[directory] == nil {
+                let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+                guard names.count <= 16_384 else { throw Failure.invalid("Raw resource directory exceeds its entry bound") }
+                directories[directory] = Dictionary(grouping: names, by: { $0.lowercased() })
+            }
+            guard let matches = directories[directory]?[name.lowercased()], matches.count == 1 else {
+                throw Failure.invalid("Missing or ambiguous extracted resource component: " + name)
+            }
+            return matches[0]
+        }
+    }
     final class Operation {
         let cancellation: NativeISOExtraction.Cancellation
         init(cancellation: NativeISOExtraction.Cancellation = .init()) { self.cancellation = cancellation }
@@ -164,7 +179,8 @@ final class NativeRawResourceStore {
         guard info.isDirectory==true,info.isSymbolicLink != true else{throw Failure.invalid("Saved raw-resource stage is missing")}
         return path
     }
-    private func resourceURL(_ path:String,at stage:URL,extractedCaseAliases:Bool=false)throws->URL{
+    private func resourceURL(_ path: String, at stage: URL,
+                             resolveComponent: (URL, String) throws -> String = { _, name in name }) throws -> URL {
         guard Self.validPath(path),!path.contains(":"),!path.contains("\\") else{throw Failure.invalid("Invalid saved raw-resource path")}
         var result=stage.appendingPathComponent("files",isDirectory:true)
         let components=path.split(separator:"/",omittingEmptySubsequences:false)
@@ -172,25 +188,10 @@ final class NativeRawResourceStore {
             guard !component.isEmpty,component != ".",component != "..",component.utf8.count<=255 else{throw Failure.invalid("Unsafe saved raw-resource path")}
             let parent=try result.resourceValues(forKeys:[.isDirectoryKey,.isSymbolicLinkKey])
             guard parent.isDirectory==true,parent.isSymbolicLink != true else{throw Failure.invalid("Raw resource directory was replaced or linked")}
-            var child=result.appendingPathComponent(String(component))
+            let name = try resolveComponent(result, String(component))
+            let child = result.appendingPathComponent(name)
             let keys:Set<URLResourceKey>=[.isDirectoryKey,.isRegularFileKey,.isSymbolicLinkKey]
-            let info:URLResourceValues
-            do{info=try child.resourceValues(forKeys:keys)}
-            catch{
-                let failure=error as NSError
-                let missing=(failure.domain==NSPOSIXErrorDomain && failure.code==Int(ENOENT)) ||
-                    (failure.domain==NSCocoaErrorDomain && [NSFileNoSuchFileError,NSFileReadNoSuchFileError].contains(failure.code))
-                guard extractedCaseAliases && missing else{throw error}
-                // Only the new, locked extraction stage may resolve a Windows
-                // case alias. Persist its physical spelling so later leases
-                // retain strict descriptor traversal with no lookup fallback.
-                let names=try files.contentsOfDirectory(atPath:result.path)
-                guard names.count<=16_384 else{throw Failure.invalid("Raw resource directory exceeds its entry bound")}
-                let matches=names.filter{$0.lowercased()==component.lowercased()}
-                guard matches.count==1,let actual=matches.first,actual != String(component) else{throw error}
-                child=result.appendingPathComponent(actual)
-                info=try child.resourceValues(forKeys:keys)
-            }
+            let info = try child.resourceValues(forKeys: keys)
             guard info.isSymbolicLink != true,
                   index==components.count-1 ? info.isRegularFile==true : info.isDirectory==true else{throw Failure.invalid("Raw resource is missing, linked or has the wrong type: "+path)}
             result=child
@@ -338,9 +339,13 @@ final class NativeRawResourceStore {
             try input.extract(stage.appendingPathComponent("files",isDirectory:true)){value in
                 update(.init(phase:"Extracting original raw resources",completedFiles:Int(value.completedFiles),totalFiles:Int(value.totalFiles),completedBytes:Int64(value.completedBytes),totalBytes:Int64(value.totalBytes),currentPath:value.path))
             }
+            // Resolve Windows names while the new extraction is locked. On a
+            // case-insensitive volume, opening an alias succeeds without
+            // revealing the spelling needed for strict traversal on resume.
+            var extracted = ExtractedNames()
             if self.storesRadio {
                 let records = try members.map { item in
-                    let (_, storedPath) = try self.extractedResource(item.path, at: stage)
+                    let (_, storedPath) = try self.extractedResource(item.path, at: stage, names: &extracted)
                     let descriptor = try NativeRawResourceFileIO.openResource(root: self.root, generation: id, path: storedPath)
                     defer { Darwin.close(descriptor) }
                     let stamp = try NativeRawResourceFileStamp.read(descriptor)
@@ -359,7 +364,7 @@ final class NativeRawResourceStore {
             }
             var resources:[Resource]=[],done:Int64=0
             for (index,item) in members.enumerated(){
-                try operation.check();let (path,storedPath)=try self.extractedResource(item.path,at:stage),actual=try self.hash(path,operation:operation)
+                try operation.check();let (path,storedPath)=try self.extractedResource(item.path,at:stage,names:&extracted),actual=try self.hash(path,operation:operation)
                 guard actual.0==Int64(item.bytes) else{throw Failure.invalid("Raw resource size mismatch: "+item.path)}
                 resources.append(.init(path:storedPath,bytes:actual.0,sha256:actual.1,group:item.group,source:Int(item.source.rawValue)))
                 done+=actual.0;update(.init(phase:"Checking extracted raw resources",completedFiles:index+1,totalFiles:members.count,completedBytes:done,totalBytes:total,currentPath:item.path))
@@ -376,8 +381,8 @@ final class NativeRawResourceStore {
             var snapshot=try self.retained(catalogue);snapshot.verified=true;return snapshot
         }
     }
-    private func extractedResource(_ name: String, at stage: URL) throws -> (URL, String) {
-        let path = try resourceURL(name, at: stage, extractedCaseAliases: true)
+    private func extractedResource(_ name: String, at stage: URL, names: inout ExtractedNames) throws -> (URL, String) {
+        let path = try resourceURL(name, at: stage) { try names.component(in: $0, named: $1) }
         let prefix = stage.appendingPathComponent("files", isDirectory: true).path + "/"
         guard path.path.hasPrefix(prefix) else { throw Failure.invalid("Extracted raw resource escaped its stage") }
         let stored = String(path.path.dropFirst(prefix.count))
@@ -404,21 +409,27 @@ final class NativeRawResourceStore {
         let stage = try generation(pending.generation)
         let total = pending.files.reduce(0) { $0 + $1.stamp.size }
         var resources: [Resource] = [], completed: Int64 = 0
+        var names = ExtractedNames()
         do {
             for (index, item) in pending.files.enumerated() {
                 try operation.check()
-                let input = try openPendingRadioFile(item, in: pending.generation)
+                // Older checkpoints could contain an archive alias. Resolve it
+                // only within the unpublished stage, and still require its stamp.
+                let (_, path) = try extractedResource(item.path, at: stage, names: &names)
+                let input = try openPendingRadioFile(path, stamp: item.stamp, in: pending.generation)
                 defer { try? input.close() }
                 let (bytes, digest) = try hash(input, operation: operation)
                 guard bytes == item.stamp.size, try NativeRawResourceFileStamp.read(input.fileDescriptor) == item.stamp else {
                     throw Failure.invalid("Saved vehicle radio changed. Repair it from the original ISO.")
                 }
-                resources.append(.init(path: item.path, bytes: bytes, sha256: digest, group: item.group, source: item.source))
+                resources.append(.init(path: path, bytes: bytes, sha256: digest, group: item.group, source: item.source))
                 completed += bytes
                 update(.init(phase: "Checking extracted raw resources", completedFiles: index + 1, totalFiles: pending.files.count,
                              completedBytes: completed, totalBytes: total, currentPath: item.path))
             }
-            for item in pending.files { try openPendingRadioFile(item, in: pending.generation).close() }
+            for (file, item) in zip(resources, pending.files) {
+                try openPendingRadioFile(file.path, stamp: item.stamp, in: pending.generation).close()
+            }
         } catch Failure.invalid(let reason) {
             try files.removeItem(at: pendingRadioURL)
             try? removeUnleasedGeneration(pending.generation)
@@ -441,11 +452,11 @@ final class NativeRawResourceStore {
         return snapshot
     }
 
-    private func openPendingRadioFile(_ item: PendingRadio.File, in generation: String) throws -> FileHandle {
+    private func openPendingRadioFile(_ path: String, stamp: NativeRawResourceFileStamp, in generation: String) throws -> FileHandle {
         do {
-            let fd = try NativeRawResourceFileIO.openResource(root: root, generation: generation, path: item.path)
+            let fd = try NativeRawResourceFileIO.openResource(root: root, generation: generation, path: path)
             let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-            guard try NativeRawResourceFileStamp.read(fd) == item.stamp else { throw NativeRawResourceLease.Failure.changed }
+            guard try NativeRawResourceFileStamp.read(fd) == stamp else { throw NativeRawResourceLease.Failure.changed }
             return file
         } catch NativeRawResourceLease.Failure.io(let code) where [ENOENT, ENOTDIR, ELOOP].contains(code) {
             throw Failure.invalid("Saved vehicle radio changed. Repair it from the original ISO.")
