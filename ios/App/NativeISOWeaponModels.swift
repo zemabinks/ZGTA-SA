@@ -10,9 +10,16 @@ enum NativeISOWeaponModels {
         22: "colt45", 23: "silenced", 24: "desert_eagle", 25: "chromegun",
         26: "sawnoff", 27: "shotgspa", 28: "micro_uzi", 29: "mp5lng", 30: "ak47",
         31: "m4", 32: "tec9", 33: "cuntgun", 34: "sniper", 46: "gun_para",
-        jetpackModelID: "jetpack"
+        jetpackModelID: "jetpack", 1240: "health", 1242: "bodyarmour"
     ]) { _, firearm in firearm }
     private static let jetpackModelID = 370
+    private static func dictionary(for id: Int, name: String) -> String {
+        NativeOriginalZoneInitialization.Goodie.matching(model: id)?.dictionary ?? name
+    }
+    static var requiredModelIDs: Set<Int> {
+        Set(NativeMeleeDefinitions.OriginalWeapons.modelNames.keys)
+            .union(NativeOriginalZoneInitialization.Goodie.allCases.map(\.model))
+    }
     private static let payloadLimit = 12 << 20
     static let filename = "original-held-models-v1"
     private static let tablePath = "data/weapon.dat"
@@ -96,6 +103,7 @@ enum NativeISOWeaponModels {
     struct Installed {
         var plans: [Int: NativeRenderWareModel.Plan] = [:]
         var flashes: [Int: NativeRenderWareModel.Plan] = [:]
+        var goodies: [Int: NativeRenderWareModel.Plan] = [:]
         var rows: [Int: [Firearm]] = [:]
         var icons: [Int: CGImage] = [:]
         var jetpack: Jetpack?
@@ -161,13 +169,14 @@ enum NativeISOWeaponModels {
         var entries: [Entry] = []
         for (id, name) in names.sorted(by: { $0.key < $1.key }) {
             if cancellation.isCancelled { throw NativeISOExtraction.Failure.cancelled }
-            guard try archive.containsSourcePair(modelName: name, textureName: name) else { continue }
-            let source = try archive.sourcePair(modelName: name, textureName: name, cancellation: cancellation)
+            let texture = dictionary(for: id, name: name)
+            guard try archive.containsSourcePair(modelName: name, textureName: texture) else { continue }
+            let source = try archive.sourcePair(modelName: name, textureName: texture, cancellation: cancellation)
             let modelFile = directory.appendingPathComponent("weapon-\(id).pair")
             defer { try? FileManager.default.removeItem(at: modelFile) }
             try NativeISOModelInstallation.writeReceipt(dff: source.dff, txd: source.txd, to: modelFile,
                                                         modelPath: "models/gta3.img/\(name).dff",
-                                                        texturePath: "models/gta3.img/\(name).txd",
+                                                        texturePath: "models/gta3.img/\(dictionary(for: id, name: name)).txd",
                                                         cancellation: cancellation, standalone: false)
             let bytes = try modelFile.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
             let entry = Entry(id: id, bytes: bytes, dffSHA256: NativeISORegionInstallation.digest(source.dff),
@@ -200,9 +209,9 @@ enum NativeISOWeaponModels {
         return index
     }
 
-    /// Extend only the held-model staging family. Existing world sectors,
+    /// Extend only the required combat/pickup model family. Existing world sectors,
     /// retained source pairs and unrelated installation generations are reused.
-    static func addingMeleeModels(to old: Index, archive: NativeISOArchiveModel, from iso: URL,
+    static func addingRequiredModels(to old: Index, archive: NativeISOArchiveModel, from iso: URL,
                                   directory: URL, cancellation: NativeISOExtraction.Cancellation) throws -> Index {
         _ = try old.size()
         if old.configuration == nil || old.unarmedMelee == nil {
@@ -224,7 +233,7 @@ enum NativeISOWeaponModels {
             }
             return index
         }
-        let missing = Set(NativeMeleeDefinitions.OriginalWeapons.modelNames.keys).subtracting(old.models.map(\.id))
+        let missing = requiredModelIDs.subtracting(old.models.map(\.id))
         guard !missing.isEmpty else { return old }
         let oldSize = try old.size()
         let current = directory.appendingPathComponent(filename)
@@ -248,11 +257,13 @@ enum NativeISOWeaponModels {
         var entries = old.models
         for id in missing.sorted() {
             if cancellation.isCancelled { throw NativeISOExtraction.Failure.cancelled }
-            guard let name = names[id], try archive.containsSourcePair(modelName: name, textureName: name) else { continue }
-            let source = try archive.sourcePair(modelName: name, textureName: name, cancellation: cancellation)
+            guard let name = names[id] else { continue }
+            let texture = dictionary(for: id, name: name)
+            guard try archive.containsSourcePair(modelName: name, textureName: texture) else { continue }
+            let source = try archive.sourcePair(modelName: name, textureName: texture, cancellation: cancellation)
             let pair = scratch.appendingPathComponent("weapon-\(id).pair")
             try NativeISOModelInstallation.writeReceipt(dff: source.dff, txd: source.txd, to: pair,
-                modelPath: "models/gta3.img/\(name).dff", texturePath: "models/gta3.img/\(name).txd",
+                modelPath: "models/gta3.img/\(name).dff", texturePath: "models/gta3.img/\(texture).txd",
                 cancellation: cancellation, standalone: false)
             let bytes = try Data(contentsOf: pair)
             entries.append(.init(id: id, bytes: bytes.count, dffSHA256: NativeISORegionInstallation.digest(source.dff),
@@ -349,7 +360,7 @@ enum NativeISOWeaponModels {
             guard let name = names[entry.id] else { throw NativeISOExtraction.Failure.invalid("Unknown original held model.") }
             let pair = try NativeISOModelInstallation.readReceipt(from: input, fileSize: Int64(entry.bytes),
                                                                  modelPath: "models/gta3.img/\(name).dff",
-                                                                 texturePath: "models/gta3.img/\(name).txd",
+                                                                 texturePath: "models/gta3.img/\(dictionary(for: entry.id, name: name)).txd",
                                                                  cancellation: cancellation, excludeFlashFrames: entry.id != jetpackModelID)
             guard pair.manifest.modelSHA256 == entry.dffSHA256, pair.manifest.textureSHA256 == entry.txdSHA256 else {
                 throw NativeISOExtraction.Failure.invalid("Original held model source does not match its catalog.")
@@ -367,6 +378,10 @@ enum NativeISOWeaponModels {
                     throw NativeISOExtraction.Failure.invalid("The original jetpack lost one of its articulated parts.")
                 }
                 installed.jetpack = Jetpack(plan: pair.plan, frames: frames, frameByInstance: binding)
+                continue
+            }
+            if NativeOriginalZoneInitialization.Goodie.matching(model: entry.id) != nil {
+                installed.goodies[entry.id] = pair.plan
                 continue
             }
             installed.plans[entry.id] = pair.plan

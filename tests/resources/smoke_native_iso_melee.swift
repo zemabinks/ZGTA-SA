@@ -64,13 +64,13 @@ import CryptoKit
                      "The old optional-metadata format stopped reopening")
         let cancelled = NativeISOExtraction.Cancellation(); cancelled.cancel()
         do {
-            _ = try NativeISOWeaponModels.addingMeleeModels(to: old, archive: source, from: iso,
+            _ = try NativeISOWeaponModels.addingRequiredModels(to: old, archive: source, from: iso,
                 directory: legacy, cancellation: cancelled)
             preconditionFailure("Cancelled legacy metadata repair committed")
         } catch NativeISOExtraction.Failure.cancelled {}
         let afterCancelled = try Data(contentsOf: target)
         precondition(afterCancelled == data)
-        let repaired = try NativeISOWeaponModels.addingMeleeModels(to: old, archive: source, from: iso,
+        let repaired = try NativeISOWeaponModels.addingRequiredModels(to: old, archive: source, from: iso,
             directory: legacy, cancellation: .init())
         let current = try FileHandle(forReadingFrom: target)
         defer { try? current.close() }
@@ -115,6 +115,15 @@ import CryptoKit
         let repeatedStamp = try stamp(target)
         precondition(repeatedStamp == updatedStamp, "An unchanged combat/pickup update rewrote verified resources")
         precondition(repeatedMessages == ["The installed combat resources and pickup catalogue are current."])
+        let goodies = population.goodiePickups ?? []
+        precondition(goodies.contains { $0.kind == .armour })
+        var uploadedGoodies: [Int] = []
+        for kind in NativeOriginalZoneInitialization.Goodie.allCases {
+            guard let plan = world.weaponAssets.goodies[kind.model] else { fatalError("Missing original world pickup model") }
+            let gpu = try NativeRenderWareModel.Uploaded(plan: plan, device: device)
+            precondition(!gpu.plan.instances.isEmpty && !gpu.plan.textures.isEmpty)
+            uploadedGoodies.append(kind.model)
+        }
         let avatar=try NativeISOAvatarInstallation.restore(receipt)
         let metadata=world.weaponAssets.originalMelee
         precondition(metadata.count==16)
@@ -137,6 +146,8 @@ import CryptoKit
             "cancelPreservedPrimary":true,"reopenedSavedWorld":true,"uploadedOriginalModels":uploaded,
             "admittedOriginalMeleeProfiles":admitted,"sharedClips":avatar.library.clipCount,
             "originalPickupRecords":pickups.count,"ammoFreePickupRecords":ammoFree.count,
+            "originalGoodieRecords":goodies.count,"originalHealthRecords":goodies.filter { $0.kind == .health }.count,
+            "uploadedOriginalGoodieModels":uploadedGoodies,
             "unchangedUpdateReusedPrimary":true,"notYetNormalNativeControls":true,"notRetailGameplayComparison":true]
         try JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]).write(to:output)
         print("PASS original ISO combat update, preserved base ranges, reopen, 15 original model/texture Metal uploads and 15 discrete melee profiles; chainsaw remains unadmitted")

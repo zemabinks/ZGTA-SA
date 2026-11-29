@@ -1203,6 +1203,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var installedCivilianPopulation: NativeInstalledCivilianPopulation?
     private var installedTrafficPopulation: NativeInstalledTrafficPopulation?
     private var installedWeaponPickups: [NativeInstalledWorldSection.WeaponPickup] = []
+    private var installedGoodiePickups: [NativeOriginalZoneInitialization.GoodiePickup] = []
     private var collectedWeaponPickups: [Int: TimeInterval] = [:]
     private(set) var installedPickupModel: Int?
     private let installedPedestrianLoader = DispatchQueue(label: "zgtasa.installed-pedestrians", qos: .userInitiated)
@@ -1664,7 +1665,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     func enableInstalledWeaponPickups(resuming saved: [NativeInstalledWalkResume.Inventory.PickupCooldown]) {
         installedWeaponPickups = installedSection?.weaponPickups().filter { hasInstalledFirearmAnimation($0.weapon) || hasInstalledMeleeAnimation($0.weapon) } ?? []
-        let admitted = Set(installedWeaponPickups.map { $0.source.id })
+        installedGoodiePickups = installedOffline ? installedSection?.goodiePickups() ?? [] : []
+        let admitted = Set(installedWeaponPickups.map { $0.source.id } + installedGoodiePickups.map(\.id))
         let now = installedWeaponPickupTime
         collectedWeaponPickups = Dictionary(uniqueKeysWithValues: saved.filter { admitted.contains($0.id) }.map {
             ($0.id, now + $0.remaining)
@@ -1703,6 +1705,26 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             let offset = source.position - position
             return collectedWeaponPickups[source.id] == nil && offset.x * offset.x + offset.y * offset.y < 1.8 &&
                 abs(offset.z) < 2 && hasClearShot(from: position + SIMD3(0, 0, 0.5), to: source.position)
+        }
+    }
+
+    func collectInstalledGoodiePickup(at time: TimeInterval, accept: (NativeOriginalZoneInitialization.Goodie) -> Bool) {
+        // Interior pickup area ownership is not yet established by the literal catalogue.
+        guard installedOffline, installedGameplayArea == 0, time.isFinite, !installedGoodiePickups.isEmpty else { return }
+        let now = installedWeaponPickupTime
+        for pickup in installedGoodiePickups {
+            if let ready = collectedWeaponPickups[pickup.id], now >= ready,
+               simd_length_squared(pickup.position - position) > 100 {
+                collectedWeaponPickups[pickup.id] = nil
+            }
+        }
+        guard installedWalkGrounded, !driving, !swimming, !isClimbing, !personalFlight.on, health > 0 else { return }
+        for pickup in installedGoodiePickups where installedGameplayArea == 0 && collectedWeaponPickups[pickup.id] == nil {
+            let offset = pickup.position - position
+            guard offset.x * offset.x + offset.y * offset.y < 1.8, abs(offset.z) < 2,
+                  hasClearShot(from: position + SIMD3(0, 0, 0.5), to: pickup.position), accept(pickup.kind) else { continue }
+            collectedWeaponPickups[pickup.id] = now + 36
+            return
         }
     }
     func strikeInstalledCivilian(_ event: NativeMeleeEvent) -> Bool {
@@ -1808,6 +1830,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     func endInstalledGameplay() {
         installedWeaponPickups.removeAll()
+        installedGoodiePickups.removeAll()
         collectedWeaponPickups.removeAll()
         installedPickupModel = nil
         guard usesInstalledGameplay else { return }
@@ -7139,7 +7162,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
     private func drawInstalledWeaponPickups(eye: SIMD3<Float>, matrix: simd_float4x4, encoder: MTLRenderCommandEncoder) {
         installedPickupModel = nil
-        guard let section = installedSection, let collision = installedSectionCollision, !installedWeaponPickups.isEmpty else { return }
+        guard let section = installedSection, let collision = installedSectionCollision,
+              !installedWeaponPickups.isEmpty || !installedGoodiePickups.isEmpty else { return }
         let seconds = installedWeaponPickupTime
         let angle = Float(seconds.truncatingRemainder(dividingBy: 2.8) * (2 * .pi / 2.8))
         let c = cos(angle), s = sin(angle)
@@ -7151,6 +7175,16 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             do {
                 if try section.encodeHeldWeapon(pickup.weapon, encoder: encoder, matrix: matrix, transform: transform, opacity: 1),
                    recordIsolatedDrawing { installedPickupModel = pickup.weapon }
+            } catch { onStatus?("Original pickup draw failed. " + error.localizedDescription) }
+        }
+        for pickup in installedGoodiePickups where installedGameplayArea == 0 && collectedWeaponPickups[pickup.id] == nil {
+            let point = pickup.position
+            guard simd_distance_squared(point, eye) < 45 * 45, collision.containsMappedPosition(point) else { continue }
+            let transform = simd_float4x4(columns: (SIMD4(c, s, 0, 0), SIMD4(-s, c, 0, 0),
+                                                   SIMD4(0, 0, 1, 0), SIMD4(point.x, point.y, point.z, 1)))
+            do {
+                if try section.encodeGoodie(pickup.kind, encoder: encoder, matrix: matrix, transform: transform),
+                   recordIsolatedDrawing { installedPickupModel = pickup.kind.model }
             } catch { onStatus?("Original pickup draw failed. " + error.localizedDescription) }
         }
         encoder.setRenderPipelineState(pipeline)

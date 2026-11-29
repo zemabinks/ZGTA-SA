@@ -15,6 +15,7 @@ ISO base immutable. A verified result applies to the named scenario and platform
 | Vehicle controls and interactions | Implemented and tested for selected vehicles and entry, release, coupling and support scenarios. | Run matched retail handling and interactions across road, air, water and rail vehicles. |
 | Ambient population, police and wanted levels | Original navigation, pedestrian crossings and selected traffic routines are tested. Complete offline emergency response and wanted progression remain open. | Compare civilian reactions, traffic escalation, pursuits, arrests and return to normal population. |
 | Combat and damage | Partial. Installed original firearm and discrete melee resources, local marker delivery and saved inventory have scoped tests. Driving collisions, fall damage and recovery also have individual checks. | Verify retail weapon behavior, targeting, reactions, injury and death using matched situations; expand natural pickup coverage, chainsaw contact and special attacks. |
+| World pickups and vitals | Original weapon pickups and one original exterior armour pickup have normal Simulator acquisition/pause/cold tests. Original health/armour models and bounded symbolic declarations are installed locally. | Finish original health placement sources, interior ownership, vehicle/swim collection, pickup audio and variable vitals maxima; compare retail behavior. |
 | Important world/RP: interiors and interactions | Selected interiors and authored exits are tested. Essential interaction coverage and multiplayer progression remain partial. | Verify usable doors, interiors and shared interaction ownership; keep progression server-authoritative. |
 | Optional single-player: CJ activities | Purchases, exercise activities, body transformations and other optional services remain partial or missing. Existing resources are retained. | These are not blockers for essential gameplay or crossplay. |
 | Essential: standard multiplayer characters | The original catalogue and separate SA-MP/custom-art paths exist. Catalogue counts do not prove every skin and task. | Verify applicable IDs, proportions, movement, combat, seats and collision across standard skins and supported custom models. |
@@ -22,6 +23,39 @@ ISO base immutable. A verified result applies to the named scenario and platform
 | Clothing-store resources | Six original layouts and 17 paired exterior doors passed native conversion and cold-load checks. Complete Zip coverage includes 225 streamed placements. | Compare essential interior presentation; retain purchases and CJ outfit systems as optional work. |
 | Audio, environment and presentation | Installed radio, HUD, original loading media, weather tables and native sound effects have individual checks. | Verify availability during a fresh offline run and compare source timing, mixes and day/night transitions against retail. |
 
+
+Original armour declarations use negative SCM model operands. The initializer
+reader now resolves supported names through the bounded 24-byte used-object
+table, preserving literal identities and excluding conditional declarations.
+The source disc yielded 46 unconditional armour pickups alongside the retained
+244 weapon records. Malformed table extents, names and indices have authored
+rejections. Old pickup revision 1 remains readable; a matching-disc update adds
+the new metadata and two original model/texture pairs while retaining all earlier
+payload bytes. An unchanged repeat update keeps its receipt identity.
+
+The normal Simulator Game Files update converted these original resources
+inside the app with a private source-URL hook. Subsequent normal touch controls
+collected a submitted original armour model, changed armour from 0 to 100, kept
+health at 65, paused its countdown for 45 seconds and cold-reopened the vitals
+and positive countdown without an ISO argument or Mac asset server. Position
+and initial injury were assisted; armour ownership was not seeded. The native
+receipt matched the host result. Both SDK products pass, with the regular app,
+source resources and isolated prior save preserved.
+
+Goodie collection and drawing are restricted to the exterior until original
+interior pickup-area ownership is established. Current eligibility requires an
+on-foot, living actor and a missing vital; full/dead controls, fractional injury,
+pause/cold clocks and live-server separation have focused actual-owner tests.
+Health uses the existing 100-point capacity and clears fractional injury;
+armour preserves it. The original health/armour plans have resolved textures and
+zero decoder diagnostics. INITIAL has no health declarations, so no health
+positions are invented. Health world coverage, in-vehicle/swimming collection,
+original audio, stat-based maxima, current hardware and matched PC behavior
+remain unverified or missing. The supplementary
+[script object-name reference](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Scripts/TheScripts.cpp)
+and [pickup effect reference](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Pickups.cpp)
+help explain the source formats and refill behavior; they are not retail runtime
+acceptance.
 
 The original held-resource family now includes the fifteen melee models and
 textures. The owned-ISO update reopened the saved world and uploaded each model

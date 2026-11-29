@@ -39,6 +39,22 @@ enum NativeOriginalZoneInitialization {
                 (1...9_999).contains(ammunition) && (0..<3).allSatisfy { (-4096...4096).contains(position[$0]) }
         }
     }
+    enum Goodie: String, Codable, CaseIterable {
+        case health, armour
+        var model: Int { self == .health ? 1240 : 1242 }
+        var modelName: String { self == .health ? "health" : "bodyarmour" }
+        var dictionary: String { self == .health ? "icons5" : "icons7" }
+        static func matching(model: Int) -> Self? { allCases.first { $0.model == model } }
+    }
+    struct GoodiePickup: Codable, Equatable {
+        let id: Int
+        let kind: Goodie
+        let position: SIMD3<Float>
+        var isValid: Bool {
+            (1..<16 * 1024 * 1024).contains(id) &&
+                (0..<3).allSatisfy { (-4096...4096).contains(position[$0]) }
+        }
+    }
     private struct Node {
         let code: Int
         let end: Int
@@ -49,6 +65,30 @@ enum NativeOriginalZoneInitialization {
         let data: Data
         func u16(_ at: Int) -> Int { Int(data[at]) | (Int(data[at + 1]) << 8) }
         func u32(_ at: Int) -> Int { u16(at) | (u16(at + 2) << 16) }
+
+        /// Negative script model operands index the SCM used-object table.
+        /// Resolve only supported identities; never guess IDs from the index.
+        func goodieModel(for operand: Int) throws -> Int? {
+            guard operand < 0 else { return operand }
+            guard operand >= -1023, data.count >= 8 else { throw Failure("script object index") }
+            let start = u32(3)
+            guard start >= 8, start <= data.count - 12, u16(start) == 2,
+                  data[start + 2] == 1, data[start + 7] == 0 else { throw Failure("script object table") }
+            let end = u32(start + 3), count = u32(start + 8)
+            guard (1...1024).contains(count), end <= data.count,
+                  end - start == 12 + count * 24, -operand < count,
+                  data[(start + 12)..<(start + 36)].allSatisfy({ $0 == 0 }) else {
+                throw Failure("script object table extent")
+            }
+            let at = start + 12 - operand * 24
+            let bytes = data[at..<(at + 24)]
+            guard let zero = bytes.firstIndex(of: 0), zero > bytes.startIndex,
+                  bytes[zero...].allSatisfy({ $0 == 0 }),
+                  bytes[..<zero].allSatisfy({ (65...90).contains($0) || (97...122).contains($0) ||
+                      (48...57).contains($0) || $0 == 95 }),
+                  let name = String(bytes: bytes[..<zero], encoding: .ascii) else { throw Failure("script object name") }
+            return Goodie.allCases.first { $0.modelName == name.lowercased() }?.model
+        }
 
         func node(at start: Int, range: Range<Int>) throws -> Node {
             guard range.contains(start), start <= range.upperBound - 2 else { throw Failure("instruction extent") }
@@ -126,7 +166,7 @@ enum NativeOriginalZoneInitialization {
         try read(in: data).zones
     }
 
-    static func read(in data: Data) throws -> (zones: [String: Int], weaponPickups: [WeaponPickup]) {
+    static func read(in data: Data) throws -> (zones: [String: Int], weaponPickups: [WeaponPickup], goodiePickups: [GoodiePickup]) {
         guard (32...16*1024*1024).contains(data.count) else { throw Failure("script byte budget") }
         let reader = Reader(data: data), range = try reader.initialRange()
         var occupied = [Bool](repeating: false, count: range.count)
@@ -176,12 +216,22 @@ enum NativeOriginalZoneInitialization {
         let meleeModels: Set<Int> = [321,322,323,324,325,326,331,333,334,335,336,337,338,339,341]
         let declarations = nodes.keys.filter { nodes[$0]?.code == 0x32b || nodes[$0]?.code == 0x213 }
         guard declarations.count <= 1024 else { throw Failure("weapon pickup count") }
+        var goodies: [GoodiePickup] = []
         let pickups = try declarations.sorted().compactMap { at -> WeaponPickup? in
             guard let row = nodes[at], row.arguments[1].number == 15,
-                  let model = row.arguments[0].number else { return nil }
+                  let operand = row.arguments[0].number,
+                  let model = try reader.goodieModel(for: operand) else { return nil }
             let ammo: Int
             let point: [Float]
             if row.code == 0x213 {
+                if let kind = Goodie.matching(model: model) {
+                    let point = row.arguments[2...4].compactMap(\.float)
+                    guard point.count == 3, necessary(at) else { return nil }
+                    let pickup = GoodiePickup(id: at, kind: kind, position: SIMD3(point[0], point[1], point[2]))
+                    guard pickup.isValid else { throw Failure("invalid goodie pickup") }
+                    goodies.append(pickup)
+                    return nil
+                }
                 // Ammo-free weapon pickups have one ownership token. Only
                 // known melee model identities enter this resource family.
                 guard meleeModels.contains(model) else { return nil }
@@ -197,7 +247,7 @@ enum NativeOriginalZoneInitialization {
             guard pickup.isValid else { throw Failure("invalid weapon pickup") }
             return pickup
         }
-        return (result, pickups)
+        return (result, pickups, goodies)
     }
 }
 
@@ -224,8 +274,9 @@ struct NativeOriginalPopulationTables: Codable {
     let mapZones: [Zone]
     // Older installed generations remain playable without this optional table.
     private(set) var weaponPickups: [NativeOriginalZoneInitialization.WeaponPickup]?
+    private(set) var goodiePickups: [NativeOriginalZoneInitialization.GoodiePickup]?
     private(set) var weaponPickupRevision: Int?
-    static let currentWeaponPickupRevision = 1
+    static let currentWeaponPickupRevision = 2
 
     init(sources: [String: Data]) throws {
         let failure = NativeOriginalZoneInitialization.Failure("invalid original population table")
@@ -261,6 +312,7 @@ struct NativeOriginalPopulationTables: Codable {
         let configuration = try NativeOriginalZoneInitialization.read(in: script)
         let initial = configuration.zones
         weaponPickups = configuration.weaponPickups.isEmpty ? nil : configuration.weaponPickups
+        goodiePickups = configuration.goodiePickups.isEmpty ? nil : configuration.goodiePickups
         weaponPickupRevision = Self.currentWeaponPickupRevision
         func parseZones(_ pathsIndex: Int, kinds: ClosedRange<Int>) throws -> [Zone] {
             let zoneRows = try rows(Self.textPaths[pathsIndex])
@@ -296,18 +348,25 @@ struct NativeOriginalPopulationTables: Codable {
         }
         var result = self
         result.weaponPickups = source.weaponPickups
+        result.goodiePickups = source.goodiePickups
         result.weaponPickupRevision = source.weaponPickupRevision
         try result.validate()
         return result
     }
 
     func validate() throws {
-        guard weaponPickupRevision == nil || weaponPickupRevision == Self.currentWeaponPickupRevision else {
+        guard weaponPickupRevision == nil || weaponPickupRevision == 1 || weaponPickupRevision == Self.currentWeaponPickupRevision else {
             throw NativeOriginalZoneInitialization.Failure("unsupported installed pickup revision")
         }
         if let pickups = weaponPickups {
             guard pickups.count <= 1024, Set(pickups.map(\.id)).count == pickups.count,
                   pickups.allSatisfy(\.isValid) else { throw NativeOriginalZoneInitialization.Failure("invalid installed weapon pickups") }
+        }
+        if let pickups = goodiePickups {
+            let ids = pickups.map(\.id) + (weaponPickups ?? []).map(\.id)
+            guard ids.count <= 1024, Set(ids).count == ids.count, pickups.allSatisfy(\.isValid) else {
+                throw NativeOriginalZoneInitialization.Failure("invalid installed goodie pickups")
+            }
         }
         guard pedestrianGroups.count == 57, vehicleGroups.count == 34, cycleRows.count == 480,
               cycleRows.allSatisfy({ $0.count == 24 }), (2...4097).contains(zones.count),

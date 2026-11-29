@@ -1,3 +1,32 @@
+## November 30 original armour pickup integration
+
+The installed offline world now reads bounded symbolic pickup models from the
+original SCM used-object table. The owned disc supplies 46 unconditional armour
+placements in INITIAL. Their original body-armour model and texture dictionary,
+and the original health model and dictionary, extend the existing resource
+transaction. All 188,958,557 earlier payload bytes were retained; only 189,861
+model bytes and the relevant catalogue metadata were added. Older pickup
+receipts remain readable and can be upgraded without a fresh world import.
+
+A normal Simulator Game Files update performed that extraction/conversion from
+the actual ISO inside the app using a private source-URL hook. Normal touch input
+collected a rendered original armour pickup, raised armour from 0 to 100 while
+preserving 65 health, held its countdown through a 45-second menu pause, and
+cold-reopened the same vitals and positive countdown without an ISO argument or
+Mac asset server. The source position and initial injury were assisted; armour
+was not seeded. The native receipt matched the separately verified host update,
+and earlier resources, the isolated save and regular app were preserved. Both
+SDK builds and focused parser, clock, vitals, population and zone regressions pass.
+Both GitHub jobs passed at the preceding published checkpoint `2b0fcbd`.
+
+This pickup path currently operates on foot in the exterior and uses the
+runtime's existing 100-point vitals ceiling. Interior area ownership, vehicle
+and swimming collection, original pickup audio and variable stat-based maxima
+remain open. INITIAL supplies no health placements; health refill eligibility
+has authored tests, with original model compatibility checked separately.
+Current normal system Files selection, physical-device execution and matched
+PC retail behavior remain separate acceptance requirements.
+
 ## November 29 essential gameplay and resource checkpoint
 
 The current development branch contains the standalone ISO conversion/runtime

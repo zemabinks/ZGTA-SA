@@ -14,11 +14,22 @@ def pickup(model=336,kind=15,x=1.25,opcode=0x213):
     if opcode & 0x7fff == 0x32b:args.append(number(7))
     return command(opcode,*args,point(x),point(-3.5),point(7.75),b'\x02\0\0')
 
+def with_objects(body,names):
+    initial=NAME+body
+    main=command(0x3a4,b'\x09MAIN\0\0\0\0')+STOP
+    objects=struct.pack('<I',len(names))+b''.join(name.ljust(24,b'\0') for name in names)
+    begin=68+len(objects)+len(main)
+    result=bytearray()
+    for kind in (ord('s'),0,1,2,3,4):
+        payload=objects if kind==0 else struct.pack('<IIHHII',begin,len(initial),1,0,0,begin) if kind==1 else b''
+        result+=b'\x02\0\x01'+struct.pack('<I',len(result)+8+len(payload))+bytes([kind])+payload
+    return bytes(result)+main+initial
+
 def main():
     models=[321,322,323,324,325,326,331,333,334,335,336,337,338,339,341]
     rows=[]
-    def case(name,body,expected=None,ammo=None,raw=None):
-        rows.append(dict(name=name,data=base64.b64encode(raw if raw is not None else script(RESET+SET+body+STOP)[0]).decode(),models=expected,ammo=ammo))
+    def case(name,body,expected=None,ammo=None,raw=None,goodies=None):
+        rows.append(dict(name=name,data=base64.b64encode(raw if raw is not None else script(RESET+SET+body+STOP)[0]).decode(),models=expected,ammo=ammo,goodies=goodies or []))
     case('all melee models and firearm with ammo',b''.join(pickup(m)for m in models)+pickup(346,opcode=0x32b),models+[346],[1]*15+[7])
     case('unrelated model, nonweapon type and no implicit firearm ammo',pickup(999)+pickup(kind=2)+pickup(346),[],[])
     case('variable coordinates excluded',pickup().replace(point(1.25),b'\x02\0\0',1),[],[])
@@ -33,12 +44,25 @@ def main():
     case('conditional pickup not universal',b'',[],[],raw=script(conditional)[0])
     valid=script(RESET+SET+pickup()+STOP)[0]
     case('truncated operand',b'',raw=valid[:-4])
+    case('literal health and armour',pickup(1240)+pickup(1242),[],[],goodies=['health','armour'])
+    names=[b'',b'BODYARMOUR',b'HEALTH',b'OTHER']
+    symbolic=with_objects(RESET+SET+pickup(-1)+pickup(-2)+pickup(-3)+STOP,names)
+    case('symbolic table names, unsupported name skipped',b'',[],[],raw=symbolic,goodies=['armour','health'])
+    case('swapped symbolic table',b'',[],[],raw=with_objects(RESET+SET+pickup(-1)+pickup(-2)+STOP,[b'',b'HEALTH',b'BODYARMOUR']),goodies=['health','armour'])
+    case('symbolic index outside table',b'',raw=with_objects(RESET+SET+pickup(-4)+STOP,names))
+    case('unterminated symbolic name',b'',raw=with_objects(RESET+SET+pickup(-1)+STOP,[b'',b'A'*24]))
+    case('symbolic name has trailing data',b'',raw=with_objects(RESET+SET+pickup(-1)+STOP,[b'',b'BODYARMOUR\0X']))
+    broken=bytearray(symbolic);objectStart=struct.unpack_from('<I',broken,3)[0];struct.pack_into('<I',broken,objectStart+8,5)
+    case('symbolic count differs from chunk extent',b'',raw=bytes(broken))
+    case('nonstreet symbolic pickup stays excluded',b'',[],[],raw=with_objects(RESET+SET+pickup(-1,kind=3)+STOP,names))
+    conditional=RESET+SET+command(0x4d,number(-destination))+pickup(1242)+STOP
+    case('conditional goodie not universal',b'',[],[],raw=script(conditional)[0])
     folder=ROOT/'local-only/research/original-pickup-tests';folder.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(dir=folder)as work:
         work=Path(work);(work/'cases.json').write_text(json.dumps(rows))
         data=work/'data';(data/'script').mkdir(parents=True)
         for name,value in {'pedgrp.dat':groups(57),'cargrp.dat':groups(34),'popcycle.dat':cycle(),'info.zon':ZONE,'map.zon':ZONE.replace('synth, 0,','synth, 3,')}.items():(data/name).write_text(value)
-        (data/'script/main.scm').write_bytes(valid)
+        (data/'script/main.scm').write_bytes(with_objects(RESET+SET+pickup(-1)+pickup(1240)+pickup()+STOP,[b'',b'BODYARMOUR']))
         source=ROOT/'native-installer/swift/NativeOriginalZoneInitialization.swift'
         (work/'main.swift').write_bytes(Path(__file__).with_suffix('.swift').read_bytes())
         subprocess.run(['xcrun','swiftc','-j','1','-module-cache-path',str(folder/'modules'),str(source),str(work/'main.swift'),'-o',str(work/'check')],check=True,cwd=ROOT)

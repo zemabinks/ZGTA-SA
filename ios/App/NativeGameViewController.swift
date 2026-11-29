@@ -1076,6 +1076,16 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         network.syncVitals(from: ["health": NSNumber(value: vitals.health), "armour": NSNumber(value: vitals.armour)])
     }
 
+    private func collectOfflineGoodie(_ kind: NativeOriginalZoneInitialization.Goodie) -> Bool {
+        guard installedWorld == .offline, installedWorldReady, acceptsHeldInput else { return false }
+        let current = NativeInstalledWalkResume.Vitals(health: network.health, armour: network.armour,
+                                                       damageRemainder: offlineDamageRemainder)
+        let restored = kind == .health ? current.restoringHealth() : current.restoringArmour()
+        guard let restored else { return false }
+        applyOfflineVitals(restored)
+        return true
+    }
+
     /// One complete snapshot applies to both display clocks and every live
     /// presentation owner. Options changes never issue gameplay/server actions.
     private func applyAppSettings() {
@@ -2972,6 +2982,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             }
             renderer?.collectInstalledWeaponPickup(at: ProcessInfo.processInfo.systemUptime) { [weapons] weapon, amount in
                 weapons.collectOfflineWeapon(weapon, amount: amount)
+            }
+            renderer?.collectInstalledGoodiePickup(at: ProcessInfo.processInfo.systemUptime) { [weak self] kind in
+                self?.collectOfflineGoodie(kind) == true
             }
         }
         if recordIsolatedGameplay, installedWorldReady, let renderer, !renderer.driving, !renderer.installedWalkGrounded {

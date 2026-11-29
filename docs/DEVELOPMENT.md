@@ -29,9 +29,9 @@ This page is for contributors, advanced testers and anyone who wants to understa
 | Native backend build and toolchain | [NATIVE_BUILD.md](../NATIVE_BUILD.md) |
 | Independent multiplayer server | [HOSTING.md](../HOSTING.md) |
 
-## Focused original-melee acceptance
+## Focused original combat and pickup acceptance
 
-The authored parser and inventory regression runs without game files:
+Authored parser, inventory, pickup-clock and vitals regressions run without game files:
 
 ```sh
 python3 tests/combat/smoke_native_original_melee.py
@@ -50,7 +50,7 @@ python3 tests/resources/smoke_native_iso_melee.py /path/to/owned.iso /path/to/Re
 An optional `--legacy-archive /path/to/gta3.img` also checks recovery of older
 held-model receipts without combat metadata. Original inputs stay unchanged;
 clones, converted resources and reports remain in ignored `local-only/`. This is
-resource/update acceptance, including original pickup metadata and unchanged-update reuse. Normal iOS controls, Files selection, physical-device
+resource/update acceptance, including original weapon and symbolic armour pickup metadata, health/armour model texture uploads, and unchanged-update reuse. Normal iOS controls, Files selection, physical-device
 behavior and retail gameplay comparisons remain separate checks.
 
 Historical CORE reports are organized in [docs/research](research/README.md). Living gameplay and compatibility records remain under `docs/development/`. Preserve earlier failed results and scope limitations when updating them.

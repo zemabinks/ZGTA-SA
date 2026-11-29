@@ -812,7 +812,7 @@ enum NativeISOGeographicSection {
             guard fstat(file.fileDescriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return false }
             let value = try JSONDecoder().decode(Index.self, from: primaryIndex(file, length: info.st_size))
             guard value.schema == 4, value.sectorPacks?.isEmpty == false, let catalog = value.pedestrianCatalog else { return false }
-            let missingMelee = !Set(NativeMeleeDefinitions.OriginalWeapons.modelNames.keys).isSubset(of: Set(value.weapons?.models.map(\.id) ?? []))
+            let missingMelee = !NativeISOWeaponModels.requiredModelIDs.isSubset(of: Set(value.weapons?.models.map(\.id) ?? []))
             return value.population?.weaponPickupRevision != NativeOriginalPopulationTables.currentWeaponPickupRevision || missingMelee || value.weapons?.configuration == nil || value.weapons?.unarmedMelee == nil || catalog.sourceRevision == nil ||
                 (catalog.sourceRevision == NativeISOAvatarInstallation.PedestrianCatalog.currentRevision && (catalog.headingRates == nil || catalog.types == nil))
         } catch { return false }
@@ -975,7 +975,7 @@ enum NativeISOGeographicSection {
         defer { if access { iso.stopAccessingSecurityScopedResource() } }
         let sourceStamp = try Section.sourceStamp(iso)
         let needsModels = oldWeapons.configuration == nil || oldWeapons.unarmedMelee == nil ||
-            !Set(NativeMeleeDefinitions.OriginalWeapons.modelNames.keys).isSubset(of: Set(oldWeapons.models.map(\.id)))
+            !NativeISOWeaponModels.requiredModelIDs.isSubset(of: Set(oldWeapons.models.map(\.id)))
         let needsAnimations = try !NativeISOAvatarInstallation.hasMeleeAnimations(in: oldAvatar)
         let needsPickups = manifest.population?.weaponPickupRevision != NativeOriginalPopulationTables.currentWeaponPickupRevision
         guard needsModels || needsAnimations || needsPickups else {
@@ -989,7 +989,7 @@ enum NativeISOGeographicSection {
                 cancellation: cancellation) { archive in
                 let avatar = try NativeISOAvatarInstallation.addingMeleeAnimations(to: oldAvatar, from: iso,
                     using: archive, scratch: work, cancellation: cancellation)
-                let weapons = try NativeISOWeaponModels.addingMeleeModels(to: oldWeapons, archive: archive, from: iso,
+                let weapons = try NativeISOWeaponModels.addingRequiredModels(to: oldWeapons, archive: archive, from: iso,
                     directory: work, cancellation: cancellation)
                 return (avatar, weapons)
             }
@@ -1473,7 +1473,7 @@ enum NativeISOGeographicSection {
                 primary.avatarBytes = avatar?.count ?? 0
                 primary.avatarSHA256 = avatar.map(Section.digest)
                 if let weapons = primary.weapons {
-                    primary.weapons = try NativeISOWeaponModels.addingMeleeModels(to: weapons, archive: archive, from: iso,
+                    primary.weapons = try NativeISOWeaponModels.addingRequiredModels(to: weapons, archive: archive, from: iso,
                         directory: stage, cancellation: cancellation)
                 }
                 if completeExterior {

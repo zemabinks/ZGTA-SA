@@ -41,6 +41,17 @@ struct NativeInstalledWalkResume: Codable, Equatable {
             (0...100).contains(health) && (0...100).contains(armour) &&
                 (-0.5...0.5).contains(damageRemainder) && (health > 0 || damageRemainder == 0)
         }
+
+        /// The installed runtime currently caps both vitals at 100. Pickups
+        /// refill that existing capacity; a full or dead actor consumes none.
+        func restoringHealth() -> Self? {
+            guard isValid, health > 0, Double(health) - damageRemainder <= 99.8 else { return nil }
+            return .init(health: 100, armour: armour, damageRemainder: 0)
+        }
+        func restoringArmour() -> Self? {
+            guard isValid, health > 0, armour < 100 else { return nil }
+            return .init(health: health, armour: 100, damageRemainder: damageRemainder)
+        }
     }
 
     struct WorldClock {

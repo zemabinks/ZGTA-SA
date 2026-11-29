@@ -240,6 +240,9 @@ final class NativeInstalledWorldSection {
             return .init(source: source, weapon: weapon)
         }
     }
+    func goodiePickups() -> [NativeOriginalZoneInitialization.GoodiePickup] {
+        (region.population?.goodiePickups ?? []).filter { goodieModels[$0.kind.model] != nil }
+    }
     var installedMeleeWeapons: [Int: NativeMeleeDefinitions.OriginalWeapons.Weapon] { region.weaponAssets.originalMelee }
     var installedUnarmedMelee: NativeMeleeDefinitions.OriginalUnarmed? { region.weaponAssets.unarmedMelee }
     var installedWeaponIcons: [Int: CGImage] { region.weaponAssets.icons }
@@ -254,6 +257,7 @@ final class NativeInstalledWorldSection {
     private var loadingVehicle: String?
     var onVehicleChange: ((String, NativeInstalledRoadCar?) -> Void)?
     let heldWeapons: [Int: NativeRenderWareModel.Uploaded]
+    let goodieModels: [Int: NativeRenderWareModel.Uploaded]
     let heldWeaponFlashes: [Int: NativeRenderWareModel.Uploaded]
     private let weaponFlashPipelines: NativeRenderWareModel.Pipelines?
     let doorMarker: NativeRenderWareModel.Uploaded?
@@ -295,6 +299,7 @@ final class NativeInstalledWorldSection {
         }
         roadCars = cars
         heldWeapons = try region.installedWeapons.mapValues { try .init(plan: $0, device: device) }
+        goodieModels = try region.weaponAssets.goodies.mapValues { try .init(plan: $0, device: device) }
         heldWeaponFlashes = try region.weaponAssets.flashes.mapValues { try .init(plan: $0, device: device) }
         doorMarker = region.doorMarker.flatMap { try? NativeRenderWareModel.Uploaded(plan: $0, device: device) }
         installedJetpack = try region.weaponAssets.jetpack.map { try NativeInstalledJetpack($0, device: device) }
@@ -547,6 +552,17 @@ final class NativeInstalledWorldSection {
         for index in model.plan.draws.indices {
             try model.encode(drawIndex: index, encoder: encoder, pipelines: pipelines,
                              viewProjection: matrix, modelTransform: transform, overrides: overrides)
+        }
+        return true
+    }
+
+    @discardableResult
+    func encodeGoodie(_ kind: NativeOriginalZoneInitialization.Goodie, encoder: MTLRenderCommandEncoder,
+                      matrix: simd_float4x4, transform: simd_float4x4) throws -> Bool {
+        guard let model = goodieModels[kind.model] else { return false }
+        for index in model.plan.draws.indices {
+            try model.encode(drawIndex: index, encoder: encoder, pipelines: pipelines,
+                             viewProjection: matrix, modelTransform: transform)
         }
         return true
     }
