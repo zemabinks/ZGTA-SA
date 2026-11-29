@@ -530,11 +530,33 @@ enum NativeISOGeographicSection {
         let pack: NativeISOLODInstallation.Index?
     }
 
+    private struct ConvertedSectorBatch: Codable {
+        let manifests: [Manifest]
+        let files: [String: NativeRawResourceFileStamp]?
+
+        private enum CodingKeys: String, CodingKey { case manifests, files }
+
+        init(manifests: [Manifest], files: [String: NativeRawResourceFileStamp]) {
+            self.manifests = manifests
+            self.files = files
+        }
+
+        init(from decoder: Decoder) throws {
+            if let record = try? decoder.container(keyedBy: CodingKeys.self) {
+                manifests = try record.decode([Manifest].self, forKey: .manifests)
+                files = try record.decode([String: NativeRawResourceFileStamp].self, forKey: .files)
+            } else {
+                manifests = try decoder.singleValueContainer().decode([Manifest].self)
+                files = nil
+            }
+        }
+    }
+
     private struct ConversionCheckpoint {
         let directory: URL
         let lock: Int32
         let base: ConvertedBase
-        let sectorBatches: [[Manifest]]
+        let sectorBatches: [ConvertedSectorBatch]
     }
 
     private static let convertedBaseName = "converted-base"
@@ -1259,8 +1281,8 @@ enum NativeISOGeographicSection {
                     remaining.append(part)
                 }
                 if completeExterior {
-                    let file = convertedSectorsURL((lower - 1) / sectorsPerPack, stage: stage)
-                    try saveAssemblyRecord(Array(remaining.suffix(upper - lower)), to: file, limit: convertedSectorLimit)
+                    try saveConvertedSectorBatch(Array(remaining.suffix(upper - lower)), group: (lower - 1) / sectorsPerPack,
+                                                 stage: stage, cancellation: cancellation)
                 }
             }
             if completeExterior, primary.waterData != nil {
@@ -1493,6 +1515,13 @@ enum NativeISOGeographicSection {
         stage.appendingPathComponent("converted-sectors-" + String(group))
     }
 
+    private static func saveConvertedSectorBatch(_ manifests: [Manifest], group: Int, stage: URL,
+                                                 cancellation: NativeISOExtraction.Cancellation) throws {
+        let files = try convertedFileStamps(in: manifests, stage: stage, cancellation: cancellation)
+        try saveAssemblyRecord(ConvertedSectorBatch(manifests: manifests, files: files),
+                               to: convertedSectorsURL(group, stage: stage), limit: convertedSectorLimit)
+    }
+
     private static func convertedDetailURL(_ group: Int, stage: URL) -> URL {
         stage.appendingPathComponent("converted-detail-" + String(group))
     }
@@ -1563,19 +1592,19 @@ enum NativeISOGeographicSection {
                     throw fail("Invalid saved original world base.")
                 }
                 let maximumGroups = (ExteriorTile.maximumCount + 500) / sectorsPerPack + 1
-                var batches: [[Manifest]] = []
+                var batches: [ConvertedSectorBatch] = []
                 for group in 0..<maximumGroups {
                     try check(cancellation)
                     let file = convertedSectorsURL(group, stage: stage)
-                    let batch: [Manifest]
+                    let batch: ConvertedSectorBatch
                     do {
-                        batch = try readAssemblyRecord([Manifest].self, from: file, limit: convertedSectorLimit)
+                        batch = try readAssemblyRecord(ConvertedSectorBatch.self, from: file, limit: convertedSectorLimit)
                     } catch NativeISOExtraction.Failure.invalid { break }
                     catch let error as NSError where error.domain == NSPOSIXErrorDomain &&
                         (error.code == Int(ENOENT) || error.code == Int(ELOOP)) { break }
-                    guard (1...sectorsPerPack).contains(batch.count) else { break }
+                    guard (1...sectorsPerPack).contains(batch.manifests.count) else { break }
                     batches.append(batch)
-                    if batch.count < sectorsPerPack { break }
+                    if batch.manifests.count < sectorsPerPack { break }
                 }
                 claimed = true
                 return ConversionCheckpoint(directory: stage, lock: lock, base: base, sectorBatches: batches)
@@ -1588,8 +1617,8 @@ enum NativeISOGeographicSection {
 
     private static func convertedSources(in manifests: [Manifest], after previousModels: [Int: Model],
                                          stage: URL, cancellation: NativeISOExtraction.Cancellation)
-        throws -> (models: [Int: Model], files: Set<String>) {
-        var models: [Int: Model] = [:], files = Set<String>()
+        throws -> (models: [Int: Model], files: [String: NativeRawResourceFileStamp]) {
+        var models: [Int: Model] = [:]
         for manifest in manifests {
             try check(cancellation)
             for model in manifest.models {
@@ -1600,6 +1629,14 @@ enum NativeISOGeographicSection {
                 }
                 models[model.id] = model
             }
+        }
+        return (models, try convertedFileStamps(in: manifests, stage: stage, cancellation: cancellation))
+    }
+
+    private static func convertedFileStamps(in manifests: [Manifest], stage: URL, cancellation: NativeISOExtraction.Cancellation)
+        throws -> [String: NativeRawResourceFileStamp] {
+        var files: [String: NativeRawResourceFileStamp] = [:]
+        for manifest in manifests {
             var sources = modelSources(in: manifest) + (try supplementalSources(in: manifest))
             if let artwork = manifest.loadingArtwork { sources.append((LoadingArtwork.stageName, artwork.bytes)) }
             if let house = manifest.houseReceipt {
@@ -1624,29 +1661,32 @@ enum NativeISOGeographicSection {
                 guard info.st_mode & S_IFMT == S_IFREG, info.st_size == bytes else {
                     throw fail("A saved converted world resource has changed size or type.")
                 }
-                files.insert(name)
+                files[name] = .init(info)
             }
         }
-        return (models, files)
+        return files
     }
 
     private static func restoreConvertedSectors(_ checkpoint: ConversionCheckpoint, coverage: [Section.Cell],
                                                 cancellation: NativeISOExtraction.Cancellation)
         throws -> (sectors: [Manifest], models: [Int: Model]) {
         let stage = checkpoint.directory
-        var (models, files) = try convertedSources(in: [checkpoint.base.primary], after: [:], stage: stage, cancellation: cancellation)
+        let base = try convertedSources(in: [checkpoint.base.primary], after: [:], stage: stage, cancellation: cancellation)
+        var models = base.models
+        var files = Set(base.files.keys)
         var sectors: [Manifest] = []
         var completedGroups = 0
         for batch in checkpoint.sectorBatches {
             let start = 1 + sectors.count
             let count = min(sectorsPerPack, coverage.count - start)
-            guard count == batch.count,
-                  zip(batch, coverage[start..<(start + count)]).allSatisfy({ $0.0.cell == $0.1 }) else { break }
+            guard count == batch.manifests.count,
+                  zip(batch.manifests, coverage[start..<(start + count)]).allSatisfy({ $0.0.cell == $0.1 }) else { break }
             do {
-                let incoming = try convertedSources(in: batch, after: models, stage: stage, cancellation: cancellation)
+                let incoming = try convertedSources(in: batch.manifests, after: models, stage: stage, cancellation: cancellation)
+                if let stored = batch.files, incoming.files != stored { break }
                 for (id, model) in incoming.models { models[id] = model }
-                files.formUnion(incoming.files)
-                sectors.append(contentsOf: batch)
+                files.formUnion(incoming.files.keys)
+                sectors.append(contentsOf: batch.manifests)
                 completedGroups += 1
             } catch NativeISOExtraction.Failure.invalid { break }
         }

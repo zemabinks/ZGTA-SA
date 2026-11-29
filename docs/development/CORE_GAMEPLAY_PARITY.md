@@ -50,6 +50,13 @@ The production installer also read the actual original ISO on the host,
 accepted those 32 sectors, and canceled before collision indexing or
 interior extraction. A full in-app Files resume still needs verification.
 
+New sector checkpoints record the identity of each staged file. An overwrite
+in the last batch with the same size and restored modification time was
+detected through the file's change time. The first 32 sectors remained
+reusable, including those saved in the earlier checkpoint format. The
+source ISO is identified by the regular file the extractor opens, so
+retargeting an alias invalidates its previous source stamp.
+
 ## Original-disc installation and walkable world coverage
 
 | Check | Verified result |

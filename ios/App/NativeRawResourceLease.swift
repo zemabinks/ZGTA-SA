@@ -134,13 +134,25 @@ final class NativeRawResourceLease {
 }
 
 /// Nanosecond identity excludes atime because ordinary reads may update it.
-struct NativeRawResourceFileStamp:Equatable {
+struct NativeRawResourceFileStamp:Equatable, Codable {
     let device:UInt32,inode:UInt64,mode:UInt32,owner:UInt32,links:UInt64,size:Int64
     let modifiedSeconds:Int64,modifiedNanoseconds:Int64,changedSeconds:Int64,changedNanoseconds:Int64
     static func read(_ fd:Int32)throws->Self {
         var value=stat();guard fstat(fd,&value)==0 else{throw NativeRawResourceLease.Failure.io(errno)}
         guard UInt32(value.st_mode)&UInt32(S_IFMT)==UInt32(S_IFREG),value.st_uid==geteuid(),value.st_nlink==1,value.st_size>=0 else{throw NativeRawResourceLease.Failure.invalid("Raw reads require a regular file owned by this app, with one hard link.")}
-        return Self(device:UInt32(bitPattern:value.st_dev),inode:UInt64(value.st_ino),mode:UInt32(value.st_mode),owner:value.st_uid,links:UInt64(value.st_nlink),size:Int64(value.st_size),modifiedSeconds:Int64(value.st_mtimespec.tv_sec),modifiedNanoseconds:Int64(value.st_mtimespec.tv_nsec),changedSeconds:Int64(value.st_ctimespec.tv_sec),changedNanoseconds:Int64(value.st_ctimespec.tv_nsec))
+        return Self(value)
+    }
+    init(_ value: stat) {
+        device = UInt32(bitPattern: value.st_dev)
+        inode = UInt64(value.st_ino)
+        mode = UInt32(value.st_mode)
+        owner = value.st_uid
+        links = UInt64(value.st_nlink)
+        size = Int64(value.st_size)
+        modifiedSeconds = Int64(value.st_mtimespec.tv_sec)
+        modifiedNanoseconds = Int64(value.st_mtimespec.tv_nsec)
+        changedSeconds = Int64(value.st_ctimespec.tv_sec)
+        changedNanoseconds = Int64(value.st_ctimespec.tv_nsec)
     }
 }
 

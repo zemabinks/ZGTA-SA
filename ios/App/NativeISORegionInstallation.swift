@@ -885,8 +885,11 @@ enum NativeISORegionInstallation {
     }
     static func sourceStamp(_ url: URL) throws -> Stamp {
         try NativeISOExtraction.withCoordinatedRead(of: url) { file in
-            let attrs = try FileManager.default.attributesOfItem(atPath: file.path)
-            guard let bytes = attrs[.size] as? NSNumber, let volume = attrs[.systemNumber] as? NSNumber,
+            // Bind resume records to the file the extractor actually opens.
+            let source = file.resolvingSymlinksInPath()
+            let attrs = try FileManager.default.attributesOfItem(atPath: source.path)
+            guard attrs[.type] as? FileAttributeType == .typeRegular,
+                  let bytes = attrs[.size] as? NSNumber, bytes.int64Value > 0, let volume = attrs[.systemNumber] as? NSNumber,
                   let inode = attrs[.systemFileNumber] as? NSNumber,
                   let modified = attrs[.modificationDate] as? Date else { throw fail("Could not identify the selected disc image.") }
             return Stamp(size: bytes.uint64Value, volume: volume.uint64Value, inode: inode.uint64Value, modification: modified)
