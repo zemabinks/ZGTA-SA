@@ -68,9 +68,17 @@ pause, then completed and cold-reopened the resulting inventory offline.
 Rapid normal-button activation was agent-assisted because sequential XCTest
 taps missed the original 1.4-second reload window. Authored inventory/controller
 tests cover wall-time pauses, modal/focus/PLAY gates and 15/30/60/120 Hz resume.
-Ammo-transfer timing and reload cancellation still need comparison with the
-[community weapon reference](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Weapon.cpp)
-and a working retail runtime; complete firearm parity is not established.
+Offline ammunition now transfers at the reload deadline rather than immediately,
+following the selected [community weapon reference](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Weapon.cpp).
+The normal original-M4 Simulator trial retained 1 loaded and 60 reserve rounds
+through a five-second mid-reload pause, then completed to 50 loaded and 11
+reserve and cold-reopened those counts. Quick normal-button activation was
+agent-assisted. Focused actual-owner regressions cover deferred completion,
+conservation, partial reserves, pickups, replacement, removal and restore;
+the archived browser inventory keeps its immediate-transfer path. Both native
+SDK builds pass. Exact retail reload timing, skill/crouch variants and weapon
+switch/cancellation behavior remain unverified; complete firearm parity is
+not established.
 
 Game Files can resume publication after the original world has finished
 converting. The Simulator recovered 53 already verified original packs and

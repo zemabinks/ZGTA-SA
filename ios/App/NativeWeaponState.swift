@@ -376,7 +376,12 @@ final class NativeWeaponState {
     @discardableResult func reloadOriginal() -> Bool {
         guard usesClientOwnedInventory, let arsenal=originalArsenal else { return false }
         tick(); guard arsenal.loadable, !reloading else { return false }
-        arsenal.reload(held:true); reloadUntil=clock()+arsenal.cooldownRemaining
+        if policy == .installedOffline {
+            guard arsenal.beginDeferredReload() else { return false }
+        } else {
+            arsenal.reload(held:true)
+        }
+        reloadUntil=clock()+arsenal.cooldownRemaining
         synchronizeOriginalPresentation(); return true
     }
     func outgoingOriginalGuns(flush: Bool = false) -> [[Int]]? {

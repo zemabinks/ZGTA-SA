@@ -37,6 +37,8 @@ final class Network {
     func cancelTrafficVehicleRequest(_ id: UInt16) {}
 }
 final class Renderer {
+    var offlinePresentationActive=true
+    func setOfflinePresentationActive(_ active:Bool){offlinePresentationActive=active}
     var originalCoughing=false,vehicleLights=false,isClimbing=false,swimming=false,isChuting=false,wearingJetpack=false
     var hasLandingGear=false,hasJetNozzle=false,hasVehicleWorkingControls=false,vehicleWorkingIsTow=false,canUnhitchVehicle=false
     var hasNativeFootWeaponTiming=true,hasNativeFootMeleeTiming=false,hasVehicleHorn=true,vehicleKind="car"
@@ -111,6 +113,7 @@ if expectedHistorical {
         h.network.originalInputBlocked=state=="freeze";h.legacySelection=state=="selection";_ = h.poll()
         p.buttonMenu.isPressed=true;let frame=h.poll()
         check(h.events==[.pause],"fresh Menu navigates independent of gameplay state: \(state)")
+        check(h.renderer?.offlinePresentationActive == false,"presenting a normal menu closes offline render-time admission")
         check(!frame.allowed && !frame.firing && !frame.horn,"same-frame normal modal suppresses gameplay")
         _ = h.poll();check(h.events.count==1,"held Menu never repeats")
         close(h);_ = h.poll();check(h.events.count==1,"held closing Menu never reopens")

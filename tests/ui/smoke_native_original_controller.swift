@@ -87,6 +87,7 @@ final class Game:HarnessBase {
  let finishStagedUpdate:Bool,finishStagedRoomUpdate:Bool
  let server:ServerAddress,appSettings:NativeAppSettings,network:NativeMultiplayerClient,gameplay:NativeGameplayClient,radio:NativeVehicleRadio,audio:NativeGameAudio
  var weapons:NativeWeaponState,renderer:NativeWorldRenderer?
+ let offlineActionTime:NativeGameplayElapsedClock
  var applicationActive=true,presentedViewController:Int?,currentVehicle:Int?,aiming=false
  var weaponCycle=NativeWeaponCycleQueue(),acceptsHeldInput=true,updates=0
  let status=Status()
@@ -100,6 +101,7 @@ let assets=ServerAddress("http://127.0.0.1:1")!,world=ServerAddress("http://127.
 let offline=Game(server:assets,installedWorld:.offline,updateEngineSoundsFromDisc:true)
 check(offline.weapons.policy == .installedOffline && offline.radio.installedPacksOnly && offline.audio.installedOnly,
       "Offline controller uses its installed inventory and audio owners")
+check(offline.offlineActionTime.seconds == 0,"Offline constructor creates an elapsed action clock without loading-time debt")
 check(offline.selectDiscOnOpen && offline.updateEngineSoundsFromDisc && offline.renderer?.hostedPopulationConnection == nil,
       "Offline sound refresh must open Files without adding a hosted asset route")
 let update=Game(server:assets,installedWorld:.offline,finishStagedUpdate:true)

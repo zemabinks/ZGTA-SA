@@ -15,6 +15,7 @@ final class NativeOriginalWorldArsenal {
         let id: Int, slot: Int
         var clip: Int, reserve: Int
         var until = 0.0, again = 0.0
+        var deferredReload = false
     }
     private let definitions: [Int: Definition]
     private var slots: [Item?]
@@ -54,7 +55,20 @@ final class NativeOriginalWorldArsenal {
         self.definitions = Dictionary(definitions.filter { (0..<count).contains($0.slot) && (0...46).contains($0.id) }.map { ($0.id,$0) }, uniquingKeysWith: { _,new in new })
         slots = Array(repeating: nil, count: count)
     }
-    func tick(_ elapsed: Double) { if elapsed.isFinite, elapsed >= 0 { time += elapsed } }
+    func tick(_ elapsed: Double) {
+        guard elapsed.isFinite, elapsed >= 0 else { return }
+        time += elapsed
+        finishDeferredReloads()
+    }
+    private func finishDeferredReloads() {
+        for slot in slots.indices {
+            guard var item = slots[slot], item.deferredReload, time >= item.until,
+                  let definition = definitions[item.id], definition.usesAmmo else { continue }
+            let fill = max(0, min(definition.capacity - item.clip, item.reserve))
+            item.clip += fill; item.reserve -= fill; item.deferredReload = false
+            slots[slot] = item
+        }
+    }
     func clear() { slots = Array(repeating: nil,count: slots.count); selectedSlot = 0; globalAgain = 0 }
     func disconnect() {
         clear(); time = 0; synchronized = false; acknowledgedSignature = ""
@@ -131,7 +145,20 @@ final class NativeOriginalWorldArsenal {
         guard var item = selected, let definition = selectedDefinition, definition.usesAmmo else { return }
         if held, item.clip < definition.capacity, item.reserve > 0 { item.until = max(item.until,time+definition.reload) }
         let fill = min(definition.capacity-item.clip,item.reserve)
-        item.clip += fill; item.reserve -= fill; slots[selectedSlot] = item
+        item.clip += fill; item.reserve -= fill; item.deferredReload = false
+        slots[selectedSlot] = item
+    }
+    /// Offline reloads retain clip/reserve counts until their game-time deadline.
+    /// The browser's immediate transfer remains on the existing reload() path.
+    @discardableResult func beginDeferredReload() -> Bool {
+        guard var item = selected, let definition = selectedDefinition, definition.usesAmmo,
+              item.clip < definition.capacity, item.reserve > 0,
+              definition.reload.isFinite, definition.reload >= 0 else { return false }
+        item.until = max(item.until, time + definition.reload)
+        item.deferredReload = true
+        slots[selectedSlot] = item
+        finishDeferredReloads()
+        return true
     }
     func rearm(_ rows: [[Int]]) {
         clear(); for row in rows where row.count >= 2 { _ = give(row[0],amount:Double(row[1])) }; holster()

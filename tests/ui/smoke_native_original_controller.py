@@ -10,7 +10,7 @@ from pathlib import Path
 import hashlib,json,subprocess,tempfile
 from tests.movement.smoke_native_climb_runtime import function
 ROOT=Path(__file__).resolve().parents[2]
-NAMES=['ServerAddress','NativeInventoryPrediction','NativeOriginalWorldArsenal','NativeWeaponState','NativeWeaponShotDelivery','NativeShotTargeting','NativeStreamShotClaims','NativeGameBindings','NativeAmbientPedestrianProtocol','NativeAmbientTrafficProtocol','NativeOrdinaryShot','NativeLocalShots']
+NAMES=['ServerAddress','NativeInventoryPrediction','NativeOriginalWorldArsenal','NativeWeaponState','NativeWeaponShotDelivery','NativeShotTargeting','NativeStreamShotClaims','NativeGameBindings','NativeAmbientPedestrianProtocol','NativeAmbientTrafficProtocol','NativeOrdinaryShot','NativeLocalShots','NativeGameInput']
 def main():
  out=ROOT/'local-only/research/original-controller';out.mkdir(parents=True,exist_ok=True)
  paths=['ios/App/'+n+'.swift'for n in NAMES]+['ios/App/NativeGameViewController.swift','ios/App/NativeWorldRenderer.swift','ios/App/NativeActorAnimation.swift','tests/ui/smoke_native_original_controller.py','tests/ui/smoke_native_original_controller.swift']
