@@ -63,6 +63,7 @@ import Foundation
         try corruptVitals.write(to: root.appendingPathComponent(NativeInstalledWalkResume.Slot.gameplay.rawValue), options: .atomic)
         precondition(NativeInstalledWalkResume.read(from: root) == .loaded(moved))
         try checkWorldClock(at: root, previous: moved, vitals: hurt, rounds: [ammunition])
+        checkSimulationTiming()
         try cleared?.save(in: root)
         precondition(NativeInstalledWalkResume.load(from: root) == moved)
         let invalid = NativeInstalledWalkResume(feet: SIMD3(.nan, 0, 0), facing: 0, cameraHeading: 0, cameraPitch: 0)
@@ -131,5 +132,24 @@ import Foundation
         try JSONEncoder().encode(invalid).write(to: root.appendingPathComponent(NativeInstalledWalkResume.Slot.gameplay.rawValue))
         invalid.worldClockMilliseconds = nil
         precondition(NativeInstalledWalkResume.load(from: root) == invalid)
+    }
+
+    static func checkSimulationTiming() {
+        let starting = 444_000.0
+        for fps in [20, 30, 60, 120] {
+            var frame = NativeGameFrameClock()
+            var world = NativeInstalledWalkResume.WorldClock(restored: starting, epochMilliseconds: 0)
+            _ = frame.advance(timestamp: 100, active: true)
+            for index in 1...(fps * 5) {
+                let active = frame.advance(timestamp: 100 + Double(index) / Double(fps), active: true)
+                world.advance(by: active.delta)
+            }
+            precondition(abs(world.milliseconds - (starting + 5_000)) < 0.001)
+            world.advance(by: frame.advance(timestamp: 109, active: true).delta)
+            world.advance(by: frame.advance(timestamp: 125, active: false).delta)
+            precondition(abs(world.milliseconds - (starting + 5_000)) < 0.001)
+            world.advance(by: frame.advance(timestamp: 140, active: true).delta)
+            precondition(abs(world.milliseconds - (starting + 5_000 + 1_000 / 60.0)) < 0.001)
+        }
     }
 }

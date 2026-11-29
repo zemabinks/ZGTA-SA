@@ -47,9 +47,9 @@ damage callback persisted the death. Tapping Respawn moved the player to the
 world spawn and saved full health and zero armour. The ISO and Mac asset
 server were unavailable to the app.
 
-The Simulator also reopened a dead save in the installed house interior.
-Respawn rendered the player back on verified exterior ground and cleared the
-room from the save after placement succeeded.
+The Simulator also reopened a dead save inside the installed Los Santos
+police station. Respawn rendered the player back on verified exterior ground
+and cleared the room from the save after placement succeeded.
 
 The offline day/night clock advances with active gameplay and saves alongside
 the player's position. Focused checks passed at 20, 30, 60 and 120 FPS. The

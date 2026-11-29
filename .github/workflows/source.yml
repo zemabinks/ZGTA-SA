@@ -90,6 +90,6 @@ jobs:
       - run: python3 -m pip install Pillow==11.3.0
       - name: Test offline gameplay saves
         run: |
-          swiftc ios/App/NativeInstalledWalkResume.swift tests/ui/smoke_native_installed_walk_resume.swift -o "$RUNNER_TEMP/walk-resume"
+          swiftc ios/App/NativeInstalledWalkResume.swift ios/App/NativeGameInput.swift tests/ui/smoke_native_installed_walk_resume.swift -o "$RUNNER_TEMP/walk-resume"
           "$RUNNER_TEMP/walk-resume" "$RUNNER_TEMP"
       - run: python3 tests/core/smoke_core_222.py
