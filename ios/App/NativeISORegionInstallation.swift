@@ -882,17 +882,35 @@ enum NativeISORegionInstallation {
         let volume: UInt64
         let inode: UInt64
         let modification: Date
+        let file: NativeRawResourceFileStamp?
+
+        init(size: UInt64, volume: UInt64, inode: UInt64, modification: Date, file: NativeRawResourceFileStamp? = nil) {
+            self.size = size
+            self.volume = volume
+            self.inode = inode
+            self.modification = modification
+            self.file = file
+        }
+
+        func sharesLegacyIdentity(with other: Stamp) -> Bool {
+            size == other.size && volume == other.volume && inode == other.inode && modification == other.modification
+        }
     }
     static func sourceStamp(_ url: URL) throws -> Stamp {
         try NativeISOExtraction.withCoordinatedRead(of: url) { file in
             // Bind resume records to the file the extractor actually opens.
             let source = file.resolvingSymlinksInPath()
             let attrs = try FileManager.default.attributesOfItem(atPath: source.path)
-            guard attrs[.type] as? FileAttributeType == .typeRegular,
+            var info = stat()
+            guard lstat(source.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
                   let bytes = attrs[.size] as? NSNumber, bytes.int64Value > 0, let volume = attrs[.systemNumber] as? NSNumber,
                   let inode = attrs[.systemFileNumber] as? NSNumber,
-                  let modified = attrs[.modificationDate] as? Date else { throw fail("Could not identify the selected disc image.") }
-            return Stamp(size: bytes.uint64Value, volume: volume.uint64Value, inode: inode.uint64Value, modification: modified)
+                  let modified = attrs[.modificationDate] as? Date, info.st_size == bytes.int64Value,
+                  UInt64(UInt32(bitPattern: info.st_dev)) == volume.uint64Value, UInt64(info.st_ino) == inode.uint64Value else {
+                throw fail("Could not identify the selected disc image.")
+            }
+            return Stamp(size: bytes.uint64Value, volume: volume.uint64Value, inode: inode.uint64Value,
+                         modification: modified, file: NativeRawResourceFileStamp(info))
         }
     }
     static func digest(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }

@@ -63,8 +63,9 @@ its original file identity, then upgraded with a fingerprint. The installer
 read the actual original ISO on the host, matched a checkpoint that recorded
 a different file identity, and recovered 32 original sectors with one full
 fingerprint scan. An equal-size file with different bytes was rejected in a
-focused test. Selecting a newly materialized copy through iOS Files still
-needs an in-app test.
+focused test. A separate regression rejected an equal-size in-place overwrite
+after the original modification date was restored. Selecting a newly
+materialized copy through iOS Files still needs an in-app test.
 
 Assembly can rebuild a damaged pack from its retained converted files.
 A fault test used 33 original sectors in two packs. An invalid marker and a

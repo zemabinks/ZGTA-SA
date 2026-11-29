@@ -567,9 +567,11 @@ enum NativeISOGeographicSection {
         }
 
         func matches(_ saved: ResumeSource) throws -> Bool {
-            if saved.stamp == stamp { return true }
-            guard saved.stamp.size == stamp.size, let expected = saved.sha256 else { return false }
-            return try contentHash() == expected
+            if stamp.file != nil, saved.stamp == stamp { return true }
+            if let expected = saved.sha256, saved.stamp.size == stamp.size {
+                return try contentHash() == expected
+            }
+            return saved.sha256 == nil && saved.stamp.file == nil && saved.stamp.sharesLegacyIdentity(with: stamp)
         }
     }
 
@@ -1556,11 +1558,10 @@ enum NativeISOGeographicSection {
             defer { try? input.close() }
             var info = stat()
             guard fstat(fd, &info) == 0 else { throw posixError() }
-            guard info.st_mode & S_IFMT == S_IFREG, info.st_size == stamp.size,
-                  UInt64(UInt32(bitPattern: info.st_dev)) == stamp.volume, UInt64(info.st_ino) == stamp.inode else {
+            let original = NativeRawResourceFileStamp(info)
+            guard info.st_mode & S_IFMT == S_IFREG, stamp.file == original else {
                 throw fail("The selected ISO changed before it could be identified.")
             }
-            let original = NativeRawResourceFileStamp(info)
             var remaining = stamp.size
             var hash = SHA256()
             while remaining > 0 {
