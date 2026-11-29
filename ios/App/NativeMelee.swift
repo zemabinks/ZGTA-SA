@@ -203,7 +203,7 @@ extension NativeMeleeDefinitions {
                           blow.hit / 30 <= length else { return nil }
                     let end = min(length, blow.chain / 30)
                     guard end > 0, repeatAt.map({ $0 >= 0 && $0 < blow.hit / 30 }) ?? true else { return nil }
-                    return .init(clip: clip, loop: .init(start: 0, end: end, fire: blow.hit / 30, every: end, again: repeatAt))
+                    return .init(clip: clip, loop: .init(start: 0, end: end, fire: blow.hit / 30, every: id == 9 ? max(0.08, end) : end, again: repeatAt))
                 }
                 let count = 1 + (combo.flags & 1 != 0 ? 1 : 0) + (combo.flags & 2 != 0 ? 1 : 0)
                 let swings = zip(binding.attacks.prefix(count), combo.attacks.prefix(count)).compactMap { swing($0, $1) }
@@ -327,13 +327,17 @@ extension NativeMeleeDefinitions {
             case "sword_1": prefix = "sword/sword"
             case "dildo_1": prefix = "dildo/dildo"
             case "flowers_1": prefix = "flowers/flower"
-            default: return nil // Chainsaw continuous contact needs a separate task.
+            case "csaw_1": prefix = "chainsaw/csaw"
+            default: return nil
             }
             attacks = group == "flowers_1" ? [prefix + "_attack"] : (1...3).map { prefix + "_" + String($0) }
             moving = prefix + (group == "melee_1" ? "_m" : "_part")
             ground = prefix + (["bbbat_1", "sword_1"].contains(group) ? "_4" : "_g")
             idle = group == "flowers_1" ? nil : group == "melee_1" ? "ped/fightidle" : prefix + "_idle"
             block = group == "flowers_1" ? nil : prefix + "_block"
+            if group == "csaw_1" {
+                style = ["walk":"walk_csaw", "run":"run_csaw", "sprint":"run_csaw", "idle":"idle_csaw"]
+            }
             if ["bbbat_1", "sword_1"].contains(group) {
                 style = ["walk": "walk_player", "run": "run_player", "sprint": "run_player", "idle": "idle_stance"]
             }

@@ -60,9 +60,22 @@ acceptance.
 The original held-resource family now includes the fifteen melee models and
 textures. The owned-ISO update reopened the saved world and uploaded each model
 to Metal. PC `weapon.dat` and `melee.dat` select combo markers, flags, fallback
-attacks and matching original IFP clips. Fourteen held weapons plus fists admit
-discrete profiles; chainsaw artwork is retained, but its continuous-contact task
-is deliberately unadmitted.
+attacks and matching original IFP clips. All fifteen held weapons plus fists
+admit their original combo profiles. The chainsaw uses its original idle/walk/run
+clips and repeats while held. Task cancellation requires a release or fresh press
+before held attacks resume; the previous owner incorrectly restarted chainsaw
+attacks after cancellation at 15/30/60/120 Hz. Authored controls and an actual
+installed-animation replay cover that correction. Original continuous cutting
+and contact behavior remain partial.
+
+Normal Simulator HIT hold/release, walking, camera input, menu pause and cold
+reopen passed with the installed original chainsaw and animation library, no
+ISO argument and no Mac asset server. Ownership and starting position were
+seeded; this is not natural pickup acceptance. The reviewed recording shows the
+held model during attacks, with much of the blade obscured. Exact attachment,
+grip, victim reactions, chainsaw audio, hardware and matched retail behavior
+remain unverified. Both SDK products pass. The owned-data check now expects all
+16 profiles; unchanged resources were reused rather than importing the ISO again.
 
 The focused Game Files upgrade replaces the shared animation and held-resource
 ranges while retaining world sectors and unrelated payload bytes. Existing

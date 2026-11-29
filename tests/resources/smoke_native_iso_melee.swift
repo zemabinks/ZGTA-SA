@@ -136,12 +136,11 @@ import CryptoKit
                 uploaded.append(id)
             }
             let animation=weapon.animation(duration:avatar.library.duration(of:))
-            if id==9 {precondition(animation==nil);continue}
             guard let animation else {fatalError("Original clips/markers rejected for \(id)")}
             precondition(weapon.definition.compatible(animation,duration:avatar.library.duration(of:)))
             admitted.append(id)
         }
-        precondition(uploaded==Array(1...15) && admitted==Array(0...15).filter{$0 != 9})
+        precondition(uploaded==Array(1...15) && admitted==Array(0...15))
         let report:[String:Any] = ["passed":true,"actualOwnedISO":true,"isolatedInstallation":true,
             "cancelPreservedPrimary":true,"reopenedSavedWorld":true,"uploadedOriginalModels":uploaded,
             "admittedOriginalMeleeProfiles":admitted,"sharedClips":avatar.library.clipCount,
@@ -150,6 +149,6 @@ import CryptoKit
             "uploadedOriginalGoodieModels":uploadedGoodies,
             "unchangedUpdateReusedPrimary":true,"notYetNormalNativeControls":true,"notRetailGameplayComparison":true]
         try JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]).write(to:output)
-        print("PASS original ISO combat update, preserved base ranges, reopen, 15 original model/texture Metal uploads and 15 discrete melee profiles; chainsaw remains unadmitted")
+        print("PASS original ISO combat update, preserved base ranges, reopen, 15 original model/texture Metal uploads and 16 melee profiles including chainsaw held combos; retail contact behavior remains separate")
     }
 }

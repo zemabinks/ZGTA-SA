@@ -18,7 +18,7 @@ def main():
     output = ROOT / 'local-only/research/original-melee'
     output.mkdir(parents=True, exist_ok=True)
     profile = (ROOT / 'ios/App/NativeGunAnimation.swift').read_text().split('final class NativeGunAnimation')[0]
-    paths = ['ios/App/NativeMelee.swift', 'ios/App/NativeOriginalWorldArsenal.swift']
+    paths = ['ios/App/NativeMelee.swift', 'ios/App/NativeOriginalWorldArsenal.swift', 'ios/App/NativeMeleeInput.swift']
     source = profile + '\n' + '\n'.join((ROOT / p).read_text() for p in paths)
     source += Path(__file__).with_suffix('.swift').read_text()
     with tempfile.TemporaryDirectory(dir=output) as temporary:

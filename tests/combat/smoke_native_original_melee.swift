@@ -38,7 +38,10 @@ let definitions = NativeMeleeDefinitions(original:original.weapons)
 for (id, weapon) in original.weapons {
     precondition(definitions[id]?.combo.group == weapon.definition.combo.group)
     let candidate = weapon.animation { _ in 1.5 }
-    if id == 9 { precondition(candidate == nil, "Chainsaw silently used discrete blade behavior"); continue }
+    if id == 9 {
+        precondition(candidate?.style?["walk"] == "walk_csaw" && candidate?.style?["run"] == "run_csaw")
+        precondition(candidate?.moving?.clip == "chainsaw/csaw_part" && !weapon.definition.blocks)
+    }
     let animation = candidate!
     precondition(weapon.definition.compatible(animation,duration:{_ in 1.5}))
     precondition(animation.swings!.count == (id == 14 ? 1 : 3))
@@ -49,6 +52,26 @@ for (id, weapon) in original.weapons {
     if weapon.definition.blocks { precondition(animation.guardTo == 1.5) }
     if id == 10 || id == 14 { precondition(animation.moving!.clip == "ped/fighta_m") }
     if id == 14 { precondition(animation.ground!.clip == "ped/fighta_g" && !weapon.definition.blocks) }
+}
+let fastChain = combo("CHAINSAW","csaw_1","0x44f").replacingOccurrences(of:"AMOVING 7.25 18.75",with:"AMOVING 1.25 1.75")
+let fastTables = tables.replacingOccurrences(of:combo("CHAINSAW","csaw_1","0x44f"),with:fastChain)
+let fast = try parse(weapons,fastTables).weapons[9]!.animation { _ in 1.5 }!
+precondition(abs(fast.moving!.loop.end-1.75/30)<1e-9 && fast.moving!.loop.interval==0.08)
+precondition(original.weapons[9]!.animation(duration:{$0 == "chainsaw/csaw_part" ? nil:1.5}) == nil)
+for hz in [15,30,60,120] {
+    let input=NativeMeleeInput()
+    func sample(_ held:Bool,_ canAct:Bool=true,_ weapon:Int=9)->NativeMeleeInput.Frame {
+        input.update(delta:1/Double(hz),weapon:weapon,held:held,ready:true,canAct:canAct,
+                     guardHeld:false,blockHeld:false,canGuard:false,firing:false)
+    }
+    precondition(sample(true).attack)
+    precondition(!sample(true,false).attack && sample(true).attack,"Ordinary task eligibility must retain active held intent")
+    input.cancel()
+    for _ in 0..<hz {precondition(!sample(true).attack,"Cancelled chainsaw replayed held input")}
+    input.press(weapon:9);precondition(sample(true).attack,"Fresh explicit chainsaw press did not rearm")
+    input.cancel();precondition(!sample(false).attack && sample(true).attack,"Release/new press did not rearm")
+    input.cancel();precondition(!sample(true,true,0).attack,"Unarmed cancellation changed")
+    input.press(weapon:0);precondition(sample(true,true,0).attack)
 }
 rejected(weapons + "\n" + weapons)
 rejected(weapons,tables + combo("UNARMED_1","melee_1","0x60f"))
@@ -68,4 +91,4 @@ precondition(Set(inventory.items.map(\.id)) == [1,5,14] && inventory.selectedID 
              "Cold restoration lost ammo-free weapons or the occupied unarmed slot")
 inventory.restoreOfflineRounds([(id:5,clip:0,reserve:999)],selected:5)
 precondition(inventory.items.isEmpty,"Invalid melee ownership amount was restored")
-print("PASS PC-format melee rows, model admission, combos, flags/fallbacks, clip/marker bounds, malformed input and persistent ammo-free inventory; chainsaw task remains separate")
+print("PASS PC-format melee rows, model admission, combos, flags/fallbacks, clip/marker bounds, malformed input and persistent ammo-free inventory and original chainsaw held-combo profile admission")

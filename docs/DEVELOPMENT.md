@@ -31,7 +31,7 @@ This page is for contributors, advanced testers and anyone who wants to understa
 
 ## Focused original combat and pickup acceptance
 
-Authored parser, inventory, pickup-clock and vitals regressions run without game files:
+Authored parser, inventory, chainsaw cancellation, pickup-clock and vitals regressions run without game files:
 
 ```sh
 python3 tests/combat/smoke_native_original_melee.py

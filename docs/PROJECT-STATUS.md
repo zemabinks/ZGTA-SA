@@ -1,3 +1,19 @@
+## November 30 original chainsaw controls
+
+The installed PC chainsaw combo and original idle/walk/run clips now bind to the
+native animation task. Held-input cancellation no longer restarts attacks without
+a release or new press. Authored controls cover 15/30/60/120 Hz; the actual source
+configuration and retained animation library also pass a focused runtime replay.
+
+Normal Simulator controls passed held/released attacks, walking, camera input,
+menu pause, cold reopen and a fresh attack afterwards. The existing original
+model and animations were reused, with no ISO argument or Mac asset server.
+Inventory and starting position were seeded. The regular app, original resources
+and prior isolated save were preserved. Both SDK products pass; this is not a
+physical-device run. Exact grip, continuous cutting/contact, original audio and
+matched retail behavior remain open. Both GitHub jobs passed for the preceding
+armour checkpoint `e612ead`.
+
 ## November 30 original armour pickup integration
 
 The installed offline world now reads bounded symbolic pickup models from the
