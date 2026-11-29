@@ -17,6 +17,8 @@ def main():
  for marker,begin in markers.items():source=source.replace('// '+marker+'\n',block(renderer,begin)+'\n')
  for marker,begin in [('ACTUAL_FLASH_DRAW','    private func drawWeaponFlash('),('ACTUAL_MESH_DRAW','    private func draw(mesh: Mesh,')]:
   source=source.replace('// '+marker+'\n',block(renderer,begin)+'\n')
+ clock = next(line.strip() for line in renderer.splitlines() if 'private var weaponFlashTime:' in line)
+ source = source.replace('// ACTUAL_FLASH_CLOCK', clock)
  for marker,begin in [('ACTUAL_SORT','    static func farToNear('),('ACTUAL_DEPTH','    static func projectedDepth(')]:source=source.replace('// '+marker+'\n',block(rig,begin)+'\n')
  a=renderer.index('        let descriptor = MTLRenderPipelineDescriptor()');b=renderer.index('        descriptor.fragmentFunction = worldFragment',a);source=source.replace('// ACTUAL_DESCRIPTOR',renderer[a:b])
  a=renderer.index('        var worldSurfacePipelines:');b=renderer.index('        descriptor.colorAttachments[0].isBlendingEnabled=true',a);source=source.replace('// ACTUAL_SURFACE_PIPELINES',renderer[a:b])

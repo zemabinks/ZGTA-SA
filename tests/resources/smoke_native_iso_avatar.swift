@@ -260,7 +260,7 @@ import simd
             }
             let weaponNames = ["colt45", "silenced", "desert_eagle", "chromegun", "sawnoff", "shotgspa",
                                "micro_uzi", "mp5lng", "ak47", "m4", "tec9", "cuntgun", "sniper"]
-            let weaponIDs = Set(22...34).union([46])
+            let weaponIDs = Set(1...15).union(22...34).union([46])
             guard Set(saved.installedWeapons.keys) == weaponIDs,
                   Set(primary.installedWeapons.keys) == weaponIDs,
                   Set(installed.region.installedWeapons.keys) == weaponIDs else {
@@ -285,6 +285,30 @@ import simd
                       }) else { throw Failure.check("Restored held weapon \(id) has incorrect original geometry or texture") }
                 excludedFlashCount += names.count
                 _ = try NativeRenderWareModel.Uploaded(plan: weapon, device: gpu)
+            }
+            for (id, name) in NativeMeleeDefinitions.OriginalWeapons.modelNames.sorted(by: { $0.key < $1.key }) {
+                let pair = try archive.sourcePair(modelName: name, textureName: name, cancellation: nil)
+                let originalTextures = try NativeRenderWareTXD.decode(pair.txd)
+                guard let plan = saved.installedWeapons[id], !plan.draws.isEmpty,
+                      plan.textures.allSatisfy({ actual in
+                          originalTextures.textures.contains {
+                              $0.lookupName == actual.lookupName && $0.filterAddressing == actual.filterAddressing &&
+                              $0.mipLevels.map(\.rgba8) == actual.mipLevels.map(\.rgba8)
+                          }
+                      }), let metadata = saved.weaponAssets.originalMelee[id] else {
+                    throw Failure.check("Original melee model/texture/profile missing after install")
+                }
+                _ = try NativeRenderWareModel.Uploaded(plan: plan, device: gpu)
+                if id == 9 {
+                    guard metadata.animation(duration: actor.library.duration(of:)) == nil else {
+                        throw Failure.check("Chainsaw admitted without its continuous task")
+                    }
+                } else {
+                    guard let animation = metadata.animation(duration: actor.library.duration(of:)),
+                          metadata.definition.compatible(animation, duration: actor.library.duration(of:)) else {
+                        throw Failure.check("Original melee clip markers do not match the installed animation library")
+                    }
+                }
             }
             guard excludedFlashCount > 0 else { throw Failure.check("Fixture has no original flash frames") }
             print("PASS 13 original firearms and original folded parachute reopened with their HUD icons; exact mips and samplers, \(excludedFlashCount) separated flash frames, Metal upload")

@@ -24,7 +24,7 @@ struct NativeInstalledWalkResume: Codable, Equatable {
                     (1..<16 * 1024 * 1024).contains($0.id) && (0...36).contains($0.remaining)
                 }) else { return false }
             }
-            return weapons.count <= 12 && Set(weapons.map(\.id)).count == weapons.count &&
+            return weapons.count <= 13 && Set(weapons.map(\.id)).count == weapons.count &&
                 (selected == 0 || weapons.contains { $0.id == selected }) && weapons.allSatisfy {
                     (1...46).contains($0.id) && (0...9_999).contains($0.clip) &&
                         (0...9_999).contains($0.reserve) && $0.clip + $0.reserve > 0

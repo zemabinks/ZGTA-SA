@@ -461,8 +461,8 @@ enum NativeISOGeographicSection {
         let models: [Model]
         let placements: [Placement]
         let omissions: [Section.Omission]
-        let avatarBytes: Int
-        let avatarSHA256: String?
+        var avatarBytes: Int
+        var avatarSHA256: String?
         // This small source table shares the verified placement header. Earlier
         // cell receipts have no water table and remain readable.
         let waterData: Data?
@@ -802,6 +802,7 @@ enum NativeISOGeographicSection {
             let schema: Int
             let sectorPacks: [SectorPack]?
             let pedestrianCatalog: Catalog?
+            let weapons: NativeISOWeaponModels.Index?
         }
         do {
             let file = try openCell(root.appendingPathComponent(Section.receiptName))
@@ -810,7 +811,8 @@ enum NativeISOGeographicSection {
             guard fstat(file.fileDescriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return false }
             let value = try JSONDecoder().decode(Index.self, from: primaryIndex(file, length: info.st_size))
             guard value.schema == 4, value.sectorPacks?.isEmpty == false, let catalog = value.pedestrianCatalog else { return false }
-            return catalog.sourceRevision == nil ||
+            let missingMelee = !Set(NativeMeleeDefinitions.OriginalWeapons.modelNames.keys).isSubset(of: Set(value.weapons?.models.map(\.id) ?? []))
+            return missingMelee || value.weapons?.configuration == nil || value.weapons?.unarmedMelee == nil || catalog.sourceRevision == nil ||
                 (catalog.sourceRevision == NativeISOAvatarInstallation.PedestrianCatalog.currentRevision && (catalog.headingRates == nil || catalog.types == nil))
         } catch { return false }
     }
@@ -915,6 +917,111 @@ enum NativeISOGeographicSection {
               current.st_size == before.st_size, current.st_mtimespec.tv_sec == before.st_mtimespec.tv_sec,
               current.st_mtimespec.tv_nsec == before.st_mtimespec.tv_nsec else {
             throw fail("The saved world changed while its characters were being prepared. Reopen the current installation and retry.")
+        }
+        guard Darwin.rename(candidate.path, target.path) == 0 else { throw posixError() }
+    }
+
+    /// A focused base-resource upgrade: replace the avatar animation payload
+    /// and held-model family, retaining every unrelated world byte and sector.
+    static func updateInstalledCombat(from iso: URL, store: NativeResourceStore,
+                                      cancellation: NativeISOExtraction.Cancellation,
+                                      progress: (String) -> Void) throws {
+        try check(cancellation)
+        let root = store.root, manager = FileManager.default
+        let target = root.appendingPathComponent(Section.receiptName)
+        let transaction = root.appendingPathComponent("staging/combat-update", isDirectory: true)
+        try manager.createDirectory(at: transaction, withIntermediateDirectories: true)
+        let lock = try lockedDirectory(transaction, wait: false)
+        defer { Darwin.close(lock) }
+        let work = transaction.appendingPathComponent("work-" + UUID().uuidString, isDirectory: true)
+        try manager.createDirectory(at: work, withIntermediateDirectories: false)
+        defer { try? manager.removeItem(at: work) }
+        let input = try openCell(target)
+        defer { try? input.close() }
+        let before = try NativeRawResourceFileStamp.read(input.fileDescriptor)
+        let original = try primaryIndex(input, length: before.size)
+        var manifest = try JSONDecoder().decode(Manifest.self, from: original)
+        guard manifest.schema == 4, manifest.sectorPacks?.isEmpty == false,
+              (1...17 * 1024 * 1024).contains(manifest.avatarBytes), let oldWeapons = manifest.weapons else {
+            throw fail("Install the original playable world before updating combat files.")
+        }
+        let body = UInt64(44 + original.count)
+        guard before.size >= 0, body <= UInt64(before.size) else { throw fail("Invalid saved combat resource range.") }
+        let limit = UInt64(before.size)
+        func advancing(_ start: UInt64, by bytes: Int) throws -> UInt64 {
+            guard bytes >= 0, start <= limit, UInt64(bytes) <= limit - start else {
+                throw fail("Invalid saved combat resource range.")
+            }
+            return start + UInt64(bytes)
+        }
+        var avatarStart = try advancing(body, by: manifest.loadingArtwork?.bytes ?? 0)
+        for (_, bytes) in modelSources(in: manifest) { avatarStart = try advancing(avatarStart, by: bytes) }
+        let avatarEnd = try advancing(avatarStart, by: manifest.avatarBytes)
+        let parts = try supplementalSources(in: manifest)
+        guard let part = parts.firstIndex(where: { $0.0 == NativeISOWeaponModels.filename }) else {
+            throw fail("Missing saved held-model resource family.")
+        }
+        var weaponsStart = avatarEnd
+        for (_, bytes) in parts.prefix(part) { weaponsStart = try advancing(weaponsStart, by: bytes) }
+        let weaponsEnd = try advancing(weaponsStart, by: oldWeapons.size())
+        try input.seek(toOffset: avatarStart)
+        let oldAvatar = try Section.exact(manifest.avatarBytes, from: input)
+        guard Section.digest(oldAvatar) == manifest.avatarSHA256 else { throw fail("Saved character checksum mismatch.") }
+        try input.seek(toOffset: weaponsStart)
+        let oldPayload = try Section.exact(try oldWeapons.size(), from: input)
+        try oldPayload.write(to: work.appendingPathComponent(NativeISOWeaponModels.filename), options: .withoutOverwriting)
+        let access = iso.startAccessingSecurityScopedResource()
+        defer { if access { iso.stopAccessingSecurityScopedResource() } }
+        let sourceStamp = try Section.sourceStamp(iso)
+        progress("Reading original combat models and animations…")
+        let updated = try NativeISOArchiveModel.withExtractedArchive(from: iso, stagingParent: work,
+            cancellation: cancellation) { archive -> (Data, NativeISOWeaponModels.Index) in
+            let avatar = try NativeISOAvatarInstallation.addingMeleeAnimations(to: oldAvatar, from: iso,
+                using: archive, scratch: work, cancellation: cancellation)
+            let weapons = try NativeISOWeaponModels.addingMeleeModels(to: oldWeapons, archive: archive, from: iso,
+                directory: work, cancellation: cancellation)
+            return (avatar, weapons)
+        }
+        guard try Section.sourceStamp(iso) == sourceStamp else { throw fail("The selected disc changed during the combat update.") }
+        manifest.avatarBytes = updated.0.count; manifest.avatarSHA256 = Section.digest(updated.0)
+        manifest.weapons = updated.1
+        guard var document = try JSONSerialization.jsonObject(with: original) as? [String: Any] else { throw fail("Invalid saved world index.") }
+        document["avatarBytes"] = manifest.avatarBytes; document["avatarSHA256"] = manifest.avatarSHA256
+        document["weapons"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(updated.1))
+        let header = try JSONSerialization.data(withJSONObject: document, options: [.sortedKeys, .withoutEscapingSlashes])
+        guard header.count <= ordinaryHeaderLimit else { throw fail("Updated combat index exceeds its size limit.") }
+        let candidate = work.appendingPathComponent(Section.receiptName)
+        let output = try newReceipt(candidate)
+        defer { try? output.close() }
+        try writeIndex(header, to: output)
+        func copy(_ source: FileHandle, from offset: UInt64, count: UInt64) throws {
+            try source.seek(toOffset: offset)
+            var remaining = count
+            while remaining > 0 {
+                try check(cancellation)
+                let n = Int(min(remaining, 512 << 10))
+                try autoreleasepool { try output.write(contentsOf: Section.exact(n, from: source)) }
+                remaining -= UInt64(n)
+            }
+        }
+        progress("Saving original combat resources; keeping the existing world…")
+        try copy(input, from: body, count: avatarStart - body)
+        try output.write(contentsOf: updated.0)
+        try copy(input, from: avatarEnd, count: weaponsStart - avatarEnd)
+        let weapons = try openCell(work.appendingPathComponent(NativeISOWeaponModels.filename))
+        defer { try? weapons.close() }
+        try copy(weapons, from: 0, count: UInt64(try updated.1.size()))
+        try copy(input, from: weaponsEnd, count: UInt64(before.size) - weaponsEnd)
+        try output.synchronize()
+        progress("Verifying saved combat models, textures and animations…")
+        _ = try readFile(candidate, expectedID: nil, primary: nil, cancellation: cancellation, pagingGeometry: true)
+        let publication = try lockedDirectory(root, wait: true)
+        defer { Darwin.close(publication) }
+        try check(cancellation)
+        let current = try openCell(target)
+        defer { try? current.close() }
+        guard try NativeRawResourceFileStamp.read(current.fileDescriptor) == before else {
+            throw fail("The saved world changed during its combat update. Reopen it and retry.")
         }
         guard Darwin.rename(candidate.path, target.path) == 0 else { throw posixError() }
     }
@@ -1333,7 +1440,22 @@ enum NativeISOGeographicSection {
                 }
             }
             var primary = base.primary
-            let avatar = base.avatar
+            var avatar = base.avatar
+            if resumed != nil, let previous = avatar {
+                progress("Checking saved original combat resources…")
+                avatar = try NativeISOAvatarInstallation.addingMeleeAnimations(to: previous, from: iso, using: archive,
+                    scratch: sourceScratch, cancellation: cancellation)
+                primary.avatarBytes = avatar?.count ?? 0
+                primary.avatarSHA256 = avatar.map(Section.digest)
+                if let weapons = primary.weapons {
+                    primary.weapons = try NativeISOWeaponModels.addingMeleeModels(to: weapons, archive: archive, from: iso,
+                        directory: stage, cancellation: cancellation)
+                }
+                if completeExterior {
+                    try saveAssemblyRecord(ConvertedBase(primary: primary, avatar: avatar),
+                        to: stage.appendingPathComponent(convertedBaseName), limit: assemblyPlanLimit)
+                }
+            }
             if completeExterior, primary.timecycleData != nil, primary.originalWeather == nil {
                 do {
                     primary.originalWeather = try readOriginalWeather(from: iso, stage: sourceScratch, cancellation: cancellation)

@@ -183,3 +183,164 @@ enum NativeMeleeTargeting {
     private static func eligible(_ c:Candidate)->Bool {!c.id.isEmpty && c.id.utf8.count<=64 && finite(c.feet) && c.heading.isFinite}
     private static func finite(_ v:V)->Bool {v.x.isFinite && v.y.isFinite && v.z.isFinite}
 }
+
+extension NativeMeleeDefinitions {
+    /// User-supplied PC configuration. Only weapons whose original model is
+    /// installed are admitted; inventory and damage authority stay elsewhere.
+    struct OriginalWeapons {
+        struct Weapon {
+            let id: Int, slot: Int
+            let name, model: String
+            let definition: Definition
+            fileprivate let combo, movingCombo, groundCombo: OriginalCombo
+
+            func animation(duration: (String) -> Double?) -> NativeFootWeaponAnimation? {
+                guard let binding = OriginalBinding(group: combo.group),
+                      let movingBinding = OriginalBinding(group: movingCombo.group),
+                      let groundBinding = OriginalBinding(group: groundCombo.group) else { return nil }
+                func swing(_ clip: String, _ blow: Blow, repeatAt: Double? = nil) -> NativeFootWeaponAnimation.Swing? {
+                    guard let length = duration(clip), length.isFinite, length > 0,
+                          blow.hit / 30 <= length else { return nil }
+                    let end = min(length, blow.chain / 30)
+                    guard end > 0, repeatAt.map({ $0 >= 0 && $0 < blow.hit / 30 }) ?? true else { return nil }
+                    return .init(clip: clip, loop: .init(start: 0, end: end, fire: blow.hit / 30, every: end, again: repeatAt))
+                }
+                let count = 1 + (combo.flags & 1 != 0 ? 1 : 0) + (combo.flags & 2 != 0 ? 1 : 0)
+                let swings = zip(binding.attacks.prefix(count), combo.attacks.prefix(count)).compactMap { swing($0, $1) }
+                guard swings.count == count, let moving = definition.moving.flatMap({ swing(movingBinding.moving, $0) }),
+                      let ground = definition.ground.flatMap({ swing(groundBinding.ground, $0, repeatAt: groundCombo.groundRepeat / 30) }) else { return nil }
+                var clips: [String: String?] = ["fire": swings[0].clip]
+                var guardTo = combo.guardEnd / 30
+                if definition.blocks {
+                    guard let idle = binding.idle, let block = binding.block,
+                          let idleLength = duration(idle), idleLength.isFinite, idleLength > 0,
+                          let blockLength = duration(block), blockLength.isFinite, blockLength > combo.guardStart / 30 else { return nil }
+                    clips["guardIdle"] = idle; clips["guardBlock"] = block
+                    guardTo = min(guardTo, blockLength)
+                }
+                return .init(id: id, style: id == 15 ? nil : binding.style, loop: swings[0].loop, crouched: swings[0].loop,
+                    twin: false, arm: false, reloads: false, through: true, clips: clips,
+                    swings: swings, moving: moving, ground: ground,
+                    guardAt: combo.guardStart / 30, guardTo: guardTo, use: "melee", aims: false)
+            }
+        }
+        let weapons: [Int: Weapon]
+        static let modelIDs = [331: 1, 333: 2, 334: 3, 335: 4, 336: 5, 337: 6, 338: 7, 339: 8,
+                               341: 9, 321: 10, 322: 11, 323: 12, 324: 13, 325: 14, 326: 15]
+        static let modelNames = [1: "brassknuckle", 2: "golfclub", 3: "nitestick", 4: "knifecur", 5: "bat",
+                                 6: "shovel", 7: "poolcue", 8: "katana", 9: "chnsaw", 10: "gun_dildo1",
+                                 11: "gun_dildo2", 12: "gun_vibe1", 13: "gun_vibe2", 14: "flowera", 15: "gun_cane"]
+
+        init(weaponData: Data, meleeData: Data, installed: Set<Int>) throws {
+            let invalid = CocoaError(.fileReadCorruptFile)
+            let rows = try OriginalCombo.rows(weaponData), combos = try OriginalCombo.tables(meleeData)
+            guard let unarmedRows = combos["UNARMED_1"] else { throw invalid }
+            let unarmed = try OriginalCombo(unarmedRows)
+            var result: [Int: Weapon] = [:]
+            for row in rows where row.first == "£" && row.count >= 3 && row[2] == "MELEE" {
+                guard row.count == 12, let sourceModel = Int(row[5]) else { throw invalid }
+                let id = sourceModel == -1 && row[1] == "UNARMED" ? 0 : Self.modelIDs[sourceModel]
+                guard let id, id == 0 || installed.contains(id) else { continue }
+                guard result[id] == nil, let slot = Int(row[7]), (0..<13).contains(slot),
+                      let source = combos[row[8] == "UNARMED" ? "UNARMED_1" : String(row[8])] else { throw invalid }
+                let combo = try OriginalCombo(source)
+                let moving = combo.flags & 8 != 0 ? combo : unarmed
+                let ground = combo.flags & 4 != 0 ? combo : unarmed
+                let definition = Definition(id: id, range: combo.range, blocks: combo.flags & 0x200 != 0,
+                    combo: .init(group: combo.group, attacks: combo.attacks, flags: String(combo.flags, radix: 16)),
+                    moving: moving.moving, ground: ground.ground)
+                result[id] = .init(id: id, slot: slot, name: row[1].split(separator: "_").map { $0.capitalized }.joined(separator: " "),
+                    model: Self.modelNames[id] ?? "", definition: definition, combo: combo, movingCombo: moving, groundCombo: ground)
+            }
+            guard result[0] != nil, installed.intersection(Self.modelNames.keys).isSubset(of: result.keys) else { throw invalid }
+            weapons = result
+        }
+    }
+
+    fileprivate struct OriginalCombo {
+        let group: String
+        let range: Float
+        let flags: UInt32
+        let attacks: [Blow]
+        let moving, ground: Blow
+        let guardStart, guardEnd, groundRepeat: Double
+        static func rows(_ data: Data) throws -> [[Substring]] {
+            guard (1...65_536).contains(data.count), !data.contains(0),
+                  let text = String(data: data, encoding: .isoLatin1) else { throw CocoaError(.fileReadCorruptFile) }
+            return text.split(whereSeparator: \.isNewline).map {
+                $0.prefix(while: { $0 != "#" }).split(whereSeparator: \.isWhitespace)
+            }.filter { !$0.isEmpty }
+        }
+        static func tables(_ data: Data) throws -> [String: [String: [Substring]]] {
+            let invalid = CocoaError(.fileReadCorruptFile)
+            var result: [String: [String: [Substring]]] = [:], current: String?
+            var table: [String: [Substring]] = [:]
+            for row in try rows(data) {
+                if row[0] == "START_COMBO" {
+                    guard row.count == 2, current == nil, result[String(row[1])] == nil, result.count < 64 else { throw invalid }
+                    current = String(row[1]); table = [:]
+                } else if let name = current {
+                    if row == ["END_COMBO"] { result[name] = table; current = nil }
+                    else {
+                        guard table.updateValue(Array(row.dropFirst()), forKey: String(row[0])) == nil else { throw invalid }
+                    }
+                }
+            }
+            guard current == nil else { throw invalid }
+            return result
+        }
+        init(_ table: [String: [Substring]]) throws {
+            let invalid = CocoaError(.fileReadCorruptFile)
+            guard let groups = table["ANIMGROUP"], groups.count == 1,
+                  let ranges = table["RANGES"], ranges.count == 1, let range = Float(ranges[0]), (0.5...4).contains(range),
+                  let flag = table["FLAGS"], flag.count == 1, flag[0].hasPrefix("0x"),
+                  let flags = UInt32(flag[0].dropFirst(2), radix: 16), flags <= 0xffff,
+                  let block = table["ABLOCK"], block.count == 2, let a = Double(block[0]), let b = Double(block[1]),
+                  (0...120).contains(a), (a...120).contains(b),
+                  let floor = table["AGROUND"], floor.count == 8, let repeatAt = Double(floor[7]), (0...120).contains(repeatAt) else { throw invalid }
+            func blow(_ row: [Substring]?) throws -> Blow {
+                guard let row, (7...8).contains(row.count), let hit = Double(row[0]), let chain = Double(row[1]),
+                      let radius = Float(row[2]), let damage = Double(row[4]) else { throw invalid }
+                let value = Blow(hit: hit, chain: chain, radius: radius, level: String(row[3]), damage: damage)
+                guard value.valid, chain <= 120, damage <= 1_000 else { throw invalid }
+                return value
+            }
+            self.group = String(groups[0]); self.range = range; self.flags = flags
+            attacks = try ["ATTACK1", "ATTACK2", "ATTACK3"].map { try blow(table[$0]) }
+            moving = try blow(table["AMOVING"]); ground = try blow(floor)
+            guard repeatAt < ground.hit else { throw invalid }
+            guardStart = a; guardEnd = b; groundRepeat = repeatAt
+        }
+    }
+
+    private struct OriginalBinding {
+        let attacks: [String]
+        let moving, ground: String
+        let idle, block: String?
+        var style: [String: String]? = nil
+        init?(group: String) {
+            let prefix: String
+            switch group {
+            case "melee_1": prefix = "ped/fighta"
+            case "bbbat_1": prefix = "baseball/bat"
+            case "knife_1": prefix = "knife/knife"
+            case "sword_1": prefix = "sword/sword"
+            case "dildo_1": prefix = "dildo/dildo"
+            case "flowers_1": prefix = "flowers/flower"
+            default: return nil // Chainsaw continuous contact needs a separate task.
+            }
+            attacks = group == "flowers_1" ? [prefix + "_attack"] : (1...3).map { prefix + "_" + String($0) }
+            moving = prefix + (group == "melee_1" ? "_m" : "_part")
+            ground = prefix + (["bbbat_1", "sword_1"].contains(group) ? "_4" : "_g")
+            idle = group == "flowers_1" ? nil : group == "melee_1" ? "ped/fightidle" : prefix + "_idle"
+            block = group == "flowers_1" ? nil : prefix + "_block"
+            if ["bbbat_1", "sword_1"].contains(group) {
+                style = ["walk": "walk_player", "run": "run_player", "sprint": "run_player", "idle": "idle_stance"]
+            }
+        }
+    }
+
+    init(original weapons: [Int: OriginalWeapons.Weapon]) {
+        entries = weapons.mapValues(\.definition)
+    }
+}

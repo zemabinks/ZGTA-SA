@@ -1659,7 +1659,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     func enableInstalledWeaponPickups(resuming saved: [NativeInstalledWalkResume.Inventory.PickupCooldown]) {
-        installedWeaponPickups = installedSection?.weaponPickups().filter { hasInstalledFirearmAnimation($0.weapon) } ?? []
+        installedWeaponPickups = installedSection?.weaponPickups().filter { hasInstalledFirearmAnimation($0.weapon) || hasInstalledMeleeAnimation($0.weapon) } ?? []
         let admitted = Set(installedWeaponPickups.map { $0.source.id })
         let now = ProcessInfo.processInfo.systemUptime
         collectedWeaponPickups = Dictionary(uniqueKeysWithValues: saved.filter { admitted.contains($0.id) }.map {
@@ -1701,7 +1701,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
     }
     func strikeInstalledCivilian(_ event: NativeMeleeEvent) -> Bool {
-        guard event.weapon == 0, let library = skeletalLibrary,
+        guard let library = skeletalLibrary,
               let blow = activeMeleeDefinition?.blow(swing: event.attack - 1, aside: event.aside) else { return false }
         return installedCivilianPopulation?.strike(event, damage: blow.damage, loaded: { id in
             self.pedModels[String(id)].flatMap { self.installedActors[$0] } != nil
@@ -1711,8 +1711,20 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     func enableInstalledUnarmedMelee() {
         guard let melee = installedSection?.installedUnarmedMelee, let library = skeletalLibrary,
               let profile = melee.animation(duration: { library.duration(of: $0) }) else { return }
-        meleeDefinitions = .init(unarmed: melee)
+        let candidates = installedSection?.installedMeleeWeapons ?? [:]
+        let admitted = candidates.filter { id, weapon in
+            guard id == 0 || installedSection?.heldWeapons[id] != nil,
+                  let animation = weapon.animation(duration: { library.duration(of: $0) }),
+                  weapon.definition.compatible(animation, duration: { library.duration(of: $0) }) else { return false }
+            footWeaponDefinitions[id] = animation
+            return true
+        }
+        meleeDefinitions = admitted[0] == nil ? .init(unarmed: melee) : .init(original: admitted)
         footWeaponDefinitions[0] = profile
+    }
+
+    func hasInstalledMeleeAnimation(_ id: Int) -> Bool {
+        usesInstalledGameplay && meleeDefinitions?[id] != nil && footWeaponDefinitions[id]?.use == "melee"
     }
 
     private func makeInstalledDinghy() -> RemoteVehicle? {
@@ -2814,7 +2826,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     var canRequestFootWeaponFire:Bool {combatEligibility().canRequestFire}
     var supportsFootWeaponAim:Bool {footWeaponDefinitions[equippedWeapon]?.aims == true}
     func hasInstalledFirearmAnimation(_ id: Int) -> Bool {
-        usesInstalledGameplay && footWeaponDefinitions[id] != nil
+        usesInstalledGameplay && footWeaponDefinitions[id]?.use == "gun"
     }
 
     private func installOriginalFirearmAnimations(_ firearms: [Int: [NativeISOWeaponModels.Firearm]]) {

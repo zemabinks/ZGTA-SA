@@ -235,11 +235,12 @@ final class NativeInstalledWorldSection {
     var installedFirearms: [Int: [NativeISOWeaponModels.Firearm]] { region.installedFirearms }
     func weaponPickups() -> [WeaponPickup] {
         (region.population?.weaponPickups ?? []).compactMap { source in
-            guard let weapon = NativeISOWeaponModels.firearmID(sourceModel: source.model),
+            guard let weapon = NativeISOWeaponModels.heldWeaponID(sourceModel: source.model),
                   heldWeapons[weapon] != nil else { return nil }
             return .init(source: source, weapon: weapon)
         }
     }
+    var installedMeleeWeapons: [Int: NativeMeleeDefinitions.OriginalWeapons.Weapon] { region.weaponAssets.originalMelee }
     var installedUnarmedMelee: NativeMeleeDefinitions.OriginalUnarmed? { region.weaponAssets.unarmedMelee }
     var installedWeaponIcons: [Int: CGImage] { region.weaponAssets.icons }
     private(set) var roadCars: [String: NativeInstalledRoadCar]

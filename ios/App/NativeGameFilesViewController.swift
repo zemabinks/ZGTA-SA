@@ -67,7 +67,7 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
         finishRoomUpdateButton.accessibilityIdentifier = "gamefiles.finishRoomUpdate"
         finishRoomUpdateButton.isHidden = true
         sourceButtons.append(finishRoomUpdateButton)
-        updateCharactersButton = menuButton("UPDATE ORIGINAL CHARACTERS") { [weak self] in self?.openInstalledGame(updateCharacters: true) }
+        updateCharactersButton = menuButton("UPDATE ORIGINAL GAMEPLAY FILES") { [weak self] in self?.openInstalledGame(updateCharacters: true) }
         updateCharactersButton.accessibilityIdentifier = "gamefiles.updateOriginalCharacters"
         updateCharactersButton.isHidden = true
         sourceButtons.append(updateCharactersButton)

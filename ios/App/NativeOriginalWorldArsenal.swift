@@ -77,9 +77,10 @@ final class NativeOriginalWorldArsenal {
     func restoreOfflineRounds(_ rows: [(id: Int, clip: Int, reserve: Int)], selected: Int) {
         var restored = Array<Item?>(repeating: nil, count: slots.count)
         for row in rows {
-            guard let definition = definitions[row.id], definition.usesAmmo, definition.slot > 0,
+            guard row.id != 0, let definition = definitions[row.id],
                   (0...definition.capacity).contains(row.clip), (0...9_999).contains(row.reserve),
-                  row.clip + row.reserve > 0 else { continue }
+                  row.clip + row.reserve > 0,
+                  definition.usesAmmo || (definition.kind == "MELEE" && row.clip == 0 && row.reserve == 1) else { continue }
             guard restored[definition.slot] == nil else { return }
             restored[definition.slot] = Item(id: row.id, slot: definition.slot, clip: row.clip, reserve: row.reserve)
         }

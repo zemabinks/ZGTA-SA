@@ -751,6 +751,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     if let url, updateCharacters {
                         try NativeISOGeographicSection.updateInstalledPedestrians(from: url, store: store,
                             cancellation: operation, progress: progress)
+                        try NativeISOGeographicSection.updateInstalledCombat(from: url, store: store,
+                            cancellation: operation, progress: progress)
                     }
                     let installed: NativeISORegionInstallation.Region?
                     if finishingRooms {
@@ -861,10 +863,20 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                             if avatar.source.peers[0] != nil { _ = renderer.setLocalSkin(0) }
                             renderer.enableInstalledCivilianPopulation()
                             renderer.enableInstalledUnarmedMelee()
+                            let originalMelee = section.installedMeleeWeapons.values.filter {
+                                $0.id != 0 && renderer.hasInstalledMeleeAnimation($0.id)
+                            }
+                            self.weapons.useInstalledPresentation(originalMelee.map { weapon in
+                                .init(id: weapon.id, name: weapon.name, model: weapon.model, range: weapon.definition.range,
+                                    capacity: 0, interval: 0, animation: weapon.definition.combo.group, fireKind: "MELEE")
+                            })
+                            let meleeInventory: [NativeOriginalWorldArsenal.Definition] = originalMelee.map {
+                                .init(id: $0.id, slot: $0.slot, capacity: 0, kind: "MELEE", wait: 0, reload: 0)
+                            }
                             self.weapons.configureOfflineArsenal(originalFirearms.map { row in
                                 .init(id: row.id, slot: row.slot, capacity: row.capacity, kind: "INSTANT_HIT",
                                       wait: 0, reload: renderer.installedReloadDuration(row.id) ?? row.interval)
-                            })
+                            } + meleeInventory)
                             if let inventory = saved?.inventory {
                                 self.weapons.restoreOfflineRounds(inventory.weapons.map { ($0.id, $0.clip, $0.reserve) },
                                                                   selected: inventory.selected)
@@ -2210,7 +2222,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         if weapons.current.isMelee {
             // Damage belongs to the accepted animation's hit marker. A rejected
             // request, missing definition or a buffered press cannot hit early.
-            guard (weapons.canFire || canUseOfflineUnarmedMelee),renderer.hasNativeFootMeleeTiming else{return}
+            guard (weapons.canFire || canUseOfflineMelee),renderer.hasNativeFootMeleeTiming else{return}
             _ = renderer.requestFootMeleeAttack()
             return
         }
@@ -2296,8 +2308,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         renderer?.teleport(x:1480,y:-1738,z:13);status.text="RESPAWNED AT THE CITY CENTRE"
     }
 
-    private var canUseOfflineUnarmedMelee: Bool {
-        installedWorld == .offline && installedWorldReady && weapons.selected == 0 && renderer?.hasNativeFootMeleeTiming == true
+    private var canUseOfflineMelee: Bool {
+        installedWorld == .offline && installedWorldReady && weapons.current.isMelee && renderer?.hasNativeFootMeleeTiming == true
     }
 
     private func consumeFootMeleeHit(_ event:NativeMeleeEvent)->Bool {
@@ -2305,7 +2317,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
               network.health>0,!network.passive,!renderer.swimming,!renderer.isChuting,
               renderer.hasNativeFootMeleeTiming,weapons.selected==event.weapon,weapons.current.isMelee,
               renderer.canEmitFootCombatMarker else{return false}
-        if canUseOfflineUnarmedMelee {
+        if canUseOfflineMelee {
             if recordIsolatedGameplay { isolatedUnarmedStrikes += 1 }
             if renderer.strikeInstalledCivilian(event) { audio.meleeHit() }
             return true
@@ -2938,7 +2950,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let legacyFrame=NativeSAMPInput.encode(legacyInput)
         legacyKeys=legacyFrame.keys;legacyAxes=SIMD2(legacyFrame.leftRight,legacyFrame.upDown);legacySpecialKeys=legacyFrame.special
         renderer?.weaponReloading = weapons.reloading
-        renderer?.weaponReady = (weapons.canFire || canUseOfflineUnarmedMelee) && !weaponCycle.busy
+        renderer?.weaponReady = (weapons.canFire || canUseOfflineMelee) && !weaponCycle.busy
         renderer?.beginGameplayFrame()
         for step in timing.steps {
             renderer?.move(forward: forward, sideways: sideways,

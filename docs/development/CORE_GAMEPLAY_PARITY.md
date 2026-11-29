@@ -14,7 +14,7 @@ ISO base immutable. A verified result applies to the named scenario and platform
 | Movement, camera and animation | Implemented across the core movement modes with source and normal native gameplay evidence for specific transitions. | Compare input response, root motion, collision, recovery and camera timing against matched retail trials. |
 | Vehicle controls and interactions | Implemented and tested for selected vehicles and entry, release, coupling and support scenarios. | Run matched retail handling and interactions across road, air, water and rail vehicles. |
 | Ambient population, police and wanted levels | Original navigation, pedestrian crossings and selected traffic routines are tested. Complete offline emergency response and wanted progression remain open. | Compare civilian reactions, traffic escalation, pursuits, arrests and return to normal population. |
-| Combat and damage | Implemented for selected weapons, melee, driving collisions, fall damage and recovery. | Verify retail weapon behavior, targeting, reactions, injury and death using matched situations. |
+| Combat and damage | Partial. Installed original firearm and discrete melee resources, local marker delivery and saved inventory have scoped tests. Driving collisions, fall damage and recovery also have individual checks. | Verify retail weapon behavior, targeting, reactions, injury and death using matched situations; finish natural melee pickups, chainsaw contact and special attacks. |
 | Important world/RP: interiors and interactions | Selected interiors and authored exits are tested. Essential interaction coverage and multiplayer progression remain partial. | Verify usable doors, interiors and shared interaction ownership; keep progression server-authoritative. |
 | Optional single-player: CJ activities | Purchases, exercise activities, body transformations and other optional services remain partial or missing. Existing resources are retained. | These are not blockers for essential gameplay or crossplay. |
 | Essential: standard multiplayer characters | The original catalogue and separate SA-MP/custom-art paths exist. Catalogue counts do not prove every skin and task. | Verify applicable IDs, proportions, movement, combat, seats and collision across standard skins and supported custom models. |
@@ -22,6 +22,29 @@ ISO base immutable. A verified result applies to the named scenario and platform
 | Clothing-store resources | Six original layouts and 17 paired exterior doors passed native conversion and cold-load checks. Complete Zip coverage includes 225 streamed placements. | Compare essential interior presentation; retain purchases and CJ outfit systems as optional work. |
 | Audio, environment and presentation | Installed radio, HUD, original loading media, weather tables and native sound effects have individual checks. | Verify availability during a fresh offline run and compare source timing, mixes and day/night transitions against retail. |
 
+
+The original held-resource family now includes the fifteen melee models and
+textures. The owned-ISO update reopened the saved world and uploaded each model
+to Metal. PC `weapon.dat` and `melee.dat` select combo markers, flags, fallback
+attacks and matching original IFP clips. Fourteen held weapons plus fists admit
+discrete profiles; chainsaw artwork is retained, but its continuous-contact task
+is deliberately unadmitted.
+
+The focused Game Files upgrade replaces the shared animation and held-resource
+ranges while retaining world sectors and unrelated payload bytes. Existing
+encoded held pairs remain unchanged. Older receipts without weapon metadata
+remain readable and can recover matching original configuration from the owned
+disc. Cancellation and malformed saved offsets have separate preservation tests.
+Ammunition-free inventory now survives cold restoration, including slot zero.
+
+Normal Simulator controls rendered the bat, delivered its HIT marker, selected
+flowers, delivered their marker, restored the bat and retained it after closing
+and reopening. This test used seeded inventory and no ISO URL or Mac asset
+server. It does not establish natural pickup acquisition, every weapon's pose,
+full attachment orientation, victim reactions, weapon-specific audio, physical
+iPhone acceptance or matched retail combat. The initial observer used an
+outdated chooser label; the corrected observer passed with the same app and
+resources. The original ammo-free pickup form is the next integration gap.
 
 Installed firearm receipts now restore embedded flash geometry and its original
 textures alongside the unchanged weapon body. All 13 original firearm flash

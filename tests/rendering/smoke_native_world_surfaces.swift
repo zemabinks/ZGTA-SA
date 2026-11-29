@@ -29,6 +29,9 @@ private final class Harness {
  private var humanShotPathsReported=Set<String>()
  private let ordinaryShotLogger=Logger(subsystem:"org.zgtasa.source-tests",category:"flash")
  private var riderMonotonicNow:()->Double={ProcessInfo.processInfo.systemUptime}
+ private var installedOffline = false
+ private var installedPopulationSeconds = 0.0
+ // ACTUAL_FLASH_CLOCK
  private var weaponFlashMeshes:[String:Mesh]=[:]
  private func loadWeaponFlash(_ name:String){}
  let worldSurfacePipelines:[String:MTLRenderPipelineState]

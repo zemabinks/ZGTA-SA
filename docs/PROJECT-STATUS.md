@@ -11,6 +11,13 @@ loader. Splitting that conversion into typed components preserves its Float32
 rounding and axes; the focused installed-resource Swift/Metal regression passes
 locally. The updated GitHub native job still requires confirmation.
 
+The current development batch adds original melee model/texture conversion, PC combat
+configuration, shared animations and persistent ammo-free inventory. An isolated
+owned-ISO upgrade and normal Simulator bat/flowers controls with cold reopen
+passed; inventory was seeded for that native trial. Natural melee pickups,
+chainsaw contact, complete combat effects and retail timing remain open. The
+upgrade retains unrelated world data and handles older optional-metadata receipts.
+
 Essential PC gameplay and standard multiplayer characters remain the priority.
 Native ZIP mod management and separate original/personal/server resource layers
 are required development work; optional CJ activities and campaign progression
@@ -44,7 +51,7 @@ iPhone and additional server compatibility remain open.
 
 ## Core209: successful climb poses follow the completion cause
 
-Build 209 is the latest verified source batch. Only successful top and vault
+At this historical checkpoint, Build 209 verified that successful top and vault
 completion select their corresponding finish clips. An abort during either
 phase retires the existing action. Held roots, cause-specific release velocity
 and uninterrupted phase timing remain in use.

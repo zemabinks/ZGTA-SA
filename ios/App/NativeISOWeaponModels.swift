@@ -6,12 +6,12 @@ import Foundation
 /// Verified original handheld models in the same transaction as the playable
 /// section. Weapon inventory and firing authority remain with the active game.
 enum NativeISOWeaponModels {
-    private static let names = [
+    private static let names = NativeMeleeDefinitions.OriginalWeapons.modelNames.merging([
         22: "colt45", 23: "silenced", 24: "desert_eagle", 25: "chromegun",
         26: "sawnoff", 27: "shotgspa", 28: "micro_uzi", 29: "mp5lng", 30: "ak47",
         31: "m4", 32: "tec9", 33: "cuntgun", 34: "sniper", 46: "gun_para",
         jetpackModelID: "jetpack"
-    ]
+    ]) { _, firearm in firearm }
     private static let jetpackModelID = 370
     private static let payloadLimit = 12 << 20
     static let filename = "original-held-models-v1"
@@ -22,6 +22,9 @@ enum NativeISOWeaponModels {
                                         353: 29, 355: 30, 356: 31, 372: 32, 357: 33, 358: 34]
 
     static func firearmID(sourceModel: Int) -> Int? { weaponByModel[sourceModel] }
+    static func heldWeaponID(sourceModel: Int) -> Int? {
+        weaponByModel[sourceModel] ?? NativeMeleeDefinitions.OriginalWeapons.modelIDs[sourceModel]
+    }
 
     struct Firearm {
         let id: Int
@@ -98,6 +101,7 @@ enum NativeISOWeaponModels {
         var jetpack: Jetpack?
         var canopy: NativeRenderWarePedModel.Plan?
         var unarmedMelee: NativeMeleeDefinitions.OriginalUnarmed?
+        var originalMelee: [Int: NativeMeleeDefinitions.OriginalWeapons.Weapon] = [:]
     }
 
     struct Jetpack {
@@ -193,6 +197,90 @@ enum NativeISOWeaponModels {
             _ = try NativeMeleeDefinitions.OriginalUnarmed(melee)
             try output.write(contentsOf: melee)
         }
+        return index
+    }
+
+    /// Extend only the held-model staging family. Existing world sectors,
+    /// retained source pairs and unrelated installation generations are reused.
+    static func addingMeleeModels(to old: Index, archive: NativeISOArchiveModel, from iso: URL,
+                                  directory: URL, cancellation: NativeISOExtraction.Cancellation) throws -> Index {
+        _ = try old.size()
+        if old.configuration == nil || old.unarmedMelee == nil {
+            let repair = directory.appendingPathComponent("held-repair-" + UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: repair, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: repair) }
+            guard let index = try stage(archive: archive, from: iso, into: repair, cancellation: cancellation),
+                  old.models.allSatisfy({ previous in
+                      index.models.contains { $0.id == previous.id && $0.dffSHA256 == previous.dffSHA256 &&
+                          $0.txdSHA256 == previous.txdSHA256 }
+                  }) else { throw NativeISOExtraction.Failure.invalid("The selected disc does not match the installed held models.") }
+            let candidate = repair.appendingPathComponent(filename)
+            let input = try FileHandle(forReadingFrom: candidate)
+            defer { try? input.close() }
+            _ = try restore(index, from: input, cancellation: cancellation)
+            guard !cancellation.isCancelled else { throw NativeISOExtraction.Failure.cancelled }
+            guard Darwin.rename(candidate.path, directory.appendingPathComponent(filename).path) == 0 else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+            }
+            return index
+        }
+        let missing = Set(NativeMeleeDefinitions.OriginalWeapons.modelNames.keys).subtracting(old.models.map(\.id))
+        guard !missing.isEmpty else { return old }
+        let oldSize = try old.size()
+        let current = directory.appendingPathComponent(filename)
+        let fd = Darwin.open(current.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+        let input = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? input.close() }
+        let stamp = try NativeRawResourceFileStamp.read(fd)
+        guard stamp.size == oldSize else { throw NativeISOExtraction.Failure.invalid("Saved held resources changed before updating.") }
+        var retained: [Int: Data] = [:]
+        for entry in old.models { retained[entry.id] = try NativeISORegionInstallation.exact(entry.bytes, from: input) }
+        let tail = try NativeISORegionInstallation.exact(oldSize - old.models.reduce(0, { $0 + $1.bytes }), from: input)
+        guard try NativeRawResourceFileStamp.read(fd) == stamp else {
+            throw NativeISOExtraction.Failure.invalid("Saved held resources changed during updating.")
+        }
+        // The old tail has fixed ordering and optional fields. Retaining it
+        // byte-for-byte preserves older firearm, canopy and melee receipts.
+        let scratch = directory.appendingPathComponent("held-melee-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        var entries = old.models
+        for id in missing.sorted() {
+            if cancellation.isCancelled { throw NativeISOExtraction.Failure.cancelled }
+            guard let name = names[id], try archive.containsSourcePair(modelName: name, textureName: name) else { continue }
+            let source = try archive.sourcePair(modelName: name, textureName: name, cancellation: cancellation)
+            let pair = scratch.appendingPathComponent("weapon-\(id).pair")
+            try NativeISOModelInstallation.writeReceipt(dff: source.dff, txd: source.txd, to: pair,
+                modelPath: "models/gta3.img/\(name).dff", texturePath: "models/gta3.img/\(name).txd",
+                cancellation: cancellation, standalone: false)
+            let bytes = try Data(contentsOf: pair)
+            entries.append(.init(id: id, bytes: bytes.count, dffSHA256: NativeISORegionInstallation.digest(source.dff),
+                                 txdSHA256: NativeISORegionInstallation.digest(source.txd)))
+            retained[id] = bytes
+        }
+        guard entries.count != old.models.count else { return old }
+        let index = Index(models: entries.sorted { $0.id < $1.id }, configuration: old.configuration,
+                          canopy: old.canopy, unarmedMelee: old.unarmedMelee)
+        _ = try index.size()
+        let candidate = scratch.appendingPathComponent(filename)
+        let outFD = Darwin.open(candidate.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard outFD >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+        let output = FileHandle(fileDescriptor: outFD, closeOnDealloc: true)
+        defer { try? output.close() }
+        for entry in index.models {
+            if cancellation.isCancelled { throw NativeISOExtraction.Failure.cancelled }
+            guard let bytes = retained[entry.id], bytes.count == entry.bytes else {
+                throw NativeISOExtraction.Failure.invalid("Missing held resource during update.")
+            }
+            try output.write(contentsOf: bytes)
+        }
+        try output.write(contentsOf: tail); try output.synchronize(); try output.close()
+        let verification = try FileHandle(forReadingFrom: candidate)
+        defer { try? verification.close() }
+        _ = try restore(index, from: verification, cancellation: cancellation)
+        guard !cancellation.isCancelled else { throw NativeISOExtraction.Failure.cancelled }
+        guard Darwin.rename(candidate.path, current.path) == 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
         return index
     }
 
@@ -296,8 +384,10 @@ enum NativeISOWeaponModels {
             }
             return bytes
         }
+        var configuration: Data?
         if let entry = index.configuration {
             let bytes = try verifiedBytes(entry, name: "firearm configuration")
+            configuration = bytes
             installed.rows = try decodeFirearms(bytes, installed: Set(installed.plans.keys))
         }
         if let source = index.canopy {
@@ -306,7 +396,12 @@ enum NativeISOWeaponModels {
             installed.canopy = try NativeRenderWarePedModel.prepare(dff: model, txd: textures, allowAccessory: true)
         }
         if let entry = index.unarmedMelee {
-            installed.unarmedMelee = try .init(verifiedBytes(entry, name: "melee configuration"))
+            let bytes = try verifiedBytes(entry, name: "melee configuration")
+            installed.unarmedMelee = try .init(bytes)
+            if let configuration {
+                installed.originalMelee = try NativeMeleeDefinitions.OriginalWeapons(weaponData: configuration,
+                    meleeData: bytes, installed: Set(installed.plans.keys)).weapons
+            }
         }
         return installed
     }

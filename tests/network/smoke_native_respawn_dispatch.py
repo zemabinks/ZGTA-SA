@@ -24,7 +24,7 @@ mp=inputs['ios/App/NativeMultiplayerClient.swift'].decode()
 prediction=extract(mp,'struct NativeHealthPrediction {')
 network_methods='\n'.join(extract(mp,marker) for marker in ['    func cancelOriginalFatal()','    func respawn()','    func syncVitals(','    private func sendHealthRequest(','    @discardableResult private func applyAcknowledgedVitals('])
 game_methods='\n'.join(extract(vc,marker) for marker in [
-    '@objc private func attack()','    private var canUseOfflineUnarmedMelee:',
+    '@objc private func attack()','    private var canUseOfflineMelee:',
     '    private func placeServerPlayer(','    private func finishRespawn()','    private func leaveForOriginalTeleport()',
     '    private func respawnInInstalledWorld()','    private func applyOfflineVitals('])
 callback='\n'.join(extract(vc,marker) for marker in ['        network.onVitals =','        network.onRespawn ='])

@@ -9,7 +9,8 @@ import simd
 enum NativeISOAvatarInstallation {
     static let activityGroups = ["swim", "car", "biked", "bikeh", "bikes", "bikev", "bmx", "choppa", "mtb", "wayfarer", "quad",
                                  "buddy", "colt45", "flame", "python", "rifle", "shotgun", "silenced", "sniper", "tec", "uzi", "wuzi",
-                                 "parachute", "skate", "truck", "bus", "coach", "dozer", "bf_injection", "kart", "tank", "van"]
+                                 "parachute", "skate", "truck", "bus", "coach", "dozer", "bf_injection", "kart", "tank", "van",
+                                 "baseball", "knife", "sword", "dildo", "flowers", "chainsaw"]
     struct Locomotion: Codable, Equatable {
         let walk: String
         let run: String
@@ -549,6 +550,50 @@ enum NativeISOAvatarInstallation {
         output.append(contentsOf: SHA256.hash(data: payload)); output.append(payload)
         try check(cancellation)
         return output
+    }
+
+    /// Refresh only the shared animation payload. Existing character models,
+    /// textures, player assembly and locomotion selection remain unchanged.
+    static func addingMeleeAnimations(to bytes: Data, from iso: URL, using archive: NativeISOArchiveModel,
+                                      scratch: URL, cancellation: NativeISOExtraction.Cancellation) throws -> Data {
+        let original = try restore(bytes)
+        let required = ["baseball/bat_1", "knife/knife_1", "sword/sword_1", "dildo/dildo_1", "flowers/flower_attack", "chainsaw/csaw_1"]
+        guard !required.allSatisfy(original.library.contains) else { return bytes }
+        let start = magic.count + SHA256.Digest.byteCount
+        let receipt = try PropertyListDecoder().decode(Receipt.self, from: bytes.dropFirst(start))
+        let directory = scratch.appendingPathComponent("melee-animations-" + UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let ped = try NativeISOExtraction.withCoordinatedRead(of: iso) { source -> Data in
+            let reader = try NativeISOExtraction(source: source, cancellation: cancellation)
+            let matches = reader.entries.filter { $0.path.lowercased() == "anim/ped.ifp" }
+            guard matches.count == 1, let entry = matches.first, entry.source == .cabinet,
+                  (1...UInt64(32 << 20)).contains(entry.bytes) else { throw fail("Missing original pedestrian animation source.") }
+            try reader.extract(indices: [entry.index], to: directory)
+            let (_, data) = try boundedFile(directory.appendingPathComponent(entry.path), limit: Int(entry.bytes))
+            guard data.count == entry.bytes, digest(data) == receipt.originalIFPSHA256 else {
+                throw fail("The selected disc does not match the installed pedestrian animations.")
+            }
+            return data
+        }
+        var aliases = (receipt.locomotion ?? original.locomotion).clips
+        for peer in receipt.peers ?? [] { aliases.formUnion(peer.gait.clips) }
+        if receipt.player != nil { aliases.formUnion(playerGait.clips) }
+        var blocks: [String: Data] = [:]
+        for group in activityGroups { blocks[group] = try archive.animationBlock(named: group, cancellation: cancellation) }
+        let clips = try NativeIFPAnimation.library(ped: ped, aliases: aliases, activityBlocks: blocks,
+                                                   maximumBytes: maxClips, cancellation: cancellation)
+        let updated = Receipt(version: receipt.version, id: receipt.id, model: receipt.model, dictionary: receipt.dictionary,
+            originalIFPSHA256: receipt.originalIFPSHA256, clump: receipt.clump, texture: receipt.texture, clips: clips,
+            locomotion: receipt.locomotion, peers: receipt.peers, player: receipt.player, playerIssue: receipt.playerIssue)
+        let encoder = PropertyListEncoder(); encoder.outputFormat = .binary
+        let payload = try encoder.encode(updated)
+        guard payload.count <= maxReceipt - start else { throw fail("Updated combat animations exceed the character budget.") }
+        var result = magic
+        result.append(contentsOf: SHA256.hash(data: payload)); result.append(payload)
+        let verified = try restore(result)
+        guard required.allSatisfy(verified.library.contains) else { throw fail("The original melee animation library is incomplete.") }
+        try check(cancellation)
+        return result
     }
 
     static func load(from store: NativeResourceStore) throws -> Avatar? {

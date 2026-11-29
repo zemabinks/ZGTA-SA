@@ -17,7 +17,7 @@ def extract(marker):
         depth+=(vc[end]=='{')-(vc[end]=='}');end+=1
     return vc[start:end].replace('@objc ','').replace('private ','')
 methods='\n'.join(extract(m) for m in ['@objc private func attack()','private var meleeCandidates:',
-    'private var canUseOfflineUnarmedMelee:', 'private func consumeFootMeleeHit('])
+    'private var canUseOfflineMelee:', 'private func consumeFootMeleeHit('])
 profile=(ROOT/'ios/App/NativeGunAnimation.swift').read_text().split('final class NativeGunAnimation')[0]
 stub=r'''
 import Foundation
@@ -169,6 +169,13 @@ local.renderer!.civilianHit=true
 check(local.consumeFootMeleeHit(event) && local.audio.hits==1 && local.renderer!.offlineStrikes==2 &&
       local.isolatedUnarmedStrikes==2 && local.network.hits.isEmpty && local.network.strikes==0,
       "Offline hand strikes bypassed local civilian ownership")
+local.weapons.useInstalledPresentation([.init(id:5,name:"Authored bat",model:"fixture",range:1.75,capacity:0,interval:0,animation:"fixture",fireKind:"MELEE")])
+local.weapons.apply(["revision":2,"selected":5,"weapons":[["id":5,"clip":0,"rest":1]]])
+let bat=NativeMeleeEvent(weapon:5,attack:1,aside:nil,feet:.zero,heading:0,range:1.75,radius:0.3,simulationTime:2)
+let oldOfflineStrikes=local.renderer!.offlineStrikes
+check(local.consumeFootMeleeHit(bat) && local.renderer!.offlineStrikes==oldOfflineStrikes+1 &&
+      local.network.hits.isEmpty && local.network.strikes==0,"Offline held melee leaked into server damage authority")
+check(!local.consumeFootMeleeHit(event),"Switched melee weapon accepted a stale fist marker")
 print("PASS: \(checks) actual VC melee dispatch/state/targeting checks;100 rejected requests cause0 hits and0 gun reservations")
 '''
 def run():
