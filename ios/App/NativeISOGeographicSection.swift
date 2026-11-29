@@ -526,6 +526,53 @@ enum NativeISOGeographicSection {
         let avatar: Data?
     }
 
+    private struct ResumeSource: Codable {
+        let stamp: Section.Stamp
+        let sha256: String?
+
+        private enum CodingKeys: String, CodingKey { case sha256 }
+
+        init(stamp: Section.Stamp, sha256: String?) {
+            self.stamp = stamp
+            self.sha256 = sha256
+        }
+
+        init(from decoder: Decoder) throws {
+            stamp = try Section.Stamp(from: decoder)
+            sha256 = try decoder.container(keyedBy: CodingKeys.self).decodeIfPresent(String.self, forKey: .sha256)
+        }
+
+        func encode(to encoder: Encoder) throws {
+            try stamp.encode(to: encoder)
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encodeIfPresent(sha256, forKey: .sha256)
+        }
+    }
+
+    private final class ResumeInput {
+        let stamp: Section.Stamp
+        private let identify: () throws -> String
+        private(set) var sha256: String?
+
+        init(stamp: Section.Stamp, identify: @escaping () throws -> String) {
+            self.stamp = stamp
+            self.identify = identify
+        }
+
+        func contentHash() throws -> String {
+            if let sha256 { return sha256 }
+            let value = try identify()
+            sha256 = value
+            return value
+        }
+
+        func matches(_ saved: ResumeSource) throws -> Bool {
+            if saved.stamp == stamp { return true }
+            guard saved.stamp.size == stamp.size, let expected = saved.sha256 else { return false }
+            return try contentHash() == expected
+        }
+    }
+
     private struct ConvertedDetailGroup: Codable {
         let path: String
         let pack: NativeISOLODInstallation.Index?
@@ -556,6 +603,7 @@ enum NativeISOGeographicSection {
     private struct ConversionCheckpoint {
         let directory: URL
         let lock: Int32
+        let source: ResumeSource
         let base: ConvertedBase
         let sectorBatches: [ConvertedSectorBatch]
     }
@@ -864,10 +912,14 @@ enum NativeISOGeographicSection {
         try check(cancellation)
         let access = iso.startAccessingSecurityScopedResource(); defer { if access { iso.stopAccessingSecurityScopedResource() } }
         let stamp = try Section.sourceStamp(iso)
+        let input = ResumeInput(stamp: stamp) {
+            progress("Identifying the original ISO for recovery…")
+            return try identifyResumeISO(iso, stamp: stamp, cancellation: cancellation)
+        }
         if completeExterior, let recovered = try recoverStagedInstallation(in: store, pagingGeometry: pagingGeometry,
-            matchingSource: stamp, cancellation: cancellation, loadingArtwork: loadingArtwork, progress: progress) { return recovered }
+            matchingSource: input, cancellation: cancellation, loadingArtwork: loadingArtwork, progress: progress) { return recovered }
         let parent = store.root.appendingPathComponent("staging", isDirectory: true)
-        let previous = completeExterior ? try openConversionCheckpoint(in: parent, source: stamp, cancellation: cancellation) : nil
+        let previous = completeExterior ? try openConversionCheckpoint(in: parent, source: input, cancellation: cancellation) : nil
         let stage = previous?.directory ?? parent.appendingPathComponent("world-cell-\(UUID())", isDirectory: true)
         let stageLock: Int32
         if let previous {
@@ -884,8 +936,10 @@ enum NativeISOGeographicSection {
         }
         if let loadingArtwork, let source = previous?.base.primary.loadingArtwork,
            let artwork = try? source.readStaged(in: stage) { loadingArtwork(artwork) }
-        if completeExterior && previous == nil {
-            try JSONEncoder().encode(stamp).write(to: stage.appendingPathComponent(resumeMarker), options: .atomic)
+        if completeExterior {
+            if previous == nil || input.sha256 != nil {
+                try writeResumeSource(.init(stamp: stamp, sha256: input.sha256), in: stage)
+            }
         }
         // Keep extraction scratch with its locked transaction so app termination
         // and retries cannot accumulate separate unpacked archives.
@@ -1261,6 +1315,10 @@ enum NativeISOGeographicSection {
                     readyToResume = true
                 }
             }
+            if completeExterior, resumed?.source.sha256 == nil {
+                let digest = try input.contentHash()
+                try writeResumeSource(.init(stamp: stamp, sha256: digest), in: stage)
+            }
             var primary = base.primary
             let avatar = base.avatar
             if completeExterior, primary.timecycleData != nil, primary.originalWeather == nil {
@@ -1474,16 +1532,54 @@ enum NativeISOGeographicSection {
         return candidates.sorted { $0.1 > $1.1 }.map(\.0)
     }
 
-    private static func stagedSourceStamp(_ stage: URL) -> Section.Stamp? {
+    private static func writeResumeSource(_ source: ResumeSource, in stage: URL) throws {
+        try JSONEncoder().encode(source).write(to: stage.appendingPathComponent(resumeMarker), options: .atomic)
+    }
+
+    private static func stagedResumeSource(_ stage: URL) -> ResumeSource? {
         let marker = stage.appendingPathComponent(resumeMarker)
         guard let info = try? marker.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
               info.isRegularFile == true, info.isSymbolicLink != true, let bytes = info.fileSize, (1...4_096).contains(bytes),
-              let encoded = try? Data(contentsOf: marker) else { return nil }
-        return try? JSONDecoder().decode(Section.Stamp.self, from: encoded)
+              let encoded = try? Data(contentsOf: marker),
+              let source = try? JSONDecoder().decode(ResumeSource.self, from: encoded),
+              source.sha256.map(NativeResourceManifest.validDigest) != false else { return nil }
+        return source
     }
 
-    private static func matchesSource(_ stage: URL, stamp: Section.Stamp) -> Bool {
-        stagedSourceStamp(stage) == stamp
+    private static func identifyResumeISO(_ iso: URL, stamp: Section.Stamp,
+                                          cancellation: NativeISOExtraction.Cancellation) throws -> String {
+        let digest = try NativeISOExtraction.withCoordinatedRead(of: iso) { file in
+            let path = file.resolvingSymlinksInPath().path
+            let fd = Darwin.open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+            guard fd >= 0 else { throw posixError() }
+            let input = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            defer { try? input.close() }
+            var info = stat()
+            guard fstat(fd, &info) == 0 else { throw posixError() }
+            guard info.st_mode & S_IFMT == S_IFREG, info.st_size == stamp.size,
+                  UInt64(UInt32(bitPattern: info.st_dev)) == stamp.volume, UInt64(info.st_ino) == stamp.inode else {
+                throw fail("The selected ISO changed before it could be identified.")
+            }
+            let original = NativeRawResourceFileStamp(info)
+            var remaining = stamp.size
+            var hash = SHA256()
+            while remaining > 0 {
+                try check(cancellation)
+                let count = Int(min(remaining, 1 << 20))
+                try autoreleasepool { hash.update(data: try Section.exact(count, from: input)) }
+                remaining -= UInt64(count)
+            }
+            guard fstat(fd, &info) == 0 else { throw posixError() }
+            guard NativeRawResourceFileStamp(info) == original else {
+                throw fail("The selected ISO changed while it was being identified.")
+            }
+            return hash.finalize().map { String(format: "%02x", $0) }.joined()
+        }
+        guard try Section.sourceStamp(iso) == stamp else {
+            throw fail("The selected ISO changed while it was being identified.")
+        }
+        try check(cancellation)
+        return digest
     }
 
     enum PendingInstallation {
@@ -1495,7 +1591,7 @@ enum NativeISOGeographicSection {
         guard let stages = try? worldStages(in: staging) else { return .none }
         var pending = PendingInstallation.none
         for stage in stages {
-            guard stagedSourceStamp(stage) != nil else { continue }
+            guard stagedResumeSource(stage) != nil else { continue }
             let finished = hasInstallationRecord(Section.receiptName, in: stage)
             let sealed = hasInstallationRecord(assemblyPlanName, in: stage)
             if finished || sealed { return .readyToPublish }
@@ -1563,13 +1659,14 @@ enum NativeISOGeographicSection {
         }
     }
 
-    private static func openConversionCheckpoint(in staging: URL, source: Section.Stamp,
+    private static func openConversionCheckpoint(in staging: URL, source: ResumeInput,
                                                   cancellation: NativeISOExtraction.Cancellation) throws -> ConversionCheckpoint? {
         for stage in try worldStages(in: staging) {
             try check(cancellation)
             let baseFile = stage.appendingPathComponent(convertedBaseName)
             guard try !exists(stage.appendingPathComponent(assemblyPlanName)),
-                  try !exists(stage.appendingPathComponent(Section.receiptName)), matchesSource(stage, stamp: source) else { continue }
+                  try !exists(stage.appendingPathComponent(Section.receiptName)),
+                  let candidate = stagedResumeSource(stage), try source.matches(candidate) else { continue }
             let lock: Int32
             do { lock = try lockedDirectory(stage, wait: false) }
             catch let error as NSError where error.domain == NSPOSIXErrorDomain &&
@@ -1577,7 +1674,8 @@ enum NativeISOGeographicSection {
             var claimed = false
             defer { if !claimed { Darwin.close(lock) } }
             guard try !exists(stage.appendingPathComponent(assemblyPlanName)),
-                  try !exists(stage.appendingPathComponent(Section.receiptName)), matchesSource(stage, stamp: source) else { continue }
+                  try !exists(stage.appendingPathComponent(Section.receiptName)),
+                  let current = stagedResumeSource(stage), try source.matches(current) else { continue }
             if try !exists(baseFile) {
                 if try exists(stage.appendingPathComponent(sourceScratchName)) {
                     // A prior process stopped before it saved a reusable base.
@@ -1608,7 +1706,7 @@ enum NativeISOGeographicSection {
                     if batch.manifests.count < sectorsPerPack { break }
                 }
                 claimed = true
-                return ConversionCheckpoint(directory: stage, lock: lock, base: base, sectorBatches: batches)
+                return ConversionCheckpoint(directory: stage, lock: lock, source: current, base: base, sectorBatches: batches)
             } catch NativeISOExtraction.Failure.invalid {
                 try FileManager.default.removeItem(at: stage)
             }
@@ -1863,7 +1961,7 @@ enum NativeISOGeographicSection {
     }
 
     private static func recoverStagedInstallation(in store: NativeResourceStore, pagingGeometry: Bool,
-                                                   matchingSource: Section.Stamp? = nil,
+                                                   matchingSource: ResumeInput? = nil,
                                                    requirePlayableWorld: Bool = false,
                                                    cancellation: NativeISOExtraction.Cancellation? = nil,
                                                    loadingArtwork: ((LoadingArtwork) -> Void)? = nil,
@@ -1885,7 +1983,8 @@ enum NativeISOGeographicSection {
             if matchingSource == nil, try exists(target) { return nil }
             if verifyPlayableWorld {
                 // Only the complete conversion records carry this source stamp.
-                guard let stamp = stagedSourceStamp(stage), matchingSource.map({ $0 == stamp }) ?? true else { continue }
+                guard let saved = stagedResumeSource(stage),
+                      try matchingSource?.matches(saved) ?? true else { continue }
             }
             do {
                 if finished, let loadingArtwork, let artwork = try? installedLoadingArtwork(in: stage) {
