@@ -255,6 +255,10 @@ enum NativeRenderWareModel {
         var materialColorOverride: SIMD4<Float>?
         var blendOverride: Bool?
         var ignoreVertexColor = false
+        /// Static world materials can contain opaque walls and translucent
+        /// light cones in the same part. Retain opaque occlusion without
+        /// making the translucent coverage hide subsequent geometry.
+        var writesOpaqueDepth = false
         var textureAnimationSeconds: Float = 0
         var nightShare: Float = 0
     }
@@ -268,6 +272,7 @@ enum NativeRenderWareModel {
         var textureBasis: SIMD4<Float> = SIMD4(1, 0, 0, 1)
         var textureOffset: SIMD2<Float> = .zero
         var nightShare: Float = 0
+        var alphaMaximum: Float = .greatestFiniteMagnitude
     }
     struct Pipelines {
         let opaque: MTLRenderPipelineState
@@ -419,8 +424,24 @@ enum NativeRenderWareModel {
             encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
             encoder.setFragmentTexture(boundTexture ?? whiteTexture, index: 0)
             encoder.setFragmentSamplerState(overrides.samplerOverride ?? samplers[material.sampler], index: 0)
-            encoder.drawIndexedPrimitives(type: .triangle, indexCount: part.indexCount, indexType: .uint32,
-                                          indexBuffer: geometries[instance.geometry].indices, indexBufferOffset: part.indexStart * 4)
+            func submitPart() {
+                encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
+                encoder.drawIndexedPrimitives(type: .triangle, indexCount: part.indexCount, indexType: .uint32,
+                                              indexBuffer: geometries[instance.geometry].indices, indexBufferOffset: part.indexStart * 4)
+            }
+            if blend && overrides.writesOpaqueDepth {
+                // The two alpha intervals are disjoint: fully opaque samples
+                // write depth, then fractional samples blend without writing it.
+                // Keep source alpha and the caller's lower cutoff intact.
+                let cutoff = uniforms.settings.y
+                uniforms.settings.y = 1
+                encoder.setDepthStencilState(pipelines.opaqueDepth)
+                submitPart()
+                uniforms.settings.y = cutoff
+                uniforms.alphaMaximum = Float(1).nextDown
+                encoder.setDepthStencilState(pipelines.blendedDepth)
+                submitPart()
+            } else { submitPart() }
         }
     }
 }

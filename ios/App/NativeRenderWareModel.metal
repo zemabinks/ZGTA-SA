@@ -19,6 +19,7 @@ struct NativeRWUniforms {
     float4 textureBasis;
     float2 textureOffset;
     float nightShare;
+    float alphaMaximum;
 };
 struct NativeRWOut {
     float4 position [[position]];
@@ -46,7 +47,7 @@ static float4 nativeRWMaterial(float2 uv, float4 vertexColor, float3 normal,
     // the image. The fallback binding still satisfies Metal's resource ABI.
     float4 texel = u.settings.w > 0.5f ? image.sample(imageSampler, uv) : float4(1);
     float4 color = texel * vertexColor;
-    if (color.a < u.settings.y) discard_fragment();
+    if (color.a < u.settings.y || color.a > u.alphaMaximum) discard_fragment();
     float n2 = dot(normal, normal);
     float l2 = dot(u.lightDirectionAmbient.xyz, u.lightDirectionAmbient.xyz);
     float diffuse = n2 > 1e-12 && l2 > 1e-12

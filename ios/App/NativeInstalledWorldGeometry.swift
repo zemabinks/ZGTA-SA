@@ -417,7 +417,7 @@ final class NativeInstalledWorldGeometry {
         let nightShare = NativeWorldEnvironment.nightShare(hour: hour)
         func encode(_ draw: Draw) throws {
             let id = placements[draw.placement].model
-            var overrides = NativeRenderWareModel.DrawOverrides(textureAnimationSeconds: textureAnimationSeconds,
+            var overrides = NativeRenderWareModel.DrawOverrides(writesOpaqueDepth: true, textureAnimationSeconds: textureAnimationSeconds,
                                                                 nightShare: nightShare)
             if let rig = region.rigidAnimations[id] ?? scene.distantAnimations[id] {
                 if poses[id] == nil { poses[id] = rig.localOverrides(at: textureAnimationSeconds) }

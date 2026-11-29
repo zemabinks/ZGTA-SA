@@ -26,6 +26,13 @@ Callers must sort blended geometry appropriately. This is a static mesh/material
 loader, not a collision, vehicle, animation, or original-engine material pipeline.
 Successful upload does not establish multiplayer or in-world rendering parity.
 
+Installed static worlds opt into `writesOpaqueDepth`: opaque samples in a
+blended material write depth, while fractional alpha blends without writing it.
+This handles walls and translucent light cones sharing one original material.
+Other callers retain the default depth behavior. Run
+`python3 tests/rendering/smoke_native_world_alpha_depth.py --require-gpu` for
+authored Metal occlusion, triangle-order, translucent and cutout checks.
+
 Limits bound aggregate unique vertices, indices, materials, instances, draw calls,
 mesh bytes, and referenced texture bytes. Repeated atomics do not duplicate vertex
 or texture data. Unsupported filter/address modes fail explicitly. Original RW

@@ -16,6 +16,16 @@ multiplayer. A verified result applies to the named scenario and platform.
 | Clothing-store resources | Six original layouts and 17 paired exterior doors passed native conversion and cold-load checks. Complete Zip coverage includes 225 streamed placements. | Compare retail presentation and implement purchases, outfit changes and original shop behavior. |
 | Audio, environment and presentation | Installed radio, HUD, original loading media, weather tables and native sound effects have individual checks. | Verify availability during a fresh offline run and compare source timing, mixes and day/night transitions against retail. |
 
+Original Zip exposed an occlusion defect: one material contains opaque walls
+and translucent light cones, so classifying the whole part as blended removed
+the walls' depth writes. Installed static scenery now writes fully opaque
+coverage separately from fractional transparency. The preceding renderer fails
+an authored near-wall/far-wall Metal test; the correction passes while retaining
+translucency and cutouts. Original Zip and Binco host frames and a normal-menu
+Simulator cold launch passed. The reviewed Zip capture retains 225 placements,
+32 models and 185 bodies, with no Mac asset server. This verifies the specific
+rendering correction, not complete retail material or gameplay parity.
+
 Game Files can resume publication after the original world has finished
 converting. The Simulator recovered 53 already verified original packs and
 rendered the native world after a cold reopen. The ISO and Mac asset server

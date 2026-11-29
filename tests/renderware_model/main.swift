@@ -53,6 +53,7 @@ require(MemoryLayout<Model.Uniforms>.offset(of: \.settings) == 224, "settings AB
 require(MemoryLayout<Model.Uniforms>.offset(of: \.textureBasis) == 240, "texture basis ABI")
 require(MemoryLayout<Model.Uniforms>.offset(of: \.textureOffset) == 256, "texture offset ABI")
 require(MemoryLayout<Model.Uniforms>.offset(of: \.nightShare) == 264, "night share ABI")
+require(MemoryLayout<Model.Uniforms>.offset(of: \.alphaMaximum) == 268, "alpha interval occupies the uniform tail padding")
 
 let untextured = try Model.prepare(dff: clump(geometry()), txd: nil)
 require(untextured.isComplete && untextured.textures.isEmpty, "untextured materials valid")
