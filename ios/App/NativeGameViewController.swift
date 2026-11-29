@@ -181,6 +181,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         displayLink?.invalidate();network.disconnect();gameplay.setConnectionReady(false)
     }
     override func present(_ viewControllerToPresent: UIViewController, animated flag: Bool, completion: (() -> Void)? = nil) {
+        renderer?.setOfflinePresentationActive(false)
         resetControls()
         super.present(viewControllerToPresent, animated: flag, completion: completion)
     }
@@ -188,6 +189,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         super.viewSafeAreaInsetsDidChange(); stick.reset(); lookStick.reset()
     }
     @objc private func applicationResigned() {
+        renderer?.setOfflinePresentationActive(false)
         NativeGameplayIdleTimer.shared.setActive(idleOwner,false)
         pauseEscapeHandoff?.release()
         saveOfflinePosition()
@@ -2720,8 +2722,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         guard installedWorld == nil || installedWorldReady else { return }
         let active = applicationActive && view.window != nil
         let offline = installedWorld == .offline
-        let simulationActive = active && (!offline || presentedViewController == nil)
+        // Offline presentation can render the loaded scene while admission is
+        // pending, but its player/vehicle physics must wait for PLAY as well.
+        let simulationActive = active && (!offline || (presentedViewController == nil && sessionPlayable))
         let populationActive = simulationActive && (!offline || sessionPlayable)
+        renderer?.setOfflinePresentationActive(populationActive)
         let timing = frameClock.advance(timestamp: link.timestamp, active: simulationActive)
         if offline, populationActive {
             renderer?.advanceOfflineClock(by: timing.delta)

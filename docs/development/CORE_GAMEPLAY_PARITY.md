@@ -53,6 +53,15 @@ click after the helper omitted its confirmation; the cold launch was automated.
 Original staff, attractors, population density and complete NPC behavior remain
 partial and need retail comparison.
 
+Offline player physics and the renderer's water/effect clock now wait for PLAY
+and hold behind modal menus. Authored controller/render timing checks cover
+15/30/60/120 Hz, focus changes, bounded resume and multiplayer timing cases.
+The normal original-character update, five-second confirmation and pause holds,
+resume and cold offline Zip launch passed in Simulator, preserving existing
+resources and save data. A test-only zero-clock-origin assumption was corrected;
+the observed clock stayed unchanged during both holds. Inventory reload timers
+and civilian idle phases still need their separate pause-ownership corrections.
+
 Game Files can resume publication after the original world has finished
 converting. The Simulator recovered 53 already verified original packs and
 rendered the native world after a cold reopen. The ISO and Mac asset server

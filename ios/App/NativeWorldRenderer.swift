@@ -624,6 +624,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     var dayHold: Double?
     private var offlineWorldClock: NativeInstalledWalkResume.WorldClock?
     private var installedPopulationSeconds: Double = 0
+    private var offlinePresentationActive = false
+
+    /// Keep drawing while loading or paused, without advancing render-time effects.
+    /// Network worlds retain their independent live presentation ownership.
+    func setOfflinePresentationActive(_ active: Bool) {
+        offlinePresentationActive = active
+    }
     var offlineClockMilliseconds: Double? { offlineWorldClock?.milliseconds }
     private var gameClockMilliseconds: Double {
         offlineClockMilliseconds ?? dayHold ?? (Date().timeIntervalSince1970 * 1000 + dayShift)
@@ -1316,6 +1323,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         bindInstalledSection(section, avatar: avatar, collision: collision)
         usesInstalledGameplay = true
         installedOffline = offline
+        offlinePresentationActive = false
         if offline {
             offlineWorldClock = .init(restored: saved?.worldClockMilliseconds, epochMilliseconds: Date().timeIntervalSince1970 * 1000)
         }
@@ -1804,6 +1812,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedSectionCollision = nil
         installedExteriorCollision = nil
         installedOffline = false
+        offlinePresentationActive = false
         offlineWorldClock = nil
         installedPopulationSeconds = 0
         waitsForInteriorDoorDeparture = false
@@ -6670,7 +6679,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let now = ProcessInfo.processInfo.systemUptime
         streamInstalledVehicles(near: driving ? vehicleWirePosition : position, time: now)
         streamInstalledPedestrians(time: now)
-        let timing=renderClock.advance(timestamp:now,active:true)
+        let timing=renderClock.advance(timestamp:now,active:!installedOffline || offlinePresentationActive)
         let delta=Float(timing.delta)
         if !usesInstalledGameplay, installedWalkSafeFeet != nil { onInstalledWalkTick?(delta) }
         if timing.discontinuity {

@@ -93,4 +93,5 @@ jobs:
           swiftc ios/App/NativeInstalledWalkResume.swift ios/App/NativeGameInput.swift tests/ui/smoke_native_installed_walk_resume.swift -o "$RUNNER_TEMP/walk-resume"
           "$RUNNER_TEMP/walk-resume" "$RUNNER_TEMP"
       - run: python3 tests/resources/smoke_native_indoor_population.py
+      - run: python3 tests/ui/smoke_native_installed_play_gate.py
       - run: python3 tests/core/smoke_core_222.py
