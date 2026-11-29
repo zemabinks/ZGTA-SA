@@ -1929,6 +1929,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     private func bindInstalledSection(_ section: NativeInstalledWorldSection, avatar: NativeInstalledWalkAvatar?,
                                       collision: NativeInstalledSectionCollision?) {
+        weaponFlashes.clear()
         installedSectionCollision = collision
         installedExteriorCollision = collision
         for old in installedActors.values {
@@ -2387,7 +2388,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         ordinaryShotEffects.particles=particleEffects;ordinaryShotEffects.eye=SIMD3<Double>(audioEar)
         weaponFlashes.fire(identity:"own",weapon:input.weapon,left:left,
             twin:weaponMuzzleCatalog?.definition(weapon:input.weapon)?.twin == true,
-            at:riderMonotonicNow(),model:pedModels[String(localSkin)],ready:weaponFlashReady(input.weapon))
+            at:weaponFlashTime,model:pedModels[String(localSkin)],ready:weaponFlashReady(input.weapon))
         beforePellets()
         for (index,pellet)in frame.pellets.prefix(5).enumerated() {
             ordinaryShotEffects.shot(pellet.event,gunsmoke:false)
@@ -5204,7 +5205,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedSection?.heldWeapons[weapon] != nil || weaponModels[String(weapon)].flatMap { actorMeshes[$0] } != nil
     }
 
+    private var weaponFlashTime: Double { installedOffline ? installedPopulationSeconds : riderMonotonicNow() }
     private func weaponFlashReady(_ weapon:Int)->Bool {
+        if let section = installedSection { return section.heldWeaponFlashes[weapon] != nil }
         guard weaponFlashSource==fixedCJSourceIdentity(),let name=weaponModels[String(weapon)]else{return false}
         return actorMeshes[name] != nil && weaponFlashMeshes[name] != nil && weaponFlashPipeline != nil
     }
@@ -5245,7 +5248,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private func drawWeaponFlash(name:String,identity:String?,weapon:Int,left:Bool,
                                  transform:simd_float4x4,matrix:simd_float4x4,encoder:MTLRenderCommandEncoder) {
         loadWeaponFlash(name)
-        guard let identity,weaponFlashes.visible(identity:identity,weapon:weapon,left:left,at:riderMonotonicNow()),
+        guard let identity,weaponFlashes.visible(identity:identity,weapon:weapon,left:left,at:weaponFlashTime),
               let mesh=weaponFlashMeshes[name],let pipeline=weaponFlashPipeline else{return}
         encoder.setRenderPipelineState(pipeline);encoder.setDepthStencilState(weaponFlashDepth)
         draw(mesh:mesh,cellSize:128,matrix:matrix*transform,encoder:encoder)
@@ -8301,13 +8304,24 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                                                     transform: transform * attachment, opacity: opacity) {
                         installedHeldWeaponsEncoded.insert(heldWeapon)
                     }
+                    if let identity = queued?.identity,
+                       weaponFlashes.visible(identity: identity, weapon: heldWeapon, left: false, at: weaponFlashTime) {
+                        try section.encodeWeaponFlash(heldWeapon, encoder: encoder, matrix: matrix,
+                            transform: transform * attachment, opacity: opacity)
+                    }
                     if weaponMuzzleCatalog?.definition(weapon:heldWeapon)?.twin == true, let pose,
                        let actor = skeletalActors[name], let left = actor.transform(bone:34,in:pose) {
                         try section.encodeHeldWeapon(heldWeapon, encoder: encoder, matrix: matrix,
                             transform: transform * left * NativeWeaponMuzzle.attachment(left:true), opacity: opacity)
+                        if let identity = queued?.identity,
+                           weaponFlashes.visible(identity: identity, weapon: heldWeapon, left: true, at: weaponFlashTime) {
+                            try section.encodeWeaponFlash(heldWeapon, encoder: encoder, matrix: matrix,
+                                transform: transform * left * NativeWeaponMuzzle.attachment(left:true), opacity: opacity)
+                        }
                     }
                 } catch { onStatus?("Original held weapon draw failed: " + error.localizedDescription) }
                 encoder.setRenderPipelineState(pipeline)
+                encoder.setDepthStencilState(depth)
             } else if let weaponName = weaponModels[String(heldWeapon)], heldWeapon > 0,
                let pistol = actorMeshes[weaponName],
                let attachment = NativeWeaponAttachment.transform(weapon:heldWeapon,rightHand:rightHand,spine:spine) {

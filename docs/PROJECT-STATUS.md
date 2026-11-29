@@ -1,3 +1,19 @@
+## November 29 essential gameplay and resource checkpoint
+
+The current development branch contains the standalone ISO conversion/runtime
+and subsequent native rendering, population and pause fixes. Original offline
+M4 gameplay now loads embedded flash resources from the retained installation;
+the normal-button recording shows its original muzzle flash. This is scoped
+Simulator evidence, not retail 1:1 or current physical-device acceptance.
+
+Essential PC gameplay and standard multiplayer characters remain the priority.
+Native ZIP mod management and separate original/personal/server resource layers
+are required development work; optional CJ activities and campaign progression
+are not crossplay blockers. Consult the [gameplay matrix](development/CORE_GAMEPLAY_PARITY.md),
+[mod matrix](development/MOD_COMPATIBILITY.md) and [server status](development/SERVER_COMPATIBILITY.md)
+for partial support and remaining verification. Earlier sections below are
+historical checkpoints, including their then-current build labels.
+
 ## November 28 native development checkpoint
 
 The native installer reads a compatible original PC disc from Files and builds

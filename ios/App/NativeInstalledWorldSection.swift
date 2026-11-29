@@ -253,6 +253,8 @@ final class NativeInstalledWorldSection {
     private var loadingVehicle: String?
     var onVehicleChange: ((String, NativeInstalledRoadCar?) -> Void)?
     let heldWeapons: [Int: NativeRenderWareModel.Uploaded]
+    let heldWeaponFlashes: [Int: NativeRenderWareModel.Uploaded]
+    private let weaponFlashPipelines: NativeRenderWareModel.Pipelines?
     let doorMarker: NativeRenderWareModel.Uploaded?
     let flightCanopy: NativeRenderWarePedModel.Uploaded?
     private let installedJetpack: NativeInstalledJetpack?
@@ -272,6 +274,9 @@ final class NativeInstalledWorldSection {
         guard let library = device.makeDefaultLibrary() else { throw NativeRenderWareModel.Failure.gpu("missing model shaders") }
         let modelPipelines = try NativeRenderWareModel.Pipelines(device: device, library: library, color: .bgra8Unorm)
         pipelines = modelPipelines
+        if region.weaponAssets.flashes.isEmpty { weaponFlashPipelines = nil }
+        else { weaponFlashPipelines = try NativeRenderWareModel.Pipelines(device: device, library: library,
+                                                                          color: .bgra8Unorm, additive: true) }
         waterTexture = try region.waterSurfaceTexture.map { surface in
             guard surface.hasValidLayout else { throw NativeRenderWareModel.Failure.malformed("invalid original water texture") }
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: surface.width, height: surface.height, mipmapped: false)
@@ -289,6 +294,7 @@ final class NativeInstalledWorldSection {
         }
         roadCars = cars
         heldWeapons = try region.installedWeapons.mapValues { try .init(plan: $0, device: device) }
+        heldWeaponFlashes = try region.weaponAssets.flashes.mapValues { try .init(plan: $0, device: device) }
         doorMarker = region.doorMarker.flatMap { try? NativeRenderWareModel.Uploaded(plan: $0, device: device) }
         installedJetpack = try region.weaponAssets.jetpack.map { try NativeInstalledJetpack($0, device: device) }
         flightCanopy = try region.weaponAssets.canopy.map { try .init(plan: $0, device: device, allowAccessory: true) }
@@ -539,6 +545,18 @@ final class NativeInstalledWorldSection {
         let overrides = NativeRenderWareModel.DrawOverrides(tint: SIMD4(1, 1, 1, opacity))
         for index in model.plan.draws.indices {
             try model.encode(drawIndex: index, encoder: encoder, pipelines: pipelines,
+                             viewProjection: matrix, modelTransform: transform, overrides: overrides)
+        }
+        return true
+    }
+
+    @discardableResult
+    func encodeWeaponFlash(_ id: Int, encoder: MTLRenderCommandEncoder, matrix: simd_float4x4,
+                           transform: simd_float4x4, opacity: Float) throws -> Bool {
+        guard let model = heldWeaponFlashes[id], let weaponFlashPipelines else { return false }
+        let overrides = NativeRenderWareModel.DrawOverrides(tint: SIMD4(1, 1, 1, opacity), blendOverride: true)
+        for index in model.plan.draws.indices {
+            try model.encode(drawIndex: index, encoder: encoder, pipelines: weaponFlashPipelines,
                              viewProjection: matrix, modelTransform: transform, overrides: overrides)
         }
         return true

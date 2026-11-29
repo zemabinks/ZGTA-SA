@@ -285,14 +285,15 @@ enum NativeRenderWareModel {
         let blended: MTLRenderPipelineState
         let opaqueDepth: MTLDepthStencilState
         let blendedDepth: MTLDepthStencilState
-        init(device: MTLDevice, library: MTLLibrary, color: MTLPixelFormat, depth: MTLPixelFormat = .depth32Float) throws {
+        init(device: MTLDevice, library: MTLLibrary, color: MTLPixelFormat, depth: MTLPixelFormat = .depth32Float, additive: Bool = false) throws {
             guard let vertex = library.makeFunction(name: "native_rw_model_vertex"), let fragment = library.makeFunction(name: "native_rw_model_fragment") else { throw Failure.gpu("NativeRenderWareModel.metal functions not in library") }
             func pipeline(_ blend: Bool) throws -> MTLRenderPipelineState {
                 let d = MTLRenderPipelineDescriptor(); d.vertexFunction = vertex; d.fragmentFunction = fragment
                 d.colorAttachments[0].pixelFormat = color; d.depthAttachmentPixelFormat = depth
                 d.colorAttachments[0].isBlendingEnabled = blend
-                d.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha; d.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
-                d.colorAttachments[0].sourceAlphaBlendFactor = .one; d.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
+                d.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha; d.colorAttachments[0].destinationRGBBlendFactor = additive && blend ? .one : .oneMinusSourceAlpha
+                d.colorAttachments[0].sourceAlphaBlendFactor = additive && blend ? .sourceAlpha : .one
+                d.colorAttachments[0].destinationAlphaBlendFactor = additive && blend ? .one : .oneMinusSourceAlpha
                 return try device.makeRenderPipelineState(descriptor: d)
             }
             opaque = try pipeline(false); blended = try pipeline(true)

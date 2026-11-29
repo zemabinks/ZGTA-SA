@@ -92,6 +92,7 @@ enum NativeISOWeaponModels {
 
     struct Installed {
         var plans: [Int: NativeRenderWareModel.Plan] = [:]
+        var flashes: [Int: NativeRenderWareModel.Plan] = [:]
         var rows: [Int: [Firearm]] = [:]
         var icons: [Int: CGImage] = [:]
         var jetpack: Jetpack?
@@ -281,6 +282,7 @@ enum NativeISOWeaponModels {
                 continue
             }
             installed.plans[entry.id] = pair.plan
+            installed.flashes[entry.id] = try NativeISOModelInstallation.prepareWeaponFlash(pair.model, textures: pair.textures)
             if let texture = pair.textures.textures.first(where: { $0.lookupName == name + "icon" }),
                let mip = texture.mipLevels.first, mip.width == 64, mip.height == 64, let pixels = mip.rgba8 {
                 installed.icons[entry.id] = try NativeOriginalGameplayHUD.image(pixels, width: mip.width, height: mip.height)

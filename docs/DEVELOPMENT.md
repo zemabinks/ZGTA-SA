@@ -21,6 +21,7 @@ This page is for contributors, advanced testers and anyone who wants to understa
 | Original GTA SA free-roam parity | [CORE_GAMEPLAY_PARITY.md](development/CORE_GAMEPLAY_PARITY.md) |
 | Current core development records | [CORE_GAMEPLAY_JOURNAL.md](development/CORE_GAMEPLAY_JOURNAL.md) |
 | Original 1.0 game comparisons | [CORE_RETAIL_REFERENCE.md](development/CORE_RETAIL_REFERENCE.md) |
+| Native modifications and server resource layers | [MOD_COMPATIBILITY.md](development/MOD_COMPATIBILITY.md) |
 | SA-MP/open.mp/browser-world compatibility | [SERVER_COMPATIBILITY.md](development/SERVER_COMPATIBILITY.md) |
 | Local resource installation | [CORE_NATIVE_RESOURCES_107.md](research/resources/CORE_NATIVE_RESOURCES_107.md) |
 | ISO raw extraction | [CORE_NATIVE_RAW_ISO_108.md](research/resources/CORE_NATIVE_RAW_ISO_108.md) |

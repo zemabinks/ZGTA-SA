@@ -592,6 +592,33 @@ enum NativeISOModelInstallation {
         return missing.contains(original)
     }
 
+    /// Select embedded muzzle geometry from an already verified original clump.
+    /// The body and flash share the retained original texture dictionary.
+    static func prepareWeaponFlash(_ model: NativeRenderWareDFF,
+                                   textures: NativeRenderWareTXD.TextureDictionary) throws -> NativeRenderWareModel.Plan? {
+        var atomics: [NativeRenderWareDFF.Atomic] = []
+        for atomic in model.atomics {
+            var frame = atomic.frame, visited = 0
+            while frame >= 0 {
+                guard model.frames.indices.contains(frame), visited < model.frames.count else {
+                    throw invalid("Invalid original weapon flash frame hierarchy.")
+                }
+                let node = model.frames[frame]
+                if node.name?.lowercased().contains("flash") == true {
+                    atomics.append(atomic)
+                    break
+                }
+                frame = node.parent; visited += 1
+            }
+        }
+        guard !atomics.isEmpty else { return nil }
+        let flash = NativeRenderWareDFF(version: model.version, frames: model.frames,
+                                       geometries: model.geometries, atomics: atomics)
+        let plan = try NativeRenderWareModel.prepare(dff: flash, txd: textures)
+        guard plan.isComplete else { throw invalid("Original weapon flash has incomplete geometry or textures.") }
+        return plan
+    }
+
     static func prepareStatic(_ dff: Data, textures: NativeRenderWareTXD.TextureDictionary,
                               excludeFlashFrames: Bool = false) throws -> (NativeRenderWareDFF, NativeRenderWareModel.Plan) {
         do {
