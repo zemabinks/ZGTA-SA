@@ -714,6 +714,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 if let artwork = try? NativeISOGeographicSection.installedLoadingArtwork(in: store.root) { showArtwork(artwork) }
             }
             showInstalledArtwork()
+            var identifiedISO: NativeRawResourceStore.IdentifiedISO?
             let result = Result { () throws -> (NativeInstalledWorldSection, NativeInstalledWalkAvatar, String?) in
                 let region: NativeISORegionInstallation.Region
                 let actor: NativeISOAvatarInstallation.Avatar
@@ -728,7 +729,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 if let url, installsFullWorld {
                     let installed = try NativeISOWalkingWorldInstallation.install(from: url, store: store, cancellation: operation,
                         requirePlayableAvatar: true, pagingGeometry: true, completeExterior: true,
-                        loadingArtwork: showArtwork, progress: progress)
+                        loadingArtwork: showArtwork, onIdentifiedISO: { identifiedISO = $0 }, progress: progress)
                     showInstalledArtwork()
                     region = installed.region
                     actor = try installed.avatar.get()
@@ -781,7 +782,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 let avatar = try NativeInstalledWalkAvatar(source: actor, device: device, cancellation: operation)
                 return (section, avatar, warning)
             }
-            DispatchQueue.main.async { [weak self] in
+            DispatchQueue.main.async { [weak self, identifiedISO] in
                 guard let self, self.installation === operation, !self.gameStopped else { return }
                 let finish = { [weak self] (radioWarning: String?) in
                     guard let self, self.installation === operation, !self.gameStopped,
@@ -864,7 +865,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 let accessing = url.startAccessingSecurityScopedResource()
                 let title = "Installing original vehicle radio"
                 self.worldLoading.report(title + "…")
-                NativeRawResourceStore.originalRadio.extractISO(url, cancellation: operation, progress: { [weak self] value in
+                NativeRawResourceStore.originalRadio.extractISO(url, cancellation: operation, identifiedISO: identifiedISO, progress: { [weak self] value in
                     guard let self, self.installation === operation, !operation.isCancelled else { return }
                     let fraction = value.totalBytes > 0 ? Float(Double(value.completedBytes) / Double(value.totalBytes)) : nil
                     self.worldLoading.report("\(title)\n\(value.phase)", fraction: fraction)

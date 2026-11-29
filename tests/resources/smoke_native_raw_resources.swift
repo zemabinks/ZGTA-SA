@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import Darwin
 
 private var checks=0
 private func check(_ condition:Bool,_ message:String){checks+=1;precondition(condition,message)}
@@ -83,6 +84,42 @@ private final class RawService:NativeGameFilesRawService{
         _=try extract(reopened,source).get()
         let reused=try active(root)
         check(count.value==1 && reused.0==original.0,"Selecting an unchanged source re-extracted or duplicated its raw stage")
+        let discBytes = try Data(contentsOf: source)
+        var sourceStat = stat()
+        check(lstat(source.path, &sourceStat) == 0, "Missing verified source stamp")
+        let identity = NativeRawResourceStore.IdentifiedISO(stamp: .init(sourceStat), sha256: sha(discBytes))
+        var phases: [String] = []
+        func extractIdentified(_ url: URL, identity: NativeRawResourceStore.IdentifiedISO) -> Result<NativeRawResourceStore.Snapshot, Error> {
+            var result: Result<NativeRawResourceStore.Snapshot, Error>?
+            phases.removeAll()
+            _ = reopened.extractISO(url, identifiedISO: identity, progress: { phases.append($0.phase) }) { result = $0 }
+            wait { result != nil }
+            return result!
+        }
+        _ = try extractIdentified(source, identity: identity).get()
+        check(phases.first == "Using verified original ISO" && !phases.contains("Identifying original ISO"),
+              "The radio stage reread an unchanged, already verified disc")
+        let relocated = folder.appendingPathComponent("same-content.iso")
+        try discBytes.write(to: relocated)
+        _ = try extractIdentified(relocated, identity: identity).get()
+        check(phases.first == "Identifying original ISO" && count.value == 1,
+              "An equivalent disc with another inode must be hashed before reusing its resources")
+        var relocatedStat = stat()
+        check(lstat(relocated.path, &relocatedStat) == 0, "Missing relocated source stamp")
+        let verifiedRelocated = NativeRawResourceStore.IdentifiedISO(stamp: .init(relocatedStat), sha256: identity.sha256)
+        let handle = try FileHandle(forWritingTo: relocated)
+        try handle.write(contentsOf: Data([UInt8(discBytes[0] ^ 1)]))
+        try handle.close()
+        let previousTimes = [relocatedStat.st_atimespec, relocatedStat.st_mtimespec]
+        check(previousTimes.withUnsafeBufferPointer { utimensat(AT_FDCWD, relocated.path, $0.baseAddress, 0) } == 0,
+              "Could not restore the test disc's modification date")
+        if case .success = extractIdentified(relocated, identity: verifiedRelocated) {
+            preconditionFailure("A changed disc was admitted using the old verified identity")
+        }
+        check(phases.first == "Identifying original ISO" && count.value == 1,
+              "Changing disc bytes in place with the same size and modification date did not force re-identification")
+        check(try Data(contentsOf: root.appendingPathComponent("catalogue.json")) == originalCatalogue,
+              "A rejected radio source replaced the active installed resources")
         var verified:Result<NativeRawResourceStore.Snapshot,Error>?
         _=reopened.verifyRaw(progress:{_ in}){verified=$0};wait{verified != nil}
         check(reopened.snapshot.verified,"Explicit raw verification failed")

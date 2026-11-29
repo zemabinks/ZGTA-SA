@@ -554,6 +554,11 @@ enum NativeISOGeographicSection {
         private let identify: () throws -> String
         private(set) var sha256: String?
 
+        var identifiedISO: NativeRawResourceStore.IdentifiedISO? {
+            guard let sha256, let file = stamp.file else { return nil }
+            return .init(stamp: file, sha256: sha256)
+        }
+
         init(stamp: Section.Stamp, identify: @escaping () throws -> String) {
             self.stamp = stamp
             self.identify = identify
@@ -916,6 +921,7 @@ enum NativeISOGeographicSection {
     static func install(from iso: URL, store: NativeResourceStore, cancellation: NativeISOExtraction.Cancellation,
                         preparingAvatar: ((NativeISOArchiveModel) throws -> Data?)?, pagingGeometry: Bool = false,
                         completeExterior: Bool = false, loadingArtwork: ((LoadingArtwork) -> Void)? = nil,
+                        onIdentifiedISO: ((NativeRawResourceStore.IdentifiedISO) -> Void)? = nil,
                         progress: @escaping (String) -> Void) throws -> Section.Region {
         try check(cancellation)
         let access = iso.startAccessingSecurityScopedResource(); defer { if access { iso.stopAccessingSecurityScopedResource() } }
@@ -925,7 +931,10 @@ enum NativeISOGeographicSection {
             return try identifyResumeISO(iso, stamp: stamp, cancellation: cancellation)
         }
         if completeExterior, let recovered = try recoverStagedInstallation(in: store, pagingGeometry: pagingGeometry,
-            matchingSource: input, cancellation: cancellation, loadingArtwork: loadingArtwork, progress: progress) { return recovered }
+            matchingSource: input, cancellation: cancellation, loadingArtwork: loadingArtwork, progress: progress) {
+            if let identity = input.identifiedISO { onIdentifiedISO?(identity) }
+            return recovered
+        }
         let parent = store.root.appendingPathComponent("staging", isDirectory: true)
         let previous = completeExterior ? try openConversionCheckpoint(in: parent, source: input, cancellation: cancellation) : nil
         let stage = previous?.directory ?? parent.appendingPathComponent("world-cell-\(UUID())", isDirectory: true)
@@ -1426,6 +1435,7 @@ enum NativeISOGeographicSection {
             throw fail("The original street installation did not finish.")
         }
         readyToResume = false
+        if let identity = input.identifiedISO { onIdentifiedISO?(identity) }
         return restored
     }
 

@@ -14,6 +14,10 @@ final class NativeRawResourceStore {
         let members:[NativeISOExtraction.Entry]
         let extract:(URL,@escaping(NativeISOExtraction.Progress)->Void)throws->Void
     }
+    struct IdentifiedISO {
+        let stamp: NativeRawResourceFileStamp
+        let sha256: String
+    }
     struct Extractor {
         let identity:String
         let open:(URL,NativeISOExtraction.Cancellation)throws->Input
@@ -245,14 +249,27 @@ final class NativeRawResourceStore {
         };return operation
     }
     @discardableResult func extractISO(_ source:URL, cancellation: NativeISOExtraction.Cancellation = .init(),
+                                     identifiedISO: IdentifiedISO? = nil,
                                      progress:@escaping(NativeResourceStore.Progress)->Void,completion:@escaping(Result<Snapshot,Error>)->Void)->Operation{
         perform(cancellation: cancellation, progress:progress,completion:completion){operation,update in
             guard source.isFileURL else{throw Failure.invalid("Choose your original local ISO in Files")}
             let source=source.resolvingSymlinksInPath(),before=try self.sourceStamp(source)
             guard before.size<=64*1024*1024*1024,source.lastPathComponent.utf8.count<=1024 else{throw Failure.invalid("The original source exceeds the supported bounded ISO size or name")}
-            let identified=try self.hash(source,operation:operation){count in update(.init(phase:"Identifying original ISO",completedFiles:0,totalFiles:1,completedBytes:count,totalBytes:before.size,currentPath:source.lastPathComponent))}
-            guard identified.0==before.size,try self.sourceStamp(source)==before else{throw Failure.invalid("The ISO changed while it was being identified")}
-            var catalogue=try self.loadCatalogue();let sourceID=identified.1
+            let sourceID: String
+            if let identifiedISO, identifiedISO.stamp == before {
+                sourceID = identifiedISO.sha256
+                update(.init(phase:"Using verified original ISO", completedFiles:1, totalFiles:1,
+                             completedBytes:before.size, totalBytes:before.size, currentPath:source.lastPathComponent))
+            } else {
+                let identified=try self.hash(source,operation:operation){count in update(.init(phase:"Identifying original ISO",completedFiles:0,totalFiles:1,completedBytes:count,totalBytes:before.size,currentPath:source.lastPathComponent))}
+                guard identified.0 == before.size else { throw Failure.invalid("The ISO changed while it was being identified") }
+                if let identifiedISO, identifiedISO.sha256 != identified.1 {
+                    throw Failure.invalid("The selected ISO no longer matches the disc used to install the world.")
+                }
+                sourceID = identified.1
+            }
+            guard try self.sourceStamp(source)==before else{throw Failure.invalid("The ISO changed while it was being identified")}
+            var catalogue=try self.loadCatalogue()
             guard catalogue.sources[sourceID] != nil || catalogue.sources.count<128 else{throw Failure.invalid("Raw resource storage has reached its supported source count")}
             if let id=catalogue.sources[sourceID]{
                 do{
@@ -458,10 +475,11 @@ final class NativeRawResourceStore {
         }
     }
     private func commit(_ catalogue:Catalogue)throws{try JSONEncoder().encode(catalogue).write(to:root.appendingPathComponent("catalogue.json"),options:.atomic)}
-    private struct Stamp:Equatable{let size:Int64,number:UInt64,date:Date}
-    private func sourceStamp(_ url:URL)throws->Stamp{
-        let info=try files.attributesOfItem(atPath:url.path)
-        guard info[.type] as? FileAttributeType == .typeRegular,let size=info[.size] as? NSNumber,let number=info[.systemFileNumber] as? NSNumber,let date=info[.modificationDate] as? Date,size.int64Value>0 else{throw Failure.invalid("A readable regular original ISO file is required")}
-        return Stamp(size:size.int64Value,number:number.uint64Value,date:date)
+    private func sourceStamp(_ url: URL) throws -> NativeRawResourceFileStamp {
+        var info = stat()
+        guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size > 0 else {
+            throw Failure.invalid("A readable regular original ISO file is required")
+        }
+        return NativeRawResourceFileStamp(info)
     }
 }
