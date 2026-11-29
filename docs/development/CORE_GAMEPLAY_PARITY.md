@@ -46,7 +46,9 @@ record or a missing staged model. If a near sector has to be rebuilt, its
 dependent distant geometry checkpoints are discarded before conversion
 continues. With 33 sectors reconstructed from retained original world
 receipts, each fault preserved the first 32 sectors and their staged files.
-An end-to-end Files re-selection on this build still needs verification.
+The production installer also read the actual original ISO on the host,
+accepted those 32 sectors, and canceled before collision indexing or
+interior extraction. A full in-app Files resume still needs verification.
 
 ## Original-disc installation and walkable world coverage
 

@@ -910,76 +910,109 @@ enum NativeISOGeographicSection {
             let tilePlacements = completeExterior ? try exteriorPlacements(in: catalog, cancellation: cancellation) : [:]
             let tileOrder = tilePlacements.keys.sorted()
             let coverage = corridor + tileOrder.map(\.cell)
-            let tileModels = Set(tilePlacements.values.flatMap { $0.compactMap { $0.instance.modelName?.lowercased() } })
-            var occurrences: [String: [Instance]] = [:]
-            for (_, rows) in catalog.rows {
-                for row in rows where row.isVisibleInExterior {
-                    if let name = row.modelName?.lowercased() { occurrences[name, default: []].append(row) }
-                }
-            }
-            progress("Indexing original collision bounds for the surrounding neighborhoods…")
-            func overlapsExterior(_ name: String, _ record: Data) throws -> Bool {
-                if tileModels.contains(name) { return true }
-                guard let rows = occurrences[name] else { return false }
-                let bound = try NativeWorldFootprint.bounds(record)
-                return try rows.contains { row in
-                    let transform = try row.worldTransform()
-                    return corridor.contains { area in
-                        contains(position: row.position, cell: area) || NativeWorldFootprint.overlaps(bounds: bound, transform: transform, cell: area)
-                    }
-                }
-            }
-            var collision = try archive.collisionMatches(for: Set(occurrences.keys), cancellation: cancellation, include: overlapsExterior)
             // These exterior placements use resources from the original interior IMG.
             let sharedProps = ["cj_sweetie_tray_1": "rc_shop_figure", "gym_bench1": "genintint_gym",
                                "gym_bike": "genintint_gym", "gym_mat1": "genintint_gym", "gym_mat02": "genintint_gym"]
-            let missingProps = Set(sharedProps.keys).intersection(occurrences.keys)
-                .subtracting(collision.records.keys).subtracting(collision.ambiguous)
-            var interiors: NativeISOArchiveModel?
-            var interiorArchiveIssue: String?
-            var sharedModelArchives: [String: NativeISOArchiveModel] = [:]
-            if completeExterior {
-                do {
-                    progress("Extracting the original interior archive…")
-                    interiors = try NativeISOArchiveModel.extractArchive(from: iso, image: .interiors,
-                        into: sourceScratch.appendingPathComponent("interiors", isDirectory: true), cancellation: cancellation)
-                } catch NativeISOExtraction.Failure.cancelled { throw NativeISOExtraction.Failure.cancelled }
-                catch { interiorArchiveIssue = String(error.localizedDescription.prefix(200)) }
-            }
-            if !missingProps.isEmpty, let interiors {
-                do {
-                    let shared = try interiors.collisionMatches(for: missingProps, cancellation: cancellation, include: overlapsExterior)
-                    for (name, record) in shared.records where record.collection == "props2.col" {
-                        guard let dictionary = sharedProps[name], try interiors.containsSourcePair(modelName: name, textureName: dictionary),
-                              occurrences[name]?.allSatisfy({ world.definitions[$0.modelID]?.textureName.lowercased() == dictionary }) == true else { continue }
-                        collision.records[name] = record
-                        sharedModelArchives[name] = interiors
-                    }
-                } catch NativeISOExtraction.Failure.cancelled { throw NativeISOExtraction.Failure.cancelled }
-                catch {
-                    progress("The original shared prop collisions could not be indexed. " + error.localizedDescription)
-                }
-            }
-            let bounds = try collision.records.mapValues { try NativeWorldFootprint.bounds($0.header, recordByteCount: $0.byteCount) }
-            let neighborhoods = try coverage.enumerated().map { index, area -> ([Candidate], [Section.Omission]) in
-                var skipped: [Section.Omission] = []
-                if index >= corridor.count {
-                    let tile = tileOrder[index - corridor.count]
-                    guard let rows = tilePlacements[tile] else { throw fail("Missing original world sector.") }
-                    return try candidates(in: world, owned: rows, cell: area, cancellation: cancellation)
-                }
-                var decoded: [String: NativeRenderWareCollision.Model] = [:]
-                let near = try candidates(in: world, catalog: catalog, groups: groups, cell: area, expanding: index >= supportedCells.count,
-                    records: collision.records, bounds: bounds, decoded: &decoded, cancellation: cancellation, omissions: &skipped)
-                for candidate in near.dropFirst(maxPlacements) {
-                    skipped.append(.init(source: candidate.source, modelID: candidate.instance.modelID, reason: "Placement count budget"))
-                }
-                return (Array(near.prefix(maxPlacements)), skipped)
-            }
             var sharedDictionaries = StagedDictionaries()
             var dictionaryHashesByName: [String: String] = [:]
             var resumingConversion = false
+            var resumed = previous
+            var restoredSectors: [Manifest] = []
+            var reusable: [Int: Model] = [:]
+            if let checkpoint = resumed {
+                do {
+                    guard checkpoint.base.primary.exteriorTiles == tileOrder,
+                          checkpoint.base.primary.placementGroups == groups.paths else {
+                        throw fail("The saved conversion does not match the original sector plan.")
+                    }
+                    let restored = try restoreConvertedSectors(checkpoint, coverage: coverage, cancellation: cancellation)
+                    restoredSectors = restored.sectors
+                    reusable = restored.models
+                    for model in reusable.values {
+                        if sharedProps[model.name.lowercased()] == nil || model.collisionCollection != "props2.col" {
+                            dictionaryHashesByName[model.dictionary.lowercased()] = model.dictionaryID
+                        }
+                        if model.textureOwner == model.id { sharedDictionaries.owners[model.dictionaryID] = model }
+                    }
+                    resumingConversion = true
+                    progress("Resuming from \(restoredSectors.count + 1) converted original world sectors…")
+                } catch NativeISOExtraction.Failure.invalid {
+                    readyToResume = false
+                    try resetConversionStage(stage)
+                    resumed = nil
+                }
+            }
+            try check(cancellation)
+            let canResumeDetail = resumed != nil && restoredSectors.count == coverage.count - 1
+            var collision: (records: [String: NativeISOArchiveModel.CollisionRecord], ambiguous: Set<String>) = ([:], [])
+            var neighborhoods: [([Candidate], [Section.Omission])] = []
+            var interiors: NativeISOArchiveModel?
+            var interiorArchiveIssue: String?
+            var sharedModelArchives: [String: NativeISOArchiveModel] = [:]
+            if !canResumeDetail {
+                let tileModels = Set(tilePlacements.values.flatMap { $0.compactMap { $0.instance.modelName?.lowercased() } })
+                var occurrences: [String: [Instance]] = [:]
+                for (_, rows) in catalog.rows {
+                    for row in rows where row.isVisibleInExterior {
+                        if let name = row.modelName?.lowercased() { occurrences[name, default: []].append(row) }
+                    }
+                }
+                progress("Indexing original collision bounds for the surrounding neighborhoods…")
+                func overlapsExterior(_ name: String, _ record: Data) throws -> Bool {
+                    if tileModels.contains(name) { return true }
+                    guard let rows = occurrences[name] else { return false }
+                    let bound = try NativeWorldFootprint.bounds(record)
+                    return try rows.contains { row in
+                        let transform = try row.worldTransform()
+                        return corridor.contains { area in
+                            contains(position: row.position, cell: area) || NativeWorldFootprint.overlaps(bounds: bound, transform: transform, cell: area)
+                        }
+                    }
+                }
+                collision = try archive.collisionMatches(for: Set(occurrences.keys), cancellation: cancellation, include: overlapsExterior)
+                let missingProps = Set(sharedProps.keys).intersection(occurrences.keys)
+                    .subtracting(collision.records.keys).subtracting(collision.ambiguous)
+                if completeExterior {
+                    do {
+                        progress("Extracting the original interior archive…")
+                        interiors = try NativeISOArchiveModel.extractArchive(from: iso, image: .interiors,
+                            into: sourceScratch.appendingPathComponent("interiors", isDirectory: true), cancellation: cancellation)
+                    } catch NativeISOExtraction.Failure.cancelled { throw NativeISOExtraction.Failure.cancelled }
+                    catch { interiorArchiveIssue = String(error.localizedDescription.prefix(200)) }
+                }
+                if !missingProps.isEmpty, let interiors {
+                    do {
+                        let shared = try interiors.collisionMatches(for: missingProps, cancellation: cancellation, include: overlapsExterior)
+                        for (name, record) in shared.records where record.collection == "props2.col" {
+                            guard let dictionary = sharedProps[name], try interiors.containsSourcePair(modelName: name, textureName: dictionary),
+                                  occurrences[name]?.allSatisfy({ world.definitions[$0.modelID]?.textureName.lowercased() == dictionary }) == true else { continue }
+                            collision.records[name] = record
+                            sharedModelArchives[name] = interiors
+                        }
+                    } catch NativeISOExtraction.Failure.cancelled { throw NativeISOExtraction.Failure.cancelled }
+                    catch {
+                        progress("The original shared prop collisions could not be indexed. " + error.localizedDescription)
+                    }
+                }
+                let bounds = try collision.records.mapValues { try NativeWorldFootprint.bounds($0.header, recordByteCount: $0.byteCount) }
+                neighborhoods = try coverage.enumerated().map { index, area -> ([Candidate], [Section.Omission]) in
+                    var skipped: [Section.Omission] = []
+                    if index >= corridor.count {
+                        let tile = tileOrder[index - corridor.count]
+                        guard let rows = tilePlacements[tile] else { throw fail("Missing original world sector.") }
+                        return try candidates(in: world, owned: rows, cell: area, cancellation: cancellation)
+                    }
+                    var decoded: [String: NativeRenderWareCollision.Model] = [:]
+                    let near = try candidates(in: world, catalog: catalog, groups: groups, cell: area, expanding: index >= supportedCells.count,
+                        records: collision.records, bounds: bounds, decoded: &decoded, cancellation: cancellation, omissions: &skipped)
+                    for candidate in near.dropFirst(maxPlacements) {
+                        skipped.append(.init(source: candidate.source, modelID: candidate.instance.modelID, reason: "Placement count budget"))
+                    }
+                    return (Array(near.prefix(maxPlacements)), skipped)
+                }
+            }
             func prepare(_ index: Int, area: Section.Cell, reusable: [Int: Model], avatar: Data?) throws -> Manifest {
+                guard neighborhoods.indices.contains(index) else { throw fail("Missing original sector conversion inputs.") }
                 let (candidates, initialOmissions) = neighborhoods[index]
                 var omissions = initialOmissions
                 let sharedIDs = Set(candidates.map { $0.instance.modelID }).intersection(reusable.keys)
@@ -1175,32 +1208,6 @@ enum NativeISOGeographicSection {
                 }
                 return ConvertedBase(primary: primary, avatar: avatar)
             }
-            var resumed = previous
-            var restoredSectors: [Manifest] = []
-            var reusable: [Int: Model] = [:]
-            if let checkpoint = resumed {
-                do {
-                    guard checkpoint.base.primary.exteriorTiles == tileOrder,
-                          checkpoint.base.primary.placementGroups == groups.paths else {
-                        throw fail("The saved conversion does not match the original sector plan.")
-                    }
-                    let restored = try restoreConvertedSectors(checkpoint, coverage: coverage, cancellation: cancellation)
-                    restoredSectors = restored.sectors
-                    reusable = restored.models
-                    for model in reusable.values {
-                        if sharedProps[model.name.lowercased()] == nil || model.collisionCollection != "props2.col" {
-                            dictionaryHashesByName[model.dictionary.lowercased()] = model.dictionaryID
-                        }
-                        if model.textureOwner == model.id { sharedDictionaries.owners[model.dictionaryID] = model }
-                    }
-                    resumingConversion = true
-                    progress("Resuming from \(restoredSectors.count + 1) converted original world sectors…")
-                } catch NativeISOExtraction.Failure.invalid {
-                    readyToResume = false
-                    try resetConversionStage(stage)
-                    resumed = nil
-                }
-            }
             let base: ConvertedBase
             if let resumed {
                 var primary = resumed.base.primary
@@ -1233,7 +1240,6 @@ enum NativeISOGeographicSection {
             }
             var primary = base.primary
             let avatar = base.avatar
-            let canResumeDetail = resumed != nil && restoredSectors.count == coverage.count - 1
             if completeExterior, primary.timecycleData != nil, primary.originalWeather == nil {
                 do {
                     primary.originalWeather = try readOriginalWeather(from: iso, stage: sourceScratch, cancellation: cancellation)
