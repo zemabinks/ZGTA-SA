@@ -32,6 +32,9 @@ This handles walls and translucent light cones sharing one original material.
 Other callers retain the default depth behavior. Run
 `python3 tests/rendering/smoke_native_world_alpha_depth.py --require-gpu` for
 authored Metal occlusion, triangle-order, translucent and cutout checks.
+The same test covers camera-depth fog boundaries, partial strength and disabled
+scene isolation. `Environment` is disabled by default; the installed world
+supplies its active weather through the section and geometry encoders.
 
 Limits bound aggregate unique vertices, indices, materials, instances, draw calls,
 mesh bytes, and referenced texture bytes. Repeated atomics do not duplicate vertex

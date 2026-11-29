@@ -26,6 +26,15 @@ Simulator cold launch passed. The reviewed Zip capture retains 225 placements,
 32 models and 185 bodies, with no Mac asset server. This verifies the specific
 rendering correction, not complete retail material or gameplay parity.
 
+Installed scenery also receives the active native weather's fog interval,
+sky/flash colour and outdoor mask. The previous static shader omitted that
+environment. Metal checks cover distance boundaries, partial strength, material
+alpha and a disabled scene after an enabled one. Normal-menu cold launches
+verified the original outdoor scene with active weather and Zip with indoor fog
+disabled, preserving existing packs and the isolated save. The reviewed frames
+and material regressions cover this integration; retail weather presentation
+still needs a matched runtime comparison.
+
 Game Files can resume publication after the original world has finished
 converting. The Simulator recovered 53 already verified original packs and
 rendered the native world after a cold reopen. The ISO and Mac asset server

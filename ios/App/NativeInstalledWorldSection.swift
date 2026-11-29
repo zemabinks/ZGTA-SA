@@ -524,8 +524,9 @@ final class NativeInstalledWorldSection {
     }
 
     func encode(encoder: MTLRenderCommandEncoder, matrix: simd_float4x4, eye: SIMD3<Float>, hour: Float,
-                textureAnimationSeconds: Float = 0) throws {
-        try geometry.encode(encoder: encoder, matrix: matrix, eye: eye, hour: hour, textureAnimationSeconds: textureAnimationSeconds)
+                textureAnimationSeconds: Float = 0, environment: NativeRenderWareModel.Environment = .init()) throws {
+        try geometry.encode(encoder: encoder, matrix: matrix, eye: eye, hour: hour,
+                            textureAnimationSeconds: textureAnimationSeconds, environment: environment)
     }
 
     @discardableResult

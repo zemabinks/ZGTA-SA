@@ -34,7 +34,13 @@ import simd
             let model = DFF(version:0,frames:[frame],geometries:[geometry],atomics:[.init(frame:0,geometry:0,flags:4,unused:0)])
             return try Model.Uploaded(plan:Model.prepare(dff:model,txd:nil),device:device)
         }
-        struct Draw { let model: Model.Uploaded; var coverage = true }
+        struct Draw {
+            let model: Model.Uploaded
+            var coverage = true
+            var clipDepth: Float = 1
+            var fogColor = SIMD4<Float>(1,0,0,0.13)
+            var fogSettings = SIMD4<Float>(100,200,0,0)
+        }
         func render(_ draws: [Draw]) throws -> SIMD4<Int> {
             let size = 64
             let cd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:size,height:size,mipmapped:false)
@@ -54,8 +60,20 @@ import simd
                 overrides.writesOpaqueDepth = draw.coverage
                 #endif
                 for index in draw.model.plan.draws.indices {
-                    try draw.model.encode(drawIndex:index,encoder:encoder,pipelines:pipelines,viewProjection:matrix_identity_float4x4,
+                    let identity = matrix_identity_float4x4
+                    let projection = simd_float4x4(columns:(identity.columns.0*draw.clipDepth,identity.columns.1*draw.clipDepth,
+                        identity.columns.2*draw.clipDepth,identity.columns.3*draw.clipDepth))
+                    #if HISTORICAL_WORLD_FOG
+                    struct Scene { var color: SIMD4<Float>; var settings: SIMD4<Float> }
+                    var scene = Scene(color:draw.fogColor,settings:draw.fogSettings)
+                    encoder.setFragmentBytes(&scene,length:MemoryLayout<Scene>.stride,index:4)
+                    try draw.model.encode(drawIndex:index,encoder:encoder,pipelines:pipelines,viewProjection:projection,
                                           modelTransform:matrix_identity_float4x4,overrides:overrides)
+                    #else
+                    try draw.model.encode(drawIndex:index,encoder:encoder,pipelines:pipelines,viewProjection:projection,
+                                          modelTransform:matrix_identity_float4x4,overrides:overrides,
+                                          environment:.init(fogColor:draw.fogColor,fogSettings:draw.fogSettings))
+                    #endif
                 }
             }
             encoder.endEncoding()
@@ -87,7 +105,16 @@ import simd
         check("translucency-still-blends",try render([Draw(model:solid),Draw(model:transparent)]),SIMD4(0,191,64,255))
         let hole = try upload([.init(depth:0.1,color:SIMD4(255,0,0,0))])
         check("cutout-not-depth-writing",try render([Draw(model:hole),Draw(model:solid)]),SIMD4(0,255,0,255))
+        for (depth, expected) in [(Float(50),SIMD4(0,255,0,255)),(100,SIMD4(0,255,0,255)),
+                                  (150,SIMD4(128,128,0,255)),(200,SIMD4(255,0,0,255)),(250,SIMD4(255,0,0,255))] {
+            check("world-fog-depth-\(depth)",try render([Draw(model:solid,clipDepth:depth,fogSettings:SIMD4(100,200,1,0))]),expected)
+        }
+        check("world-fog-partial",try render([Draw(model:solid,clipDepth:150,fogSettings:SIMD4(100,200,0.5,0))]),SIMD4(64,191,0,255))
+        check("world-fog-disabled-after-enabled",try render([
+            Draw(model:solid,clipDepth:250,fogSettings:SIMD4(100,200,1,0)), Draw(model:solid)]),SIMD4(0,255,0,255))
+        check("world-fog-preserves-material-alpha",try render([Draw(model:solid),
+            Draw(model:transparent,clipDepth:250,fogSettings:SIMD4(100,200,1,0))]),SIMD4(64,191,0,255))
         if !failures.isEmpty { exit(EXIT_FAILURE) }
-        print("PASS static world opaque coverage, fractional transparency, cutout and unchanged caller controls")
+        print("PASS static world occlusion, transparency, cutouts, weather fog and disabled-scene isolation")
     }
 }

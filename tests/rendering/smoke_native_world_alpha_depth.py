@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Metal occlusion regression for opaque coverage in mixed-alpha world materials."""
+"""Metal regressions for static-world occlusion, transparency and weather fog."""
 import argparse
 import hashlib
 import json

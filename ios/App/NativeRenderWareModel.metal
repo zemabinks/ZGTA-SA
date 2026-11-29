@@ -26,6 +26,7 @@ struct NativeRWOut {
     float2 uv;
     float4 color;
     float3 normal;
+    float depth;
 };
 vertex NativeRWOut native_rw_model_vertex(uint index [[vertex_id]],
                                         const device NativeRWVertex *vertices [[buffer(0)]],
@@ -33,6 +34,7 @@ vertex NativeRWOut native_rw_model_vertex(uint index [[vertex_id]],
     NativeRWVertex v = vertices[index];
     NativeRWOut out;
     out.position = u.viewProjection * u.model * float4(v.position, 1);
+    out.depth = out.position.w;
     out.normal = (u.normalMatrix * float4(v.normal, 0)).xyz;
     out.uv = u.textureBasis.xy * v.uv.x + u.textureBasis.zw * v.uv.y + u.textureOffset;
     const float4 prelight = mix(v.color, float4(v.nightColor) / 255.0f, u.nightShare);
@@ -55,11 +57,17 @@ static float4 nativeRWMaterial(float2 uv, float4 vertexColor, float3 normal,
     color.rgb *= max(0.0f, u.lightDirectionAmbient.w + u.settings.x * diffuse);
     return color;
 }
+struct NativeRWWorldEnvironment { float4 fogColor; float4 fogSettings; };
 fragment float4 native_rw_model_fragment(NativeRWOut in [[stage_in]],
                                         texture2d<float> image [[texture(0)]],
                                         sampler imageSampler [[sampler(0)]],
-                                        constant NativeRWUniforms &u [[buffer(1)]]) {
-    return nativeRWMaterial(in.uv, in.color, in.normal, image, imageSampler, u);
+                                        constant NativeRWUniforms &u [[buffer(1)]],
+                                        constant NativeRWWorldEnvironment &scene [[buffer(4)]]) {
+    float4 color = nativeRWMaterial(in.uv, in.color, in.normal, image, imageSampler, u);
+    float fog = scene.fogSettings.z * clamp((in.depth - scene.fogSettings.x) /
+        max(1.0f, scene.fogSettings.y - scene.fogSettings.x), 0.0f, 1.0f);
+    color.rgb = mix(color.rgb, scene.fogColor.rgb, fog);
+    return color;
 }
 
 // The skinned stage adds clip-W depth. Both fragments share the material operation.

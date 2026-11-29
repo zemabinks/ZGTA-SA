@@ -412,6 +412,7 @@ final class NativeInstalledWorldGeometry {
 
     func encode(encoder: MTLRenderCommandEncoder, matrix: simd_float4x4, eye: SIMD3<Float>, hour: Float,
                 textureAnimationSeconds: Float = 0,
+                environment: NativeRenderWareModel.Environment = .init(),
                 submitted: ((Int) -> Void)? = nil) throws {
         var poses: [Int:[simd_float4x4]] = [:]
         let nightShare = NativeWorldEnvironment.nightShare(hour: hour)
@@ -428,7 +429,7 @@ final class NativeInstalledWorldGeometry {
                 overrides.transform = transforms[instance]
             }
             try draw.model.encode(drawIndex: draw.index, encoder: encoder, pipelines: pipelines,
-                                  viewProjection: matrix, modelTransform: draw.transform, overrides: overrides)
+                                  viewProjection: matrix, modelTransform: draw.transform, overrides: overrides, environment: environment)
             submitted?(draw.placement)
         }
         let frustum = NativeRenderWareModel.Frustum(matrix)

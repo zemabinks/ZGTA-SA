@@ -240,6 +240,12 @@ enum NativeRenderWareModel {
         [m.columns.0, m.columns.1, m.columns.2, m.columns.3].allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite && $0.w.isFinite }
     }
 
+    /// Camera-depth fog supplied by the active world. Disabled for isolated
+    /// previews, interior scenes and callers that have no world environment.
+    struct Environment {
+        var fogColor = SIMD4<Float>(0, 0, 0, 1)
+        var fogSettings = SIMD4<Float>(0, 1, 0, 0)
+    }
     struct DrawOverrides {
         var visible = true
         /// Applied after the atomic frame, before the caller's model transform.
@@ -388,7 +394,7 @@ enum NativeRenderWareModel {
         /// and override attached-object transforms/material tint independently.
         func encode(drawIndex: Int, encoder: MTLRenderCommandEncoder, pipelines: Pipelines,
                     viewProjection: simd_float4x4, modelTransform: simd_float4x4,
-                    overrides: DrawOverrides = DrawOverrides()) throws {
+                    overrides: DrawOverrides = DrawOverrides(), environment: Environment = .init()) throws {
             guard overrides.visible else { return }
             guard plan.draws.indices.contains(drawIndex) else { throw Failure.malformed("draw index") }
             let draw = plan.draws[drawIndex], instance = plan.instances[draw.instance]
@@ -399,7 +405,8 @@ enum NativeRenderWareModel {
             guard finite(viewProjection), finite(model), determinant.isFinite, abs(determinant) > 1e-12,
                   overrides.tint.x.isFinite, overrides.tint.y.isFinite, overrides.tint.z.isFinite, overrides.tint.w.isFinite,
                   overrides.alphaCutoff.isFinite, overrides.ambient.isFinite, overrides.diffuse.isFinite,
-                  (0...1).contains(overrides.nightShare), finite(overrides.lightDirection) else { throw Failure.malformed("draw transform/lighting") }
+                  (0...1).contains(overrides.nightShare), finite(overrides.lightDirection),
+                  (0..<4).allSatisfy({ environment.fogColor[$0].isFinite && environment.fogSettings[$0].isFinite }) else { throw Failure.malformed("draw transform/lighting") }
             let normalMatrix = simd_transpose(simd_inverse(model))
             guard finite(normalMatrix) else { throw Failure.malformed("normal transform overflow") }
             let sourceColor = material.modulatesMaterial
@@ -424,6 +431,8 @@ enum NativeRenderWareModel {
             encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
             encoder.setFragmentTexture(boundTexture ?? whiteTexture, index: 0)
             encoder.setFragmentSamplerState(overrides.samplerOverride ?? samplers[material.sampler], index: 0)
+            var scene = environment
+            encoder.setFragmentBytes(&scene, length: MemoryLayout<Environment>.stride, index: 4)
             func submitPart() {
                 encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
                 encoder.drawIndexedPrimitives(type: .triangle, indexCount: part.indexCount, indexType: .uint32,

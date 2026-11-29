@@ -6809,8 +6809,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         var installedSceneEncoded = false
         if let installedSection {
             do {
+                var installedEnvironment = Uniforms(viewProjection: matrix, settings: .zero)
+                configureEnvironment(&installedEnvironment)
                 try installedSection.encode(encoder: encoder, matrix: matrix, eye: eye, hour: hour,
-                    textureAnimationSeconds: Float(atmosphereMilliseconds / 1000))
+                    textureAnimationSeconds: Float(atmosphereMilliseconds / 1000),
+                    environment: .init(fogColor: installedEnvironment.fogColor, fogSettings: installedEnvironment.fogSettings))
                 installedSceneEncoded = true
             } catch {
                 let completion = installedSectionCompletion
