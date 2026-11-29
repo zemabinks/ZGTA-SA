@@ -43,6 +43,25 @@ import Foundation
         precondition(cleared == moved)
         let landed = NativeInstalledWalkResume.checkpoint(grounded: start, previous: depleted, rounds: [], selected: 0, pickups: [])
         precondition(landed == start)
+        let hurt = NativeInstalledWalkResume.Vitals(health: 63, armour: 24, damageRemainder: 0.25)
+        let wounded = NativeInstalledWalkResume.checkpoint(grounded: nil, previous: airborne, rounds: [ammunition],
+                                                            selected: 22, pickups: [cooldown], vitals: hurt)
+        try wounded?.save(in: root)
+        precondition(NativeInstalledWalkResume.load(from: root) == wounded && wounded?.feet == moved.feet)
+        precondition(wounded?.inventory?.weapons == [ammunition] && wounded?.vitals == hurt)
+        let dead = NativeInstalledWalkResume.Vitals(health: 0, armour: 24, damageRemainder: 0)
+        let died = NativeInstalledWalkResume.checkpoint(grounded: nil, previous: wounded, rounds: [ammunition],
+                                                         selected: 22, pickups: [cooldown], vitals: dead)
+        try died?.save(in: root)
+        precondition(NativeInstalledWalkResume.load(from: root)?.vitals == dead)
+        var invalidVitals = moved
+        invalidVitals.vitals = .init(health: 101, armour: 0, damageRemainder: 0)
+        do { try invalidVitals.save(in: root); preconditionFailure("Accepted invalid vitals") }
+        catch { }
+        precondition(NativeInstalledWalkResume.load(from: root) == died)
+        let corruptVitals = try JSONEncoder().encode(invalidVitals)
+        try corruptVitals.write(to: root.appendingPathComponent(NativeInstalledWalkResume.Slot.gameplay.rawValue), options: .atomic)
+        precondition(NativeInstalledWalkResume.read(from: root) == .loaded(moved))
         try cleared?.save(in: root)
         precondition(NativeInstalledWalkResume.load(from: root) == moved)
         let invalid = NativeInstalledWalkResume(feet: SIMD3(.nan, 0, 0), facing: 0, cameraHeading: 0, cameraPitch: 0)
@@ -77,6 +96,6 @@ import Foundation
         precondition(NativeInstalledWalkResume.load(from: root, slot: .preview) == moved)
         let afterPreview = try Data(contentsOf: other)
         precondition(afterPreview == beforePreview)
-        print("PASS grounded pose, partial-world save protection, unreadable saves, off-ground inventory, isolated preview and atomic writes")
+        print("PASS grounded pose, saved vitals and death, partial-world save protection, unreadable saves, inventory, isolated preview and atomic writes")
     }
 }

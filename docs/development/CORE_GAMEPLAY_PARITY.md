@@ -41,6 +41,12 @@ Offline games wait for a rendered world and character before writing the
 first checkpoint. A damaged or unreadable existing save is preserved while
 the world opens at a safe spawn with saving paused.
 
+An isolated Simulator reopened at the saved position with 63 health and
+24 armour using 53 installed original world packs. A test-triggered fatal
+damage callback persisted the death. Tapping Respawn moved the player to the
+world spawn and saved full health and zero armour. The ISO and Mac asset
+server were unavailable to the app.
+
 An interrupted conversion keeps complete sector batches preceding a damaged
 record or a missing staged model. If a near sector has to be rebuilt, its
 dependent distant geometry checkpoints are discarded before conversion

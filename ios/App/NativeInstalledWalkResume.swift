@@ -2,7 +2,7 @@
 import Darwin
 import Foundation
 
-/// The last grounded position and offline inventory in the installed world.
+/// The last grounded position, inventory, and condition in the installed world.
 struct NativeInstalledWalkResume: Codable, Equatable {
     struct Inventory: Codable, Equatable {
         struct Rounds: Codable, Equatable {
@@ -32,6 +32,17 @@ struct NativeInstalledWalkResume: Codable, Equatable {
         }
     }
 
+    struct Vitals: Codable, Equatable {
+        let health: Int
+        let armour: Int
+        let damageRemainder: Double
+
+        var isValid: Bool {
+            (0...100).contains(health) && (0...100).contains(armour) &&
+                (-0.5...0.5).contains(damageRemainder) && (health > 0 || damageRemainder == 0)
+        }
+    }
+
     let feet: SIMD3<Float>
     let facing: Float
     let cameraHeading: Float
@@ -40,6 +51,7 @@ struct NativeInstalledWalkResume: Codable, Equatable {
     var interior: UInt8? = nil
     var exteriorDoor: UInt8? = nil
     var interiorRoom: String? = nil
+    var vitals: Vitals? = nil
 
     enum Slot: String {
         case gameplay = "east-los-santos-walk-v1.json"
@@ -67,8 +79,9 @@ struct NativeInstalledWalkResume: Codable, Equatable {
     }
 
     static func checkpoint(grounded: Self?, previous: Self?, rounds: [Inventory.Rounds],
-                           selected: Int, pickups: [Inventory.PickupCooldown]) -> Self? {
+                           selected: Int, pickups: [Inventory.PickupCooldown], vitals: Vitals? = nil) -> Self? {
         guard var saved = grounded ?? previous else { return nil }
+        saved.vitals = vitals
         if rounds.isEmpty && pickups.isEmpty {
             saved.inventory = nil
         } else {
@@ -79,7 +92,7 @@ struct NativeInstalledWalkResume: Codable, Equatable {
     }
 
     func save(in root: URL, slot: Slot = .gameplay) throws {
-        guard valid, inventory?.isValid != false else { throw CocoaError(.fileWriteInvalidFileName) }
+        guard valid, inventory?.isValid != false, vitals?.isValid != false else { throw CocoaError(.fileWriteInvalidFileName) }
         try JSONEncoder().encode(self).write(to: root.appendingPathComponent(slot.rawValue), options: .atomic)
     }
 
@@ -115,5 +128,7 @@ extension NativeInstalledWalkResume {
         interiorRoom = try? values.decode(String.self, forKey: .interiorRoom)
         let restored = try? values.decode(Inventory.self, forKey: .inventory)
         inventory = restored?.isValid == true ? restored : nil
+        let restoredVitals = try? values.decode(Vitals.self, forKey: .vitals)
+        vitals = restoredVitals?.isValid == true ? restoredVitals : nil
     }
 }

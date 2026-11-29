@@ -639,6 +639,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             self?.attackButton.setTitle(health == 0 ? "RESPAWN" :
                                           (self?.usingPistol == true ? "FIRE" : "HIT"), for: .normal)
             self?.updateAuxiliaryControls()
+            if let self, self.installedWorld == .offline, health == 0 {
+                self.offlineDamageRemainder = 0
+                self.saveOfflinePosition()
+            }
         }
         network.onRespawn = { [weak self] in self?.finishRespawn() }
         network.onIncomingHit = { [weak self] hit in self?.renderer?.receiveHit(hit) }
@@ -820,6 +824,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                         self.lastWrittenPosition = saved
                         self.frameClock.reset()
                         self.previousAudioPosition = nil
+                        if self.installedWorld == .offline, let vitals = saved?.vitals {
+                            self.applyOfflineVitals(vitals)
+                        }
                         self.gameHUD.updateVitals(health: self.network.health, armour: self.network.armour)
                         if self.installedWorld == .offline {
                             let missingSectors = section.hasUnavailableWorldSectors
@@ -1026,11 +1033,17 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         guard installedWorld == .offline, installedWorldReady, offlineSaveState == .ready, let renderer else { return }
         let grounded = !renderer.driving && renderer.installedWalkGrounded ? renderer.installedWalkResume : nil
         let rounds = weapons.offlineRounds.map { NativeInstalledWalkResume.Inventory.Rounds(id: $0.id, clip: $0.clip, reserve: $0.reserve) }
+        let vitals = NativeInstalledWalkResume.Vitals(health: network.health, armour: network.armour, damageRemainder: offlineDamageRemainder)
         guard let saved = NativeInstalledWalkResume.checkpoint(grounded: grounded, previous: lastWrittenPosition,
-                    rounds: rounds, selected: weapons.selected, pickups: renderer.installedPickupCooldowns),
+                    rounds: rounds, selected: weapons.selected, pickups: renderer.installedPickupCooldowns, vitals: vitals),
               saved != lastWrittenPosition else { return }
         do { try saved.save(in: NativeResourceStore.shared.root); lastWrittenPosition = saved }
-        catch { status.text = "Could not save your position. " + error.localizedDescription }
+        catch { status.text = "Could not save offline progress. " + error.localizedDescription }
+    }
+
+    private func applyOfflineVitals(_ vitals: NativeInstalledWalkResume.Vitals) {
+        offlineDamageRemainder = vitals.damageRemainder
+        network.syncVitals(from: ["health": NSNumber(value: vitals.health), "armour": NSNumber(value: vitals.armour)])
     }
 
     /// One complete snapshot applies to both display clocks and every live
@@ -2155,8 +2168,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         guard let renderer else { return }
         if currentVehicle != nil && network.health > 0 { return }
         if network.health == 0 {
-            status.text = "RESPAWN REQUESTED"
-            network.respawn()
+            if installedWorld == .offline {
+                respawnInInstalledWorld()
+            } else {
+                status.text = "RESPAWN REQUESTED"
+                network.respawn()
+            }
             return
         }
         if renderer.isChuting {renderer.openParachute();return}
@@ -2217,6 +2234,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
 
     private func respawnInInstalledWorld() {
         guard let renderer else { return }
+        audio.cancelReload()
+        resetControls()
         do {
             if currentVehicle != nil {
                 renderer.revokeVehicleForServerPlacement()
@@ -2227,7 +2246,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 radio.stop()
             }
             try renderer.respawnInInstalledWorld()
-            offlineDamageRemainder = 0
+            applyOfflineVitals(.init(health: 100, armour: 0, damageRemainder: 0))
             previousAudioPosition = nil
             saveOfflinePosition()
             status.text = "EAST LOS SANTOS"
@@ -2237,7 +2256,6 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private func finishRespawn() {
         audio.cancelReload()
         resetControls()
-        if installedWorld == .offline { respawnInInstalledWorld(); return }
         if network.usesOriginalWorldProtocol{
             leaveForOriginalTeleport()
             if network.originalRespawnWasDead{originalEffects.reset();renderer?.setOriginalActorEffects(burning:false,coughing:false);weapons.reviveOriginalWeapons()}
