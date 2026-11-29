@@ -108,11 +108,11 @@ final class NativeInstalledWorldGeometry {
     private let device: MTLDevice
     private static let uploadQueue = DispatchQueue(label: "org.zgtasa.installed-world.upload", qos: .userInitiated)
     private var scene: Scene
-    private(set) var preparing = false
+    var preparing: Bool { upload != nil }
+    private var upload: NativeISOExtraction.Cancellation?
     private var lastFocus: SIMD3<Float>?
     private var sceneFocus: SIMD3<Float>?
     private var queuedFocus: SIMD3<Float>?
-    private var uploadGeneration: UInt64 = 0
     private var retryAfter: TimeInterval = 0
     private(set) var streamIssue: String?
     var residentModelCount: Int { scene.models.count }
@@ -272,6 +272,7 @@ final class NativeInstalledWorldGeometry {
     private static func prepare(_ indices: Set<Int>, reusing previous: Scene,
                                 placements: [Placement], region: NativeISORegionInstallation.Region, lodPages: [Int: NativeISOLODInstallation.MeshPage],
                                 textureIDs: [Int: String], device: MTLDevice, cancellation: NativeISOExtraction.Cancellation? = nil) throws -> Scene {
+        try cancellation?.check()
         var next = Scene(indices: indices)
         let required = Set(indices.map { placements[$0].model })
         next.models = previous.models.filter { required.contains($0.key) }
@@ -304,6 +305,7 @@ final class NativeInstalledWorldGeometry {
                     }
                     plan = installed
                 }
+                try cancellation?.check()
                 model = try .init(plan: plan, device: device, reusingTextures: textureIDs[row.model].flatMap { dictionaries[$0] } ?? [:])
                 next.models[row.model] = model
                 remember(model, id: row.model)
@@ -329,8 +331,10 @@ final class NativeInstalledWorldGeometry {
     /// released after a successful swap and Metal retains in-flight resources.
     func stream(near point: SIMD3<Float>) {
         guard streaming, point.x.isFinite, point.y.isFinite, point.z.isFinite else { return }
-        if preparing {
-            queuedFocus = lastFocus.map { simd_length_squared($0 - point) < 16 * 16 } == true ? nil : point
+        if let upload {
+            let distance = lastFocus.map { simd_length_squared($0 - point) } ?? .infinity
+            if distance >= 96 * 96 { upload.cancel() }
+            queuedFocus = distance < 16 * 16 && !upload.isCancelled ? nil : point
             return
         }
         if let lastFocus, simd_length_squared(lastFocus - point) < 16 * 16 { return }
@@ -339,30 +343,34 @@ final class NativeInstalledWorldGeometry {
         let wanted = Self.select(placements, sectors: sectors, near: point, resident: scene.indices)
         guard wanted != scene.indices else {
             sceneFocus = point
+            streamIssue = nil
             return
         }
-        preparing = true
-        let generation = uploadGeneration
+        let operation = NativeISOExtraction.Cancellation()
+        upload = operation
         Self.uploadQueue.async { [weak self, placements, region, lodPages, textureIDs, device, previous = scene] in
-            let result = Result { try Self.prepare(wanted, reusing: previous, placements: placements, region: region, lodPages: lodPages, textureIDs: textureIDs, device: device) }
+            let result = Result {
+                try Self.prepare(wanted, reusing: previous, placements: placements, region: region,
+                                 lodPages: lodPages, textureIDs: textureIDs, device: device, cancellation: operation)
+            }
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.uploadGeneration == generation else { return }
-                self.preparing = false
+                guard let self, self.upload === operation else { return }
+                self.upload = nil
                 let pending = self.queuedFocus
                 self.queuedFocus = nil
-                switch result {
-                case .success(let loaded):
-                    // A large teleport during upload should never publish the
-                    // intermediate view for the destination's next frame.
-                    if pending.map({ simd_length_squared($0 - point) < 96 * 96 }) ?? true {
+                if operation.isCancelled {
+                    self.lastFocus = nil
+                } else {
+                    switch result {
+                    case .success(let loaded):
                         self.scene = loaded
                         self.sceneFocus = point
+                        self.streamIssue = nil
+                    case .failure(let error):
+                        self.streamIssue = String(describing: error)
+                        self.lastFocus = nil
+                        self.retryAfter = ProcessInfo.processInfo.systemUptime + 2
                     }
-                    self.streamIssue = nil
-                case .failure(let error):
-                    self.streamIssue = String(describing: error)
-                    self.lastFocus = nil
-                    self.retryAfter = ProcessInfo.processInfo.systemUptime + 2
                 }
                 if let pending { self.stream(near: pending) }
             }
@@ -371,15 +379,17 @@ final class NativeInstalledWorldGeometry {
 
     /// Retire an inactive room and prevent a queued upload from restoring it.
     func evictScene() {
-        uploadGeneration &+= 1
+        upload?.cancel()
+        upload = nil
         scene = Scene()
         lastFocus = nil
         sceneFocus = nil
         queuedFocus = nil
-        preparing = false
         retryAfter = 0
         streamIssue = nil
     }
+
+    deinit { upload?.cancel() }
 
     func trafficSignalLamps(eye: SIMD3<Float>, forward: SIMD3<Float>, matrix: simd_float4x4,
                             hour: Float, time: TimeInterval) -> [SignalLamp] {

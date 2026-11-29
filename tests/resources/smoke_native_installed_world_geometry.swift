@@ -247,7 +247,28 @@ private struct EncodedFrame {
             throw Failure.check("Cancelled scene preparation admitted a Metal scene")
         } catch NativeISOExtraction.Failure.cancelled {}
         if CommandLine.arguments.contains("--cancel-only") {
-            print("PASS cancelled startup before admitting an original world Metal scene")
+            let scene = try NativeInstalledWorldGeometry(region: region, device: device, pipelines: pipelines,
+                                                         streaming: true, deferInitialUpload: true)
+            let far = simd_length_squared(north - origin) >= simd_length_squared(south - origin) ? north : south
+            try require(simd_length_squared(far - origin) >= 96 * 96, "Requires a distant original cell")
+            func waitForOrigin() throws {
+                let deadline = Date().addingTimeInterval(45)
+                while scene.preparing && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+                try require(!scene.preparing && scene.streamIssue == nil && scene.hasScene(near: origin, waterDrawnAtFocus: false),
+                            "A superseded original upload lost or delayed the requested scene")
+            }
+            scene.stream(near: origin)
+            try require(scene.preparing, "First original scene did not schedule its model upload")
+            scene.stream(near: far)
+            scene.stream(near: origin)
+            try waitForOrigin()
+            scene.stream(near: far)
+            try require(scene.preparing, "Distant original scene did not schedule its model upload")
+            scene.evictScene()
+            scene.stream(near: origin)
+            try waitForOrigin()
+            _ = try EncodedFrame(geometry: scene, focus: origin, device: device, queue: queue).finish()
+            print("PASS cancelled startup, superseded and evicted original uploads, then rendered the requested Metal scene")
             return
         }
         let scene = try NativeInstalledWorldGeometry(region: region, device: device, pipelines: pipelines, streaming: true)

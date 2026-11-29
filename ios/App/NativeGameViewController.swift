@@ -692,6 +692,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let updateSounds = updateEngineSoundsFromDisc
         let updateCharacters = updateCharactersFromDisc
         let installsFullWorld = !updateCharacters && !updateSounds
+        let offline = installedWorld == .offline
         installation = operation
         installationIssue = nil
         status.text = url == nil ? "OPENING INSTALLED STREETS" : "OPENING ORIGINAL DISC"
@@ -770,7 +771,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 }
                 progress("Preparing nearby scenery and character models…")
                 let section = try NativeInstalledWorldSection(region: region, device: device, streaming: true,
-                    interiors: interiors, updatedEngineSounds: sounds, cancellation: operation)
+                    interiors: interiors, updatedEngineSounds: sounds, deferExteriorUpload: offline, cancellation: operation)
                 try operation.check()
                 let avatar = try NativeInstalledWalkAvatar(source: actor, device: device, cancellation: operation)
                 return (section, avatar, warning)

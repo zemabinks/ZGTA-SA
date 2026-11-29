@@ -1304,18 +1304,23 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         gameCamera.setInstalledWorldProfile(true)
         requestInstalledGameplayFrame(section)
         do {
+            let feet: SIMD3<Float>
             if offline, let saved, let area = saved.interior, area != 0 {
-                let exterior = try beginInstalledWalk()
-                guard let restored = try? placeInstalledPlayer(at: saved.feet, heading: saved.facing, interior: Int(area),
-                    arrival: .restoring(room: saved.interiorRoom, exteriorDoor: Int(saved.exteriorDoor ?? 0))) else { return exterior }
-                gameCamera.resetFoot(heading: saved.cameraHeading, pitch: saved.cameraPitch)
-                heading = gameCamera.heading
-                cameraPitch = gameCamera.pitch
-                waitsForInteriorDoorDeparture = true
-                restoredInstalledWalkResume = true
-                return restored
+                feet = try beginInstalledWalk()
+                if let restored = try? placeInstalledPlayer(at: saved.feet, heading: saved.facing, interior: Int(area),
+                    arrival: .restoring(room: saved.interiorRoom, exteriorDoor: Int(saved.exteriorDoor ?? 0))) {
+                    gameCamera.resetFoot(heading: saved.cameraHeading, pitch: saved.cameraPitch)
+                    heading = gameCamera.heading
+                    cameraPitch = gameCamera.pitch
+                    waitsForInteriorDoorDeparture = true
+                    restoredInstalledWalkResume = true
+                    return restored
+                }
+            } else {
+                feet = try beginInstalledWalk(resuming: saved)
             }
-            return try beginInstalledWalk(resuming: saved)
+            if offline { section.stream(near: feet) }
+            return feet
         } catch {
             endInstalledGameplay()
             throw error

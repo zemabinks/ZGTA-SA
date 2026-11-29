@@ -260,6 +260,7 @@ final class NativeInstalledWorldSection {
 
     init(region: NativeISORegionInstallation.Region, device: MTLDevice, streaming: Bool = false,
          interiors: [String: NativeISORegionInstallation.Region] = [:], updatedEngineSounds: NativeOriginalVehicleSFX.Library? = nil,
+         deferExteriorUpload: Bool = false,
          cancellation: NativeISOExtraction.Cancellation? = nil) throws {
         try cancellation?.check()
         self.installedVehicleSFX = updatedEngineSounds ?? region.installedVehicleSFX
@@ -293,7 +294,7 @@ final class NativeInstalledWorldSection {
         if let issue = region.footSoundIssue { warnings.append("Original footsteps unavailable: " + issue) }
         if let issue = region.vehicleSoundIssue { warnings.append("Original vehicle audio unavailable: " + issue) }
         exteriorGeometry = try NativeInstalledWorldGeometry(region: region, device: device, pipelines: pipelines,
-                                                            streaming: streaming, cancellation: cancellation)
+            streaming: streaming, deferInitialUpload: deferExteriorUpload, cancellation: cancellation)
         interiorRegions = interiors
         exteriorDoorways = interiors.keys.sorted().flatMap { room -> [Doorway] in
             guard let doors = interiors[room]?.interiorDoors else { return [] }
@@ -481,7 +482,6 @@ final class NativeInstalledWorldSection {
         activeRoom = room
         activeExteriorDoor = activeInteriorDoors?.exteriorDoors.indices.contains(exteriorDoor) == true ? exteriorDoor : 0
         if warmStreet, let doors = activeInteriorDoors {
-            // A cold indoor reopen may start with outside scenery from the default spawn.
             // Prepare the actual return street in the background while the room is active.
             exteriorGeometry.stream(near: doors.exteriorDoors[activeExteriorDoor].exit)
         }
