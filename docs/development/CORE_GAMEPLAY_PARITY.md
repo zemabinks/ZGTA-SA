@@ -58,6 +58,19 @@ persisted clock and displayed the corresponding hour in the installed world.
 An eight-second offline pause suspended the frame-driven world simulation.
 Traffic, pedestrians and signal lamps use the same active simulation time.
 
+The importer supports the original shared barbershop layout used by five
+street entrances. A focused original-ISO conversion installed 28 placements.
+A separate host process verified all five returns, ten collision bodies,
+and matching paged and eager textured Metal frames. The normal Simulator
+app loaded this receipt alongside the retained world and accepted touch
+movement. Fresh installation of this room through Files still needs testing.
+
+That trial exposed a saved grounded point obstructed by low furniture during
+spawn clearance. Local restoration now tries the existing bounded nearby
+placement search after exact placement fails. The Simulator reopened the
+failed save in the same room, moved 1.25 metres onto verified clear ground,
+and retained the selected exterior door. The exact blocked save is preserved.
+
 An interrupted conversion keeps complete sector batches preceding a damaged
 record or a missing staged model. If a near sector has to be rebuilt, its
 dependent distant geometry checkpoints are discarded before conversion

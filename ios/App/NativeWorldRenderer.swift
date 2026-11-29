@@ -1423,6 +1423,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             resolved = collision.networkPlacement(at: point, excluding: excluded, ground: ground, waterLevel: waterLevel)
         case .restoring:
             resolved = collision.networkPlacement(at: point, excluding: excluded, ground: true)
+                ?? collision.doorwayPlacement(at: point, excluding: excluded)
         case .doorway:
             resolved = collision.doorwayPlacement(at: point, excluding: excluded)
         }

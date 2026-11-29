@@ -65,6 +65,11 @@ enum NativeISORegionInstallation {
         static let barber = Self(id: "reeces-barber", name: "Reece’s barbershop", doorName: "BARBERS", area: 2,
             insideText: "data/maps/interior/gen_int5.ipl", outsideText: "data/maps/la/lae.ipl",
             firstPlacement: "gen_int5_stream0.ipl", radius: 27, placementCount: 11...11, solidModel: 18003)
+        static let sharedBarber = Self(id: "shared-barber", name: "shared barbershop", doorName: "BARBER2", area: 3,
+            insideText: "data/maps/interior/gen_int5.ipl", outsideText: "data/maps/la/law.ipl",
+            firstPlacement: "gen_int5_stream3.ipl", radius: 27, placementCount: 28...28, solidModel: 18082,
+            additionalExteriorPaths: ["data/maps/sf/sfs.ipl", "data/maps/country/countryn.ipl",
+                                      "data/maps/country/countrye.ipl", "data/maps/vegas/vegasw.ipl"])
         static let groveGym = Self(id: "grove-gym", name: "Ganton gym", doorName: "GYM1", area: 5,
             insideText: "data/maps/interior/gen_int3.ipl", outsideText: "data/maps/la/lae2.ipl",
             firstPlacement: "gen_int3_stream0.ipl", radius: 27, placementCount: 16...16, solidModel: 14824)
@@ -102,7 +107,7 @@ enum NativeISORegionInstallation {
             insideText: "data/maps/interior/gen_int5.ipl", outsideText: "data/maps/la/lan2.ipl",
             firstPlacement: "gen_int5_stream5.ipl", radius: 27, placementCount: 38...38, solidModel: 18033,
             additionalExteriorPaths: ["data/maps/sf/sfs.ipl"])
-        static let additional: [Self] = [.groveGym, .losSantosPolice, .convenienceStore, .smallConvenienceStore,
+        static let additional: [Self] = [.sharedBarber, .groveGym, .losSantosPolice, .convenienceStore, .smallConvenienceStore,
                                          .sanFierroGym, .lasVenturasGym, .losSantosTattoo,
                                          .sanFierroTattoo, .lasVenturasTattoo, .ammuNationRange]
         static let supported: [Self] = [.house, .barber] + additional
