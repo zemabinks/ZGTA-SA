@@ -1658,17 +1658,21 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedTrafficPopulation = installedSection?.makeTrafficPopulation()
     }
 
+    private var installedWeaponPickupTime: TimeInterval {
+        installedOffline ? installedPopulationSeconds : ProcessInfo.processInfo.systemUptime
+    }
+
     func enableInstalledWeaponPickups(resuming saved: [NativeInstalledWalkResume.Inventory.PickupCooldown]) {
         installedWeaponPickups = installedSection?.weaponPickups().filter { hasInstalledFirearmAnimation($0.weapon) || hasInstalledMeleeAnimation($0.weapon) } ?? []
         let admitted = Set(installedWeaponPickups.map { $0.source.id })
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = installedWeaponPickupTime
         collectedWeaponPickups = Dictionary(uniqueKeysWithValues: saved.filter { admitted.contains($0.id) }.map {
             ($0.id, now + $0.remaining)
         })
     }
 
     var installedPickupCooldowns: [NativeInstalledWalkResume.Inventory.PickupCooldown] {
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = installedWeaponPickupTime
         return collectedWeaponPickups.sorted { $0.key < $1.key }.map {
             .init(id: $0.key, remaining: min(36, max(0, $0.value - now)))
         }
@@ -1676,17 +1680,18 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     func collectInstalledWeaponPickup(at time: TimeInterval, matching id: Int? = nil, accept: (Int, Int) -> Bool) {
         guard time.isFinite, !installedWeaponPickups.isEmpty else { return }
+        let now = installedOffline ? installedWeaponPickupTime : time
         for pickup in installedWeaponPickups {
             let source = pickup.source
             let offset = source.position - position
-            if let ready = collectedWeaponPickups[source.id], time >= ready, simd_length_squared(offset) > 100 {
+            if let ready = collectedWeaponPickups[source.id], now >= ready, simd_length_squared(offset) > 100 {
                 collectedWeaponPickups[source.id] = nil
             }
         }
         for pickup in nearbyInstalledWeaponPickups() where id == nil || pickup.source.id == id {
             let source = pickup.source
             guard accept(pickup.weapon, source.ammunition) else { continue }
-            collectedWeaponPickups[source.id] = time + 36
+            collectedWeaponPickups[source.id] = now + 36
             return
         }
     }
@@ -7135,7 +7140,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private func drawInstalledWeaponPickups(eye: SIMD3<Float>, matrix: simd_float4x4, encoder: MTLRenderCommandEncoder) {
         installedPickupModel = nil
         guard let section = installedSection, let collision = installedSectionCollision, !installedWeaponPickups.isEmpty else { return }
-        let seconds = ProcessInfo.processInfo.systemUptime
+        let seconds = installedWeaponPickupTime
         let angle = Float(seconds.truncatingRemainder(dividingBy: 2.8) * (2 * .pi / 2.8))
         let c = cos(angle), s = sin(angle)
         for pickup in installedWeaponPickups where collectedWeaponPickups[pickup.source.id] == nil {

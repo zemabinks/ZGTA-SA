@@ -36,6 +36,8 @@ The authored parser and inventory regression runs without game files:
 ```sh
 python3 tests/combat/smoke_native_original_melee.py
 python3 tests/resources/smoke_native_original_pickups.py
+python3 tests/resources/smoke_native_pickup_clock.py
+python3 tests/combat/smoke_native_weapon_slot_zero.py
 ```
 
 On macOS with Xcode and Metal, the owner-data acceptance creates a distinct APFS

@@ -123,7 +123,9 @@ final class NativeOriginalWorldArsenal {
         var target: Int?
         for step in 1..<slots.count {
             let index = ((selectedSlot+direction*step)%slots.count+slots.count)%slots.count
-            let id = index == 0 ? 0 : slots[index]?.id
+            let id: Int?
+            if let item = slots[index] { id = item.id }
+            else { id = index == 0 ? 0 : nil }
             if let id, allowed == nil || allowed!.contains(id) { target = index; break }
         }
         guard let target else { return }

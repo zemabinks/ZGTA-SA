@@ -9,13 +9,12 @@ Simulator evidence, not retail 1:1 or current physical-device acceptance.
 The macOS CI compiler exposed a type-checking limit in the legacy rail-coordinate
 loader. Splitting that conversion into typed components preserves its Float32
 rounding and axes; the focused installed-resource Swift/Metal regression passes
-locally. Both GitHub jobs passed at the published melee checkpoint `9ff90b1`.
+locally. Both GitHub jobs passed at the published original-pickup checkpoint `9692157`.
 
 The current development batch adds original melee model/texture conversion, PC combat
 configuration, shared animations and persistent ammo-free inventory. An isolated
 owned-ISO upgrade and normal Simulator bat/flowers controls with cold reopen
-passed; inventory was seeded for that native trial. Natural melee pickups,
-chainsaw contact, complete combat effects and retail timing remain open. The
+passed; inventory was seeded for that native trial. Chainsaw contact, complete combat effects and retail timing remain open. The
 upgrade retains unrelated world data and handles older optional-metadata receipts.
 
 The literal original pickup reader now includes the ammo-free melee form.
@@ -26,12 +25,24 @@ resource payload bytes. Current combat models and animations are reused; an
 unchanged update preserves the receipt's identity. Both SDK builds and focused
 parser/population regressions passed.
 
-Natural acquisition remains unverified. The first touch trial reached the
-original exterior, but the approximate test starting position was rejected and
-the app used its fallback spawn. The original collision/clearance diagnostic is
-still in progress; saved-position validation has not been loosened. Normal Files
-selection, current physical-device acceptance, pickup interior behavior and
-matched retail timings remain separate requirements.
+Normal Simulator touch input now acquires the original knife, renders the held
+model, switches between knife and brass knuckles, delivers the knife HIT marker,
+and cold-reopens the saved inventory with a positive pickup countdown. Only the
+starting position and brass ownership were assisted; knife ownership was not
+seeded. The Mac asset server and ISO were unavailable to the app. The previous
+approximate start was under original building geometry; a measured clear approach
+replaced that fixture without weakening saved-position validation.
+
+Offline pickup respawn and rotation now use admitted gameplay time. A 45-second
+normal-menu hold left the countdown unchanged; cold-load time also stayed outside
+it. The last short countdown then expired during admitted play after reopening,
+consistent with the saved world clock. Slot zero now exposes brass knuckles in
+the chooser without also offering fists, cycles the occupied weapon correctly,
+and selects a new pickup from that unarmed slot. Authored actual-owner checks
+cover pause/resume, cold restoration, inventory changes and 15/30/60/120 Hz.
+Both current SDK builds pass. Normal Files selection, current physical-device
+acceptance, pickup interior behavior and matched retail timings remain separate
+requirements. The slow Simulator cold load is not a performance acceptance.
 
 Essential PC gameplay and standard multiplayer characters remain the priority.
 Native ZIP mod management and separate original/personal/server resource layers

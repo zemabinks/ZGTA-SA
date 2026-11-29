@@ -14,7 +14,7 @@ ISO base immutable. A verified result applies to the named scenario and platform
 | Movement, camera and animation | Implemented across the core movement modes with source and normal native gameplay evidence for specific transitions. | Compare input response, root motion, collision, recovery and camera timing against matched retail trials. |
 | Vehicle controls and interactions | Implemented and tested for selected vehicles and entry, release, coupling and support scenarios. | Run matched retail handling and interactions across road, air, water and rail vehicles. |
 | Ambient population, police and wanted levels | Original navigation, pedestrian crossings and selected traffic routines are tested. Complete offline emergency response and wanted progression remain open. | Compare civilian reactions, traffic escalation, pursuits, arrests and return to normal population. |
-| Combat and damage | Partial. Installed original firearm and discrete melee resources, local marker delivery and saved inventory have scoped tests. Driving collisions, fall damage and recovery also have individual checks. | Verify retail weapon behavior, targeting, reactions, injury and death using matched situations; finish natural melee pickups, chainsaw contact and special attacks. |
+| Combat and damage | Partial. Installed original firearm and discrete melee resources, local marker delivery and saved inventory have scoped tests. Driving collisions, fall damage and recovery also have individual checks. | Verify retail weapon behavior, targeting, reactions, injury and death using matched situations; expand natural pickup coverage, chainsaw contact and special attacks. |
 | Important world/RP: interiors and interactions | Selected interiors and authored exits are tested. Essential interaction coverage and multiplayer progression remain partial. | Verify usable doors, interiors and shared interaction ownership; keep progression server-authoritative. |
 | Optional single-player: CJ activities | Purchases, exercise activities, body transformations and other optional services remain partial or missing. Existing resources are retained. | These are not blockers for essential gameplay or crossplay. |
 | Essential: standard multiplayer characters | The original catalogue and separate SA-MP/custom-art paths exist. Catalogue counts do not prove every skin and task. | Verify applicable IDs, proportions, movement, combat, seats and collision across standard skins and supported custom models. |
@@ -44,7 +44,7 @@ server. It does not establish natural pickup acquisition, every weapon's pose,
 full attachment orientation, victim reactions, weapon-specific audio, physical
 iPhone acceptance or matched retail combat. The initial observer used an
 outdated chooser label; the corrected observer passed with the same app and
-resources. The original ammo-free pickup form is now integrated into installation metadata; normal acquisition remains a separate check.
+resources. The original ammo-free pickup form is integrated into installation metadata; the later knife trial below verifies one natural acquisition.
 
 The original pickup initializer now admits unconditional, bounded ammo-free
 melee declarations alongside the existing ammo-bearing form. The owner-supplied
@@ -54,12 +54,30 @@ with a private source-URL hook reproduced the host receipt and retained the whol
 update retained the current file identity. Authored control-flow, truncation,
 count, coordinate and old-receipt checks passed.
 
-The first ordinary-input acquisition trial failed because its approximate
-starting position could not be restored: native gameplay used the fallback
-spawn and paused saving. Actual original collision/clearance probing is in
-progress. This is not a successful pickup or combat acceptance. Original pickup
-area semantics, natural acquisition, physical-device verification and retail
-collection behavior remain open. Creation operands follow the
+The first ordinary-input acquisition trial used an invalid approximate start
+under original building geometry and correctly fell back with saving paused.
+Original collision probing located a clear north approach; saved-position bounds
+were retained. The next normal touch trial acquired the original knife without
+seeded knife ownership, rendered it and delivered its HIT marker. A follow-up
+also switched the occupied slot-zero brass knuckles and knife through the normal
+chooser, hid unavailable fists, and cold-reopened both saved melee items.
+Brass ownership and the starting location were assisted. The Mac asset server
+and ISO were unavailable to the app; original resources and the prior save were
+preserved.
+
+Offline pickup expiry and spin now share the admitted population clock. A
+45-second menu hold retained the exact remaining countdown; cold reopen restored
+positive time. Subsequent admitted play legitimately expired that final short
+countdown. The original post-test harness incorrectly required positive time
+again after expiry; the retained native frames and saved-clock delta verify the
+expected zero. No second import or gameplay rerun was used for that accounting
+correction. Authored actual-owner clock tests cover 15/30/60/120 Hz, loading,
+pauses, active expiry/re-entry and live-world timing. Slot-zero tests cover the
+chooser, cycling restrictions, pickup selection and cold inventory restoration.
+Both SDK builds pass. These results do not verify complete attachment/grip,
+attack pose, victim response, every pickup, original area semantics, retail
+collection behavior or physical-device gameplay. The slow Simulator cold load
+also needs investigation. Creation operands follow the
 [Sanny Builder opcode reference](https://github.com/sannybuilder/library/blob/master/sa/sa.json);
 no area IDs were guessed from height or nearby object commands.
 

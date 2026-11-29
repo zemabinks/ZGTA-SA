@@ -111,9 +111,9 @@ final class NativeWeaponState {
         guard policy == .installedOffline, amount > 0, let arsenal = originalArsenal,
               swap || !offlinePickupNeedsSwap(id) else { return false }
         tick()
-        let previous = arsenal.selectedID
+        let previous = arsenal.selectedID, previousSlot = arsenal.slot
         guard arsenal.give(id, amount: Double(amount)) else { return false }
-        if previous != 0 && previous != id { _ = arsenal.take(previous) }
+        if previousSlot != 0 && previous != id { _ = arsenal.take(previous) }
         synchronizeOriginalPresentation()
         return true
     }
@@ -342,7 +342,9 @@ final class NativeWeaponState {
     private func synchronizeOriginalPresentation() {
         guard usesClientOwnedInventory else { return }
         selected=originalArsenal?.selectedID ?? 0
-        owned=Set(originalArsenal?.items.map(\.id) ?? []); owned.insert(0)
+        let items = originalArsenal?.items ?? []
+        owned = Set(items.map(\.id))
+        if !items.contains(where: { $0.slot == 0 }) { owned.insert(0) }
         onChange?()
     }
     /// Original sessions have no acknowledged nonce. Clear the distinct owner
