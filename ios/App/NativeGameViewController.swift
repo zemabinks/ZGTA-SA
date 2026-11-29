@@ -51,6 +51,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private let gameplay: NativeGameplayClient
     private let radio: NativeVehicleRadio
     private let weapons: NativeWeaponState
+    private let offlineActionTime: NativeGameplayElapsedClock
     let audio: NativeGameAudio
     private let renderer: NativeWorldRenderer?
     private let appSettings: NativeAppSettings
@@ -354,8 +355,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         self.gameplay = NativeGameplayClient(server: networkServer ?? server, session: networkSession)
         self.radio = installedWorld == nil ? NativeVehicleRadio(server:server) : NativeVehicleRadio(server:server,local:.forInstalledGameplay(),installedPacksOnly:true)
         let original:Bool = {if case .originalWorld=flavor{return true};return false}()
+        let actionTime = NativeGameplayElapsedClock()
+        self.offlineActionTime = actionTime
         if installedWorld == .offline {
-            self.weapons = NativeWeaponState(policy: .installedOffline)
+            self.weapons = NativeWeaponState(policy: .installedOffline, clock: { actionTime.seconds })
         } else {
             self.weapons = NativeWeaponState(server: server, policy: legacy != nil ? .legacySAMP : original ? .originalWorld : .acknowledgedSelfHost)
         }
@@ -1259,6 +1262,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         crouchButton.addTarget(self,action:#selector(pressFlightBrake),for:.touchDown)
         crouchButton.addTarget(self,action:#selector(releaseFlightBrake),for:[.touchUpInside,.touchUpOutside,.touchCancel])
         view.addSubview(crouchButton)
+        reloadButton.accessibilityIdentifier = "gameplay.reload"
         for (control, title, action) in [(weaponButton, "PISTOL", #selector(toggleWeapon)),
                                          (reloadButton, "RELOAD", #selector(reload))] {
             control.setTitle(title, for: .normal)
@@ -2729,6 +2733,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         renderer?.setOfflinePresentationActive(populationActive)
         let timing = frameClock.advance(timestamp: link.timestamp, active: simulationActive)
         if offline, populationActive {
+            offlineActionTime.advance(by: timing.delta)
             renderer?.advanceOfflineClock(by: timing.delta)
         }
         renderer?.advanceRemoteFootPresentation(at:ProcessInfo.processInfo.systemUptime,active:active)

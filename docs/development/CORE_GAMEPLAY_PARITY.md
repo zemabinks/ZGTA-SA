@@ -59,8 +59,18 @@ and hold behind modal menus. Authored controller/render timing checks cover
 The normal original-character update, five-second confirmation and pause holds,
 resume and cold offline Zip launch passed in Simulator, preserving existing
 resources and save data. A test-only zero-clock-origin assumption was corrected;
-the observed clock stayed unchanged during both holds. Inventory reload timers
-and civilian idle phases still need their separate pause-ownership corrections.
+the observed clock stayed unchanged during both holds. Civilian idle phases
+still need their separate pause-ownership correction.
+
+Offline inventory deadlines now consume admitted gameplay time. The original
+M4 animation and inventory both held mid-reload through a five-second native
+pause, then completed and cold-reopened the resulting inventory offline.
+Rapid normal-button activation was agent-assisted because sequential XCTest
+taps missed the original 1.4-second reload window. Authored inventory/controller
+tests cover wall-time pauses, modal/focus/PLAY gates and 15/30/60/120 Hz resume.
+Ammo-transfer timing and reload cancellation still need comparison with the
+[community weapon reference](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Weapon.cpp)
+and a working retail runtime; complete firearm parity is not established.
 
 Game Files can resume publication after the original world has finished
 converting. The Simulator recovered 53 already verified original packs and

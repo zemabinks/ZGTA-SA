@@ -50,6 +50,8 @@ final class Effects {var clears=0;func clear(){clears+=1}}
 final class RemoteGunOwner {var clears=0;func clear()->[Int]{clears+=1;return []}}
 final class DamageOwner {var resets=0;func reset(){resets+=1}}
 final class Renderer {
+ var offlinePresentationActive=true
+ func setOfflinePresentationActive(_ active:Bool){offlinePresentationActive=active}
  var endedInstalledGameplay=0,placedPoint:SIMD3<Float>?,rejectInstalledPlacement=false
  func endInstalledGameplay(){endedInstalledGameplay+=1}
  @discardableResult func placeInstalledNetworkPlayer(at point:SIMD3<Float>,heading:Float?,interior:Int,ground:Bool) throws -> SIMD3<Float> {
@@ -276,6 +278,7 @@ let lifecycle=Game()
 NativeGameplayIdleTimer.shared.claim(lifecycle.idleOwner,active:true)
 lifecycle.applicationResigned()
 check(!systemIdleDisabled && !lifecycle.applicationActive && lifecycle.network.activities==[false],"actual resign hook did not suspend display/network activity")
+check(!lifecycle.renderer!.offlinePresentationActive,"actual resign hook retained offline render-time advancement")
 check(lifecycle.pauseEscapeHandoff!.releases==1 && lifecycle.frameClock.resets==1 && lifecycle.renderer!.displayResets==1 && lifecycle.controlResets==1,"actual resign hook retained paused input or frame history")
 lifecycle.applicationReturned()
 check(systemIdleDisabled && lifecycle.applicationActive && lifecycle.network.activities==[false,true],"actual return hook did not reacquire foreground gameplay")
@@ -308,7 +311,7 @@ let legacyPlacement=Game();legacyPlacement.installPlacementCallback();legacyPlac
 check(legacyPlacement.network.passengerExitWrites==1 && legacyPlacement.renderer!.camera==SIMD3(4,5,6),"Unnegotiated passenger correction policy changed")
 print("PASS connection owners: \(checks) actual extracted controller/renderer lifecycle checks (non-UI spies)")
 '''
-with tempfile.TemporaryDirectory(prefix='zgta-connection-owners-') as directory:
+with tempfile.TemporaryDirectory(prefix='zgta-connection-owners-', dir=OUT) as directory:
  root=Path(directory);source=root/'main.swift';binary=root/'verify'
  source.write_text(inputs[paths[2]]+'\n'+inputs[paths[3]]+'\n'+inputs[paths[4]]+'\n'+inputs[paths[5]]+'\n'+code)
  subprocess.run(['xcrun','swiftc','-whole-module-optimization','-Onone','-num-threads','1','-module-cache-path',str(Path(directory)/'modules'),str(source),'-o',str(binary)],check=True,timeout=900)

@@ -94,4 +94,5 @@ jobs:
           "$RUNNER_TEMP/walk-resume" "$RUNNER_TEMP"
       - run: python3 tests/resources/smoke_native_indoor_population.py
       - run: python3 tests/ui/smoke_native_installed_play_gate.py
+      - run: python3 tests/combat/smoke_native_offline_action_time.py
       - run: python3 tests/core/smoke_core_222.py

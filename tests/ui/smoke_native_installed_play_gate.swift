@@ -11,6 +11,7 @@ private final class Carrier {
     struct Network { var isReady = false }
     var view = View(), worldLoading = Loading(), network = Network()
     var frameClock = NativeGameFrameClock()
+    let offlineActionTime = NativeGameplayElapsedClock()
     final class Renderer {
         var simulated = 0.0, clock = 0.0
         var renderClock = NativeGameFrameClock()
