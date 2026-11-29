@@ -71,6 +71,13 @@ placement search after exact placement fails. The Simulator reopened the
 failed save in the same room, moved 1.25 metres onto verified clear ground,
 and retained the selected exterior door. The exact blocked save is preserved.
 
+Resuming an older conversion can add missing supported rooms while keeping its
+existing world sectors. An original-resource host test canceled during the
+additional room conversion and preserved the earlier checkpoint byte for byte.
+Retry added the room, preserved all prior metadata and character data, and
+skipped conversion on the next resume. The iOS Simulator SDK build passed.
+The normal Files-triggered upgrade still needs in-app verification.
+
 An interrupted conversion keeps complete sector batches preceding a damaged
 record or a missing staged model. If a near sector has to be rebuilt, its
 dependent distant geometry checkpoints are discarded before conversion

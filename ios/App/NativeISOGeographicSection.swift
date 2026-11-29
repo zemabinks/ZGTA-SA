@@ -1300,7 +1300,10 @@ enum NativeISOGeographicSection {
             }
             let base: ConvertedBase
             if let resumed {
-                var primary = resumed.base.primary
+                let upgraded = try addingSupportedInteriors(to: resumed.base, from: iso, archive: archive,
+                    interiorArchive: interiors, stage: stage, scratch: sourceScratch, store: store,
+                    cancellation: cancellation, progress: progress)
+                var primary = upgraded.primary
                 if let old = primary.pedestrianCatalog, old.sourceRevision == nil || old.headingRates == nil {
                     let refreshed: NativeISOAvatarInstallation.PedestrianCatalog
                     if old.sourceRevision == nil {
@@ -1318,7 +1321,7 @@ enum NativeISOGeographicSection {
                     if old.stagedFilename != refreshed.stagedFilename { try removeOwnedFile(stage.appendingPathComponent(old.stagedFilename)) }
                     base = updated
                 } else {
-                    base = resumed.base
+                    base = upgraded
                 }
             } else {
                 base = try autoreleasepool { try prepareConvertedBase() }
@@ -1758,6 +1761,69 @@ enum NativeISOGeographicSection {
             return ConversionCheckpoint(directory: stage, lock: lock, source: current, converted: converted)
         }
         return nil
+    }
+
+    private static func addingSupportedInteriors(to base: ConvertedBase, from iso: URL,
+        archive: NativeISOArchiveModel, interiorArchive: NativeISOArchiveModel?,
+        stage: URL, scratch: URL, store: NativeResourceStore,
+        cancellation: NativeISOExtraction.Cancellation, progress: (String) -> Void) throws -> ConvertedBase {
+        let missing = Section.OriginalInterior.supported.filter { room in
+            switch room.id {
+            case Section.OriginalInterior.house.id: return base.primary.houseReceipt == nil
+            case Section.OriginalInterior.barber.id: return base.primary.barberReceipt == nil
+            default: return base.primary.additionalInteriorReceipts?[room.id] == nil
+            }
+        }
+        guard base.avatar != nil, !missing.isEmpty else { return base }
+        try check(cancellation)
+        let interior: NativeISOArchiveModel
+        let placements: NativeWorldPlacement.Region
+        do {
+            if let interiorArchive { interior = interiorArchive }
+            else {
+                progress("Reading original resources for additional supported rooms…")
+                interior = try NativeISOArchiveModel.extractArchive(from: iso, image: .interiors,
+                    into: scratch.appendingPathComponent("additional-interiors", isDirectory: true),
+                    cancellation: cancellation)
+            }
+            placements = try NativeWorldPlacement.importRegion(from: iso,
+                placementPath: Section.OriginalInterior.house.insideText,
+                placementDirectories: NativeWorldPlacement.exteriorDirectories + [NativeWorldPlacement.interiorDirectory],
+                includeEntryExits: true, stagingParent: scratch, cancellation: cancellation)
+        } catch {
+            try check(cancellation)
+            progress("Additional original rooms could not be prepared. " + error.localizedDescription)
+            return base
+        }
+        var primary = base.primary
+        for room in missing {
+            try check(cancellation)
+            let receipt: Section.InteriorReceipt
+            do {
+                progress("Adding the original \(room.name) to the saved installation…")
+                _ = try Section.installOriginalInterior(from: iso, store: store, cancellation: cancellation,
+                    exteriorArchive: archive, publicationDirectory: stage, original: room,
+                    interiorArchive: interior, placements: placements, progress: progress)
+                receipt = try Section.InteriorReceipt.measure(at: stage.appendingPathComponent(room.filename),
+                                                              cancellation: cancellation)
+            } catch {
+                try check(cancellation)
+                progress("The original \(room.name) could not be added. " + error.localizedDescription)
+                continue
+            }
+            switch room.id {
+            case Section.OriginalInterior.house.id: primary.houseReceipt = receipt
+            case Section.OriginalInterior.barber.id: primary.barberReceipt = receipt
+            default:
+                var receipts = primary.additionalInteriorReceipts ?? [:]
+                receipts[room.id] = receipt
+                primary.additionalInteriorReceipts = receipts
+            }
+            try check(cancellation)
+            try saveAssemblyRecord(ConvertedBase(primary: primary, avatar: base.avatar),
+                to: stage.appendingPathComponent(convertedBaseName), limit: assemblyPlanLimit)
+        }
+        return ConvertedBase(primary: primary, avatar: base.avatar)
     }
 
     private static func savedConvertedProgress(in stage: URL,
