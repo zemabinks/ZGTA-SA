@@ -28,6 +28,19 @@ Startup now reports scenery preparation after verification and checks
 cancellation while preparing models for Metal. A focused test with the saved
 original packs refused to admit a scene after cancellation.
 
+Commit `47bb069` cold-opened 53 retained world packs through Game Files and
+Play Offline with the Mac asset server off. It rendered a grounded original
+character and nearby scenery in Metal while preserving an unreachable save
+byte for byte. A separate fresh-save touch test walked 9.62 m, observed four
+airborne samples and a landing, then cold-opened at the recorded landing
+position after the app entered the background. Both tests restored the prior
+Simulator app and isolated save. Retail comparisons and current physical
+iPhone verification are still pending.
+
+Offline games wait for a rendered world and character before writing the
+first checkpoint. A damaged or unreadable existing save is preserved while
+the world opens at a safe spawn with saving paused.
+
 ## Original-disc installation and walkable world coverage
 
 | Check | Verified result |

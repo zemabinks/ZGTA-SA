@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate {
     enum InstalledWorld { case offline, multiplayer }
+    private enum OfflineSaveState { case disabled, waitingForFrame, ready }
     let installedWorld: InstalledWorld?
     private let selectDiscOnOpen: Bool
     private let updateEngineSoundsFromDisc: Bool
@@ -23,7 +24,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var isolatedUnarmedStrikes = 0
     private var lastOfflineSave: TimeInterval = 0
     private var lastWrittenPosition: NativeInstalledWalkResume?
-    private var offlineSaveAllowed = false
+    private var offlineSaveState: OfflineSaveState = .disabled
     private var networkStarted = false
     private var installedServerPlaced = false
     private var offlineVehicles: [RemoteVehicle] = []
@@ -785,7 +786,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     do {
                         let (section, avatar, warning) = try result.get()
                         guard !operation.isCancelled else { throw NativeISOExtraction.Failure.cancelled }
-                        let saved = self.installedWorld == .offline ? NativeInstalledWalkResume.load(from: store.root) : nil
+                        let savedState = self.installedWorld == .offline ? NativeInstalledWalkResume.read(from: store.root) : .missing
+                        let saved = savedState.position
                         let feet = try renderer.beginInstalledGameplay(section: section, avatar: avatar, resuming: saved,
                                                                       offline: self.installedWorld == .offline)
                         if let session = self.network.legacy as? NativeSAMPWorldConnection {
@@ -816,12 +818,15 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                         self.gameHUD.updateVitals(health: self.network.health, armour: self.network.armour)
                         if self.installedWorld == .offline {
                             let missingSectors = section.hasUnavailableWorldSectors
-                            self.offlineSaveAllowed = NativeInstalledWalkResume.permitsSaving(
+                            let canSave = savedState != .unavailable && NativeInstalledWalkResume.permitsSaving(
                                 hasUnavailableSectors: missingSectors,
                                 previous: saved, restoredPrevious: renderer.restoredInstalledWalkResume)
+                            self.offlineSaveState = canSave ? .waitingForFrame : .disabled
                             if missingSectors {
                                 self.status.restingText = "Repair Game Files before saving offline progress."
-                            } else if !self.offlineSaveAllowed {
+                            } else if savedState == .unavailable {
+                                self.status.restingText = "Your offline save could not be read. Offline saving is paused."
+                            } else if !canSave {
                                 self.status.restingText = "Your saved location is unavailable. Offline saving is paused."
                             }
                             if avatar.source.peers[0] != nil { _ = renderer.setLocalSkin(0) }
@@ -838,7 +843,6 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                             renderer.enableInstalledWeaponPickups(resuming: saved?.inventory?.pickups ?? [])
                             self.offlineVehicles = renderer.makeInstalledParkedVehicles(near: feet, heading: renderer.direction)
                             self.refreshInstalledParking(renderer)
-                            self.saveOfflinePosition()
                         } else if self.view.window != nil {
                             self.worldLoading.show(title: "JOINING MULTIPLAYER", detail: "Waiting for the server to place your character…")
                             self.startGameConnection()
@@ -997,19 +1001,24 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     }
 
     private func updateWorldLoading(renderer: NativeWorldRenderer) {
-        guard installedWorldReady, !worldLoading.isHidden else { return }
+        guard installedWorldReady else { return }
         if installedWorld == .multiplayer && legacySelection { worldLoading.dismiss(); return }
-        if let issue = renderer.installedSpawnIssue {
+        if !worldLoading.isHidden, let issue = renderer.installedSpawnIssue {
             worldLoading.report("Loading nearby original scenery failed. " + issue)
         }
         guard renderer.installedGameplayFrameCompleted, renderer.installedAvatarEncoded,
               installedWorld == .offline || sessionPlayable else { return }
+        if installedWorld == .offline, offlineSaveState == .waitingForFrame {
+            offlineSaveState = .ready
+            saveOfflinePosition()
+        }
+        guard !worldLoading.isHidden else { return }
         if waitingForInstalledPlay { worldLoading.ready() }
         else { worldLoading.dismiss() }
     }
 
     private func saveOfflinePosition() {
-        guard installedWorld == .offline, installedWorldReady, offlineSaveAllowed, let renderer else { return }
+        guard installedWorld == .offline, installedWorldReady, offlineSaveState == .ready, let renderer else { return }
         let grounded = !renderer.driving && renderer.installedWalkGrounded ? renderer.installedWalkResume : nil
         let rounds = weapons.offlineRounds.map { NativeInstalledWalkResume.Inventory.Rounds(id: $0.id, clip: $0.clip, reserve: $0.reserve) }
         guard let saved = NativeInstalledWalkResume.checkpoint(grounded: grounded, previous: lastWrittenPosition,

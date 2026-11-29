@@ -8,10 +8,10 @@ import Foundation
         let root = scratch.appendingPathComponent("zgta-walk-resume-\(UUID())", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        precondition(NativeInstalledWalkResume.load(from: root) == nil)
+        precondition(NativeInstalledWalkResume.read(from: root) == .missing)
         let start = NativeInstalledWalkResume(feet: SIMD3(10, 12, 2), facing: 0.25, cameraHeading: 1.125, cameraPitch: -0.45)
         try start.save(in: root)
-        precondition(NativeInstalledWalkResume.load(from: root) == start)
+        precondition(NativeInstalledWalkResume.read(from: root) == .loaded(start))
         let moved = NativeInstalledWalkResume(feet: SIMD3(8, 9, 2), facing: -1.5, cameraHeading: 0.5, cameraPitch: 0,
                                              interior: 6, exteriorDoor: 1, interiorRoom: "test_room")
         precondition(NativeInstalledWalkResume.permitsSaving(hasUnavailableSectors: false, previous: nil, restoredPrevious: false))
@@ -52,15 +52,23 @@ import Foundation
         let files = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
         precondition(files.count == 1)
         let save = files[0]
-        for invalid in [Data("{}".utf8), Data(repeating: 32, count: 5000)] {
+        for invalid in [Data("{}".utf8), Data(), Data(repeating: 32, count: (64 << 10) + 1)] {
             try invalid.write(to: save, options: .atomic)
-            precondition(NativeInstalledWalkResume.load(from: root) == nil)
+            precondition(NativeInstalledWalkResume.read(from: root) == .unavailable)
         }
         let other = root.appendingPathComponent("other.json")
         try FileManager.default.moveItem(at: save, to: other)
+        precondition(NativeInstalledWalkResume.read(from: root) == .missing)
+        try FileManager.default.createDirectory(at: save, withIntermediateDirectories: false)
+        precondition(NativeInstalledWalkResume.read(from: root) == .unavailable)
+        try FileManager.default.removeItem(at: save)
+        let absent = root.appendingPathComponent("absent.json")
+        try FileManager.default.createSymbolicLink(at: save, withDestinationURL: absent)
+        precondition(NativeInstalledWalkResume.read(from: root) == .unavailable)
+        try FileManager.default.removeItem(at: save)
         try JSONEncoder().encode(start).write(to: other)
         try FileManager.default.createSymbolicLink(at: save, withDestinationURL: other)
-        precondition(NativeInstalledWalkResume.load(from: root) == nil)
+        precondition(NativeInstalledWalkResume.read(from: root) == .unavailable)
         try start.save(in: root, slot: .preview)
         precondition(NativeInstalledWalkResume.load(from: root, slot: .preview) == start)
         precondition(NativeInstalledWalkResume.load(from: root) == nil)
@@ -69,6 +77,6 @@ import Foundation
         precondition(NativeInstalledWalkResume.load(from: root, slot: .preview) == moved)
         let afterPreview = try Data(contentsOf: other)
         precondition(afterPreview == beforePreview)
-        print("PASS grounded pose, partial-world save protection, off-ground inventory, isolated preview and atomic writes")
+        print("PASS grounded pose, partial-world save protection, unreadable saves, off-ground inventory, isolated preview and atomic writes")
     }
 }

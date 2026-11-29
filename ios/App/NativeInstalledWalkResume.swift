@@ -46,6 +46,16 @@ struct NativeInstalledWalkResume: Codable, Equatable {
         case preview = "original-map-preview-walk-v1.json"
     }
 
+    enum ReadResult: Equatable {
+        case missing, unavailable
+        case loaded(NativeInstalledWalkResume)
+
+        var position: NativeInstalledWalkResume? {
+            guard case let .loaded(position) = self else { return nil }
+            return position
+        }
+    }
+
     private static let maximumBytes = 64 << 10
 
     private var valid: Bool {
@@ -74,16 +84,22 @@ struct NativeInstalledWalkResume: Codable, Equatable {
     }
 
     static func load(from root: URL, slot: Slot = .gameplay) -> Self? {
+        read(from: root, slot: slot).position
+    }
+
+    static func read(from root: URL, slot: Slot = .gameplay) -> ReadResult {
         let file = root.appendingPathComponent(slot.rawValue)
         let fd = Darwin.open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-        guard fd >= 0 else { return nil }
+        guard fd >= 0 else {
+            return errno == ENOENT ? .missing : .unavailable
+        }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         var info = stat()
         guard fstat(fd, &info) == 0, UInt32(info.st_mode) & UInt32(S_IFMT) == UInt32(S_IFREG),
               (1...Int64(Self.maximumBytes)).contains(info.st_size),
               let data = try? handle.read(upToCount: Self.maximumBytes + 1), Int64(data.count) == info.st_size,
-              let saved = try? JSONDecoder().decode(Self.self, from: data), saved.valid else { return nil }
-        return saved
+              let saved = try? JSONDecoder().decode(Self.self, from: data), saved.valid else { return .unavailable }
+        return .loaded(saved)
     }
 }
 
