@@ -57,6 +57,18 @@ reusable, including those saved in the earlier checkpoint format. The
 source ISO is identified by the regular file the extractor opens, so
 retargeting an alias invalidates its previous source stamp.
 
+Assembly can rebuild a damaged pack from its retained converted files.
+A fault test used 33 original sectors in two packs. An invalid marker and a
+same-size overwrite each rebuilt the last pack without rewriting the
+first 32 sectors. The repair left an unrebuildable pack intact when its
+converted inputs had already been reclaimed.
+
+Game Files also started from an interrupted assembly plan with 53 retained
+original packs and no published primary receipt. It assembled and published
+the world, reached playable offline gameplay, and reopened it from a cold
+launch in Simulator. The original ISO and Mac asset server were unavailable
+to the app during that test.
+
 ## Original-disc installation and walkable world coverage
 
 | Check | Verified result |

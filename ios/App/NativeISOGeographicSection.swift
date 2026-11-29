@@ -518,6 +518,7 @@ enum NativeISOGeographicSection {
     private struct AssembledPack: Codable {
         let ids: [String]
         let sizes: [Int]
+        var fileStamp: NativeRawResourceFileStamp? = nil
     }
 
     private struct ConvertedBase: Codable {
@@ -2358,22 +2359,34 @@ enum NativeISOGeographicSection {
             let upper = min(lower + sectorsPerPack, sectors.count)
             let manifests = Array(sectors[lower..<upper])
             let marker = stage.appendingPathComponent("assembled-pack-\(packs.count)")
-            let record: AssembledPack
-            if try exists(marker) {
-                record = try readAssemblyRecord(AssembledPack.self, from: marker, limit: 8_192)
-            } else {
-                // A pack without its marker may have been interrupted before
-                // completing. Its converted source files are still available.
-                try removeOwnedFile(url)
-                record = try assemblePack(manifests, stage: stage, target: url, cancellation: cancellation)
-                try saveAssemblyRecord(record, to: marker, limit: 8_192)
+            let retained: (AssembledPack, SectorPack)?
+            do {
+                if try exists(marker) {
+                    let record = try readAssemblyRecord(AssembledPack.self, from: marker, limit: 8_192)
+                    let (pack, _) = try validateAssembledPack(record, count: manifests.count, at: url)
+                    retained = (record, pack)
+                } else {
+                    retained = nil
+                }
+            } catch NativeISOExtraction.Failure.invalid {
+                retained = nil
             }
-            let pack = SectorPack(digest: sectorPackDigest(record.ids[...], sizes: record.sizes), bytesPerSector: record.sizes)
-            var info = stat()
-            guard record.ids.count == manifests.count, record.ids.allSatisfy(NativeResourceManifest.validDigest),
-                  let window = try linkedSectors(ids: record.ids, packs: [pack]).first?.packed?.window,
-                  lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size == window.fileBytes else {
-                throw fail("An assembled original world pack is incomplete.")
+            let record: AssembledPack
+            let pack: SectorPack
+            if let retained {
+                (record, pack) = retained
+            } else {
+                if try exists(url) || exists(marker) {
+                    // Keep the suspect pack and marker if its inputs are gone.
+                    _ = try convertedFileStamps(in: manifests, stage: stage, cancellation: cancellation)
+                    try removeOwnedFile(marker)
+                }
+                try removeOwnedFile(url)
+                var replacement = try assemblePack(manifests, stage: stage, target: url, cancellation: cancellation)
+                let (index, stamp) = try validateAssembledPack(replacement, count: manifests.count, at: url)
+                replacement.fileStamp = stamp
+                try saveAssemblyRecord(replacement, to: marker, limit: 8_192)
+                (record, pack) = (replacement, index)
             }
             ids += record.ids
             packs.append(pack)
@@ -2381,6 +2394,22 @@ enum NativeISOGeographicSection {
             try releaseSources(of: manifests, in: stage, cancellation: cancellation)
         }
         return (ids, packs)
+    }
+
+    private static func validateAssembledPack(_ record: AssembledPack, count: Int, at url: URL)
+        throws -> (SectorPack, NativeRawResourceFileStamp) {
+        let pack = SectorPack(digest: sectorPackDigest(record.ids[...], sizes: record.sizes), bytesPerSector: record.sizes)
+        var info = stat()
+        guard record.ids.count == count, record.ids.allSatisfy(NativeResourceManifest.validDigest),
+              let window = try linkedSectors(ids: record.ids, packs: [pack]).first?.packed?.window,
+              lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size == window.fileBytes else {
+            throw fail("An assembled original world pack is incomplete.")
+        }
+        let current = NativeRawResourceFileStamp(info)
+        if let previous = record.fileStamp, current != previous {
+            throw fail("An assembled original world pack has changed.")
+        }
+        return (pack, current)
     }
 
     private static func assemblePack(_ manifests: [Manifest], stage: URL, target: URL,
