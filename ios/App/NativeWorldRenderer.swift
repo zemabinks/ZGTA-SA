@@ -1396,10 +1396,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         else { candidate = try section.registerCollision(in: groundVehicle?.world, streaming: true, room: room) }
         guard let collision = candidate else { throw NativeRenderWareCollisionWorld.Failure.invalid("the requested multiplayer area has no verified collision") }
         var excluded: Set<UInt64> = [character.queries.walker, character.queries.probe]
-        if room != nil, let previousRoom = section.activeRoom, previousRoom != room,
+        if let previousRoom = section.activeRoom, previousRoom != room,
            let previousCollision = installedSectionCollision {
             // The current room remains registered until the destination is accepted.
-            // Its geometry must not block clearance in an adjacent interior.
+            // Its geometry must not block clearance in the new area.
             excluded.formUnion(previousCollision.activeColliderIDs)
         }
         let waterLevel: Float?
@@ -1758,11 +1758,19 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     func respawnInInstalledWorld() throws {
         guard usesInstalledGameplay, let section = installedSection, let center = section.startingPoint,
-              let collision = installedSectionCollision else {
+              let exterior = installedExteriorCollision, let active = installedSectionCollision,
+              let character else {
             throw NativeRenderWareCollisionWorld.Failure.invalid("the installed streets are unavailable")
         }
-        try collision.stream(near: center, force: true)
-        _ = try beginInstalledWalk()
+        try exterior.stream(near: center, force: true)
+        if section.activeRoom == nil {
+            _ = try beginInstalledWalk()
+        } else {
+            let excluded = Set([character.queries.walker, character.queries.probe]).union(active.activeColliderIDs)
+            let spawn = try exterior.walkingSpawn(excluding: excluded)
+            try placeInstalledPlayer(at: spawn, heading: 0, interior: 0, arrival: .restoring(room: nil, exteriorDoor: 0))
+            waitsForInteriorDoorDeparture = false
+        }
         section.stream(near: camera)
     }
 
