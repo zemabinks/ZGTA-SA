@@ -1457,15 +1457,30 @@ enum NativeISOGeographicSection {
         stagedSourceStamp(stage) == stamp
     }
 
-    static func hasResumablePlayableWorld(in root: URL) -> Bool {
+    enum PendingInstallation {
+        case none, needsOriginalDisc, readyToPublish
+    }
+
+    static func pendingInstallation(in root: URL) -> PendingInstallation {
         let staging = root.appendingPathComponent("staging", isDirectory: true)
-        guard let stages = try? worldStages(in: staging) else { return false }
-        return stages.contains { stage in
-            guard stagedSourceStamp(stage) != nil else { return false }
-            let finished = (try? exists(stage.appendingPathComponent(Section.receiptName))) == true
-            let sealed = (try? exists(stage.appendingPathComponent(assemblyPlanName))) == true
-            return finished || sealed
+        guard let stages = try? worldStages(in: staging) else { return .none }
+        var pending = PendingInstallation.none
+        for stage in stages {
+            guard stagedSourceStamp(stage) != nil else { continue }
+            let finished = hasInstallationRecord(Section.receiptName, in: stage)
+            let sealed = hasInstallationRecord(assemblyPlanName, in: stage)
+            if finished || sealed { return .readyToPublish }
+            if hasInstallationRecord(convertedBaseName, in: stage) {
+                pending = .needsOriginalDisc
+            }
         }
+        return pending
+    }
+
+    private static func hasInstallationRecord(_ name: String, in stage: URL) -> Bool {
+        let file = stage.appendingPathComponent(name)
+        guard let info = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]) else { return false }
+        return info.isRegularFile == true && info.isSymbolicLink != true && (info.fileSize ?? 0) > 0
     }
 
     private static func convertedSectorsURL(_ group: Int, stage: URL) -> URL {

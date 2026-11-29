@@ -289,6 +289,10 @@ enum NativeRenderWareTXD {
                 let out = raw.bindMemory(to: UInt8.self)
                 if let blockBytes = format.blockBytes {
                     let blocksWide = (width + 3) / 4, blocksHigh = (height + 3) / 4
+                    let hasExplicitAlpha = format == .dxt3
+                    let hasInterpolatedAlpha = format == .dxt5
+                    var colors = Array(repeating: Pixel(0, 0, 0, 0), count: 4)
+                    var alphaValues = Array(repeating: 0, count: 8)
                     for by in 0..<blocksHigh {
                         for bx in 0..<blocksWide {
                             let block = offset + (by * blocksWide + bx) * blockBytes
@@ -296,17 +300,22 @@ enum NativeRenderWareTXD {
                             let c0 = u16(colorStart), c1 = u16(colorStart + 2)
                             let a = rgb565(c0), b = rgb565(c1)
                             let fourColor = format != .dxt1 || c0 > c1
-                            let colors = [a, b, fourColor ? Pixel.mix(a, b, 2, 1, 3) : Pixel.mix(a, b, 1, 1, 2), fourColor ? Pixel.mix(a, b, 1, 2, 3) : Pixel(0, 0, 0, 0)]
+                            colors[0] = a
+                            colors[1] = b
+                            colors[2] = fourColor ? Pixel.mix(a, b, 2, 1, 3) : Pixel.mix(a, b, 1, 1, 2)
+                            colors[3] = fourColor ? Pixel.mix(a, b, 1, 2, 3) : Pixel(0, 0, 0, 0)
                             let colorIndices = u32(colorStart + 4)
-                            var alphaValues = [Int](), alphaIndices: UInt64 = 0
-                            if format == .dxt5 {
+                            var alphaIndices: UInt64 = 0
+                            if hasInterpolatedAlpha {
                                 let a0 = Int(bytes[block]), a1 = Int(bytes[block + 1])
-                                alphaValues = [a0, a1]
+                                alphaValues[0] = a0
+                                alphaValues[1] = a1
                                 if a0 > a1 {
-                                    for n in 1...6 { alphaValues.append(((7 - n) * a0 + n * a1) / 7) }
+                                    for n in 1...6 { alphaValues[n + 1] = ((7 - n) * a0 + n * a1) / 7 }
                                 } else {
-                                    for n in 1...4 { alphaValues.append(((5 - n) * a0 + n * a1) / 5) }
-                                    alphaValues += [0, 255]
+                                    for n in 1...4 { alphaValues[n + 1] = ((5 - n) * a0 + n * a1) / 5 }
+                                    alphaValues[6] = 0
+                                    alphaValues[7] = 255
                                 }
                                 for byte in 0..<6 { alphaIndices |= UInt64(bytes[block + 2 + byte]) << (byte * 8) }
                             }
@@ -315,9 +324,9 @@ enum NativeRenderWareTXD {
                                     let pixel = y * 4 + x
                                     let color = colors[Int((colorIndices >> (pixel * 2)) & 3)]
                                     let alpha: Int
-                                    if format == .dxt3 {
+                                    if hasExplicitAlpha {
                                         alpha = Int((bytes[block + pixel / 2] >> ((pixel & 1) * 4)) & 15) * 17
-                                    } else if format == .dxt5 {
+                                    } else if hasInterpolatedAlpha {
                                         alpha = alphaValues[Int((alphaIndices >> (pixel * 3)) & 7)]
                                     } else { alpha = color.a }
                                     let destination = ((by * 4 + y) * width + bx * 4 + x) * 4

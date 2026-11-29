@@ -12,6 +12,7 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
     private let origin=UITextField(),progressPanel=UIStackView()
     private var sourceButtons:[UIButton]=[],observer:UUID?
     private var developmentButton:UIButton!,installedButton:UIButton!,verifyButton:UIButton!,cancelButton:UIButton!,verifyRawButton:UIButton!,checkNavigationButton:UIButton!
+    private var installDiscButton: UIButton!
     private var playDiscButton: UIButton!
     private var updateEngineSoundsButton: UIButton!
     private var updateCharactersButton: UIButton!
@@ -46,11 +47,11 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
         statusTitle.font=menuFont(size:26);statusTitle.textColor = .white;statusTitle.numberOfLines=0
         statusTitle.accessibilityIdentifier="gamefiles.status"
         configure(statusDetail);configure(issues);issues.textColor=UIColor(red:1,green:0.78,blue:0.36,alpha:1)
-        let installDisc = menuButton("IMPORT ORIGINAL ISO") { [weak self] in
+        installDiscButton = menuButton("IMPORT ORIGINAL ISO") { [weak self] in
             self?.openInstalledGame(selectDisc: true)
         }
-        installDisc.accessibilityIdentifier = "gamefiles.importOriginalDisc"
-        sourceButtons.append(installDisc)
+        installDiscButton.accessibilityIdentifier = "gamefiles.importOriginalDisc"
+        sourceButtons.append(installDiscButton)
         playDiscButton = menuButton("PLAY OFFLINE") { [weak self] in self?.openInstalledGame() }
         playDiscButton.accessibilityIdentifier = "gamefiles.playOriginalDisc"
         playDiscButton.isHidden = true
@@ -90,7 +91,7 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
         radio.accessibilityIdentifier = "gamefiles.installRadio"
         sourceButtons.append(radio)
         column.addArrangedSubview(panel("INSTALL FROM ORIGINAL ISO", [
-            playDiscButton, installDisc, updateCharactersButton, updateEngineSoundsButton, note("Choose your original San Andreas PC disc image in Files. The playable installation stays on this iPhone."), radio
+            playDiscButton, installDiscButton, updateCharactersButton, updateEngineSoundsButton, note("Choose your original San Andreas PC disc image in Files. The playable installation stays on this iPhone."), radio
         ]))
         let samp = menuButton("IMPORT SA-MP ADD-ON") { [weak self] in self?.choose(.sampFolder) }
         samp.accessibilityIdentifier = "gamefiles.importSAMPAddOn"
@@ -208,7 +209,10 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
         let root = NativeResourceStore.shared.root
         let world = root.appendingPathComponent(NativeISORegionInstallation.receiptName)
         let installedWorld = FileManager.default.fileExists(atPath: world.path)
-        let resumableWorld = !state.busy && !installedWorld && NativeISOGeographicSection.hasResumablePlayableWorld(in: root)
+        let pending = state.busy ? .none : NativeISOGeographicSection.pendingInstallation(in: root)
+        let resumableWorld = !installedWorld && pending == .readyToPublish
+        let resumeFromDisc = pending != .none && !resumableWorld
+        installDiscButton.setTitle(resumeFromDisc ? "RESUME WITH ORIGINAL ISO" : "IMPORT ORIGINAL ISO", for: .normal)
         playDiscButton.setTitle(resumableWorld ? "RESUME INSTALLATION" : "PLAY OFFLINE", for: .normal)
         playDiscButton.isHidden = !installedWorld && !resumableWorld
         for button in sourceButtons {button.isEnabled = !state.busy}
