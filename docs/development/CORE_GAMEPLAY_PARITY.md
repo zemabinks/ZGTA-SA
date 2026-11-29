@@ -130,6 +130,17 @@ the world, reached playable offline gameplay, and reopened it from a cold
 launch in Simulator. The original ISO and Mac asset server were unavailable
 to the app during that test.
 
+
+Game Files can finish completed room additions against an installed world
+without reconverting its existing sectors. The normal Simulator menu published
+the missing original shared barbershop, rendered its 19 models and ten collision
+bodies, then cold-reopened the room without an ISO URL or Mac asset server.
+All 53 installed pack identities, the retained conversion checkpoint and its
+32-sector batch were unchanged. Host checks also verified cancellation and
+rejected a concurrent replacement of the active installation. The new source
+build and 161 actual controller dispatch checks passed. System Files selection
+and current physical iPhone acceptance remain separate requirements.
+
 ## Original-disc installation and walkable world coverage
 
 | Check | Verified result |

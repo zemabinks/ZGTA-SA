@@ -2031,10 +2031,12 @@ enum NativeISOGeographicSection {
     private static func verifyAndPublish(stage: URL, root: URL, onlyIfEmpty: Bool,
                                          replacing installed: NativeRawResourceFileStamp? = nil,
                                          cancellation: NativeISOExtraction.Cancellation?, pagingGeometry: Bool,
-                                         verifyPlayableAvatar: Bool = false, progress: (String) -> Void = { _ in }) throws -> Section.Region? {
+                                         verifyPlayableAvatar: Bool = false, reusePublishedSectors: Bool = false,
+                                         progress: (String) -> Void = { _ in }) throws -> Section.Region? {
         let source = stage.appendingPathComponent(Section.receiptName)
         let target = root.appendingPathComponent(Section.receiptName)
-        var region = try readFile(source, expectedID: nil, primary: nil, cancellation: cancellation, pagingGeometry: pagingGeometry)
+        var region = try readFile(source, expectedID: nil, primary: nil, cancellation: cancellation,
+                                  pagingGeometry: pagingGeometry, published: reusePublishedSectors)
         let ids = [region.adjacentReceiptID].compactMap { $0 } + region.additionalReceiptIDs
         let sectors = try linkedSectors(ids: ids, packs: region.sectorPacks)
         let dictionaries = region.exteriorTileStartIndex == nil ? nil : TextureDictionaryCache()
@@ -2058,7 +2060,7 @@ enum NativeISOGeographicSection {
             try autoreleasepool {
                 let adjacent = try readFile(staged ? pending : published, expectedID: sector.id, primary: region, cancellation: cancellation,
                     pagingGeometry: pagingGeometry, publishedLocation: staged ? published : nil, window: sector.packed?.window,
-                    dictionaries: dictionaries, combineWithPrimary: false)
+                    dictionaries: dictionaries, published: reusePublishedSectors && !staged, combineWithPrimary: false)
                 try coverage.append(adjacent, to: &region)
             }
             if staged, publicationPaths.insert(pending).inserted { unpublished.append((pending, published)) }
@@ -2103,6 +2105,126 @@ enum NativeISOGeographicSection {
         }
         guard info.st_mode & S_IFMT == S_IFREG else { throw fail("The installed world receipt is unavailable.") }
         return NativeRawResourceFileStamp(info)
+    }
+
+    private static func completedRoomAdditions(from base: Manifest, to current: Manifest)
+        throws -> [(Section.OriginalInterior, Section.InteriorReceipt)] {
+        guard base.schema == current.schema, current.schema == 4, base.cell == current.cell,
+              base.placementPath == current.placementPath, base.avatarSHA256 == current.avatarSHA256,
+              current.sectorPacks?.isEmpty == false else { return [] }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard try encoder.encode(base.models) == encoder.encode(current.models),
+              try encoder.encode(base.placements) == encoder.encode(current.placements) else { return [] }
+        func receipt(_ manifest: Manifest, _ room: Section.OriginalInterior) -> Section.InteriorReceipt? {
+            switch room.id {
+            case Section.OriginalInterior.house.id: return manifest.houseReceipt
+            case Section.OriginalInterior.barber.id: return manifest.barberReceipt
+            default: return manifest.additionalInteriorReceipts?[room.id]
+            }
+        }
+        return Section.OriginalInterior.supported.compactMap { room in
+            guard receipt(current, room) == nil, let added = receipt(base, room), added.isValid else { return nil }
+            return (room, added)
+        }
+    }
+
+    static func hasStagedRoomUpdates(in root: URL) -> Bool {
+        do {
+            let input = try openCell(root.appendingPathComponent(Section.receiptName))
+            defer { try? input.close() }
+            let length = try input.seekToEnd()
+            try input.seek(toOffset: 0)
+            let current = try JSONDecoder().decode(Manifest.self, from: primaryIndex(input, length: Int64(length)))
+            for stage in try worldStages(in: root.appendingPathComponent("staging", isDirectory: true)) {
+                guard stagedResumeSource(stage) != nil,
+                      let base = try? readAssemblyRecord(ConvertedBase.self,
+                        from: stage.appendingPathComponent(convertedBaseName), limit: assemblyPlanLimit) else { continue }
+                let additions = try completedRoomAdditions(from: base.primary, to: current)
+                guard !additions.isEmpty else { continue }
+                let ready = additions.allSatisfy { room, receipt in
+                    (try? Section.InteriorReceipt.measure(at: stage.appendingPathComponent(room.filename), cancellation: nil)) == receipt
+                }
+                if ready { return true }
+            }
+        } catch { return false }
+        return false
+    }
+
+    static func finishStagedRoomUpdate(in store: NativeResourceStore, pagingGeometry: Bool,
+                                      cancellation: NativeISOExtraction.Cancellation,
+                                      progress: (String) -> Void) throws -> Section.Region {
+        let root = store.root
+        let target = root.appendingPathComponent(Section.receiptName)
+        let input = try openCell(target)
+        defer { try? input.close() }
+        let before = try NativeRawResourceFileStamp.read(input.fileDescriptor)
+        let original = try primaryIndex(input, length: before.size)
+        let current = try JSONDecoder().decode(Manifest.self, from: original)
+        for stage in try worldStages(in: root.appendingPathComponent("staging", isDirectory: true)) {
+            try check(cancellation)
+            guard stagedResumeSource(stage) != nil else { continue }
+            let lock: Int32
+            do { lock = try lockedDirectory(stage, wait: false) }
+            catch let issue as NSError where issue.domain == NSPOSIXErrorDomain && issue.code == Int(EWOULDBLOCK) { continue }
+            defer { Darwin.close(lock) }
+            guard let base = try? readAssemblyRecord(ConvertedBase.self,
+                from: stage.appendingPathComponent(convertedBaseName), limit: assemblyPlanLimit) else { continue }
+            let additions = try completedRoomAdditions(from: base.primary, to: current)
+            guard !additions.isEmpty else { continue }
+            let work = stage.appendingPathComponent("room-publication-" + UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: work) }
+            guard var index = try JSONSerialization.jsonObject(with: original) as? [String: Any] else {
+                throw fail("The installed world index is unavailable.")
+            }
+            var additional = index["additionalInteriorReceipts"] as? [String: Any] ?? [:]
+            for (room, receipt) in additions {
+                try check(cancellation)
+                progress("Preparing the installed " + room.name + "…")
+                let source = stage.appendingPathComponent(room.filename)
+                guard try Section.InteriorReceipt.measure(at: source, cancellation: cancellation) == receipt else {
+                    throw fail("A completed room has changed. Resume its conversion from the original ISO.")
+                }
+                let copy = work.appendingPathComponent(room.filename)
+                try FileManager.default.copyItem(at: source, to: copy)
+                guard try Section.InteriorReceipt.measure(at: copy, cancellation: cancellation) == receipt else {
+                    throw fail("The copied original room failed verification.")
+                }
+                let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(receipt))
+                switch room.id {
+                case Section.OriginalInterior.house.id:
+                    index["houseReceipt"] = encoded
+                    index.removeValue(forKey: "houseImportIssue")
+                case Section.OriginalInterior.barber.id: index["barberReceipt"] = encoded
+                default: additional[room.id] = encoded
+                }
+            }
+            index["additionalInteriorReceipts"] = additional
+            let header = try JSONSerialization.data(withJSONObject: index, options: [.sortedKeys, .withoutEscapingSlashes])
+            guard header.count <= ordinaryHeaderLimit else { throw fail("The updated world index exceeds its size limit.") }
+            let candidate = work.appendingPathComponent(Section.receiptName)
+            let output = try newReceipt(candidate)
+            defer { try? output.close() }
+            try writeIndex(header, to: output)
+            let body = UInt64(44 + original.count)
+            try input.seek(toOffset: body)
+            var remaining = UInt64(before.size) - body
+            while remaining > 0 {
+                try check(cancellation)
+                let count = Int(min(remaining, 512 * 1024))
+                try autoreleasepool { try output.write(contentsOf: Section.exact(count, from: input)) }
+                remaining -= UInt64(count)
+            }
+            try output.synchronize()
+            guard let region = try verifyAndPublish(stage: work, root: root, onlyIfEmpty: false, replacing: before,
+                cancellation: cancellation, pagingGeometry: pagingGeometry, verifyPlayableAvatar: true,
+                reusePublishedSectors: true, progress: progress) else {
+                throw fail("The completed rooms could not be published.")
+            }
+            return region
+        }
+        throw fail("No completed rooms are ready for this installation. Resume conversion from the original ISO.")
     }
 
     static func finishStagedUpdate(in store: NativeResourceStore, pagingGeometry: Bool, cancellation: NativeISOExtraction.Cancellation?,

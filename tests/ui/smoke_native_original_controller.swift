@@ -84,7 +84,7 @@ final class Game:HarnessBase {
  enum InstalledWorld {case offline,multiplayer}
  let installedWorld:InstalledWorld?
  let selectDiscOnOpen:Bool,updateCharactersFromDisc:Bool,updateEngineSoundsFromDisc:Bool
- let finishStagedUpdate:Bool
+ let finishStagedUpdate:Bool,finishStagedRoomUpdate:Bool
  let server:ServerAddress,appSettings:NativeAppSettings,network:NativeMultiplayerClient,gameplay:NativeGameplayClient,radio:NativeVehicleRadio,audio:NativeGameAudio
  var weapons:NativeWeaponState,renderer:NativeWorldRenderer?
  var applicationActive=true,presentedViewController:Int?,currentVehicle:Int?,aiming=false
@@ -105,8 +105,11 @@ check(offline.selectDiscOnOpen && offline.updateEngineSoundsFromDisc && offline.
 let update=Game(server:assets,installedWorld:.offline,finishStagedUpdate:true)
 check(update.finishStagedUpdate && !update.selectDiscOnOpen,
       "Explicit offline updates may finish without opening the original ISO picker")
-let hosted=Game(server:assets,networkServer:world,installedWorld:.multiplayer,selectDiscOnOpen:true,finishStagedUpdate:true)
-check(!hosted.selectDiscOnOpen && !hosted.finishStagedUpdate && hosted.renderer?.hostedPopulationConnection?.origin.url == world.url,
+let rooms=Game(server:assets,installedWorld:.offline,finishStagedRoomUpdate:true)
+check(rooms.finishStagedRoomUpdate && !rooms.selectDiscOnOpen && !rooms.finishStagedUpdate,
+      "Completed offline rooms use the installed-resource path without opening Files")
+let hosted=Game(server:assets,networkServer:world,installedWorld:.multiplayer,selectDiscOnOpen:true,finishStagedUpdate:true,finishStagedRoomUpdate:true)
+check(!hosted.selectDiscOnOpen && !hosted.finishStagedUpdate && !hosted.finishStagedRoomUpdate && hosted.renderer?.hostedPopulationConnection?.origin.url == world.url,
       "Hosted installed world uses the selected server for its population data")
 var clock=0.0
 let defs:[NativeOriginalWorldArsenal.Definition]=[

@@ -15,6 +15,7 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
     private var installDiscButton: UIButton!
     private var playDiscButton: UIButton!
     private var finishUpdateButton: UIButton!
+    private var finishRoomUpdateButton: UIButton!
     private var finishRadioButton: UIButton!
     private var updateEngineSoundsButton: UIButton!
     private var updateCharactersButton: UIButton!
@@ -62,6 +63,10 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
         finishUpdateButton.accessibilityIdentifier = "gamefiles.finishOriginalUpdate"
         finishUpdateButton.isHidden = true
         sourceButtons.append(finishUpdateButton)
+        finishRoomUpdateButton = menuButton("FINISH ROOM UPDATE") { [weak self] in self?.openInstalledGame(finishRooms: true) }
+        finishRoomUpdateButton.accessibilityIdentifier = "gamefiles.finishRoomUpdate"
+        finishRoomUpdateButton.isHidden = true
+        sourceButtons.append(finishRoomUpdateButton)
         updateCharactersButton = menuButton("UPDATE ORIGINAL CHARACTERS") { [weak self] in self?.openInstalledGame(updateCharacters: true) }
         updateCharactersButton.accessibilityIdentifier = "gamefiles.updateOriginalCharacters"
         updateCharactersButton.isHidden = true
@@ -100,7 +105,7 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
         finishRadioButton.isHidden = true
         sourceButtons += [radio, finishRadioButton]
         column.addArrangedSubview(panel("INSTALL FROM ORIGINAL ISO", [
-            playDiscButton, finishUpdateButton, installDiscButton, updateCharactersButton, updateEngineSoundsButton,
+            playDiscButton, finishUpdateButton, finishRoomUpdateButton, installDiscButton, updateCharactersButton, updateEngineSoundsButton,
             note("Choose your original San Andreas PC disc image in Files. The playable installation stays on this iPhone."), finishRadioButton, radio
         ]))
         let samp = menuButton("IMPORT SA-MP ADD-ON") { [weak self] in self?.choose(.sampFolder) }
@@ -180,14 +185,17 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
         super.viewWillAppear(animated);active=true
         updateCharactersButton.isHidden = true
         updateEngineSoundsButton.isHidden = true
+        finishRoomUpdateButton.isHidden = true
         let root = NativeResourceStore.shared.root
         DispatchQueue.global(qos: .utility).async {
             let available = NativeISOGeographicSection.hasOlderInstalledCharacterCatalog(in: root)
             let sounds = NativeISOGeographicSection.hasOlderInstalledEngineSounds(in: root)
+            let rooms = NativeISOGeographicSection.hasStagedRoomUpdates(in: root)
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.active else { return }
                 self.updateCharactersButton.isHidden = !available
                 self.updateEngineSoundsButton.isHidden = !sounds
+                self.finishRoomUpdateButton.isHidden = !rooms
             }
         }
         if observer==nil {observer=coordinator.observe{[weak self] state in self?.render(state)}}
@@ -259,11 +267,12 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
         inspection.text=state.inspection?.detail;inspection.isHidden=state.inspection==nil
     }
     private func openInstalledGame(selectDisc: Bool = false, updateCharacters: Bool = false,
-                                   updateSounds: Bool = false, finishUpdate: Bool = false) {
+                                   updateSounds: Bool = false, finishUpdate: Bool = false, finishRooms: Bool = false) {
         guard active, !coordinator.state.busy, presentedViewController == nil else { return }
         let game = NativeGameViewController(server: .installedResources, installedWorld: .offline,
                                             selectDiscOnOpen: selectDisc, updateCharactersFromDisc: updateCharacters,
-                                            updateEngineSoundsFromDisc: updateSounds, finishStagedUpdate: finishUpdate)
+                                            updateEngineSoundsFromDisc: updateSounds, finishStagedUpdate: finishUpdate,
+                                            finishStagedRoomUpdate: finishRooms)
         game.modalPresentationStyle = .fullScreen
         present(game, animated: !menuMotionReduced)
     }
