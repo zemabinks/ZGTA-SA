@@ -7586,7 +7586,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 guard let walkDuration = library.duration(of: walk), let idleDuration = library.duration(of: idle),
                       walkDuration > 0, idleDuration > 0 else { continue }
                 let locomotion: [NativeSkeletalBlend] = [
-                    .init(clip: idle, time: riderTime.truncatingRemainder(dividingBy: idleDuration), weight: 1 - walker.walkBlend),
+                    .init(clip: idle, time: (installedOffline ? installedPopulationSeconds : riderTime).truncatingRemainder(dividingBy: idleDuration), weight: 1 - walker.walkBlend),
                     .init(clip: walk, time: walker.animationTime.truncatingRemainder(dividingBy: walkDuration),
                           weight: walker.walkBlend, zeroSide: true)
                 ]

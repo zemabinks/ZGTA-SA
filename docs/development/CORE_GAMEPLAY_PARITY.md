@@ -59,8 +59,23 @@ and hold behind modal menus. Authored controller/render timing checks cover
 The normal original-character update, five-second confirmation and pause holds,
 resume and cold offline Zip launch passed in Simulator, preserving existing
 resources and save data. A test-only zero-clock-origin assumption was corrected;
-the observed clock stayed unchanged during both holds. Civilian idle phases
-still need their separate pause-ownership correction.
+the observed clock stayed unchanged during both holds.
+
+Offline civilian idle sampling now shares the population gameplay clock; online
+presentation keeps its monotonic clock. The preceding renderer fails the PLAY
+hold regression. The corrected controller/renderer statements pass at
+15/30/60/120 Hz. A normal-menu Simulator trial with retained original Zip
+resources held the sampled original civilian bone palette unchanged through
+a five-second pause, then resumed it. Input was automated without assistance,
+and installed resources and save data were preserved. This checks pause
+ownership, not complete pedestrian animation or retail behavioral parity.
+
+Installed controllers also suspend automatic Metal drawing while resources load.
+The existing gameplay bind resumes it. The combined original-Zip Simulator
+trial recorded zero draws before binding, rendered the original scene, and
+passed the same civilian pause/resume check. Existing browser/legacy startup
+and installed multiplayer admission have focused statement tests; this is
+not a measured startup-time or physical-device performance result.
 
 Offline inventory deadlines now consume admitted gameplay time. The original
 M4 animation and inventory both held mid-reload through a five-second native

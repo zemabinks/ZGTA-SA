@@ -43,6 +43,15 @@ def main():
     draw = renderer.read_text()
     timing = next(line.strip() for line in draw.splitlines() if 'let timing=renderClock.advance(' in line)
     carrier = carrier.replace('// ACTUAL_RENDER_TIMING', timing)
+    carrier = carrier.replace('// ACTUAL_OFFLINE_CLOCK', block(draw, '    func advanceOfflineClock(by seconds: Double)'))
+    idle = next(line.strip().removesuffix(',') for line in draw.splitlines() if '.init(clip: idle, time:' in line)
+    carrier = carrier.replace('// ACTUAL_IDLE_BLEND', 'return ' + idle)
+    view_gate = next(line.strip() for line in source.splitlines() if 'renderer.view.isPaused = installedWorld != nil' in line)
+    carrier = carrier.replace('// ACTUAL_VIEW_GATE', view_gate)
+    begin_walk = block(draw, '    func beginInstalledWalk(')
+    begin_draw = '\n'.join(line.strip() for line in begin_walk.splitlines() if 'view.enableSetNeedsDisplay =' in line or 'view.isPaused =' in line)
+    assert begin_draw, 'Missing installed gameplay render admission'
+    carrier = carrier.replace('// ACTUAL_BEGIN_DRAW', begin_draw)
     with tempfile.TemporaryDirectory(dir=output) as temporary:
         work = Path(temporary)
         (work / 'main.swift').write_text(carrier)

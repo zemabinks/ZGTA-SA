@@ -13,7 +13,26 @@ private final class Carrier {
     var frameClock = NativeGameFrameClock()
     let offlineActionTime = NativeGameplayElapsedClock()
     final class Renderer {
-        var simulated = 0.0, clock = 0.0
+        struct View { var isPaused = false, enableSetNeedsDisplay = true }
+        var view = View()
+        func beginInstalledDraw() {
+            // ACTUAL_BEGIN_DRAW
+        }
+        var simulated = 0.0
+        final class WorldClock {
+            var seconds = 0.0
+            func advance(by seconds: Double) { self.seconds += seconds }
+        }
+        var offlineWorldClock: WorldClock? = WorldClock()
+        var clock: Double { offlineWorldClock?.seconds ?? 0 }
+        var installedPopulationSeconds = 0.0
+        struct Blend { let clip: String, time: Double, weight: Double }
+        func civilianIdle(at now: Double) -> Blend {
+            let riderTime = now, idle = "idle", idleDuration = 2.3
+            struct Walker { let walkBlend = 0.4 }
+            let walker = Walker()
+            // ACTUAL_IDLE_BLEND
+        }
         var renderClock = NativeGameFrameClock()
         var installedOffline = true, offlinePresentationActive = false
         var atmosphereMilliseconds = 0.0
@@ -23,13 +42,18 @@ private final class Carrier {
             // ACTUAL_RENDER_TIMING
             atmosphereMilliseconds += timing.delta * 1000
         }
-        func advanceOfflineClock(by seconds: Double) { clock += seconds }
+        // ACTUAL_OFFLINE_CLOCK
         func move(forward: Float, sideways: Float, turn: Float, delta: Float,
                   running: Bool, lookVertical: Float, lift: Float) {
             calls += 1; simulated += Double(delta)
         }
     }
     var renderer: Renderer? = Renderer()
+    func installView() {
+        if let renderer {
+            // ACTUAL_VIEW_GATE
+        }
+    }
     // ACTUAL_SESSION
     func frame(at time: Double) {
         struct Link { let timestamp: Double }
@@ -53,6 +77,9 @@ private final class Carrier {
             precondition(game.renderer!.calls == 0 && game.renderer!.clock == 0,
                          "Offline physics advanced behind READY TO PLAY")
             precondition(game.renderer!.atmosphereMilliseconds == 0, "Offline render clock advanced behind READY TO PLAY")
+            let readyIdle = game.renderer!.civilianIdle(at: 50)
+            precondition(readyIdle.time == game.renderer!.civilianIdle(at: 55).time,
+                         "Offline civilian idle animation advanced behind PLAY")
             game.play(); game.frame(at: 300)
             game.renderer!.draw(at: 300)
             precondition(abs(game.renderer!.atmosphereMilliseconds - 1000.0 / 60) < 1e-6)
@@ -61,16 +88,22 @@ private final class Carrier {
             game.frame(at: 300 + 1.0 / Double(hz))
             let held = game.renderer!.simulated
             let rendered = game.renderer!.atmosphereMilliseconds
+            let idle = game.renderer!.civilianIdle(at: 300)
+            precondition(abs(idle.time - game.renderer!.clock.truncatingRemainder(dividingBy: 2.3)) < 1e-9)
             game.presentedViewController = 1
             for tick in 0...hz {
                 game.frame(at: 301 + Double(tick) / Double(hz)); game.renderer!.draw(at: 301 + Double(tick) / Double(hz))
             }
             precondition(game.renderer!.simulated == held, "Offline panel advanced physics")
             precondition(game.renderer!.atmosphereMilliseconds == rendered, "Offline panel advanced water/effect clock")
+            precondition(game.renderer!.civilianIdle(at: 305).time == idle.time,
+                         "Offline civilian idle animation advanced behind a menu")
             game.presentedViewController = nil; game.frame(at: 400)
             game.renderer!.draw(at: 400)
             precondition(abs(game.renderer!.atmosphereMilliseconds - rendered - 1000.0 / 60) < 1e-6)
             precondition(abs(game.renderer!.simulated - held - 1.0 / 60) < 1e-6)
+            precondition(game.renderer!.civilianIdle(at: 400).time > idle.time,
+                         "Offline civilian idle did not resume with admitted gameplay")
             game.applicationActive = false; game.frame(at: 401)
             game.renderer!.draw(at: 401)
             let background = game.renderer!.simulated
@@ -79,6 +112,16 @@ private final class Carrier {
             game.renderer!.draw(at: 500)
             precondition(abs(game.renderer!.atmosphereMilliseconds - backgroundRender - 1000.0 / 60) < 1e-6)
             precondition(abs(game.renderer!.simulated - background - 1.0 / 60) < 1e-6)
+        }
+        for destination: Carrier.InstalledWorld? in [.offline, .multiplayer, nil] {
+            let loading = Carrier(); loading.installedWorld = destination; loading.installView()
+            precondition(loading.renderer!.view.isPaused == (destination != nil),
+                         "Installed loading must suspend automatic Metal drawing; browser/legacy stays live")
+            if destination != nil {
+                loading.renderer!.beginInstalledDraw()
+                precondition(!loading.renderer!.view.isPaused && !loading.renderer!.view.enableSetNeedsDisplay,
+                             "Installed gameplay must restore automatic rendering after binding")
+            }
         }
         let loading = Carrier(); loading.waitingForInstalledPlay = false
         loading.frame(at: 0); precondition(loading.renderer!.calls == 0)
@@ -91,10 +134,12 @@ private final class Carrier {
         precondition(multiplayer.renderer!.atmosphereMilliseconds > 0)
         precondition(multiplayer.renderer!.calls == 2 && multiplayer.renderer!.clock == 0,
                      "Offline gate changed multiplayer pre-spawn stepping")
+        precondition(multiplayer.renderer!.civilianIdle(at: 50).time != multiplayer.renderer!.civilianIdle(at: 55).time,
+                     "Offline idle clock changed multiplayer presentation")
         let regular = Carrier(); regular.installedWorld = nil
         regular.frame(at: 0); precondition(regular.renderer!.calls == 1)
         let preparing = Carrier(); preparing.installedWorldReady = false; preparing.frame(at: 0)
         precondition(preparing.renderer!.calls == 0)
-        print("PASS actual offline loading/PLAY/panel/focus physics and render timing at 15/30/60/120 Hz, bounded resume, multiplayer and legacy controls")
+        print("PASS actual offline loading/PLAY/panel/focus physics, civilian idle and render timing at 15/30/60/120 Hz, bounded resume, multiplayer and legacy controls")
     }
 }

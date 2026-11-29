@@ -380,6 +380,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         if installedWorld != nil { gameHUD.useOriginalGameplayMedia(tiles:[:]) }
         view.backgroundColor = .black
         if let renderer {
+            renderer.view.isPaused = installedWorld != nil
             renderer.view.accessibilityIdentifier = "gameplay.world"
             renderer.server = installedWorld == nil ? server : nil
             if network.legacy != nil {renderer.networkInterior=0}
