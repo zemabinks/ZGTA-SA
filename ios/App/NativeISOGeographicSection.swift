@@ -1953,6 +1953,7 @@ enum NativeISOGeographicSection {
     /// Normal completion and crash recovery share all manifest, digest, model,
     /// collision and dependency checks. The primary is the sole commit point.
     private static func verifyAndPublish(stage: URL, root: URL, onlyIfEmpty: Bool,
+                                         replacing installed: NativeRawResourceFileStamp? = nil,
                                          cancellation: NativeISOExtraction.Cancellation?, pagingGeometry: Bool,
                                          verifyPlayableAvatar: Bool = false, progress: (String) -> Void = { _ in }) throws -> Section.Region? {
         let source = stage.appendingPathComponent(Section.receiptName)
@@ -2008,10 +2009,36 @@ enum NativeISOGeographicSection {
         defer { Darwin.close(lock) }
         try check(cancellation)
         if onlyIfEmpty, try exists(target) { return nil }
+        if let installed, try installedReceiptStamp(at: target) != installed {
+            throw fail("The installed world changed while finishing this update. Return to Game Files and retry.")
+        }
         for (pending, published) in unpublished {
             guard Darwin.rename(pending.path, published.path) == 0 else { throw posixError() }
         }
         guard Darwin.rename(source.path, target.path) == 0 else { throw posixError() }
+        return region
+    }
+
+    private static func installedReceiptStamp(at url: URL) throws -> NativeRawResourceFileStamp? {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else {
+            if errno == ENOENT { return nil }
+            throw posixError()
+        }
+        guard info.st_mode & S_IFMT == S_IFREG else { throw fail("The installed world receipt is unavailable.") }
+        return NativeRawResourceFileStamp(info)
+    }
+
+    static func finishStagedUpdate(in store: NativeResourceStore, pagingGeometry: Bool, cancellation: NativeISOExtraction.Cancellation?,
+                                   loadingArtwork: ((LoadingArtwork) -> Void)?, progress: ((String) -> Void)?) throws -> Section.Region {
+        let target = store.root.appendingPathComponent(Section.receiptName)
+        guard let installed = try installedReceiptStamp(at: target) else {
+            throw fail("The installed world is unavailable. Return to Game Files to recover the installation.")
+        }
+        guard let region = try recoverStagedInstallation(in: store, pagingGeometry: pagingGeometry, requirePlayableWorld: true,
+            replacing: installed, cancellation: cancellation, loadingArtwork: loadingArtwork, progress: progress ?? { _ in }) else {
+            throw fail("There is no completed world update to finish. Return to Game Files for available actions.")
+        }
         return region
     }
 
@@ -2030,11 +2057,13 @@ enum NativeISOGeographicSection {
     private static func recoverStagedInstallation(in store: NativeResourceStore, pagingGeometry: Bool,
                                                    matchingSource: ResumeInput? = nil,
                                                    requirePlayableWorld: Bool = false,
+                                                   replacing installed: NativeRawResourceFileStamp? = nil,
                                                    cancellation: NativeISOExtraction.Cancellation? = nil,
                                                    loadingArtwork: ((LoadingArtwork) -> Void)? = nil,
                                                    progress: (String) -> Void = { _ in }) throws -> Section.Region? {
         let root = store.root, target = root.appendingPathComponent(Section.receiptName)
-        if matchingSource == nil, try exists(target) { return nil }
+        let onlyIfEmpty = matchingSource == nil && installed == nil
+        if onlyIfEmpty, try exists(target) { return nil }
         let verifyPlayableWorld = matchingSource != nil || requirePlayableWorld
         let staging = root.appendingPathComponent("staging", isDirectory: true)
         var lastIssue: Error?
@@ -2047,7 +2076,10 @@ enum NativeISOGeographicSection {
             do { lock = try lockedDirectory(stage, wait: false) }
             catch let error as NSError where error.domain == NSPOSIXErrorDomain && (error.code == Int(EWOULDBLOCK) || error.code == Int(ENOENT)) { continue }
             defer { Darwin.close(lock) }
-            if matchingSource == nil, try exists(target) { return nil }
+            if onlyIfEmpty, try exists(target) { return nil }
+            if let installed, try installedReceiptStamp(at: target) != installed {
+                throw fail("The installed world changed while finishing this update. Return to Game Files and retry.")
+            }
             if verifyPlayableWorld {
                 // Only the complete conversion records carry this source stamp.
                 guard let saved = stagedResumeSource(stage),
@@ -2072,7 +2104,7 @@ enum NativeISOGeographicSection {
                 } else if verifyPlayableWorld {
                     progress("Resuming verification of the original world sectors…")
                 }
-                let region = try verifyAndPublish(stage: stage, root: root, onlyIfEmpty: matchingSource == nil,
+                let region = try verifyAndPublish(stage: stage, root: root, onlyIfEmpty: onlyIfEmpty, replacing: installed,
                     cancellation: cancellation, pagingGeometry: pagingGeometry, verifyPlayableAvatar: verifyPlayableWorld,
                     progress: progress)
                 if verifyPlayableWorld, region != nil { try? FileManager.default.removeItem(at: stage) }

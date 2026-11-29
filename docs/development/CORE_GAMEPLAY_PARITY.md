@@ -74,6 +74,13 @@ and assembly releases the staging archive when conversion is complete.
 If the first fingerprint scan is interrupted, the archive can still be
 reused with the same ISO file identity.
 
+When an active offline world and a completed update are both present, Game
+Files offers **Finish Offline Update** alongside **Play Offline**. The update
+verifies its world, sector and interior data locally. It activates the new
+receipt only if the installed receipt is still the one present when the
+player started the update. Ordinary offline play keeps opening the active
+world until the player chooses to finish the update.
+
 Assembly can rebuild a damaged pack from its retained converted files.
 A fault test used 33 original sectors in two packs. An invalid marker and a
 same-size overwrite each rebuilt the last pack without rewriting the

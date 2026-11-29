@@ -8,6 +8,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private enum OfflineSaveState { case disabled, waitingForFrame, ready }
     let installedWorld: InstalledWorld?
     private let selectDiscOnOpen: Bool
+    private let finishStagedUpdate: Bool
     private let updateEngineSoundsFromDisc: Bool
     private let updateCharactersFromDisc: Bool
     private var didOpenDiscPicker = false
@@ -335,8 +336,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     init(server: ServerAddress, settings: NativeAppSettings = .shared,
          networkServer: ServerAddress? = nil, networkSession: URLSession = .shared,
          flavor: NativeMultiplayerClient.Flavor = .selfHost, legacy:NativeLegacyWorldConnection?=nil,
-         installedWorld: InstalledWorld? = nil, selectDiscOnOpen: Bool = false, updateCharactersFromDisc: Bool = false, updateEngineSoundsFromDisc: Bool = false) {
+         installedWorld: InstalledWorld? = nil, selectDiscOnOpen: Bool = false, updateCharactersFromDisc: Bool = false,
+         updateEngineSoundsFromDisc: Bool = false, finishStagedUpdate: Bool = false) {
         self.installedWorld = installedWorld
+        self.finishStagedUpdate = finishStagedUpdate && installedWorld == .offline
         self.updateEngineSoundsFromDisc = updateEngineSoundsFromDisc && installedWorld == .offline
         self.selectDiscOnOpen = (selectDiscOnOpen || updateCharactersFromDisc || updateEngineSoundsFromDisc) && installedWorld == .offline
         self.updateCharactersFromDisc = updateCharactersFromDisc && installedWorld == .offline
@@ -693,11 +696,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let updateSounds = updateEngineSoundsFromDisc
         let updateCharacters = updateCharactersFromDisc
         let installsFullWorld = !updateCharacters && !updateSounds
+        let finishingUpdate = url == nil && finishStagedUpdate
         let offline = installedWorld == .offline
         installation = operation
         installationIssue = nil
         status.text = url == nil ? "OPENING INSTALLED STREETS" : "OPENING ORIGINAL DISC"
-        worldLoading.show(title: url == nil ? "LOADING SAN ANDREAS" : "INSTALLING GAME FILES",
+        worldLoading.show(title: url == nil && !finishingUpdate ? "LOADING SAN ANDREAS" : "INSTALLING GAME FILES",
                           detail: url == nil ? "Checking your saved installation…" : "Reading your original disc…")
         Self.installationQueue.async { [weak self] in
             let showArtwork: (NativeISOGeographicSection.LoadingArtwork) -> Void = { [weak self] artwork in
@@ -734,7 +738,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                             cancellation: operation, progress: progress)
                     }
                     guard let installed = try NativeISORegionInstallation.loadWalkingCoverage(from: store, pagingGeometry: true,
-                        requirePlayableRecovery: true,
+                        requirePlayableRecovery: true, finishingStagedUpdate: finishingUpdate,
                         cancellation: operation, loadingArtwork: showArtwork, progress: progress, onMissingExtension: { issue in
                         warning = "Some installed streets need repair. " + issue.localizedDescription
                     }) else { throw NativeISOExtraction.Failure.invalid("Select your original San Andreas PC disc image to install the streets and character on this device.") }

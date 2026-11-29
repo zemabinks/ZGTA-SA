@@ -14,6 +14,7 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
     private var developmentButton:UIButton!,installedButton:UIButton!,verifyButton:UIButton!,cancelButton:UIButton!,verifyRawButton:UIButton!,checkNavigationButton:UIButton!
     private var installDiscButton: UIButton!
     private var playDiscButton: UIButton!
+    private var finishUpdateButton: UIButton!
     private var updateEngineSoundsButton: UIButton!
     private var updateCharactersButton: UIButton!
     private var sampRetailTexturesButton: UIButton!
@@ -56,6 +57,10 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
         playDiscButton.accessibilityIdentifier = "gamefiles.playOriginalDisc"
         playDiscButton.isHidden = true
         sourceButtons.append(playDiscButton)
+        finishUpdateButton = menuButton("FINISH OFFLINE UPDATE") { [weak self] in self?.openInstalledGame(finishUpdate: true) }
+        finishUpdateButton.accessibilityIdentifier = "gamefiles.finishOriginalUpdate"
+        finishUpdateButton.isHidden = true
+        sourceButtons.append(finishUpdateButton)
         updateCharactersButton = menuButton("UPDATE ORIGINAL CHARACTERS") { [weak self] in self?.openInstalledGame(updateCharacters: true) }
         updateCharactersButton.accessibilityIdentifier = "gamefiles.updateOriginalCharacters"
         updateCharactersButton.isHidden = true
@@ -91,7 +96,8 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
         radio.accessibilityIdentifier = "gamefiles.installRadio"
         sourceButtons.append(radio)
         column.addArrangedSubview(panel("INSTALL FROM ORIGINAL ISO", [
-            playDiscButton, installDiscButton, updateCharactersButton, updateEngineSoundsButton, note("Choose your original San Andreas PC disc image in Files. The playable installation stays on this iPhone."), radio
+            playDiscButton, finishUpdateButton, installDiscButton, updateCharactersButton, updateEngineSoundsButton,
+            note("Choose your original San Andreas PC disc image in Files. The playable installation stays on this iPhone."), radio
         ]))
         let samp = menuButton("IMPORT SA-MP ADD-ON") { [weak self] in self?.choose(.sampFolder) }
         samp.accessibilityIdentifier = "gamefiles.importSAMPAddOn"
@@ -211,10 +217,10 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
         let installedWorld = FileManager.default.fileExists(atPath: world.path)
         let pending = state.busy ? .none : NativeISOGeographicSection.pendingInstallation(in: root)
         let resumableWorld = !installedWorld && pending == .readyToPublish
-        let resumeFromDisc = pending != .none && !resumableWorld
-        installDiscButton.setTitle(resumeFromDisc ? "RESUME WITH ORIGINAL ISO" : "IMPORT ORIGINAL ISO", for: .normal)
+        installDiscButton.setTitle(pending == .needsOriginalDisc ? "RESUME WITH ORIGINAL ISO" : "IMPORT ORIGINAL ISO", for: .normal)
         playDiscButton.setTitle(resumableWorld ? "RESUME INSTALLATION" : "PLAY OFFLINE", for: .normal)
         playDiscButton.isHidden = !installedWorld && !resumableWorld
+        finishUpdateButton.isHidden = !installedWorld || pending != .readyToPublish
         for button in sourceButtons {button.isEnabled = !state.busy}
         sampRetailTexturesButton.isHidden = !NativeSAMPInstalledAddOn.hasSavedAddOn
         installedButton.isEnabled = !state.busy && resources.hasPlayableInstallation
@@ -247,10 +253,12 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
         result.textColor=state.failed ? UIColor(red:1,green:0.65,blue:0.55,alpha:1):.white
         inspection.text=state.inspection?.detail;inspection.isHidden=state.inspection==nil
     }
-    private func openInstalledGame(selectDisc: Bool = false, updateCharacters: Bool = false, updateSounds: Bool = false) {
+    private func openInstalledGame(selectDisc: Bool = false, updateCharacters: Bool = false,
+                                   updateSounds: Bool = false, finishUpdate: Bool = false) {
         guard active, !coordinator.state.busy, presentedViewController == nil else { return }
         let game = NativeGameViewController(server: .installedResources, installedWorld: .offline,
-                                            selectDiscOnOpen: selectDisc, updateCharactersFromDisc: updateCharacters, updateEngineSoundsFromDisc:updateSounds)
+                                            selectDiscOnOpen: selectDisc, updateCharactersFromDisc: updateCharacters,
+                                            updateEngineSoundsFromDisc: updateSounds, finishStagedUpdate: finishUpdate)
         game.modalPresentationStyle = .fullScreen
         present(game, animated: !menuMotionReduced)
     }

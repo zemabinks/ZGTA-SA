@@ -732,9 +732,14 @@ enum NativeISORegionInstallation {
 
     static func loadWalkingCoverage(from store: NativeResourceStore, pagingGeometry: Bool = false,
                                     requirePlayableRecovery: Bool = false,
+                                    finishingStagedUpdate: Bool = false,
                                     cancellation: NativeISOExtraction.Cancellation? = nil,
                                     loadingArtwork: ((NativeISOGeographicSection.LoadingArtwork) -> Void)? = nil,
                                     progress: ((String) -> Void)? = nil, onMissingExtension: ((Error) -> Void)? = nil) throws -> Region? {
+        if finishingStagedUpdate {
+            return try NativeISOGeographicSection.finishStagedUpdate(in: store, pagingGeometry: pagingGeometry,
+                cancellation: cancellation, loadingArtwork: loadingArtwork, progress: progress)
+        }
         var initial = try read(store.root.appendingPathComponent(receiptName), cancellation: cancellation, retainingDictionaries: true,
                                pagingGeometry: pagingGeometry, published: true)
         if initial == nil {
