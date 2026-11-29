@@ -51,6 +51,7 @@ final class CanopySpy {
 struct CanopyDispatch {
     var flightCanopyMesh:Int?=1
     var flightCanopyActor:CanopySpy?=CanopySpy()
+    var canopyActor:CanopySpy? { flightCanopyActor }
     var skeletalLibrary:NativeSkeletalAnimationLibrary?
     var flightCanopyPoses:[String:Double]=["remote":3.75]
     var flightCanopyLanded:[String:Double]=[:]

@@ -9,6 +9,7 @@ if str(_ZGTA_ROOT) not in _zgta_sys.path: _zgta_sys.path.insert(0, str(_ZGTA_ROO
 
 from pathlib import Path
 import argparse, hashlib, json, os, subprocess, tempfile, time
+from tests.resources.smoke_native_actor_selection import extract
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -46,8 +47,8 @@ def main():
     call = call.replace('UIApplication.shared.applicationState == .active && view.window != nil', 'active')
     assert 'UIApplication' not in call
     canopy_start = renderer.index('        let targets=canopySamples.isEmpty ? [flight.canopy]:canopySamples')
-    canopy_end = renderer.index('        if let canopy=flight.canopy,let posed=',canopy_start)
-    canopy_dispatch = renderer[canopy_start:canopy_end]
+    targets_end = renderer.index('\n', canopy_start)
+    canopy_dispatch = renderer[canopy_start:targets_end] + '\n' + extract(renderer[targets_end:], '        for target in targets {')
     harness = paths[9].read_text().replace('// ACTUAL_CANOPY_DISPATCH',canopy_dispatch)
     results = []
     with tempfile.TemporaryDirectory(prefix='gate-',dir=out) as directory:
