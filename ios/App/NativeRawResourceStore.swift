@@ -293,92 +293,98 @@ final class NativeRawResourceStore {
                                      progress:@escaping(NativeResourceStore.Progress)->Void,completion:@escaping(Result<Snapshot,Error>)->Void)->Operation{
         perform(cancellation: cancellation, progress:progress,completion:completion){operation,update in
             guard source.isFileURL else{throw Failure.invalid("Choose your original local ISO in Files")}
-            let source=source.resolvingSymlinksInPath(),before=try self.sourceStamp(source)
-            guard before.size<=64*1024*1024*1024,source.lastPathComponent.utf8.count<=1024 else{throw Failure.invalid("The original source exceeds the supported bounded ISO size or name")}
-            let sourceID: String
-            if let identifiedISO, identifiedISO.stamp == before {
-                sourceID = identifiedISO.sha256
-                update(.init(phase:"Using verified original ISO", completedFiles:1, totalFiles:1,
-                             completedBytes:before.size, totalBytes:before.size, currentPath:source.lastPathComponent))
-            } else {
-                let identified=try self.hash(source,operation:operation){count in update(.init(phase:"Identifying original ISO",completedFiles:0,totalFiles:1,completedBytes:count,totalBytes:before.size,currentPath:source.lastPathComponent))}
-                guard identified.0 == before.size else { throw Failure.invalid("The ISO changed while it was being identified") }
-                if let identifiedISO, identifiedISO.sha256 != identified.1 {
-                    throw Failure.invalid("The selected ISO no longer matches the disc used to install the world.")
+            let sourceName = source.lastPathComponent
+            guard sourceName.utf8.count <= 1024 else { throw Failure.invalid("The original source filename is too long.") }
+            return try NativeISOExtraction.withCoordinatedRead(of: source) { coordinatedURL in
+                try operation.check()
+                let file = coordinatedURL.resolvingSymlinksInPath()
+                let before = try self.sourceStamp(file)
+                guard before.size<=64*1024*1024*1024 else{throw Failure.invalid("The original source exceeds the supported ISO size")}
+                let sourceID: String
+                if let identifiedISO, identifiedISO.stamp == before {
+                    sourceID = identifiedISO.sha256
+                    update(.init(phase:"Using verified original ISO", completedFiles:1, totalFiles:1,
+                                 completedBytes:before.size, totalBytes:before.size, currentPath:sourceName))
+                } else {
+                    let identified=try self.hash(file,operation:operation){count in update(.init(phase:"Identifying original ISO",completedFiles:0,totalFiles:1,completedBytes:count,totalBytes:before.size,currentPath:sourceName))}
+                    guard identified.0 == before.size else { throw Failure.invalid("The ISO changed while it was being identified") }
+                    if let identifiedISO, identifiedISO.sha256 != identified.1 {
+                        throw Failure.invalid("The selected ISO no longer matches the disc used to install the world.")
+                    }
+                    sourceID = identified.1
                 }
-                sourceID = identified.1
-            }
-            guard try self.sourceStamp(source)==before else{throw Failure.invalid("The ISO changed while it was being identified")}
-            var catalogue=try self.loadCatalogue()
-            guard catalogue.sources[sourceID] != nil || catalogue.sources.count<128 else{throw Failure.invalid("Raw resource storage has reached its supported source count")}
-            if let id=catalogue.sources[sourceID]{
-                do{
-                    let stage=try self.generation(id),receipt=try self.receipt(at:stage,sourceID:sourceID)
-                    try self.verify(receipt,at:stage,operation:operation,update:update);try operation.check()
-                    if catalogue.activeSourceID != sourceID{catalogue.activeSourceID=sourceID;try self.commit(catalogue)}
-                    var snapshot=try self.retained(catalogue);snapshot.verified=true;return snapshot
-                }catch{try operation.check()} // Re-extract a corrupt saved generation; never reuse it silently.
-            }
-            let previousRadio = self.pendingRadio(in: catalogue)
-            if let previousRadio, previousRadio.sourceID == sourceID {
-                do { return try self.finishRadio(previousRadio, catalogue: catalogue, operation: operation, update: update) }
-                catch Failure.invalid { try operation.check() } // A changed checkpoint needs its original source again.
-            }
-            let input=try self.extractor.open(source,operation.cancellation)
-            var seen=Set<String>();let members=input.members
-            guard !members.isEmpty,members.count<=10000 else{throw Failure.invalid("No bounded raw game-resource selection was found")}
-            for item in members{guard Self.validPath(item.path),seen.insert(item.path.lowercased()).inserted,item.bytes<=UInt64(UInt32.max) else{throw Failure.invalid("Ambiguous raw resource destination: "+item.path)}}
-            let total=members.reduce(Int64(0)){$0+Int64($1.bytes)};guard total<=32*1024*1024*1024 else{throw Failure.invalid("Raw extraction exceeds its output byte bound")}
-            let id=UUID().uuidString
-            let stage = self.root.appendingPathComponent(self.storesRadio ? "generations/" + id : "staging/" + id + ".partial", isDirectory: true)
-            try self.files.createDirectory(at:stage,withIntermediateDirectories:false);var moved:URL?, retainRadio = false
-            defer {
-                if !retainRadio { try? self.files.removeItem(at: stage) }
-                if let moved { try? self.removeUnleasedGeneration(moved.lastPathComponent) }
-            }
-            try input.extract(stage.appendingPathComponent("files",isDirectory:true)){value in
-                update(.init(phase:"Extracting original raw resources",completedFiles:Int(value.completedFiles),totalFiles:Int(value.totalFiles),completedBytes:Int64(value.completedBytes),totalBytes:Int64(value.totalBytes),currentPath:value.path))
-            }
-            // Resolve Windows names while the new extraction is locked. On a
-            // case-insensitive volume, opening an alias succeeds without
-            // revealing the spelling needed for strict traversal on resume.
-            var extracted = ExtractedNames()
-            if self.storesRadio {
-                let records = try members.map { item in
-                    let (_, storedPath) = try self.extractedResource(item.path, at: stage, names: &extracted)
-                    let descriptor = try NativeRawResourceFileIO.openResource(root: self.root, generation: id, path: storedPath)
-                    defer { Darwin.close(descriptor) }
-                    let stamp = try NativeRawResourceFileStamp.read(descriptor)
-                    guard stamp.size == Int64(item.bytes) else { throw Failure.invalid("Raw resource size mismatch: " + item.path) }
-                    return PendingRadio.File(path: storedPath, group: item.group, source: Int(item.source.rawValue), stamp: stamp)
+                guard try self.sourceStamp(file)==before else{throw Failure.invalid("The ISO changed while it was being identified")}
+                var catalogue=try self.loadCatalogue()
+                guard catalogue.sources[sourceID] != nil || catalogue.sources.count<128 else{throw Failure.invalid("Raw resource storage has reached its supported source count")}
+                if let id=catalogue.sources[sourceID]{
+                    do{
+                        let stage=try self.generation(id),receipt=try self.receipt(at:stage,sourceID:sourceID)
+                        try self.verify(receipt,at:stage,operation:operation,update:update);try operation.check()
+                        if catalogue.activeSourceID != sourceID{catalogue.activeSourceID=sourceID;try self.commit(catalogue)}
+                        var snapshot=try self.retained(catalogue);snapshot.verified=true;return snapshot
+                    }catch{try operation.check()} // Re-extract a corrupt saved generation; never reuse it silently.
                 }
-                guard Self.validRadioPaths(records.map(\.path)), try self.sourceStamp(source) == before else {
-                    throw Failure.invalid("The original radio selection or ISO changed during extraction.")
+                let previousRadio = self.pendingRadio(in: catalogue)
+                if let previousRadio, previousRadio.sourceID == sourceID {
+                    do { return try self.finishRadio(previousRadio, catalogue: catalogue, operation: operation, update: update) }
+                    catch Failure.invalid { try operation.check() } // A changed checkpoint needs its original source again.
                 }
-                let pending = PendingRadio(generation: id, sourceID: sourceID, sourceName: source.lastPathComponent,
-                                           sourceBytes: before.size, files: records)
-                try JSONEncoder().encode(pending).write(to: self.pendingRadioURL, options: .atomic)
-                retainRadio = true
-                if let previousRadio { try? self.removeUnleasedGeneration(previousRadio.generation) }
-                return try self.finishRadio(pending, catalogue: catalogue, operation: operation, update: update)
+                let input=try self.extractor.open(file,operation.cancellation)
+                var seen=Set<String>();let members=input.members
+                guard !members.isEmpty,members.count<=10000 else{throw Failure.invalid("No bounded raw game-resource selection was found")}
+                for item in members{guard Self.validPath(item.path),seen.insert(item.path.lowercased()).inserted,item.bytes<=UInt64(UInt32.max) else{throw Failure.invalid("Ambiguous raw resource destination: "+item.path)}}
+                let total=members.reduce(Int64(0)){$0+Int64($1.bytes)};guard total<=32*1024*1024*1024 else{throw Failure.invalid("Raw extraction exceeds its output byte bound")}
+                let id=UUID().uuidString
+                let stage = self.root.appendingPathComponent(self.storesRadio ? "generations/" + id : "staging/" + id + ".partial", isDirectory: true)
+                try self.files.createDirectory(at:stage,withIntermediateDirectories:false);var moved:URL?, retainRadio = false
+                defer {
+                    if !retainRadio { try? self.files.removeItem(at: stage) }
+                    if let moved { try? self.removeUnleasedGeneration(moved.lastPathComponent) }
+                }
+                try input.extract(stage.appendingPathComponent("files",isDirectory:true)){value in
+                    update(.init(phase:"Extracting original raw resources",completedFiles:Int(value.completedFiles),totalFiles:Int(value.totalFiles),completedBytes:Int64(value.completedBytes),totalBytes:Int64(value.totalBytes),currentPath:value.path))
+                }
+                // Resolve Windows names while the new extraction is locked. On a
+                // case-insensitive volume, opening an alias succeeds without
+                // revealing the spelling needed for strict traversal on resume.
+                var extracted = ExtractedNames()
+                if self.storesRadio {
+                    let records = try members.map { item in
+                        let (_, storedPath) = try self.extractedResource(item.path, at: stage, names: &extracted)
+                        let descriptor = try NativeRawResourceFileIO.openResource(root: self.root, generation: id, path: storedPath)
+                        defer { Darwin.close(descriptor) }
+                        let stamp = try NativeRawResourceFileStamp.read(descriptor)
+                        guard stamp.size == Int64(item.bytes) else { throw Failure.invalid("Raw resource size mismatch: " + item.path) }
+                        return PendingRadio.File(path: storedPath, group: item.group, source: Int(item.source.rawValue), stamp: stamp)
+                    }
+                    guard Self.validRadioPaths(records.map(\.path)), try self.sourceStamp(file) == before else {
+                        throw Failure.invalid("The original radio selection or ISO changed during extraction.")
+                    }
+                    let pending = PendingRadio(generation: id, sourceID: sourceID, sourceName: sourceName,
+                                               sourceBytes: before.size, files: records)
+                    try JSONEncoder().encode(pending).write(to: self.pendingRadioURL, options: .atomic)
+                    retainRadio = true
+                    if let previousRadio { try? self.removeUnleasedGeneration(previousRadio.generation) }
+                    return try self.finishRadio(pending, catalogue: catalogue, operation: operation, update: update)
+                }
+                var resources:[Resource]=[],done:Int64=0
+                for (index,item) in members.enumerated(){
+                    try operation.check();let (path,storedPath)=try self.extractedResource(item.path,at:stage,names:&extracted),actual=try self.hash(path,operation:operation)
+                    guard actual.0==Int64(item.bytes) else{throw Failure.invalid("Raw resource size mismatch: "+item.path)}
+                    resources.append(.init(path:storedPath,bytes:actual.0,sha256:actual.1,group:item.group,source:Int(item.source.rawValue)))
+                    done+=actual.0;update(.init(phase:"Checking extracted raw resources",completedFiles:index+1,totalFiles:members.count,completedBytes:done,totalBytes:total,currentPath:item.path))
+                }
+                guard try self.sourceStamp(file)==before else{throw Failure.invalid("The original ISO changed during extraction; retry with an unchanged source")}
+                let receipt=Receipt(schema:1,profile:"zgta-raw-resources-v1",selectionIdentity:self.extractor.identity,sourceID:sourceID,sourceBytes:before.size,sourceName:sourceName,contentID:Self.contentID(resources),resources:resources)
+                try JSONEncoder().encode(receipt).write(to:stage.appendingPathComponent("raw-resources.json"),options:.atomic)
+                _=try self.receipt(at:stage,sourceID:sourceID);try operation.check()
+                let destination=self.root.appendingPathComponent("generations/"+id,isDirectory:true)
+                try self.files.moveItem(at:stage,to:destination);moved=destination
+                let prior=catalogue.sources[sourceID];catalogue.sources[sourceID]=id;catalogue.activeSourceID=sourceID
+                try operation.check();try self.commit(catalogue);moved=nil
+                if let prior,prior != id{try? self.removeUnleasedGeneration(prior)}
+                var snapshot=try self.retained(catalogue);snapshot.verified=true;return snapshot
             }
-            var resources:[Resource]=[],done:Int64=0
-            for (index,item) in members.enumerated(){
-                try operation.check();let (path,storedPath)=try self.extractedResource(item.path,at:stage,names:&extracted),actual=try self.hash(path,operation:operation)
-                guard actual.0==Int64(item.bytes) else{throw Failure.invalid("Raw resource size mismatch: "+item.path)}
-                resources.append(.init(path:storedPath,bytes:actual.0,sha256:actual.1,group:item.group,source:Int(item.source.rawValue)))
-                done+=actual.0;update(.init(phase:"Checking extracted raw resources",completedFiles:index+1,totalFiles:members.count,completedBytes:done,totalBytes:total,currentPath:item.path))
-            }
-            guard try self.sourceStamp(source)==before else{throw Failure.invalid("The original ISO changed during extraction; retry with an unchanged source")}
-            let receipt=Receipt(schema:1,profile:"zgta-raw-resources-v1",selectionIdentity:self.extractor.identity,sourceID:sourceID,sourceBytes:before.size,sourceName:source.lastPathComponent,contentID:Self.contentID(resources),resources:resources)
-            try JSONEncoder().encode(receipt).write(to:stage.appendingPathComponent("raw-resources.json"),options:.atomic)
-            _=try self.receipt(at:stage,sourceID:sourceID);try operation.check()
-            let destination=self.root.appendingPathComponent("generations/"+id,isDirectory:true)
-            try self.files.moveItem(at:stage,to:destination);moved=destination
-            let prior=catalogue.sources[sourceID];catalogue.sources[sourceID]=id;catalogue.activeSourceID=sourceID
-            try operation.check();try self.commit(catalogue);moved=nil
-            if let prior,prior != id{try? self.removeUnleasedGeneration(prior)}
-            var snapshot=try self.retained(catalogue);snapshot.verified=true;return snapshot
         }
     }
     private func extractedResource(_ name: String, at stage: URL, names: inout ExtractedNames) throws -> (URL, String) {

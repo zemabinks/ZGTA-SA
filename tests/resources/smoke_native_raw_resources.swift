@@ -12,14 +12,45 @@ private final class Counter {
     func increment(){lock.lock();count+=1;lock.unlock()}
     var value:Int{lock.lock();defer{lock.unlock()};return count}
 }
+private final class DiscPresenter: NSObject, NSFilePresenter {
+    let presentedItemURL: URL?
+    let presentedItemOperationQueue = OperationQueue()
+    let contents: Data
+    private let lock = NSLock()
+    private var accessGranted = false
+    let readCount = Counter()
+
+    init(url: URL, contents: Data) {
+        presentedItemURL = url
+        self.contents = contents
+        super.init()
+        presentedItemOperationQueue.maxConcurrentOperationCount = 1
+    }
+
+    func relinquishPresentedItem(toReader reader: @escaping ((() -> Void)?) -> Void) {
+        precondition((try? contents.write(to: presentedItemURL!, options: .atomic)) != nil)
+        readCount.increment()
+        lock.lock(); accessGranted = true; lock.unlock()
+        reader { [self] in
+            lock.lock(); accessGranted = false; lock.unlock()
+        }
+    }
+
+    func requireRead() throws {
+        lock.lock(); defer { lock.unlock() }
+        guard accessGranted else { throw FixtureError.failed }
+    }
+}
 private func fixtureExtractor(_ counter:Counter,fail:Bool=false,duplicate:Bool=false,slow:Bool=false,physicalCaseAliases:Bool=false,
-                              radio:Bool=false,cancelAfterExtraction:Bool=false)->NativeRawResourceStore.Extractor{
+                              radio:Bool=false,cancelAfterExtraction:Bool=false, requireRead: (() throws -> Void)? = nil)->NativeRawResourceStore.Extractor{
     .init(identity: radio ? NativeRawResourceStore.Extractor.originalRadio.identity : "authored-raw-fixture-v1"){_,token in
+        try requireRead?()
         counter.increment()
         let paths = radio ? ["audio/config/strmpaks.dat", "audio/config/traklkup.dat", "AUDIO/STREAMS/CH"] :
             (duplicate ? ["audio/STREAMS/AUTHORED","AUDIO/streams/authored"]:["anim/authored.ifp","data/authored.dat","audio/CONFIG/Authored.dat","AUDIO/STREAMS/AUTHORED"])
         let members=paths.enumerated().map{NativeISOExtraction.Entry(index:$0.offset,path:$0.element,group:$0.element.components(separatedBy:"/")[0],bytes:UInt64(Data($0.element.utf8).count),source:.cabinet)}
         return .init(members:members,extract:{stage,update in
+            try requireRead?()
             try FileManager.default.createDirectory(at:stage,withIntermediateDirectories:false)
             for (index,item) in members.enumerated(){
                 if token.isCancelled{throw NativeISOExtraction.Failure.cancelled}
@@ -282,6 +313,25 @@ private final class RawService:NativeGameFilesRawService{
         radioService.jobs[0].completion(.success(recovered))
         check(!radioUI.canFinishVehicleRadio && radioUI.state.radio.sourceID == recovered.sourceID && radioUI.state.message?.contains("Vehicle radio installed") == true,
               "Game Files did not update its installed radio after finishing")
+
+        let providerISO = folder.appendingPathComponent("provider-selected.iso")
+        try Data("provider placeholder".utf8).write(to: providerISO)
+        let delivered = Data("original authored source materialized by the provider".utf8)
+        let presenter = DiscPresenter(url: providerISO, contents: delivered)
+        NSFileCoordinator.addFilePresenter(presenter)
+        defer { NSFileCoordinator.removeFilePresenter(presenter) }
+        let coordinatedRadio = NativeRawResourceStore(root: folder.appendingPathComponent("coordinated-radio"),
+            extractor: fixtureExtractor(Counter(), radio: true, requireRead: presenter.requireRead))
+        let coordinatedResult = extract(coordinatedRadio, providerISO)
+        check(presenter.readCount.value == 1, "The ISO importer bypassed the Files document presenter")
+        check(try coordinatedResult.get().sourceID == sha(delivered) && coordinatedRadio.snapshot.verified,
+              "The radio importer did not identify and extract the coordinated source")
+        let inspection = NativeGameFilesCoordinator(service: prepared)
+        check(inspection.inspectISO(providerISO), "Game Files did not start inspecting the selected document")
+        wait { !inspection.state.busy }
+        check(presenter.readCount.value == 2 && inspection.state.failed
+              && inspection.state.message == "The selected file is too short to contain an ISO9660 volume.",
+              "Game Files inspected the placeholder without coordinating the document read")
 
         print("PASS raw-resource/coordinator: \(checks) checks; staged receipts, reuse, repair, cancel/scope, stale/reentrant callbacks; no native conversion/playability claim")
     }

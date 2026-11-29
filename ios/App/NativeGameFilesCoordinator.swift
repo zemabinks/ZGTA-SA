@@ -322,7 +322,11 @@ final class NativeGameFilesCoordinator {
         guard let id=start(.inspecting,source:url)else{return false}
         let token=InspectionCancellation();attach({token.cancel()},to:id)
         inspectionQueue.async{[weak self] in
-            let result=Result{try NativeGameSourceInspector.inspectISO(url,cancelled:{token.isCancelled})}
+            let result = Result {
+                try NativeISOExtraction.withCoordinatedRead(of: url) { file in
+                    try NativeGameSourceInspector.inspectISO(file, cancelled: { token.isCancelled })
+                }
+            }
             DispatchQueue.main.async{[weak self] in
                 guard let self,self.state.activity?.id==id else{return}
                 self.cancellation=nil;self.releaseSource?();self.releaseSource=nil
