@@ -62,6 +62,7 @@ import Foundation
         let corruptVitals = try JSONEncoder().encode(invalidVitals)
         try corruptVitals.write(to: root.appendingPathComponent(NativeInstalledWalkResume.Slot.gameplay.rawValue), options: .atomic)
         precondition(NativeInstalledWalkResume.read(from: root) == .loaded(moved))
+        try checkWorldClock(at: root, previous: moved, vitals: hurt, rounds: [ammunition])
         try cleared?.save(in: root)
         precondition(NativeInstalledWalkResume.load(from: root) == moved)
         let invalid = NativeInstalledWalkResume(feet: SIMD3(.nan, 0, 0), facing: 0, cameraHeading: 0, cameraPitch: 0)
@@ -96,6 +97,39 @@ import Foundation
         precondition(NativeInstalledWalkResume.load(from: root, slot: .preview) == moved)
         let afterPreview = try Data(contentsOf: other)
         precondition(afterPreview == beforePreview)
-        print("PASS grounded pose, saved vitals and death, partial-world save protection, unreadable saves, inventory, isolated preview and atomic writes")
+        print("PASS grounded pose, saved vitals and death, world clock, partial-world save protection, unreadable saves, inventory, isolated preview and atomic writes")
+    }
+
+    static func checkWorldClock(at root: URL, previous: NativeInstalledWalkResume, vitals: NativeInstalledWalkResume.Vitals,
+                                rounds: [NativeInstalledWalkResume.Inventory.Rounds]) throws {
+        typealias WorldClock = NativeInstalledWalkResume.WorldClock
+        precondition(NativeInstalledWalkResume.load(from: root)?.worldClockMilliseconds == nil)
+        var clock = WorldClock(restored: nil, epochMilliseconds: 2 * WorldClock.millisecondsPerWeek - 100)
+        precondition(clock.milliseconds == WorldClock.millisecondsPerWeek - 100)
+        clock.advance(by: 0.125)
+        precondition(clock.milliseconds == 25)
+        for inactiveOrInvalidDelta in [0, -0.08, 0.51, .infinity, .nan] {
+            clock.advance(by: inactiveOrInvalidDelta)
+        }
+        precondition(clock.milliseconds == 25)
+        guard let checkpoint = NativeInstalledWalkResume.checkpoint(grounded: nil, previous: previous, rounds: rounds,
+                                                                   selected: 22, pickups: [], vitals: vitals,
+                                                                   worldClockMilliseconds: clock.milliseconds) else {
+            preconditionFailure("Lost the clock while away from a grounded pose")
+        }
+        try checkpoint.save(in: root)
+        let reopened = NativeInstalledWalkResume.load(from: root)
+        precondition(reopened == checkpoint && reopened?.feet == previous.feet && reopened?.vitals == vitals)
+        clock = WorldClock(restored: reopened?.worldClockMilliseconds, epochMilliseconds: 1_800_000_000_000)
+        precondition(clock.milliseconds == 25)
+
+        var invalid = checkpoint
+        invalid.worldClockMilliseconds = WorldClock.millisecondsPerWeek
+        do { try invalid.save(in: root); preconditionFailure("Accepted an out-of-range clock") }
+        catch { }
+        precondition(NativeInstalledWalkResume.load(from: root) == checkpoint)
+        try JSONEncoder().encode(invalid).write(to: root.appendingPathComponent(NativeInstalledWalkResume.Slot.gameplay.rawValue))
+        invalid.worldClockMilliseconds = nil
+        precondition(NativeInstalledWalkResume.load(from: root) == invalid)
     }
 }

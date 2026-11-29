@@ -1035,7 +1035,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let rounds = weapons.offlineRounds.map { NativeInstalledWalkResume.Inventory.Rounds(id: $0.id, clip: $0.clip, reserve: $0.reserve) }
         let vitals = NativeInstalledWalkResume.Vitals(health: network.health, armour: network.armour, damageRemainder: offlineDamageRemainder)
         guard let saved = NativeInstalledWalkResume.checkpoint(grounded: grounded, previous: lastWrittenPosition,
-                    rounds: rounds, selected: weapons.selected, pickups: renderer.installedPickupCooldowns, vitals: vitals),
+                    rounds: rounds, selected: weapons.selected, pickups: renderer.installedPickupCooldowns, vitals: vitals,
+                    worldClockMilliseconds: renderer.offlineClockMilliseconds),
               saved != lastWrittenPosition else { return }
         do { try saved.save(in: NativeResourceStore.shared.root); lastWrittenPosition = saved }
         catch { status.text = "Could not save offline progress. " + error.localizedDescription }
@@ -2707,6 +2708,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         if networkStarted { network.tickConnection(now:ProcessInfo.processInfo.systemUptime) }
         guard installedWorld == nil || installedWorldReady else { return }
         let active = applicationActive && view.window != nil
+        let timing = frameClock.advance(timestamp: link.timestamp, active: active)
+        if installedWorld == .offline, canNavigateMenus, sessionPlayable {
+            renderer?.advanceOfflineClock(by: timing.delta)
+        }
         renderer?.advanceRemoteFootPresentation(at:ProcessInfo.processInfo.systemUptime,active:active)
         renderer?.advanceAmbientPedestrians(at:ProcessInfo.processInfo.systemUptime,active:active)
         renderer?.advanceAmbientTraffic(at:ProcessInfo.processInfo.systemUptime,active:active)
@@ -2724,7 +2729,6 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 }
             }
         }
-        let timing = frameClock.advance(timestamp: link.timestamp, active: active)
         if recordIsolatedGameplay { isolatedSimulationSteps += timing.steps.count }
         if timing.discontinuity {
             // A foreground render hitch skips simulation debt, but cannot

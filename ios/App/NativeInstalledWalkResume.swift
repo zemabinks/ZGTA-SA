@@ -43,6 +43,31 @@ struct NativeInstalledWalkResume: Codable, Equatable {
         }
     }
 
+    struct WorldClock {
+        // The installed world already advances one game minute per second.
+        static let millisecondsPerDay = 1_440_000.0
+        static let millisecondsPerWeek = 7 * millisecondsPerDay
+        private(set) var milliseconds: Double
+
+        init(restored: Double?, epochMilliseconds: Double) {
+            if let restored, Self.isValid(restored) {
+                milliseconds = restored
+            } else if epochMilliseconds.isFinite {
+                let value = epochMilliseconds.truncatingRemainder(dividingBy: Self.millisecondsPerWeek)
+                milliseconds = value < 0 ? value + Self.millisecondsPerWeek : value
+            } else {
+                milliseconds = 12 * 60 * 1000
+            }
+        }
+
+        static func isValid(_ value: Double) -> Bool { (0..<millisecondsPerWeek).contains(value) }
+
+        mutating func advance(by seconds: Double) {
+            guard seconds > 0, seconds <= 0.5 else { return }
+            milliseconds = (milliseconds + seconds * 1000).truncatingRemainder(dividingBy: Self.millisecondsPerWeek)
+        }
+    }
+
     let feet: SIMD3<Float>
     let facing: Float
     let cameraHeading: Float
@@ -52,6 +77,7 @@ struct NativeInstalledWalkResume: Codable, Equatable {
     var exteriorDoor: UInt8? = nil
     var interiorRoom: String? = nil
     var vitals: Vitals? = nil
+    var worldClockMilliseconds: Double? = nil
 
     enum Slot: String {
         case gameplay = "east-los-santos-walk-v1.json"
@@ -79,9 +105,11 @@ struct NativeInstalledWalkResume: Codable, Equatable {
     }
 
     static func checkpoint(grounded: Self?, previous: Self?, rounds: [Inventory.Rounds],
-                           selected: Int, pickups: [Inventory.PickupCooldown], vitals: Vitals? = nil) -> Self? {
+                           selected: Int, pickups: [Inventory.PickupCooldown], vitals: Vitals? = nil,
+                           worldClockMilliseconds: Double? = nil) -> Self? {
         guard var saved = grounded ?? previous else { return nil }
         saved.vitals = vitals
+        saved.worldClockMilliseconds = worldClockMilliseconds
         if rounds.isEmpty && pickups.isEmpty {
             saved.inventory = nil
         } else {
@@ -92,7 +120,8 @@ struct NativeInstalledWalkResume: Codable, Equatable {
     }
 
     func save(in root: URL, slot: Slot = .gameplay) throws {
-        guard valid, inventory?.isValid != false, vitals?.isValid != false else { throw CocoaError(.fileWriteInvalidFileName) }
+        guard valid, inventory?.isValid != false, vitals?.isValid != false,
+              worldClockMilliseconds.map(WorldClock.isValid) != false else { throw CocoaError(.fileWriteInvalidFileName) }
         try JSONEncoder().encode(self).write(to: root.appendingPathComponent(slot.rawValue), options: .atomic)
     }
 
@@ -130,5 +159,7 @@ extension NativeInstalledWalkResume {
         inventory = restored?.isValid == true ? restored : nil
         let restoredVitals = try? values.decode(Vitals.self, forKey: .vitals)
         vitals = restoredVitals?.isValid == true ? restoredVitals : nil
+        let clock = try? values.decode(Double.self, forKey: .worldClockMilliseconds)
+        worldClockMilliseconds = clock.flatMap { WorldClock.isValid($0) ? $0 : nil }
     }
 }

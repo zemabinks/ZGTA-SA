@@ -622,7 +622,18 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
     var dayShift: Double = 0
     var dayHold: Double?
-    var gameHour: Float { NativeWorldEnvironment.gameHour(shiftMilliseconds: dayShift, holdMilliseconds: dayHold) }
+    private var offlineWorldClock: NativeInstalledWalkResume.WorldClock?
+    var offlineClockMilliseconds: Double? { offlineWorldClock?.milliseconds }
+    private var gameClockMilliseconds: Double {
+        offlineClockMilliseconds ?? dayHold ?? (Date().timeIntervalSince1970 * 1000 + dayShift)
+    }
+    var gameHour: Float { NativeWorldEnvironment.gameHour(epochMilliseconds: gameClockMilliseconds) }
+    private var gameWeekend: Bool {
+        let day = floor(gameClockMilliseconds / NativeInstalledWalkResume.WorldClock.millisecondsPerDay)
+            .truncatingRemainder(dividingBy: 7)
+        return day == 0 || day == 6
+    }
+    func advanceOfflineClock(by seconds: Double) { offlineWorldClock?.advance(by: seconds) }
     func setWeather(_ id: Int) {
         guard (0..<23).contains(id) else { return }
         manualWeatherSelection = id
@@ -1300,6 +1311,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         bindInstalledSection(section, avatar: avatar, collision: collision)
         usesInstalledGameplay = true
         installedOffline = offline
+        if offline {
+            offlineWorldClock = .init(restored: saved?.worldClockMilliseconds, epochMilliseconds: Date().timeIntervalSince1970 * 1000)
+        }
         usesInstalledRailParking = offline
         gameCamera.setInstalledWorldProfile(true)
         requestInstalledGameplayFrame(section)
@@ -1775,6 +1789,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedSectionCollision = nil
         installedExteriorCollision = nil
         installedOffline = false
+        offlineWorldClock = nil
         waitsForInteriorDoorDeparture = false
         for actor in installedActors.values {
             pedModels.removeValue(forKey: String(actor.source.modelID))
@@ -4882,10 +4897,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             var excluded = groundVehicle?.otherColliders ?? []
             excluded.formUnion(groundVehicle?.chassisColliders ?? [])
             if let character { excluded.formUnion([character.queries.walker, character.queries.probe]) }
-            let milliseconds = dayHold ?? (Date().timeIntervalSince1970 * 1000 + dayShift)
-            let day = floor(milliseconds / 1_440_000).truncatingRemainder(dividingBy: 7)
-            let weekend = day == 0 || day == 6
-            civilians.step(time: time, focus: SIMD3<Double>(position), hour: Double(gameHour), weekend: weekend,
+            civilians.step(time: time, focus: SIMD3<Double>(position), hour: Double(gameHour), weekend: gameWeekend,
                             active: active, ground: { point in
                 collision.support(near: SIMD3<Float>(point), above: 0.5, below: 1.4, excluding: excluded).map { SIMD3<Double>($0) }
             }, walkSpeed: { [self] id in
@@ -5222,11 +5234,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             excluded.formUnion(groundVehicle?.chassisColliders ?? [])
             excluded.formUnion(ambientTrafficBodies?.colliders ?? [])
             if let queries = character?.queries { excluded.formUnion([queries.walker, queries.probe]) }
-            let milliseconds = dayHold ?? (Date().timeIntervalSince1970 * 1000 + dayShift)
-            let day = floor(milliseconds / 1_440_000).truncatingRemainder(dividingBy: 7)
             let obstacles = [SIMD3<Double>(position)] + remoteVehicles.map { SIMD3<Double>($0.position) }
             presentedAmbientTraffic = population.advance(at: time, near: SIMD3<Double>(position),
-                hour: Double(gameHour), weekend: day == 0 || day == 6, active: active, obstacles: obstacles, length: { model in
+                hour: Double(gameHour), weekend: gameWeekend, active: active, obstacles: obstacles, length: { model in
                     section.roadCars[String(model)]?.physics?.length
                 }, ground: { point in
                     ground.support(near: SIMD3<Float>(point), above: 0.9, below: 1.6, excluding: excluded,

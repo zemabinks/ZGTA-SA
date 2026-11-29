@@ -47,6 +47,11 @@ damage callback persisted the death. Tapping Respawn moved the player to the
 world spawn and saved full health and zero armour. The ISO and Mac asset
 server were unavailable to the app.
 
+The offline day/night clock advances with active gameplay and saves alongside
+the player's position. Focused checks passed at 20, 30, 60 and 120 FPS. The
+Simulator exercised the pause menu and Home suspension, then reopened the
+persisted clock and displayed the corresponding hour in the installed world.
+
 An interrupted conversion keeps complete sector batches preceding a damaged
 record or a missing staged model. If a near sector has to be rebuilt, its
 dependent distant geometry checkpoints are discarded before conversion
