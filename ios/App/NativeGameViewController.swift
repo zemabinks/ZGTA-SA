@@ -23,6 +23,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var isolatedUnarmedStrikes = 0
     private var lastOfflineSave: TimeInterval = 0
     private var lastWrittenPosition: NativeInstalledWalkResume?
+    private var offlineSaveAllowed = false
     private var networkStarted = false
     private var installedServerPlaced = false
     private var offlineVehicles: [RemoteVehicle] = []
@@ -768,9 +769,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     sounds = NativeISOGeographicSection.updatedEngineSounds(for:region.installedVehicleSFX,in:store.root)
                 }
                 progress("Preparing nearby scenery and character models…")
-                return (try NativeInstalledWorldSection(region: region, device: device, streaming: true,
-                                                        interiors: interiors, updatedEngineSounds: sounds, cancellation: operation),
-                        try NativeInstalledWalkAvatar(source: actor, device: device), warning)
+                let section = try NativeInstalledWorldSection(region: region, device: device, streaming: true,
+                    interiors: interiors, updatedEngineSounds: sounds, cancellation: operation)
+                try operation.check()
+                let avatar = try NativeInstalledWalkAvatar(source: actor, device: device, cancellation: operation)
+                return (section, avatar, warning)
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.installation === operation, !self.gameStopped else { return }
@@ -811,6 +814,15 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                         self.previousAudioPosition = nil
                         self.gameHUD.updateVitals(health: self.network.health, armour: self.network.armour)
                         if self.installedWorld == .offline {
+                            let missingSectors = section.hasUnavailableWorldSectors
+                            self.offlineSaveAllowed = NativeInstalledWalkResume.permitsSaving(
+                                hasUnavailableSectors: missingSectors,
+                                previous: saved, restoredPrevious: renderer.restoredInstalledWalkResume)
+                            if missingSectors {
+                                self.status.restingText = "Repair Game Files before saving offline progress."
+                            } else if !self.offlineSaveAllowed {
+                                self.status.restingText = "Your saved location is unavailable. Offline saving is paused."
+                            }
                             if avatar.source.peers[0] != nil { _ = renderer.setLocalSkin(0) }
                             renderer.enableInstalledCivilianPopulation()
                             renderer.enableInstalledUnarmedMelee()
@@ -830,7 +842,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                             self.worldLoading.show(title: "JOINING MULTIPLAYER", detail: "Waiting for the server to place your character…")
                             self.startGameConnection()
                         }
-                        let notes = [warning, avatar.source.playerIssue, radioWarning].compactMap { $0 }
+                        let notes = [warning, self.status.restingText, avatar.source.playerIssue, radioWarning].compactMap { $0 }
                         self.status.text = notes.isEmpty
                             ? (self.installedWorld == .offline ? "SAN ANDREAS" : "CONNECTING TO MULTIPLAYER")
                             : notes.joined(separator: "\n")
@@ -996,7 +1008,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     }
 
     private func saveOfflinePosition() {
-        guard installedWorld == .offline, installedWorldReady, let renderer else { return }
+        guard installedWorld == .offline, installedWorldReady, offlineSaveAllowed, let renderer else { return }
         let grounded = !renderer.driving && renderer.installedWalkGrounded ? renderer.installedWalkResume : nil
         let rounds = weapons.offlineRounds.map { NativeInstalledWalkResume.Inventory.Rounds(id: $0.id, clip: $0.clip, reserve: $0.reserve) }
         guard let saved = NativeInstalledWalkResume.checkpoint(grounded: grounded, previous: lastWrittenPosition,
@@ -3019,6 +3031,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
 
 private final class NativeTransientStatusLabel: UILabel {
     private var expiresAt: CFTimeInterval = 0
+    var restingText: String?
 
     override var text: String? {
         didSet {
@@ -3029,7 +3042,12 @@ private final class NativeTransientStatusLabel: UILabel {
     }
 
     func expireIfNeeded() {
-        if ProcessInfo.processInfo.systemUptime >= expiresAt { alpha = 0 }
+        guard ProcessInfo.processInfo.systemUptime >= expiresAt else { return }
+        if let restingText {
+            if text != restingText { text = restingText }
+        } else {
+            alpha = 0
+        }
     }
 }
 

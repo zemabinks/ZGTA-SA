@@ -18,16 +18,25 @@ struct NativeInstalledWalkAvatar {
         peers = [:]
     }
 
-    init(source: NativeISOAvatarInstallation.Avatar, device: MTLDevice, sharedPipelines: NativeRenderWarePedModel.Pipelines? = nil) throws {
+    init(source: NativeISOAvatarInstallation.Avatar, device: MTLDevice,
+         sharedPipelines: NativeRenderWarePedModel.Pipelines? = nil,
+         cancellation: NativeISOExtraction.Cancellation? = nil) throws {
+        try cancellation?.check()
         self.source = source
-        guard let metal = device.makeDefaultLibrary() else { throw NativeRenderWarePedModel.Failure.gpu("missing character shaders") }
-        let pipelines = try sharedPipelines ?? NativeRenderWarePedModel.Pipelines(device: device, library: metal, color: .bgra8Unorm)
-        self.pipelines = pipelines
+        if let sharedPipelines {
+            pipelines = sharedPipelines
+        } else {
+            guard let metal = device.makeDefaultLibrary() else {
+                throw NativeRenderWarePedModel.Failure.gpu("missing character shaders")
+            }
+            pipelines = try NativeRenderWarePedModel.Pipelines(device: device, library: metal, color: .bgra8Unorm)
+        }
         var others: [String: NativeInstalledWalkAvatar] = [:]
         for peer in source.peers.values {
-            others[peer.modelName] = try .init(source: peer, device: device, sharedPipelines: pipelines)
+            others[peer.modelName] = try .init(source: peer, device: device, sharedPipelines: pipelines, cancellation: cancellation)
         }
         peers = others
+        try cancellation?.check()
         gpu = try .init(plan: source.plan, device: device)
         let roles = source.locomotion
         for clip in [roles.idle, roles.walk, roles.run, roles.sprint] {
@@ -35,6 +44,7 @@ struct NativeInstalledWalkAvatar {
                 throw NativeRenderWarePedModel.Failure.incompatible("missing \(clip) pose for the installed character")
             }
         }
+        try cancellation?.check()
     }
 }
 
@@ -396,6 +406,8 @@ final class NativeInstalledWorldSection {
     func hasScene(near point: SIMD3<Float>, waterDrawnAtFocus: Bool) -> Bool {
         geometry.hasScene(near: point, waterDrawnAtFocus: waterDrawnAtFocus)
     }
+
+    var hasUnavailableWorldSectors: Bool { region.unavailableSectorDescription != nil }
 
     func unavailableNetworkPosition(_ point: SIMD3<Float>, requiresGround: Bool) -> String {
         let coordinates = String(format: "%.1f, %.1f, %.1f", point.x, point.y, point.z)

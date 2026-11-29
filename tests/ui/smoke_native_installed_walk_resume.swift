@@ -14,6 +14,12 @@ import Foundation
         precondition(NativeInstalledWalkResume.load(from: root) == start)
         let moved = NativeInstalledWalkResume(feet: SIMD3(8, 9, 2), facing: -1.5, cameraHeading: 0.5, cameraPitch: 0,
                                              interior: 6, exteriorDoor: 1, interiorRoom: "test_room")
+        precondition(NativeInstalledWalkResume.permitsSaving(hasUnavailableSectors: false, previous: nil, restoredPrevious: false))
+        precondition(NativeInstalledWalkResume.permitsSaving(hasUnavailableSectors: false, previous: moved, restoredPrevious: true))
+        precondition(!NativeInstalledWalkResume.permitsSaving(hasUnavailableSectors: true, previous: moved, restoredPrevious: true))
+        precondition(!NativeInstalledWalkResume.permitsSaving(hasUnavailableSectors: true, previous: nil, restoredPrevious: false))
+        precondition(!NativeInstalledWalkResume.permitsSaving(hasUnavailableSectors: false, previous: moved, restoredPrevious: false))
+        precondition(!NativeInstalledWalkResume.permitsSaving(hasUnavailableSectors: false, previous: start, restoredPrevious: false))
         try moved.save(in: root)
         precondition(NativeInstalledWalkResume.load(from: root) == moved)
         let ammunition = NativeInstalledWalkResume.Inventory.Rounds(id: 22, clip: 3, reserve: 6)
@@ -55,6 +61,14 @@ import Foundation
         try JSONEncoder().encode(start).write(to: other)
         try FileManager.default.createSymbolicLink(at: save, withDestinationURL: other)
         precondition(NativeInstalledWalkResume.load(from: root) == nil)
-        print("PASS grounded pose, interior return, off-ground inventory, atomic replacement and invalid save handling")
+        try start.save(in: root, slot: .preview)
+        precondition(NativeInstalledWalkResume.load(from: root, slot: .preview) == start)
+        precondition(NativeInstalledWalkResume.load(from: root) == nil)
+        let beforePreview = try Data(contentsOf: other)
+        try moved.save(in: root, slot: .preview)
+        precondition(NativeInstalledWalkResume.load(from: root, slot: .preview) == moved)
+        let afterPreview = try Data(contentsOf: other)
+        precondition(afterPreview == beforePreview)
+        print("PASS grounded pose, partial-world save protection, off-ground inventory, isolated preview and atomic writes")
     }
 }

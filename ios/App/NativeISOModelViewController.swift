@@ -453,7 +453,9 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
             if let hostedServer {
                 startHostedWalk(server: hostedServer)
             } else {
-                walkOrigin = try world.beginInstalledWalk(resuming: NativeInstalledWalkResume.load(from: store.root))
+                let saved = NativeInstalledWalkResume.load(from: store.root, slot: .preview)
+                    ?? NativeInstalledWalkResume.load(from: store.root)
+                walkOrigin = try world.beginInstalledWalk(resuming: saved)
                 showWalkControls()
             }
         } catch { status.text = Self.describe(error) }
@@ -815,7 +817,7 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
         }
         var saveError: Error?
         if hostedServer == nil, let state = world?.installedWalkResume {
-            do { try state.save(in: store.root) } catch { saveError = error }
+            do { try state.save(in: store.root, slot: .preview) } catch { saveError = error }
         }
         world?.endInstalledWalk()
         movementStick.reset()

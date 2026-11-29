@@ -1213,6 +1213,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var installedSectionCompletion: ((Result<Void,Error>) -> Void)?
     private var installedGameplayFrameRequest = UUID()
     private var installedRecovery: NativeInstalledSectionCollision.FootRecovery?
+    private(set) var restoredInstalledWalkResume = false
     private var installedWalkSafeFeet: SIMD3<Float>? { installedRecovery?.point }
     private(set) var usesInstalledGameplay = false
     private var usesInstalledRailParking = false
@@ -1266,6 +1267,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             spawn = try restoredFeet ?? collision.walkingSpawn(excluding: excluded)
         }
         let restored = serverFeet == nil && restoredFeet != nil ? saved : nil
+        restoredInstalledWalkResume = restored != nil
         teleport(x: spawn.x, y: spawn.y, z: spawn.z, direction: serverHeading ?? restored?.facing ?? 0)
         if let restored {
             gameCamera.resetFoot(heading: restored.cameraHeading, pitch: restored.cameraPitch)
@@ -1310,6 +1312,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 heading = gameCamera.heading
                 cameraPitch = gameCamera.pitch
                 waitsForInteriorDoorDeparture = true
+                restoredInstalledWalkResume = true
                 return restored
             }
             return try beginInstalledWalk(resuming: saved)

@@ -41,11 +41,19 @@ struct NativeInstalledWalkResume: Codable, Equatable {
     var exteriorDoor: UInt8? = nil
     var interiorRoom: String? = nil
 
-    private static let filename = "east-los-santos-walk-v1.json"
+    enum Slot: String {
+        case gameplay = "east-los-santos-walk-v1.json"
+        case preview = "original-map-preview-walk-v1.json"
+    }
+
     private static let maximumBytes = 64 << 10
 
     private var valid: Bool {
         feet.x.isFinite && feet.y.isFinite && feet.z.isFinite && facing.isFinite && cameraHeading.isFinite && cameraPitch.isFinite
+    }
+
+    static func permitsSaving(hasUnavailableSectors: Bool, previous: Self?, restoredPrevious: Bool) -> Bool {
+        !hasUnavailableSectors && (previous == nil || restoredPrevious)
     }
 
     static func checkpoint(grounded: Self?, previous: Self?, rounds: [Inventory.Rounds],
@@ -60,13 +68,13 @@ struct NativeInstalledWalkResume: Codable, Equatable {
         return saved
     }
 
-    func save(in root: URL) throws {
+    func save(in root: URL, slot: Slot = .gameplay) throws {
         guard valid, inventory?.isValid != false else { throw CocoaError(.fileWriteInvalidFileName) }
-        try JSONEncoder().encode(self).write(to: root.appendingPathComponent(Self.filename), options: .atomic)
+        try JSONEncoder().encode(self).write(to: root.appendingPathComponent(slot.rawValue), options: .atomic)
     }
 
-    static func load(from root: URL) -> Self? {
-        let file = root.appendingPathComponent(filename)
+    static func load(from root: URL, slot: Slot = .gameplay) -> Self? {
+        let file = root.appendingPathComponent(slot.rawValue)
         let fd = Darwin.open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else { return nil }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
