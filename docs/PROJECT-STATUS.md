@@ -6,6 +6,11 @@ M4 gameplay now loads embedded flash resources from the retained installation;
 the normal-button recording shows its original muzzle flash. This is scoped
 Simulator evidence, not retail 1:1 or current physical-device acceptance.
 
+The macOS CI compiler exposed a type-checking limit in the legacy rail-coordinate
+loader. Splitting that conversion into typed components preserves its Float32
+rounding and axes; the focused installed-resource Swift/Metal regression passes
+locally. The updated GitHub native job still requires confirmation.
+
 Essential PC gameplay and standard multiplayer characters remain the priority.
 Native ZIP mod management and separate original/personal/server resource layers
 are required development work; optional CJ activities and campaign progression

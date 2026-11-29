@@ -22,7 +22,12 @@ final class NativeTrainTracks {
         var lines:[Line]=[]
         for row in rows {
             guard let values=row["points"] as? [Double],values.count>=6,values.count%3==0,values.allSatisfy(\.isFinite) else { return nil }
-            let points=stride(from:0,to:values.count,by:3).map { V(Double(Float(values[$0])),Double(Float(values[$0+2])),Double(Float(-values[$0+1]))) }
+            let points: [V] = stride(from: 0, to: values.count, by: 3).map { index in
+                let x = Double(Float(values[index]))
+                let y = Double(Float(values[index + 2]))
+                let z = Double(Float(-values[index + 1]))
+                return V(x, y, z)
+            }
             guard let line = Self.makeLine(points: points, tram: row["tram"] as? Bool ?? false,
                                           closed: true, stations: []) else { return nil }
             lines.append(line)
