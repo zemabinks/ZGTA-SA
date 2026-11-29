@@ -16,7 +16,8 @@ def extract(marker):
     while depth:
         depth+=(vc[end]=='{')-(vc[end]=='}');end+=1
     return vc[start:end].replace('@objc ','').replace('private ','')
-methods='\n'.join(extract(m) for m in ['@objc private func attack()','private var meleeCandidates:', 'private func consumeFootMeleeHit('])
+methods='\n'.join(extract(m) for m in ['@objc private func attack()','private var meleeCandidates:',
+    'private var canUseOfflineUnarmedMelee:', 'private func consumeFootMeleeHit('])
 profile=(ROOT/'ios/App/NativeGunAnimation.swift').read_text().split('final class NativeGunAnimation')[0]
 stub=r'''
 import Foundation
@@ -57,6 +58,8 @@ class Renderer {
  // actual Renderer wrapper have a separate CLP/source dispatch gate.
  var canRequestFootWeaponFire=true,canEmitFootCombatMarker=true,canUseFootUtility=true
  var hasNativeFootWeaponTiming=false,hasNativeFootMeleeTiming=true,visible=true,requests=0
+ var civilianHit=false,offlineStrikes=0
+ func strikeInstalledCivilian(_ event:NativeMeleeEvent)->Bool{offlineStrikes+=1;return civilianHit}
  func openParachute(){};func exitVehicle(){};func teleport(x:Int,y:Int,z:Int){}
  func requestFootWeaponFire()->Bool{false}
  func requestFootMeleeAttack(alternate:Bool=false)->Bool{requests+=1;return false}
@@ -71,13 +74,17 @@ class Button {func setTitle(_ name:String,for state:ControlState){}}
 class Radio {func stop(){}}
 struct Ray{}
 struct NativeWeaponAnimation {var fire="",crouchFire="";static func forWeapon(_ weapon:Int)->Self{Self()}}
+enum InstalledWorld {case offline}
 class Harness {
  var acceptsHeldInput=true,applicationActive=true,presentedViewController:Int?,currentVehicle:Int?
+ var installedWorld:InstalledWorld?
+ var installedWorldReady=true,recordIsolatedGameplay=true,isolatedUnarmedStrikes=0
  var renderer:Renderer?=Renderer(),lastAttackTime=0.0
  let network=Network(),weaponCycle=Queue(),audio=Audio(),status=Status(),vehicleButton=Button(),radio=Radio()
  let weapons=NativeWeaponState(catalog:[.init(id:22,name:"Synthetic gun",model:"",range:40,capacity:17,interval:0.3,animation:"fixture",fireKind:"INSTANT_HIT"),.init(id:40,name:"Detonator",model:"",range:0,capacity:1,interval:0.3,animation:"",fireKind:"USE")],allowLegacySnapshots:true)
  init(){renderer?.people = {[weak self]in self?.network.orderedPlayers ?? []}}
  var usingPistol:Bool{weapons.current.isGun}
+ func respawnInInstalledWorld(){preconditionFailure("Unexpected local respawn in melee fixture")}
  func setDrivingControls(_ value:Bool){};func updateWeaponHUD(){}
  func currentShotRay(weapon:Int,left:Bool)->Ray?{Ray()}
  func emitWeaponShot(weapon:Int,left:Bool,ticket:NativeShotTicket?,ray:Ray){}
@@ -153,6 +160,15 @@ h.weapons.setConnection(nil);h.weapons.apply(["revision":3,"selected":40,"weapon
 let priorReservations=h.network.reservations
 h.attack();check(h.network.detonations==1 && h.weapons.rounds==1 && h.network.reservations==priorReservations,"Detonator spent a gun round/ticket instead of using its real action")
 h.renderer!.canUseFootUtility=false;h.attack();check(h.network.detonations==1,"Detonator bypassed hand/task eligibility")
+let local=Harness();local.installedWorld = .offline;local.network.connected=false
+local.weapons.apply(["revision":1,"selected":0,"weapons":[]])
+local.attack()
+check(local.renderer!.requests==1,"Offline unarmed input required a transport-owned weapon")
+check(local.consumeFootMeleeHit(event) && local.audio.hits==0,"Local missed strike played hit audio")
+local.renderer!.civilianHit=true
+check(local.consumeFootMeleeHit(event) && local.audio.hits==1 && local.renderer!.offlineStrikes==2 &&
+      local.isolatedUnarmedStrikes==2 && local.network.hits.isEmpty && local.network.strikes==0,
+      "Offline hand strikes bypassed local civilian ownership")
 print("PASS: \(checks) actual VC melee dispatch/state/targeting checks;100 rejected requests cause0 hits and0 gun reservations")
 '''
 def run():

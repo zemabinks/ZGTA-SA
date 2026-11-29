@@ -236,8 +236,9 @@ typealias RemoteVehicle=Vehicle
 enum InstalledWorld {case offline,multiplayer}
 final class Controller {
  var installedWorld:InstalledWorld?,installedServerPlaced=false
- func respawnInInstalledWorld(){}
- func saveOfflinePosition(){}
+ var offlineDamageRemainder:Double=0.25
+ var offlineSaveCount=0
+ func saveOfflinePosition(){offlineSaveCount+=1}
  func admitInstalledSeat(_ vehicle:Vehicle,seat:Int)->Bool{true}
  @discardableResult func placeServerPlayer(at point:SIMD3<Float>,heading:Float?)->Bool{
      renderer?.teleport(x:point.x,y:point.y,z:point.z,direction:heading);return true
@@ -271,8 +272,15 @@ let selected=controller();begin(selected);selected.weapons.selected=25;selected.
 check(Sink.played==["143_11"],"actual selected-ID callback retained old phase")
 let unchanged=controller();begin(unchanged);unchanged.weapons.onChange?();unchanged.resetControls();drain()
 check(Sink.played==["143_11","143_12"],"same-selection snapshot or input/menu reset canceled legitimate reload")
-for hp in [100,0]{let c=controller();begin(c);c.network.onVitals?(hp,0);drain()
- check(Sink.played.count==(hp>0 ? 2:1),"actual vitals callback canceled living reload or retained dead reload")}
+for world in [InstalledWorld.offline,.multiplayer] {
+ for hp in [100,0] {
+  let c=controller();c.installedWorld=world;begin(c);c.network.onVitals?(hp,0);drain()
+  check(Sink.played.count==(hp>0 ? 2:1),"actual vitals callback canceled living reload or retained dead reload")
+  let savesDeath=world == .offline && hp == 0
+  check(c.offlineSaveCount==(savesDeath ? 1:0) && c.offlineDamageRemainder==(savesDeath ? 0:0.25),
+        "only offline death resets and checkpoints fractional damage")
+ }
+}
 for accepted in [false,true]{let c=controller();_=c.trafficVehicleEntry.request(17,at:100);begin(c);c.network.onEnter?("car",accepted);drain()
  check(Sink.played.count==(accepted ? 1:2),"driver denial/acceptance owner boundary")
  check(accepted ? c.trafficVehicleEntry.pending==nil:c.trafficVehicleEntry.pending?.trafficID==17,"accepted/denied entry materialization lifetime")}
@@ -398,6 +406,8 @@ def main():
                 '-num-threads', '1', '-module-cache-path', str(Path(folder) / 'modules'),
                 str(ROOT/'ios/App/NativeTrafficVehicleEntry.swift'),str(entry), '-o', str(binary)], text=True, capture_output=True, timeout=900)
             (OUT / (mode + '-build.log')).write_text(build.stdout + build.stderr)
+            if build.returncode:
+                print(build.stdout + build.stderr, end='')
             build.check_returncode()
             run = subprocess.run([str(binary)], text=True, capture_output=True, timeout=30)
             (OUT / (mode + '-run.log')).write_text(run.stdout + run.stderr)
