@@ -825,6 +825,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                             renderer.enableInstalledWeaponPickups(resuming: saved?.inventory?.pickups ?? [])
                             self.offlineVehicles = renderer.makeInstalledParkedVehicles(near: feet, heading: renderer.direction)
                             self.refreshInstalledParking(renderer)
+                            self.saveOfflinePosition()
                         } else if self.view.window != nil {
                             self.worldLoading.show(title: "JOINING MULTIPLAYER", detail: "Waiting for the server to place your character…")
                             self.startGameConnection()
@@ -995,14 +996,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     }
 
     private func saveOfflinePosition() {
-        guard installedWorld == .offline, installedWorldReady, let renderer, !renderer.driving,
-              renderer.installedWalkGrounded, var saved = renderer.installedWalkResume else { return }
+        guard installedWorld == .offline, installedWorldReady, let renderer else { return }
+        let grounded = !renderer.driving && renderer.installedWalkGrounded ? renderer.installedWalkResume : nil
         let rounds = weapons.offlineRounds.map { NativeInstalledWalkResume.Inventory.Rounds(id: $0.id, clip: $0.clip, reserve: $0.reserve) }
-        let pickups = renderer.installedPickupCooldowns
-        if !rounds.isEmpty || !pickups.isEmpty {
-            saved.inventory = .init(selected: weapons.selected, weapons: rounds, pickups: pickups.isEmpty ? nil : pickups)
-        }
-        guard saved != lastWrittenPosition else { return }
+        guard let saved = NativeInstalledWalkResume.checkpoint(grounded: grounded, previous: lastWrittenPosition,
+                    rounds: rounds, selected: weapons.selected, pickups: renderer.installedPickupCooldowns),
+              saved != lastWrittenPosition else { return }
         do { try saved.save(in: NativeResourceStore.shared.root); lastWrittenPosition = saved }
         catch { status.text = "Could not save your position. " + error.localizedDescription }
     }

@@ -48,6 +48,18 @@ struct NativeInstalledWalkResume: Codable, Equatable {
         feet.x.isFinite && feet.y.isFinite && feet.z.isFinite && facing.isFinite && cameraHeading.isFinite && cameraPitch.isFinite
     }
 
+    static func checkpoint(grounded: Self?, previous: Self?, rounds: [Inventory.Rounds],
+                           selected: Int, pickups: [Inventory.PickupCooldown]) -> Self? {
+        guard var saved = grounded ?? previous else { return nil }
+        if rounds.isEmpty && pickups.isEmpty {
+            saved.inventory = nil
+        } else {
+            let selection = rounds.contains { $0.id == selected } ? selected : 0
+            saved.inventory = .init(selected: selection, weapons: rounds, pickups: pickups.isEmpty ? nil : pickups)
+        }
+        return saved
+    }
+
     func save(in root: URL) throws {
         guard valid, inventory?.isValid != false else { throw CocoaError(.fileWriteInvalidFileName) }
         try JSONEncoder().encode(self).write(to: root.appendingPathComponent(Self.filename), options: .atomic)
