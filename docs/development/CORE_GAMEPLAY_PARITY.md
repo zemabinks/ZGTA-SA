@@ -41,6 +41,13 @@ Offline games wait for a rendered world and character before writing the
 first checkpoint. A damaged or unreadable existing save is preserved while
 the world opens at a safe spawn with saving paused.
 
+An interrupted conversion keeps complete sector batches preceding a damaged
+record or a missing staged model. If a near sector has to be rebuilt, its
+dependent distant geometry checkpoints are discarded before conversion
+continues. With 33 sectors reconstructed from retained original world
+receipts, each fault preserved the first 32 sectors and their staged files.
+An end-to-end Files re-selection on this build still needs verification.
+
 ## Original-disc installation and walkable world coverage
 
 | Check | Verified result |

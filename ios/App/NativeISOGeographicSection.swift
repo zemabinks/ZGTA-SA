@@ -534,7 +534,7 @@ enum NativeISOGeographicSection {
         let directory: URL
         let lock: Int32
         let base: ConvertedBase
-        let sectors: [Manifest]
+        let sectorBatches: [[Manifest]]
     }
 
     private static let convertedBaseName = "converted-base"
@@ -1176,18 +1176,17 @@ enum NativeISOGeographicSection {
                 return ConvertedBase(primary: primary, avatar: avatar)
             }
             var resumed = previous
+            var restoredSectors: [Manifest] = []
             var reusable: [Int: Model] = [:]
             if let checkpoint = resumed {
                 do {
-                    let converted = checkpoint.sectors.count
                     guard checkpoint.base.primary.exteriorTiles == tileOrder,
-                          checkpoint.base.primary.placementGroups == groups.paths,
-                          converted < coverage.count,
-                          converted.isMultiple(of: sectorsPerPack) || converted == coverage.count - 1,
-                          zip(checkpoint.sectors, coverage.dropFirst()).allSatisfy({ $0.0.cell == $0.1 }) else {
+                          checkpoint.base.primary.placementGroups == groups.paths else {
                         throw fail("The saved conversion does not match the original sector plan.")
                     }
-                    reusable = try restoreConvertedModels(base: checkpoint.base.primary, sectors: checkpoint.sectors, stage: stage)
+                    let restored = try restoreConvertedSectors(checkpoint, coverage: coverage, cancellation: cancellation)
+                    restoredSectors = restored.sectors
+                    reusable = restored.models
                     for model in reusable.values {
                         if sharedProps[model.name.lowercased()] == nil || model.collisionCollection != "props2.col" {
                             dictionaryHashesByName[model.dictionary.lowercased()] = model.dictionaryID
@@ -1195,7 +1194,7 @@ enum NativeISOGeographicSection {
                         if model.textureOwner == model.id { sharedDictionaries.owners[model.dictionaryID] = model }
                     }
                     resumingConversion = true
-                    progress("Resuming from \(converted + 1) converted original world sectors…")
+                    progress("Resuming from \(restoredSectors.count + 1) converted original world sectors…")
                 } catch NativeISOExtraction.Failure.invalid {
                     readyToResume = false
                     try resetConversionStage(stage)
@@ -1234,6 +1233,7 @@ enum NativeISOGeographicSection {
             }
             var primary = base.primary
             let avatar = base.avatar
+            let canResumeDetail = resumed != nil && restoredSectors.count == coverage.count - 1
             if completeExterior, primary.timecycleData != nil, primary.originalWeather == nil {
                 do {
                     primary.originalWeather = try readOriginalWeather(from: iso, stage: sourceScratch, cancellation: cancellation)
@@ -1242,7 +1242,7 @@ enum NativeISOGeographicSection {
                     progress("Original regional weather could not be read. " + error.localizedDescription)
                 }
             }
-            var remaining = resumed?.sectors ?? []
+            var remaining = restoredSectors
             for lower in stride(from: 1 + remaining.count, to: coverage.count, by: sectorsPerPack) {
                 let upper = min(lower + sectorsPerPack, coverage.count)
                 for index in lower..<upper {
@@ -1276,7 +1276,7 @@ enum NativeISOGeographicSection {
                 let nearDictionaries = reusable.mapValues(\.dictionaryID)
                 let sourceRows = Dictionary(grouping: catalog.rows) { groups.group(of: $0.0) }
                 var packs: [NativeISOLODInstallation.Index] = []
-                var mayResumeDetail = resumed != nil
+                var mayResumeDetail = canResumeDetail
                 var recoveredDetailGroups = 0
                 for (index, path) in groups.paths.enumerated() {
                     try check(cancellation)
@@ -1557,18 +1557,22 @@ enum NativeISOGeographicSection {
                     throw fail("Invalid saved original world base.")
                 }
                 let maximumGroups = (ExteriorTile.maximumCount + 500) / sectorsPerPack + 1
-                var sectors: [Manifest] = []
+                var batches: [[Manifest]] = []
                 for group in 0..<maximumGroups {
                     try check(cancellation)
                     let file = convertedSectorsURL(group, stage: stage)
-                    guard try exists(file) else { break }
-                    let batch = try readAssemblyRecord([Manifest].self, from: file, limit: convertedSectorLimit)
-                    guard (1...sectorsPerPack).contains(batch.count) else { throw fail("Invalid saved original sector batch.") }
-                    sectors.append(contentsOf: batch)
+                    let batch: [Manifest]
+                    do {
+                        batch = try readAssemblyRecord([Manifest].self, from: file, limit: convertedSectorLimit)
+                    } catch NativeISOExtraction.Failure.invalid { break }
+                    catch let error as NSError where error.domain == NSPOSIXErrorDomain &&
+                        (error.code == Int(ENOENT) || error.code == Int(ELOOP)) { break }
+                    guard (1...sectorsPerPack).contains(batch.count) else { break }
+                    batches.append(batch)
                     if batch.count < sectorsPerPack { break }
                 }
                 claimed = true
-                return ConversionCheckpoint(directory: stage, lock: lock, base: base, sectors: sectors)
+                return ConversionCheckpoint(directory: stage, lock: lock, base: base, sectorBatches: batches)
             } catch NativeISOExtraction.Failure.invalid {
                 try FileManager.default.removeItem(at: stage)
             }
@@ -1576,30 +1580,82 @@ enum NativeISOGeographicSection {
         return nil
     }
 
-    private static func restoreConvertedModels(base: Manifest, sectors: [Manifest], stage: URL) throws -> [Int: Model] {
+    private static func convertedSources(in manifests: [Manifest], after previousModels: [Int: Model],
+                                         stage: URL, cancellation: NativeISOExtraction.Cancellation)
+        throws -> (models: [Int: Model], files: Set<String>) {
         var models: [Int: Model] = [:], files = Set<String>()
-        for manifest in [base] + sectors {
+        for manifest in manifests {
+            try check(cancellation)
             for model in manifest.models {
-                guard (0...19_999).contains(model.id), models.updateValue(model, forKey: model.id) == nil,
-                      model.textureOwner == model.id || models[model.textureOwner]?.dictionaryID == model.dictionaryID else {
+                let owner = models[model.textureOwner] ?? previousModels[model.textureOwner]
+                guard (0...19_999).contains(model.id), previousModels[model.id] == nil, models[model.id] == nil,
+                      model.textureOwner == model.id || owner?.dictionaryID == model.dictionaryID else {
                     throw fail("A saved original model has an inconsistent texture owner.")
                 }
+                models[model.id] = model
             }
-            for (name, _) in modelSources(in: manifest) + (try supplementalSources(in: manifest)) { files.insert(name) }
-            if manifest.loadingArtwork != nil { files.insert(LoadingArtwork.stageName) }
-            if manifest.houseReceipt != nil { files.insert(Section.originalHouseReceiptName) }
-            if manifest.barberReceipt != nil { files.insert(Section.OriginalInterior.barber.filename) }
-            for room in Section.OriginalInterior.additional where manifest.additionalInteriorReceipts?[room.id] != nil {
-                files.insert(room.filename)
+            var sources = modelSources(in: manifest) + (try supplementalSources(in: manifest))
+            if let artwork = manifest.loadingArtwork { sources.append((LoadingArtwork.stageName, artwork.bytes)) }
+            if let house = manifest.houseReceipt {
+                sources.append((Section.originalHouseReceiptName, Int(house.bytes)))
+            }
+            if let barber = manifest.barberReceipt {
+                sources.append((Section.OriginalInterior.barber.filename, Int(barber.bytes)))
+            }
+            for room in Section.OriginalInterior.additional {
+                if let receipt = manifest.additionalInteriorReceipts?[room.id] {
+                    sources.append((room.filename, Int(receipt.bytes)))
+                }
+            }
+            for (name, bytes) in sources {
+                try check(cancellation)
+                let url = stage.appendingPathComponent(name)
+                var info = stat()
+                if lstat(url.path, &info) != 0 {
+                    guard errno != ENOENT else { throw fail("A saved converted world resource is missing.") }
+                    throw posixError()
+                }
+                guard info.st_mode & S_IFMT == S_IFREG, info.st_size == bytes else {
+                    throw fail("A saved converted world resource has changed size or type.")
+                }
+                files.insert(name)
+            }
+        }
+        return (models, files)
+    }
+
+    private static func restoreConvertedSectors(_ checkpoint: ConversionCheckpoint, coverage: [Section.Cell],
+                                                cancellation: NativeISOExtraction.Cancellation)
+        throws -> (sectors: [Manifest], models: [Int: Model]) {
+        let stage = checkpoint.directory
+        var (models, files) = try convertedSources(in: [checkpoint.base.primary], after: [:], stage: stage, cancellation: cancellation)
+        var sectors: [Manifest] = []
+        var completedGroups = 0
+        for batch in checkpoint.sectorBatches {
+            let start = 1 + sectors.count
+            let count = min(sectorsPerPack, coverage.count - start)
+            guard count == batch.count,
+                  zip(batch, coverage[start..<(start + count)]).allSatisfy({ $0.0.cell == $0.1 }) else { break }
+            do {
+                let incoming = try convertedSources(in: batch, after: models, stage: stage, cancellation: cancellation)
+                for (id, model) in incoming.models { models[id] = model }
+                files.formUnion(incoming.files)
+                sectors.append(contentsOf: batch)
+                completedGroups += 1
+            } catch NativeISOExtraction.Failure.invalid { break }
+        }
+        if sectors.count != coverage.count - 1 {
+            // Distant packs depend on the complete set of near models.
+            // Clear their checkpoints before rewriting any sector batches.
+            for index in (checkpoint.base.primary.placementGroups ?? []).indices {
+                try check(cancellation)
+                try removeOwnedFile(convertedDetailURL(index, stage: stage))
             }
         }
         let directory = try FileManager.default.contentsOfDirectory(at: stage, includingPropertiesForKeys: nil)
-        guard files.isSubset(of: Set(directory.map(\.lastPathComponent))) else {
-            throw fail("A saved converted model or world resource is missing.")
-        }
-        let completedGroups = (sectors.count + sectorsPerPack - 1) / sectorsPerPack
         let groupPrefix = "converted-sectors-"
         for entry in directory {
+            try check(cancellation)
             let name = entry.lastPathComponent
             if files.contains(name) { continue }
             let filename = entry.deletingPathExtension().lastPathComponent
@@ -1609,7 +1665,7 @@ enum NativeISOGeographicSection {
                 try removeOwnedFile(entry)
             }
         }
-        return models
+        return (sectors, models)
     }
 
     private static func resetConversionStage(_ stage: URL) throws {
