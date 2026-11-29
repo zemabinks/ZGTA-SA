@@ -14,7 +14,8 @@ extension NativeISOGeographicSection {
         try input.seek(toOffset: offset)
         let avatar = try Section.exact(primary.avatarBytes, from: input)
         precondition(Section.digest(avatar) == primary.avatarSHA256)
-        precondition(primary.additionalInteriorReceipts?[Section.OriginalInterior.sharedBarber.id] == nil)
+        let missing = Section.OriginalInterior.additional.filter { primary.additionalInteriorReceipts?[$0.id] == nil }
+        precondition(!missing.isEmpty && primary.houseReceipt != nil && primary.barberReceipt != nil)
         let base = ConvertedBase(primary: primary, avatar: avatar)
         let stage = scratch.appendingPathComponent("retained-conversion", isDirectory: true)
         try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: false)
@@ -34,35 +35,36 @@ extension NativeISOGeographicSection {
         } catch NativeISOExtraction.Failure.cancelled { }
         let afterCancel = try Data(contentsOf: stage.appendingPathComponent(convertedBaseName))
         precondition(afterCancel == originalBase)
-        precondition(!FileManager.default.fileExists(atPath: stage.appendingPathComponent(Section.OriginalInterior.sharedBarber.filename).path))
+        precondition(missing.allSatisfy { !FileManager.default.fileExists(atPath: stage.appendingPathComponent($0.filename).path) })
         print("PASS canceled original-room upgrade preserved the earlier conversion record")
         let updated = try addingSupportedInteriors(to: base, from: iso, archive: archive, interiorArchive: inside,
             stage: stage, scratch: scratch, store: store, cancellation: .init(), progress: { print($0) })
-        guard let added = updated.primary.additionalInteriorReceipts?[Section.OriginalInterior.sharedBarber.id] else {
-            throw fail("The missing original room was not added")
-        }
+        precondition(missing.allSatisfy { updated.primary.additionalInteriorReceipts?[$0.id]?.isValid == true })
         var restored = updated.primary
-        restored.additionalInteriorReceipts?.removeValue(forKey: Section.OriginalInterior.sharedBarber.id)
+        restored.additionalInteriorReceipts = primary.additionalInteriorReceipts
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         let restoredHeader = try encoder.encode(restored)
         let originalHeader = try encoder.encode(primary)
         precondition(restoredHeader == originalHeader)
         precondition(updated.avatar == avatar)
         let reopened = try readAssemblyRecord(ConvertedBase.self, from: stage.appendingPathComponent(convertedBaseName), limit: assemblyPlanLimit)
-        precondition(reopened.primary.additionalInteriorReceipts?[Section.OriginalInterior.sharedBarber.id] == added)
+        precondition(reopened.primary.additionalInteriorReceipts == updated.primary.additionalInteriorReceipts)
         let prior = try Data(contentsOf: stage.appendingPathComponent(convertedBaseName))
         let retry = NativeISOExtraction.Cancellation(); retry.cancel()
         let same = try addingSupportedInteriors(to: reopened, from: iso, archive: archive, interiorArchive: inside,
             stage: stage, scratch: scratch, store: store, cancellation: retry,
             progress: { _ in preconditionFailure("Already completed rooms were converted again") })
-        precondition(same.primary.additionalInteriorReceipts?[Section.OriginalInterior.sharedBarber.id] == added)
+        precondition(same.primary.additionalInteriorReceipts == updated.primary.additionalInteriorReceipts)
         let afterRetry = try Data(contentsOf: stage.appendingPathComponent(convertedBaseName))
         precondition(afterRetry == prior)
-        guard let room = try Section.loadOriginalInterior(from: NativeResourceStore(root: stage), original: .sharedBarber) else {
-            throw fail("Added original room did not reopen")
+        for original in missing {
+            guard let room = try Section.loadOriginalInterior(from: NativeResourceStore(root: stage), original: original) else {
+                throw fail("Added original room did not reopen")
+            }
+            precondition(original.placementCount.contains(room.instances.count) &&
+                room.interiorDoors?.exteriorDoors.count == original.exteriorDoorCount)
         }
-        precondition(room.instances.count == 28 && room.interiorDoors?.exteriorDoors.count == 5)
-        print("PASS original resumed conversion gained one room, retained prior metadata and avatar, and skipped duplicate work")
+        print("PASS original resumed conversion gained \(missing.count) rooms, retained prior metadata and avatar, and skipped duplicate work")
     }
 }
 

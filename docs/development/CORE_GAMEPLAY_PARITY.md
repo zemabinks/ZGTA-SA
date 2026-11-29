@@ -13,6 +13,7 @@ multiplayer. A verified result applies to the named scenario and platform.
 | Ambient population, police and wanted levels | Original navigation, pedestrian crossings and selected traffic routines are tested. Complete offline emergency response and wanted progression remain open. | Compare civilian reactions, traffic escalation, pursuits, arrests and return to normal population. |
 | Combat and damage | Implemented for selected weapons, melee, driving collisions, fall damage and recovery. | Verify retail weapon behavior, targeting, reactions, injury and death using matched situations. |
 | Interiors, services and progression | Selected interiors and authored exits are tested. Purchases, services, exercise activities and complete character progression remain open. | Exercise each supported activity through normal offline controls and compare with retail. |
+| Clothing-store resources | Six original layouts and 17 paired exterior doors passed native conversion and cold-load checks. Complete Zip coverage includes 225 streamed placements. | Compare retail presentation and implement purchases, outfit changes and original shop behavior. |
 | Audio, environment and presentation | Installed radio, HUD, original loading media, weather tables and native sound effects have individual checks. | Verify availability during a fresh offline run and compare source timing, mixes and day/night transitions against retail. |
 
 Game Files can resume publication after the original world has finished
@@ -140,6 +141,18 @@ All 53 installed pack identities, the retained conversion checkpoint and its
 rejected a concurrent replacement of the active installation. The new source
 build and 161 actual controller dispatch checks passed. System Files selection
 and current physical iPhone acceptance remain separate requirements.
+
+
+The owner-supplied ISO now provides Sub Urban, Prolaps, Binco, Zip, Didier Sachs
+and Victim interiors through the native converter. The Simulator resumed their
+conversion, finished publication through Game Files and cold-opened all six
+layouts with no ISO URL or Mac asset server. A separate source-ownership audit
+found 32 Zip props beyond the initial selection radius; the final recipe retains
+all 225 original occurrences. The focused native update preserved the other
+five stores and the existing world packs. Native Metal checks also verified
+Binco’s original 06:00–21:00 shadow window while retaining its solid floor.
+System Files selection and current physical iPhone acceptance remain open.
+Purchases, outfit changes and complete retail shop behavior remain unfinished.
 
 ## Original-disc installation and walkable world coverage
 

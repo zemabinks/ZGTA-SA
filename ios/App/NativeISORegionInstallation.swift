@@ -70,6 +70,32 @@ enum NativeISORegionInstallation {
             firstPlacement: "gen_int5_stream3.ipl", radius: 27, placementCount: 28...28, solidModel: 18082,
             additionalExteriorPaths: ["data/maps/sf/sfs.ipl", "data/maps/country/countryn.ipl",
                                       "data/maps/country/countrye.ipl", "data/maps/vegas/vegasw.ipl"])
+        static let subUrban = Self(id: "sub-urban", name: "Sub Urban", doorName: "LACS1", area: 1,
+            insideText: "data/maps/interior/gen_int5.ipl", outsideText: "data/maps/la/lae.ipl",
+            firstPlacement: "gen_int5_stream5.ipl", radius: 27, placementCount: 122...122, solidModel: 18024,
+            additionalStreams: ["gen_int5_stream4.ipl"],
+            additionalExteriorPaths: ["data/maps/sf/sfs.ipl", "data/maps/vegas/vegasn.ipl"], expectedExteriorDoors: 3)
+        static let prolaps = Self(id: "prolaps", name: "Prolaps", doorName: "CSSPRT", area: 3,
+            insideText: "data/maps/interior/gen_int5.ipl", outsideText: "data/maps/la/law2.ipl",
+            firstPlacement: "gen_int5_stream6.ipl", radius: 27, placementCount: 107...107, solidModel: 18025,
+            additionalExteriorPaths: ["data/maps/vegas/vegasn.ipl"], expectedExteriorDoors: 2)
+        static let binco = Self(id: "binco", name: "Binco", doorName: "CSCHP", area: 15,
+            insideText: "data/maps/interior/gen_int5.ipl", outsideText: "data/maps/la/lae2.ipl",
+            firstPlacement: "gen_int5_stream6.ipl", radius: 27, placementCount: 86...86, solidModel: 18026,
+            additionalStreams: ["gen_int5_stream4.ipl", "gen_int5_stream5.ipl"],
+            additionalExteriorPaths: ["data/maps/sf/sfw.ipl", "data/maps/vegas/vegass.ipl", "data/maps/vegas/vegasw.ipl"], expectedExteriorDoors: 4)
+        static let zip = Self(id: "zip", name: "Zip", doorName: "CLOTHGP", area: 18,
+            insideText: "data/maps/interior/gen_int5.ipl", outsideText: "data/maps/la/lan2.ipl",
+            firstPlacement: "gen_int5_stream4.ipl", radius: 32, placementCount: 225...225, solidModel: 18030,
+            additionalStreams: ["gen_int5_stream6.ipl"],
+            additionalExteriorPaths: ["data/maps/sf/sfe.ipl", "data/maps/vegas/vegase.ipl", "data/maps/vegas/vegasw.ipl"], expectedExteriorDoors: 4)
+        static let didierSachs = Self(id: "didier-sachs", name: "Didier Sachs", doorName: "CSEXL", area: 14,
+            insideText: "data/maps/interior/gen_int5.ipl", outsideText: "data/maps/la/law2.ipl",
+            firstPlacement: "gen_int5_stream6.ipl", radius: 27, placementCount: 34...34, solidModel: 18031, expectedExteriorDoors: 1)
+        static let victim = Self(id: "victim", name: "Victim", doorName: "CSDESGN", area: 5,
+            insideText: "data/maps/interior/gen_int5.ipl", outsideText: "data/maps/la/law2.ipl",
+            firstPlacement: "gen_int5_stream5.ipl", radius: 27, placementCount: 6...6, solidModel: 18008,
+            additionalExteriorPaths: ["data/maps/sf/sfe.ipl", "data/maps/vegas/vegasn.ipl"], expectedExteriorDoors: 3)
         static let groveGym = Self(id: "grove-gym", name: "Ganton gym", doorName: "GYM1", area: 5,
             insideText: "data/maps/interior/gen_int3.ipl", outsideText: "data/maps/la/lae2.ipl",
             firstPlacement: "gen_int3_stream0.ipl", radius: 27, placementCount: 16...16, solidModel: 14824)
@@ -107,7 +133,8 @@ enum NativeISORegionInstallation {
             insideText: "data/maps/interior/gen_int5.ipl", outsideText: "data/maps/la/lan2.ipl",
             firstPlacement: "gen_int5_stream5.ipl", radius: 27, placementCount: 38...38, solidModel: 18033,
             additionalExteriorPaths: ["data/maps/sf/sfs.ipl"])
-        static let additional: [Self] = [.sharedBarber, .groveGym, .losSantosPolice, .convenienceStore, .smallConvenienceStore,
+        static let additional: [Self] = [.sharedBarber, .subUrban, .prolaps, .binco, .zip, .didierSachs, .victim,
+                                         .groveGym, .losSantosPolice, .convenienceStore, .smallConvenienceStore,
                                          .sanFierroGym, .lasVenturasGym, .losSantosTattoo,
                                          .sanFierroTattoo, .lasVenturasTattoo, .ammuNationRange]
         static let supported: [Self] = [.house, .barber] + additional
@@ -404,6 +431,7 @@ enum NativeISORegionInstallation {
         let collisionSHA256: String?
         var sourceMember: String? = nil
         var payloadOwner: Int? = nil
+        var hours: Hours? = nil
 
         var stagingName: String { (sourceMember.map { $0 + "-" } ?? "") + String(slot) }
     }
@@ -466,6 +494,7 @@ enum NativeISORegionInstallation {
     }
     private static let maximumPairBytes: Int64 = 25 * 1024 * 1024
     private static let indexLimit = 64 * 1024
+    private static let originalInteriorIndexLimit = 256 * 1024
 
     static func install(from url: URL, store: NativeResourceStore, cancellation: NativeISOExtraction.Cancellation,
                         progress: (String) -> Void = { _ in }) throws -> Region {
@@ -604,10 +633,17 @@ enum NativeISORegionInstallation {
                             position: instance.position, rotation: instance.rotation, interior: instance.interiorFlags, lod: instance.lodIndex,
                             pairBytes: 0, dffSHA256: owner.dffSHA256, txdSHA256: owner.txdSHA256,
                             collisionCollection: nil, collisionBytes: nil, collisionSHA256: nil,
-                            sourceMember: secondaryMember, payloadOwner: ownerIndex))
+                            sourceMember: secondaryMember, payloadOwner: ownerIndex, hours: owner.hours))
                         continue
                     }
                     guard let definition = world.definitions[instance.modelID] else { throw fail("Missing original interior object definition.") }
+                    let hours: Hours?
+                    if let on = definition.timeOn, let off = definition.timeOff {
+                        hours = .init(on: on, off: off)
+                    } else {
+                        hours = nil
+                    }
+                    guard hours?.valid != false else { throw fail("Invalid original interior visibility hours.") }
                     let model = definition.modelName.lowercased(), dictionary = definition.textureName.lowercased()
                     let source = sharedModels.contains(model) ? exterior : archive
                     guard let source else { throw fail("Missing original world archive for \(model).") }
@@ -655,7 +691,7 @@ enum NativeISORegionInstallation {
                         position: instance.position, rotation: instance.rotation, interior: instance.interiorFlags, lod: instance.lodIndex,
                         pairBytes: Int64(bytes), dffSHA256: digest(pair.dff), txdSHA256: digest(pair.txd),
                         collisionCollection: authored?.collection, collisionBytes: col?.count, collisionSHA256: col.map(digest),
-                        sourceMember: secondaryMember))
+                        sourceMember: secondaryMember, hours: hours))
                 }
                 return records
             }
@@ -698,7 +734,8 @@ enum NativeISORegionInstallation {
         try check()
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         let header = try encoder.encode(index)
-        guard header.count <= indexLimit else { throw fail("The placement index exceeds its size limit.") }
+        let headerLimit = index.interiorArea == nil ? indexLimit : originalInteriorIndexLimit
+        guard header.count <= headerLimit else { throw fail("The placement index exceeds its size limit.") }
         let staged = output.appendingPathComponent(target.lastPathComponent)
         let fd = Darwin.open(staged.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard fd >= 0 else { throw ioError() }
@@ -783,12 +820,13 @@ enum NativeISORegionInstallation {
                 retainingDictionaries: retainingDictionaries, pagingGeometry: pagingGeometry, published: published)
         }
         guard signature == magic else { throw fail("Unknown installed map section format.") }
+        let original = expectedOriginal ?? OriginalInterior.supported.first { $0.filename == url.lastPathComponent }
         let size = try exact(4, from: file).withUnsafeBytes { Int(UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self))) }
-        guard (1...indexLimit).contains(size) else { throw fail("Invalid installed placement header size.") }
+        let headerLimit = original == nil ? indexLimit : originalInteriorIndexLimit
+        guard (1...headerLimit).contains(size) else { throw fail("Invalid installed placement header size.") }
         let headerDigest = try exact(SHA256.Digest.byteCount, from: file), header = try exact(size, from: file)
         guard headerDigest.elementsEqual(SHA256.hash(data: header)) else { throw fail("Installed placement index checksum mismatch.") }
         let index = try JSONDecoder().decode(Index.self, from: header)
-        let original = expectedOriginal ?? OriginalInterior.supported.first { $0.filename == url.lastPathComponent }
         let sources = index.models.map { Source(sourcePath: $0.sourceMember ?? index.placementPath, originalSlot: $0.slot) }
         let roomCell: Cell?
         if let original {
@@ -815,6 +853,7 @@ enum NativeISORegionInstallation {
         let hasAvatar = (1...17 * 1024 * 1024).contains(index.avatarBytes ?? 0) && index.avatarSHA256 != nil
         guard (index.schema == 3 ? hasAvatar : index.avatarBytes == nil && index.avatarSHA256 == nil),
               index.models.allSatisfy({
+                  guard $0.hours?.valid != false else { return false }
                   if $0.payloadOwner != nil {
                       return index.schema == 5 && $0.pairBytes == 0 && $0.collisionBytes == nil &&
                           $0.collisionCollection == nil && $0.collisionSHA256 == nil
@@ -830,6 +869,7 @@ enum NativeISORegionInstallation {
             ? try NativeISOModelInstallation.ReceiptFile(file: file, length: info.st_size) : nil
         var collisions: [Int: NativeRenderWareCollision.Model] = [:]
         var seenModels: [Int: PlacedModel] = [:]
+        var visibilityHours: [Int: Hours] = [:]
         for (ordinal, record) in index.models.enumerated() {
             if cancellation?.isCancelled == true { throw NativeISOExtraction.Failure.cancelled }
             guard (0...19_999).contains(record.id), record.position.x.isFinite, record.position.y.isFinite, record.position.z.isFinite,
@@ -842,6 +882,7 @@ enum NativeISORegionInstallation {
                 let owner = index.models[ownerIndex]
                 guard owner.payloadOwner == nil, owner.id == record.id, owner.model == record.model, owner.dictionary == record.dictionary,
                       owner.dffSHA256 == record.dffSHA256, owner.txdSHA256 == record.txdSHA256,
+                      owner.hours == record.hours,
                       models[record.id] != nil || modelPages[record.id] != nil else {
                     throw fail("Conflicting installed interior model payload reference.")
                 }
@@ -851,8 +892,9 @@ enum NativeISORegionInstallation {
             if let previous = seenModels.updateValue(record, forKey: record.id) {
                 guard index.schema != 5, previous.model == record.model, previous.dictionary == record.dictionary,
                       previous.dffSHA256 == record.dffSHA256, previous.txdSHA256 == record.txdSHA256,
-                      previous.collisionSHA256 == record.collisionSHA256 else { throw fail("Conflicting installed interior model identities.") }
+                      previous.collisionSHA256 == record.collisionSHA256, previous.hours == record.hours else { throw fail("Conflicting installed interior model identities.") }
             }
+            if let hours = record.hours { visibilityHours[record.id] = hours }
             let offset = try file.offset()
             let asset = try NativeISOModelInstallation.readReceipt(from: file, fileSize: record.pairBytes, modelPath: record.model.lowercased() + ".dff",
                                                                     texturePath: record.dictionary.lowercased() + ".txd", cancellation: cancellation)
@@ -881,7 +923,7 @@ enum NativeISORegionInstallation {
         if let original, collisions[original.solidModel] == nil { throw fail("The original interior floor collision is missing.") }
         let physicsSlots = original?.additionalStreams.isEmpty == false ? Array(index.models.indices) : index.models.map(\.slot)
         var region = Region(placementPath: index.placementPath, models: models, instances: instances, sourceSlots: physicsSlots,
-                            collisions: collisions, walkingAvatarReceipt: avatar, sources: sources, cell: roomCell)
+                            collisions: collisions, walkingAvatarReceipt: avatar, sources: sources, cell: roomCell, visibilityHours: visibilityHours)
         region.modelPages = modelPages
         region.interiorDoors = index.houseDoors
         return region
