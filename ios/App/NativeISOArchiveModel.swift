@@ -34,13 +34,17 @@ final class NativeISOArchiveModel {
 
     /// For a private file freshly extracted into the installer's owned staging directory.
     convenience init(archive: URL, maximumBytes: Int64 = 8 * 1024 * 1024 * 1024,
-                     allowsExtendedZeroPadding: Bool = false) throws {
+                     allowsExtendedZeroPadding: Bool = false,
+                     matchingFileStamp: NativeRawResourceFileStamp? = nil) throws {
         guard archive.isFileURL else { throw Failure.invalid("Choose a local game archive.") }
         let fd = Darwin.open(archive.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
         guard fd >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
         let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         let stamp = try NativeRawResourceFileStamp.read(fd)
         guard stamp.size <= maximumBytes else { throw Failure.invalid("The original image exceeds its installation budget.") }
+        if let matchingFileStamp, stamp != matchingFileStamp {
+            throw Failure.invalid("The staged original image changed before it was opened.")
+        }
         try self.init(byteCount: stamp.size, maxZeroPadding: allowsExtendedZeroPadding ? 64 * 1024 : 2047) { offset, count in
             guard (0...NativeRawResourceLease.maximumReadBytes).contains(count), offset >= 0, offset <= stamp.size,
                   Int64(count) <= stamp.size - offset, try NativeRawResourceFileStamp.read(file.fileDescriptor) == stamp else {
@@ -90,6 +94,13 @@ final class NativeISOArchiveModel {
     static func extractArchive(from iso: URL, image: WorldImage, into stage: URL,
                                cancellation: NativeISOExtraction.Cancellation,
                                progress: ((NativeISOExtraction.Progress) -> Void)? = nil) throws -> NativeISOArchiveModel {
+        let file = try extractArchiveFile(from: iso, image: image, into: stage, cancellation: cancellation, progress: progress)
+        return try NativeISOArchiveModel(archive: file)
+    }
+
+    static func extractArchiveFile(from iso: URL, image: WorldImage, into stage: URL,
+                                   cancellation: NativeISOExtraction.Cancellation,
+                                   progress: ((NativeISOExtraction.Progress) -> Void)? = nil) throws -> URL {
         let member = try NativeISOExtraction.withCoordinatedRead(of: iso) { file in
             let extractor = try NativeISOExtraction(source: file, cancellation: cancellation)
             let matches = extractor.entries.filter { $0.path.lowercased() == image.rawValue }
@@ -101,7 +112,7 @@ final class NativeISOArchiveModel {
             return member
         }
         if cancellation.isCancelled { throw NativeISOExtraction.Failure.cancelled }
-        return try NativeISOArchiveModel(archive: stage.appendingPathComponent(member.path))
+        return stage.appendingPathComponent(member.path)
     }
 
     /// Names in numeric stream order. Only the exact region basename followed

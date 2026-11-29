@@ -57,8 +57,8 @@ reusable, including those saved in the earlier checkpoint format. The
 source ISO is identified by the regular file the extractor opens, so
 retargeting an alias invalidates its previous source stamp.
 
-Complete-world conversions record a SHA-256 fingerprint after saving their
-initial converted resources. An older checkpoint can still be reopened with
+Complete-world conversions record a SHA-256 fingerprint after validating the
+extracted exterior archive. An older checkpoint can still be reopened with
 its original file identity, then upgraded with a fingerprint. The installer
 read the actual original ISO on the host, matched a checkpoint that recorded
 a different file identity, and recovered 32 original sectors with one full
@@ -66,6 +66,13 @@ fingerprint scan. An equal-size file with different bytes was rejected in a
 focused test. A separate regression rejected an equal-size in-place overwrite
 after the original modification date was restored. Selecting a newly
 materialized copy through iOS Files still needs an in-app test.
+
+The complete exterior archive can be retained in the installer’s staging
+directory before the first conversion batch. On retry, its saved file
+identity is checked before opening it. An unchanged archive can be reused,
+and assembly releases the staging archive when conversion is complete.
+If the first fingerprint scan is interrupted, the archive can still be
+reused with the same ISO file identity.
 
 Assembly can rebuild a damaged pack from its retained converted files.
 A fault test used 33 original sectors in two packs. An invalid marker and a

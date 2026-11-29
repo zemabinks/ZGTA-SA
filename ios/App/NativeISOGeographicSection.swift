@@ -602,12 +602,16 @@ enum NativeISOGeographicSection {
         }
     }
 
+    private struct ConvertedProgress {
+        let base: ConvertedBase
+        let sectorBatches: [ConvertedSectorBatch]
+    }
+
     private struct ConversionCheckpoint {
         let directory: URL
         let lock: Int32
         let source: ResumeSource
-        let base: ConvertedBase
-        let sectorBatches: [ConvertedSectorBatch]
+        let converted: ConvertedProgress?
     }
 
     private static let convertedBaseName = "converted-base"
@@ -665,6 +669,8 @@ enum NativeISOGeographicSection {
     }
 
     private static let sourceScratchName = "original-extraction"
+    private static let exteriorArchiveName = "original-exterior.img"
+    private static let exteriorArchiveRecord = "original-exterior-record"
 
     private static func primaryIndex(_ input: FileHandle, length: Int64) throws -> Data {
         guard try Section.exact(magic.count, from: input) == magic else { throw fail("Install the original PC world before updating its characters.") }
@@ -936,7 +942,7 @@ enum NativeISOGeographicSection {
             if !readyToResume { try? FileManager.default.removeItem(at: stage) }
             Darwin.close(stageLock)
         }
-        if let loadingArtwork, let source = previous?.base.primary.loadingArtwork,
+        if let loadingArtwork, let source = previous?.converted?.base.primary.loadingArtwork,
            let artwork = try? source.readStaged(in: stage) { loadingArtwork(artwork) }
         if completeExterior {
             if previous == nil || input.sha256 != nil {
@@ -959,16 +965,8 @@ enum NativeISOGeographicSection {
                                            includeRunway: true, includeAirfield: true, includeCountryside: true, includeRunwayMidfield: true,
                                            includeSanFierro: true, includeLasVenturas: true)
         let groups = try PlacementGroups(([path] + Array(world.adjacentText.keys)).sorted())
-        progress("Extracting the original world archive…")
-        var lastArchivePercent = -1
-        let (primary, neighbors, avatar) = try NativeISOArchiveModel.withExtractedArchive(from: iso, stagingParent: sourceScratch,
-            cancellation: cancellation, progress: { value in
-                guard value.totalBytes > 0 else { return }
-                let percent = Int(min(1, Double(value.completedBytes) / Double(value.totalBytes)) * 100)
-                guard percent != lastArchivePercent else { return }
-                lastArchivePercent = percent
-                progress("Extracting the original world archive · \(percent)%")
-            }) { archive in
+        let (primary, neighbors, avatar) = try withOriginalExteriorArchive(from: iso, source: stamp, scratch: sourceScratch,
+            checkpoint: completeExterior ? stage : nil, cancellation: cancellation, progress: progress) { archive in
             let catalog = try sourcePlacements(in: world, groups: groups, archive: archive, cancellation: cancellation)
             guard catalog.rows.contains(where: { member, rows in
                 member == "lae_stream4.ipl" && rows.indices.contains(160) && rows[160].modelID == 5391 && rows[160].position == eastRoad.center
@@ -986,6 +984,11 @@ enum NativeISOGeographicSection {
                         rows[road.source.originalSlot].position == road.cell.center
                 }) else { throw fail("Original eastern road \(road.modelID) differs from the supported exterior layout.") }
             }
+            if completeExterior { readyToResume = true }
+            if completeExterior, previous?.source.sha256 == nil {
+                let digest = try input.contentHash()
+                try writeResumeSource(.init(stamp: stamp, sha256: digest), in: stage)
+            }
             let tilePlacements = completeExterior ? try exteriorPlacements(in: catalog, cancellation: cancellation) : [:]
             let tileOrder = tilePlacements.keys.sorted()
             let coverage = corridor + tileOrder.map(\.cell)
@@ -995,7 +998,7 @@ enum NativeISOGeographicSection {
             var sharedDictionaries = StagedDictionaries()
             var dictionaryHashesByName: [String: String] = [:]
             var resumingConversion = false
-            var resumed = previous
+            var resumed = previous?.converted
             var restoredSectors: [Manifest] = []
             var reusable: [Int: Model] = [:]
             if let checkpoint = resumed {
@@ -1004,7 +1007,7 @@ enum NativeISOGeographicSection {
                           checkpoint.base.primary.placementGroups == groups.paths else {
                         throw fail("The saved conversion does not match the original sector plan.")
                     }
-                    let restored = try restoreConvertedSectors(checkpoint, coverage: coverage, cancellation: cancellation)
+                    let restored = try restoreConvertedSectors(checkpoint, in: stage, coverage: coverage, cancellation: cancellation)
                     restoredSectors = restored.sectors
                     reusable = restored.models
                     for model in reusable.values {
@@ -1016,7 +1019,6 @@ enum NativeISOGeographicSection {
                     resumingConversion = true
                     progress("Resuming from \(restoredSectors.count + 1) converted original world sectors…")
                 } catch NativeISOExtraction.Failure.invalid {
-                    readyToResume = false
                     try resetConversionStage(stage)
                     resumed = nil
                 }
@@ -1317,10 +1319,6 @@ enum NativeISOGeographicSection {
                     readyToResume = true
                 }
             }
-            if completeExterior, resumed?.source.sha256 == nil {
-                let digest = try input.contentHash()
-                try writeResumeSource(.init(stamp: stamp, sha256: digest), in: stage)
-            }
             var primary = base.primary
             let avatar = base.avatar
             if completeExterior, primary.timecycleData != nil, primary.originalWeather == nil {
@@ -1436,6 +1434,7 @@ enum NativeISOGeographicSection {
         var linked = plan.primary
         let ids: [String]
         if completeExterior {
+            try discardStagedExteriorArchive(in: stage)
             let packed = try writeSectorPacks(plan.neighbors, stage: stage, cancellation: cancellation, progress: progress)
             ids = packed.ids
             linked.sectorPacks = packed.packs
@@ -1548,6 +1547,66 @@ enum NativeISOGeographicSection {
         return source
     }
 
+    private static func stagedExteriorArchiveStamp(in stage: URL) throws -> NativeRawResourceFileStamp? {
+        do {
+            let saved = try readAssemblyRecord(NativeRawResourceFileStamp.self,
+                from: stage.appendingPathComponent(exteriorArchiveRecord), limit: 4_096)
+            let archive = stage.appendingPathComponent(exteriorArchiveName)
+            var info = stat()
+            guard lstat(archive.path, &info) == 0 else { throw posixError() }
+            guard info.st_mode & S_IFMT == S_IFREG, NativeRawResourceFileStamp(info) == saved else { return nil }
+            return saved
+        } catch NativeISOExtraction.Failure.invalid {
+            return nil
+        } catch let error as NSError where error.domain == NSPOSIXErrorDomain &&
+            (error.code == Int(ENOENT) || error.code == Int(ELOOP)) {
+            return nil
+        }
+    }
+
+    private static func discardStagedExteriorArchive(in stage: URL) throws {
+        try removeOwnedFile(stage.appendingPathComponent(exteriorArchiveRecord))
+        try removeOwnedFile(stage.appendingPathComponent(exteriorArchiveName))
+    }
+
+    private static func withOriginalExteriorArchive<T>(from iso: URL, source: Section.Stamp, scratch: URL,
+        checkpoint: URL?, cancellation: NativeISOExtraction.Cancellation, progress: @escaping (String) -> Void,
+        _ convert: (NativeISOArchiveModel) throws -> T) throws -> T {
+        if let checkpoint, let saved = try stagedExteriorArchiveStamp(in: checkpoint) {
+            let archive = try NativeISOArchiveModel(archive: checkpoint.appendingPathComponent(exteriorArchiveName),
+                                                    matchingFileStamp: saved)
+            progress("Reusing the extracted original world archive…")
+            try check(cancellation)
+            return try convert(archive)
+        }
+        if let checkpoint { try discardStagedExteriorArchive(in: checkpoint) }
+        progress("Extracting the original world archive…")
+        try check(cancellation)
+        var lastPercent = -1
+        let extraction = scratch.appendingPathComponent("world-image", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: extraction) }
+        let extracted = try NativeISOArchiveModel.extractArchiveFile(from: iso, image: .exterior,
+            into: extraction, cancellation: cancellation) { value in
+                guard value.totalBytes > 0 else { return }
+                let percent = Int(min(1, Double(value.completedBytes) / Double(value.totalBytes)) * 100)
+                guard percent != lastPercent else { return }
+                lastPercent = percent
+                progress("Extracting the original world archive · \(percent)%")
+            }
+        guard let checkpoint else { return try convert(NativeISOArchiveModel(archive: extracted)) }
+        guard try Section.sourceStamp(iso) == source else {
+            throw fail("The selected ISO changed during extraction of the original world archive.")
+        }
+        let saved = checkpoint.appendingPathComponent(exteriorArchiveName)
+        guard Darwin.rename(extracted.path, saved.path) == 0 else { throw posixError() }
+        var info = stat()
+        guard lstat(saved.path, &info) == 0 else { throw posixError() }
+        let stamp = NativeRawResourceFileStamp(info)
+        let archive = try NativeISOArchiveModel(archive: saved, matchingFileStamp: stamp)
+        try saveAssemblyRecord(stamp, to: checkpoint.appendingPathComponent(exteriorArchiveRecord), limit: 4_096)
+        return try convert(archive)
+    }
+
     private static func identifyResumeISO(_ iso: URL, stamp: Section.Stamp,
                                           cancellation: NativeISOExtraction.Cancellation) throws -> String {
         let digest = try NativeISOExtraction.withCoordinatedRead(of: iso) { file in
@@ -1596,7 +1655,7 @@ enum NativeISOGeographicSection {
             let finished = hasInstallationRecord(Section.receiptName, in: stage)
             let sealed = hasInstallationRecord(assemblyPlanName, in: stage)
             if finished || sealed { return .readyToPublish }
-            if hasInstallationRecord(convertedBaseName, in: stage) {
+            if hasInstallationRecord(convertedBaseName, in: stage) || hasInstallationRecord(exteriorArchiveRecord, in: stage) {
                 pending = .needsOriginalDisc
             }
         }
@@ -1677,42 +1736,49 @@ enum NativeISOGeographicSection {
             guard try !exists(stage.appendingPathComponent(assemblyPlanName)),
                   try !exists(stage.appendingPathComponent(Section.receiptName)),
                   let current = stagedResumeSource(stage), try source.matches(current) else { continue }
-            if try !exists(baseFile) {
-                if try exists(stage.appendingPathComponent(sourceScratchName)) {
-                    // A prior process stopped before it saved a reusable base.
+            let converted = try exists(baseFile) ? savedConvertedProgress(in: stage, cancellation: cancellation) : nil
+            if converted == nil {
+                guard try stagedExteriorArchiveStamp(in: stage) != nil else {
                     try FileManager.default.removeItem(at: stage)
+                    continue
                 }
-                continue
+                try resetConversionStage(stage)
             }
-            do {
-                let base = try readAssemblyRecord(ConvertedBase.self, from: baseFile, limit: assemblyPlanLimit)
-                guard let tiles = base.primary.exteriorTiles, !tiles.isEmpty, base.primary.cell == cell,
-                      (base.avatar?.count ?? 0) == base.primary.avatarBytes,
-                      base.avatar.map(Section.digest) == base.primary.avatarSHA256 else {
-                    throw fail("Invalid saved original world base.")
-                }
-                let maximumGroups = (ExteriorTile.maximumCount + 500) / sectorsPerPack + 1
-                var batches: [ConvertedSectorBatch] = []
-                for group in 0..<maximumGroups {
-                    try check(cancellation)
-                    let file = convertedSectorsURL(group, stage: stage)
-                    let batch: ConvertedSectorBatch
-                    do {
-                        batch = try readAssemblyRecord(ConvertedSectorBatch.self, from: file, limit: convertedSectorLimit)
-                    } catch NativeISOExtraction.Failure.invalid { break }
-                    catch let error as NSError where error.domain == NSPOSIXErrorDomain &&
-                        (error.code == Int(ENOENT) || error.code == Int(ELOOP)) { break }
-                    guard (1...sectorsPerPack).contains(batch.manifests.count) else { break }
-                    batches.append(batch)
-                    if batch.manifests.count < sectorsPerPack { break }
-                }
-                claimed = true
-                return ConversionCheckpoint(directory: stage, lock: lock, source: current, base: base, sectorBatches: batches)
-            } catch NativeISOExtraction.Failure.invalid {
-                try FileManager.default.removeItem(at: stage)
-            }
+            claimed = true
+            return ConversionCheckpoint(directory: stage, lock: lock, source: current, converted: converted)
         }
         return nil
+    }
+
+    private static func savedConvertedProgress(in stage: URL,
+                                               cancellation: NativeISOExtraction.Cancellation) throws -> ConvertedProgress? {
+        do {
+            let base = try readAssemblyRecord(ConvertedBase.self, from: stage.appendingPathComponent(convertedBaseName),
+                                              limit: assemblyPlanLimit)
+            guard let tiles = base.primary.exteriorTiles, !tiles.isEmpty, base.primary.cell == cell,
+                  (base.avatar?.count ?? 0) == base.primary.avatarBytes,
+                  base.avatar.map(Section.digest) == base.primary.avatarSHA256 else {
+                throw fail("Invalid saved original world base.")
+            }
+            let maximumGroups = (ExteriorTile.maximumCount + 500) / sectorsPerPack + 1
+            var batches: [ConvertedSectorBatch] = []
+            for group in 0..<maximumGroups {
+                try check(cancellation)
+                let file = convertedSectorsURL(group, stage: stage)
+                let batch: ConvertedSectorBatch
+                do {
+                    batch = try readAssemblyRecord(ConvertedSectorBatch.self, from: file, limit: convertedSectorLimit)
+                } catch NativeISOExtraction.Failure.invalid { break }
+                catch let error as NSError where error.domain == NSPOSIXErrorDomain &&
+                    (error.code == Int(ENOENT) || error.code == Int(ELOOP)) { break }
+                guard (1...sectorsPerPack).contains(batch.manifests.count) else { break }
+                batches.append(batch)
+                if batch.manifests.count < sectorsPerPack { break }
+            }
+            return ConvertedProgress(base: base, sectorBatches: batches)
+        } catch NativeISOExtraction.Failure.invalid {
+            return nil
+        }
     }
 
     private static func convertedSources(in manifests: [Manifest], after previousModels: [Int: Model],
@@ -1767,10 +1833,9 @@ enum NativeISOGeographicSection {
         return files
     }
 
-    private static func restoreConvertedSectors(_ checkpoint: ConversionCheckpoint, coverage: [Section.Cell],
+    private static func restoreConvertedSectors(_ checkpoint: ConvertedProgress, in stage: URL, coverage: [Section.Cell],
                                                 cancellation: NativeISOExtraction.Cancellation)
         throws -> (sectors: [Manifest], models: [Int: Model]) {
-        let stage = checkpoint.directory
         let base = try convertedSources(in: [checkpoint.base.primary], after: [:], stage: stage, cancellation: cancellation)
         var models = base.models
         var files = Set(base.files.keys)
@@ -1816,8 +1881,9 @@ enum NativeISOGeographicSection {
 
     private static func resetConversionStage(_ stage: URL) throws {
         let manager = FileManager.default
+        let retained = [resumeMarker, sourceScratchName, exteriorArchiveName, exteriorArchiveRecord]
         for entry in try manager.contentsOfDirectory(at: stage, includingPropertiesForKeys: nil)
-            where entry.lastPathComponent != resumeMarker && entry.lastPathComponent != sourceScratchName {
+            where !retained.contains(entry.lastPathComponent) {
             try manager.removeItem(at: entry)
         }
     }
