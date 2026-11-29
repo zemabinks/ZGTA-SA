@@ -12,10 +12,12 @@ private final class Counter {
     func increment(){lock.lock();count+=1;lock.unlock()}
     var value:Int{lock.lock();defer{lock.unlock()};return count}
 }
-private func fixtureExtractor(_ counter:Counter,fail:Bool=false,duplicate:Bool=false,slow:Bool=false,physicalCaseAliases:Bool=false)->NativeRawResourceStore.Extractor{
-    .init(identity:"authored-raw-fixture-v1"){_,token in
+private func fixtureExtractor(_ counter:Counter,fail:Bool=false,duplicate:Bool=false,slow:Bool=false,physicalCaseAliases:Bool=false,
+                              radio:Bool=false,cancelAfterExtraction:Bool=false)->NativeRawResourceStore.Extractor{
+    .init(identity: radio ? NativeRawResourceStore.Extractor.originalRadio.identity : "authored-raw-fixture-v1"){_,token in
         counter.increment()
-        let paths=duplicate ? ["audio/STREAMS/AUTHORED","AUDIO/streams/authored"]:["anim/authored.ifp","data/authored.dat","audio/CONFIG/Authored.dat","AUDIO/STREAMS/AUTHORED"]
+        let paths = radio ? ["audio/config/strmpaks.dat", "audio/config/traklkup.dat", "AUDIO/STREAMS/CH"] :
+            (duplicate ? ["audio/STREAMS/AUTHORED","AUDIO/streams/authored"]:["anim/authored.ifp","data/authored.dat","audio/CONFIG/Authored.dat","AUDIO/STREAMS/AUTHORED"])
         let members=paths.enumerated().map{NativeISOExtraction.Entry(index:$0.offset,path:$0.element,group:$0.element.components(separatedBy:"/")[0],bytes:UInt64(Data($0.element.utf8).count),source:.cabinet)}
         return .init(members:members,extract:{stage,update in
             try FileManager.default.createDirectory(at:stage,withIntermediateDirectories:false)
@@ -28,6 +30,7 @@ private func fixtureExtractor(_ counter:Counter,fail:Bool=false,duplicate:Bool=f
                 if fail{throw FixtureError.failed}
                 if slow{for _ in 0..<200{if token.isCancelled{throw NativeISOExtraction.Failure.cancelled};Thread.sleep(forTimeInterval:0.002)}}
             }
+            if cancelAfterExtraction { token.cancel() }
         })
     }
 }
@@ -54,10 +57,12 @@ private final class PreparedService:NativeGameFilesService{
 private final class RawService:NativeGameFilesRawService{
     struct Job{let progress:(NativeResourceStore.Progress)->Void,completion:(Result<NativeRawResourceStore.Snapshot,Error>)->Void;var cancels=0}
     var snapshot=NativeRawResourceStore.Snapshot.empty,jobs:[Job]=[]
+    var canFinishRadio = false
     func begin(_ progress:@escaping(NativeResourceStore.Progress)->Void,_ completion:@escaping(Result<NativeRawResourceStore.Snapshot,Error>)->Void)->()->Void{
         let index=jobs.count;jobs.append(.init(progress:progress,completion:completion));return{self.jobs[index].cancels+=1}
     }
     func extractISO(_ source:URL,progress:@escaping(NativeResourceStore.Progress)->Void,completion:@escaping(Result<NativeRawResourceStore.Snapshot,Error>)->Void)->()->Void{begin(progress,completion)}
+    func finishPendingRadio(progress: @escaping (NativeResourceStore.Progress) -> Void, completion: @escaping (Result<NativeRawResourceStore.Snapshot,Error>) -> Void)->()->Void{begin(progress,completion)}
     func verifyRaw(progress:@escaping(NativeResourceStore.Progress)->Void,completion:@escaping(Result<NativeRawResourceStore.Snapshot,Error>)->Void)->()->Void{begin(progress,completion)}
 }
 @main struct RawResourceSmoke{
@@ -209,6 +214,60 @@ private final class RawService:NativeGameFilesRawService{
         let observer=chain.observe{state in if state.activity?.cancelling==true && !handed{handed=true;chained.jobs[0].completion(.failure(FixtureError.failed));_=chain.verifyRawResources()}}
         _=chain.verifyRawResources();chain.cancel();check(handed && chained.jobs.count==2 && chained.jobs[1].cancels==0,"Raw cancellation cancelled a reentrant replacement")
         chain.removeObserver(observer);chained.jobs[1].completion(.success(first))
+
+        let radioRoot = folder.appendingPathComponent("radio-recovery")
+        let radioOpens = Counter()
+        let radio = NativeRawResourceStore(root: radioRoot, extractor: fixtureExtractor(radioOpens, radio: true))
+        let originalRadio = try extract(radio, source).get()
+        check(!radio.canFinishRadio, "Completed vehicle radio left a finish action")
+        let interrupted = NativeRawResourceStore(root: radioRoot, extractor: fixtureExtractor(radioOpens, radio: true, cancelAfterExtraction: true))
+        if case .success = extract(interrupted, other) { preconditionFailure("Interrupted radio activated before verification") }; checks += 1
+        let recoveredRadio = NativeRawResourceStore(root: radioRoot, extractor: fixtureExtractor(radioOpens, radio: true))
+        check(recoveredRadio.canFinishRadio && recoveredRadio.snapshot.sourceID == originalRadio.sourceID,
+              "Restart did not advertise completed extraction alongside the existing active radio")
+        let removedSource = folder.appendingPathComponent("detached-other.iso")
+        try FileManager.default.moveItem(at: other, to: removedSource)
+        func finishRadio(_ store: NativeRawResourceStore) -> Result<NativeRawResourceStore.Snapshot, Error> {
+            var value: Result<NativeRawResourceStore.Snapshot, Error>?
+            store.finishPendingRadio(progress: { _ in }) { value = $0 }
+            wait { value != nil }
+            return value!
+        }
+        let recovered = try finishRadio(recoveredRadio).get()
+        let detachedHash = sha(try Data(contentsOf: removedSource))
+        check(recovered.verified && recovered.files == 3 && recovered.sourceID == detachedHash,
+              "Finishing radio without the ISO did not activate the verified staged source")
+        check(radioOpens.value == 2 && !recoveredRadio.canFinishRadio, "Finishing staged radio reopened an ISO or left an extra checkpoint")
+        try FileManager.default.moveItem(at: removedSource, to: other)
+
+        let third = folder.appendingPathComponent("another.iso")
+        try Data("authored third radio source".utf8).write(to: third)
+        if case .success = extract(interrupted, third) { preconditionFailure("Interrupted radio published a third source") }; checks += 1
+        let pendingURL = radioRoot.appendingPathComponent("pending-radio-v1.json")
+        let pending = try JSONSerialization.jsonObject(with: Data(contentsOf: pendingURL)) as! [String: Any]
+        let staged = radioRoot.appendingPathComponent("generations/" + (pending["generation"] as! String))
+        let station = staged.appendingPathComponent("files/AUDIO/STREAMS/CH")
+        let stationSize = try Data(contentsOf: station).count
+        try Data(repeating: 66, count: stationSize).write(to: station)
+        if case .success = finishRadio(recoveredRadio) { preconditionFailure("Changed staged radio was published") }; checks += 1
+        check(!recoveredRadio.canFinishRadio && recoveredRadio.snapshot.sourceID == recovered.sourceID
+              && !FileManager.default.fileExists(atPath: staged.path), "Rejecting changed staged radio disturbed the active installation")
+        let repairedRadio = try extract(recoveredRadio, third).get()
+        check(repairedRadio.verified && repairedRadio.sourceID != recovered.sourceID && radioOpens.value == 4,
+              "The normal ISO repair did not recover from damaged pending radio")
+
+        let radioService = RawService()
+        var radioScopes = 0
+        let radioUI = NativeGameFilesCoordinator(service: prepared, scope: .init(begin: { _ in radioScopes += 1; return true },
+            end: { _ in radioScopes -= 1 }), radioService: radioService)
+        check(!radioUI.canFinishVehicleRadio && !radioUI.finishVehicleRadio(), "Game Files allowed finishing radio without a checkpoint")
+        radioService.canFinishRadio = true
+        check(radioUI.canFinishVehicleRadio && radioUI.finishVehicleRadio() && radioScopes == 0 && radioService.jobs.count == 1,
+              "Game Files required a Files grant to finish extracted radio")
+        radioService.canFinishRadio = false
+        radioService.jobs[0].completion(.success(recovered))
+        check(!radioUI.canFinishVehicleRadio && radioUI.state.radio.sourceID == recovered.sourceID && radioUI.state.message?.contains("Vehicle radio installed") == true,
+              "Game Files did not update its installed radio after finishing")
 
         print("PASS raw-resource/coordinator: \(checks) checks; staged receipts, reuse, repair, cancel/scope, stale/reentrant callbacks; no native conversion/playability claim")
     }

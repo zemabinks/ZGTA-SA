@@ -30,18 +30,21 @@ final class NativeRawResourceStore {
         }
         static let originalRadio = Extractor(identity: "zgta-station-packs-v1") { url, cancellation in
             let reader = try NativeISOExtraction(source: url, cancellation: cancellation)
-            let tables: Set<String> = ["audio/config/strmpaks.dat", "audio/config/traklkup.dat"]
-            let stations = ["ch","co","cr","ds","hc","mh","mr","nj","re","rg","tk"].map { "audio/streams/" + $0 }
-            let accepted = tables.union(stations)
-            let entries = try reader.gameResources().filter { accepted.contains($0.path.lowercased()) }
-            let found = Set(entries.map { $0.path.lowercased() })
-            guard tables.isSubset(of: found), !found.isDisjoint(with: stations) else {
+            let entries = try reader.gameResources().filter { radioPaths.contains($0.path.lowercased()) }
+            guard validRadioPaths(entries.map(\.path)) else {
                 throw Failure.invalid("The disc requires both radio index tables and at least one station pack.")
             }
             return Input(members: entries) { stage, progress in
                 try reader.extract(indices: entries.map(\.index), to: stage, progress: progress)
             }
         }
+    }
+    private static let radioTables: Set<String> = ["audio/config/strmpaks.dat", "audio/config/traklkup.dat"]
+    private static let radioPaths = radioTables.union(["ch","co","cr","ds","hc","mh","mr","nj","re","rg","tk"].map { "audio/streams/" + $0 })
+    private static func validRadioPaths(_ names: [String]) -> Bool {
+        let paths = Set(names.map { $0.lowercased() })
+        return paths.count == names.count && paths.count > radioTables.count && radioTables.isSubset(of: paths)
+            && paths.isSubset(of: radioPaths)
     }
     struct Resource:Codable {
         let path:String,bytes:Int64,sha256:String,group:String,source:Int
@@ -67,6 +70,14 @@ final class NativeRawResourceStore {
     }
     private struct Catalogue:Codable {
         var schema=1,activeSourceID:String?,sources:[String:String]=[:]
+    }
+    private struct PendingRadio: Codable {
+        struct File: Codable {
+            let path: String, group: String, source: Int
+            let stamp: NativeRawResourceFileStamp
+        }
+        let generation: String, sourceID: String, sourceName: String, sourceBytes: Int64
+        let files: [File]
     }
     final class Operation {
         let cancellation: NativeISOExtraction.Cancellation
@@ -102,6 +113,10 @@ final class NativeRawResourceStore {
         catch{value.issues=[error.localizedDescription]}
     }
     var snapshot:Snapshot{lock.lock();defer{lock.unlock()};return value}
+    var canFinishRadio: Bool {
+        guard storesRadio, let catalogue = try? loadCatalogue() else { return false }
+        return pendingRadio(in: catalogue) != nil
+    }
     private func set(_ snapshot:Snapshot){lock.lock();value=snapshot;snapshotRevision=UUID();lock.unlock()}
     private func prepareRoot()throws{
         for directory in [root,root.appendingPathComponent("staging"),root.appendingPathComponent("generations"),root.appendingPathComponent("lease-locks")]{
@@ -120,6 +135,23 @@ final class NativeRawResourceStore {
         guard result.schema==1,result.sources.count<=128,result.sources.allSatisfy({Self.digest($0.key)&&UUID(uuidString:$0.value) != nil}),
               result.activeSourceID.map({result.sources[$0] != nil}) ?? true else{throw Failure.invalid("Invalid raw-resource source identities")}
         return result
+    }
+    private var pendingRadioURL: URL { root.appendingPathComponent("pending-radio-v1.json") }
+    private var storesRadio: Bool { extractor.identity == Extractor.originalRadio.identity }
+    private func pendingRadio(in catalogue: Catalogue) -> PendingRadio? {
+        guard storesRadio, let info = try? pendingRadioURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              info.isRegularFile == true, info.isSymbolicLink != true, (info.fileSize ?? Int.max) <= 64 * 1024,
+              let data = try? Data(contentsOf: pendingRadioURL), data.count <= 64 * 1024,
+              let pending = try? JSONDecoder().decode(PendingRadio.self, from: data),
+              UUID(uuidString: pending.generation) != nil, !catalogue.sources.values.contains(pending.generation),
+              Self.digest(pending.sourceID), pending.sourceName.utf8.count <= 1024,
+              pending.sourceBytes > 0, pending.sourceBytes <= 64 * 1024 * 1024 * 1024,
+              Self.validRadioPaths(pending.files.map(\.path)), pending.files.allSatisfy({
+                  (0...Int64(UInt32.max)).contains($0.stamp.size) && [1,2].contains($0.source)
+                  && $0.group.utf8.count <= 1024 && $0.group.utf8.allSatisfy { (32...126).contains($0) }
+              }), pending.files.reduce(0, { $0 + $1.stamp.size }) <= 32 * 1024 * 1024 * 1024,
+              (try? generation(pending.generation)) != nil else { return nil }
+        return pending
     }
     private static func digest(_ text:String)->Bool{text.utf8.count==64&&text.utf8.allSatisfy{(48...57).contains($0)||(97...102).contains($0)}}
     private static func validPath(_ path:String)->Bool{
@@ -195,7 +227,11 @@ final class NativeRawResourceStore {
         return Snapshot(sourceID:sourceID,contentID:receipt.contentID,sourceName:receipt.sourceName,files:receipt.resources.count,bytes:receipt.resources.reduce(0){$0+$1.bytes},verified:false,issues:[])
     }
     private func hash(_ path:URL,operation:Operation,progress:((Int64)->Void)?=nil)throws->(Int64,String){
-        let input=try FileHandle(forReadingFrom:path);defer{try? input.close()};var hash=SHA256(),count:Int64=0
+        let input=try FileHandle(forReadingFrom:path);defer{try? input.close()}
+        return try hash(input,operation:operation,progress:progress)
+    }
+    private func hash(_ input: FileHandle, operation: Operation, progress: ((Int64) -> Void)? = nil) throws -> (Int64,String) {
+        var hash=SHA256(),count:Int64=0
         while true {
             let read=try autoreleasepool{()throws->Int in
                 try operation.check()
@@ -236,7 +272,10 @@ final class NativeRawResourceStore {
                 for path in try self.files.contentsOfDirectory(at:self.root.appendingPathComponent("staging"),includingPropertiesForKeys:nil){
                     if path.pathExtension=="partial",UUID(uuidString:path.deletingPathExtension().lastPathComponent) != nil{try self.files.removeItem(at:path)}
                 }
-                let referenced=Set(try self.loadCatalogue().sources.values)
+                let catalogue = try self.loadCatalogue()
+                let pending = self.pendingRadio(in: catalogue)
+                var referenced = Set(catalogue.sources.values)
+                if let pending { referenced.insert(pending.generation) }
                 for path in try self.files.contentsOfDirectory(at:self.root.appendingPathComponent("generations"),includingPropertiesForKeys:nil){
                     if UUID(uuidString:path.lastPathComponent) != nil,!referenced.contains(path.lastPathComponent){try self.removeUnleasedGeneration(path.lastPathComponent)}
                 }
@@ -279,25 +318,49 @@ final class NativeRawResourceStore {
                     var snapshot=try self.retained(catalogue);snapshot.verified=true;return snapshot
                 }catch{try operation.check()} // Re-extract a corrupt saved generation; never reuse it silently.
             }
+            let previousRadio = self.pendingRadio(in: catalogue)
+            if let previousRadio, previousRadio.sourceID == sourceID {
+                do { return try self.finishRadio(previousRadio, catalogue: catalogue, operation: operation, update: update) }
+                catch Failure.invalid { try operation.check() } // A changed checkpoint needs its original source again.
+            }
             let input=try self.extractor.open(source,operation.cancellation)
             var seen=Set<String>();let members=input.members
             guard !members.isEmpty,members.count<=10000 else{throw Failure.invalid("No bounded raw game-resource selection was found")}
             for item in members{guard Self.validPath(item.path),seen.insert(item.path.lowercased()).inserted,item.bytes<=UInt64(UInt32.max) else{throw Failure.invalid("Ambiguous raw resource destination: "+item.path)}}
             let total=members.reduce(Int64(0)){$0+Int64($1.bytes)};guard total<=32*1024*1024*1024 else{throw Failure.invalid("Raw extraction exceeds its output byte bound")}
-            let id=UUID().uuidString,stage=self.root.appendingPathComponent("staging/"+id+".partial",isDirectory:true)
-            try self.files.createDirectory(at:stage,withIntermediateDirectories:false);var moved:URL?
-            defer{try? self.files.removeItem(at:stage);if let moved{try? self.removeUnleasedGeneration(moved.lastPathComponent)}}
+            let id=UUID().uuidString
+            let stage = self.root.appendingPathComponent(self.storesRadio ? "generations/" + id : "staging/" + id + ".partial", isDirectory: true)
+            try self.files.createDirectory(at:stage,withIntermediateDirectories:false);var moved:URL?, retainRadio = false
+            defer {
+                if !retainRadio { try? self.files.removeItem(at: stage) }
+                if let moved { try? self.removeUnleasedGeneration(moved.lastPathComponent) }
+            }
             try input.extract(stage.appendingPathComponent("files",isDirectory:true)){value in
                 update(.init(phase:"Extracting original raw resources",completedFiles:Int(value.completedFiles),totalFiles:Int(value.totalFiles),completedBytes:Int64(value.completedBytes),totalBytes:Int64(value.totalBytes),currentPath:value.path))
             }
+            if self.storesRadio {
+                let records = try members.map { item in
+                    let (_, storedPath) = try self.extractedResource(item.path, at: stage)
+                    let descriptor = try NativeRawResourceFileIO.openResource(root: self.root, generation: id, path: storedPath)
+                    defer { Darwin.close(descriptor) }
+                    let stamp = try NativeRawResourceFileStamp.read(descriptor)
+                    guard stamp.size == Int64(item.bytes) else { throw Failure.invalid("Raw resource size mismatch: " + item.path) }
+                    return PendingRadio.File(path: storedPath, group: item.group, source: Int(item.source.rawValue), stamp: stamp)
+                }
+                guard Self.validRadioPaths(records.map(\.path)), try self.sourceStamp(source) == before else {
+                    throw Failure.invalid("The original radio selection or ISO changed during extraction.")
+                }
+                let pending = PendingRadio(generation: id, sourceID: sourceID, sourceName: source.lastPathComponent,
+                                           sourceBytes: before.size, files: records)
+                try JSONEncoder().encode(pending).write(to: self.pendingRadioURL, options: .atomic)
+                retainRadio = true
+                if let previousRadio { try? self.removeUnleasedGeneration(previousRadio.generation) }
+                return try self.finishRadio(pending, catalogue: catalogue, operation: operation, update: update)
+            }
             var resources:[Resource]=[],done:Int64=0
             for (index,item) in members.enumerated(){
-                try operation.check();let path=try self.resourceURL(item.path,at:stage,extractedCaseAliases:true),actual=try self.hash(path,operation:operation)
+                try operation.check();let (path,storedPath)=try self.extractedResource(item.path,at:stage),actual=try self.hash(path,operation:operation)
                 guard actual.0==Int64(item.bytes) else{throw Failure.invalid("Raw resource size mismatch: "+item.path)}
-                let prefix=stage.appendingPathComponent("files",isDirectory:true).path+"/"
-                guard path.path.hasPrefix(prefix) else{throw Failure.invalid("Extracted raw resource escaped its stage")}
-                let storedPath=String(path.path.dropFirst(prefix.count))
-                guard storedPath.lowercased()==item.path.lowercased() else{throw Failure.invalid("Extracted raw resource changed its identity")}
                 resources.append(.init(path:storedPath,bytes:actual.0,sha256:actual.1,group:item.group,source:Int(item.source.rawValue)))
                 done+=actual.0;update(.init(phase:"Checking extracted raw resources",completedFiles:index+1,totalFiles:members.count,completedBytes:done,totalBytes:total,currentPath:item.path))
             }
@@ -311,6 +374,83 @@ final class NativeRawResourceStore {
             try operation.check();try self.commit(catalogue);moved=nil
             if let prior,prior != id{try? self.removeUnleasedGeneration(prior)}
             var snapshot=try self.retained(catalogue);snapshot.verified=true;return snapshot
+        }
+    }
+    private func extractedResource(_ name: String, at stage: URL) throws -> (URL, String) {
+        let path = try resourceURL(name, at: stage, extractedCaseAliases: true)
+        let prefix = stage.appendingPathComponent("files", isDirectory: true).path + "/"
+        guard path.path.hasPrefix(prefix) else { throw Failure.invalid("Extracted raw resource escaped its stage") }
+        let stored = String(path.path.dropFirst(prefix.count))
+        guard stored.lowercased() == name.lowercased() else { throw Failure.invalid("Extracted raw resource changed its identity") }
+        return (path, stored)
+    }
+
+    @discardableResult func finishPendingRadio(progress: @escaping (NativeResourceStore.Progress) -> Void,
+                                                completion: @escaping (Result<Snapshot, Error>) -> Void) -> Operation {
+        perform(progress: progress, completion: completion) { operation, update in
+            let catalogue = try self.loadCatalogue()
+            guard let pending = self.pendingRadio(in: catalogue) else {
+                throw Failure.invalid("Choose the original ISO to install vehicle radio.")
+            }
+            return try self.finishRadio(pending, catalogue: catalogue, operation: operation, update: update)
+        }
+    }
+
+    private func finishRadio(_ pending: PendingRadio, catalogue: Catalogue, operation: Operation,
+                             update: (NativeResourceStore.Progress) -> Void) throws -> Snapshot {
+        guard catalogue.sources[pending.sourceID] != nil || catalogue.sources.count < 128 else {
+            throw Failure.invalid("Raw resource storage has reached its supported source count")
+        }
+        let stage = try generation(pending.generation)
+        let total = pending.files.reduce(0) { $0 + $1.stamp.size }
+        var resources: [Resource] = [], completed: Int64 = 0
+        do {
+            for (index, item) in pending.files.enumerated() {
+                try operation.check()
+                let input = try openPendingRadioFile(item, in: pending.generation)
+                defer { try? input.close() }
+                let (bytes, digest) = try hash(input, operation: operation)
+                guard bytes == item.stamp.size, try NativeRawResourceFileStamp.read(input.fileDescriptor) == item.stamp else {
+                    throw Failure.invalid("Saved vehicle radio changed. Repair it from the original ISO.")
+                }
+                resources.append(.init(path: item.path, bytes: bytes, sha256: digest, group: item.group, source: item.source))
+                completed += bytes
+                update(.init(phase: "Checking extracted raw resources", completedFiles: index + 1, totalFiles: pending.files.count,
+                             completedBytes: completed, totalBytes: total, currentPath: item.path))
+            }
+            for item in pending.files { try openPendingRadioFile(item, in: pending.generation).close() }
+        } catch Failure.invalid(let reason) {
+            try files.removeItem(at: pendingRadioURL)
+            try? removeUnleasedGeneration(pending.generation)
+            throw Failure.invalid(reason)
+        }
+        let receipt = Receipt(schema: 1, profile: "zgta-raw-resources-v1", selectionIdentity: extractor.identity,
+                              sourceID: pending.sourceID, sourceBytes: pending.sourceBytes, sourceName: pending.sourceName,
+                              contentID: Self.contentID(resources), resources: resources)
+        try JSONEncoder().encode(receipt).write(to: stage.appendingPathComponent("raw-resources.json"), options: .atomic)
+        _ = try self.receipt(at: stage, sourceID: pending.sourceID)
+        var updated = catalogue
+        let prior = updated.sources.updateValue(pending.generation, forKey: pending.sourceID)
+        updated.activeSourceID = pending.sourceID
+        var snapshot = try retained(updated)
+        try operation.check()
+        try commit(updated)
+        try? files.removeItem(at: pendingRadioURL)
+        if let prior { try? removeUnleasedGeneration(prior) }
+        snapshot.verified = true
+        return snapshot
+    }
+
+    private func openPendingRadioFile(_ item: PendingRadio.File, in generation: String) throws -> FileHandle {
+        do {
+            let fd = try NativeRawResourceFileIO.openResource(root: root, generation: generation, path: item.path)
+            let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            guard try NativeRawResourceFileStamp.read(fd) == item.stamp else { throw NativeRawResourceLease.Failure.changed }
+            return file
+        } catch NativeRawResourceLease.Failure.io(let code) where [ENOENT, ENOTDIR, ELOOP].contains(code) {
+            throw Failure.invalid("Saved vehicle radio changed. Repair it from the original ISO.")
+        } catch NativeRawResourceLease.Failure.invalid, NativeRawResourceLease.Failure.changed {
+            throw Failure.invalid("Saved vehicle radio changed. Repair it from the original ISO.")
         }
     }
     @discardableResult func verifyRaw(progress:@escaping(NativeResourceStore.Progress)->Void,completion:@escaping(Result<Snapshot,Error>)->Void)->Operation{

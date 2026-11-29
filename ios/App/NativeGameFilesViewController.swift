@@ -15,6 +15,7 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
     private var installDiscButton: UIButton!
     private var playDiscButton: UIButton!
     private var finishUpdateButton: UIButton!
+    private var finishRadioButton: UIButton!
     private var updateEngineSoundsButton: UIButton!
     private var updateCharactersButton: UIButton!
     private var sampRetailTexturesButton: UIButton!
@@ -94,10 +95,13 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
         region.accessibilityIdentifier="gamefiles.installISORegion";sourceButtons.append(region)
         let radio = menuButton("REPAIR VEHICLE RADIO") { [weak self] in self?.choose(.radioISO) }
         radio.accessibilityIdentifier = "gamefiles.installRadio"
-        sourceButtons.append(radio)
+        finishRadioButton = menuButton("FINISH VEHICLE RADIO") { [weak self] in self?.coordinator.finishVehicleRadio() }
+        finishRadioButton.accessibilityIdentifier = "gamefiles.finishRadio"
+        finishRadioButton.isHidden = true
+        sourceButtons += [radio, finishRadioButton]
         column.addArrangedSubview(panel("INSTALL FROM ORIGINAL ISO", [
             playDiscButton, finishUpdateButton, installDiscButton, updateCharactersButton, updateEngineSoundsButton,
-            note("Choose your original San Andreas PC disc image in Files. The playable installation stays on this iPhone."), radio
+            note("Choose your original San Andreas PC disc image in Files. The playable installation stays on this iPhone."), finishRadioButton, radio
         ]))
         let samp = menuButton("IMPORT SA-MP ADD-ON") { [weak self] in self?.choose(.sampFolder) }
         samp.accessibilityIdentifier = "gamefiles.importSAMPAddOn"
@@ -221,6 +225,7 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
         playDiscButton.setTitle(resumableWorld ? "RESUME INSTALLATION" : "PLAY OFFLINE", for: .normal)
         playDiscButton.isHidden = !installedWorld && !resumableWorld
         finishUpdateButton.isHidden = !installedWorld || pending != .readyToPublish
+        finishRadioButton.isHidden = !coordinator.canFinishVehicleRadio
         for button in sourceButtons {button.isEnabled = !state.busy}
         sampRetailTexturesButton.isHidden = !NativeSAMPInstalledAddOn.hasSavedAddOn
         installedButton.isEnabled = !state.busy && resources.hasPlayableInstallation

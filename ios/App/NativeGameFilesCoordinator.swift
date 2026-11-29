@@ -31,18 +31,25 @@ private final class NativeGameFilesStoreService:NativeGameFilesService {
 
 protocol NativeGameFilesRawService:AnyObject {
     var snapshot:NativeRawResourceStore.Snapshot {get}
+    var canFinishRadio: Bool {get}
     func extractISO(_ source:URL,progress:@escaping(NativeResourceStore.Progress)->Void,completion:@escaping(Result<NativeRawResourceStore.Snapshot,Error>)->Void)->()->Void
+    func finishPendingRadio(progress: @escaping (NativeResourceStore.Progress) -> Void, completion: @escaping (Result<NativeRawResourceStore.Snapshot,Error>) -> Void) -> () -> Void
     func verifyRaw(progress:@escaping(NativeResourceStore.Progress)->Void,completion:@escaping(Result<NativeRawResourceStore.Snapshot,Error>)->Void)->()->Void
 }
 private final class NativeGameFilesRawStoreService:NativeGameFilesRawService {
     let store:NativeRawResourceStore
     init(_ store:NativeRawResourceStore){self.store=store}
     var snapshot:NativeRawResourceStore.Snapshot{store.snapshot}
+    var canFinishRadio: Bool {store.canFinishRadio}
     func extractISO(_ source:URL,progress:@escaping(NativeResourceStore.Progress)->Void,completion:@escaping(Result<NativeRawResourceStore.Snapshot,Error>)->Void)->()->Void{
         let operation=store.extractISO(source,progress:progress,completion:completion);return{operation.cancel()}
     }
     func verifyRaw(progress:@escaping(NativeResourceStore.Progress)->Void,completion:@escaping(Result<NativeRawResourceStore.Snapshot,Error>)->Void)->()->Void{
         let operation=store.verifyRaw(progress:progress,completion:completion);return{operation.cancel()}
+    }
+    func finishPendingRadio(progress: @escaping (NativeResourceStore.Progress) -> Void, completion: @escaping (Result<NativeRawResourceStore.Snapshot,Error>) -> Void) -> () -> Void {
+        let operation = store.finishPendingRadio(progress: progress, completion: completion)
+        return { operation.cancel() }
     }
 }
 
@@ -211,6 +218,15 @@ final class NativeGameFilesCoordinator {
         let cancel=rawService.verifyRaw(progress:{[weak self] in self?.progress($0,id:id)},completion:{[weak self] in self?.finishRaw($0,id:id)})
         attach(cancel,to:id);return true
     }
+    var canFinishVehicleRadio: Bool { !state.busy && radioService?.canFinishRadio == true }
+    @discardableResult func finishVehicleRadio() -> Bool {
+        precondition(Thread.isMainThread)
+        guard canFinishVehicleRadio, let radioService, let id = start(.extractingRadio) else { return false }
+        let cancel = radioService.finishPendingRadio(progress: { [weak self] in self?.progress($0, id: id) },
+                                                     completion: { [weak self] in self?.finishRaw($0, id: id) })
+        attach(cancel, to: id)
+        return true
+    }
     private func rawUnavailable()->Bool{
         guard !state.busy else{return false}
         state.message="Raw ISO extraction is unavailable in this configuration.";state.failed=true;publish();return false
@@ -224,7 +240,7 @@ final class NativeGameFilesCoordinator {
         case .success(let snapshot) where radio:
             self.state.radio=snapshot
             self.state.failed=false
-            self.state.message="Vehicle radio installed. In a hosted car, use the radio control to play original station recordings in archive order."
+            self.state.message="Vehicle radio installed. Use the radio control in a car to choose a station."
         case .success(let snapshot):
             self.state.raw=snapshot;self.state.failed=false
             self.state.message=(cancelling ? "The raw operation completed before cancellation took effect. ":"")+"Raw resources prepared and checked. Supported original radio can be used with prepared native resources. Native conversion is still required for the remaining raw resources; no playable installation was activated."
