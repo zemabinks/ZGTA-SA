@@ -54,7 +54,7 @@ enum NativeOriginalZoneInitialization {
             guard range.contains(start), start <= range.upperBound - 2 else { throw Failure("instruction extent") }
             let raw = u16(start), code = raw & 0x7fff
             guard let count = counts[code],
-                  raw == code || (!zoneCommands.contains(code) && ![2,0x4d,0x4e,0x32b,0x8ca].contains(code)) else {
+                  raw == code || (!zoneCommands.contains(code) && ![2,0x4d,0x4e,0x213,0x32b,0x8ca].contains(code)) else {
                 throw Failure("unsupported initialization command")
             }
             var at = start + 2, args: [Operand] = []
@@ -173,12 +173,25 @@ enum NativeOriginalZoneInitialization {
                 throw Failure("partial zone setup")
             }
         }
-        let declarations = nodes.keys.filter { nodes[$0]?.code == 0x32b }
+        let meleeModels: Set<Int> = [321,322,323,324,325,326,331,333,334,335,336,337,338,339,341]
+        let declarations = nodes.keys.filter { nodes[$0]?.code == 0x32b || nodes[$0]?.code == 0x213 }
         guard declarations.count <= 1024 else { throw Failure("weapon pickup count") }
         let pickups = try declarations.sorted().compactMap { at -> WeaponPickup? in
             guard let row = nodes[at], row.arguments[1].number == 15,
-                  let model = row.arguments[0].number, let ammo = row.arguments[2].number, ammo > 0 else { return nil }
-            let point = row.arguments[3...5].compactMap(\.float)
+                  let model = row.arguments[0].number else { return nil }
+            let ammo: Int
+            let point: [Float]
+            if row.code == 0x213 {
+                // Ammo-free weapon pickups have one ownership token. Only
+                // known melee model identities enter this resource family.
+                guard meleeModels.contains(model) else { return nil }
+                ammo = 1
+                point = row.arguments[2...4].compactMap(\.float)
+            } else {
+                guard let amount = row.arguments[2].number, amount > 0 else { return nil }
+                ammo = amount
+                point = row.arguments[3...5].compactMap(\.float)
+            }
             guard point.count == 3, necessary(at) else { return nil }
             let pickup = WeaponPickup(id: at, model: model, ammunition: ammo, position: SIMD3(point[0], point[1], point[2]))
             guard pickup.isValid else { throw Failure("invalid weapon pickup") }
@@ -189,7 +202,7 @@ enum NativeOriginalZoneInitialization {
 }
 
 struct NativeOriginalPopulationTables: Codable {
-    struct Zone: Codable {
+    struct Zone: Codable, Equatable {
         let key: String
         let minimum: SIMD3<Float>
         let maximum: SIMD3<Float>
@@ -210,7 +223,9 @@ struct NativeOriginalPopulationTables: Codable {
     let zones: [Zone]
     let mapZones: [Zone]
     // Older installed generations remain playable without this optional table.
-    let weaponPickups: [NativeOriginalZoneInitialization.WeaponPickup]?
+    private(set) var weaponPickups: [NativeOriginalZoneInitialization.WeaponPickup]?
+    private(set) var weaponPickupRevision: Int?
+    static let currentWeaponPickupRevision = 1
 
     init(sources: [String: Data]) throws {
         let failure = NativeOriginalZoneInitialization.Failure("invalid original population table")
@@ -246,6 +261,7 @@ struct NativeOriginalPopulationTables: Codable {
         let configuration = try NativeOriginalZoneInitialization.read(in: script)
         let initial = configuration.zones
         weaponPickups = configuration.weaponPickups.isEmpty ? nil : configuration.weaponPickups
+        weaponPickupRevision = Self.currentWeaponPickupRevision
         func parseZones(_ pathsIndex: Int, kinds: ClosedRange<Int>) throws -> [Zone] {
             let zoneRows = try rows(Self.textPaths[pathsIndex])
             guard (3...4098).contains(zoneRows.count), zoneRows.first?.lowercased() == "zone",
@@ -270,7 +286,25 @@ struct NativeOriginalPopulationTables: Codable {
         try validate()
     }
 
+    /// Only the literal pickup catalogue changes in an incremental upgrade.
+    /// Refuse a different base population instead of silently replacing it.
+    func updatingWeaponPickups(from source: Self) throws -> Self {
+        try source.validate()
+        guard pedestrianGroups == source.pedestrianGroups, vehicleGroups == source.vehicleGroups,
+              cycleRows == source.cycleRows, zones == source.zones, mapZones == source.mapZones else {
+            throw NativeOriginalZoneInitialization.Failure("the selected disc does not match the installed population")
+        }
+        var result = self
+        result.weaponPickups = source.weaponPickups
+        result.weaponPickupRevision = source.weaponPickupRevision
+        try result.validate()
+        return result
+    }
+
     func validate() throws {
+        guard weaponPickupRevision == nil || weaponPickupRevision == Self.currentWeaponPickupRevision else {
+            throw NativeOriginalZoneInitialization.Failure("unsupported installed pickup revision")
+        }
         if let pickups = weaponPickups {
             guard pickups.count <= 1024, Set(pickups.map(\.id)).count == pickups.count,
                   pickups.allSatisfy(\.isValid) else { throw NativeOriginalZoneInitialization.Failure("invalid installed weapon pickups") }

@@ -9,7 +9,7 @@ Simulator evidence, not retail 1:1 or current physical-device acceptance.
 The macOS CI compiler exposed a type-checking limit in the legacy rail-coordinate
 loader. Splitting that conversion into typed components preserves its Float32
 rounding and axes; the focused installed-resource Swift/Metal regression passes
-locally. The updated GitHub native job still requires confirmation.
+locally. Both GitHub jobs passed at the published melee checkpoint `9ff90b1`.
 
 The current development batch adds original melee model/texture conversion, PC combat
 configuration, shared animations and persistent ammo-free inventory. An isolated
@@ -17,6 +17,21 @@ owned-ISO upgrade and normal Simulator bat/flowers controls with cold reopen
 passed; inventory was seeded for that native trial. Natural melee pickups,
 chainsaw contact, complete combat effects and retail timing remain open. The
 upgrade retains unrelated world data and handles older optional-metadata receipts.
+
+The literal original pickup reader now includes the ammo-free melee form.
+A focused owned-disc update retained all 136 earlier records and added 108 melee
+records. The Simulator's Game Files update independently extracted and published
+the same table using a private document-URL hook, preserving all 188,958,557
+resource payload bytes. Current combat models and animations are reused; an
+unchanged update preserves the receipt's identity. Both SDK builds and focused
+parser/population regressions passed.
+
+Natural acquisition remains unverified. The first touch trial reached the
+original exterior, but the approximate test starting position was rejected and
+the app used its fallback spawn. The original collision/clearance diagnostic is
+still in progress; saved-position validation has not been loosened. Normal Files
+selection, current physical-device acceptance, pickup interior behavior and
+matched retail timings remain separate requirements.
 
 Essential PC gameplay and standard multiplayer characters remain the priority.
 Native ZIP mod management and separate original/personal/server resource layers

@@ -44,7 +44,24 @@ server. It does not establish natural pickup acquisition, every weapon's pose,
 full attachment orientation, victim reactions, weapon-specific audio, physical
 iPhone acceptance or matched retail combat. The initial observer used an
 outdated chooser label; the corrected observer passed with the same app and
-resources. The original ammo-free pickup form is the next integration gap.
+resources. The original ammo-free pickup form is now integrated into installation metadata; normal acquisition remains a separate check.
+
+The original pickup initializer now admits unconditional, bounded ammo-free
+melee declarations alongside the existing ammo-bearing form. The owner-supplied
+disc yielded 244 records, including 108 melee records. Native Game Files updating
+with a private source-URL hook reproduced the host receipt and retained the whole
+188,958,557-byte body; the model/archive conversion was skipped. A repeated
+update retained the current file identity. Authored control-flow, truncation,
+count, coordinate and old-receipt checks passed.
+
+The first ordinary-input acquisition trial failed because its approximate
+starting position could not be restored: native gameplay used the fallback
+spawn and paused saving. Actual original collision/clearance probing is in
+progress. This is not a successful pickup or combat acceptance. Original pickup
+area semantics, natural acquisition, physical-device verification and retail
+collection behavior remain open. Creation operands follow the
+[Sanny Builder opcode reference](https://github.com/sannybuilder/library/blob/master/sa/sa.json);
+no area IDs were guessed from height or nearby object commands.
 
 Installed firearm receipts now restore embedded flash geometry and its original
 textures alongside the unchanged weapon body. All 13 original firearm flash

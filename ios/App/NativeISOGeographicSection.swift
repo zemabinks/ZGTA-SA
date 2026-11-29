@@ -803,6 +803,7 @@ enum NativeISOGeographicSection {
             let sectorPacks: [SectorPack]?
             let pedestrianCatalog: Catalog?
             let weapons: NativeISOWeaponModels.Index?
+            let population: NativeOriginalPopulationTables?
         }
         do {
             let file = try openCell(root.appendingPathComponent(Section.receiptName))
@@ -812,7 +813,7 @@ enum NativeISOGeographicSection {
             let value = try JSONDecoder().decode(Index.self, from: primaryIndex(file, length: info.st_size))
             guard value.schema == 4, value.sectorPacks?.isEmpty == false, let catalog = value.pedestrianCatalog else { return false }
             let missingMelee = !Set(NativeMeleeDefinitions.OriginalWeapons.modelNames.keys).isSubset(of: Set(value.weapons?.models.map(\.id) ?? []))
-            return missingMelee || value.weapons?.configuration == nil || value.weapons?.unarmedMelee == nil || catalog.sourceRevision == nil ||
+            return value.population?.weaponPickupRevision != NativeOriginalPopulationTables.currentWeaponPickupRevision || missingMelee || value.weapons?.configuration == nil || value.weapons?.unarmedMelee == nil || catalog.sourceRevision == nil ||
                 (catalog.sourceRevision == NativeISOAvatarInstallation.PedestrianCatalog.currentRevision && (catalog.headingRates == nil || catalog.types == nil))
         } catch { return false }
     }
@@ -973,14 +974,35 @@ enum NativeISOGeographicSection {
         let access = iso.startAccessingSecurityScopedResource()
         defer { if access { iso.stopAccessingSecurityScopedResource() } }
         let sourceStamp = try Section.sourceStamp(iso)
-        progress("Reading original combat models and animations…")
-        let updated = try NativeISOArchiveModel.withExtractedArchive(from: iso, stagingParent: work,
-            cancellation: cancellation) { archive -> (Data, NativeISOWeaponModels.Index) in
-            let avatar = try NativeISOAvatarInstallation.addingMeleeAnimations(to: oldAvatar, from: iso,
-                using: archive, scratch: work, cancellation: cancellation)
-            let weapons = try NativeISOWeaponModels.addingMeleeModels(to: oldWeapons, archive: archive, from: iso,
-                directory: work, cancellation: cancellation)
-            return (avatar, weapons)
+        let needsModels = oldWeapons.configuration == nil || oldWeapons.unarmedMelee == nil ||
+            !Set(NativeMeleeDefinitions.OriginalWeapons.modelNames.keys).isSubset(of: Set(oldWeapons.models.map(\.id)))
+        let needsAnimations = try !NativeISOAvatarInstallation.hasMeleeAnimations(in: oldAvatar)
+        let needsPickups = manifest.population?.weaponPickupRevision != NativeOriginalPopulationTables.currentWeaponPickupRevision
+        guard needsModels || needsAnimations || needsPickups else {
+            progress("The installed combat resources and pickup catalogue are current.")
+            return
+        }
+        let updated: (Data, NativeISOWeaponModels.Index)
+        if needsModels || needsAnimations {
+            progress("Reading original combat models and animations…")
+            updated = try NativeISOArchiveModel.withExtractedArchive(from: iso, stagingParent: work,
+                cancellation: cancellation) { archive in
+                let avatar = try NativeISOAvatarInstallation.addingMeleeAnimations(to: oldAvatar, from: iso,
+                    using: archive, scratch: work, cancellation: cancellation)
+                let weapons = try NativeISOWeaponModels.addingMeleeModels(to: oldWeapons, archive: archive, from: iso,
+                    directory: work, cancellation: cancellation)
+                return (avatar, weapons)
+            }
+        } else {
+            // A new literal table never requires extracting gta3.img again.
+            updated = (oldAvatar, oldWeapons)
+        }
+        if needsPickups {
+            progress("Reading original free-roam weapon pickups…")
+            guard let population = try loadOriginalWorldTables(from: iso, stage: work, cancellation: cancellation).population else {
+                throw fail("The selected disc is missing its original pickup catalogue.")
+            }
+            manifest.population = try manifest.population?.updatingWeaponPickups(from: population) ?? population
         }
         guard try Section.sourceStamp(iso) == sourceStamp else { throw fail("The selected disc changed during the combat update.") }
         manifest.avatarBytes = updated.0.count; manifest.avatarSHA256 = Section.digest(updated.0)
@@ -988,6 +1010,9 @@ enum NativeISOGeographicSection {
         guard var document = try JSONSerialization.jsonObject(with: original) as? [String: Any] else { throw fail("Invalid saved world index.") }
         document["avatarBytes"] = manifest.avatarBytes; document["avatarSHA256"] = manifest.avatarSHA256
         document["weapons"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(updated.1))
+        if needsPickups, let population = manifest.population {
+            document["population"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(population))
+        }
         let header = try JSONSerialization.data(withJSONObject: document, options: [.sortedKeys, .withoutEscapingSlashes])
         guard header.count <= ordinaryHeaderLimit else { throw fail("Updated combat index exceeds its size limit.") }
         let candidate = work.appendingPathComponent(Section.receiptName)

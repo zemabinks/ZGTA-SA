@@ -552,12 +552,20 @@ enum NativeISOAvatarInstallation {
         return output
     }
 
+    static func hasMeleeAnimations(in bytes: Data) throws -> Bool {
+        let library = try restore(bytes).library
+        return meleeAnimationRequirements.allSatisfy(library.contains)
+    }
+
+    private static let meleeAnimationRequirements = ["baseball/bat_1", "knife/knife_1", "sword/sword_1",
+                                                     "dildo/dildo_1", "flowers/flower_attack", "chainsaw/csaw_1"]
+
     /// Refresh only the shared animation payload. Existing character models,
     /// textures, player assembly and locomotion selection remain unchanged.
     static func addingMeleeAnimations(to bytes: Data, from iso: URL, using archive: NativeISOArchiveModel,
                                       scratch: URL, cancellation: NativeISOExtraction.Cancellation) throws -> Data {
         let original = try restore(bytes)
-        let required = ["baseball/bat_1", "knife/knife_1", "sword/sword_1", "dildo/dildo_1", "flowers/flower_attack", "chainsaw/csaw_1"]
+        let required = meleeAnimationRequirements
         guard !required.allSatisfy(original.library.contains) else { return bytes }
         let start = magic.count + SHA256.Digest.byteCount
         let receipt = try PropertyListDecoder().decode(Receipt.self, from: bytes.dropFirst(start))

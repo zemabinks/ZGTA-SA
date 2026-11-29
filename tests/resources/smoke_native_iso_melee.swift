@@ -5,6 +5,12 @@ import Metal
 import CryptoKit
 
 @main enum OwnedMeleeAcceptance {
+    static func stamp(_ url: URL) throws -> NativeRawResourceFileStamp {
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        return try NativeRawResourceFileStamp.read(file.fileDescriptor)
+    }
+
     static func rejectInvalidRanges(original: Data, output: URL) throws {
         let headerSize = original.withUnsafeBytes { Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 8, as: UInt32.self))) }
         let header = original[44..<(44 + headerSize)]
@@ -96,6 +102,19 @@ import CryptoKit
         try NativeISOGeographicSection.updateInstalledCombat(from:iso,store:store,cancellation:.init(),progress:{ print($0);fflush(stdout) })
         guard let world=try NativeISORegionInstallation.loadWalkingCoverage(from:store,pagingGeometry:true,requirePlayableRecovery:true),
               let receipt=world.walkingAvatarReceipt, let device=MTLCreateSystemDefaultDevice() else { fatalError("Saved original world did not reopen") }
+        guard let population = world.population,
+              population.weaponPickupRevision == NativeOriginalPopulationTables.currentWeaponPickupRevision,
+              let pickups = population.weaponPickups else { fatalError("Original pickup catalogue did not reopen") }
+        let meleeModels = Set(NativeMeleeDefinitions.OriginalWeapons.modelIDs.keys)
+        let ammoFree = pickups.filter { meleeModels.contains($0.model) }
+        precondition(!ammoFree.isEmpty && ammoFree.allSatisfy { $0.ammunition == 1 })
+        let updatedStamp = try stamp(target)
+        var repeatedMessages: [String] = []
+        try NativeISOGeographicSection.updateInstalledCombat(from: iso, store: store, cancellation: .init(),
+            progress: { repeatedMessages.append($0) })
+        let repeatedStamp = try stamp(target)
+        precondition(repeatedStamp == updatedStamp, "An unchanged combat/pickup update rewrote verified resources")
+        precondition(repeatedMessages == ["The installed combat resources and pickup catalogue are current."])
         let avatar=try NativeISOAvatarInstallation.restore(receipt)
         let metadata=world.weaponAssets.originalMelee
         precondition(metadata.count==16)
@@ -117,7 +136,8 @@ import CryptoKit
         let report:[String:Any] = ["passed":true,"actualOwnedISO":true,"isolatedInstallation":true,
             "cancelPreservedPrimary":true,"reopenedSavedWorld":true,"uploadedOriginalModels":uploaded,
             "admittedOriginalMeleeProfiles":admitted,"sharedClips":avatar.library.clipCount,
-            "notYetNormalNativeControls":true,"notRetailGameplayComparison":true]
+            "originalPickupRecords":pickups.count,"ammoFreePickupRecords":ammoFree.count,
+            "unchangedUpdateReusedPrimary":true,"notYetNormalNativeControls":true,"notRetailGameplayComparison":true]
         try JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]).write(to:output)
         print("PASS original ISO combat update, preserved base ranges, reopen, 15 original model/texture Metal uploads and 15 discrete melee profiles; chainsaw remains unadmitted")
     }

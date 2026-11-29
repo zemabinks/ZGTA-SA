@@ -35,6 +35,7 @@ The authored parser and inventory regression runs without game files:
 
 ```sh
 python3 tests/combat/smoke_native_original_melee.py
+python3 tests/resources/smoke_native_original_pickups.py
 ```
 
 On macOS with Xcode and Metal, the owner-data acceptance creates a distinct APFS
@@ -47,7 +48,7 @@ python3 tests/resources/smoke_native_iso_melee.py /path/to/owned.iso /path/to/Re
 An optional `--legacy-archive /path/to/gta3.img` also checks recovery of older
 held-model receipts without combat metadata. Original inputs stay unchanged;
 clones, converted resources and reports remain in ignored `local-only/`. This is
-resource/update acceptance. Normal iOS controls, Files selection, physical-device
+resource/update acceptance, including original pickup metadata and unchanged-update reuse. Normal iOS controls, Files selection, physical-device
 behavior and retail gameplay comparisons remain separate checks.
 
 Historical CORE reports are organized in [docs/research](research/README.md). Living gameplay and compatibility records remain under `docs/development/`. Preserve earlier failed results and scope limitations when updating them.
