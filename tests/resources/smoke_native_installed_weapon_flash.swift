@@ -5,12 +5,18 @@ import simd
 
 private final class FlashCarrier {
     struct Section { var heldWeaponFlashes: [Int: Int] = [:] }
-    struct Definition { let twin = true }
-    struct Catalogue { func definition(weapon: Int) -> Definition? { Definition() } }
-    struct Input { let weapon = 31 }
+    struct Profile { let skill: Int }
+    struct Definition { let twin: Bool }
+    struct Catalogue {
+        func definition(weapon: Int, skill: Int?) -> Definition? {
+            weapon == 22 ? Definition(twin: skill == 2) : nil
+        }
+    }
+    struct Input { let weapon = 22 }
     var installedOffline = true, installedPopulationSeconds = 10.0, wall = 1000.0
-    var installedSection: Section? = Section(heldWeaponFlashes: [31: 1])
-    var weaponFlashSource = "fixture", weaponModels = ["31": "rifle"]
+    var installedSection: Section? = Section(heldWeaponFlashes: [22: 1])
+    var weaponFlashSource = "fixture", weaponModels = ["22": "pistol"]
+    var footWeaponDefinitions = [22: Profile(skill: 2)]
     var actorMeshes: [String: Int] = [:], weaponFlashMeshes: [String: Int] = [:]
     var weaponFlashPipeline: Int?
     var localSkin = 7, pedModels = ["7": "actor"]
@@ -25,7 +31,7 @@ private final class FlashCarrier {
         // ACTUAL_FIRE
     }
     func visible(left: Bool = false) -> Bool {
-        weaponFlashes.visible(identity: "own", weapon: 31, left: left, at: weaponFlashTime)
+        weaponFlashes.visible(identity: "own", weapon: 22, left: left, at: weaponFlashTime)
     }
 }
 
@@ -119,10 +125,13 @@ private final class FlashCarrier {
             owner.fire(left: true); precondition(owner.visible(left: true) && !owner.visible())
             owner.weaponFlashes.clear(); owner.installedPopulationSeconds = 0
             precondition(!owner.visible(left: true), "Prior-world flash survived clock reset")
+            owner.footWeaponDefinitions[22] = .init(skill: 1)
+            owner.fire(left: true)
+            precondition(owner.visible() && !owner.visible(left: true), "A single-pistol profile emitted a left-hand flash")
         }
         let online = FlashCarrier(); online.installedOffline = false; online.installedSection = nil
-        precondition(!online.weaponFlashReady(31))
-        online.actorMeshes["rifle"] = 1; online.weaponFlashMeshes["rifle"] = 1; online.weaponFlashPipeline = 1
+        precondition(!online.weaponFlashReady(22))
+        online.actorMeshes["pistol"] = 1; online.weaponFlashMeshes["pistol"] = 1; online.weaponFlashPipeline = 1
         online.fire(); precondition(online.visible()); online.wall += 0.06; precondition(!online.visible())
         var gpuPixels = 0
         if let device = MTLCreateSystemDefaultDevice() {
