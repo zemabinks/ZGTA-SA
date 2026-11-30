@@ -65,6 +65,14 @@ int main(void){
     float ray_origin[3]={0,8,0};
     assert(zgtaphys_raycast(world,ray_origin,direction,20,0,0,0,hit,info,&hit_body)==ball);assert(hit_body==body);
     assert(zgtaphys_raycast(world,ray_origin,direction,20,body,0,0,hit,info,&hit_body)==mesh);
+    // The filtered grounding ray must identify each contacted face below an excluded body.
+    for (int side = 0; side < 2; ++side) {
+        const float sample[3] = {side ? -.5f : .5f, 8, 0};
+        int32_t material = -1;
+        assert(zgtaphys_query_ray_with_material(world, sample, direction, 10, 0, 0, 0,
+            NULL, 0, &body, 1, hit, &material) == mesh);
+        assert(material == materials[side]);
+    }
     assert(zgtaphys_collider_groups(world,ball,0x00010001,0xffffffff));
     assert(zgtaphys_raycast_groups(world,ray_origin,direction,20,0x00020002,0,0,0,hit,info,&hit_body)==mesh);
     assert(zgtaphys_collider_surface(world,ball,12,34));

@@ -300,6 +300,64 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         personalFlight.worn && !personalFlight.on && !driving && climb==nil && health>0 &&
             (character?.state.grounded ?? (verticalSpeed==0))
     }
+    var hasInstalledJetpack: Bool { installedOffline && installedSection?.hasJetpack == true }
+    private struct DroppedJetpack {
+        let point: SIMD3<Float>
+        let area: Int
+        let room: String?
+        let expires: Double
+        var awaitingSeparation: Bool
+    }
+    private var droppedJetpacks: [DroppedJetpack] = []
+    private var canEquipInstalledJetpack: Bool {
+        hasInstalledJetpack && health > 0 && !driving && !swimming && climb == nil && !personalFlight.chuting
+    }
+    func equipInstalledJetpack() -> Bool {
+        guard canEquipInstalledJetpack else { return false }
+        setFlightGear(parachute: hasParachute, jetpack: true)
+        return true
+    }
+    var canDropInstalledJetpack: Bool {
+        hasInstalledJetpack && canDropJetpack && installedWalkGrounded && !swimming && footLocomotion.requestedMovementRatio == 0
+    }
+    func dropInstalledJetpack() {
+        guard canDropInstalledJetpack, let collision = installedSectionCollision, let character else { return }
+        let origin = installedPickupPosition
+        let excluded: Set<UInt64> = [character.queries.walker, character.queries.probe]
+        var point = origin + SIMD3<Float>(0, 0, 0.4)
+        // The original looks for nearby reachable ground; keep the pack at
+        // the player if all of the surrounding positions are obstructed.
+        for _ in 0..<32 {
+            let angle = Float(Int.random(in: 0..<256)) * (.pi / 128)
+            let probe = position + SIMD3<Float>(1.5 * sin(angle), 1.5 * cos(angle), 0)
+            guard let floor = collision.support(near: probe, above: 1, below: 3, excluding: excluded) else { continue }
+            let candidate = floor + SIMD3<Float>(0, 0, 0.5)
+            guard hasClearShot(from: origin + SIMD3<Float>(0, 0, 0.3), to: candidate) else { continue }
+            point = candidate
+            break
+        }
+        let now = installedWeaponPickupTime
+        droppedJetpacks.removeAll { now > $0.expires }
+        if droppedJetpacks.count >= 620 { droppedJetpacks.removeFirst() }
+        droppedJetpacks.append(.init(point: point, area: installedGameplayArea, room: installedSection?.activeRoom,
+                                     expires: now + 120, awaitingSeparation: touchesInstalledPickup(point)))
+        setFlightGear(parachute: hasParachute, jetpack: false)
+    }
+    func updateInstalledDroppedJetpacks() {
+        guard installedOffline, !droppedJetpacks.isEmpty else { return }
+        let now = installedWeaponPickupTime
+        droppedJetpacks.removeAll { now > $0.expires }
+        for index in droppedJetpacks.indices {
+            let pack = droppedJetpacks[index]
+            guard pack.area == installedGameplayArea, pack.room == installedSection?.activeRoom else { continue }
+            if !touchesInstalledPickup(pack.point) {
+                droppedJetpacks[index].awaitingSeparation = false
+            } else if !pack.awaitingSeparation, !wearingJetpack, equipInstalledJetpack() {
+                droppedJetpacks.remove(at: index)
+                return
+            }
+        }
+    }
     var isChuting:Bool {personalFlight.chuting}
     var canDeployParachute: Bool {
         hasParachute && health > 0 && (1...4).contains(personalFlight.state)
@@ -1351,6 +1409,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         bindInstalledSection(section, avatar: avatar, collision: collision)
         usesInstalledGameplay = true
         installedOffline = offline
+        character?.queries.usesInstalledGroundMaterials = offline
         offlinePresentationActive = false
         if offline {
             offlineWorldClock = .init(restored: saved?.worldClockMilliseconds, epochMilliseconds: Date().timeIntervalSince1970 * 1000)
@@ -1890,11 +1949,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         // The PC clock passes one second of pickup time per skipped game minute.
         // Keep the entries so the normal distance check still governs revival.
         collectedWeaponPickups = collectedWeaponPickups.mapValues { $0 - Double(NativeInstalledWalkResume.WorldClock.hospitalStayMinutes) }
+        droppedJetpacks.removeAll()
         section.stream(near: feet)
         return atHospital
     }
 
     func endInstalledGameplay() {
+        droppedJetpacks.removeAll()
         installedWeaponPickups.removeAll()
         installedGoodiePickups.removeAll()
         collectedWeaponPickups.removeAll()
@@ -1918,6 +1979,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedSectionCollision = nil
         installedExteriorCollision = nil
         installedOffline = false
+        character?.queries.usesInstalledGroundMaterials = false
         offlinePresentationActive = false
         offlineWorldClock = nil
         installedPopulationSeconds = 0
@@ -7364,13 +7426,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
     private func drawInstalledWeaponPickups(eye: SIMD3<Float>, matrix: simd_float4x4, encoder: MTLRenderCommandEncoder) {
         installedPickupModel = nil
+        let showWorldPickups = !installedOffline || installedGameplayArea == 0
         guard let section = installedSection, let collision = installedSectionCollision,
-              !installedOffline || installedGameplayArea == 0,
-              !installedWeaponPickups.isEmpty || !installedGoodiePickups.isEmpty else { return }
+              (showWorldPickups && (!installedWeaponPickups.isEmpty || !installedGoodiePickups.isEmpty)) || !droppedJetpacks.isEmpty else { return }
         let seconds = installedWeaponPickupTime
         let angle = Float(seconds.truncatingRemainder(dividingBy: 2.8) * (2 * .pi / 2.8))
         let c = cos(angle), s = sin(angle)
-        for pickup in installedWeaponPickups where collectedWeaponPickups[pickup.source.id] == nil {
+        for pickup in installedWeaponPickups where showWorldPickups && collectedWeaponPickups[pickup.source.id] == nil {
             let point = pickup.source.position
             guard simd_distance_squared(point, eye) < 45 * 45, collision.containsMappedPosition(point) else { continue }
             let transform = simd_float4x4(columns: (SIMD4(c, s, 0, 0), SIMD4(-s, c, 0, 0),
@@ -7389,6 +7451,17 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 if try section.encodeGoodie(pickup.kind, encoder: encoder, matrix: matrix, transform: transform),
                    recordIsolatedDrawing { installedPickupModel = pickup.kind.model }
             } catch { onStatus?("Original pickup draw failed. " + error.localizedDescription) }
+        }
+        for pack in droppedJetpacks where pack.area == installedGameplayArea && pack.room == section.activeRoom && seconds <= pack.expires {
+            let point = pack.point
+            guard simd_distance_squared(point, eye) < 45 * 45, collision.containsMappedPosition(point) else { continue }
+            let transform = simd_float4x4(columns: (SIMD4(c, s, 0, 0), SIMD4(-s, c, 0, 0),
+                                                   SIMD4(0, 0, 1, 0), SIMD4(point.x, point.y, point.z, 1)))
+            do {
+                if try section.encodeDroppedJetpack(encoder: encoder, matrix: matrix, transform: transform), recordIsolatedDrawing {
+                    installedPickupModel = 370
+                }
+            } catch { onStatus?("Original jetpack pickup draw failed. " + error.localizedDescription) }
         }
         encoder.setRenderPipelineState(pipeline)
         encoder.setDepthStencilState(depth)

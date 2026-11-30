@@ -939,6 +939,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 4069AAE28463E24B7AECD72E /* Build configuration list for PBXNativeTarget "ZGTASA" */;
 			buildPhases = (
+				5FD0A044233E6CCC26360C6B /* Verify native physics archive */,
 				2D7000D7AF003C8A86283154 /* Sources */,
 				5D647CB5F3DA5DB3CDE7CBD0 /* Resources */,
 				275A18C82FF5D909C9D8B464 /* Frameworks */,
@@ -998,6 +999,30 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		5FD0A044233E6CCC26360C6B /* Verify native physics archive */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/../native-physics",
+				"$(SRCROOT)/../local-only/native-physics",
+			);
+			name = "Verify native physics archive";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "python3 \"$SRCROOT/../native-physics/source_stamp.py\" verify-sdk \"$PLATFORM_NAME\"";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		2D7000D7AF003C8A86283154 /* Sources */ = {

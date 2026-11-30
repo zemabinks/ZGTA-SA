@@ -427,6 +427,7 @@ final class SwiftRapierWorld {
         let distance: Float
         let normal: SIMD3<Float>
         let point: SIMD3<Float>
+        var triangleMaterial: Int? = nil
     }
     @discardableResult
     func enableArchivedStepping(_ enabled: Bool = true) -> Bool {
@@ -544,15 +545,20 @@ final class SwiftRapierWorld {
     }
     func queryRay(origin: SIMD3<Float>, direction: SIMD3<Float>, distance: Float,
                   groups: UInt32? = nil, flags: UInt32 = 0, requireBody: Bool = false,
-                  excludingColliders: Set<ColliderID> = [], excludingBodies: Set<BodyID> = []) -> QueryHit? {
+                  excludingColliders: Set<ColliderID> = [], excludingBodies: Set<BodyID> = [], resolveTriangleMaterial: Bool = false) -> QueryHit? {
         let ec = Array(excludingColliders), eb = Array(excludingBodies)
         var geometry = [Float](repeating: 0, count: 7)
         let options: UInt32 = (groups == nil ? 0 : 1) | (requireBody ? 2 : 0)
-        let id = zgtaphys_query_ray(handle, [origin.x, origin.y, origin.z], [direction.x, direction.y, direction.z],
-            distance, groups ?? 0, flags, options, ec, UInt32(ec.count), eb, UInt32(eb.count), &geometry)
+        var faceMaterial: Int32 = -1
+        let id = withUnsafeMutablePointer(to: &faceMaterial) { material in
+            zgtaphys_query_ray_with_material(handle, [origin.x, origin.y, origin.z], [direction.x, direction.y, direction.z],
+                distance, groups ?? 0, flags, options, ec, UInt32(ec.count), eb, UInt32(eb.count), &geometry,
+                resolveTriangleMaterial ? material : nil)
+        }
         guard id != 0, let collider = colliderInfo(id) else { return nil }
         return QueryHit(collider: collider, distance: geometry[0], normal: SIMD3(geometry[1], geometry[2], geometry[3]),
-                        point: SIMD3(geometry[4], geometry[5], geometry[6]))
+                        point: SIMD3(geometry[4], geometry[5], geometry[6]),
+                        triangleMaterial: faceMaterial >= 0 ? Int(faceMaterial) : nil)
     }
     func castBall(origin: SIMD3<Float>, direction: SIMD3<Float>, radius: Float, distance: Float,
                   groups: UInt32? = nil, flags: UInt32 = 0, requireBody: Bool = false,

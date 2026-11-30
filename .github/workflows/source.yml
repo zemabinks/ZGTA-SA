@@ -113,6 +113,7 @@ jobs:
       - run: python3 tests/audio/smoke_native_installed_melee_audio.py
       - run: python3 tests/resources/smoke_native_original_pickups.py
       - run: python3 tests/resources/smoke_native_pickup_clock.py
+      - run: python3 tests/movement/smoke_installed_jetpack.py
       - run: python3 tests/combat/smoke_native_weapon_slot_zero.py
       - run: python3 tests/resources/smoke_native_installed_weapon_flash.py
       - run: python3 tests/core/smoke_core_222.py

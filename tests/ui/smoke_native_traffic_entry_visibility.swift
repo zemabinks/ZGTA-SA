@@ -13,6 +13,7 @@ enum NativeOriginalCarPhysics {
 }
 final class Network {var canRequestTrafficVehicle=false;var orderedVehicles:[RemoteVehicle]=[]}
 final class NativeWorldRenderer {
+    var wearingJetpack=false
     var position=SIMD3<Float>.zero
     var presentedAmbientTraffic:[NativeAmbientTrafficScene.Frame]=[]
     func predictedVehicle(_ vehicle: RemoteVehicle) -> RemoteVehicle { vehicle }
@@ -22,7 +23,8 @@ final class Button {var isHidden=false}
 final class Harness {
     let network=Network();var renderer:NativeWorldRenderer?=NativeWorldRenderer();let vehicleButton=Button()
     var offlineCar: RemoteVehicle?
-    var installedWorld: Bool?
+    enum Destination { case offline, multiplayer }
+    var installedWorld: Destination?
     var registeredCars: [RemoteVehicle] { offlineCar.map { [$0] } ?? network.orderedVehicles }
     // ACTUAL_TRAFFIC_CANDIDATE
     // ACTUAL_REGISTERED_CANDIDATE
@@ -65,7 +67,13 @@ final class Harness {
             check(h.vehicleButton.isHidden,"Remote-controlled model exposed a normal vehicle entry")
         }
         if VERIFY_INSTALLED_FILTER {
-            h.installedWorld = true
+            h.installedWorld = .offline
+            h.renderer!.wearingJetpack = true
+            h.network.orderedVehicles = [.init(position:h.renderer!.position)]
+            h.update();check(h.vehicleButton.isHidden,"Nearby vehicle exposed an unavailable enter action while wearing the pack")
+            h.update(dropping:true);check(!h.vehicleButton.isHidden,"Grounded offline drop control is hidden")
+            h.renderer!.wearingJetpack = false
+            h.installedWorld = .multiplayer
             h.network.orderedVehicles = [.init(position: SIMD3(100,200,7), eligible: false)]
             h.update()
             check(h.vehicleButton.isHidden, "An unsupported installed car exposed entry")

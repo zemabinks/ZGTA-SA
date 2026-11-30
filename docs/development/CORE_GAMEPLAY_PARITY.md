@@ -68,6 +68,16 @@ elapsed cooldown and more than ten units of separation. The retained PC weapon
 table and literal pistol and shotgun pickups were tested at 15–120 Hz.
 [Original pickup behavior reference](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Pickup.cpp)
 
+In installed offline gameplay, open **Options → World & Accessibility → Enter
+Cheat Code** and enter `ROCKETMAN` to equip the original jetpack. Stand still
+on the ground and use the vehicle exit control to drop it. Walking back to
+it within 120 active seconds equips it again. Host tests covered flight,
+landing, collection and expiry. The Mac Metal renderer drew all three parts
+with the installed texture. On-device touch and matched retail placement
+remain unverified. [Mobile menu demonstration](https://www.youtube.com/watch?v=29dSU_OHWu4) ·
+[PC jetpack task](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Tasks/TaskTypes/TaskSimpleJetPack.cpp) ·
+[Pickup timer reference](https://gtaundergroundmod.com/pages/ug-mp/documentation/pickup-types)
+
 An original ISO provided eight hospital locations and headings. Offline
 free roam opens every city. Recovery ranks eligible hospitals using
 three-dimensional distance and the original map zones. For interior deaths,

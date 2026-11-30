@@ -263,6 +263,7 @@ final class NativeInstalledWorldSection {
     let doorMarker: NativeRenderWareModel.Uploaded?
     let flightCanopy: NativeRenderWarePedModel.Uploaded?
     private let installedJetpack: NativeInstalledJetpack?
+    var hasJetpack: Bool { installedJetpack != nil }
     let pipelines: NativeRenderWareModel.Pipelines
     private var heading: Float = -1.2
     private var elevation: Float = 0.66
@@ -572,7 +573,17 @@ final class NativeInstalledWorldSection {
     @discardableResult
     func encodeGoodie(_ kind: NativeOriginalZoneInitialization.Goodie, encoder: MTLRenderCommandEncoder,
                       matrix: simd_float4x4, transform: simd_float4x4) throws -> Bool {
-        guard let model = goodieModels[kind.model] else { return false }
+        try encodePickup(goodieModels[kind.model], encoder: encoder, matrix: matrix, transform: transform)
+    }
+
+    func encodeDroppedJetpack(encoder: MTLRenderCommandEncoder, matrix: simd_float4x4,
+                              transform: simd_float4x4) throws -> Bool {
+        try encodePickup(installedJetpack?.mesh, encoder: encoder, matrix: matrix, transform: transform)
+    }
+
+    private func encodePickup(_ model: NativeRenderWareModel.Uploaded?, encoder: MTLRenderCommandEncoder,
+                              matrix: simd_float4x4, transform: simd_float4x4) throws -> Bool {
+        guard let model else { return false }
         for index in model.plan.draws.indices {
             try model.encode(drawIndex: index, encoder: encoder, pipelines: pipelines,
                              viewProjection: matrix, modelTransform: transform)

@@ -3,6 +3,7 @@ import UIKit
 /// Every displayed option has a persisted value and a live native apply owner.
 /// Keyboard/controller navigation uses the shared DE panel's focus handling.
 final class NativeOptionsViewController: NativeDEPanelViewController {
+    var onCheatCode: ((String) -> String)?
     private let settings: NativeAppSettings
     private let column = UIStackView()
     private var refreshers: [() -> Void] = []
@@ -82,6 +83,29 @@ final class NativeOptionsViewController: NativeDEPanelViewController {
         motionNote.text = "Also respects iOS Reduce Motion."
         motionNote.font = bodyFont(size: 13); motionNote.textColor = UIColor.white.withAlphaComponent(0.75)
         motionNote.numberOfLines = 0; column.addArrangedSubview(motionNote)
+        if onCheatCode != nil {
+            let feedback = UILabel()
+            feedback.font = bodyFont(size: 13); feedback.textColor = .white
+            feedback.numberOfLines = 0; feedback.isHidden = true
+            column.addArrangedSubview(menuButton("ENTER CHEAT CODE") { [weak self] in
+                guard let self, self.presentedViewController == nil else { return }
+                let sheet = UIAlertController(title: "Enter cheat code", message: nil, preferredStyle: .alert)
+                sheet.addTextField { field in
+                    field.autocapitalizationType = .allCharacters
+                    field.autocorrectionType = .no
+                    field.accessibilityLabel = "Cheat code"
+                }
+                sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                let enter = UIAlertAction(title: "Enter", style: .default) { [weak self, weak sheet] _ in
+                    guard let code = sheet?.textFields?.first?.text, let result = self?.onCheatCode?(code) else { return }
+                    feedback.text = result; feedback.isHidden = false
+                    UIAccessibility.post(notification: .announcement, argument: result)
+                }
+                sheet.addAction(enter); sheet.preferredAction = enter
+                self.present(sheet, animated: true)
+            })
+            column.addArrangedSubview(feedback)
+        }
         let reset = menuButton("RESTORE DEFAULTS") { [weak self] in self?.settings.reset() }
         reset.accessibilityHint = "Restore all options to the original native defaults"
         column.addArrangedSubview(reset)

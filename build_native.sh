@@ -35,9 +35,11 @@ if test -f "$project_dir/local-only/menu-bundle/OwnerMenu/manifest.json"; then
 fi
 # OWNER_MENU_SPEC_END
 command -v xcodegen >/dev/null || { print -u2 'XcodeGen is required to regenerate the native project.'; exit 1; }
-if { [[ "$target" != device ]] && ! python3 "$project_dir/native-physics/source_stamp.py" check "$project_dir/local-only/native-physics/ios-simulator"; } ||
-   { [[ "$target" != simulator ]] && ! python3 "$project_dir/native-physics/source_stamp.py" check "$project_dir/local-only/native-physics/ios-device"; }; then
-  zsh "$project_dir/native-physics/build.sh" all
+if [[ "$target" != device ]]; then
+  python3 "$project_dir/native-physics/source_stamp.py" prepare-sdk iphonesimulator
+fi
+if [[ "$target" != simulator ]]; then
+  python3 "$project_dir/native-physics/source_stamp.py" prepare-sdk iphoneos
 fi
 if ! python3 "$project_dir/build_samp_transport.py" --check --platform device --platform simulator; then
   command -v go >/dev/null || { print -u2 'Go 1.26.4 or newer is required for native SA-MP networking.'; exit 1; }

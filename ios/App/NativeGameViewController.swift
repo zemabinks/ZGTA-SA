@@ -1548,6 +1548,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     @objc private func openOptions() {
         guard presentedViewController == nil else { return }
         let options = NativeOptionsViewController(settings: appSettings)
+        if installedWorld == .offline, renderer?.hasInstalledJetpack == true {
+            options.onCheatCode = { [weak self] code in
+                guard let self, self.installedWorld == .offline, self.sessionPlayable else { return "The game is unavailable." }
+                guard code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "ROCKETMAN" else { return "Unknown cheat code." }
+                guard self.renderer?.equipInstalledJetpack() == true else { return "The jetpack is unavailable here." }
+                return "Cheat activated."
+            }
+        }
         options.modalPresentationStyle = .overFullScreen
         present(options, animated: true)
     }
@@ -2535,6 +2543,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         guard acceptsHeldInput else{return}
         guard let renderer else { return }
         if renderer.isClimbing {renderer.letGoOfLedge();return}
+        if installedWorld == .offline, renderer.wearingJetpack { renderer.dropInstalledJetpack(); return }
         if renderer.canDropJetpack {network.sendChat("/dropjetpack");return}
         if trafficVehicleEntry.pending != nil{cancelTrafficApproach();status.text="VEHICLE ENTRY CANCELLED";return}
         if network.pendingVehicleEntry != nil{network.cancelVehicleEntry();status.text="VEHICLE ENTRY CANCELLED";return}
@@ -3072,6 +3081,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             renderer?.collectInstalledWeaponPickup(at: ProcessInfo.processInfo.systemUptime, ownsWeapon: weapons.ownsOfflineWeapon) { [weak self] weapon, amount in
                 self?.collectOfflineWeaponPickup(weapon, amount: amount) == true
             }
+            renderer?.updateInstalledDroppedJetpacks()
             renderer?.collectInstalledGoodiePickup(at: ProcessInfo.processInfo.systemUptime) { [weak self] kind in
                 self?.collectOfflineGoodie(kind) == true
             }
@@ -3174,7 +3184,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             updateAuxiliaryControls()
             if currentVehicle == nil {
                 let climbing=renderer.isClimbing
-                let dropping=renderer.canDropJetpack
+                let dropping = installedWorld == .offline ? renderer.canDropInstalledJetpack : renderer.canDropJetpack
                 let context=climbing ? "climb":dropping ? "drop":"enter"
                 if context != contextActionShown {
                     contextActionShown=context
@@ -3183,7 +3193,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                         accessibility:climbing ? "Let go":dropping ? "Remove jetpack":"Enter vehicle")
                 }
                 vehicleButton.isHidden = !climbing && !dropping &&
-                    nearestRegisteredVehicleForEntry(using: renderer) == nil && nearbyTrafficVehicleForEntry == nil
+                    ((installedWorld == .offline && renderer.wearingJetpack) ||
+                     (nearestRegisteredVehicleForEntry(using: renderer) == nil && nearbyTrafficVehicleForEntry == nil))
             }
         }
         let legacyClient=(network.legacy as?NativeSAMPWorldConnection)?.client
