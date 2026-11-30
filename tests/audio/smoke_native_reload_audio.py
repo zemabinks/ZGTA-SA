@@ -95,6 +95,8 @@ final class Audio {
  func startFadeTimer(){}
  func clearFades(){}
  func configureSession(){}
+ // The independent minigun task is covered by the installed-audio suite.
+ func cancelMinigunAudio(){}
  func committed(_ name:String,rate:Float=1){once(name,rate:rate)}
 '''
 

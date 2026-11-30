@@ -834,6 +834,25 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                                 capacity: row.capacity, interval: row.interval, animation: row.animationGroup, fireKind: "INSTANT_HIT",
                                 damage: row.damage, pellets: pellets, accuracy: row.accuracy)
                         })
+                        if self.network.legacy != nil {
+                            renderer.enableInstalledUnarmedMelee()
+                            let melee = section.installedMeleeWeapons.values.filter {
+                                $0.id != 0 && renderer.hasInstalledMeleeAnimation($0.id)
+                            }
+                            self.weapons.useInstalledPresentation(melee.map { weapon in
+                                .init(id:weapon.id,name:weapon.name,model:weapon.model,range:weapon.definition.range,
+                                      capacity:0,interval:0,animation:weapon.definition.combo.group,fireKind:"MELEE")
+                            })
+                            var definitions: [NativeOriginalWorldArsenal.Definition] = originalFirearms.map { row in
+                                .init(id:row.id,slot:row.slot,capacity:row.capacity,kind:"INSTANT_HIT",
+                                      wait:0,reload:renderer.installedReloadDuration(row.id) ?? row.interval)
+                            }
+                            definitions += melee.map { .init(id:$0.id,slot:$0.slot,capacity:0,kind:"MELEE",wait:0,reload:0) }
+                            if renderer.hasInstalledMeleeAnimation(0) {
+                                definitions.append(.init(id:0,slot:0,capacity:0,kind:"MELEE",wait:0,reload:0))
+                            }
+                            _ = self.weapons.installLegacyWeaponDefinitions(definitions)
+                        }
                         if self.network.legacy == nil { self.network.setLocalSkin(avatar.source.modelID) }
                         self.waitingForInstalledPlay = self.selectDiscOnOpen && url != nil
                         self.installedWorldReady = true

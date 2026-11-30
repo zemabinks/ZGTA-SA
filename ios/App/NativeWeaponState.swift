@@ -21,6 +21,7 @@ final class NativeWeaponState {
     private var clientQueueOverflowed = false
     private var originalLastTick: Double?
     private var originalDefinitionsReady = false
+    private var installedWeaponPresentation = false
     private var legacySessionReady = false
     private var clientZeroAmmoWeapons = Set<Int>()
 
@@ -73,9 +74,10 @@ final class NativeWeaponState {
     var reloading: Bool { usesClientOwnedInventory ? reloadUntil > clock() : serverReloading || reloadRequest != nil }
 
     func useInstalledPresentation(_ weapons: [Weapon]) {
-        guard policy == .acknowledgedSelfHost || policy == .installedOffline else { return }
+        guard policy == .acknowledgedSelfHost || policy == .installedOffline || policy == .legacySAMP else { return }
         let additions = weapons.filter { $0.id > 0 }.sorted { $0.id < $1.id }
         guard !additions.isEmpty else { return }
+        installedWeaponPresentation = true
         let ids = Set(additions.map(\.id))
         catalog.removeAll { ids.contains($0.id) }
         catalog.append(contentsOf: additions)
@@ -153,7 +155,7 @@ final class NativeWeaponState {
                     pellets:max(1,min(100,(stat["pellets"]as?NSNumber)?.intValue ?? 1)),
                     accuracy:(stat["accuracy"]as?NSNumber).map{$0.doubleValue.isFinite && $0.doubleValue>=0 ? $0.doubleValue:1} ?? 1)
             }
-            DispatchQueue.main.async { if !entries.isEmpty { self.catalog = entries }; self.onChange?() }
+            DispatchQueue.main.async { if !entries.isEmpty && !self.installedWeaponPresentation { self.catalog = entries }; self.onChange?() }
         }.resume()
         if policy != .acknowledgedSelfHost {
             NativeResourceTransport.dataTask(with: server.path("game/native/original-weapons.json")) { [weak self] data, _, _ in
@@ -172,6 +174,24 @@ final class NativeWeaponState {
               let rows=document["definitions"] as? [[String:Any]],rows.count<=47 else{return false}
         let definitions=Self.originalDefinitions(rows)
         guard !definitions.isEmpty,definitions.count==rows.count else{return false}
+        return installClientDefinitions(definitions)
+    }
+
+    /// Original disc metadata supplies the legacy inventory directly. This
+    /// does not negotiate a self-host ACK or import browser sidecar files.
+    @discardableResult func installLegacyWeaponDefinitions(_ definitions:[NativeOriginalWorldArsenal.Definition])->Bool {
+        guard policy == .legacySAMP else { return false }
+        return installClientDefinitions(definitions)
+    }
+
+    @discardableResult private func installClientDefinitions(_ definitions:[NativeOriginalWorldArsenal.Definition])->Bool {
+        guard usesClientOwnedInventory,!originalDefinitionsReady,!definitions.isEmpty,definitions.count<=47,
+              Set(definitions.map(\.id)).count==definitions.count,
+              definitions.allSatisfy({ row in
+                  (0...46).contains(row.id) && (0..<13).contains(row.slot) && (0...9999).contains(row.capacity) &&
+                  ["MELEE","INSTANT_HIT","PROJECTILE","AREA_EFFECT","USE","CAMERA"].contains(row.kind) &&
+                  row.wait.isFinite && (0...60).contains(row.wait) && row.reload.isFinite && (0...60).contains(row.reload)
+              }) else { return false }
         originalArsenal=NativeOriginalWorldArsenal(definitions:definitions)
         originalDefinitionsReady=true;originalLastTick=clock()
         let events=pendingClientEvents,epoch=clientInventoryGeneration;pendingClientEvents.removeAll()

@@ -1,3 +1,15 @@
+## ISO-only inventory on legacy multiplayer servers
+
+The native client can use the installed original firearm and melee definitions
+to process server grants before or after metadata becomes ready. A test using
+the owner's PC table covered 14 installed firearm IDs, delayed metadata,
+ordered grants, resets and spending a round. Original resources remain local.
+
+An official open.mp server under CrossOver exposed a separate issue. A client
+received 51 rounds and the server counted a shot, but its pistol slot still
+reported zero ammunition. Server-observed ammunition and rendered native
+gameplay are separate acceptance gates for both protocol versions.
+
 ## November 30 remote minigun presentation and control cancellation
 
 Remote characters now own barrel state advanced by their actual gun-association
