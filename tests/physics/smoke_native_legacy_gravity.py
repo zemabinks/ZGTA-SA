@@ -13,7 +13,7 @@ import time
 
 ROOT=Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
-from tests.vehicles.smoke_native_parked_phase import NAMES as VEHICLE_NAMES
+from tests.vehicles.smoke_native_parked_phase import SOLVER_NAMES as VEHICLE_NAMES
 from tests.resources.smoke_native_actor_selection import extract
 
 def main():
