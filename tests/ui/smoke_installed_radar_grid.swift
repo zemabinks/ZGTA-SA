@@ -25,6 +25,32 @@ import CoreGraphics
         let wide = NativeRadarTileGrid.visible(center: .zero, span: 500,
             in: CGRect(x: 20,y: 40,width: 120,height: 240))
         precondition(wide.map(\.id) == [65,66,77,78])
-        print("PASS original 12×12 radar indexing, LAe spawn tile 118, shared edges, north-up, aspect ratio and outside-map clipping")
+        let viewport = CGRect(x: 20, y: 37, width: 136, height: 88)
+        let origin = SIMD2<Float>(1986, -1508)
+        for degrees in [-180, -120, -90, -45, 0, 30, 90, 135, 180] {
+            let angle = CGFloat(degrees) * .pi / 180
+            let projection = NativeRadarProjection(center: origin, span: 350, bounds: viewport, bearing: angle)
+            let forward = SIMD2(Float(sin(angle)), Float(cos(angle)))
+            let ahead = projection.screen(origin + forward * 90)
+            precondition(abs(ahead.x - viewport.midX) < 0.001 && ahead.y < viewport.midY)
+            let north = projection.screen(origin + SIMD2(0, 100))
+            if degrees == 90 { precondition(north.x < viewport.midX && abs(north.y - viewport.midY) < 0.001) }
+            let selected = NativeRadarTileGrid.visible(center: origin, span: 350, in: viewport, bearing: angle)
+            for col in 0...8 {
+                for row in 0...8 {
+                    let point = CGPoint(x: viewport.minX + viewport.width * CGFloat(col) / 8,
+                                        y: viewport.minY + viewport.height * CGFloat(row) / 8)
+                    let world = projection.world(at: point)
+                    let roundTrip = projection.screen(world)
+                    precondition(hypot(roundTrip.x - point.x, roundTrip.y - point.y) < 0.001)
+                    let tileID = Int(floor((3000 - world.y) / 500)) * 12 + Int(floor((world.x + 3000) / 500))
+                    precondition(selected.contains { $0.id == tileID })
+                }
+            }
+        }
+        let city = NativeRadarProjection(center: .zero, span: 6000, bounds: viewport, bearing: 0)
+        let east = city.screen(SIMD2(2000, 0))
+        precondition(east.x > viewport.midX && east.y == viewport.midY && abs(city.world(at: east).x - 2000) < 0.001)
+        print("PASS original radar tiles, camera-relative projection, rotated viewport coverage, and north-up city map waypoint coordinates")
     }
 }

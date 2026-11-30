@@ -78,6 +78,7 @@ final class NativeInstalledGameplayHUD: UIView {
         let p = SIMD2(world.position.x,world.position.y)
         if radar.position != p { radar.position = p }
         if radar.heading != world.direction { radar.heading = world.direction }
+        radar.bearing = CGFloat(world.radarDirection)
         let players = world.presentedRemotePlayers.map { SIMD2($0.position.x,$0.position.y) }
         let cars = world.remoteVehicles.filter { $0.id != world.currentVehicleID }.map { SIMD2($0.position.x,$0.position.y) }
         if radar.players != players { radar.players = players }

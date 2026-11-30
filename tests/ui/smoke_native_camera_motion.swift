@@ -110,6 +110,10 @@ final class CameraMotionHarness {
             let idle = NativeGameCamera.Foot(position: feet, planarSpeed: 0)
             check(installed.followFoot(idle, delta: 0) == nil, "untuned camera unexpectedly owned the view")
             installed.setInstalledWorldProfile(true)
+            installed.resetFoot(heading: 0.8, pitch: -0.12)
+            let glance = installed.followFoot(idle, delta: 0, look: "behind")!
+            check(abs(installed.radarHeading - 0.8) < 0.001 && cos(glance.heading - installed.radarHeading) < -0.99,
+                  "Looking behind on foot rotated the gameplay radar")
             installed.resetFoot(heading: 0, pitch: 0)
             let normal = installed.followFoot(idle, delta: 0)!
             check(installed.hasFootProfile && !installed.isLoaded && abs(normal.source.y - feet.y + 4.5) < 0.001,
@@ -184,6 +188,11 @@ final class CameraMotionHarness {
                 check(frame.source.x.isFinite && frame.source.y.isFinite && frame.source.z.isFinite &&
                       simd_distance(frame.source, frame.target) > 0.1, "invalid installed vehicle view \(view)")
                 sources.append(frame.source)
+                check(abs(frame.heading - installed.radarHeading) < 0.001, "Vehicle radar lost its forward view")
+                if view < 6 {
+                    let rear = installed.followVehicle(car, delta: step, look: "behind")!
+                    check(cos(rear.heading - installed.radarHeading) < -0.97, "Rear glance flipped the vehicle radar")
+                }
             }
             check(Set(sources).count == 6, "multiple installed vehicle views share a fallback")
             installed.setVehicleView(2)

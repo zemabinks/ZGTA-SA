@@ -117,6 +117,7 @@ final class NativeGameCamera {
     /// the original solid-wall minimum and must never be crossed by that clamp.
     var unavailableDistance: ((SIMD3<Float>,SIMD3<Float>,Float) -> Float?)?
     private(set) var heading: Float = 0
+    private(set) var radarHeading: Float = 0
     private(set) var pitch: Float = -0.15
     private(set) var footZoom = 2
     private(set) var vehicleView = 2
@@ -297,6 +298,7 @@ final class NativeGameCamera {
     /// advancing normally; never feed the returned reverse heading into them.
     func followFoot(_ input: Foot,delta: Float,look: String? = nil) -> Frame? {
         guard let normal=processFoot(input,delta:delta) else{return nil}
+        radarHeading = normal.heading
         guard look == "behind",!input.aiming else{return normal}
         let focus=Self.double(input.position)+SIMD3(0,0,1.4)
         var direction=focus-lastSource;direction.z=0
@@ -454,6 +456,7 @@ final class NativeGameCamera {
                 actualEye:array(actual.source),target:array(actual.target),requestedDistance:geometry.requestedDistance.map(Float.init),
                 collisionDistance:geometry.hit.map(Float.init),verticalFov:actual.verticalFov))
         }
+        if look == nil || vehicleView == 6 { radarHeading = actual.heading }
         return actual
     }
     private func processVehicle(_ input: Vehicle,delta: Float,look: String? = nil) -> Frame? {
@@ -561,6 +564,8 @@ final class NativeGameCamera {
         if abs(oldElevation-carElevation) < 0.0001 { carElevation = oldElevation };oldElevation = carElevation
         if abs(oldAzimuth-carAzimuth) < 0.0001 { carAzimuth = oldAzimuth };oldAzimuth = carAzimuth
         let source = center-Self.carWay(carElevation,carAzimuth)*distance
+        // During a glance the radar still refers to the ordinary follow camera.
+        radarHeading = Float(atan2(center.x - source.x, center.y - source.y))
         let lagWay = Self.carWay(adjustedElevation+slope,carAzimuth)
         carFarSource = center-lagWay*farDistance;carOldSource = center-lagWay*distance
         if vehicleView > 3 { return cockpit(input,kind: kind,step: step,manual: manual,look: look,fov: carFov) }
@@ -598,6 +603,7 @@ final class NativeGameCamera {
             cockpitPitch = Self.clamp(cockpitPitch-manual.y*rate,-1.1,1.1);cockpitHold = 50
         } else if cockpitHold > 0 { cockpitHold = max(0,cockpitHold-step) }
         else { cockpitYaw *= pow(0.92,step);cockpitPitch *= pow(0.92,step) }
+        radarHeading = Float(atan2(forward.x, forward.y))
         let yaw = look == "behind" ? Double.pi : look == "left" ? Double.pi/2 : look == "right" ? -Double.pi/2 : cockpitYaw
         let bounds = input.bounds
         let local: SIMD3<Double>

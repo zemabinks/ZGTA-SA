@@ -2880,6 +2880,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
     var direction: Float { driving ? heading : actorHeading }
     var cameraDirection: Float { gameCameraFrame?.heading ?? heading }
+    var radarDirection: Float {
+        if let sample = legacyCameraSample, sample.active {
+            let forward = sample.pose.target - sample.pose.eye
+            if hypot(forward.x, forward.y) > 0.0001 { return atan2(forward.x, forward.y) }
+        }
+        return gameCameraFrame == nil ? heading : gameCamera.radarHeading
+    }
     var hasNearbyFire: Bool {
         let now=ProcessInfo.processInfo.systemUptime
         return originalActorBurning || weaponEffects.fires.contains { simd_distance($0.position,camera)<40 } ||

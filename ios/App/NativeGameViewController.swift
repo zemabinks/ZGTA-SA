@@ -3312,6 +3312,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             gameHUD.radar.showsMapTiles = renderer.installedGameplayArea == 0
             gameHUD.radar.position = SIMD2(renderer.position.x, renderer.position.y)
             gameHUD.radar.heading = renderer.direction
+            gameHUD.radar.bearing = CGFloat(renderer.radarDirection)
             gameHUD.radar.players = renderer.presentedRemotePlayers.map { SIMD2($0.position.x, $0.position.y) }
             gameHUD.radar.vehicles = registeredCars.map { SIMD2($0.position.x, $0.position.y) }
             gameHUD.updateVehicle(name: currentVehicle.map(vehicleModelName), speed: renderer.drivingSpeed)

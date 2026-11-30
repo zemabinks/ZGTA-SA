@@ -653,7 +653,9 @@ final class NativeRadarView: UIView {
     }
 
     private func drawInstalledTiles(_ tiles: [Int: Data], in rect: CGRect) {
-        for slot in NativeRadarTileGrid.visible(center: position, span: span, in: rect) {
+        // A circle keeps its footprint when turned. A rectangular radar needs its rotated corners.
+        let tileBearing: CGFloat = circular && rect.width == rect.height ? 0 : bearing
+        for slot in NativeRadarTileGrid.visible(center: position, span: span, in: rect, bearing: tileBearing) {
             let key = NSNumber(value: slot.id)
             if let cached = decodedTiles.object(forKey: key) { cached.draw(in: slot.rect); continue }
             guard let bytes = tiles[slot.id], let tile = UIImage(data: bytes), let cg = tile.cgImage else { continue }
@@ -666,6 +668,7 @@ final class NativeRadarView: UIView {
     var position = SIMD2<Float>(1480, -1738) { didSet { setNeedsDisplay() } }
     var playerPosition: SIMD2<Float>? { didSet { setNeedsDisplay() } }
     var heading: Float = 0 { didSet { setNeedsDisplay() } }
+    var bearing: CGFloat = 0 { didSet { if bearing != oldValue { setNeedsDisplay() } } }
     var players: [SIMD2<Float>] = [] { didSet { setNeedsDisplay() } }
     var vehicles: [SIMD2<Float>] = [] { didSet { setNeedsDisplay() } }
     var target: SIMD2<Float>? { didSet { setNeedsDisplay() } }
@@ -733,14 +736,10 @@ final class NativeRadarView: UIView {
         return UIColor(red: CGFloat(value >> 16 & 255)/255, green: CGFloat(value >> 8 & 255)/255, blue: CGFloat(value & 255)/255, alpha: 1)
     }
     func screen(_ world: SIMD2<Float>, in rect: CGRect) -> CGPoint {
-        let scale = rect.width / span
-        return CGPoint(x: rect.midX + CGFloat(world.x - position.x) * scale,
-                       y: rect.midY - CGFloat(world.y - position.y) * scale)
+        NativeRadarProjection(center: position, span: span, bounds: rect, bearing: bearing).screen(world)
     }
     func world(at point: CGPoint) -> SIMD2<Float> {
-        let scale = max(0.0001, bounds.width / span)
-        return SIMD2(position.x + Float((point.x - bounds.midX) / scale),
-                     position.y - Float((point.y - bounds.midY) / scale))
+        NativeRadarProjection(center: position, span: span, bounds: bounds, bearing: bearing).world(at: point)
     }
     private func clamped(_ point: CGPoint, in rect: CGRect, padding: CGFloat) -> CGPoint {
         guard circular else { return point }
@@ -749,8 +748,9 @@ final class NativeRadarView: UIView {
         guard length > radius else { return point }
         return CGPoint(x: rect.midX + dx / length * radius, y: rect.midY + dy / length * radius)
     }
-    override func draw(_ rect: CGRect) {
+    override func draw(_ dirtyRect: CGRect) {
         guard let context = UIGraphicsGetCurrentContext() else { return }
+        let rect = bounds
         let sprites = installedTiles == nil ? NativeHUDResources.shared.sprites : installedSprites
         let inner = circular ? rect.insetBy(dx: 4, dy: 4) : rect
         context.saveGState()
@@ -758,6 +758,8 @@ final class NativeRadarView: UIView {
         if showsMapTiles {
             let background = installedTiles == nil ? UIColor(red: 0.43, green: 0.54, blue: 0.67, alpha: 1) : UIColor(white: 0.16, alpha: 1)
             background.setFill(); context.fill(inner)
+            context.saveGState()
+            context.concatenate(NativeRadarProjection(center: position, span: span, bounds: rect, bearing: bearing).mapTransform)
             if let installedTiles { drawInstalledTiles(installedTiles, in: rect) }
             else if let mapImage {
                 let side = rect.width * 6000 / span
@@ -765,6 +767,7 @@ final class NativeRadarView: UIView {
                 let top = rect.midY - CGFloat(3000 - position.y) / 6000 * side
                 mapImage.draw(in: CGRect(x: left, y: top, width: side, height: side))
             }
+            context.restoreGState()
         }
         if showWorldMarkers {
             for marker in markers {
@@ -790,7 +793,7 @@ final class NativeRadarView: UIView {
             else { dot(point, color: .red, radius: 5) }
         }
         let own = screen(playerPosition ?? position, in: rect)
-        context.saveGState(); context.translateBy(x: own.x, y: own.y); context.rotate(by: CGFloat(heading))
+        context.saveGState(); context.translateBy(x: own.x, y: own.y); context.rotate(by: CGFloat(heading) - bearing)
         if let image = sprites["radar_centre"] {
             image.draw(in: CGRect(x: -8, y: -8, width: 16, height: 16))
         } else {
@@ -801,7 +804,11 @@ final class NativeRadarView: UIView {
         if circular {
             if let rim = sprites["radar_rim"] { rim.draw(in: rect) }
             else { let rim = UIBezierPath(ovalIn: rect.insetBy(dx: 2, dy: 2)); UIColor.black.setStroke(); rim.lineWidth=4; rim.stroke() }
-            if let north = sprites["radar_north"] { north.draw(in: CGRect(x: rect.midX-7, y: rect.minY-3, width: 14, height: 14)) }
+            if let north = sprites["radar_north"] {
+                let radius = max(0, rect.width / 2 - 4)
+                north.draw(in: CGRect(x: rect.midX - sin(bearing) * radius - 7,
+                                      y: rect.midY - cos(bearing) * radius - 7, width: 14, height: 14))
+            }
         }
     }
     private func dot(_ point: CGPoint, color: UIColor, radius: CGFloat) {

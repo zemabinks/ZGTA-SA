@@ -337,7 +337,7 @@ do {
             world.beforeStep = { cars.advanceInstalled(by:$0) }
             player.reset(feet:F(Float(offset),0,0.02),grounded:true)
             let duration = speed == 0 ? 1 : 8 / speed
-            var advanced = false
+            var advanced = false, observedMovingSurface = false
             for frame in 0...Int(duration / dt) {
                 let time = Double(frame) * dt
                 let position = D(0, -4 + time * speed, 0)
@@ -346,11 +346,16 @@ do {
                 player.otherColliders = cars.colliders
                 player.motor.installedTrafficColliders = offline ? cars.colliders : []
                 player.update(delta:dt,displacement:.zero,geometryReady:true)
+                observedMovingSurface = observedMovingSurface || player.collisionSurfaces.contains {
+                    $0.normal.z < -0.9 && speed > 0 && abs($0.velocity.z + speed) < 0.01
+                }
                 advanced = advanced || player.state.feet.y > 3
             }
             if offline && speed > 0 && offset == 0 {
+                check(observedMovingSurface, "contact omitted the car's surface velocity at "+String(hz)+"Hz")
                 check(advanced && player.state.feet.y > 5, "moving original traffic passed through a stationary player at "+String(hz)+"Hz")
             } else if offset != 0 || speed == 0 {
+                check(!observedMovingSurface, "separated car produced a moving contact surface")
                 check(close(player.state.feet,F(Float(offset),0,0.02),0.035), "distant or stopped car pushed the player")
             }
             if !offline {
@@ -359,6 +364,11 @@ do {
             }
             cars.synchronize([],near:player.state.feet,enabled:false,shapes:{ _ in [shape] })
             check(cars.colliders.isEmpty,"departed traffic retained a contact body")
+            player.otherColliders = []
+            player.motor.installedTrafficColliders = []
+            player.update(delta:tick,displacement:.zero,geometryReady:true)
+            check(player.collisionSurfaces.allSatisfy { simd_length_squared($0.velocity) < 1e-6 },
+                  "departed traffic retained its task velocity after the next fixed tick")
         }
     }
 }

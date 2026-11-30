@@ -129,7 +129,8 @@ final class NativeCharacterMotor {
     private func length(_ v: V) -> Double { simd_length(v) }
     private func resized(_ v: V, _ size: Double) -> V { v / (length(v) == 0 ? 1 : length(v)) * size }
 
-    private func contacts(at point: V, carrying: UInt64?) {
+    private func contacts(at point: V, carrying: UInt64?) -> [NativeCharacterSurface] {
+        var trafficSurfaces: [NativeCharacterSurface] = []
         ignoredBodies.removeAll()
         var correction = V.zero
         var trafficNormal = V.zero, trafficDepth = 0.0
@@ -147,6 +148,7 @@ final class NativeCharacterMotor {
             let inward = simd_dot(desired,direction)
             if inward < 0 { desired += direction * -inward }
             if originalTraffic {
+                trafficSurfaces.append(.init(normal: direction, body: body, point: contact.point2))
                 trafficNormal += direction
                 trafficDepth = max(trafficDepth, -contact.distance)
             } else {
@@ -203,6 +205,7 @@ final class NativeCharacterMotor {
                 if amount > 0 { desired += direction*amount }
             }
         }
+        return trafficSurfaces
     }
     @discardableResult
     private func move(_ value: V) -> V {
@@ -252,7 +255,8 @@ final class NativeCharacterMotor {
         else { rising = held ? 0 : Self.gravity(rising,dt,acceleration:gravityAcceleration) }
         let standing = !overridden && grounded && rising <= 0
         desired = V(displacement.x,standing ? 0 : rising*dt,displacement.z)
-        delta = dt; contacts(at: current,carrying: carrying)
+        delta = dt
+        let trafficSurfaces = contacts(at: current, carrying: carrying)
         if let carrying { ignoredBodies.insert(carrying) }
         carryingBody = carrying; barrier = .zero; propped = false
         if standing {
@@ -363,6 +367,10 @@ final class NativeCharacterMotor {
             wedgedFrames = wedged ? wedgedFrames+1 : 0
             if wedgedFrames > 12 { landed = true; rising = 0; normal = V(0,1,0) }
         } else { wedgedFrames = 0 }
+        // The overlap pass skips these bodies in subsequent movement casts.
+        // Apply their surface velocities before the constraints from the final
+        // movement, so a static wall still limits a pedestrian pushed into it.
+        if !trafficSurfaces.isEmpty { collisionContacts.insert(contentsOf: trafficSurfaces, at: 0) }
         grounded = landed; world.setTranslation(world.walker,current)
         position = current+V(0,0.8,0)
     }
