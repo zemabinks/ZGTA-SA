@@ -12,8 +12,8 @@ extension FixedVelocityHarness {
 }
 @main enum FlightGravityWitness {
  static func main() throws {
-    let root=URL(fileURLWithPath:CommandLine.arguments[1]),output=URL(fileURLWithPath:CommandLine.arguments[2])
-    let library=NativeSkeletalAnimationLibrary(data:try Data(contentsOf:root.appendingPathComponent("local-only/site/game/native/models/animations.clips.bin")))!
+    let animations=URL(fileURLWithPath:CommandLine.arguments[1]),output=URL(fileURLWithPath:CommandLine.arguments[2])
+    let library=NativeSkeletalAnimationLibrary(data:try Data(contentsOf:animations))!
     var rows=[[String:Any]](),differences=0
     for kind in ["parachute","jetpack"] {for value:Float? in [nil,0.008,0,0.004,0.016,-0.008] {for hz in [15,30,60,120,144] {
         let task=FixedVelocityHarness(library:library,mode:kind),motor=task.character!,world=motor.world
@@ -58,7 +58,41 @@ extension FixedVelocityHarness {
         let differs=firstError!>0.00001;if differs{differences += 1}
         rows.append(["kind":"jetpack-momentum-handoff","hz":hz,"firstVelocityError":firstError!,"differs":differs])
     }
-    let result:[String:Any]=["status":differences>0 ? "ACTUAL_FLIGHT_GRAVITY_DIFFERENCES":"PASS","cases":rows,"differences":differences,"scope":"Actual renderer flight method, personal-flight owner, original CLP and Rapier motor; initial high-air placement/vertical seed and gravity values are authored. One physical second at five display rates. Jet thrust remains fixed while ambient force changes. No retail executable, normal-App, socket or physical-device claim."]
+    for hz in [30, 60, 120] {
+        for openingHeight: Float? in [nil, 9, 60] {
+            for typed in [false, true] {
+                let task = FixedVelocityHarness(library: library, mode: "wall")
+                let motor = task.character!
+                motor.reset(feet: SIMD3(task.startX, 0, 65), grounded: false)
+                task.hasParachute = true
+                var deaths: [Int] = [], healthUpdates: [Int] = [], canopies = 0
+                if typed { task.onLocalFatal = { deaths.append($0) } }
+                task.onLocalHealth = { healthUpdates.append($0) }
+                task.onParachuteUsed = { canopies += 1 }
+                var opened = false
+                for _ in 0..<(hz * 20) {
+                    if let openingHeight, !opened, task.personalFlight.chuting,
+                       motor.state.feet.z <= openingHeight {
+                        task.pendingParachuteOpen = true
+                        opened = true
+                    }
+                    _ = task.gravityFrame(1 / Double(hz), up: false)
+                }
+                let fatal = openingHeight != 60
+                let differs = !motor.state.grounded || opened != (openingHeight != nil)
+                    || canopies != (opened ? 1 : 0) || task.health != (fatal ? 0 : 100)
+                    || deaths != (fatal && typed ? [54] : [])
+                    || healthUpdates != (fatal && !typed ? [0] : [])
+                if differs { differences += 1 }
+                rows.append(["kind": "parachute-ground-impact", "hz": hz, "typed": typed,
+                             "openingHeight": openingHeight.map { $0 as Any } ?? NSNull(),
+                             "grounded": motor.state.grounded, "health": task.health,
+                             "canopies": canopies, "deaths": deaths, "healthUpdates": healthUpdates,
+                             "differs": differs])
+            }
+        }
+    }
+    let result:[String:Any]=["status":differences>0 ? "ACTUAL_FLIGHT_GRAVITY_DIFFERENCES":"PASS","cases":rows,"differences":differences,"scope":"Actual renderer flight method, personal-flight owner, original CLP and Rapier motor. Includes fatal and safe ground contacts from authored heights. No retail executable, live server or device comparison."]
     try JSONSerialization.data(withJSONObject:result,options:[.prettyPrinted,.sortedKeys]).write(to:output)
     precondition(differences==0,"Flight force or handoff differs from the active physical context")
     print("PASS \(rows.count) actual flight force/momentum contexts")

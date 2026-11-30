@@ -407,6 +407,7 @@ enum NativeISOVehicleInstallation {
         fileprivate let file: NativeISOModelInstallation.ReceiptFile
         fileprivate let offset: UInt64
         fileprivate let conversion: Conversion
+        var originalVehicleIDE: Data { conversion.ide }
 
         func load() throws -> Asset {
             let dff = try verified(index.dff, at: offset)

@@ -183,6 +183,86 @@ final class NativeInstalledWorldSection {
         })
         return NativeInstalledCivilianPopulation(graph: graph, tables: tables, models: models, pedestrianTypes: types)
     }
+    private var parkedFrequencies: [String: Int]?
+    private var selectedParking: [NativeISORegionInstallation.Source: (model: Int, appearance: String)] = [:]
+
+    // Parking demand is appended after visible/occupied vehicles in the existing page stream.
+    // Keep pending order across refreshes; a rejected original page cannot restart a load loop.
+    private var parkingWarmup: [String] = []
+    private var rejectedParkingPages = Set<String>()
+
+    func clearParkingWarmup() { parkingWarmup.removeAll(keepingCapacity: true) }
+
+    var parkingPageDemand: String? {
+        // Keep a newly resident page pinned until parking consumes its completed generation.
+        parkingWarmup.first { !unavailableVehicles.contains($0) }
+    }
+
+    func randomParkingCandidates(near focus: SIMD3<Float>, hour: Double, weekend: Bool,
+                                 riderReady: (String) -> Bool) -> [NativeOriginalPopulationTables.ParkingCandidate] {
+        guard let tables = region.population else { clearParkingWarmup(); return [] }
+        if parkedFrequencies == nil, let ide = roadCars.values.lazy.compactMap({ $0.source.physicsInputs?.ide }).first
+                ?? region.vehiclePages.values.first?.originalVehicleIDE {
+            parkedFrequencies = NativeOriginalPopulationTables.parkedFrequencies(in: ide)
+        }
+        guard let frequencies = parkedFrequencies else { clearParkingWarmup(); return [] }
+        let groups = tables.civilianVehicleGroups(at: focus, hour: hour, weekend: weekend)
+        let appropriate = Set(groups.flatMap(\.models))
+        let residents = roadCars.values.compactMap { car -> NativeOriginalPopulationTables.ParkingCandidate? in
+            let name = car.source.modelName, id = car.source.modelID
+            guard appropriate.contains(name), let frequency = frequencies[name] else { return nil }
+            // These GTA-space bounds come from the original embedded collision box.
+            guard let body = car.physics, body.configuration.kind != "boat",
+                  body.buoyancyMaximum.y > body.buoyancyMinimum.y,
+                  body.buoyancyMaximum.y - body.buoyancyMinimum.y <= 8, riderReady(String(id)) else {
+                if parkingWarmup.contains(String(id)) { rejectedParkingPages.insert(String(id)) }
+                return nil
+            }
+            return .init(model: id, frequency: frequency)
+        }.sorted { $0.model < $1.model }
+
+        if residents.isEmpty {
+            let available = region.vehiclePages.compactMap { id, page -> NativeOriginalPopulationTables.ParkingCandidate? in
+                let key = String(id), row = page.descriptor
+                guard roadCars[key] == nil, !unavailableVehicles.contains(key), !rejectedParkingPages.contains(key),
+                      ["car", "bike", "bmx"].contains(row.sourceClass), appropriate.contains(row.model),
+                      let frequency = frequencies[row.model] else { return nil }
+                return .init(model: id, frequency: frequency)
+            }
+            let keys = Set(available.map { String($0.model) })
+            parkingWarmup.removeAll { !keys.contains($0) }
+            let retained = Set(parkingWarmup)
+            let added = available.filter { !retained.contains(String($0.model)) }
+            if let first = NativeOriginalPopulationTables.ParkingCandidate.choose(from: added, inUse: [:]) {
+                parkingWarmup.append(String(first))
+                parkingWarmup += added.filter { $0.model != first }.shuffled().map { String($0.model) }
+            }
+        } else {
+            clearParkingWarmup()
+        }
+        return residents
+    }
+
+    func parkedVehicleChoice(for source: NativeISORegionInstallation.Source, inUse: [Int: Int],
+                             riderReady: (String) -> Bool,
+                             candidates: () -> [NativeOriginalPopulationTables.ParkingCandidate]) -> (model: Int, appearance: String)? {
+        if let previous = selectedParking[source], roadCars[String(previous.model)]?.physics != nil,
+           riderReady(String(previous.model)) { return previous }
+        selectedParking.removeValue(forKey: source)
+        guard let model = NativeOriginalPopulationTables.ParkingCandidate.choose(from: candidates(), inUse: inUse),
+              let asset = roadCars[String(model)] else { return nil }
+        var appearance = String(model)
+        if let paint = asset.source.paint, let colors = paint.metadata.colorVariants.randomElement(), colors.count >= 2 {
+            appearance = paint.parkedCode(model: model, primary: colors[0], secondary: colors[1])
+        }
+        selectedParking[source] = (model, appearance)
+        return (model, appearance)
+    }
+
+    func parkedModelForStreaming(_ generator: NativeISORegionInstallation.ParkedGenerator) -> Int? {
+        generator.car.modelID == -1 ? selectedParking[generator.source]?.model : generator.car.modelID
+    }
+
     func makeTrafficPopulation() -> NativeInstalledTrafficPopulation? {
         guard let graph = region.roadPaths, let tables = region.population else { return nil }
         var cars: [String: UInt16] = [:]

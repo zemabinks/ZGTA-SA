@@ -14,6 +14,7 @@ final class FixedVelocityHarness {
     var health=100,driving=false,crouching=false,hasParachute=false,aiming=false,weaponTriggerHeld=false,weaponReady=true
     var originalCoughing=false
     var onLocalDamage:((Double,Int)->Void)?
+    var onLocalFatal: ((Int) -> Void)?
     var weaponReloading=false,climb:Int?
     var onReloadTaskCancelled:(()->Void)?,onFootAimCancelled:(()->Void)?
     var verticalSpeed:Float=0
@@ -39,6 +40,7 @@ final class FixedVelocityHarness {
     func clearAction(){footAnimator?.rest()}
     func cancelWeaponInput(){weaponTriggerHeld=false;footAnimator?.cancelInput()}
     func cancelCameraInput(){} // Camera owner is covered by the controls gate.
+    func advanceMinigunBarrel(delta: Double) {} // This fixture carries no weapon.
     func emitFootWeaponEvents(_ frame:NativeFootAnimation.Frame,feet:SIMD3<Float>){precondition(frame.shots.isEmpty)}
     func waterSurface(at point:SIMD3<Float>)->(height:Float,normal:SIMD3<Float>)? {
         water && point.x>=waterEdge ? (102,SIMD3(0,0,1)):nil

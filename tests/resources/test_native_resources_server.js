@@ -6,12 +6,17 @@
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const config=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
 const create=require(path.resolve(config.module)).create;
+function publishReady(value) {
+ const temporary = config.readyFile + '.tmp';
+ fs.writeFileSync(temporary, JSON.stringify(value));
+ fs.renameSync(temporary, config.readyFile);
+}
 if(config.probeLocalOnly){
  const provider=create({localOnly:config.probeLocalOnly}),connections=new Set();
  const server=http.createServer((req,res)=>{const p=new URL(req.url,'http://fixture').pathname;if(provider.matches(p))return provider.handle(req,res,p);res.writeHead(404);res.end()});
  server.on('connection',socket=>{connections.add(socket);socket.on('close',()=>connections.delete(socket))});
  const close=()=>{for(const socket of connections)socket.destroy();server.close()};process.on('SIGTERM',close);process.on('SIGINT',close);
- server.listen(0,'127.0.0.1',()=>fs.writeFileSync(config.readyFile,JSON.stringify({port:server.address().port,pid:process.pid})));
+ server.listen(0,'127.0.0.1',()=>publishReady({port:server.address().port,pid:process.pid}));
 }else{
 const catalog=path.join(config.localOnly,'resources-v1/catalog.json');
 const payload=path.join(config.localOnly,'site/game/native/test-payload.bin');
@@ -61,6 +66,6 @@ const a=make('a'),b=make('b');
 for(const server of [a,b])server.on('connection',s=>{sockets.add(s);s.on('close',()=>sockets.delete(s))});
 function stop(){for(const s of sockets)s.destroy();a.close();b.close();setTimeout(()=>process.exit(),50).unref();}
 process.on('SIGTERM',stop);process.on('SIGINT',stop);
-(async()=>{activate('A');await new Promise(r=>a.listen(0,'127.0.0.1',r));await new Promise(r=>b.listen(0,'127.0.0.1',r));const result={a:'http://127.0.0.1:'+a.address().port,b:'http://127.0.0.1:'+b.address().port,pid:process.pid};fs.writeFileSync(config.readyFile,JSON.stringify(result));console.log('SYNTHETIC_RESOURCE_FIXTURE_READY');})().catch(e=>{console.error(e.message);stop();process.exitCode=1});
+(async()=>{activate('A');await new Promise(r=>a.listen(0,'127.0.0.1',r));await new Promise(r=>b.listen(0,'127.0.0.1',r));const result={a:'http://127.0.0.1:'+a.address().port,b:'http://127.0.0.1:'+b.address().port,pid:process.pid};publishReady(result);console.log('SYNTHETIC_RESOURCE_FIXTURE_READY');})().catch(e=>{console.error(e.message);stop();process.exitCode=1});
 
 }

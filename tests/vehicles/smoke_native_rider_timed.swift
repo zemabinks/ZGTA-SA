@@ -371,6 +371,51 @@ import Darwin
             try near(draw(103.2)!.sample.pose.time,0,"dead input does not age a new command")
         }
     }
+    static func remoteExitPlacementChecks() throws {
+        let fixture = try F.fixture(["getOut": 0.03, "closeOut": 0.03])
+        for seat in [0, 1] {
+            let sender = RendererCarrier(), observer = RendererCarrier(), actor = Actor()
+            guard let own = NativeRiderPlayback(definition: fixture.0, seat: seat, library: fixture.1)
+            else { throw Failure(message: "Missing authored seat") }
+            own.sit(at: 0)
+            sender.ownRiderPlayback = own
+            sender.passengerSeat = seat == 0 ? nil : seat
+            sender.ownRiderSide = seat == 0 ? -1 : 1
+            var peer = Player()
+            peer.ridingSeat = seat
+            func publish(_ time: Double) -> NativeRiderPlayback.Frame? {
+                peer.action = sender.riderWireAction
+                observer.now = time
+                let (_, _, interval) = observer.successfulDraw()
+                if seat == 0 {
+                    return observer.driver(interval, at: time, player: peer, actor: actor,
+                                           source: fixture.0, library: fixture.1)
+                }
+                return observer.passenger(interval, at: time, player: peer, vehicleID: "car", actor: actor,
+                                          definition: fixture.0, library: fixture.1)
+            }
+            try check(publish(0)?.state == .inside, "Observer starts in the occupied seat")
+            var placed = false
+            try check(sender.beginVehicleExit {
+                sender.deferVehicleExit { placed = true }
+            }, "Local get-out starts")
+            try check(publish(0.01)?.state == .leaving, "Observer starts the same exit")
+            let stood = own.update(interval: interval(0, 0.2), input: .init())!
+            try check(stood.state == .stood, "Local get-out reaches its standing endpoint")
+            if seat == 0 { sender.consumeDriver(stood) } else { sender.consumePassenger(stood) }
+            DispatchQueue.main.flush()
+            try check(sender.driving && sender.pendingExitPlacement != nil && !placed, "Foot placement is deferred")
+            for time in [0.21, 0.41, 0.61] {
+                let frame = publish(time)
+                try check(frame?.state == .stood && frame?.sample.pose.base == "ped/idle_stance",
+                          "Remote occupant reseated before delayed foot placement")
+                try check(frame?.sample.anchor == stood.sample.anchor, "Remote actor lost the exit endpoint")
+            }
+            sender.pendingExitPlacement?()
+            sender.resetOwnerForTest()
+            try check(placed && sender.riderWireAction == 0, "Retiring occupancy clears the exit action")
+        }
+    }
     static func queuedExitOwnershipChecks()throws {
         let f=try F.fixture(["open":0.03125,"getIn":0.03125,"closeIn":0.03125,"getOut":0.03125,"closeOut":0.03125])
 #if HISTORICAL_CONTROLS
@@ -438,7 +483,7 @@ import Darwin
     static func main() {
         do {
             try clockChecks();try exactSingleCallChecks();try wrapperChecks();try rejectedChecks()
-            try rateChecks();try rendererOwnershipChecks();try remoteChecks();try queuedExitOwnershipChecks()
+            try rateChecks();try rendererOwnershipChecks();try remoteChecks();try remoteExitPlacementChecks();try queuedExitOwnershipChecks()
             let result:[String:Any]=["status":"PASS","checks":checks,"fixtureChecks":F.checks,
                 "authoredRateWitnesses":negativeWitnesses,
                 "literalHistoricalWitnesses":historicalExecuted ? negativeWitnesses:[],"actualPlaybackAndCLP1":true,

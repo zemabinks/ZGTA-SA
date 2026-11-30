@@ -100,6 +100,17 @@ try game.door(0)
 check(renderer.starterAreas == [0] && renderer.generatorAreas == [0] && game.registeredCars.count == 2,
       "First exterior ground did not place the starter and generator")
 let original = game.registeredCars[0], firstStarter = game.registeredCars[1]
+var occupiedGenerator = original
+occupiedGenerator.health = 601
+occupiedGenerator.position.x += 3
+game.relocatedOfflineVehicles[original.id] = original
+game.currentVehicle = occupiedGenerator
+renderer.installedVehicleGeneration += 1
+game.refreshInstalledParking(renderer)
+check(game.registeredCars.filter { $0.id == original.id } == [occupiedGenerator],
+      "A refreshed source generator replaced its occupied vehicle")
+game.currentVehicle = nil
+
 var parked = original
 parked.position.x += 8
 parked.health = 670
@@ -183,3 +194,75 @@ page.refreshInstalledParking(pagedScene)
 check(page.registeredCars.contains(occupied) && pagedScene.parkedCarAvoiding.contains(pagedScene.vehicleWirePosition)
       && pagedScene.starterAreas.count == 2 && pagedScene.planeProbes == 1, "New vehicle pages failed to retry or replaced the occupied vehicle")
 print("PASS cold interior/exterior, partial starter retry, independent generation and distance gates, occupied vehicles, generator spacing, rolling state, room return, and server authority")
+
+let ide = Data("""
+cars
+400, family, txd, car, HANDLING, NAME, null, poorfamily, 12
+401, police, txd, car, HANDLING, NAME, null, executive, 5
+402, bike, txd, bike, HANDLING, NAME, anim, motorbike, 8
+403, zero, txd, car, HANDLING, NAME, null, normal, 0
+404, invalid, txd, car, HANDLING, NAME, null, normal, -2
+end
+405, unrelated, txd, car, HANDLING, NAME, null, normal, 1
+""".utf8)
+check(NativeOriginalPopulationTables.parkedFrequencies(in: ide) == ["family":12, "bike":8],
+      "Parked generators admitted an ineligible IDE class, frequency or section")
+typealias Candidate = NativeOriginalPopulationTables.ParkingCandidate
+let pool = [Candidate(model:400,frequency:12), Candidate(model:402,frequency:8)]
+for ticket in 0..<20 {
+    check(Candidate.choose(from:pool, inUse:[:], draw:{ _ in ticket }) == (ticket < 12 ? 400 : 402),
+          "Weighted original model ticket was assigned to the wrong car")
+}
+var attempts = 0
+check(Candidate.choose(from:pool, inUse:[400:3], draw:{ _ in attempts += 1; return 0 }) == nil && attempts == 10,
+      "A saturated local model was selected or retried indefinitely")
+check(Candidate.choose(from:[], inUse:[:]) == nil, "Generated a substitute for an unavailable original model")
+
+// Exercise live queue ownership and page prerequisites without IOSurface or proprietary assets.
+final class QuietParking {
+    struct Roster {
+        func civilianVehicleGroups(at: SIMD3<Float>, hour: Double, weekend: Bool) -> [(models: [String], weight: UInt8)] {
+            [(["family", "another", "police"], 1)]
+        }
+    }
+    struct Descriptor { let model, sourceClass: String }
+    struct Page { let descriptor: Descriptor; let originalVehicleIDE: Data }
+    struct Region { var population: Roster? = Roster(); var vehiclePages: [Int: Page] = [:] }
+    struct Inputs { let ide: Data }
+    struct Source { let modelName: String; let modelID: Int; let physicsInputs: Inputs? }
+    struct Body {
+        struct Configuration { let kind = "car" }
+        let configuration = Configuration()
+        let buoyancyMinimum = SIMD3<Double>(0,-2,0), buoyancyMaximum = SIMD3<Double>(0,2,0)
+    }
+    struct Car { let source: Source; let physics: Body? }
+    var region = Region(), roadCars: [String: Car] = [:], unavailableVehicles = Set<String>()
+    private var parkedFrequencies: [String: Int]?
+    // WARMUP
+}
+let quiet = QuietParking()
+let definitions = Data("cars\n400 family txd car H N null normal 10\n401 another txd car H N null richfamily 5\n402 police txd car H N null executive 5\nend".utf8)
+for (id, name) in [(400, "family"), (401, "another"), (402, "police")] {
+    quiet.region.vehiclePages[id] = .init(descriptor: .init(model: name, sourceClass: "car"), originalVehicleIDE: definitions)
+}
+func pool(_ scene: QuietParking) -> [Candidate] {
+    scene.randomParkingCandidates(near: .zero, hour: 12, weekend: false, riderReady: { _ in true })
+}
+check(pool(quiet).isEmpty, "A page became a parked car before loading")
+let requested = quiet.parkingPageDemand!
+for _ in 0..<100 {
+    check(pool(quiet).isEmpty && quiet.parkingPageDemand == requested, "Repeated refresh churned the cold stream request")
+}
+quiet.unavailableVehicles.insert(requested)
+let fallback = quiet.parkingPageDemand!
+check(fallback != requested && fallback != "402", "Failed or ineligible page was re-requested")
+let id = Int(fallback)!, row = quiet.region.vehiclePages[id]!.descriptor
+quiet.roadCars[fallback] = .init(source: .init(modelName: row.model, modelID: id, physicsInputs: nil), physics: .init())
+check(quiet.parkingPageDemand == fallback && Candidate.choose(from: pool(quiet), inUse: [:]) == id && quiet.parkingPageDemand == nil,
+      "Ready original page did not become a parking candidate")
+quiet.roadCars.removeAll()
+quiet.unavailableVehicles.insert(fallback)
+for _ in 0..<100 {
+    check(pool(quiet).isEmpty && quiet.parkingPageDemand == nil, "Exhausted original pages restarted a load loop")
+}
+print("PASS quiet parking page demand, stable refreshes, conversion failure, real readiness gate and exhaustion")

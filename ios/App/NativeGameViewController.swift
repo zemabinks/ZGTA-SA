@@ -1028,8 +1028,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         offlineParkingVehicleGeneration = renderer.installedVehicleGeneration
         let generated = "zgta-original-parked/"
         var vehicles = offlineVehicles.filter { !$0.id.hasPrefix(generated) }
-        vehicles += renderer.installedParkedVehicles(near: focus).filter { relocatedOfflineVehicles[$0.id] == nil }
-        vehicles += relocatedOfflineVehicles.values.filter { simd_distance_squared($0.position, focus) <= 140 * 140 }
+        vehicles += renderer.installedParkedVehicles(near: focus).filter {
+            $0.id != currentVehicle?.id && relocatedOfflineVehicles[$0.id] == nil
+        }
+        vehicles += relocatedOfflineVehicles.values.filter {
+            $0.id != currentVehicle?.id && simd_distance_squared($0.position, focus) <= 140 * 140
+        }
         if let currentVehicle, !vehicles.contains(where: { $0.id == currentVehicle.id }) { vehicles.append(currentVehicle) }
         // Retry only missing local starters at the existing focus and resource-generation gates.
         vehicles += renderer.makeInstalledParkedVehicles(near: focus, heading: renderer.direction, preserving: vehicles)

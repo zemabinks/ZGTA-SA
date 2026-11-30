@@ -470,6 +470,46 @@ struct NativeOriginalPopulationTables: Codable {
         }
     }
 
+    // Class and frequency are fields 8 and 9 in the original vehicles.ide cars section.
+    static func parkedFrequencies(in ide: Data) -> [String: Int] {
+        guard ide.count <= 1 << 20, let text = String(data: ide, encoding: .isoLatin1) else { return [:] }
+        var inCars = false
+        var frequencies: [String: Int] = [:]
+        for line in text.split(whereSeparator: \.isNewline) {
+            let fields = line.prefix { $0 != "#" }.lowercased().split { $0.isWhitespace || $0 == "," }
+            if fields.count == 1 {
+                if fields[0] == "cars" { inCars = true }
+                if fields[0] == "end" { inCars = false }
+                continue
+            }
+            guard inCars, fields.count > 8, let id = Int(fields[0]), (400...611).contains(id),
+                  ["normal", "poorfamily", "richfamily", "motorbike"].contains(fields[7]),
+                  let frequency = UInt8(fields[8]), frequency > 0 else { continue }
+            frequencies[String(fields[1])] = Int(frequency)
+        }
+        return frequencies
+    }
+
+    struct ParkingCandidate {
+        let model: Int
+        let frequency: Int
+
+        static func choose(from candidates: [Self], inUse: [Int: Int],
+                           draw: (Int) -> Int = { Int.random(in: 0..<$0) }) -> Int? {
+            let total = candidates.reduce(0) { $0 + $1.frequency }
+            guard total > 0 else { return nil }
+            for _ in 0..<10 {
+                var ticket = draw(total)
+                guard let model = candidates.first(where: { car in
+                    defer { ticket -= car.frequency }
+                    return ticket < car.frequency
+                })?.model else { return nil }
+                if inUse[model, default: 0] <= 2 { return model }
+            }
+            return nil
+        }
+    }
+
     private static func isKey(_ key: some StringProtocol, limit: Int) -> Bool {
         (1...limit).contains(key.utf8.count) && key.utf8.allSatisfy {
             (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 95

@@ -1608,23 +1608,56 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     func installedParkedVehicles(near focus: SIMD3<Float>) -> [RemoteVehicle] {
         guard installedOffline, installedGameplayArea == 0, let section = installedSection, let collision = installedSectionCollision else { return [] }
         let originalDodo = section.parkedGenerators.first { $0.car.modelID == NativeISOVehicleInstallation.Vehicle.dodo.rawValue }?.source
+        var candidates: [NativeOriginalPopulationTables.ParkingCandidate]?
+        var inUse: [Int: Int] = [:]
+        var visibleModels: [String: Int] = [:]
+        for vehicle in remoteVehicles {
+            if let model = vehicle.code.split(separator: ".").first.flatMap({ Int($0) }), visibleModels[vehicle.id] == nil {
+                visibleModels[vehicle.id] = model
+                inUse[model, default: 0] += 1
+            }
+        }
+        for car in installedTrafficPopulation?.cars ?? [] { inUse[Int(car.model), default: 0] += 1 }
         let parkedVehicles: [RemoteVehicle] = section.parkedGenerators.compactMap { generator in
-            let car = generator.car, code = String(car.modelID)
+            let car = generator.car
             let distance = car.position - focus
             guard generator.source != originalDodo, distance.x * distance.x + distance.y * distance.y <= 115 * 115,
-                  abs(distance.z) < 25, let asset = section.roadCars[code], let physics = asset.physics,
+                  abs(distance.z) < 25 else { return nil }
+            let model: Int
+            var appearance: String?
+            if car.modelID == -1 {
+                guard collision.containsMappedPosition(car.position) else { return nil }
+                let ready: (String) -> Bool = { [self] in riderDefinitions?.models[$0] != nil }
+                guard let choice = section.parkedVehicleChoice(for: generator.source, inUse: inUse, riderReady: ready, candidates: {
+                    if let candidates { return candidates }
+                    let pool = section.randomParkingCandidates(near: focus, hour: Double(gameHour), weekend: gameWeekend, riderReady: ready)
+                    candidates = pool
+                    return pool
+                }) else { return nil }
+                model = choice.model
+                appearance = choice.appearance
+            } else {
+                model = car.modelID
+            }
+            let code = String(model)
+            guard let asset = section.roadCars[code], let physics = asset.physics,
                   riderDefinitions?.models[code] != nil else { return nil }
             if physics.configuration.kind == "boat" {
-                // The authored height is the placement base. Boats can be outside the terrain collision footprint.
                 guard waterSurface(at: car.position) != nil else { return nil }
-            } else {
+            } else if car.modelID != -1 {
                 guard collision.containsMappedPosition(car.position) else { return nil }
             }
             let id = "zgta-original-parked/" + generator.source.sourcePath + "/" + String(generator.source.originalSlot)
-            let appearance = asset.source.paint?.parkedCode(model: car.modelID, primary: car.primaryColor,
-                                                            secondary: car.secondaryColor) ?? code
-            return RemoteVehicle(row: [id, asset.source.modelName, appearance, car.position.x, car.position.y, car.position.z, car.headingRadians])
+            if visibleModels[id] != model {
+                if let previous = visibleModels[id] { inUse[previous, default: 0] -= 1 }
+                visibleModels[id] = model
+                inUse[model, default: 0] += 1
+            }
+            let paint = appearance ?? asset.source.paint?.parkedCode(model: model, primary: car.primaryColor,
+                                                                    secondary: car.secondaryColor) ?? code
+            return RemoteVehicle(row: [id, asset.source.modelName, paint, car.position.x, car.position.y, car.position.z, car.headingRadians])
         }
+        if candidates?.isEmpty != true { section.clearParkingWarmup() }
         guard let tracks = section.originalTrainTracks, let rail = section.roadCars["538"],
               let configuration = rail.physics?.trainConfiguration, riderDefinitions?.models["538"] != nil else { return parkedVehicles }
         let stoppedTrains = installedRailStops(near: focus, tracks: tracks).compactMap { stop -> RemoteVehicle? in
@@ -1675,7 +1708,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         if !installedOffline || installedGameplayArea == 0 {
             for generator in section.parkedGenerators {
-                include(String(generator.car.modelID), at: generator.car.position, range: 115)
+                if let model = section.parkedModelForStreaming(generator) { include(String(model), at: generator.car.position, range: 115) }
             }
         }
         for car in installedTrafficPopulation?.cars ?? [] {
@@ -1689,7 +1722,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
         }
         candidates.sort { lhs, rhs in lhs.1 == rhs.1 ? lhs.0 < rhs.0 : lhs.1 < rhs.1 }
-        let ordered = candidates.map(\.0)
+        var ordered = candidates.map(\.0)
+        if installedOffline, installedGameplayArea == 0, let demand = section.parkingPageDemand { ordered.append(demand) }
         section.streamVehicles(activeVehicleModel.isEmpty ? ordered : [activeVehicleModel] + ordered)
     }
 
@@ -3861,7 +3895,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         var land:String?
         if let landing=result.landed {
             if landing.canopy {hasParachute=false;onParachuteUsed?()}
-            if landing.dead {health=0;onLocalHealth?(0)}
+            if landing.dead {
+                health = 0
+                if let onLocalFatal { onLocalFatal(54) }
+                else { onLocalHealth?(0) }
+            }
             else {land=landing.canopy ? landing.speed>4 ? "fallFront":nil:"collapse"}
         }
         if let animator=footAnimator {
@@ -4683,7 +4721,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             if pullingTrafficDriver{return ownRiderSide<0 ? 5:6}
             return ownRiderSide<0 ? 1:3
         }
-        if playback.state == .leaving{return ownRiderSide<0 ? 2:4}
+        // Keep the exit action until placement releases the seat. Publishing
+        // idle from the standing endpoint makes peers sit back down.
+        if playback.state == .leaving || playback.state == .stood { return ownRiderSide < 0 ? 2 : 4 }
         return 0
     }
 
