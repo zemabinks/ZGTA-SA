@@ -120,6 +120,49 @@ private final class Owner {
    owner.installedOffline=false
    owner.collectInstalledGoodiePickup(at:1000){_ in fatalError("live server received local goodie")}
   }
+  for hz in [15,30,60,120] {
+   // The native anchor is feet; original pickups compare the pedestrian
+   // origin one unit above it. Boundary coordinates are deliberately authored.
+   for (z,expected) in [(Float(0),true),(0.99,true),(1,false),(-2.99,true),(-3,false)] {
+    for grounded in [true,false] {
+     let owner=Owner();owner.position.z=z;owner.installedWalkGrounded=grounded
+     owner.enableInstalledWeaponPickups(resuming:[])
+     var weapons=0;owner.collectInstalledWeaponPickup(at:1000){_,_ in weapons+=1;return true}
+     require((weapons==1)==expected,"weapon origin/jump z=\(z) grounded=\(grounded) \(hz)")
+     owner.installedSection!.goodies=[.init(id:201,kind:.health,position:.zero)]
+     owner.enableInstalledWeaponPickups(resuming:[])
+     var goodies=0;owner.collectInstalledGoodiePickup(at:1000){_ in goodies+=1;return true}
+     require((goodies==1)==expected,"goodie origin/jump z=\(z) grounded=\(grounded) \(hz)")
+    }
+   }
+   for blocked in ["driving","swimming","climbing","flight","dead"] {
+    let owner=Owner();owner.installedWalkGrounded=false
+    owner.driving=blocked=="driving";owner.swimming=blocked=="swimming";owner.isClimbing=blocked=="climbing"
+    owner.personalFlight.on=blocked=="flight";owner.health=blocked=="dead" ? 0:100
+    owner.enableInstalledWeaponPickups(resuming:[])
+    var accepted=0;owner.collectInstalledWeaponPickup(at:1000){_,_ in accepted+=1;return true}
+    require(accepted==0,"airborne change bypassed other task gate \(blocked) \(hz)")
+   }
+   for goodie in [false,true] {
+    let owner=Owner();owner.installedSection!.goodies=goodie ? [.init(id:201,kind:.health,position:.zero)]:[]
+    owner.enableInstalledWeaponPickups(resuming:[])
+    var accepted=0
+    func collect() {
+     if goodie {owner.collectInstalledGoodiePickup(at:1000){_ in accepted+=1;return true}}
+     else {owner.collectInstalledWeaponPickup(at:1000){_,_ in accepted+=1;return true}}
+    }
+    collect();require(accepted==1,"expiry setup \(hz)")
+    owner.position.x=20;owner.installedPopulationSeconds=36;collect()
+    owner.position.x=0;collect()
+    require(accepted==1 && owner.collectedWeaponPickups.count==1,"exact deadline must stay disabled \(goodie) \(hz)")
+    owner.position.x=20;owner.installedPopulationSeconds=36+1/Double(hz);collect()
+    owner.position.x=0;collect()
+    require(accepted==2,"post-deadline leave and re-entry \(goodie) \(hz)")
+   }
+  }
+  let liveAir=Owner();liveAir.installedOffline=false;liveAir.installedWalkGrounded=false
+  liveAir.enableInstalledWeaponPickups(resuming:[])
+  liveAir.collectInstalledWeaponPickup(at:1000){_,_ in fatalError("offline jump change altered live rules")}
   let full=NativeInstalledWalkResume.Vitals(health:100,armour:100,damageRemainder:0)
   require(full.restoringHealth()==nil && full.restoringArmour()==nil,"full vitals control")
   require(NativeInstalledWalkResume.Vitals(health:100,armour:0,damageRemainder:0.1).restoringHealth()==nil,"health saturation tolerance")

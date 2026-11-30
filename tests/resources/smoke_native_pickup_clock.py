@@ -2,9 +2,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Literal native pickup clocks, pause/cold/expiry at 15/30/60/120 Hz; authored context."""
 from pathlib import Path
-import subprocess,json,hashlib,sys
+import subprocess,json,hashlib,sys,argparse
 repo=Path(__file__).resolve().parents[2];p=repo/'local-only/research/installed-pickup-clock';p.mkdir(parents=True,exist_ok=True)
-source=repo/'ios/App/NativeWorldRenderer.swift'
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--previous-renderer',type=Path)
+args=parser.parse_args()
+source=args.previous_renderer or repo/'ios/App/NativeWorldRenderer.swift'
 def block(s,signature):
  start=s.index(signature);at=s.index('{',start)+1;depth=1
  while depth:
@@ -19,9 +22,10 @@ signatures=['    func advanceOfflineClock(by seconds: Double)',
  '    func collectInstalledGoodiePickup(at time:']
 methods='\n'.join(block(s,signature)for signature in signatures)
 if '    private var installedWeaponPickupTime:' in s:methods=block(s,'    private var installedWeaponPickupTime:')+'\n'+methods
+if '    private var installedPickupPosition:' in s:methods=block(s,'    private var installedPickupPosition:')+'\n'+methods
 start=s.index('        let seconds =',s.index('    private func drawInstalledWeaponPickups('));end=s.index('        let c =',start)
 code=Path(__file__).with_suffix('.swift').read_text().replace('// ACTUAL_METHODS',methods).replace('// ACTUAL_SPIN',s[start:end])
-mode='current';f=p/(mode+'-main.swift');f.write_text(code)
+mode='previous' if args.previous_renderer else 'current';f=p/(mode+'-main.swift');f.write_text(code)
 with(p/(mode+'-build.log')).open('w')as log:subprocess.run(['xcrun','swiftc','-parse-as-library','-j','1','-module-cache-path',str(p/'modules'),str(repo/'native-installer/swift/NativeOriginalZoneInitialization.swift'),str(repo/'ios/App/NativeInstalledWalkResume.swift'),str(f),'-o',str(p/(mode+'-check'))],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=300)
 r=subprocess.run([str(p/(mode+'-check'))],capture_output=True,text=True,timeout=30)
 assert r.returncode==0,(r.returncode,r.stdout,r.stderr)

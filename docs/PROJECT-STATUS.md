@@ -1,3 +1,23 @@
+## November 30 pickup origin and airborne transitions
+
+Offline weapon and goodie pickup volumes now use the pedestrian origin one unit
+above the native feet anchor. Ordinary jumping/falling no longer requires a
+grounded frame before collection. Respawn waits until strictly after its
+deadline and the required distance, while live destinations retain their prior
+anchor, grounded eligibility and deadline rules.
+
+Focused actual-owner checks reproduce the previous coordinate, airborne and
+exact-deadline discrepancies and pass at 15/30/60/120 Hz after correction,
+including existing pause/cold-state and other task gates. Both SDK products pass.
+In the isolated Simulator, normal jump and joystick controls naturally collected
+an original armour pickup while airborne. Observation at actual acceptance
+recorded the pickup origin inside its original volume; armour rose from 0 to 100.
+Only initial position, empty inventory and starting vitals were seeded. Original
+resources, the regular app and prior save stayed unchanged, with no ISO argument,
+Mac asset server, conversion or import. Weapon-specific native jump trials,
+swimming/climbing/flight pickup rules, line-of-sight policy, interior semantics,
+hardware and matched PC retail behavior remain separate requirements.
+
 ## November 30 installed melee sound integration
 
 Native melee callbacks now retain the selected weapon identity for swings and

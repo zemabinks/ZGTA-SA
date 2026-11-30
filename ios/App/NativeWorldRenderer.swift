@@ -1663,6 +1663,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedOffline ? installedPopulationSeconds : ProcessInfo.processInfo.systemUptime
     }
 
+    /// Native gameplay commits feet; original pickup volumes use the pedestrian
+    /// origin one unit above them. Live destinations retain their existing anchor.
+    private var installedPickupPosition: SIMD3<Float> {
+        installedOffline ? position + SIMD3<Float>(0, 0, 1) : position
+    }
+
     func enableInstalledWeaponPickups(resuming saved: [NativeInstalledWalkResume.Inventory.PickupCooldown]) {
         installedWeaponPickups = installedSection?.weaponPickups().filter { hasInstalledFirearmAnimation($0.weapon) || hasInstalledMeleeAnimation($0.weapon) } ?? []
         installedGoodiePickups = installedOffline ? installedSection?.goodiePickups() ?? [] : []
@@ -1685,8 +1691,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let now = installedOffline ? installedWeaponPickupTime : time
         for pickup in installedWeaponPickups {
             let source = pickup.source
-            let offset = source.position - position
-            if let ready = collectedWeaponPickups[source.id], now >= ready, simd_length_squared(offset) > 100 {
+            let offset = source.position - installedPickupPosition
+            if let ready = collectedWeaponPickups[source.id], (installedOffline ? now > ready : now >= ready), simd_length_squared(offset) > 100 {
                 collectedWeaponPickups[source.id] = nil
             }
         }
@@ -1699,10 +1705,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     func nearbyInstalledWeaponPickups() -> [NativeInstalledWorldSection.WeaponPickup] {
-        guard installedWalkGrounded, !driving, !swimming, !isClimbing, !personalFlight.on, health > 0 else { return [] }
+        guard installedOffline || installedWalkGrounded, !driving, !swimming, !isClimbing, !personalFlight.on, health > 0 else { return [] }
         return installedWeaponPickups.filter { pickup in
             let source = pickup.source
-            let offset = source.position - position
+            let offset = source.position - installedPickupPosition
             return collectedWeaponPickups[source.id] == nil && offset.x * offset.x + offset.y * offset.y < 1.8 &&
                 abs(offset.z) < 2 && hasClearShot(from: position + SIMD3(0, 0, 0.5), to: source.position)
         }
@@ -1713,14 +1719,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         guard installedOffline, installedGameplayArea == 0, time.isFinite, !installedGoodiePickups.isEmpty else { return }
         let now = installedWeaponPickupTime
         for pickup in installedGoodiePickups {
-            if let ready = collectedWeaponPickups[pickup.id], now >= ready,
-               simd_length_squared(pickup.position - position) > 100 {
+            if let ready = collectedWeaponPickups[pickup.id], now > ready,
+               simd_length_squared(pickup.position - installedPickupPosition) > 100 {
                 collectedWeaponPickups[pickup.id] = nil
             }
         }
-        guard installedWalkGrounded, !driving, !swimming, !isClimbing, !personalFlight.on, health > 0 else { return }
+        guard !driving, !swimming, !isClimbing, !personalFlight.on, health > 0 else { return }
         for pickup in installedGoodiePickups where installedGameplayArea == 0 && collectedWeaponPickups[pickup.id] == nil {
-            let offset = pickup.position - position
+            let offset = pickup.position - installedPickupPosition
             guard offset.x * offset.x + offset.y * offset.y < 1.8, abs(offset.z) < 2,
                   hasClearShot(from: position + SIMD3(0, 0, 0.5), to: pickup.position), accept(pickup.kind) else { continue }
             collectedWeaponPickups[pickup.id] = now + 36
