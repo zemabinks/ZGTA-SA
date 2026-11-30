@@ -15,7 +15,8 @@ enum NativeInstalledWorldSection {
 private final class Section {
  var goodies:[NativeOriginalZoneInitialization.GoodiePickup]=[]
  func goodiePickups()->[NativeOriginalZoneInitialization.GoodiePickup]{goodies}
- func weaponPickups()->[NativeInstalledWorldSection.WeaponPickup]{[.init(source:.init(id:123,position:.zero,ammunition:1),weapon:4)]}
+ var weapon = 4
+ func weaponPickups()->[NativeInstalledWorldSection.WeaponPickup]{[.init(source:.init(id:123,position:.zero,ammunition:1),weapon:weapon)]}
 }
 private final class Owner {
  var installedOffline=true
@@ -27,12 +28,17 @@ private final class Owner {
  var collectedWeaponPickups:[Int:Double]=[:]
  var position=SIMD3<Float>.zero
  var installedWalkGrounded=true,driving=false,swimming=false,isClimbing=false
- struct Flight{var on=false};var personalFlight=Flight()
+ var vehicleWirePosition=SIMD3<Float>.zero, clearSight=true
+ struct Animation { let arm: Bool }
+ var installedWeaponAnimations: [Int: [Int: Animation]] = [22: [1: .init(arm: true)], 25: [0: .init(arm: true), 1: .init(arm: false)]]
+ struct Flight { var worn=false, flying=false, chuting=false; var on:Bool { flying || chuting } }
+ var personalFlight=Flight()
  var installedGameplayArea=0
  var health:Float=100
- func hasInstalledFirearmAnimation(_ id:Int)->Bool{id==22}
+ func hasInstalledFirearmAnimation(_ id:Int)->Bool{[22,25].contains(id)}
  func hasInstalledMeleeAnimation(_ id:Int)->Bool{id==4}
- func hasClearShot(from:SIMD3<Float>,to:SIMD3<Float>)->Bool{true}
+ func hasClearShot(from:SIMD3<Float>,to:SIMD3<Float>)->Bool{clearSight}
+ // TEST_COLLECTION_ADAPTER
  // ACTUAL_METHODS
  func angle()->Float {
   // ACTUAL_SPIN
@@ -135,13 +141,59 @@ private final class Owner {
      require((goodies==1)==expected,"goodie origin/jump z=\(z) grounded=\(grounded) \(hz)")
     }
    }
-   for blocked in ["driving","swimming","climbing","flight","dead"] {
-    let owner=Owner();owner.installedWalkGrounded=false
-    owner.driving=blocked=="driving";owner.swimming=blocked=="swimming";owner.isClimbing=blocked=="climbing"
-    owner.personalFlight.on=blocked=="flight";owner.health=blocked=="dead" ? 0:100
-    owner.enableInstalledWeaponPickups(resuming:[])
-    var accepted=0;owner.collectInstalledWeaponPickup(at:1000){_,_ in accepted+=1;return true}
-    require(accepted==0,"airborne change bypassed other task gate \(blocked) \(hz)")
+   for task in ["walk","swim","climb","parachute","jetpack worn","jetpack flying","vehicle","dead","interior"] {
+    let owner=Owner()
+    owner.installedWalkGrounded = task=="walk"
+    owner.swimming = task=="swim"; owner.isClimbing = task=="climb"
+    owner.personalFlight.worn = task.hasPrefix("jetpack"); owner.personalFlight.flying = task=="jetpack flying"
+    owner.personalFlight.chuting = task=="parachute"; owner.driving = task=="vehicle"
+    owner.health = task=="dead" ? 0 : 100; owner.installedGameplayArea = task=="interior" ? 3 : 0
+    owner.clearSight=false
+    let ordinary = !["vehicle","dead","interior"].contains(task)
+    for weapon in [4,22,25] {
+     for owned in [false,true] {
+      owner.installedSection!.weapon=weapon
+      owner.enableInstalledWeaponPickups(resuming:[])
+      var collected=0
+      owner.advanceOfflineClock(by:1 / Double(hz))
+      owner.collectInstalledWeaponPickup(at:1000,ownsWeapon:{ owned && $0==weapon }) { _,_ in collected+=1;return true }
+      let expected=ordinary && (!owner.personalFlight.worn || owned || weapon==22)
+      require((collected==1)==expected && (!owner.collectedWeaponPickups.isEmpty)==expected,"offline weapon task/same-slot/arm gate \(task) id=\(weapon) owned=\(owned) \(hz)")
+     }
+    }
+    for kind in NativeOriginalZoneInitialization.Goodie.allCases {
+     owner.installedSection!.goodies=[.init(id:201,kind:kind,position:.zero)]
+     owner.enableInstalledWeaponPickups(resuming:[])
+     var collected=0
+     owner.collectInstalledGoodiePickup(at:1000) { _ in collected+=1;return true }
+     require((collected==1)==ordinary,"ordinary goodie task gate \(task) \(kind) \(hz)")
+    }
+   }
+   let transit=Owner()
+   transit.installedSection!.goodies=[.init(id:201,kind:.health,position:.zero)]
+   transit.enableInstalledWeaponPickups(resuming:[])
+   var weaponCount=0,goodieCount=0
+   func transitTick() {
+    transit.advanceOfflineClock(by:1 / Double(hz))
+    transit.collectInstalledWeaponPickup(at:1000){_,_ in weaponCount+=1;return true}
+    transit.collectInstalledGoodiePickup(at:1000){_ in goodieCount+=1;return true}
+   }
+   transitTick()
+   transit.driving=true;transit.vehicleWirePosition=SIMD3(10,0,0);transit.installedPopulationSeconds=37
+   transitTick()
+   require(transit.collectedWeaponPickups.count==2,"exact vehicle distance rearmed a pickup \(hz)")
+   transit.vehicleWirePosition.x=11;transitTick()
+   require(transit.collectedWeaponPickups.isEmpty && weaponCount==1 && goodieCount==1,"driving past 10m failed to rearm without collecting \(hz)")
+   transit.vehicleWirePosition = .zero;transitTick()
+   require(weaponCount==1 && goodieCount==1,"vehicle collected before exit \(hz)")
+   transit.driving=false;transitTick()
+   require(weaponCount==2 && goodieCount==2,"vehicle exit did not restore ordinary pickup \(hz)")
+   for blocked in ["airborne","swimming","climbing","flight","driving","dead","wall"] {
+    let owner=Owner(); owner.installedOffline=false
+    owner.installedWalkGrounded=blocked != "airborne";owner.swimming=blocked=="swimming";owner.isClimbing=blocked=="climbing"
+    owner.personalFlight.chuting=blocked=="flight";owner.driving=blocked=="driving";owner.health=blocked=="dead" ? 0:100
+    owner.clearSight=blocked != "wall";owner.enableInstalledWeaponPickups(resuming:[])
+    owner.collectInstalledWeaponPickup(at:1000){_,_ in fatalError("live policy changed for \(blocked) at \(hz)")}
    }
    for goodie in [false,true] {
     let owner=Owner();owner.installedSection!.goodies=goodie ? [.init(id:201,kind:.health,position:.zero)]:[]

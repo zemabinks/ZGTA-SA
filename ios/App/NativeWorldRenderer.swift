@@ -1713,17 +1713,27 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
     }
 
-    func collectInstalledWeaponPickup(at time: TimeInterval, matching id: Int? = nil, accept: (Int, Int) -> Bool) {
-        guard time.isFinite, !installedWeaponPickups.isEmpty else { return }
+    private var installedPickupCooldownPosition: SIMD3<Float> {
+        installedOffline && driving ? vehicleWirePosition : installedPickupPosition
+    }
+
+    private func touchesInstalledPickup(_ point: SIMD3<Float>) -> Bool {
+        let offset = point - installedPickupPosition
+        return offset.x * offset.x + offset.y * offset.y < 1.8 && abs(offset.z) < 2
+    }
+
+    func collectInstalledWeaponPickup(at time: TimeInterval, matching id: Int? = nil,
+                                      ownsWeapon: (Int) -> Bool, accept: (Int, Int) -> Bool) {
+        guard time.isFinite, !installedWeaponPickups.isEmpty, !installedOffline || installedGameplayArea == 0 else { return }
         let now = installedOffline ? installedWeaponPickupTime : time
         for pickup in installedWeaponPickups {
             let source = pickup.source
-            let offset = source.position - installedPickupPosition
+            let offset = source.position - installedPickupCooldownPosition
             if let ready = collectedWeaponPickups[source.id], (installedOffline ? now > ready : now >= ready), simd_length_squared(offset) > 100 {
                 collectedWeaponPickups[source.id] = nil
             }
         }
-        for pickup in nearbyInstalledWeaponPickups() where id == nil || pickup.source.id == id {
+        for pickup in nearbyInstalledWeaponPickups(ownsWeapon: ownsWeapon) where id == nil || pickup.source.id == id {
             let source = pickup.source
             guard accept(pickup.weapon, source.ammunition) else { continue }
             collectedWeaponPickups[source.id] = now + 36
@@ -1731,13 +1741,22 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
     }
 
-    func nearbyInstalledWeaponPickups() -> [NativeInstalledWorldSection.WeaponPickup] {
-        guard installedOffline || installedWalkGrounded, !driving, !swimming, !isClimbing, !personalFlight.on, health > 0 else { return [] }
+    func nearbyInstalledWeaponPickups(ownsWeapon: (Int) -> Bool) -> [NativeInstalledWorldSection.WeaponPickup] {
+        guard health > 0, !driving else { return [] }
+        if installedOffline {
+            guard installedGameplayArea == 0 else { return [] }
+        } else {
+            guard installedWalkGrounded, !swimming, !isClimbing, !personalFlight.on else { return [] }
+        }
         return installedWeaponPickups.filter { pickup in
             let source = pickup.source
-            let offset = source.position - installedPickupPosition
-            return collectedWeaponPickups[source.id] == nil && offset.x * offset.x + offset.y * offset.y < 1.8 &&
-                abs(offset.z) < 2 && hasClearShot(from: position + SIMD3(0, 0, 0.5), to: source.position)
+            guard collectedWeaponPickups[source.id] == nil, touchesInstalledPickup(source.position) else { return false }
+            if installedOffline {
+                // The original jetpack task restricts acquiring a new weapon,
+                // including while grounded. An already occupied weapon can refill.
+                return !personalFlight.worn || ownsWeapon(pickup.weapon) || installedWeaponAnimations[pickup.weapon]?[1]?.arm == true
+            }
+            return hasClearShot(from: position + SIMD3(0, 0, 0.5), to: source.position)
         }
     }
 
@@ -1747,15 +1766,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let now = installedWeaponPickupTime
         for pickup in installedGoodiePickups {
             if let ready = collectedWeaponPickups[pickup.id], now > ready,
-               simd_length_squared(pickup.position - installedPickupPosition) > 100 {
+               simd_length_squared(pickup.position - installedPickupCooldownPosition) > 100 {
                 collectedWeaponPickups[pickup.id] = nil
             }
         }
-        guard !driving, !swimming, !isClimbing, !personalFlight.on, health > 0 else { return }
-        for pickup in installedGoodiePickups where installedGameplayArea == 0 && collectedWeaponPickups[pickup.id] == nil {
-            let offset = pickup.position - installedPickupPosition
-            guard offset.x * offset.x + offset.y * offset.y < 1.8, abs(offset.z) < 2,
-                  hasClearShot(from: position + SIMD3(0, 0, 0.5), to: pickup.position), accept(pickup.kind) else { continue }
+        guard !driving, health > 0 else { return }
+        for pickup in installedGoodiePickups where collectedWeaponPickups[pickup.id] == nil {
+            guard touchesInstalledPickup(pickup.position), accept(pickup.kind) else { continue }
             collectedWeaponPickups[pickup.id] = now + 36
             return
         }
@@ -1843,22 +1860,38 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         return RemoteVehicle(row: [id,car.source.modelName,model,floor.x,floor.y,floor.z+0.05,-pose.heading])
     }
 
-    func respawnInInstalledWorld() throws {
-        guard usesInstalledGameplay, let section = installedSection, let center = section.startingPoint,
+    func respawnInInstalledWorld() throws -> Bool {
+        guard installedOffline, usesInstalledGameplay, let section = installedSection, let center = section.startingPoint,
               let exterior = installedExteriorCollision, let active = installedSectionCollision,
               let character else {
             throw NativeRenderWareCollisionWorld.Failure.invalid("the installed streets are unavailable")
         }
-        try exterior.stream(near: center, force: true)
-        if section.activeRoom == nil {
-            _ = try beginInstalledWalk()
+        let deathAt = driving ? vehicleWirePosition : position + SIMD3(0, 0, 1)
+        let hospital = section.hospitalForFreeRoam(deathAt: deathAt)
+        let spawn: SIMD3<Float>
+        let facing: Float
+        let atHospital: Bool
+        if let hospital, exterior.containsMappedPosition(hospital.position) {
+            spawn = hospital.position
+            facing = -hospital.headingDegrees * .pi / 180
+            atHospital = true
         } else {
-            let excluded = Set([character.queries.walker, character.queries.probe]).union(active.activeColliderIDs)
-            let spawn = try exterior.walkingSpawn(excluding: excluded)
-            try placeInstalledPlayer(at: spawn, heading: 0, interior: 0, arrival: .restoring(room: nil, exteriorDoor: 0))
-            waitsForInteriorDoorDeparture = false
+            // Early installations may contain just the starting neighborhood.
+            try exterior.stream(near: center, force: true)
+            var excluded: Set<UInt64> = [character.queries.walker, character.queries.probe]
+            if section.activeRoom != nil { excluded.formUnion(active.activeColliderIDs) }
+            spawn = try exterior.walkingSpawn(excluding: excluded)
+            facing = 0
+            atHospital = false
         }
-        section.stream(near: camera)
+        let feet = try placeInstalledPlayer(at: spawn, heading: facing, interior: 0, arrival: .restoring(room: nil, exteriorDoor: 0))
+        waitsForInteriorDoorDeparture = false
+        offlineWorldClock?.leaveHospital()
+        // The PC clock passes one second of pickup time per skipped game minute.
+        // Keep the entries so the normal distance check still governs revival.
+        collectedWeaponPickups = collectedWeaponPickups.mapValues { $0 - Double(NativeInstalledWalkResume.WorldClock.hospitalStayMinutes) }
+        section.stream(near: feet)
+        return atHospital
     }
 
     func endInstalledGameplay() {
@@ -7332,6 +7365,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private func drawInstalledWeaponPickups(eye: SIMD3<Float>, matrix: simd_float4x4, encoder: MTLRenderCommandEncoder) {
         installedPickupModel = nil
         guard let section = installedSection, let collision = installedSectionCollision,
+              !installedOffline || installedGameplayArea == 0,
               !installedWeaponPickups.isEmpty || !installedGoodiePickups.isEmpty else { return }
         let seconds = installedWeaponPickupTime
         let angle = Float(seconds.truncatingRemainder(dividingBy: 2.8) * (2 * .pi / 2.8))

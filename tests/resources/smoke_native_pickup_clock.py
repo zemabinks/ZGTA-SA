@@ -18,13 +18,20 @@ signatures=['    func advanceOfflineClock(by seconds: Double)',
  '    func enableInstalledWeaponPickups(resuming saved:',
  '    var installedPickupCooldowns:',
  '    func collectInstalledWeaponPickup(at time:',
- '    func nearbyInstalledWeaponPickups()',
+ '    func nearbyInstalledWeaponPickups(',
  '    func collectInstalledGoodiePickup(at time:']
 methods='\n'.join(block(s,signature)for signature in signatures)
 if '    private var installedWeaponPickupTime:' in s:methods=block(s,'    private var installedWeaponPickupTime:')+'\n'+methods
 if '    private var installedPickupPosition:' in s:methods=block(s,'    private var installedPickupPosition:')+'\n'+methods
+for helper in ['    private var installedPickupCooldownPosition:', '    private func touchesInstalledPickup(']:
+ if helper in s:methods=block(s,helper)+'\n'+methods
 start=s.index('        let seconds =',s.index('    private func drawInstalledWeaponPickups('));end=s.index('        let c =',start)
 code=Path(__file__).with_suffix('.swift').read_text().replace('// ACTUAL_METHODS',methods).replace('// ACTUAL_SPIN',s[start:end])
+if 'ownsWeapon:' in methods:
+ adapter='func collectInstalledWeaponPickup(at time:TimeInterval, accept:(Int,Int)->Bool) { collectInstalledWeaponPickup(at:time,ownsWeapon:{_ in false},accept:accept) }'
+else:
+ adapter='func collectInstalledWeaponPickup(at time:TimeInterval, ownsWeapon:(Int)->Bool, accept:(Int,Int)->Bool) { collectInstalledWeaponPickup(at:time,accept:accept) }'
+code=code.replace('// TEST_COLLECTION_ADAPTER',adapter)
 mode='previous' if args.previous_renderer else 'current';f=p/(mode+'-main.swift');f.write_text(code)
 with(p/(mode+'-build.log')).open('w')as log:subprocess.run(['xcrun','swiftc','-parse-as-library','-j','1','-module-cache-path',str(p/'modules'),str(repo/'native-installer/swift/NativeOriginalZoneInitialization.swift'),str(repo/'ios/App/NativeInstalledWalkResume.swift'),str(f),'-o',str(p/(mode+'-check'))],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=300)
 r=subprocess.run([str(p/(mode+'-check'))],capture_output=True,text=True,timeout=30)

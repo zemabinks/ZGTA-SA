@@ -813,7 +813,7 @@ enum NativeISOGeographicSection {
             let value = try JSONDecoder().decode(Index.self, from: primaryIndex(file, length: info.st_size))
             guard value.schema == 4, value.sectorPacks?.isEmpty == false, let catalog = value.pedestrianCatalog else { return false }
             let missingMelee = !NativeISOWeaponModels.requiredModelIDs.isSubset(of: Set(value.weapons?.models.map(\.id) ?? []))
-            return value.population?.weaponPickupRevision != NativeOriginalPopulationTables.currentWeaponPickupRevision || missingMelee || value.weapons?.configuration == nil || value.weapons?.unarmedMelee == nil || catalog.sourceRevision == nil ||
+            return value.population?.needsFreeRoamDeclarations != false || missingMelee || value.weapons?.configuration == nil || value.weapons?.unarmedMelee == nil || catalog.sourceRevision == nil ||
                 (catalog.sourceRevision == NativeISOAvatarInstallation.PedestrianCatalog.currentRevision && (catalog.headingRates == nil || catalog.types == nil))
         } catch { return false }
     }
@@ -968,24 +968,24 @@ enum NativeISOGeographicSection {
         try input.seek(toOffset: avatarStart)
         let oldAvatar = try Section.exact(manifest.avatarBytes, from: input)
         guard Section.digest(oldAvatar) == manifest.avatarSHA256 else { throw fail("Saved character checksum mismatch.") }
-        try input.seek(toOffset: weaponsStart)
-        let oldPayload = try Section.exact(try oldWeapons.size(), from: input)
-        try oldPayload.write(to: work.appendingPathComponent(NativeISOWeaponModels.filename), options: .withoutOverwriting)
         let access = iso.startAccessingSecurityScopedResource()
         defer { if access { iso.stopAccessingSecurityScopedResource() } }
         let sourceStamp = try Section.sourceStamp(iso)
         let needsModels = oldWeapons.configuration == nil || oldWeapons.unarmedMelee == nil ||
             !NativeISOWeaponModels.requiredModelIDs.isSubset(of: Set(oldWeapons.models.map(\.id)))
         let needsAnimations = try !NativeISOAvatarInstallation.hasMeleeAnimations(in: oldAvatar)
-        let needsPickups = manifest.population?.weaponPickupRevision != NativeOriginalPopulationTables.currentWeaponPickupRevision
-        guard needsModels || needsAnimations || needsPickups else {
-            progress("The installed combat resources and pickup catalogue are current.")
+        let needsDeclarations = manifest.population?.needsFreeRoamDeclarations != false
+        guard needsModels || needsAnimations || needsDeclarations else {
+            progress("The installed combat resources and free-roam declarations are current.")
             return
         }
-        let updated: (Data, NativeISOWeaponModels.Index)
+        var updatedCombat: (Data, NativeISOWeaponModels.Index)?
         if needsModels || needsAnimations {
             progress("Reading original combat models and animations…")
-            updated = try NativeISOArchiveModel.withExtractedArchive(from: iso, stagingParent: work,
+            try input.seek(toOffset: weaponsStart)
+            let oldPayload = try Section.exact(try oldWeapons.size(), from: input)
+            try oldPayload.write(to: work.appendingPathComponent(NativeISOWeaponModels.filename), options: .withoutOverwriting)
+            updatedCombat = try NativeISOArchiveModel.withExtractedArchive(from: iso, stagingParent: work,
                 cancellation: cancellation) { archive in
                 let avatar = try NativeISOAvatarInstallation.addingMeleeAnimations(to: oldAvatar, from: iso,
                     using: archive, scratch: work, cancellation: cancellation)
@@ -993,24 +993,22 @@ enum NativeISOGeographicSection {
                     directory: work, cancellation: cancellation)
                 return (avatar, weapons)
             }
-        } else {
-            // A new literal table never requires extracting gta3.img again.
-            updated = (oldAvatar, oldWeapons)
         }
-        if needsPickups {
-            progress("Reading original free-roam weapon pickups…")
-            guard let population = try loadOriginalWorldTables(from: iso, stage: work, cancellation: cancellation).population else {
-                throw fail("The selected disc is missing its original pickup catalogue.")
+        if needsDeclarations {
+            progress("Reading original pickups and hospital restart points…")
+            guard let population = try loadOriginalWorldTables(from: iso, stage: work, cancellation: cancellation, includeRails: false).population else {
+                throw fail("The selected disc is missing its original free-roam declarations.")
             }
-            manifest.population = try manifest.population?.updatingWeaponPickups(from: population) ?? population
+            manifest.population = try manifest.population?.updatingFreeRoamDeclarations(from: population) ?? population
         }
         guard try Section.sourceStamp(iso) == sourceStamp else { throw fail("The selected disc changed during the combat update.") }
-        manifest.avatarBytes = updated.0.count; manifest.avatarSHA256 = Section.digest(updated.0)
-        manifest.weapons = updated.1
         guard var document = try JSONSerialization.jsonObject(with: original) as? [String: Any] else { throw fail("Invalid saved world index.") }
-        document["avatarBytes"] = manifest.avatarBytes; document["avatarSHA256"] = manifest.avatarSHA256
-        document["weapons"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(updated.1))
-        if needsPickups, let population = manifest.population {
+        if let (avatar, weapons) = updatedCombat {
+            document["avatarBytes"] = avatar.count
+            document["avatarSHA256"] = Section.digest(avatar)
+            document["weapons"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(weapons))
+        }
+        if needsDeclarations, let population = manifest.population {
             document["population"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(population))
         }
         let header = try JSONSerialization.data(withJSONObject: document, options: [.sortedKeys, .withoutEscapingSlashes])
@@ -1029,14 +1027,19 @@ enum NativeISOGeographicSection {
                 remaining -= UInt64(n)
             }
         }
-        progress("Saving original combat resources; keeping the existing world…")
-        try copy(input, from: body, count: avatarStart - body)
-        try output.write(contentsOf: updated.0)
-        try copy(input, from: avatarEnd, count: weaponsStart - avatarEnd)
-        let weapons = try openCell(work.appendingPathComponent(NativeISOWeaponModels.filename))
-        defer { try? weapons.close() }
-        try copy(weapons, from: 0, count: UInt64(try updated.1.size()))
-        try copy(input, from: weaponsEnd, count: UInt64(before.size) - weaponsEnd)
+        progress("Saving updated original gameplay files…")
+        if let (avatar, updatedWeapons) = updatedCombat {
+            try copy(input, from: body, count: avatarStart - body)
+            try output.write(contentsOf: avatar)
+            try copy(input, from: avatarEnd, count: weaponsStart - avatarEnd)
+            let weapons = try openCell(work.appendingPathComponent(NativeISOWeaponModels.filename))
+            defer { try? weapons.close() }
+            try copy(weapons, from: 0, count: UInt64(try updatedWeapons.size()))
+            try copy(input, from: weaponsEnd, count: limit - weaponsEnd)
+        } else {
+            // Pickup and hospital declarations live entirely in the index.
+            try copy(input, from: body, count: limit - body)
+        }
         try output.synchronize()
         progress("Verifying saved combat models, textures and animations…")
         _ = try readFile(candidate, expectedID: nil, primary: nil, cancellation: cancellation, pagingGeometry: true)
@@ -2131,11 +2134,11 @@ enum NativeISOGeographicSection {
     }
 
     static func loadOriginalWorldTables(from iso: URL, stage: URL,
-                                        cancellation: NativeISOExtraction.Cancellation)
+                                        cancellation: NativeISOExtraction.Cancellation, includeRails: Bool = true)
         throws -> (population: NativeOriginalPopulationTables?, rails: [Data]?) {
         let script = NativeOriginalPopulationTables.initializationPath
         let populationPaths = NativeOriginalPopulationTables.textPaths + [script]
-        let railPaths = NativeTrainTracks.originalPaths
+        let railPaths = includeRails ? NativeTrainTracks.originalPaths : []
         let limits = Dictionary(uniqueKeysWithValues: populationPaths.map { ($0, $0 == script ? 16 << 20 : 1 << 20) }
             + railPaths.map { ($0, NativeTrainTracks.maximumTrackBytes) })
         let scratch = stage.appendingPathComponent("world-tables-" + UUID().uuidString, isDirectory: true)
@@ -3017,8 +3020,13 @@ enum NativeISOGeographicSection {
         let sectors = try linkedSectors(ids: [id] + primary.additionalReceiptIDs, packs: primary.sectorPacks)
         let dictionaries = primary.exteriorTileStartIndex == nil ? nil : TextureDictionaryCache()
         var coverage = CoverageMerge(primary)
-        var openPack: (number: Int, input: FileHandle, headers: NativeISOModelInstallation.PackManifestCache?)?
-        defer { openPack?.headers?.persist() }
+        typealias Headers = NativeISOModelInstallation.PackManifestCache
+        var openPack: (number: Int, input: FileHandle, pairs: Headers?, sectors: Headers?)?
+        func saveHeaders() {
+            openPack?.pairs?.persist()
+            openPack?.sectors?.persist()
+        }
+        defer { saveHeaders() }
         for (index, link) in sectors.enumerated() {
             try check(cancellation)
             if primary.exteriorTileStartIndex != nil, index == 0 || (index + 1).isMultiple(of: 32) || index + 1 == sectors.count {
@@ -3034,13 +3042,15 @@ enum NativeISOGeographicSection {
                         guard info.st_mode & S_IFMT == S_IFREG, info.st_size == pack.window.fileBytes else {
                             throw fail("Unexpected packed world file size.")
                         }
-                        openPack?.headers?.persist()
-                        let headers = pagingGeometry ? NativeISOModelInstallation.PackManifestCache(source: input, packDigest: pack.digest) : nil
-                        openPack = (pack.number, input, headers)
+                        saveHeaders()
+                        openPack = nil
+                        let pairs = pagingGeometry ? Headers(source: input, packDigest: pack.digest, slot: pack.number) : nil
+                        let sectorHeaders = pagingGeometry ? Headers(source: input, packDigest: pack.digest, slot: pack.number, kind: .sectors) : nil
+                        openPack = (pack.number, input, pairs, sectorHeaders)
                         // A paged reopen skips most model payloads. Prefetch just
                         // the first page of each index in this pack.
                         for next in sectors[index...].prefix(while: { $0.packed?.number == pack.number }) {
-                            guard let window = next.packed?.window else { continue }
+                            guard let window = next.packed?.window, sectorHeaders?.containsHeader(at: window.start) != true else { continue }
                             var advice = radvisory(ra_offset: off_t(window.start), ra_count: Int32(min(4096, window.bytes)))
                             _ = fcntl(input.fileDescriptor, F_RDADVISE, &advice)
                         }
@@ -3051,7 +3061,7 @@ enum NativeISOGeographicSection {
                     let adjacent = try readFile(url, expectedID: link.id, primary: restored, cancellation: cancellation,
                         pagingGeometry: pagingGeometry, window: link.packed?.window, dictionaries: dictionaries, published: true,
                         combineWithPrimary: false, packInput: link.packed == nil ? nil : openPack?.input,
-                        validatedGroups: validatedGroups, pairHeaders: openPack?.headers)
+                        validatedGroups: validatedGroups, pairHeaders: openPack?.pairs, sectorHeaders: openPack?.sectors)
                     try coverage.append(adjacent, to: &restored)
                 }
             } catch NativeISOExtraction.Failure.cancelled {
@@ -3079,7 +3089,8 @@ enum NativeISOGeographicSection {
                                  dictionaries: TextureDictionaryCache? = nil, published: Bool = false,
                                  combineWithPrimary: Bool = true, packInput: FileHandle? = nil,
                                  validatedGroups: PlacementGroups? = nil,
-                                 pairHeaders: NativeISOModelInstallation.PackManifestCache? = nil) throws -> Section.Region {
+                                 pairHeaders: NativeISOModelInstallation.PackManifestCache? = nil,
+                                 sectorHeaders: NativeISOModelInstallation.PackManifestCache? = nil) throws -> Section.Region {
         let input = try packInput ?? openCell(url)
         var info = stat()
         guard fstat(input.fileDescriptor, &info) == 0 else { throw posixError() }
@@ -3089,29 +3100,51 @@ enum NativeISOGeographicSection {
                   window.bytes <= info.st_size - Int64(window.start) else { throw fail("Unexpected packed world file size.") }
             try input.seek(toOffset: window.start)
         }
-        guard try Section.exact(magic.count, from: input) == magic else { throw fail("Unexpected installed cell file.") }
+        let headers = published && pagingGeometry && window != nil && expectedID != nil ? sectorHeaders : nil
+        if headers == nil {
+            guard try Section.exact(magic.count, from: input) == magic else { throw fail("Unexpected installed cell file.") }
+        }
         let linkedLocations = expectedID == nil ? [] : [url] + [publishedLocation].compactMap { $0 }
         return try read(from: input, length: window?.bytes ?? info.st_size, cancellation: cancellation, expectedID: expectedID, primary: primary,
                         retainingDictionaries: true, pagingGeometry: pagingGeometry, linkedLocations: linkedLocations,
                         fileLength: info.st_size, headerOffset: window?.start ?? 0, dictionaries: dictionaries, published: published,
-                        combineWithPrimary: combineWithPrimary, validatedGroups: validatedGroups, pairHeaders: pairHeaders)
+                        combineWithPrimary: combineWithPrimary, validatedGroups: validatedGroups, pairHeaders: pairHeaders, sectorHeaders: headers)
     }
 
-    /// The caller has consumed the eight-byte magic on this same open descriptor.
+    private static func sectorHeader(from input: FileHandle, offset: UInt64, length: Int64, expectedID: String?,
+                                     cache: NativeISOModelInstallation.PackManifestCache?) throws -> (Data, Data) {
+        func validate(_ read: (Int) throws -> Data) throws -> (Data, Data) {
+            let prefix = try read(4 + SHA256.Digest.byteCount)
+            let bytes = prefix.withUnsafeBytes { Int(UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self))) }
+            guard (1...headerLimit).contains(bytes), Int64(44 + bytes) <= length else { throw fail("Invalid geographic cell header size.") }
+            let checksum = Data(prefix.dropFirst(4)), header = try read(bytes)
+            let digest = SHA256.hash(data: header)
+            guard checksum.elementsEqual(digest), expectedID.map({ $0 == digest.map { String(format: "%02x", $0) }.joined() }) ?? true else {
+                throw fail("Installed cell index checksum mismatch.")
+            }
+            return (checksum, header)
+        }
+        let read = { try Section.exact($0, from: input) }
+        if let cache, expectedID != nil {
+            return try cache.resolve(from: input, offset: offset, fileSize: length, readSource: read) { read in
+                guard try read(magic.count) == magic else { throw fail("Unexpected installed cell file.") }
+                return try validate(read)
+            }
+        }
+        return try validate(read)
+    }
+
+    /// Without a packed index cache the caller has already consumed the eight-byte magic.
     static func read(from input: FileHandle, length: Int64, cancellation: NativeISOExtraction.Cancellation?, expectedID: String? = nil,
                      primary: Section.Region? = nil, retainingDictionaries: Bool = false, pagingGeometry: Bool = false,
                      linkedLocations: [URL] = [], fileLength: Int64? = nil, headerOffset: UInt64 = 0,
                      dictionaries: TextureDictionaryCache? = nil, published: Bool = false,
                      combineWithPrimary: Bool = true, validatedGroups: PlacementGroups? = nil,
-                     pairHeaders: NativeISOModelInstallation.PackManifestCache? = nil) throws -> Section.Region {
-        let prefix = try Section.exact(4 + SHA256.Digest.byteCount, from: input)
-        let bytes = prefix.withUnsafeBytes { Int(UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self))) }
-        guard (1...headerLimit).contains(bytes), Int64(44 + bytes) <= length else { throw fail("Invalid geographic cell header size.") }
-        let checksum = Data(prefix.dropFirst(4)), header = try Section.exact(bytes, from: input)
-        let digest = SHA256.hash(data: header)
-        guard checksum.elementsEqual(digest), expectedID.map({ $0 == digest.map { String(format: "%02x", $0) }.joined() }) ?? true else {
-            throw fail("Installed cell index checksum mismatch.")
-        }
+                     pairHeaders: NativeISOModelInstallation.PackManifestCache? = nil,
+                     sectorHeaders: NativeISOModelInstallation.PackManifestCache? = nil) throws -> Section.Region {
+        let (checksum, header) = try sectorHeader(from: input, offset: headerOffset, length: length, expectedID: expectedID,
+                                                  cache: sectorHeaders)
+        let bytes = header.count
         let value = try JSONDecoder().decode(Manifest.self, from: header)
         let water = try value.waterData.map { try NativeWorldWater(original: $0) }
         let environment = try value.timecycleData.map { try NativeWorldEnvironment(original: $0) }

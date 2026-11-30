@@ -117,6 +117,10 @@ final class NativeWeaponState {
         synchronizeOriginalPresentation()
     }
 
+    func ownsOfflineWeapon(_ id: Int) -> Bool {
+        policy == .installedOffline && originalArsenal?.has(id) == true
+    }
+
     func offlinePickupNeedsSwap(_ id: Int) -> Bool {
         guard policy == .installedOffline, let arsenal = originalArsenal,
               let definition = arsenal.definition(for: id) else { return false }

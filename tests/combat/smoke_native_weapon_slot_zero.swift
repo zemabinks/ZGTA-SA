@@ -11,7 +11,8 @@ import Foundation
    .init(id:4,name:"Blade",model:"sample_blade",range:1,capacity:0,interval:0,animation:"blade",fireKind:"MELEE")]
   let state=NativeWeaponState(catalog:catalog,policy:.installedOffline,originalDefinitions:definitions,clock:{0})
   precondition(state.weapons.map(\.id)==[0])
-  precondition(state.collectOfflineWeapon(1,amount:1))
+  precondition(!state.ownsOfflineWeapon(1))
+  precondition(state.collectOfflineWeapon(1,amount:1) && state.ownsOfflineWeapon(1))
   let visible=state.weapons.map(\.id)
   let selectionBefore=state.selected
   _=state.selectOriginalWeapon(0)
@@ -22,6 +23,7 @@ import Foundation
   let pickupSelection=state.selected
   if pickupSelection != 4{failures.append("pickup should select new weapon while unarmed slot0 is active")}
   precondition(state.selectOriginalWeapon(4))
+  precondition(state.ownsOfflineWeapon(1) && state.ownsOfflineWeapon(4))
   precondition(state.cycleOriginalWeapon(1)==1)
   let raw=NativeOriginalWorldArsenal(definitions:definitions)
   precondition(raw.give(1) && raw.give(4))

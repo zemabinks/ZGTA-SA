@@ -77,6 +77,22 @@ verified model manifest headers from the same installed pack. On five original
 headers it needed zero nested source reads, down from ten on the first pass.
 The next full reopen will measure the effect on player wait time.
 
+## Offline hospital recovery and pickups
+
+The original disc supplied eight hospital restarts in six files totaling
+3.2 MB. The updated population table reopened with all eight locations,
+244 weapon declarations and 46 armour declarations. Offline death can now trigger
+recovery after three seconds of active play. Once collision admits the new
+location, recovery clears carried weapons and advances the world clock by
+twelve game hours. A failed placement preserves the inventory and vitals.
+Hospital fees, scripted exceptions and hardware acceptance remain open.
+
+The jetpack now permits a pistol pickup and refills for a carried shotgun.
+It rejects a new shotgun while worn. The original weapon table and installed
+pickup coordinates passed that sequence at 15, 30, 60 and 120 Hz.
+Sector header reuse also eliminated 96 source reads on a warm pass through
+32 original sectors. End-to-end startup timing remains under measurement.
+
 ## November 30 remote minigun presentation and control cancellation
 
 Remote characters now own barrel state advanced by their actual gun-association

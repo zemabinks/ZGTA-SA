@@ -34,6 +34,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var offlineParkingVehicleGeneration: Int?
     private var relocatedOfflineVehicles: [String: RemoteVehicle] = [:]
     private var offlineDamageRemainder: Double = 0
+    private var offlineDeathRecovery = NativeInstalledWalkResume.DeathRecovery.alive
     private var installationIssue: String?
     private var sessionPlayable: Bool {
         switch installedWorld {
@@ -657,6 +658,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                                           (self?.usingPistol == true ? "FIRE" : "HIT"), for: .normal)
             self?.updateAuxiliaryControls()
             if let self, self.installedWorld == .offline, health == 0 {
+                self.status.text = "WASTED"
                 self.offlineDamageRemainder = 0
                 self.saveOfflinePosition()
             }
@@ -2148,12 +2150,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 guard let self else{return};self.renderer?.cancelWeaponInput();_ = self.weapons.selectOriginalWeapon(weapon.id);self.updateWeaponHUD()
             })}
             if installedWorld == .offline, let renderer,
-               let pickup = renderer.nearbyInstalledWeaponPickups().first(where: { weapons.offlinePickupNeedsSwap($0.weapon) }),
+               let pickup = renderer.nearbyInstalledWeaponPickups(ownsWeapon: weapons.ownsOfflineWeapon).first(where: { weapons.offlinePickupNeedsSwap($0.weapon) }),
                let name = weapons.definition(for: pickup.weapon)?.name {
                 menu.addAction(UIAlertAction(title: "Swap for \(name)", style: .default) { [weak self] _ in
                     guard let self else { return }
                     self.renderer?.collectInstalledWeaponPickup(at: ProcessInfo.processInfo.systemUptime,
-                                                                matching: pickup.source.id) { [weak self] id, ammunition in
+                                                                matching: pickup.source.id, ownsWeapon: self.weapons.ownsOfflineWeapon) { [weak self] id, ammunition in
                         self?.collectOfflineWeaponPickup(id, amount: ammunition, swap: true) == true
                     }
                 })
@@ -2329,22 +2331,25 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
 
     private func respawnInInstalledWorld() {
         guard let renderer else { return }
+        offlineDeathRecovery = .attempted
         audio.cancelReload()
         resetControls()
         do {
+            let atHospital = try renderer.respawnInInstalledWorld()
             if currentVehicle != nil {
-                renderer.revokeVehicleForServerPlacement()
                 currentVehicle = nil
                 setDrivingControls(false)
                 vehicleButton.setTitle("ENTER CAR", for: .normal)
                 gameHUD.updateVehicle(name: nil, speed: 0)
                 radio.stop()
             }
-            try renderer.respawnInInstalledWorld()
+            weapons.restoreOfflineRounds([], selected: 0)
             applyOfflineVitals(.init(health: 100, armour: 0, damageRemainder: 0))
+            offlineDeathRecovery = .alive
+            worldLoading.show(title: "SAN ANDREAS", detail: atHospital ? "Loading the hospital surroundings…" : "Loading the starting area…")
             previousAudioPosition = nil
             saveOfflinePosition()
-            status.text = "EAST LOS SANTOS"
+            status.text = atHospital ? "RECOVERED AT HOSPITAL" : "RECOVERED IN SAN ANDREAS"
         } catch { showInstallationIssue(String(describing: error), canImport: false) }
     }
 
@@ -2816,6 +2821,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         renderer?.advanceRemoteFootPresentation(at:ProcessInfo.processInfo.systemUptime,active:active)
         renderer?.advanceAmbientPedestrians(at:ProcessInfo.processInfo.systemUptime,active:populationActive)
         renderer?.advanceAmbientTraffic(at:ProcessInfo.processInfo.systemUptime,active:populationActive)
+        if offline, populationActive, offlineDeathRecovery.isDue(health: network.health, at: offlineActionTime.seconds) {
+            respawnInInstalledWorld()
+        }
         if trafficVehicleEntry.pending != nil,let renderer {
             if !acceptsHeldInput || currentVehicle != nil{cancelTrafficApproach()}
             else {
@@ -3022,8 +3030,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                            lookVertical: lookVertical, lift: lift)
             reconcileAimOwnership()
         }
-        if acceptsInput, installedWorld == .offline, currentVehicle == nil {
-            if let renderer {
+        if acceptsInput, installedWorld == .offline {
+            if currentVehicle == nil, let renderer {
                 do {
                     if try renderer.advanceInstalledInteriorDoor() {
                         resetControls()
@@ -3034,7 +3042,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     status.text = "The original doorway is unavailable. " + error.localizedDescription
                 }
             }
-            renderer?.collectInstalledWeaponPickup(at: ProcessInfo.processInfo.systemUptime) { [weak self] weapon, amount in
+            renderer?.collectInstalledWeaponPickup(at: ProcessInfo.processInfo.systemUptime, ownsWeapon: weapons.ownsOfflineWeapon) { [weak self] weapon, amount in
                 self?.collectOfflineWeaponPickup(weapon, amount: amount) == true
             }
             renderer?.collectInstalledGoodiePickup(at: ProcessInfo.processInfo.systemUptime) { [weak self] kind in

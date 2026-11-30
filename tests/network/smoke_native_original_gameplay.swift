@@ -60,7 +60,12 @@ final class StatusCarrier {var text=""}
 final class RadioCarrier {var stops=0;func stop(){stops+=1}}
 final class ReloadAudioCarrier {var cancels=0;func cancelReload(){cancels+=1}}
 enum InstalledWorld { case multiplayer }
+final class WorldLoading {
+ var isHidden=false,reports=0
+ func report(_ message:String){reports+=1}
+}
 final class Game {
+ let worldLoading=WorldLoading()
  var installedWorld: InstalledWorld?,installedServerPlaced=false,lastNetwork=1.0,issue:String?
  var recordIsolatedGameplay=false,isolatedPlacementCount=0
  func showInstallationIssue(_ issue:String,canImport:Bool){check(!canImport,"Unsupported spawn offered to reimport the same source");self.issue=issue}
@@ -84,6 +89,7 @@ final class Game {
 do {
  let game=Game(); game.installedWorld = .multiplayer
  game.command(["t":"tp","x":100,"y":200,"z":12,"h":90])
+ check(game.worldLoading.reports==1,"accepted original placement did not report scene loading")
  check(game.installedServerPlaced && game.lastNetwork==0 && game.renderer!.point==SIMD3(100,200,12),"verified original server placement must open outgoing sync")
  check(!game.renderer!.groundRequested, "an ordinary teleport must preserve the requested height")
  game.command(["t":"tp","x":100,"y":200,"z":12,"h":90,"g":1])

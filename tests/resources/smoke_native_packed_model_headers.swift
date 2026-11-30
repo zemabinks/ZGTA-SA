@@ -9,11 +9,11 @@ private let source = URL(fileURLWithPath: args[1]), packDigest = args[2]
 private let rows = try JSONDecoder().decode([Row].self, from: Data(contentsOf: URL(fileURLWithPath: args[3])))
 private let work = URL(fileURLWithPath: args[4]), fm = FileManager.default
 private let cacheDir = work.appendingPathComponent("cache")
-private let sidecar = cacheDir.appendingPathComponent("ZGTA-WorldPairHeaders-v1").appendingPathComponent(packDigest)
+private let sidecar = cacheDir.appendingPathComponent("ZGTA-WorldPairHeaders-v1").appendingPathComponent("pack-0")
 private let file = try FileHandle(forReadingFrom: source)
 private let row = rows[0]
 private func openCache(_ input: FileHandle, _ directory: URL = cacheDir) -> Cache {
-    Cache(source: input, packDigest: packDigest, directory: directory)!
+    Cache(source: input, packDigest: packDigest, slot: 0, directory: directory)!
 }
 private func decode(_ row: Row, using file: FileHandle, cache: Cache?, model: String? = nil, texture: String? = nil,
                     extent: Int64? = nil, digest: String? = nil, key: UInt64? = nil) throws -> Model.Manifest {
@@ -89,7 +89,7 @@ private let unwritable = openCache(file, blocked)
 private let whenBlocked = try compare(unwritable, file: file, expected: expected)
 precondition(whenBlocked == coldReads)
 unwritable.persist()
-precondition(Cache(source: file, packDigest: "../invalid", directory: cacheDir) == nil)
+precondition(Cache(source: file, packDigest: "../invalid", slot: 0, directory: cacheDir) == nil)
 
 // Corruption tests use a sparse private file containing a single original header.
 // They never write the supplied pack or copy any model, collision or texture payload.
@@ -132,6 +132,65 @@ try replace.seek(toOffset: 0)
 try replace.write(contentsOf: Data([0]))
 precondition(times.withUnsafeBufferPointer { futimens(replace.fileDescriptor, $0.baseAddress) } == 0)
 precondition(rejected { _ = try decode(first, using: replace, cache: openCache(replace, isolatedDir)) })
-private let summary: [String:Int] = ["rows": rows.count, "coldNestedReads": coldReads, "warmNestedReads": warmReads,
+private struct Sector: Decodable { let offset: UInt64, extent: Int64, digest: String }
+private let sectors = try JSONDecoder().decode([Sector].self, from: Data(contentsOf: work.appendingPathComponent("sectors.json")))
+private let indexes = Cache(source: file, packDigest: packDigest, slot: 0, kind: .sectors, directory: cacheDir)!
+private func readSector(_ sector: Sector, from input: FileHandle, using cache: Cache?, digest: String? = nil,
+                        length: Int64? = nil) throws -> Data {
+    try input.seek(toOffset: sector.offset)
+    watchedFD = input.fileDescriptor
+    if cache == nil {
+        let signature = try Section.exact(8, from: input)
+        precondition(signature == Geo.magic)
+    }
+    return try Geo.sectorHeader(from: input, offset: sector.offset, length: length ?? sector.extent,
+                                expectedID: digest ?? sector.digest, cache: cache).1
+}
+private let sectorOriginal = try sectors.map { try readSector($0, from: file, using: nil) }
+sourceReads = 0
+for (index, sector) in sectors.enumerated() {
+    precondition(!indexes.containsHeader(at: sector.offset))
+    let got = try readSector(sector, from: file, using: indexes)
+    precondition(got == sectorOriginal[index])
+}
+private let sectorColdReads = sourceReads
+precondition(sectorColdReads == 3 * sectors.count)
+indexes.persist()
+private let sectorWarm = Cache(source: reopened, packDigest: packDigest, slot: 0, kind: .sectors, directory: cacheDir)!
+sourceReads = 0
+for (index, sector) in sectors.enumerated() {
+    precondition(sectorWarm.containsHeader(at: sector.offset))
+    let got = try readSector(sector, from: reopened, using: sectorWarm)
+    let end = try reopened.offset()
+    precondition(got == sectorOriginal[index] && end == sector.offset + 44 + UInt64(got.count))
+}
+private let sectorWarmReads = sourceReads
+precondition(sectorWarmReads == 0)
+private let firstSector = sectors[0]
+precondition(rejected { _ = try readSector(firstSector, from: reopened, using: sectorWarm, digest: String(repeating: "0", count: 64)) })
+precondition(rejected { _ = try readSector(firstSector, from: reopened, using: sectorWarm, length: 45) })
+private let indexFile = cacheDir.appendingPathComponent("ZGTA-WorldSectorHeaders-v1").appendingPathComponent("pack-0")
+private var badSector = try Data(contentsOf: indexFile)
+private let sectorOffset = badSector.range(of: Geo.magic)!.lowerBound
+badSector[sectorOffset] ^= 1
+try badSector.write(to: indexFile, options: .atomic)
+private let invalidIndex = Cache(source: reopened, packDigest: packDigest, slot: 0, kind: .sectors, directory: cacheDir)!
+sourceReads = 0
+private let recovered = try readSector(firstSector, from: reopened, using: invalidIndex)
+precondition(recovered == sectorOriginal[0] && sourceReads == 3)
+private let otherWorld = String(repeating: "e", count: 64)
+private let replacementCache = Cache(source: reopened, packDigest: otherWorld, slot: 0, kind: .sectors, directory: cacheDir)!
+precondition(!replacementCache.containsHeader(at: firstSector.offset))
+_ = try readSector(firstSector, from: reopened, using: replacementCache)
+replacementCache.persist()
+private let oldWorldAgain = Cache(source: reopened, packDigest: packDigest, slot: 0, kind: .sectors, directory: cacheDir)!
+precondition(!oldWorldAgain.containsHeader(at: firstSector.offset))
+private let slotFiles = try fm.contentsOfDirectory(atPath: indexFile.deletingLastPathComponent().path)
+precondition(slotFiles == ["pack-0"])
+precondition(Cache(source: reopened, packDigest: packDigest, slot: -1, directory: cacheDir) == nil)
+precondition(Cache(source: reopened, packDigest: packDigest, slot: 96, directory: cacheDir) == nil)
+private let summary: [String:Int] = ["sectors": sectors.count, "sectorHeaderBytes": sectorOriginal.reduce(0) { $0 + $1.count },
+                                     "sectorColdReads": sectorColdReads, "sectorWarmReads": sectorWarmReads,
+                                     "rows": rows.count, "coldNestedReads": coldReads, "warmNestedReads": warmReads,
                                      "corruptRowFallbackReads": repairedReads, "isolatedHeaderBytesCopied": retained.count]
 print(String(decoding: try JSONEncoder().encode(summary), as: UTF8.self))

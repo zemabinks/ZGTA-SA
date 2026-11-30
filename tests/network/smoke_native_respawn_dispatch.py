@@ -70,16 +70,22 @@ final class Network {
 enum ControlState {case normal}
 final class Button {var title="";func setTitle(_ value:String,for state:ControlState){title=value}}
 final class Label {var text=""}
+final class Loading {
+    var isHidden=true, detail=""
+    func report(_ text:String){detail=text}
+    func show(title:String,detail:String){self.detail=detail;isHidden=false}
+}
 final class Radio {var stops=0;func stop(){stops+=1}}
 final class HUD {var samples:[Int]=[],vehicleUpdates=0;func updateVitals(health:Int,armour:Int){samples.append(health)};func updateVehicle(name:String?,speed:Float){vehicleUpdates+=1}}
 struct WeaponCycle {var busy=false}
 struct Ray {}
 final class Renderer {
     var networkInterior:Int?,rejectInstalled=false
-    var localRespawns=0
-    func respawnInInstalledWorld()throws {
+    var localRespawns=0, atHospital=true
+    func respawnInInstalledWorld()throws -> Bool {
         guard !rejectInstalled else {throw NSError(domain:"Installed coverage",code:1)}
         localRespawns+=1
+        return atHospital
     }
     func placeInstalledNetworkPlayer(at point:SIMD3<Float>,heading:Float?,interior:Int,ground:Bool)throws {
         guard !rejectInstalled && interior==0 else {throw NSError(domain:"Installed coverage",code:1)}
@@ -105,6 +111,8 @@ final class Renderer {
 final class ReloadAudio {var cancels=0;func cancelReload(){cancels+=1}}
 enum InstalledWorld {case offline,multiplayer}
 final class Game {
+    let worldLoading=Loading()
+    var offlineDeathRecovery = NativeInstalledWalkResume.DeathRecovery.alive
     var installedWorld:InstalledWorld?,installedServerPlaced=false,lastNetwork=10.0,issue:String?
     var recordIsolatedGameplay=false,isolatedPlacementCount=0,installedWorldReady=true
     var previousAudioPosition:SIMD3<Float>? = .zero
@@ -118,11 +126,13 @@ final class Game {
     let originalEffects=NativeOriginalWorldEffects()
     let audio=ReloadAudio()
     var originalExitToken:UInt64?
-    let network:Network,weapons=NativeWeaponState(allowLegacySnapshots:true)
+    let network:Network, weapons:NativeWeaponState
     let status=Label(),vitals=Label(),vehicleButton=Button(),attackButton=Button(),radio=Radio(),gameHUD=HUD()
     var lastAttackTime:Double = -.infinity,resets=0,heldFire=true,drivingChanges:[Bool]=[]
     var usingPistol:Bool{weapons.current.isGun}
-    init(_ network:Network=Network()) {self.network=network;installCallbacks()}
+    init(_ network:Network=Network(), weapons:NativeWeaponState=NativeWeaponState(allowLegacySnapshots:true)) {
+        self.network=network;self.weapons=weapons;installCallbacks()
+    }
     func installCallbacks(){
         CALLBACKS
     }
@@ -202,7 +212,10 @@ final class Game {
         originalISO.renderer!.rejectInstalled=true;originalISO.finishRespawn()
         check(originalISO.renderer!.teleports.isEmpty && originalISO.issue != nil && !originalISO.network.isReady && !originalISO.installedServerPlaced && originalISO.status.text != "RESPAWNED","Unsupported original-service respawn reported success or published an unverified position")
         for didPlace in [false,true] {
-            let offlineISO=Game();offlineISO.installedWorld = .offline;offlineISO.network.isReady=false
+            let inventory=NativeWeaponState(policy:.installedOffline)
+            inventory.configureOfflineArsenal([.init(id:22,slot:2,capacity:17,kind:"INSTANT_HIT",wait:0,reload:1)])
+            inventory.restoreOfflineRounds([(id:22,clip:5,reserve:30)],selected:22)
+            let offlineISO=Game(weapons:inventory);offlineISO.installedWorld = .offline;offlineISO.network.isReady=false
             offlineISO.renderer!.rejectInstalled = !didPlace
             offlineISO.attack()
             check(offlineISO.network.requests.isEmpty && offlineISO.renderer!.teleports.isEmpty &&
@@ -210,10 +223,35 @@ final class Game {
             check(offlineISO.renderer!.localRespawns==(didPlace ? 1:0) &&
                   offlineISO.network.health==(didPlace ? 100:0) && offlineISO.network.armour==(didPlace ? 0:25),
                   "Offline vitals changed before accepting installed placement")
+            check(didPlace ? offlineISO.currentVehicle == nil && offlineISO.status.text == "RECOVERED AT HOSPITAL"
+                           : offlineISO.currentVehicle == 42 && offlineISO.radio.stops == 0,
+                  "Offline recovery lost the vehicle on rejection or reported the wrong destination")
+            check(offlineISO.worldLoading.isHidden != didPlace, "Recovery scenery cover did not follow the accepted spawn")
+            check(didPlace ? inventory.offlineRounds.isEmpty && inventory.selected == 0
+                           : inventory.ownsOfflineWeapon(22) && inventory.rounds == 5 && inventory.reserve == 30,
+                  "Weapon loss must happen only on accepted offline recovery")
             check(didPlace ? offlineISO.offlineSaves == [.init(health:100,armour:0,damageRemainder:0)]
                            : offlineISO.offlineSaves.isEmpty && offlineISO.issue != nil,
                   "Offline respawn saved healthy progress before accepting installed placement")
         }
+        let partial=Game();partial.installedWorld = .offline;partial.renderer!.atHospital=false
+        partial.attack()
+        check(partial.status.text=="RECOVERED IN SAN ANDREAS" && partial.network.health==100,
+              "Partial installations must identify the fallback recovery")
+        for hz in [15,30,60,120] {
+            var recovery = NativeInstalledWalkResume.DeathRecovery.alive
+            check(!recovery.isDue(health:0, at:10), "Death skipped its presentation")
+            for frame in 0...(3*hz) {
+                check(!recovery.isDue(health:0, at:10+Double(frame)/Double(hz)), "Early hospital placement")
+            }
+            check(recovery.isDue(health:0, at:13+1/Double(hz)), "Recovery did not run")
+            check(!recovery.isDue(health:0, at:100), "Unresolved placement retried on its own")
+            check(!recovery.isDue(health:100, at:101) && !recovery.isDue(health:0, at:102) &&
+                  recovery.isDue(health:0, at:106), "Second life did not get a fresh death timer")
+        }
+        var overnight = NativeInstalledWalkResume.WorldClock(restored: 7*1_440_000 - 60_000 + 450, epochMilliseconds:0)
+        overnight.leaveHospital()
+        check(overnight.milliseconds == 660_000, "Hospital stay missed week rollover or retained a partial game minute")
         let offline=Game();offline.network.begin();offline.acceptsHeldInput=false;offline.attack()
         check(offline.network.requests.isEmpty && offline.renderer!.teleports.isEmpty,"Offline input requested a respawn")
         offline.acceptsHeldInput=true;offline.network.isReady=false;offline.attack()

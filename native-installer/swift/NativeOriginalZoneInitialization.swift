@@ -55,6 +55,16 @@ enum NativeOriginalZoneInitialization {
                 (0..<3).allSatisfy { (-4096...4096).contains(position[$0]) }
         }
     }
+    struct HospitalRestart: Codable, Equatable {
+        let position: SIMD3<Float>
+        let headingDegrees: Float
+        let requiredCityProgress: Int
+
+        var isValid: Bool {
+            (0...2).contains(requiredCityProgress) && headingDegrees.isFinite &&
+                (0..<3).allSatisfy { (-4096...4096).contains(position[$0]) }
+        }
+    }
     private struct Node {
         let code: Int
         let end: Int
@@ -94,7 +104,7 @@ enum NativeOriginalZoneInitialization {
             guard range.contains(start), start <= range.upperBound - 2 else { throw Failure("instruction extent") }
             let raw = u16(start), code = raw & 0x7fff
             guard let count = counts[code],
-                  raw == code || (!zoneCommands.contains(code) && ![2,0x4d,0x4e,0x213,0x32b,0x8ca].contains(code)) else {
+                  raw == code || (!zoneCommands.contains(code) && ![2,0x4d,0x4e,0x16c,0x213,0x32b,0x8ca].contains(code)) else {
                 throw Failure("unsupported initialization command")
             }
             var at = start + 2, args: [Operand] = []
@@ -166,7 +176,7 @@ enum NativeOriginalZoneInitialization {
         try read(in: data).zones
     }
 
-    static func read(in data: Data) throws -> (zones: [String: Int], weaponPickups: [WeaponPickup], goodiePickups: [GoodiePickup]) {
+    static func read(in data: Data) throws -> (zones: [String: Int], weaponPickups: [WeaponPickup], goodiePickups: [GoodiePickup], hospitals: [HospitalRestart]) {
         guard (32...16*1024*1024).contains(data.count) else { throw Failure("script byte budget") }
         let reader = Reader(data: data), range = try reader.initialRange()
         var occupied = [Bool](repeating: false, count: range.count)
@@ -247,7 +257,18 @@ enum NativeOriginalZoneInitialization {
             guard pickup.isValid else { throw Failure("invalid weapon pickup") }
             return pickup
         }
-        return (result, pickups, goodies)
+        let hospitalCommands = nodes.keys.filter { nodes[$0]?.code == 0x16c }.sorted()
+        guard hospitalCommands.count <= 10 else { throw Failure("hospital restart count") }
+        var hospitals: [HospitalRestart] = []
+        for address in hospitalCommands where necessary(address) {
+            let args = nodes[address]!.arguments
+            guard let x = args[0].float, let y = args[1].float, let z = args[2].float,
+                  let angle = args[3].float, let progress = args[4].number else { continue }
+            let hospital = HospitalRestart(position: SIMD3(x, y, z), headingDegrees: angle, requiredCityProgress: progress)
+            guard hospital.isValid else { throw Failure("invalid hospital restart") }
+            hospitals.append(hospital)
+        }
+        return (result, pickups, goodies, hospitals)
     }
 }
 
@@ -275,8 +296,33 @@ struct NativeOriginalPopulationTables: Codable {
     // Older installed generations remain playable without this optional table.
     private(set) var weaponPickups: [NativeOriginalZoneInitialization.WeaponPickup]?
     private(set) var goodiePickups: [NativeOriginalZoneInitialization.GoodiePickup]?
+    // A missing field denotes an older installation. An empty array is a
+    // verified script with no supported unconditional hospital declarations.
+    private(set) var hospitalRestarts: [NativeOriginalZoneInitialization.HospitalRestart]?
     private(set) var weaponPickupRevision: Int?
     static let currentWeaponPickupRevision = 2
+
+    var needsFreeRoamDeclarations: Bool {
+        weaponPickupRevision != Self.currentWeaponPickupRevision || hospitalRestarts == nil
+    }
+
+    func hospital(near point: SIMD3<Float>, unlockedCityProgress: Int) -> NativeOriginalZoneInitialization.HospitalRestart? {
+        guard let hospitals = hospitalRestarts, point.x.isFinite, point.y.isFinite, point.z.isFinite else { return nil }
+        func city(_ location: SIMD3<Float>) -> Int { mapZones.first { $0.contains(location) }?.level ?? 0 }
+        let fromCity = city(point)
+        var best: NativeOriginalZoneInitialization.HospitalRestart?
+        var bestDistance = Float.infinity
+        for hospital in hospitals where hospital.requiredCityProgress <= unlockedCityProgress {
+            let delta = hospital.position - point
+            var distance = (delta.x * delta.x + delta.y * delta.y + delta.z * delta.z).squareRoot()
+            if fromCity != 0 && city(hospital.position) != fromCity { distance *= 6 }
+            if distance < bestDistance {
+                best = hospital
+                bestDistance = distance
+            }
+        }
+        return best
+    }
 
     init(sources: [String: Data]) throws {
         let failure = NativeOriginalZoneInitialization.Failure("invalid original population table")
@@ -313,6 +359,7 @@ struct NativeOriginalPopulationTables: Codable {
         let initial = configuration.zones
         weaponPickups = configuration.weaponPickups.isEmpty ? nil : configuration.weaponPickups
         goodiePickups = configuration.goodiePickups.isEmpty ? nil : configuration.goodiePickups
+        hospitalRestarts = configuration.hospitals
         weaponPickupRevision = Self.currentWeaponPickupRevision
         func parseZones(_ pathsIndex: Int, kinds: ClosedRange<Int>) throws -> [Zone] {
             let zoneRows = try rows(Self.textPaths[pathsIndex])
@@ -338,9 +385,9 @@ struct NativeOriginalPopulationTables: Codable {
         try validate()
     }
 
-    /// Only the literal pickup catalogue changes in an incremental upgrade.
+    /// Only literal free-roam declarations change in an incremental upgrade.
     /// Refuse a different base population instead of silently replacing it.
-    func updatingWeaponPickups(from source: Self) throws -> Self {
+    func updatingFreeRoamDeclarations(from source: Self) throws -> Self {
         try source.validate()
         guard pedestrianGroups == source.pedestrianGroups, vehicleGroups == source.vehicleGroups,
               cycleRows == source.cycleRows, zones == source.zones, mapZones == source.mapZones else {
@@ -349,12 +396,18 @@ struct NativeOriginalPopulationTables: Codable {
         var result = self
         result.weaponPickups = source.weaponPickups
         result.goodiePickups = source.goodiePickups
+        result.hospitalRestarts = source.hospitalRestarts
         result.weaponPickupRevision = source.weaponPickupRevision
         try result.validate()
         return result
     }
 
     func validate() throws {
+        if let hospitals = hospitalRestarts {
+            guard hospitals.count <= 10, hospitals.allSatisfy(\.isValid) else {
+                throw NativeOriginalZoneInitialization.Failure("invalid installed hospital restarts")
+            }
+        }
         guard weaponPickupRevision == nil || weaponPickupRevision == 1 || weaponPickupRevision == Self.currentWeaponPickupRevision else {
             throw NativeOriginalZoneInitialization.Failure("unsupported installed pickup revision")
         }

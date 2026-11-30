@@ -504,9 +504,15 @@ enum NativeISOModelInstallation {
         return textures
     }
 
-    /// A published sector pack scatters its small dictionary manifests between much larger model payloads.
-    /// Keep only successfully verified headers for that exact open-file generation in the app's purgeable caches.
+    /// A published pack interleaves its geographic and model manifests with much larger game payloads.
+    /// Keep each set of verified headers separately for that exact open-file generation.
     final class PackManifestCache {
+        enum Kind {
+            case pairs, sectors
+            var directory: String { self == .pairs ? "ZGTA-WorldPairHeaders-v1" : "ZGTA-WorldSectorHeaders-v1" }
+            var rowLimit: Int { self == .pairs ? 2048 : 32 }
+            var rowBytes: Int { self == .pairs ? 44 + headerLimit : PackManifestCache.maximumBytes }
+        }
         private struct Generation: Equatable {
             let device: dev_t, inode: ino_t, bytes: Int64
             let modifiedSeconds: Int, modifiedNanos: Int, changedSeconds: Int, changedNanos: Int
@@ -520,8 +526,10 @@ enum NativeISOModelInstallation {
             }
         }
 
-        private static let maximumRows = 2048
+        // One replaceable slot per pack ordinal. A different world using this ordinal must verify its own catalog and bytes.
+        private static let maximumSlots = 96
         private static let maximumBytes = 4 * 1024 * 1024
+        private let kind: Kind
         private let source: FileHandle
         private let generation: Generation
         private let url: URL
@@ -530,11 +538,12 @@ enum NativeISOModelInstallation {
         private var storedBytes: Int
         private var dirty = false
 
-        init?(source: FileHandle, packDigest: String, directory: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first) {
-            guard let directory, NativeResourceManifest.validDigest(packDigest),
+        init?(source: FileHandle, packDigest: String, slot: Int, kind: Kind = .pairs,
+              directory: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first) {
+            guard let directory, (0..<Self.maximumSlots).contains(slot), NativeResourceManifest.validDigest(packDigest),
                   let g = Generation(source.fileDescriptor) else { return nil }
-            self.source = source; generation = g
-            url = directory.appendingPathComponent("ZGTA-WorldPairHeaders-v1", isDirectory: true).appendingPathComponent(packDigest)
+            self.source = source; self.kind = kind; generation = g
+            url = directory.appendingPathComponent(kind.directory, isDirectory: true).appendingPathComponent("pack-" + String(slot))
             prefix = Data("ZGTA-PH1\n\(packDigest)\n\(g.device):\(g.inode):\(g.bytes):\(g.modifiedSeconds):\(g.modifiedNanos):\(g.changedSeconds):\(g.changedNanos)\n".utf8)
             storedBytes = prefix.count
             restore()
@@ -546,13 +555,13 @@ enum NativeISOModelInstallation {
             var index = prefix.count
             var rows: [UInt64: Data] = [:]
             while index < data.count {
-                guard rows.count < Self.maximumRows, data.count - index >= 12 else { return }
+                guard rows.count < kind.rowLimit, data.count - index >= 12 else { return }
                 let (offset, count) = data.withUnsafeBytes { raw in
                     (UInt64(littleEndian: raw.loadUnaligned(fromByteOffset: index, as: UInt64.self)),
                      Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: index + 8, as: UInt32.self))))
                 }
                 index += 12
-                guard (45...(44 + headerLimit)).contains(count), count <= data.count - index,
+                guard (45...kind.rowBytes).contains(count), count <= data.count - index,
                       offset <= UInt64(generation.bytes), UInt64(count) <= UInt64(generation.bytes) - offset,
                       rows[offset] == nil else { return }
                 rows[offset] = data.subdata(in: index..<(index + count))
@@ -561,9 +570,10 @@ enum NativeISOModelInstallation {
             headers = rows; storedBytes = data.count
         }
 
-        func resolve(from file: FileHandle, offset: UInt64, fileSize: Int64,
-                     validate: ((Int) throws -> Data) throws -> Manifest) throws -> Manifest {
-            let readSource = { try readExactly($0, from: file) }
+        func containsHeader(at offset: UInt64) -> Bool { headers[offset] != nil }
+
+        func resolve<T>(from file: FileHandle, offset: UInt64, fileSize: Int64,
+                        readSource: @escaping (Int) throws -> Data, validate: ((Int) throws -> Data) throws -> T) throws -> T {
             guard source === file, (try? file.offset()) == offset, fileSize > 0, offset <= UInt64(generation.bytes),
                   UInt64(fileSize) <= UInt64(generation.bytes) - offset,
                   Generation(file.fileDescriptor) == generation else { return try validate(readSource) }
@@ -574,7 +584,7 @@ enum NativeISOModelInstallation {
                     defer { cursor += count }
                     return bytes.subdata(in: cursor..<(cursor + count))
                 }
-                if let decoded, cursor == bytes.count {
+                if let decoded, cursor == bytes.count, Generation(file.fileDescriptor) == generation {
                     try file.seek(toOffset: offset + UInt64(cursor))
                     return decoded
                 }
@@ -587,7 +597,8 @@ enum NativeISOModelInstallation {
             }
             let prior = headers[offset]?.count
             let added = fresh.count + (prior == nil ? 12 : 0) - (prior ?? 0)
-            if (prior != nil || headers.count < Self.maximumRows), storedBytes + added <= Self.maximumBytes {
+            if (prior != nil || headers.count < kind.rowLimit), fresh.count <= kind.rowBytes,
+               storedBytes + added <= Self.maximumBytes {
                 headers[offset] = fresh; storedBytes += added; dirty = true
             }
             return value
@@ -619,7 +630,8 @@ enum NativeISOModelInstallation {
             return header.manifest
         }
         if let cache, let offset {
-            return try cache.resolve(from: file, offset: offset, fileSize: fileSize, validate: validate)
+            return try cache.resolve(from: file, offset: offset, fileSize: fileSize,
+                                     readSource: { try readExactly($0, from: file) }, validate: validate)
         }
         return try validate { try readExactly($0, from: file) }
     }

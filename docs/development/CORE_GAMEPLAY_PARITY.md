@@ -50,7 +50,7 @@ pause/cold clocks and live-server separation have focused actual-owner tests.
 Health uses the existing 100-point capacity and clears fractional injury;
 armour preserves it. The original health/armour plans have resolved textures and
 zero decoder diagnostics. INITIAL has no health declarations, so no health
-positions are invented. Health world coverage, in-vehicle/swimming collection,
+positions are invented. Health world coverage, rendered swimming collection,
 broader audio acceptance, stat-based maxima, current hardware and matched PC behavior
 remain unverified or missing. The supplementary
 [script object-name reference](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Scripts/TheScripts.cpp)
@@ -58,15 +58,25 @@ and [pickup effect reference](https://github.com/gta-reversed/gta-reversed/blob/
 help explain the source formats and refill behavior; they are not retail runtime
 acceptance.
 
-Offline pickup proximity now measures the pedestrian origin, one unit above the
-native feet anchor, rather than comparing scripted object height with feet.
-Jumping and falling are eligible without a grounded frame; the other currently
-unsupported swim/climb/flight cases retain their gates. Disabled pickup revival
-requires a time strictly after its deadline and distance greater than ten units.
-Live destinations retain their prior anchor, grounded eligibility and expiry.
-These rules follow the supplementary [pickup update reference](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Pickup.cpp)
-and the native motor's existing pedestrian-origin convention; they are not a
-matched retail trial.
+Offline pickup proximity uses the pedestrian origin, one unit above the native
+feet. A living player can collect exterior pickups while jumping, swimming,
+climbing or parachuting. Wearing a jetpack allows new weapons that support
+one-arm aim and refills for weapons the player already carries. Ordinary
+weapons and armour require the player to leave their vehicle. Pickup revival
+uses the occupied vehicle's position while driving and requires both an
+elapsed cooldown and more than ten units of separation. The retained PC weapon
+table and literal pistol and shotgun pickups were tested at 15–120 Hz.
+[Original pickup behavior reference](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Pickup.cpp)
+
+An original ISO provided eight hospital locations and headings. Offline
+free roam opens every city. Recovery ranks eligible hospitals using
+three-dimensional distance and the original map zones. For interior deaths,
+it translates the player's position through the exterior door they used.
+Older neighborhood installations can recover at their verified starting
+location. The normal death animation, hospital arrival on hardware and retail
+timing still need a matched trial.
+[Hospital selection](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Restart.cpp) ·
+[Original death sequence](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/GameLogic.cpp)
 
 Actual previous-owner probes fail the coordinate/jump and exact-expiry cases;
 the correction passes at 15/30/60/120 Hz with the existing pause, cold-state,

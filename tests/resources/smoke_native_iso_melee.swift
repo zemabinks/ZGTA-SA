@@ -104,7 +104,9 @@ import CryptoKit
               let receipt=world.walkingAvatarReceipt, let device=MTLCreateSystemDefaultDevice() else { fatalError("Saved original world did not reopen") }
         guard let population = world.population,
               population.weaponPickupRevision == NativeOriginalPopulationTables.currentWeaponPickupRevision,
-              let pickups = population.weaponPickups else { fatalError("Original pickup catalogue did not reopen") }
+              let pickups = population.weaponPickups,
+              let hospitals = population.hospitalRestarts, !hospitals.isEmpty else { fatalError("Original free-roam declarations did not reopen") }
+        precondition(hospitals.allSatisfy { population.hospital(near: $0.position, unlockedCityProgress: 2) == $0 })
         let meleeModels = Set(NativeMeleeDefinitions.OriginalWeapons.modelIDs.keys)
         let ammoFree = pickups.filter { meleeModels.contains($0.model) }
         precondition(!ammoFree.isEmpty && ammoFree.allSatisfy { $0.ammunition == 1 })
@@ -114,7 +116,7 @@ import CryptoKit
             progress: { repeatedMessages.append($0) })
         let repeatedStamp = try stamp(target)
         precondition(repeatedStamp == updatedStamp, "An unchanged combat/pickup update rewrote verified resources")
-        precondition(repeatedMessages == ["The installed combat resources and pickup catalogue are current."])
+        precondition(repeatedMessages == ["The installed combat resources and free-roam declarations are current."])
         let goodies = population.goodiePickups ?? []
         precondition(goodies.contains { $0.kind == .armour })
         var uploadedGoodies: [Int] = []
@@ -155,6 +157,7 @@ import CryptoKit
             "cancelPreservedPrimary":true,"reopenedSavedWorld":true,"uploadedOriginalModels":uploaded,
             "admittedOriginalMeleeProfiles":admitted,"sharedClips":avatar.library.clipCount,"originalMinigunUploaded":true,
             "originalPickupRecords":pickups.count,"ammoFreePickupRecords":ammoFree.count,
+            "originalHospitalRestarts":hospitals.count,
             "originalGoodieRecords":goodies.count,"originalHealthRecords":goodies.filter { $0.kind == .health }.count,
             "uploadedOriginalGoodieModels":uploadedGoodies,
             "unchangedUpdateReusedPrimary":true,"notYetNormalNativeControls":true,"notRetailGameplayComparison":true]

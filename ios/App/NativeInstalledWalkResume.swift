@@ -4,6 +4,27 @@ import Foundation
 
 /// The last grounded position, inventory, and condition in the installed world.
 struct NativeInstalledWalkResume: Codable, Equatable {
+    /// The gameplay clock pauses with the game. A failed placement stays
+    /// available for a manual retry without repeating disk access every frame.
+    enum DeathRecovery {
+        case alive, waiting(until: TimeInterval), attempted
+
+        mutating func isDue(health: Int, at now: TimeInterval) -> Bool {
+            if health > 0 { self = .alive; return false }
+            guard now.isFinite, now >= 0 else { return false }
+            switch self {
+            case .alive:
+                self = .waiting(until: now + 3)
+            case .waiting(let deadline) where now > deadline:
+                self = .attempted
+                return true
+            default:
+                break
+            }
+            return false
+        }
+    }
+
     struct Inventory: Codable, Equatable {
         struct Rounds: Codable, Equatable {
             let id: Int
@@ -58,6 +79,7 @@ struct NativeInstalledWalkResume: Codable, Equatable {
         // The installed world already advances one game minute per second.
         static let millisecondsPerDay = 1_440_000.0
         static let millisecondsPerWeek = 7 * millisecondsPerDay
+        static let hospitalStayMinutes = 12 * 60
         private(set) var milliseconds: Double
 
         init(restored: Double?, epochMilliseconds: Double) {
@@ -76,6 +98,11 @@ struct NativeInstalledWalkResume: Codable, Equatable {
         mutating func advance(by seconds: Double) {
             guard seconds > 0, seconds <= 0.5 else { return }
             milliseconds = (milliseconds + seconds * 1000).truncatingRemainder(dividingBy: Self.millisecondsPerWeek)
+        }
+
+        mutating func leaveHospital() {
+            let minute = floor(milliseconds / 1000) + Double(Self.hospitalStayMinutes)
+            milliseconds = (minute * 1000).truncatingRemainder(dividingBy: Self.millisecondsPerWeek)
         }
     }
 

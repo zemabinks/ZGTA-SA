@@ -477,6 +477,16 @@ final class NativeInstalledWorldSection {
 
     var interiorSky: UInt8? { activeInteriorDoors?.interior.sky }
 
+    func hospitalForFreeRoam(deathAt point: SIMD3<Float>) -> NativeOriginalZoneInitialization.HospitalRestart? {
+        var exteriorPoint = point
+        if let doors = activeInteriorDoors {
+            let streetDoor = doors.exteriorDoors[activeExteriorDoor]
+            exteriorPoint += streetDoor.entrance - doors.interior.exit
+        }
+        // This standalone mode opens all three cities from the start.
+        return region.population?.hospital(near: exteriorPoint, unlockedCityProgress: 2)
+    }
+
     func interiorDoorway(near point: SIMD3<Float>) -> Doorway? {
         if let doors = activeInteriorDoors {
             return (doors.interior, doors.exteriorDoors[activeExteriorDoor], nil, activeExteriorDoor)

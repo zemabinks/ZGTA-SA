@@ -50,6 +50,7 @@ final class Effects {var clears=0;func clear(){clears+=1}}
 final class RemoteGunOwner {var clears=0;func clear()->[Int]{clears+=1;return []}}
 final class DamageOwner {var resets=0;func reset(){resets+=1}}
 final class Renderer {
+ var legacyNetworkCamera:UInt8?=53
  var offlinePresentationActive=true
  func setOfflinePresentationActive(_ active:Bool){offlinePresentationActive=active}
  var endedInstalledGameplay=0,placedPoint:SIMD3<Float>?,rejectInstalledPlacement=false
@@ -133,7 +134,12 @@ class Parent {func viewWillDisappear(_ animated:Bool){}}
 enum NativeMultiplayerClient {typealias ConnectionState=NativeConnectionRecovery.State}
 enum InstalledWorld {case offline,multiplayer}
 final class Installation { var cancelled=false;func cancel(){cancelled=true} }
+final class WorldLoading {
+ var isHidden=false,reports=0
+ func report(_ message:String){reports+=1}
+}
 final class Game:Parent {
+ let worldLoading=WorldLoading()
  var installedWorld:InstalledWorld?,installedServerPlaced=false,networkStarted=true
  var recordIsolatedGameplay=false,isolatedPlacementCount=0
  var installation:Installation?,saved=0,issue:String?
@@ -162,6 +168,10 @@ let hosted=Game();hosted.installedWorld = .multiplayer;hosted.installPlacementCa
 let road=SIMD3<Float>(2000,-1500,13)
 hosted.network.onTeleport?(road,0.6)
 check(hosted.installedServerPlaced && hosted.renderer?.placedPoint==road && hosted.lastNetwork==0,"accepted installed spawn uses grounded admission")
+check(hosted.worldLoading.reports==1,"visible loading overlay did not report accepted placement")
+hosted.worldLoading.isHidden=true
+hosted.network.onTeleport?(road,0.6)
+check(hosted.worldLoading.reports==1,"accepted placement reported to a hidden overlay")
 hosted.renderer?.rejectInstalledPlacement=true
 hosted.network.onTeleport?(SIMD3(0,0,0),nil)
 check(!hosted.installedServerPlaced && hosted.network.stops==1 && hosted.issue != nil && hosted.renderer?.placedPoint==road,"rejected placement held position and closed the socket")
@@ -204,6 +214,7 @@ check(game.renderer!.pendingVehicleExit==nil && !delayedExit,"queued old rider e
 queuedPlacement?();check(game.renderer!.pendingExitPlacement==nil && !delayedPlacement,"queued geometry exit survives disconnect")
 check(game.renderer!.remotePlayers.isEmpty && game.renderer!.remoteVehicles.isEmpty && game.renderer!.projectileRows.isEmpty,"old remote/projectile world survives")
 let world=game.renderer!
+check(world.legacyNetworkCamera==nil,"lost connection retained the last render-camera sample")
 check(world.vehicleRigStates.isEmpty && world.vehicleRigTimes.isEmpty && world.vehicleRigSpins.isEmpty,"old vehicle presentation survives new peer")
 check(world.vehicleThermalStates.isEmpty && world.vehicleThermalHot.isEmpty,"old thermal phase/hot owner survives new peer")
 check(world.remoteRiderPlayback.isEmpty && world.remoteRiderActions.isEmpty && world.remoteRiderCapture.isEmpty && world.remoteRiderPrevious.isEmpty && world.remoteRiderAnimations.isEmpty,"same-id rider reused an old session task/pose")
