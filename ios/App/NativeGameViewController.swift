@@ -118,6 +118,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var mouseLookInput: GCMouseInput?
     private var mouseLookGeneration: UInt = 0
     private var inputWasAvailable = false
+    // A neutral frame keeps the source that last supplied accepted foot movement.
+    private var footMovementFromStick = false
     private var lastNetwork: CFTimeInterval = 0
     private var lastGameplay: CFTimeInterval = 0
     private var lastHUD: CFTimeInterval = 0
@@ -169,6 +171,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         installedWorld != nil && !gameStopped && acceptsHeldInput && currentVehicle == nil && renderer?.acceptsFootMouseLook == true
     }
 
+    private var mouseOwnsFootLook: Bool {
+        guard canUseMouseLook, let input = mouseLookInput else { return false }
+        return viewIfLoaded?.window?.windowScene?.pointerLockState?.isLocked == true || input.rightButton?.isPressed == true
+    }
+
     private func startMouseDiscovery() {
         let changes: [Notification.Name] = [.GCMouseDidConnect, .GCMouseDidDisconnect,
                                             .GCMouseDidBecomeCurrent, .GCMouseDidStopBeingCurrent]
@@ -198,11 +205,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         if let next, next.mouseMovedHandler == nil {
             mouseLookInput = next
             next.mouseMovedHandler = { [weak self] input, dx, dy in
-                guard let self, self.mouseLookGeneration == generation, self.mouseLookInput === input, self.canUseMouseLook else { return }
+                guard let self, self.mouseLookGeneration == generation, self.mouseLookInput === input else { return }
                 // The OS can decline pointer lock. Leave the cursor available for the HUD
                 // in that case and only orbit while the secondary button is held.
-                guard self.viewIfLoaded?.window?.windowScene?.pointerLockState?.isLocked == true ||
-                        input.rightButton?.isPressed == true else { return }
+                guard self.mouseOwnsFootLook else { return }
                 self.renderer?.lookMouse(deltaX: dx, deltaY: dy)
             }
         }
@@ -267,6 +273,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         network.cancelTrafficVehicleRequest(pending.trafficID)
     }
     private func resetControls() {
+        footMovementFromStick = false
         updateMouseLook(enabled: false)
         cancelTrafficApproach()
         legacyKeys=0;legacyAxes = .zero;legacySpecialKeys=0;legacyCrouchUntil=0
@@ -426,6 +433,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         self.audio = NativeGameAudio(server:server,installedOnly:installedWorld != nil)
         self.renderer = NativeWorldRenderer()
         super.init(nibName: nil, bundle: nil)
+        renderer?.usesInstalledBrowserSkins = installedWorld == .multiplayer && legacy == nil
         if installedWorld == .multiplayer, legacy == nil, let origin = networkServer {
             renderer?.hostedPopulationConnection = (origin, { request, limit, completion in
                 NativeBoundedResourceTask(request: request, maximumBytes: limit,
@@ -2990,6 +2998,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         // always repeat viewDidAppear when keyboard input should resume.
         if acceptsInput,view.window != nil,!isFirstResponder { becomeFirstResponder() }
         if acceptsInput && firePressed && weapons.selected != 40 && renderer?.hasNativeFootWeaponTiming != true && renderer?.hasNativeFootMeleeTiming != true { attack() }
+        if stick.value != .zero { footMovementFromStick = true }
         var forward = Float(-stick.value.y)
         var sideways = Float(stick.value.x)
         var steering = Float(lookStick.value.x)
@@ -3006,7 +3015,13 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         var jets: Float = context.nozzle && !context.working ? (nozzleUpPressed ? 1:0)-(nozzleDownPressed ? 1:0):0
         var working=NativeGameBindings.workingControl(context:context,keyboard:keyboard.working,
             touchRaise:nozzleUpPressed,touchLower:nozzleDownPressed)
-        if keyboard.moving {forward=keyboard.forward;if currentVehicle==nil {sideways=keyboard.sideways}}
+        if keyboard.moving {
+            forward = keyboard.forward
+            if currentVehicle == nil {
+                sideways = keyboard.sideways
+                footMovementFromStick = false
+            }
+        }
         if context.aircraft {sideways=keyboard.sideways}
         if keyboard.steeringKeys {steering=keyboard.steering}
         if keyboard.pitchKeys {lookVertical=keyboard.pitch}
@@ -3048,7 +3063,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 touchRaise:nozzleUpPressed,touchLower:nozzleDownPressed,pad:buttons)
             let left = NativeInputMath.stick(x: pad.leftThumbstick.xAxis.value, y: pad.leftThumbstick.yAxis.value)
             let lx = left.x, ly = left.y
-            if currentVehicle == nil, left != .zero { forward = ly; sideways = lx }
+            if currentVehicle == nil, left != .zero {
+                forward = ly
+                sideways = lx
+                footMovementFromStick = true
+            }
             let right = NativeInputMath.stick(x: pad.rightThumbstick.xAxis.value, y: pad.rightThumbstick.yAxis.value)
             // The radial filter owns the deadzone. A second per-axis threshold
             // drops valid diagonals and changes their direction. As with the
@@ -3188,11 +3207,13 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         legacyKeys=legacyFrame.keys;legacyAxes=SIMD2(legacyFrame.leftRight,legacyFrame.upDown);legacySpecialKeys=legacyFrame.special
         renderer?.weaponReloading = weapons.reloading
         renderer?.weaponReady = (weapons.canFire || canUseOfflineMelee) && !weaponCycle.busy
+        if !acceptsInput || currentVehicle != nil { footMovementFromStick = false }
+        let surfaceSwimStick = footMovementFromStick && !mouseOwnsFootLook
         renderer?.beginGameplayFrame()
         for step in timing.steps {
             renderer?.move(forward: forward, sideways: sideways,
                            turn: steering, delta: Float(step), running: running,
-                           lookVertical: lookVertical, lift: lift, roadPedals: roadPedals)
+                           lookVertical: lookVertical, lift: lift, roadPedals: roadPedals, surfaceSwimStick: surfaceSwimStick)
             reconcileAimOwnership()
         }
         if acceptsInput, installedWorld == .offline {

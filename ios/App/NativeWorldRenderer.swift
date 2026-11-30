@@ -730,6 +730,21 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private(set) var localSkin = 7
     private(set) var localLegacySkin: Int?
     private let actorSelection = NativeActorSelection()
+    var usesInstalledBrowserSkins = false
+
+    // Both browser IDs address OG Loc. The PC/SA-MP ID 149 addresses Smoke.
+    // Keep wire IDs on actors and translate only when looking up disc pages.
+    private func installedPageID(for skin: Int) -> Int {
+        usesInstalledBrowserSkins && skin == 149 ? 293 : skin
+    }
+
+    private func setInstalledPedestrianName(_ name: String?, for pageID: Int) {
+        if usesInstalledBrowserSkins {
+            if pageID == 149 { return }
+            if pageID == 293 { pedModels["149"] = name == "ogloc" ? name : nil }
+        }
+        pedModels[String(pageID)] = name
+    }
     var actorSelectionState: NativeActorSelection.State? {
         guard let state=actorSelection.state,state.request.sourceIdentity==fixedCJSourceIdentity() else{return nil}
         return state
@@ -837,7 +852,15 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
         } else { skin = request.skin }
         guard !pedModels.isEmpty else { return false }
-        guard let model = pedModels[String(skin)] else { return unavailable("NO CONVERTED NATIVE MODEL FOR SKIN \(skin)") }
+        guard let model = pedModels[String(skin)] else {
+            let id = installedPageID(for: skin)
+            if request.domain == .native, usesInstalledGameplay, !failedInstalledPedestrians.contains(id),
+               let page = installedSection?.pedestrianPage(id), id == skin || page.entry.model == "ogloc" {
+                streamInstalledPedestrians(time: ProcessInfo.processInfo.systemUptime, force: true)
+                return false
+            }
+            return unavailable("NO CONVERTED NATIVE MODEL FOR SKIN \(skin)")
+        }
         // A ready-resource callback may have been superseded or invalidated.
         guard actorSelection.owns(request, sourceIdentity: fixedCJSourceIdentity()) else { return false }
         let changed = skin != localSkin
@@ -1743,6 +1766,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             return distance <= limit ? (player.skin, distance) : nil
         }.sorted { lhs, rhs in lhs.1 == rhs.1 ? lhs.0 < rhs.0 : lhs.1 < rhs.1 }
         var candidates = [localSkin]
+        if let requested = pendingLocalSkin { candidates.append(requested) }
         if let requested = pendingLegacySkin.flatMap({ sampSkinCatalog?.nativeSkin(forLegacy: $0) }) { candidates.append(requested) }
         candidates.append(contentsOf: nearest.map(\.0))
         // A hosted NPC can arrive before its model has ever been visible as a player.
@@ -1755,7 +1779,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if let population = installedCivilianPopulation { candidates.append(contentsOf: population.walkers.map(\.model)) }
         var seen = Set<Int>()
         desiredInstalledPedestrians = []
-        for id in candidates {
+        for skin in candidates {
+            let id = installedPageID(for: skin)
             guard let page = section.pedestrianPage(id),
                   sampSkinCatalog == nil || sampSkinCatalog?.model(forLegacy: id) == page.entry.model,
                   !failedInstalledPedestrians.contains(id), seen.insert(id).inserted,
@@ -1765,7 +1790,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         for id in streamedPedestrians.subtracting(seen) {
             guard let name = section.pedestrianPage(id)?.entry.model else { continue }
-            pedModels[String(id)] = nil
+            setInstalledPedestrianName(nil, for: id)
             installedActors[name] = nil
             skeletalActors[name] = nil
             streamedPedestrians.remove(id)
@@ -1798,7 +1823,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     let source = NativeISOAvatarInstallation.Avatar(modelID: id, modelName: entry.model, plan: plan,
                                                                      library: library, locomotion: gait)
                     self.installedActors[entry.model] = .init(source: source, gpu: gpu, pipelines: avatar.pipelines)
-                    self.pedModels[String(id)] = entry.model
+                    self.setInstalledPedestrianName(entry.model, for: id)
                     self.skeletalActors[entry.model] = gpu.actor
                     self.streamedPedestrians.insert(id)
                 } else {
@@ -2066,7 +2091,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedPopulationSeconds = 0
         waitsForInteriorDoorDeparture = false
         for actor in installedActors.values {
-            pedModels.removeValue(forKey: String(actor.source.modelID))
+            setInstalledPedestrianName(nil, for: actor.source.modelID)
             skeletalActors.removeValue(forKey: actor.source.modelName)
         }
         for name in installedSection?.roadCars.keys.map({ $0 }) ?? [] { vehicleModels.removeValue(forKey: name) }
@@ -2184,7 +2209,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedSectionCollision = collision
         installedExteriorCollision = collision
         for old in installedActors.values {
-            pedModels.removeValue(forKey:String(old.source.modelID))
+            setInstalledPedestrianName(nil, for: old.source.modelID)
             skeletalActors.removeValue(forKey:old.source.modelName)
         }
         resetInstalledPedestrianStreaming()
@@ -2195,7 +2220,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             localSkin = avatar.source.modelID
             installedActors[avatar.source.modelName] = avatar
             for actor in installedActors.values {
-                pedModels[String(actor.source.modelID)] = actor.source.modelName
+                setInstalledPedestrianName(actor.source.modelName, for: actor.source.modelID)
                 skeletalActors[actor.source.modelName] = actor.gpu.actor
             }
         }
@@ -3349,7 +3374,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     var isFiring: Bool { actionTimeRemaining > 0 && actionClip == "colt45_fire" }
 
     func move(forward: Float, sideways: Float, turn: Float, delta: Float,
-              running: Bool = false, lookVertical: Float = 0, lift: Float = 0, roadPedals: SIMD2<UInt8>? = nil) {
+              running: Bool = false, lookVertical: Float = 0, lift: Float = 0, roadPedals: SIMD2<UInt8>? = nil,
+              surfaceSwimStick: Bool = false) {
+        swimController.usesSurfaceStickRelease = installedOffline && surfaceSwimStick
         if usesInstalledGameplay, let collision = installedSectionCollision {
             let focus = driving ? vehicleWirePosition : camera
             if let scenery = installedSceneryFocus { installedSection?.stream(near: scenery) }

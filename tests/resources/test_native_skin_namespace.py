@@ -22,6 +22,7 @@ import tempfile
 import tools.assets.prepare_native_models as models
 import tools.assets.prepare_native_samp_skins as skins
 from tests.movement.smoke_native_climb_runtime import function
+from tests.resources.smoke_native_actor_selection import selection_renderer_source
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'local-only/research/skin-identity-104'
@@ -58,29 +59,16 @@ def native_gate(output_index, output_skins, out):
     client_path = ROOT / 'ios/App/NativeMultiplayerClient.swift'
     renderer = renderer_path.read_text()
     client = client_path.read_text()
-    swift = '''import Foundation
-final class VisibilitySpy{var resets=0;func reset(){resets+=1}}
-final class UnavailableCJ{var isReady=false}
-final class Renderer{
- var pedModels:[String:String]=[:],vehicleModels:[String:String]=[:],legacyPedModels:[String:Int]=[:]
- var localSkin=7,localLegacySkin:Int?,onStatus:((String)->Void)?
- var fixedCJ:UnavailableCJ?=UnavailableCJ()
- func fixedCJSourceIdentity()->String{"authored-namespace-source"}
- func ensureFixedCJ(force:Bool=false){}
- var ownRiderCapture:Int?,ownRiderPrevious:Int?,ownRiderFeet:Int?
- let ownCameraVisibility=VisibilitySpy();var loaded:[String]=[]
- func loadActor(_ name:String){loaded.append(name)}
- func prepareFootAnimation(){}
+    swift = 'import Foundation\n' + selection_renderer_source(renderer)
+    swift += '''extension SelectionRenderer {
+ var vehicleModels: [String:String] { [:] }
  func resolve(_ code:String)->String?{actorName(code:code)}
 '''
-    selection = renderer[renderer.index('    private let actorSelection = NativeActorSelection()'):
-                         renderer.index('    private var weaponModels:')]
-    swift += selection.replace('private ', '')
     swift += function(renderer, '    private func actorName(')
     swift += '}\nfinal class Client{var localSkin=7;'
     swift += function(client, '    func setLocalSkin(') + '}\n'
     swift += '''let index=try JSONDecoder().decode([String:[String:String]].self,from:Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[1])))
-let renderer=Renderer(),client=Client();renderer.pedModels=index["peds"]!
+let renderer=SelectionRenderer(),client=Client();renderer.pedModels=index["peds"]!
 let catalog=try Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[2]))
 precondition(renderer.loadLegacySkinCatalog(catalog));var checks=0
 for(key,name)in index["peds"]!{let id=Int(key)!

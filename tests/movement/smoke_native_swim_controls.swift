@@ -2,6 +2,62 @@
 // Host stand-ins are limited to events, camera, and a level water column. The
 // test runner inserts the live dispatch statements from GameViewController
 // and WorldRenderer, including the installed-world selection and sprint edge.
+private final class SurfaceSwimDispatch {
+    struct Stick { var value: SIMD2<Float> }
+    struct Keys { var moving: Bool; var forward: Float; var sideways: Float }
+    var footMovementFromStick = false
+    let swimController = NativeSwimController()
+    func frame(touch: SIMD2<Float> = .zero, keyboard: Keys = .init(moving:false,forward:0,sideways:0),
+               left: SIMD2<Float> = .zero, acceptsInput: Bool = true, mouseOwnsFootLook: Bool = false,
+               installedOffline: Bool = true, delta: Double = 0.02) {
+        let currentVehicle: Int? = nil, stick = Stick(value: touch)
+        var forward = touch.y, sideways = touch.x
+        let lx = left.x, ly = left.y
+        // SURFACE_TOUCH
+        // SURFACE_KEY
+        // SURFACE_PAD
+        // SURFACE_OWNER
+        // SURFACE_POLICY
+        swimController.steer(push: acceptsInput ? Double(hypot(forward,sideways)) : 0)
+        _ = swimController.step(delta:delta,depth:2)
+    }
+}
+for delta in [1.0/30, 1.0/50, 1.0/60, 1.0/120] {
+    let key = SurfaceSwimDispatch.Keys(moving:true,forward:1,sideways:0)
+    for source in ["touch","pad","key","mouse","network"] {
+        let owner = SurfaceSwimDispatch()
+        let motor = owner.swimController
+        motor.enter(velocity:.zero,rising:0,depth:2)
+        let controller = source == "pad", keyboard = source == "key"
+        for _ in 0..<Int((1/delta).rounded()) {
+            owner.frame(touch:controller || keyboard ? .zero : [0,1],
+                        keyboard:keyboard ? key : .init(moving:false,forward:0,sideways:0),
+                        left:controller ? [0,1] : .zero,mouseOwnsFootLook:source=="mouse",
+                        installedOffline:source != "network",delta:delta)
+        }
+        precondition(motor.ratio == 1)
+        let analog = source == "touch" || source == "pad"
+        for tick in 1...Int((0.5/delta).rounded()) {
+            owner.frame(mouseOwnsFootLook:source=="mouse",installedOffline:source != "network",delta:delta)
+            let expected = analog ? max(0,1-2.5*Double(tick)*delta) : 0
+            precondition(abs(motor.ratio-expected)<1e-8, "Surface neutral ratio for "+source)
+            if abs(expected-0.5)>1e-8 { precondition(motor.state == (expected>0.5 ? .breast : .tread)) }
+        }
+    }
+    // A held key takes over touch; an engaged physical stick takes over the key.
+    let mixed = SurfaceSwimDispatch()
+    mixed.swimController.enter(velocity:.zero,rising:0,depth:2)
+    mixed.frame(touch:[0,1],keyboard:key,delta:delta); mixed.frame(delta:delta)
+    precondition(mixed.swimController.ratio==0)
+    for _ in 0..<Int((1/delta).rounded()) { mixed.frame(touch:[0,1],keyboard:key,left:[0,1],delta:delta) }
+    mixed.frame(delta:delta)
+    precondition(abs(mixed.swimController.ratio-(1-2.5*delta))<1e-8)
+    mixed.frame(touch:[0,0.25],delta:delta)
+    precondition(mixed.swimController.ratio==0.25,"Non-neutral stick reduction must reach the new target immediately")
+    mixed.frame(acceptsInput:false,delta:delta)
+    precondition(mixed.swimController.ratio==0 && !mixed.footMovementFromStick)
+}
+print("PASS installed surface release: touch, gamepad, keyboard, mouse camera, mixed ownership and blocked controls at four cadences")
 private final class SwimDispatch {
     struct Button { var isPressed: Bool }
     struct Pad { var buttonA: Button }

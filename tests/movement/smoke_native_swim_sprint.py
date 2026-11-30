@@ -43,6 +43,7 @@ const swim=[],scenarios=[
  {name:'ledge_haul',steps:180,depth:2,jumpAt:40,ledge:true},
  {name:'shallow_ground',steps:180,depth:2,groundAt:30},
  {name:'leave_water',steps:180,depth:2,exitAt:60},
+ {name:'surface_release',steps:70,depth:2,push:1,releaseAt:35},
  {name:'clip_speeds',steps:300,depth:2,push:1,speeds:{breast:1.97,crawl:3.14,under:2.1}},
 ];
 const v=x=>new T.Pq0(...x),a=x=>[x.x,x.y,x.z];
@@ -52,7 +53,7 @@ for(const scenario of scenarios){
  const frames=[];
  for(let i=0;i<scenario.steps;i++){
   const delta=[1/60,1/30,1/120][i%3],depth=i>=scenario.exitAt?null:i>=scenario.surfaceAt?1.2:i>=scenario.groundAt?1.5:scenario.depth;
-  const input={delta,depth,push:scenario.push??0,sprint:scenario.sprint??0,pitch:scenario.pitch??0,dive:i===scenario.diveAt,
+  const input={delta,depth,push:i>=scenario.releaseAt?0:scenario.push??0,sprint:scenario.sprint??0,pitch:scenario.pitch??0,dive:i===scenario.diveAt,
    grounded:i>=scenario.groundAt,heading:(i*.003)%6.28,feet:[1,2,3],jump:i===scenario.jumpAt,ledge:!!scenario.ledge,dead:!!scenario.dead};
   controller.steer(input);
   const result=controller.on?controller.step(delta,{depth,grounded:input.grounded,heading:input.heading,feet:v(input.feet),jump:input.jump,
@@ -137,7 +138,15 @@ def installed_controls():
     assert 'installedOffline = offline' in world
     assert 'strokeEffort:previousStrokeEffort)' in world
     assert 'diveDuration:library.duration(of:"swim/swim_dive_under")' in world
+    assert 'surfaceSwimStick: surfaceSwimStick)' in view
+    assert 'guard self.mouseOwnsFootLook else' in view
+    assert 'pointerLockState?.isLocked == true || input.rightButton?.isPressed == true' in view
     fragments = {
+        'SURFACE_TOUCH': line(view, 'if stick.value != .zero { footMovementFromStick = true }'),
+        'SURFACE_KEY': between(view, 'if keyboard.moving {', '        if context.aircraft'),
+        'SURFACE_PAD': between(view, 'if currentVehicle == nil, left != .zero {', '            let right = NativeInputMath.stick'),
+        'SURFACE_OWNER': between(view, 'if !acceptsInput || currentVehicle != nil { footMovementFromStick = false }', '        renderer?.beginGameplayFrame()'),
+        'SURFACE_POLICY': line(world, 'swimController.usesSurfaceStickRelease = installedOffline && surfaceSwimStick'),
         'POLICY': between(world,'private var installedOffline = false {','\n    }')+'\n    }',
         'TOUCH': between(view[view.index('@objc private func toggleRun()'):],'guard acceptsHeldInput','runButton.layer.borderColor'),
         'PAD': line(view,'gamepadRunning = pad.buttonA.'),

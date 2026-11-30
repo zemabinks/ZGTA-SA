@@ -111,7 +111,7 @@ def main():
     (out / 'report.json').write_text(json.dumps(report, indent=2) + '\n')
 
 
-def renderer_carrier(source):
+def selection_renderer_source(source):
     selection = source[source.index('    private let actorSelection = NativeActorSelection()'):
                        source.index('    private var weaponModels:')].replace('private ', '')
     ready = extract(source, 'owner.onReady=')
@@ -120,6 +120,11 @@ def renderer_carrier(source):
     assert '_ = self.actorSelection.invalidateSource(self.fixedCJSourceIdentity())' in source
     assert 'actorSelection.cancel();fixedCJ?.reset()' in source
     assert '_=fixedCJ?.ensure(force:force)' in extract(source, 'private func ensureFixedCJ(')
+    stream = extract(source, 'private func streamInstalledPedestrians(')
+    assert 'if let requested = pendingLocalSkin { candidates.append(requested) }' in stream
+    assert 'let id = installedPageID(for: skin)' in stream
+    assert 'self.setInstalledPedestrianName(entry.model, for: id)' in stream
+    assert 'setInstalledPedestrianName(nil, for: id)' in stream
     return r'''
 final class SelectionCJ {var isReady=false}
 final class SelectionVisibility {var resets=0;func reset(){resets+=1}}
@@ -156,6 +161,11 @@ final class SelectionRenderer {
     // current intent to apply. No CJ bytes or Metal success are fabricated.
     func arriveCJ(){fixedCJ!.isReady=true;pedModels["0"]="null";resumeActorSelection()}
 }
+'''.replace('SELECTION', selection)
+
+
+def renderer_carrier(source):
+    return selection_renderer_source(source) + r'''
 func rendererChecks() {
     let catalogue=try! JSONSerialization.data(withJSONObject:["schema":1,"skins":[
         ["legacyID":3,"nativeID":3,"model":"authored_three"],
@@ -177,6 +187,47 @@ func rendererChecks() {
         owner.resumeActorSelection()
         check(owner.localSkin==3 && owner.actorSelectionState?.phase == .applied,
               "Installed model arrival did not resume the current class")
+    }
+    for browser in [false, true] {
+        let owner = SelectionRenderer()
+        owner.usesInstalledGameplay = true
+        owner.usesInstalledBrowserSkins = browser
+        owner.pedModels = ["7":"authored_default"]
+        owner.installedSection = .init(pages:[
+            149:.init(entry:.init(model:"smokev")), 293:.init(entry:.init(model:"ogloc"))])
+        let wanted = browser ? 293 : 149
+        check(owner.installedPageID(for:149) == wanted, "Wrong installed resource namespace")
+        check(!owner.setLocalSkin(149) && owner.pendingLocalSkin == 149 && owner.streamedPedestrians == 1,
+              "A valid cold native skin was rejected before loading")
+        owner.setInstalledPedestrianName("smokev", for:149)
+        owner.setInstalledPedestrianName("ogloc", for:293)
+        owner.resumeActorSelection()
+        let expected = browser ? "ogloc" : "smokev"
+        check(owner.localSkin == 149 && owner.loaded == [expected], "Wrong rendered actor for wire 149")
+        check(owner.setLocalSkin(293) && owner.loaded.last == "ogloc", "Wire 293 lost its identity")
+        owner.setInstalledPedestrianName(nil, for:293)
+        check(owner.pedModels["293"] == nil && owner.pedModels["149"] == (browser ? nil : "smokev"),
+              "Evicting OG Loc leaked the alias or removed Smoke")
+        if browser {
+            owner.setInstalledPedestrianName("unexpected_model", for:293)
+            check(owner.pedModels["149"] == nil, "Unverified page was published under the browser alias")
+            owner.failedInstalledPedestrians.insert(293)
+            check(!owner.setLocalSkin(149) && owner.actorSelectionState?.phase == .unavailable,
+                  "Failed alias page stayed pending")
+        }
+        check(!owner.setLocalSkin(311) && owner.actorSelectionState?.phase == .unavailable,
+              "Missing supplemental player was presented as installed")
+    }
+    do {
+        let owner = SelectionRenderer()
+        owner.usesInstalledGameplay = true
+        owner.pedModels = ["7":"authored_default"]
+        owner.installedSection = .init(pages:[14:.init(entry:.init(model:"authored_fourteen"))])
+        check(!owner.setLocalSkin(14) && owner.pendingLocalSkin == 14, "Cold native request lost")
+        check(owner.setLocalSkin(7), "Resident skin could not supersede a pending page")
+        owner.setInstalledPedestrianName("authored_fourteen", for:14)
+        owner.resumeActorSelection()
+        check(owner.localSkin == 7 && owner.loaded == ["authored_default"], "Late load changed a newer outfit")
     }
     for next in [3,5,20001] {
         let owner=SelectionRenderer()
@@ -280,7 +331,7 @@ func rendererChecks() {
     }
 }
 rendererChecks()
-'''.replace('SELECTION', selection)
+'''
 
 
 def historical_control(root, out):

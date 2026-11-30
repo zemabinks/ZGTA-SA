@@ -25,6 +25,8 @@ final class NativeSwimController {
     /// The original player uses swim sprint for underwater strokes. The network
     /// clients also allow directional input to propel the character.
     var usesOriginalStrokeControl = false
+    /// The offline pad branch eases a neutral surface stick down to tread.
+    var usesSurfaceStickRelease = false
     private var requestedPitch: Double = 0
     private var velocity = V.zero
     private var breastSpeed = 3.01/1.3
@@ -120,7 +122,11 @@ final class NativeSwimController {
             var forward = V(-sin(heading),0,-cos(heading))
             if state == .tread || state == .breast || state == .crawl {
                 let amount = 0.07*50*delta
-                ratio = push-ratio > amount ? ratio+amount : push
+                if usesSurfaceStickRelease && push == 0 {
+                    ratio = max(0, ratio - 0.05*ticks)
+                } else {
+                    ratio = push-ratio > amount ? ratio+amount : push
+                }
                 state = sprint != 0 ? .crawl : ratio > 0.5 ? .breast : .tread
                 angle *= pow(0.95,ticks)
                 surfaceOffset += clamp(offset(state)-surfaceOffset,-delta,delta);desiredOffset = surfaceOffset

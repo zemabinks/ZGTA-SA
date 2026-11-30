@@ -10,7 +10,8 @@ playability and retail1:1 gameplay have not been established.
 | Boundary | Evidence | Remaining |
 | --- | --- | --- |
 | Independent server | On iPhone 12 Pro build 391 and a browser, both screens showed the driver and front passenger in the same original Infernus. They travelled 37.14 m, both exited, and the browser saw the iPhone player walk a further 5.82 m. On build 394 the iPhone drove 30.75 m with the browser guest in seat 1. Both screens showed both characters and both exits. The server and passenger independently measured the same trip within 0.001 m. An earlier stationary browser reconnect required reboarding before measurement. | Render a driver disconnect between the final exit pose and the first on-foot frame. The loopback regression already covers this interval. |
-|0.3.7/DL profiles on official owned open.mp | Actual UDP join/class/spawn/chat, peer movement, key/axis/weapon states, freeze/spectator212, driver transitions, roster and respawn ownership | Standalone proprietary0.3.7/DL server binaries and full RPC/gameplay coverage |
+| SA-MP profiles on the owned open.mp server | Both profiles joined, spawned, exchanged chat and synchronized movement. A physical iPhone driver and a Simulator passenger both rendered their seats through a 38.415 m trip and returned to foot. | Broader RPC, combat and long-session coverage. |
+| Stock Windows SA-MP 0.3.7-R2-2-1 and 0.3.DL-R1 servers | Two Mac instances of the app’s native transport joined each unmodified server with its original Bare Script. On each they spawned as skin 265, exchanged chat and observed over four metres of on-foot movement. | Render the stock server’s class and moving peer on both iPhone and a second client. Then exercise vehicles, combat and real server game modes. |
 | Installed legacy weapons | In separate 0.3.7 and 0.3.DL Simulator runs, 11 touch-fired shots reduced the pistol total from 51 to 40 on both the HUD and the server. Both runs also switched to the server-equipped knife. | Repeat the inventory sequence on iPhone and test longer sessions. |
 | Server weapon skills | Both Simulator profiles rendered independent changes to local and remote pistol skill against a separate network peer. Five skill combinations produced the expected single or paired pistols while retaining six loaded and 34 reserve rounds. | Repeat the rendered skill sequence on iPhone and extend coverage to other weapons. |
 | Vehicle contacts and ammunition limits | A touch-fired pistol round in the 0.3.DL Simulator struck the installed original Infernus. The server confirmed the vehicle ID, and a 0.3.7 receiver reported the world impact within 0.00005 m of the shooter. Both profiles also processed a 20,000-round spawn grant and a 60,000-round restore after depletion. | Repeat contacts on moving vehicles and compare stock SA-MP reporting above the 16-bit ammunition limit. |
@@ -21,6 +22,17 @@ playability and retail1:1 gameplay have not been established.
 | Server camera/control | Exact command fields/authority tests, actual owned server commands and83 pure camera checks | Integrated rendered following/interpolation/spec transitions; retail camera timings remain unverified |
 | Legacy local damage |7714 actual math/network checks across037/DL, exact fractional server seeds, environmentalRPC115, cause53/54 deaths and real respawn cache restoration | Complete incoming combat, hitboxes, weapon/skill/range and server policies |
 | Original browser world | The physical iPhone 12 Pro joined play.samp.directory through its official Guest flow, rendered the assigned world and walked 4.529 m using the touch stick. | Verify movement from a browser peer, extended sessions, vehicles, combat and live missions. |
+
+The installed browser-world renderer can now load a requested character from
+disc when its model is absent from memory. The browser
+uses skin 149 for OG Loc, whose PC disc page is 293. SA-MP uses 149 for Smoke.
+With the original models and textures, a Mac Metal test showed the front and
+back of each character walking and idle. Browser 149 and 293 produced identical
+frames while the SA-MP rendering path retained Smoke. Comparing the archived browser
+catalogue to the installed PC disc identified 298 matching model and texture
+pairs. CJ uses the separate composite player model. IDs 300–311 require
+supplemental resources. Live browser outfit changes on iPhone still need a
+two-client test.
 
 Tests use an unlisted open.mp 1.6.7.3218 server. Loopback supports host-side
 pair tests. A separate private LAN run paired a physical 0.3.7 iPhone driver
