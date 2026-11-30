@@ -96,6 +96,7 @@ final class Owner {
     var renderer:Renderer?
     var aiming=false,usingPistol=true,usingMelee=false,currentVehicle:Int?,touchMeleeGuard=false,lastGamepadAim=false
     var acceptsHeldInput=true
+    var jetpackTouchControls=false
     var heldKeys=Set<RawKey>()
     let network=Network()
     var weapons=Weapon()
@@ -105,12 +106,12 @@ final class Owner {
         // ACTUAL_GVC_BINDING
     }
     // GVC_METHODS
-    func poll(held:Bool,keyboardHeld:Bool=false,allowed:Bool=true,acceptsInput:Bool=true) {
+    func poll(held:Bool,keyboardHeld:Bool=false,allowed:Bool=true,acceptsInput:Bool=true,handbrakePressed:Bool=false) {
         let controller:Pad?=Pad(leftTrigger:Trigger(isPressed:held)),controllerAllowed=allowed
         heldKeys=keyboardHeld ? [RawKey(rawValue:NativeGameBindings.Key.caps.rawValue)]:[]
         let context=bindingContext
         let keyboard=NativeGameBindings.keyboard(Set(heldKeys.map(\.rawValue)),context:context)
-        let handbrakePressed=false,gamepadJumping=false,firePressed=false,gamepadAttacking=false
+        let gamepadJumping=false,firePressed=false,gamepadAttacking=false
         // ACTUAL_POLL
     }
     func moveSlices(_ steps:[Double]) {
@@ -142,6 +143,17 @@ if historicalFlight {
     fputs("Historical source did not reproduce incompatible flight aim\n",stderr);exit(1)
 }
 let presented=try Renderer(),samePresentation=try Renderer()
+do {
+    let renderer=try Renderer(), owner=Owner(renderer)
+    owner.usingMelee=true
+    owner.touchMeleeGuard=true
+    renderer.canNativeFootMeleeGuard=true
+    owner.poll(held:false,handbrakePressed:true)
+    check(renderer.meleeBlockHeld,"On-foot guard lost its touch block")
+    owner.jetpackTouchControls=true
+    owner.poll(held:false,handbrakePressed:true)
+    check(!renderer.meleeBlockHeld,"The jetpack brake also blocked a melee attack")
+}
 presented.camera=SIMD3(700,800,50);presented.footPresentationPosition=SIMD3(10,20,3)
 samePresentation.camera=presented.footPresentationPosition;samePresentation.footPresentationPosition=presented.footPresentationPosition
 presented.aiming=true;samePresentation.aiming=true
