@@ -183,16 +183,14 @@ final class CameraAdapterHarness {
             try check(installed.kind=="car" && installed.bounds.maxX==installedBounds.maxX && installed.heightAboveRoad==0.55,
                       "Installed passenger camera must use its verified vehicle bounds and origin")
             try near(installed.position,column(m,3),"Installed camera applied the model origin to its shared root again")
-            for kind in ["boat", "plane", "heli"] {
+            for kind in ["car", "bike", "boat", "plane", "heli"] {
                 h.installedSection = .init(roadCars: ["900": .init(physics: .init(bounds: installedBounds,
                     configuration: .init(origin: 0.55, kind: kind)))])
                 let passenger = h.nativeCameraVehicle()!
-                try check(passenger.kind == kind, "Installed passenger lost the boat/aircraft camera class")
-                try installedBodyViews(passenger, passenger: true)
-                if kind != "boat" {
-                    try check(kind != "plane" || passenger.wheels == 0, "Shared plane invented runway contact")
-                    try installedAircraftChase(passenger)
-                }
+                try check(passenger.kind == kind, "Passenger lost its installed vehicle class")
+                if NativeGameCamera.isAirOrWater(kind) { try installedBodyViews(passenger, passenger: true) }
+                try check(!["plane","bike"].contains(kind) || passenger.wheels == 0, "Shared vehicle invented wheel contact")
+                try installedFollowViews(passenger)
             }
             h.installedSection=nil
 
@@ -205,11 +203,11 @@ final class CameraAdapterHarness {
             let driver=h.nativeCameraVehicle()!;try check(driver.kind=="heli" && driver.wheels==0,"owned driver path changed")
             try near(driver.position,stored.position,"driver position changed");try near(driver.moveSpeed,stored.moveSpeed,"driver velocity changed")
             try near(driver.turnSpeed,stored.turnSpeed,"driver angular velocity changed");try near(driver.eye!,stored.eye!,"driver eye changed")
-            for kind in ["boat", "plane", "helicopter"] {
+            for kind in ["car", "bicycle", "boat", "plane", "helicopter"] {
                 h.vehicleKind = kind
                 let actual = h.nativeCameraVehicle()!
-                try installedBodyViews(actual, passenger: false)
-                if kind != "boat" { try installedAircraftChase(actual) }
+                if NativeGameCamera.isAirOrWater(actual.kind) { try installedBodyViews(actual, passenger: false) }
+                try installedFollowViews(actual)
             }
 
 
@@ -235,12 +233,19 @@ final class CameraAdapterHarness {
             print(String(data:try! JSONSerialization.data(withJSONObject:result,options:[.sortedKeys]),encoding:.utf8)!);exit(1)
         }
     }
-    static func installedAircraftChase(_ input: NativeGameCamera.Vehicle) throws {
-        let plane = input.kind == "plane"
-        let offsets: [Float] = plane ? [0.05, 1.9, 15.9] : [-3.2, 0.65, 15.9]
-        let lift = max(0, input.bounds.maxZ * 1.1 - 0.2)
-        let target = input.position + (plane ? SIMD3(0, 0, lift) : input.up! * (0.6 * input.bounds.maxZ))
-        let base = 2 * abs(input.bounds.minY) + (plane ? 3.5 + lift : 1)
+    static func installedFollowViews(_ input: NativeGameCamera.Vehicle) throws {
+        let offsets: [Float], lift: Float
+        switch input.kind {
+        case "boat": offsets = [-2.41, 6.49, 15]; lift = max(0, input.bounds.maxZ * 1.3 - 0.4)
+        case "car": offsets = [-1, 1, 6]; lift = max(0, input.bounds.maxZ * 1.3 - 0.4)
+        case "bike": offsets = [-0.2, 1.4, 6]; lift = max(0, input.bounds.maxZ * 1.1 - 0.1)
+        case "plane": offsets = [0.05, 1.9, 15.9]; lift = max(0, input.bounds.maxZ * 1.1 - 0.2)
+        case "heli": offsets = [-3.2, 0.65, 15.9]; lift = 0
+        default: throw Failure(message: "Unexpected camera class")
+        }
+        let airborne = input.kind == "plane" || input.kind == "heli"
+        let target = input.position + (input.kind == "heli" ? input.up! * (0.6 * input.bounds.maxZ) : SIMD3(0, 0, lift))
+        let base = 2 * abs(input.bounds.minY) + (input.kind == "plane" ? 3.5 : 1) + lift
         for hz in [15, 30, 60, 120] {
             let camera = NativeGameCamera(persistViews: false)
             camera.setInstalledWorldProfile(true)
@@ -249,10 +254,10 @@ final class CameraAdapterHarness {
                 camera.setVehicleView(view)
                 var settled: NativeGameCamera.Frame?
                 for _ in 0..<(4 * hz) { settled = camera.followVehicle(input, delta: step) }
-                guard let frame = settled else { throw Failure(message: "Missing installed aircraft chase view \(view)") }
-                try near(frame.target, target, "Follow target must use installed aircraft bounds and body axes")
+                guard let frame = settled else { throw Failure(message: "Missing installed \(input.kind) chase view \(view)") }
+                try near(frame.target, target, "Follow target must use installed bounds and body axes")
                 try check(abs(simd_distance(frame.source, target) - base - offsets[view - 1]) < 0.001,
-                          "Wrong aircraft chase distance for view \(view) at \(hz) Hz")
+                          "Wrong \(input.kind) chase distance for view \(view) at \(hz) Hz")
                 try near(frame.up, SIMD3(0, 0, 1), "Exterior camera must retain its horizon")
             }
             camera.trace = { _, _, _ in 2.3 }
@@ -261,10 +266,33 @@ final class CameraAdapterHarness {
             camera.unavailableDistance = { _, _, _ in 1.3 }
             let edge = camera.followVehicle(input, delta: step)!
             try check(abs(simd_distance(edge.source, target) - 1) < 0.001, "Aircraft camera crossed the loaded terrain")
-            camera.setVehicleView(6)
-            try check(camera.followVehicle(input, delta: step) == nil, "Aircraft cinematic needs its own camera placement")
             camera.trace = nil
             camera.unavailableDistance = nil
+            camera.setVehicleView(6)
+            guard let flyby = camera.followVehicle(input, delta: step) else { throw Failure(message: "Fly-by has no camera") }
+            try near(flyby.target,input.position,"Fly-by lost its vehicle")
+            let offset = flyby.source - input.position
+            try check(abs(offset.z - (airborne ? 12 : 1.6)) < 0.0001, "Fly-by height lost the vehicle class")
+            try check(abs(simd_length(SIMD2(offset.x,offset.y)) - hypot(airborne ? 90 : 24, airborne ? 30 : 7)) < 0.001,
+                      "Fly-by placement lost travel direction or sideline")
+            var passing = input
+            passing.position += SIMD3(5,1,0)
+            let passingView = camera.followVehicle(passing,delta:step)!
+            try near(passingView.source,flyby.source,"Fly-by position moved before the vehicle passed")
+            try near(passingView.target,passing.position,"Fly-by stopped tracking the vehicle")
+            if airborne {
+                var vertical = input
+                vertical.forward = SIMD3(0,0,1)
+                vertical.right = SIMD3(1,0,0)
+                vertical.up = SIMD3(0,-1,0)
+                vertical.moveSpeed = SIMD3(0,0,0.6)
+                camera.beginVehicle()
+                let overhead = camera.followVehicle(vertical,delta:step)!
+                let separation = overhead.source - vertical.position
+                try check(abs(simd_length(SIMD2(separation.x,separation.y)) - hypot(90,30)) < 0.001,
+                          "Vertical flight collapsed the camera onto the flight path")
+            }
+            guard NativeGameCamera.isAirOrWater(input.kind) else { continue }
             var moved = input
             moved.position += SIMD3(240, -95, 30)
             moved.forward = -input.forward

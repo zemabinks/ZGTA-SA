@@ -22,6 +22,9 @@ final class NativeSwimController {
     private var push: Double = 0
     private var sprint: Double = 0
     private var diveRequested = false
+    /// The original player uses swim sprint for underwater strokes. The network
+    /// clients also allow directional input to propel the character.
+    var usesOriginalStrokeControl = false
     private var requestedPitch: Double = 0
     private var velocity = V.zero
     private var breastSpeed = 3.01/1.3
@@ -127,7 +130,8 @@ final class NativeSwimController {
                 let turn = clamp((requestedPitch-angle)*10,-1,1)
                 if floatTurn == 0 || turn > 0 { angle += delta*turn }
                 angle = clamp(angle+0.05*delta,-80*Double.pi/180,80*Double.pi/180)
-                state = sprint != 0 || push > 0.5 ? .under : .glide
+                let stroke = usesOriginalStrokeControl ? sprint >= 1 : (sprint != 0 || push > 0.5)
+                state = stroke ? .under : .glide
                 let speed = state == .under ? underSpeed*max(1,sprint) : 0
                 forward *= cos(angle)*speed;forward.y = sin(angle)*speed+0.5
                 velocity = velocity*drag+forward*(1-drag)

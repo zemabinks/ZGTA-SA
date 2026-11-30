@@ -101,22 +101,25 @@ final class NativeGameCamera {
     private static let installedFootDistances = [1.0, 2.5, 4.0]
     private static let installedScope = Sight(first: 70, least: 15, most: 70)
     private static let installedAimFov = [30: 50.0, 31: 50.0, 33: 35.0]
-    // Follow distances are added to the installed model's body length.
-    private static let installedRoadDistances = [0.6, 2.5, 4.8]
-    private static let installedRoadAngles = [0.15, 0.19, 0.24]
-    private static let installedRoadProfile = [1.15, 0.9, 0.15, 0.8, 12, 0.9, 0.04, 0,
-                                               0.88, 0.11, 0.9, 0.22, 1, 0.50, 1.20]
-    private static let installedRoadCinematic = [12.0, 6.0, 3.2, 32.0]
-    // Aircraft calibration in the same units and parameter order as the hosted
-    // solver. SA zoom, angle and follow settings are documented in
+    // PC 1.0 US follow settings. Zoom offsets are in metres relative to the hull.
+    // The vehicle classes and the solver parameter order are documented in
     // https://github.com/erorcun/SACarCam/blob/master/SACarCam/SACarCam.cpp#L53-L71
     // and lines 319–325 of the same reference.
-    private static let installedAircraft: [String: (profile: [Double], distances: [Double], angles: [Double])] = [
+    private static let installedFollow: [String: (profile: [Double], distances: [Double], angles: [Double])] = [
+        "car": ([1.3, 1, 0.4, 10, 15, 0.5, 1, 1, 0.85, 0.2, 0.075, 0.05, 0.8, 0.78539819, 1.5533431],
+                [-1, 1, 6], [0.08, 0.07, 0.055]),
+        "bike": ([1.1, 1, 0.1, 10, 11, 0.5, 1, 1, 0.85, 0.2, 0.075, 0.05, 0.75, 0.78539819, 1.5533431],
+                 [-0.2, 1.4, 6], [0.08, 0.08, 0.05]),
+        "boat": ([1.3, 1, 0.4, 10, 15, 0.5, 1, 0, 0.9, 0.05, 0.005, 0.05, 1, 0.34906587, 1.2217305],
+                 [-2.41, 6.49, 15], [0.08, 0.08, 0.08]),
         "plane": ([1.1, 3.5, 0.2, 10, 25, 0.5, 1, 1, 0.75, 0.1, 0.005, 0.2, 1, 1.5533431, 1.5533431],
                   [0.05, 1.9, 15.9], [0.08, 0.08, 0.06]),
         "heli": ([1.1, 1, 0.2, 10, 15, 0.05, 0.05, 0, 0.9, 0.05, 0.01, 0.05, 1, 0.17453294, 1.2217305],
                  [-3.2, 0.65, 15.9], [0.15, 0.3, 0.15])
     ]
+    // Standalone fly-by placement uses the multiplayer presentation distances.
+    private static let groundFlyby = [24.0, 7.0, 1.6, 42.0]
+    private static let airFlyby = [90.0, 30.0, 12.0, 150.0]
     private var footDistances: [Double]? {
         table?.footDistances ?? (usesInstalledWorldProfile ? Self.installedFootDistances : nil)
     }
@@ -193,12 +196,15 @@ final class NativeGameCamera {
     }
     private func install(_ data: Data) throws {
         let value = try JSONDecoder().decode(Document.self,from: data)
-        guard ["car","bike","heli","plane"].allSatisfy({ key in
+        let required = Set(["car","bike","heli","plane"])
+        let keys = Set(value.vehicleProfiles.keys)
+        guard required.isSubset(of: keys), keys.allSatisfy({ key in
             value.vehicleProfiles[key]?.count == 15 && value.vehicleDistances[key]?.count == 3 && value.vehicleAngles[key]?.count == 3
         }),value.footDistances.count == 3,["scope","camera","rocket"].allSatisfy({ value.footSights[$0] != nil }),
               value.cinematic["ground"]?.count == 4,value.cinematic["air"]?.count == 4,
               value.footWeaponFov.allSatisfy({ $0.count == 2 }),
               (Array(value.vehicleProfiles.values).flatMap{$0}+Array(value.vehicleDistances.values).flatMap{$0}+Array(value.vehicleAngles.values).flatMap{$0}+value.footDistances).allSatisfy(\.isFinite) else { throw Error.invalidTable }
+        if !keys.contains(carKind) { carKind = "car"; beginVehicle() }
         table = value;footDistance = value.footDistances[footZoom-1];carDistance = value.vehicleDistances[carKind]![carZoom-1]
         sightTarget = value.footSights.mapValues(\.first);sightFov = sightTarget
     }
@@ -226,7 +232,7 @@ final class NativeGameCamera {
         usesInstalledWorldProfile = enabled
         if enabled && table == nil {
             carKind = "car"
-            carDistance = Self.installedRoadDistances[carZoom - 1]
+            carDistance = Self.installedFollow["car"]!.distances[carZoom - 1]
         }
         resetFoot(heading: heading, pitch: pitch)
         beginVehicle()
@@ -267,10 +273,11 @@ final class NativeGameCamera {
     func setVehicleView(_ value: Int) {
         let view = max(1, min(6, value))
         guard view != vehicleView else { return }
-        if table == nil, usesInstalledWorldProfile, Self.installedAircraft[carKind] != nil,
+        if table == nil, usesInstalledWorldProfile, Self.isAirOrWater(carKind),
            vehicleView > 3, view <= 3 {
-            // The body and cinematic views leave the chase history at the old aircraft position.
+            // Body-mounted and fly-by views can leave chase history at the old position.
             beginVehicle()
+            if let follow = Self.installedFollow[carKind] { carDistance = follow.distances[view - 1] }
         } else { resetCockpit() }
         vehicleView = view
         if view <= 3 { carZoom = view }
@@ -487,9 +494,9 @@ final class NativeGameCamera {
         defer { carLook = .zero }
         // These body-mounted views need the installed model and its live pose,
         // independent of any follow-camera tuning table.
-        if table == nil, usesInstalledWorldProfile, Self.isAirOrWater(input.kind),
-           vehicleView == 4 || vehicleView == 5 {
+        if table == nil, usesInstalledWorldProfile, Self.isAirOrWater(input.kind), vehicleView >= 4 {
             guard vehicleView != 4 || input.eye.map(Self.finite) == true else { return nil }
+            if carKind != input.kind { carKind = input.kind; beginVehicle() }
             return cockpit(input, kind: input.kind, step: Double(delta) * 50, manual: manual,
                            look: look, fov: vehicleView == 4 ? 60 : 70, installedBodyView: true)
         }
@@ -504,15 +511,10 @@ final class NativeGameCamera {
         } else {
             guard usesInstalledWorldProfile else { return nil }
             kind = input.kind
-            if let aircraft = Self.installedAircraft[kind], vehicleView <= 3 {
-                p = aircraft.profile
-                desiredDistance = aircraft.distances[carZoom - 1]
-                defaultAngle = aircraft.angles[carZoom - 1]
-            } else if kind == "car" || kind == "bike" {
-                p = Self.installedRoadProfile
-                desiredDistance = Self.installedRoadDistances[carZoom - 1]
-                defaultAngle = Self.installedRoadAngles[carZoom - 1]
-            } else { return nil }
+            guard let follow = Self.installedFollow[kind] else { return nil }
+            p = follow.profile
+            desiredDistance = follow.distances[carZoom - 1]
+            defaultAngle = follow.angles[carZoom - 1]
             if carKind != kind {
                 carKind = kind
                 carDistance = desiredDistance
@@ -630,10 +632,15 @@ final class NativeGameCamera {
         let position = Self.double(input.position),forward = Self.double(input.forward),right = Self.double(input.right)
         let up = input.up.map(Self.double) ?? Self.normalized(simd_cross(right,forward))
         if vehicleView == 6 {
-            let profile = table?.cinematic[kind == "heli" || kind == "plane" ? "air" : "ground"] ?? Self.installedRoadCinematic
+            let airborne = kind == "heli" || kind == "plane"
+            let profile = table?.cinematic[airborne ? "air" : "ground"] ?? (airborne ? Self.airFlyby : Self.groundFlyby)
             if cinematicSource == nil || simd_distance(cinematicSource!,position) > profile[3] {
                 var direction = Self.double(input.moveSpeed);direction.z = 0
                 if simd_length_squared(direction) < 0.0004 { direction = forward;direction.z = 0 }
+                if simd_length_squared(direction) < 0.0004 {
+                    // A vertical aircraft still has a horizontal wing axis.
+                    direction = SIMD3(-right.y, right.x, 0)
+                }
                 direction = Self.normalized(direction)
                 let side = SIMD3(direction.y,-direction.x,0)*(cinematicSide%2 != 0 ? profile[1] : -profile[1]);cinematicSide += 1
                 cinematicSource = position+direction*profile[0]+side;cinematicSource!.z += profile[2]

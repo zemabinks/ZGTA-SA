@@ -116,6 +116,43 @@ for scenario in fixture["swim"] as! [[String:Any]]{
 print("PASS: \(sprintFrames) sprint/stamina + \(swimFrames) swimming/oxygen frames, \(comparisons) actual-JS comparisons; max error \(maximum)")
 '''
 
+def installed_controls():
+    """Replay the same touch/extended-gamepad input and the renderer's stroke dispatch on the host."""
+    app = ROOT/'ios/App'
+    view = (app/'NativeGameViewController.swift').read_text()
+    world = (app/'NativeWorldRenderer.swift').read_text()
+    def line(source, prefix):
+        found = [row.strip() for row in source.splitlines() if row.lstrip().startswith(prefix)]
+        if len(found) != 1:
+            raise ValueError(f'Expected one {prefix} source line, found {len(found)}')
+        return found[0]
+    def between(source, first, following):
+        start = source.index(first)
+        return source[start:source.index(following, start)]
+    # Keep integration boundaries under test even though a host cannot produce UIKit/GC events.
+    assert 'runButton.addTarget(self, action: #selector(toggleRun), for: .touchUpInside)' in view
+    assert 'if controllerAllowed, let pad = controller {' in view
+    assert 'delta: Float(step), running: running,' in view
+    assert 'intended:intended,push:Double(inputLength),running:running)' in world
+    assert 'installedOffline = offline' in world
+    fragments = {
+        'POLICY': between(world,'private var installedOffline = false {','\n    }')+'\n    }',
+        'TOUCH': between(view[view.index('@objc private func toggleRun()'):],'guard acceptsHeldInput','runButton.layer.borderColor'),
+        'PAD': line(view,'gamepadRunning = pad.buttonA.'),
+        'TOUCH_RUN': line(view,'let touchRun = '),
+        'RUNNING': line(view,'let running = acceptsInput'),
+        'EDGE': between(world,'if running && !sprintWasHeld','        if manualAnimation'),
+        'EFFORT': between(world,'let pace:Double\n        if health>0','        pendingDive = false'),
+    }
+    source = (Path(__file__).with_name('smoke_native_swim_controls.swift')).read_text()
+    for marker, code in fragments.items():
+        marker = '// '+marker+'\n'
+        if source.count(marker) != 1:
+            raise ValueError('Missing source insertion '+marker)
+        source = source.replace(marker, code+'\n')
+    return source
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix='zgta-swim-sprint-') as temporary:
         work=Path(temporary)
@@ -124,7 +161,8 @@ def main():
         subprocess.run(['node',str(js),str(ROOT),str(fixture)],check=True)
         source=work/'verify.swift'
         source.write_text(''.join((ROOT/'ios/App'/name).read_text() for name in
-                                 ['NativeSprintController.swift','NativeSwimController.swift'])+SWIFT)
+                                 ['NativeGameInput.swift','NativeGameBindings.swift','NativeSprintController.swift',
+                                  'NativeSwimController.swift'])+SWIFT+'\n'+installed_controls())
         subprocess.run(['swift','-module-cache-path',str(work/'modules'),str(source),str(fixture)],check=True)
 
 if __name__=='__main__': main()

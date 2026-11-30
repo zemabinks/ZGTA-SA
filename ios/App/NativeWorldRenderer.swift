@@ -1312,7 +1312,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private(set) var installedHeldWeaponsEncoded: Set<Int> = []
     private var installedSectionCollision: NativeInstalledSectionCollision?
     private var installedExteriorCollision: NativeInstalledSectionCollision?
-    private var installedOffline = false
+    private var installedOffline = false {
+        didSet { swimController.usesOriginalStrokeControl = installedOffline }
+    }
     var installedNetworkView: (() -> (playerPlaced: Bool, sceneVisible: Bool))?
     private var installedSceneryFocus: SIMD3<Float>? {
         if let view = installedNetworkView?(), !view.playerPlaced {
@@ -6354,7 +6356,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             if let definition = installedSection?.roadCars[activeVehicleModel]?.physics {
                 let box = definition.bounds
                 let installedKind = definition.configuration.kind
-                kind = NativeGameCamera.isAirOrWater(installedKind) ? installedKind : "car"
+                kind = installedKind == "bike" || NativeGameCamera.isAirOrWater(installedKind) ? installedKind : "car"
                 bounds = .init(maxX: box.maxX, minY: box.minY, maxZ: box.maxZ, min: box.minimum, max: box.maximum)
                 heightAboveRoad = Float(definition.configuration.origin)
             } else if let definition = cameraVehicleDefinitions[activeVehicleModel] {
@@ -6363,9 +6365,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 bounds = .init(maxX: box.maxX, minY: box.minY, maxZ: box.maxZ, min: vector(box.box?.min), max: vector(box.box?.max))
                 heightAboveRoad = definition.origin
             } else { return nil }
-            // A shared plane transmits its pose, but not wheel contact.
-            // The taxi pitch clamp requires a confirmed wheel on the ground.
-            let wheels = installedSection != nil && kind == "plane" ? 0 : 4
+            // Shared poses carry no suspension contacts. Four invented contacts
+            // would engage the parked pitch constraint on bikes and airborne planes.
+            let wheels = installedSection != nil && (kind == "plane" || kind == "bike") ? 0 : 4
             return .init(kind:kind,position:column(3),forward:column(1),right:column(0),up:column(2),
                 moveSpeed:frame.velocity/50,turnSpeed:frame.angularVelocity/50,wheels:wheels,
                 bounds:bounds,heightAboveRoad:heightAboveRoad,eye:eye,passenger:true)
