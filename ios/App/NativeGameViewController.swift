@@ -30,6 +30,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var networkStarted = false
     private var installedServerPlaced = false
     private var offlineVehicles: [RemoteVehicle] = []
+    private var seededOfflineParking = false
     private var offlineParkingFocus: SIMD3<Float>?
     private var offlineParkingVehicleGeneration: Int?
     private var relocatedOfflineVehicles: [String: RemoteVehicle] = [:]
@@ -46,7 +47,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         }
     }
     private var registeredCars: [RemoteVehicle] {
-        installedWorld == .offline ? offlineVehicles : network.orderedVehicles
+        guard installedWorld == .offline else { return network.orderedVehicles }
+        return renderer?.installedGameplayArea == 0 ? offlineVehicles : []
     }
 
     private let server: ServerAddress
@@ -837,7 +839,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                         guard !operation.isCancelled else { throw NativeISOExtraction.Failure.cancelled }
                         let savedState = self.installedWorld == .offline ? NativeInstalledWalkResume.read(from: store.root) : .missing
                         let saved = savedState.position
-                        let feet = try renderer.beginInstalledGameplay(section: section, avatar: avatar, resuming: saved,
+                        try renderer.beginInstalledGameplay(section: section, avatar: avatar, resuming: saved,
                                                                       offline: self.installedWorld == .offline)
                         if let session = self.network.legacy as? NativeSAMPWorldConnection {
                             let catalog = try section.bindInstalledResources(to: session, avatar: avatar)
@@ -919,7 +921,6 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                                                                   selected: inventory.selected)
                             }
                             renderer.enableInstalledWeaponPickups(resuming: saved?.inventory?.pickups ?? [])
-                            self.offlineVehicles = renderer.makeInstalledParkedVehicles(near: feet, heading: renderer.direction)
                             self.refreshInstalledParking(renderer)
                         } else if self.view.window != nil {
                             self.worldLoading.show(title: "JOINING MULTIPLAYER", detail: "Waiting for the server to place your character…")
@@ -954,6 +955,17 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     }
 
     private func refreshInstalledParking(_ renderer: NativeWorldRenderer) {
+        guard installedWorld == .offline else { return }
+        guard renderer.installedGameplayArea == 0 else {
+            if offlineParkingFocus != nil || !renderer.remoteVehicles.isEmpty {
+                for moved in renderer.hideInstalledExteriorParking() {
+                    if let index = offlineVehicles.firstIndex(where: { $0.id == moved.id }) { offlineVehicles[index] = moved }
+                    if moved.id.hasPrefix("zgta-original-parked/") { relocatedOfflineVehicles[moved.id] = moved }
+                }
+            }
+            offlineParkingFocus = nil
+            return
+        }
         let focus = renderer.driving ? renderer.vehicleWirePosition : renderer.position
         if offlineParkingVehicleGeneration == renderer.installedVehicleGeneration,
            let previous = offlineParkingFocus, simd_distance_squared(previous, focus) < 32 * 32 { return }
@@ -961,6 +973,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         offlineParkingVehicleGeneration = renderer.installedVehicleGeneration
         let generated = "zgta-original-parked/"
         var vehicles = offlineVehicles.filter { !$0.id.hasPrefix(generated) }
+        if !seededOfflineParking {
+            let starters = renderer.makeInstalledParkedVehicles(near: focus, heading: renderer.direction)
+            vehicles += starters
+            seededOfflineParking = !starters.isEmpty
+        }
         vehicles += renderer.installedParkedVehicles(near: focus).filter { relocatedOfflineVehicles[$0.id] == nil }
         vehicles += relocatedOfflineVehicles.values.filter { simd_distance_squared($0.position, focus) <= 140 * 140 }
         if let currentVehicle, !vehicles.contains(where: { $0.id == currentVehicle.id }) { vehicles.append(currentVehicle) }
@@ -2363,6 +2380,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 gameHUD.updateVehicle(name: nil, speed: 0)
                 radio.stop()
             }
+            refreshInstalledParking(renderer)
             weapons.restoreOfflineRounds([], selected: 0)
             applyOfflineVitals(.init(health: 100, armour: 0, damageRemainder: 0))
             offlineDeathRecovery = .arriving(since: offlineActionTime.seconds)
@@ -2916,6 +2934,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         var gamepadJumping = false
         var gamepadAttacking = keyboard.attack
         var vehiclePadAxes = (steering: false, pitch: false)
+        var triggerPedals = SIMD2<Float>.zero
         var controllerAllowed = false
         if let pad = controller {
             let pressed = [pad.buttonA,pad.buttonB,pad.buttonX,pad.buttonY,pad.leftShoulder,pad.rightShoulder,
@@ -2974,6 +2993,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 }
                 let throttle = pad.rightTrigger.value
                 let braking = pad.leftTrigger.value
+                triggerPedals = SIMD2(throttle, braking)
                 if helicopter {
                     if throttle > 0.05 || braking > 0.05 { lift = throttle - braking }
                 } else {
@@ -3012,7 +3032,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             nativeGun:renderer?.hasNativeFootWeaponTiming == true,nativeMelee:renderer?.hasNativeFootMeleeTiming == true,
             edgeOnlyUtility:weapons.selected==40) {attack()}
         lastAttackButton = gamepadAttacking
-        if currentVehicle != nil {
+        var roadPedals: SIMD2<UInt8>?
+        if acceptsInput, installedWorld == .offline || (installedWorld == .multiplayer && !network.usesOriginalWorldProtocol),
+           currentVehicle != nil, let renderer, !renderer.isPassenger, renderer.vehicleKind == "car" {
+            let pedals = NativeGameBindings.roadPedals(accelerate: gasPressed || keyboard.accelerate,
+                brake: brakePressed || keyboard.brake, triggers: triggerPedals)
+            roadPedals = pedals
+            forward = Float(Int(pedals.x) - Int(pedals.y)) / 255
+        } else if currentVehicle != nil {
             if helicopter {
                 if gasPressed { lift = 1 }
                 if brakePressed { lift = -1 }
@@ -3046,7 +3073,13 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         legacyInput.enabled=acceptsInput;legacyInput.driving=currentVehicle != nil
         legacyInput.sideways=sideways;legacyInput.forward=forward;legacyInput.steering=steering;legacyInput.pitch=lookVertical
         let pedal=helicopter ? lift:forward
-        legacyInput.throttle=max(0,pedal);legacyInput.brake=max(0,-pedal)
+        if let roadPedals {
+            legacyInput.throttle = Float(roadPedals.x) / 255
+            legacyInput.brake = Float(roadPedals.y) / 255
+        } else {
+            legacyInput.throttle = max(0, pedal)
+            legacyInput.brake = max(0, -pedal)
+        }
         legacyInput.crouch=ProcessInfo.processInfo.systemUptime<legacyCrouchUntil || heldKeys.contains(.keyboardC)
         legacyInput.fire=canFight && (firePressed || gamepadAttacking)
         legacyInput.sprint=running;legacyInput.jump=renderer?.jumpHeld==true
@@ -3063,13 +3096,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         for step in timing.steps {
             renderer?.move(forward: forward, sideways: sideways,
                            turn: steering, delta: Float(step), running: running,
-                           lookVertical: lookVertical, lift: lift)
+                           lookVertical: lookVertical, lift: lift, roadPedals: roadPedals)
             reconcileAimOwnership()
         }
         if acceptsInput, installedWorld == .offline {
             if currentVehicle == nil, let renderer {
                 do {
                     if try renderer.advanceInstalledInteriorDoor() {
+                        refreshInstalledParking(renderer)
                         resetControls()
                         worldLoading.show(title: "LOADING SAN ANDREAS", detail: "Opening the original area…")
                         saveOfflinePosition()

@@ -1496,6 +1496,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         else { candidate = try section.registerCollision(in: groundVehicle?.world, streaming: true, room: room) }
         guard let collision = candidate else { throw NativeRenderWareCollisionWorld.Failure.invalid("the requested multiplayer area has no verified collision") }
         var excluded: Set<UInt64> = [character.queries.walker, character.queries.probe]
+        if installedOffline, room != nil, let groundVehicle {
+            excluded.formUnion(groundVehicle.otherColliders)
+        }
         if let previousRoom = section.activeRoom, previousRoom != room,
            let previousCollision = installedSectionCollision {
             // The current room remains registered until the destination is accepted.
@@ -1557,8 +1560,21 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         return true
     }
 
-    /// The independent free-roam session parks vehicles inside installed coverage.
+    func hideInstalledExteriorParking() -> [RemoteVehicle] {
+        guard installedOffline, installedGameplayArea != 0 else { return [] }
+        let moving = remoteVehicles.compactMap { vehicle -> RemoteVehicle? in
+            guard let snapshot = groundVehicle?.otherVehicle(vehicle.id), snapshot.dynamic else { return nil }
+            return applying(snapshot, to: vehicle)
+        }
+        remoteVehicles = []
+        // Omitting a rolling parked car from a stream intentionally keeps its body alive.
+        groundVehicle?.clearOtherVehicles()
+        return moving
+    }
+
+    /// The independent free-roam session parks vehicles inside installed exterior coverage.
     func makeInstalledParkedVehicles(near feet: SIMD3<Float>, heading: Float) -> [RemoteVehicle] {
+        guard installedOffline, installedGameplayArea == 0 else { return [] }
         let car = makeInstalledParkedCar(near: feet, heading: heading)
         let bicycle = makeInstalledParkedCar(near: feet, heading: heading, preferredModel: "481", avoiding: car?.position)
         let starterBoat = installedSection?.hasCompleteExteriorWater == true ? nil : makeInstalledDinghy()
@@ -1566,7 +1582,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     func installedParkedVehicles(near focus: SIMD3<Float>) -> [RemoteVehicle] {
-        guard let section = installedSection, let collision = installedSectionCollision else { return [] }
+        guard installedOffline, installedGameplayArea == 0, let section = installedSection, let collision = installedSectionCollision else { return [] }
         let originalDodo = section.parkedGenerators.first { $0.car.modelID == NativeISOVehicleInstallation.Vehicle.dodo.rawValue }?.source
         let parkedVehicles: [RemoteVehicle] = section.parkedGenerators.compactMap { generator in
             let car = generator.car, code = String(car.modelID)
@@ -1633,14 +1649,16 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         for player in remotePlayers where player.vehicleID != nil {
             include(player.code, at: player.position, range: 165)
         }
-        for generator in section.parkedGenerators {
-            include(String(generator.car.modelID), at: generator.car.position, range: 115)
+        if !installedOffline || installedGameplayArea == 0 {
+            for generator in section.parkedGenerators {
+                include(String(generator.car.modelID), at: generator.car.position, range: 115)
+            }
         }
         for car in installedTrafficPopulation?.cars ?? [] {
             include(String(car.model), at: SIMD3<Float>(car.position), range: 100)
         }
         for (model, point) in nearbyHostedCars { include(String(model), at: point, range: 130) }
-        if usesInstalledRailParking, let tracks = section.originalTrainTracks {
+        if usesInstalledRailParking, installedGameplayArea == 0, let tracks = section.originalTrainTracks {
             for stop in installedRailStops(near: focus, tracks: tracks) {
                 let point = stop.position
                 include("538", at: SIMD3(Float(point.x), Float(-point.z), Float(point.y)), range: 130)
@@ -3231,7 +3249,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     var isFiring: Bool { actionTimeRemaining > 0 && actionClip == "colt45_fire" }
 
     func move(forward: Float, sideways: Float, turn: Float, delta: Float,
-              running: Bool = false, lookVertical: Float = 0, lift: Float = 0) {
+              running: Bool = false, lookVertical: Float = 0, lift: Float = 0, roadPedals: SIMD2<UInt8>? = nil) {
         if usesInstalledGameplay, let collision = installedSectionCollision {
             let focus = driving ? vehicleWirePosition : camera
             if let scenery = installedSceneryFocus { installedSection?.stream(near: scenery) }
@@ -3338,6 +3356,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 }
                 var input = NativeVehicleDynamics.Input()
                 input.throttle = Double(throttle); input.steer = Double(steeringInput)
+                if let roadPedals, vehicleKind == "car" {
+                    input.accelerate = Double(roadPedals.x) / 255
+                    input.brake = Double(roadPedals.y) / 255
+                }
                 input.lean = Double(lookVertical); input.handbrake = vehicleHandbrake
                 input.controllerAxes = vehicleControllerInput; input.wetness = Double(roadWetness)
                 input.hop = vehicleHop && vehicleKind == "bicycle"

@@ -124,6 +124,7 @@ final class Game {
     var previousAudioPosition:SIMD3<Float>? = .zero
     var offlineDamageRemainder=0.25
     var offlineSaves:[NativeInstalledWalkResume.Vitals]=[]
+    func refreshInstalledParking(_ renderer:Renderer) {}
     func saveOfflinePosition(){
         offlineSaves.append(.init(health:network.health,armour:network.armour,damageRemainder:offlineDamageRemainder))
     }

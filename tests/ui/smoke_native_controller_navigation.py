@@ -47,11 +47,16 @@ def main():
     horn_end=vc.index('\n',vc.index('        lastAttackButton = gamepadAttacking',horn_start))
     fight_start=vc.index('        let canFight = acceptsInput',horn_end)
     fight_end=vc.index('\n',vc.index('        renderer?.weaponTriggerHeld = canFight',fight_start))
+    wire_start=vc.find('        var legacyInput=NativeSAMPInput.State()',horn_end)
+    wire_pedals = ''
+    if wire_start >= 0:
+        wire_pedals=vc[wire_start:vc.index('        legacyInput.crouch=',wire_start)]
+        wire_pedals+='\n        sampledKeys = NativeSAMPInput.encode(legacyInput)'
     pedal_end=vc.index('        let walking =',horn_end)
     pedals=vc[horn_end:pedal_end]
     pad_owner=next(line for line in vc.splitlines() if 'renderer?.vehicleControllerInput =' in line)
     move_start=vc.index('            renderer?.move(forward: forward',pedal_end)
-    move=vc[move_start:vc.index('lift: lift)',move_start)+len('lift: lift)')]
+    move=vc[move_start:vc.index('\n            reconcileAimOwnership()',move_start)]
     for n in ['ios/App/NativeWorldRenderer.swift','ios/App/NativeVehicleDynamics.swift']:
         inputs[n]=(root/n).read_text()
     render=inputs['ios/App/NativeWorldRenderer.swift']; dynamics=inputs['ios/App/NativeVehicleDynamics.swift']
@@ -82,7 +87,7 @@ def main():
     func poll(milliseconds:Double=0) -> PollFrame {
         let active=applicationActive && view.window != nil
         let delta:Float=1.0/60.0,link=Link(timestamp:milliseconds/1000)
-'''+top+'\n'+locals_+'\n'+gate+'\n'+blocked+'\n'+vc[horn_start:horn_end]+'\n'+pedals+'\n'+running+'\n'+pad_owner+'\n'+vc[fight_start:fight_end]+'\n        let step = Double(delta)\n'+move+'''
+'''+top+'\n'+locals_+'\n'+gate+'\n'+blocked+'\n'+vc[horn_start:horn_end]+'\n'+pedals+'\n'+running+'\n'+pad_owner+'\n'+vc[fight_start:fight_end]+'\n'+wire_pedals+'\n        let step = Double(delta)\n'+move+'''
         return PollFrame(allowed:controllerAllowed,forward:forward,sideways:sideways,running:running,
                          firing:renderer?.weaponTriggerHeld == true,horn:renderer?.vehicleHorn == true,siren:renderer?.vehicleSiren == true)
     }
@@ -93,6 +98,9 @@ def main():
     compile_inputs=[]
     for name in names[1:4]:
         target=work/pathlib.Path(name).name;target.write_text(inputs[name]);compile_inputs.append(str(target))
+    samp_name='ios/App/NativeSAMPInput.swift'
+    inputs[samp_name]=(ROOT/samp_name).read_text()
+    samp_copy=work/'NativeSAMPInput.swift';samp_copy.write_text(inputs[samp_name]);compile_inputs.append(str(samp_copy))
     traffic_copy=work/'NativeTrafficVehicleEntry.swift';traffic_copy.write_text(inputs['ios/App/NativeTrafficVehicleEntry.swift']);compile_inputs.append(str(traffic_copy))
     exe=work/'verify';command=['xcrun','swiftc','-j','1','-O','-whole-module-optimization','-num-threads','1','-swift-version','5','-module-cache-path',str(out/'modules'),*compile_inputs,str(work/'main.swift'),'-o',str(exe)]
     manifest={'prepared':True,'compiled':False,'executed':False,'sourceRoot':str(root),'historical':a.expect_historical_drop,

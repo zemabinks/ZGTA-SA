@@ -11,18 +11,22 @@ playability and retail1:1 gameplay have not been established.
 | --- | --- | --- |
 | Independent server | Core103 composite149/149 regression acceptance and both optimized SDK builds; actual iPhone LAN join/walk/release and reciprocal static browser/native peer presence/leave | Overlapping peer motion, broader physical controls/performance and retail parity |
 |0.3.7/DL profiles on official owned open.mp | Actual UDP join/class/spawn/chat, peer movement, key/axis/weapon states, freeze/spectator212, driver transitions, roster and respawn ownership | Standalone proprietary0.3.7/DL server binaries and full RPC/gameplay coverage |
-| Installed legacy weapons | Both native CLI profiles reported 51 rounds in pistol slot 2, then 50 after firing. Equipping the knife preserved those rounds. The 0.3.7 Simulator rendered the ISO pistol and a peer. After 11 shots from touch FIRE, the app and server both reported 40 rounds. | Verify rendered 0.3.DL inventory, two rendered clients, iPhone play and connection stability. |
-| Server weapon skills | Both profiles received local and remote skills. The 0.3.7 Simulator used the installed PC table to render different pistol skills on the local character and a peer. The count of rendered pistols changed independently while the local clip and reserve stayed intact. | Repeat in the 0.3.DL Simulator and on the iPhone. |
-| Vehicle contacts and ammunition limits | Both native profiles reported a streamed parked car, scenery contact and clear miss with the respective callback ID and coordinates on the owned open.mp server. Both processed a 20,000-round spawn grant, additional grants and a 60,000-round restore after depletion. | Verify touch aiming against installed vehicle geometry. Compare stock SA-MP reporting above the 16-bit wire limit. |
-| Camera and shot synchronization | On the owned open.mp server, a second native network client received camera changes, an aim release and a shot on both profiles. The native receiver applies the sender's arm pitch and camera direction independently. A weapon animation consumes an observed shot once. | Verify touch look and aim against the camera received by a peer, then verify the peer's animated shot in the normal Metal scene. Passenger drive-by aiming is open. |
+| Installed legacy weapons | In separate 0.3.7 and 0.3.DL Simulator runs, 11 touch-fired shots reduced the pistol total from 51 to 40 on both the HUD and the server. Both runs also switched to the server-equipped knife. | Repeat the inventory sequence on iPhone and test longer sessions. |
+| Server weapon skills | Both Simulator profiles rendered independent changes to local and remote pistol skill against a separate network peer. Five skill combinations produced the expected single or paired pistols while retaining six loaded and 34 reserve rounds. | Repeat the rendered skill sequence on iPhone and extend coverage to other weapons. |
+| Vehicle contacts and ammunition limits | A touch-fired pistol round in the 0.3.DL Simulator struck the installed original Infernus. The server confirmed the vehicle ID, and a 0.3.7 receiver reported the world impact within 0.00005 m of the shooter. Both profiles also processed a 20,000-round spawn grant and a 60,000-round restore after depletion. | Repeat contacts on moving vehicles and compare stock SA-MP reporting above the 16-bit ammunition limit. |
+| Camera and shot synchronization | In the 0.3.DL Simulator, five touch-camera states matched the view received by a 0.3.7 peer. The normal Metal scene drew the peer’s upward and downward aim and displayed one marker for its single shot. | Repeat the camera comparison on iPhone and cover passenger drive-by aiming. |
 | DL download/import | Actual official nonempty/empty catalogs, CRC32/size HTTP validation, nativeCPU decode and Metal upload precede184/185 then spawn; Core102 actual UIKit scene passed custom Army skin, legible material text, authored collision and driving/exit/spectator transitions | Physical iPhone scene and large-server acceptance |
 | Runtime RenderWare | Owner584DFF/547TXD corpus audits, actual animated custom-ped GPU tests, object materials and authored COL physical contacts; Core103 four retail props pass the actual stock Renderer callback/HTTP/Metal/Rapier path | Complete stock/supplemental and animated-object coverage remains unverified; metadata availability is not render acceptance |
 | Vehicle coordinate ownership | Core103212-model/full-quaternion calibration plus raw114 and catalog128 actual UDP checks; two profiles, observer conversion, final parking and respawn | New-session164 only carries heading; absent parked pitch/roll cannot be reconstructed until real rotation sync arrives |
 | Server camera/control | Exact command fields/authority tests, actual owned server commands and83 pure camera checks | Integrated rendered following/interpolation/spec transitions; retail camera timings remain unverified |
 | Legacy local damage |7714 actual math/network checks across037/DL, exact fractional server seeds, environmentalRPC115, cause53/54 deaths and real respawn cache restoration | Complete incoming combat, hitboxes, weapon/skill/range and server policies |
-| Original browser world | Version/build-aware adapter, archived protocol and real local WebSocket regressions; current official Guest API implemented; Simulator guest form followed by a native scene and live53-player roster | Full movement, interactions, combat and live mission acceptance remain unverified |
+| Original browser world | The physical iPhone 12 Pro joined play.samp.directory through its official Guest flow, rendered the assigned world and walked 4.529 m using the touch stick. | Verify movement from a browser peer, extended sessions, vehicles, combat and live missions. |
 
-The QA server is official open.mp1.6.7.3218, nonannouncing and loopback-only.
+Tests use an unlisted open.mp 1.6.7.3218 server. Loopback supports host-side
+pair tests. A separate private LAN run paired a physical 0.3.7 iPhone driver
+with a 0.3.DL Simulator passenger in an original Infernus. Each renderer drew
+the other player's seat. Both measured the same final position after 38.415 m
+of travel, and the server confirmed both players returned to foot.
 Core101's accepted checkpoint is not a public release: Core102 corrects the
 proven1m distinction between legacy CPed roots and native feet. Its native
 contact margin is separately measured, not presented as retail parity.
@@ -102,10 +106,11 @@ Server-assigned and player-initiated passenger seats use the native entry and
 exit controls. Two clients rendered the shared vehicle, with an occupant in
 the passenger seat, on an owned open.mp server in Simulator. Both legacy
 profiles also passed the installed-object checks with a rendered second client.
-Physical iPhone multiplayer and compatibility with arbitrary servers still need
-verification.
+The mixed-version iPhone and Simulator trip above also verified player-initiated
+seating on the private LAN. Standalone SA-MP binaries and arbitrary third-party
+server requirements still need separate tests.
 
-Known incomplete areas include drive-by, incoming aim and bullet presentation,
+Known incomplete areas include drive-by, broader incoming aim and bullet presentation,
 complete combat damage and attribution, full server RPC/pickup/checkpoint coverage,
 stock and supplemental object assets, sprite/model-preview TextDraws,
 all server menus, client-specific anti-cheat/CEF/voice integrations, large-ammo
@@ -127,17 +132,20 @@ account API; Discord alone opens a web view. URLSession does not inherit a
 separately signed-in Chrome profile. Guest restrictions and the service's build
 and protocol checks remain authoritative. A successful Guest POST is followed by
 account and build verification, with no automatic resubmission. The Metal
-renderer continues to use converted owner-local assets from the Mac.
+renderer can load the player's installed original ISO resources. The separate
+development connection can load converted resources from the owner's Mac.
+Guest entry appears after the official account check confirms it is available.
 
-The earlier Simulator Discord page was blank after WebKit processes crashed.
-The native Guest form is independently verified. A later Simulator observation
-shows the original world's native scene and53-player roster after the user's
-guest attempt. This is admission/presentation evidence, not full gameplay
-acceptance. XCTest initialization still timed out, but compatible
-Apple-personalized developer support enabled physical screenshots and normal
-visible controls. The owner's DE gameplay and our app's separate LAN scene were
-captured; see `docs/development/CORE_RETAIL_REFERENCE.md` and `docs/research/validation/CORE_NATIVE_DEVICE_104.md`.
-Classic-retail parity and complete physical controls/performance remain open.
+On iPhone 12 Pro, build 387 completed Guest admission and rendered a playable
+Metal frame from the installed original resources. The frame included 22 remote
+actors and seven vehicles. A normal touch-stick gesture moved the player
+4.529 m between two grounded positions while the connection remained admitted.
+A simultaneous browser observation of that movement remains open.
+
+An earlier Simulator run displayed the original world and a 53-player roster.
+The earlier Discord web view failed to display on that Simulator. The physical
+Guest test verifies the sign-in route and walking described above. Discord
+sign-in, sustained gameplay and performance still require their own checks.
 
 Remaining original-world gaps include complete live gameplay acceptance,
 server-specific UI/mission/extended-record mapping, remote projectile/effect

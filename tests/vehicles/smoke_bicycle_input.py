@@ -21,10 +21,11 @@ struct RendererInputContext {
  var health=100,vehicleHealth=1000
  var forward:Float=0,turn:Float=0,sideways:Float=0,lookVertical:Float=0,lift:Float=0,jets:Float=0,wetness:Float=0
  var kind="bicycle"
+ var roadPedals: SIMD2<UInt8>?
 }
 struct RiderInputStub {let inside:Bool}
 func rendererInput(_ vehicle:NativeGroundVehicle,_ context:RendererInputContext)->NativeVehicleDynamics.Input {
- let vehicleHealth=context.vehicleHealth,health=context.health
+ let vehicleHealth=context.vehicleHealth,health=context.health,roadPedals=context.roadPedals
  let ownRiderPlayback:RiderInputStub?=RiderInputStub(inside:context.inside)
  let entryStarted=0.0,controllingRCVehicle=false
  let forward=context.forward,turn=context.turn,sideways=context.sideways,lookVertical=context.lookVertical,lift=context.lift

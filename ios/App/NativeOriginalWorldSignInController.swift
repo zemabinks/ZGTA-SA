@@ -92,8 +92,15 @@ final class NativeOriginalWorldSignInController:UIViewController,WKNavigationDel
     deinit{auth?.cancel()}
     private func busy(_ value:Bool,_ text:String?=nil){checking=value;proceed.isEnabled = !value;discord.isEnabled = !value;guest.isEnabled = !value && guestAvailable;value ? loading.startAnimating():loading.stopAnimating();if let text{message.text=text}}
     @objc private func back(){epoch &+= 1;auth?.cancel();web?.stopLoading();dismiss(animated:true)}
+    private func showGuestEntry(_ available: Bool) {
+        guestAvailable = available
+        guest.isHidden = !available
+        guestName.isHidden = !available
+    }
     private func prepareSession(){
-        epoch &+= 1;let current=epoch;auth?.cancel();busy(true,"CHECKING THE ORIGINAL SERVER…")
+        epoch &+= 1;let current=epoch;auth?.cancel()
+        showGuestEntry(false)
+        busy(true,"CHECKING THE ORIGINAL SERVER…")
         store.httpCookieStore.getAllCookies{[weak self] cookies in
             DispatchQueue.main.async {
                 guard let self,self.epoch==current,self.isViewLoaded,!self.isBeingDismissed else{return}
@@ -108,9 +115,11 @@ final class NativeOriginalWorldSignInController:UIViewController,WKNavigationDel
                 self.auth?.account{[weak self] result in
                     guard let self,self.epoch==current else{return}
                     switch result {
+                    case .failure(.httpStatus(403)):
+                        self.busy(false, "THE ORIGINAL SERVER DECLINED THE ACCOUNT CHECK (HTTP 403). SIGN IN WITH DISCORD OR TAP RETRY.")
                     case .failure(let error):self.busy(false,error.message)
                     case .success(let account):
-                        self.guestAvailable=account.available && account.guests;self.guest.isHidden = !account.guests;self.guestName.isHidden = !account.guests
+                        self.showGuestEntry(account.available && account.guests)
                         self.busy(false,!account.available ? "THE ORIGINAL SERVER IS CURRENTLY UNAVAILABLE. TAP RETRY LATER.":account.guests ? "ENTER A NAME TO PLAY AS A GUEST, OR SIGN IN WITH DISCORD.":"THIS SERVER CURRENTLY REQUIRES SIGN-IN.")
                         if account.loggedIn{self.finishExisting()}
                     }
@@ -138,8 +147,13 @@ final class NativeOriginalWorldSignInController:UIViewController,WKNavigationDel
         for cookie in cookies{group.enter();store.httpCookieStore.setCookie(cookie){group.leave()}}
         group.notify(queue:.main){[weak self]in
             guard let self,self.epoch==current else{return}
-            switch result{case .failure(let error):self.busy(false,error.message)
-            case .success(let connection):self.busy(false,"CONNECTED");self.web?.stopLoading();self.onConnection?(connection)}
+            switch result {
+            case .failure(let error):
+                if error.guestBlock == .closed { self.showGuestEntry(false) }
+                self.busy(false,error.message)
+            case .success(let connection):
+                self.busy(false,"CONNECTED");self.web?.stopLoading();self.onConnection?(connection)
+            }
         }
     }
     @objc private func verify(){if web != nil{prepareSession()}else{finishExisting()}}

@@ -90,7 +90,7 @@ final class Renderer {
         // ACTUAL_CAMERA_CALL
         return gameCameraFrame!
     }
-    func move(forward:Float,sideways:Float,turn:Float,delta:Float,running:Bool,lookVertical:Float,lift:Float){motionScenario?()}
+    func move(forward:Float,sideways:Float,turn:Float,delta:Float,running:Bool,lookVertical:Float,lift:Float,roadPedals:SIMD2<UInt8>?=nil){motionScenario?()}
 }
 final class Owner {
     var renderer:Renderer?
@@ -116,6 +116,7 @@ final class Owner {
     func moveSlices(_ steps:[Double]) {
         let timing=NativeGameFrameClock.Frame(delta:steps.reduce(0,+),steps:steps,discontinuity:false)
         let forward:Float=0,sideways:Float=0,steering:Float=0,lookVertical:Float=0,lift:Float=0,running=false
+        let roadPedals: SIMD2<UInt8>? = nil
         // ACTUAL_MOVES
     }
 }

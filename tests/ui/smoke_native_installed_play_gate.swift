@@ -55,7 +55,7 @@ private final class Carrier {
         }
         // ACTUAL_OFFLINE_CLOCK
         func move(forward: Float, sideways: Float, turn: Float, delta: Float,
-                  running: Bool, lookVertical: Float, lift: Float) {
+                  running: Bool, lookVertical: Float, lift: Float, roadPedals: SIMD2<UInt8>? = nil) {
             calls += 1; simulated += Double(delta)
         }
     }
@@ -74,6 +74,7 @@ private final class Carrier {
         let forward: Float = 0, sideways: Float = 0, steering: Float = 0
         let running = false, lookVertical: Float = 0, lift: Float = 0
         func reconcileAimOwnership() {}
+        let roadPedals: SIMD2<UInt8>? = nil
         // ACTUAL_MOVEMENT
     }
     func play() { waitingForInstalledPlay = false; worldLoading.isHidden = true }

@@ -26,6 +26,7 @@ enum NativeGameBindings {
         case control=224,shift=225,alt=226,rightControl=228
     }
     struct Frame {
+        var accelerate = false, brake = false
         var forward: Float=0,sideways:Float=0,steering:Float=0,pitch:Float=0
         var moving=false,steeringKeys=false,pitchKeys=false
         var sprint=false,walk=false,jump=false,attack=false,aim=false,handbrake=false,horn=false,flightBrake=false,hop=false
@@ -73,7 +74,10 @@ enum NativeGameBindings {
             // Original INTRO1 tutorial names VEHICLE_FIREWEAPON_ALT: the
             // PC manual's secondary-fire keys, not jump or handbrake.
             f.hop = c.mode == .vehicle("bicycle") && held(.control,.keypadZero)
-            f.forward=axis(held(.w),held(.s));f.moving=held(.w,.s)
+            f.accelerate = held(.w)
+            f.brake = held(.s)
+            f.forward = axis(f.accelerate, f.brake)
+            f.moving = f.accelerate || f.brake
             f.sideways=c.aircraft ? axis(held(.d),held(.a)):0
             f.steering=axis(held(.right) || (!c.aircraft && held(.d)),held(.left) || (!c.aircraft && held(.a)))
             f.steeringKeys=c.aircraft ? held(.left,.right):held(.a,.d,.left,.right)
@@ -90,6 +94,17 @@ enum NativeGameBindings {
         }
         return f
     }
+    /// PC automobile controls compare each pedal as an unsigned byte before combining them.
+    static func roadPedals(accelerate: Bool, brake: Bool, triggers: SIMD2<Float>) -> SIMD2<UInt8> {
+        func sample(_ digital: Bool, _ value: Float) -> UInt8 {
+            if digital { return 255 }
+            guard value.isFinite else { return 0 }
+            return UInt8((min(1, max(0, value)) * 255).rounded())
+        }
+        let active = triggers.x > 0.05 || triggers.y > 0.05
+        return SIMD2(sample(accelerate, active ? triggers.x : 0), sample(brake, active ? triggers.y : 0))
+    }
+
     /// Hardware aim takes ownership on a hardware edge. A neutral keyboard or
     /// controller must not clear the independently toggled touch gun aim.
     static func cameraAimUpdate(held:Bool,previousHeld:Bool,melee:Bool,current:Bool)->Bool? {

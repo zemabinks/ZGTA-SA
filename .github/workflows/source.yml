@@ -103,6 +103,8 @@ jobs:
       - run: python3 tests/resources/smoke_native_indoor_population.py
       - run: python3 tests/resources/smoke_native_packed_model_headers.py
       - run: python3 tests/ui/smoke_native_installed_play_gate.py
+      - run: python3 tests/ui/smoke_native_controller_navigation.py
+      - run: python3 tests/vehicles/smoke_offline_parking_areas.py
       - run: python3 tests/combat/smoke_native_offline_action_time.py
       - run: python3 tests/combat/smoke_native_original_melee.py
       - run: python3 tests/combat/smoke_native_installed_firearms.py

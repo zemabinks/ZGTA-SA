@@ -7,7 +7,7 @@ class UIViewController {
     let view=FakeView();var viewIfLoaded:FakeView? {view};var presentedViewController:UIViewController?
     func present(_ vc:UIViewController,animated:Bool,completion:(()->Void)?=nil){presentedViewController=vc;completion?()}
 }
-final class ButtonInput {var isPressed=false;var value:Float {isPressed ? 1:0}}
+final class ButtonInput {var isPressed=false; var travel:Float=0; var value:Float {isPressed ? 1:travel}}
 final class Axis {var value:Float=0}
 final class StickInput {let xAxis=Axis(),yAxis=Axis()}
 final class DPad {let up=ButtonInput(),down=ButtonInput(),left=ButtonInput(),right=ButtonInput()}
@@ -56,10 +56,11 @@ enum NativeVehicleDynamics {
 final class Renderer {
     // RENDER_PAD_OWNER
     var installedGameplayFrameCompleted=true,health=100
+    var isPassenger=false
     var vehicleInput=NativeVehicleDynamics.Input()
     var airborneAxes:SIMD2<Double> { let input=vehicleInput; // AIRBORNE_AXES
     }
-    func move(forward:Float,sideways:Float,turn:Float,delta:Float,running:Bool,lookVertical:Float,lift:Float) {
+    func move(forward:Float,sideways:Float,turn:Float,delta:Float,running:Bool,lookVertical:Float,lift:Float,roadPedals:SIMD2<UInt8>?=nil) {
         let throttle=forward,steeringInput=max(-1,min(1,turn)),controlsEnabled=true,roadWetness:Float=0
         var input=NativeVehicleDynamics.Input()
         // RENDER_VEHICLE_INPUT
@@ -91,6 +92,7 @@ struct Link {let timestamp:Double}
 struct PollFrame {let allowed:Bool,forward:Float,sideways:Float,running:Bool,firing:Bool,horn:Bool,siren:Bool}
 final class Harness:UIViewController {
     enum InstalledWorld {case offline, multiplayer}
+    var sampledKeys=NativeSAMPInput.Frame()
     var installedWorld:InstalledWorld?
     var installedWorldReady=false,installedServerPlaced=false,waitingForInstalledPlay=false
     let worldLoading=Visibility()
@@ -121,7 +123,10 @@ final class Harness:UIViewController {
     // ACTUAL_POLL_OWNER
 }
 var checks=0
-func check(_ value:Bool,_ label:String){checks+=1;precondition(value,label)}
+func check(_ value:Bool,_ label:String) {
+    checks+=1
+    if !value { FileHandle.standardError.write(Data((label + "\n").utf8)); exit(1) }
+}
 // EXPECTED_HISTORICAL
 func setup()->(Harness,GCExtendedGamepad){let p=GCExtendedGamepad();GCController.attached=[GCController(p)];let h=Harness();h.resetControls();_ = h.poll();return(h,p)}
 func close(_ h:Harness){h.presentedViewController=nil}
@@ -180,6 +185,60 @@ if expectedHistorical {
         if !failures.isEmpty {
             FileHandle.standardError.write(Data((failures.joined(separator:"\n")+"\n").utf8))
             exit(1)
+        }
+    }
+    do {
+        let (h,p)=setup()
+        h.installedWorld = .offline; h.installedWorldReady=true; h.network.isReady=false
+        h.currentVehicle = Vehicle(id:"parked",code:"411"); h.context.mode = .vehicle("car")
+        let r=h.renderer!
+        func sample(_ gas:Int,_ brake:Int,_ label:String) {
+            _=h.poll()
+            let input=r.vehicleInput
+            let matches = input.accelerate == Double(gas)/255 && input.brake == Double(brake)/255 &&
+                abs(input.throttle - Double(gas-brake)/255) < 0.000001
+            check(matches, label)
+        }
+        let w=HID(rawValue:NativeGameBindings.Key.w.rawValue),s=HID(rawValue:NativeGameBindings.Key.s.rawValue)
+        h.gasPressed=true; h.brakePressed=true; sample(255,255,"Both touch pedals must reach the parked car")
+        h.gasPressed=false; h.brakePressed=false; h.heldKeys=[w,s]; sample(255,255,"W and S lost simultaneous pressure")
+        h.heldKeys=[w]; p.leftTrigger.travel=Float(150)/255; sample(255,150,"Mixed digital and analog threshold input")
+        h.heldKeys=[]; p.rightTrigger.travel=Float(151)/255; sample(151,150,"Unequal pad trigger travel lost")
+        p.leftTrigger.travel=Float(151)/255; sample(151,151,"Both triggers above original threshold")
+        h.brakePressed=true; sample(151,255,"Touch brake must retain independent controller gas")
+        h.brakePressed=false; p.rightTrigger.travel=0.01; p.leftTrigger.travel=0.02; sample(0,0,"Resting trigger noise")
+        p.rightTrigger.travel=1; GCController.attached=[]; sample(0,0,"Detached controller retained accelerator")
+        h.heldKeys=[s]; sample(0,255,"Keyboard reverse after disconnect")
+        h.gasPressed=true; h.presentedViewController=UIViewController(); _=h.poll()
+        check(r.vehicleInput.accelerate==nil && r.vehicleInput.brake==nil && r.vehicleInput.throttle==0,"Modal leaked held road pedals")
+        close(h); h.installedWorld=nil; h.network.isReady=true; _=h.poll()
+        check(r.vehicleInput.accelerate==nil && r.vehicleInput.brake==nil,"Non-installed destination acquired original pedals")
+        h.installedWorld = .multiplayer; h.installedServerPlaced=true
+        h.heldKeys=[]; h.brakePressed=true; h.gasPressed=true
+        sample(255,255,"Installed network driver lost simultaneous car pedals")
+        check(h.sampledKeys.keys == (8|32),"Legacy drive input lost an independently held pedal key")
+        h.gasPressed=false; sample(0,255,"Network driver's release stuck on accelerator")
+        check(h.sampledKeys.keys == 32,"Releasing accelerator cleared the wrong legacy key")
+        h.gasPressed=true; h.network.originalInputBlocked=true; _=h.poll()
+        check(r.vehicleInput.accelerate==nil && r.vehicleInput.brake==nil && h.sampledKeys.keys==0,"Frozen network driver sent pedals")
+        h.network.originalInputBlocked=false; h.installedServerPlaced=false; _=h.poll()
+        check(r.vehicleInput.accelerate==nil && h.sampledKeys.keys==0,"Unplaced multiplayer driver sent pedals")
+        h.installedServerPlaced=true; r.isPassenger=true; h.brakePressed=true; h.gasPressed=true; _=h.poll()
+        check(r.vehicleInput.accelerate==nil && r.vehicleInput.brake==nil,"Car passenger acquired the local driver's original pedals")
+        r.isPassenger=false; h.network.usesOriginalWorldProtocol=true; _=h.poll()
+        check(r.vehicleInput.accelerate==nil && r.vehicleInput.brake==nil && r.vehicleInput.throttle == -1,"Original browser protocol changed pedal semantics")
+        h.network.usesOriginalWorldProtocol=false; h.brakePressed=false; h.gasPressed=false
+        var mobileStick=NativeVirtualStickState()
+        let origin=CGPoint(x:60,y:60)
+        mobileStick.begin(at:origin,bounds:CGRect(x:0,y:0,width:120,height:120))
+        for axis:CGFloat in [0.049,0.05,0.051,-0.049,-0.05,-0.051] {
+            mobileStick.move(to:CGPoint(x:origin.x+axis*NativeVirtualStickState.travel,y:origin.y))
+            h.stick.value=mobileStick.value; _=h.poll()
+            check(abs(r.vehicleInput.steer-Double(axis))<0.000001 && NativeVehicleDynamics.carResponse(r.vehicleInput).steering != 0,
+                  "Held touch steering was lost at the controller deadzone")
+            h.gasPressed.toggle(); _=h.poll()
+            check(abs(r.vehicleInput.steer-Double(axis))<0.000001 && h.sampledKeys.leftRight == NativeSAMPInput.axis(Float(axis)),
+                  "Polling pedals erased a held mobile steering sample before the next touch move")
         }
     }
     do {
