@@ -298,10 +298,10 @@ final class NativeRawResourceStore {
             return try NativeISOExtraction.withCoordinatedRead(of: source) { coordinatedURL in
                 try operation.check()
                 let file = coordinatedURL.resolvingSymlinksInPath()
-                let before = try self.sourceStamp(file)
+                let before = try NativeISOSourceFileStamp.read(at: file)
                 guard before.size<=64*1024*1024*1024 else{throw Failure.invalid("The original source exceeds the supported ISO size")}
                 let sourceID: String
-                if let identifiedISO, identifiedISO.stamp == before {
+                if let identifiedISO, identifiedISO.stamp == before.file {
                     sourceID = identifiedISO.sha256
                     update(.init(phase:"Using verified original ISO", completedFiles:1, totalFiles:1,
                                  completedBytes:before.size, totalBytes:before.size, currentPath:sourceName))
@@ -313,7 +313,7 @@ final class NativeRawResourceStore {
                     }
                     sourceID = identified.1
                 }
-                guard try self.sourceStamp(file)==before else{throw Failure.invalid("The ISO changed while it was being identified")}
+                guard try before.hasSameContents(as: NativeISOSourceFileStamp.read(at: file)) else{throw Failure.invalid("The ISO changed while it was being identified")}
                 var catalogue=try self.loadCatalogue()
                 guard catalogue.sources[sourceID] != nil || catalogue.sources.count<128 else{throw Failure.invalid("Raw resource storage has reached its supported source count")}
                 if let id=catalogue.sources[sourceID]{
@@ -357,7 +357,7 @@ final class NativeRawResourceStore {
                         guard stamp.size == Int64(item.bytes) else { throw Failure.invalid("Raw resource size mismatch: " + item.path) }
                         return PendingRadio.File(path: storedPath, group: item.group, source: Int(item.source.rawValue), stamp: stamp)
                     }
-                    guard Self.validRadioPaths(records.map(\.path)), try self.sourceStamp(file) == before else {
+                    guard Self.validRadioPaths(records.map(\.path)), try before.hasSameContents(as: NativeISOSourceFileStamp.read(at: file)) else {
                         throw Failure.invalid("The original radio selection or ISO changed during extraction.")
                     }
                     let pending = PendingRadio(generation: id, sourceID: sourceID, sourceName: sourceName,
@@ -374,7 +374,7 @@ final class NativeRawResourceStore {
                     resources.append(.init(path:storedPath,bytes:actual.0,sha256:actual.1,group:item.group,source:Int(item.source.rawValue)))
                     done+=actual.0;update(.init(phase:"Checking extracted raw resources",completedFiles:index+1,totalFiles:members.count,completedBytes:done,totalBytes:total,currentPath:item.path))
                 }
-                guard try self.sourceStamp(file)==before else{throw Failure.invalid("The original ISO changed during extraction; retry with an unchanged source")}
+                guard try before.hasSameContents(as: NativeISOSourceFileStamp.read(at: file)) else{throw Failure.invalid("The original ISO changed during extraction; retry with an unchanged source")}
                 let receipt=Receipt(schema:1,profile:"zgta-raw-resources-v1",selectionIdentity:self.extractor.identity,sourceID:sourceID,sourceBytes:before.size,sourceName:sourceName,contentID:Self.contentID(resources),resources:resources)
                 try JSONEncoder().encode(receipt).write(to:stage.appendingPathComponent("raw-resources.json"),options:.atomic)
                 _=try self.receipt(at:stage,sourceID:sourceID);try operation.check()
@@ -632,11 +632,4 @@ final class NativeRawResourceStore {
         }
     }
     private func commit(_ catalogue:Catalogue)throws{try JSONEncoder().encode(catalogue).write(to:root.appendingPathComponent("catalogue.json"),options:.atomic)}
-    private func sourceStamp(_ url: URL) throws -> NativeRawResourceFileStamp {
-        var info = stat()
-        guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size > 0 else {
-            throw Failure.invalid("A readable regular original ISO file is required")
-        }
-        return NativeRawResourceFileStamp(info)
-    }
 }

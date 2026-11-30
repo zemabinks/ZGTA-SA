@@ -572,7 +572,7 @@ enum NativeISOGeographicSection {
         }
 
         func matches(_ saved: ResumeSource) throws -> Bool {
-            if stamp.file != nil, saved.stamp == stamp { return true }
+            if let file = stamp.file, saved.stamp.file == file, saved.stamp.sharesLegacyIdentity(with: stamp) { return true }
             if let expected = saved.sha256, saved.stamp.size == stamp.size {
                 return try contentHash() == expected
             }
@@ -876,7 +876,7 @@ enum NativeISOGeographicSection {
             progress("Reading pedestrian movement and population settings from your original disc…")
             catalog = try NativeISOAvatarInstallation.addingHeadingRates(to: previous, from: iso, scratch: work, cancellation: cancellation)
         }
-        guard try Section.sourceStamp(iso) == stamp else { throw fail("The selected disc changed during the character update.") }
+        try stamp.validateRead(Section.sourceStamp(iso), "The selected disc changed during the character update")
         guard var index = try JSONSerialization.jsonObject(with: original) as? [String: Any] else { throw fail("Invalid original world index.") }
         index["pedestrianCatalog"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(catalog))
         let header = try JSONSerialization.data(withJSONObject: index, options: [.sortedKeys, .withoutEscapingSlashes])
@@ -1001,7 +1001,7 @@ enum NativeISOGeographicSection {
             }
             manifest.population = try manifest.population?.updatingFreeRoamDeclarations(from: population) ?? population
         }
-        guard try Section.sourceStamp(iso) == sourceStamp else { throw fail("The selected disc changed during the combat update.") }
+        try sourceStamp.validateRead(Section.sourceStamp(iso), "The selected disc changed during the combat update")
         guard var document = try JSONSerialization.jsonObject(with: original) as? [String: Any] else { throw fail("Invalid saved world index.") }
         if let (avatar, weapons) = updatedCombat {
             document["avatarBytes"] = avatar.count
@@ -1569,7 +1569,7 @@ enum NativeISOGeographicSection {
             }
             return (primary, remaining, avatar)
         }
-        guard try Section.sourceStamp(iso) == stamp else { throw fail("The selected ISO changed during map installation.") }
+        try stamp.validateRead(Section.sourceStamp(iso), "The selected ISO changed during map installation")
         let plan = AssemblyPlan(primary: primary, neighbors: neighbors, avatar: avatar)
         if completeExterior {
             progress("Saving the converted world for installation…")
@@ -1758,9 +1758,7 @@ enum NativeISOGeographicSection {
                 progress("Extracting the original world archive · \(percent)%")
             }
         guard let checkpoint else { return try convert(NativeISOArchiveModel(archive: extracted)) }
-        guard try Section.sourceStamp(iso) == source else {
-            throw fail("The selected ISO changed during extraction of the original world archive.")
-        }
+        try source.validateRead(Section.sourceStamp(iso), "The selected ISO changed during extraction of the original world archive")
         let saved = checkpoint.appendingPathComponent(exteriorArchiveName)
         guard Darwin.rename(extracted.path, saved.path) == 0 else { throw posixError() }
         var info = stat()
@@ -1779,12 +1777,7 @@ enum NativeISOGeographicSection {
             guard fd >= 0 else { throw posixError() }
             let input = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
             defer { try? input.close() }
-            var info = stat()
-            guard fstat(fd, &info) == 0 else { throw posixError() }
-            let original = NativeRawResourceFileStamp(info)
-            guard info.st_mode & S_IFMT == S_IFREG, stamp.file == original else {
-                throw fail("The selected ISO changed before it could be identified.")
-            }
+            try stamp.validateRead(NativeISOSourceFileStamp.read(fd), "The selected ISO changed before it could be identified")
             var remaining = stamp.size
             var hash = SHA256()
             while remaining > 0 {
@@ -1793,15 +1786,10 @@ enum NativeISOGeographicSection {
                 try autoreleasepool { hash.update(data: try Section.exact(count, from: input)) }
                 remaining -= UInt64(count)
             }
-            guard fstat(fd, &info) == 0 else { throw posixError() }
-            guard NativeRawResourceFileStamp(info) == original else {
-                throw fail("The selected ISO changed while it was being identified.")
-            }
+            try stamp.validateRead(NativeISOSourceFileStamp.read(fd), "The selected ISO changed while it was being identified")
             return hash.finalize().map { String(format: "%02x", $0) }.joined()
         }
-        guard try Section.sourceStamp(iso) == stamp else {
-            throw fail("The selected ISO changed while it was being identified.")
-        }
+        try stamp.validateRead(Section.sourceStamp(iso), "The selected ISO changed while it was being identified")
         try check(cancellation)
         return digest
     }

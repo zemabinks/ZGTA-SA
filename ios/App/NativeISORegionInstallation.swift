@@ -551,7 +551,7 @@ enum NativeISORegionInstallation {
             if let avatar, !(1...17 * 1024 * 1024).contains(avatar.count) { throw fail("Installed walking avatar exceeds the regional resource budget.") }
             return models
         }
-        guard try sourceStamp(url) == before else { throw fail("The source ISO changed during installation. Select the disc image again.") }
+        try before.validateRead(sourceStamp(url), "The source ISO changed during installation. Select the disc image again")
         try check()
         let index = Index(schema: avatar == nil ? 2 : 3, placementPath: world.placementPath, models: records,
                           avatarBytes: avatar?.count, avatarSHA256: avatar.map(digest))
@@ -708,7 +708,7 @@ enum NativeISORegionInstallation {
             models = try NativeISOArchiveModel.withExtractedArchive(from: url, image: .interiors, stagingParent: output,
                 cancellation: cancellation, convertRoom)
         }
-        guard try sourceStamp(url) == stamp else { throw fail("The source ISO changed during interior conversion.") }
+        try stamp.validateRead(sourceStamp(url), "The source ISO changed during interior conversion")
         let schema = models.contains(where: { $0.payloadOwner != nil }) ? 5 : 4
         let index = Index(schema: schema, placementPath: original.firstPlacement, models: models, avatarBytes: nil, avatarSHA256: nil,
                           interiorArea: original.area, interiorArrival: entrance.exit, houseDoors: doors)
@@ -930,23 +930,43 @@ enum NativeISORegionInstallation {
         return region
     }
 
-    struct Stamp: Codable, Equatable {
+    struct Stamp: Codable {
         let size: UInt64
         let volume: UInt64
         let inode: UInt64
         let modification: Date
         let file: NativeRawResourceFileStamp?
+        // Only a live read compares the filesystem's write generation. Resume
+        // records retain their original format and content-hash verification.
+        private enum CodingKeys: String, CodingKey { case size, volume, inode, modification, file }
+        var dataVersion: NativeISOSourceFileStamp.DataVersion?
 
-        init(size: UInt64, volume: UInt64, inode: UInt64, modification: Date, file: NativeRawResourceFileStamp? = nil) {
+        init(size: UInt64, volume: UInt64, inode: UInt64, modification: Date, file: NativeRawResourceFileStamp? = nil,
+             dataVersion: NativeISOSourceFileStamp.DataVersion? = nil) {
             self.size = size
             self.volume = volume
             self.inode = inode
             self.modification = modification
             self.file = file
+            self.dataVersion = dataVersion
         }
 
         func sharesLegacyIdentity(with other: Stamp) -> Bool {
             size == other.size && volume == other.volume && inode == other.inode && modification == other.modification
+        }
+
+        func validateRead(_ other: Stamp, _ message: String) throws {
+            guard let otherFile = other.file else { throw fail(message + " (missing file identity).") }
+            try validateRead(.init(file: otherFile, version: other.dataVersion), message)
+        }
+
+        func validateRead(_ other: NativeISOSourceFileStamp, _ message: String) throws {
+            guard let file else { throw fail(message + " (missing file identity).") }
+            let original = NativeISOSourceFileStamp(file: file, version: dataVersion)
+            guard original.hasSameContents(as: other) else {
+                let fields = original.changedFields(comparedTo: other).joined(separator: ", ")
+                throw fail(message + " (" + fields + ").")
+            }
         }
     }
     static func sourceStamp(_ url: URL) throws -> Stamp {
@@ -954,16 +974,15 @@ enum NativeISORegionInstallation {
             // Bind resume records to the file the extractor actually opens.
             let source = file.resolvingSymlinksInPath()
             let attrs = try FileManager.default.attributesOfItem(atPath: source.path)
-            var info = stat()
-            guard lstat(source.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-                  let bytes = attrs[.size] as? NSNumber, bytes.int64Value > 0, let volume = attrs[.systemNumber] as? NSNumber,
+            let selection = try NativeISOSourceFileStamp.read(at: source)
+            guard let bytes = attrs[.size] as? NSNumber, let volume = attrs[.systemNumber] as? NSNumber,
                   let inode = attrs[.systemFileNumber] as? NSNumber,
-                  let modified = attrs[.modificationDate] as? Date, info.st_size == bytes.int64Value,
-                  UInt64(UInt32(bitPattern: info.st_dev)) == volume.uint64Value, UInt64(info.st_ino) == inode.uint64Value else {
+                  let modified = attrs[.modificationDate] as? Date, selection.size == bytes.int64Value,
+                  UInt64(selection.file.device) == volume.uint64Value, selection.file.inode == inode.uint64Value else {
                 throw fail("Could not identify the selected disc image.")
             }
             return Stamp(size: bytes.uint64Value, volume: volume.uint64Value, inode: inode.uint64Value,
-                         modification: modified, file: NativeRawResourceFileStamp(info))
+                         modification: modified, file: selection.file, dataVersion: selection.version)
         }
     }
     static func digest(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }

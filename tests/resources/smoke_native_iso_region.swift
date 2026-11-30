@@ -3,9 +3,30 @@ import Foundation
 
 @main private enum RegionCheck {
     private enum Failure: Error { case check(String) }
+    private static func checkSourceRecord(_ source: URL) throws {
+        typealias Section = NativeISORegionInstallation
+        let stamp = try Section.sourceStamp(source)
+        let encoded = try JSONEncoder().encode(stamp)
+        var fields = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
+        guard Set(fields.keys) == Set(["size", "volume", "inode", "modification", "file"]) else {
+            throw Failure.check("Live filesystem version leaked into a persisted resume record")
+        }
+        let current = try JSONDecoder().decode(Section.Stamp.self, from: encoded)
+        fields.removeValue(forKey: "file")
+        let legacy = try JSONDecoder().decode(Section.Stamp.self, from: JSONSerialization.data(withJSONObject: fields))
+        guard current.file == stamp.file, legacy.file == nil, legacy.sharesLegacyIdentity(with: stamp),
+              current.sharesLegacyIdentity(with: stamp) else { throw Failure.check("Existing resume identity changed") }
+        try stamp.validateRead(Section.sourceStamp(source), "An unchanged disc failed verification")
+    }
+
     static func main() throws {
         guard CommandLine.arguments.count == 3 else { throw Failure.check("Supply the original PC ISO and its models/gta3.img") }
         let source = URL(fileURLWithPath: CommandLine.arguments[1])
+        try checkSourceRecord(source)
+        if CommandLine.arguments[2] == "--source-record-only" {
+            print("PASS coordinated live disc identity and both persisted source-record formats")
+            return
+        }
         try ISOModelInstallCheck.run(source: source)
         try ArchiveModelCheck.run(archiveURL: URL(fileURLWithPath: CommandLine.arguments[2]))
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("zgta-region-test-\(UUID())", isDirectory: true)

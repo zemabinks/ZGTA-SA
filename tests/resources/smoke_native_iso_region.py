@@ -20,9 +20,14 @@ ROOT = Path(__file__).resolve().parents[2]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("iso", type=Path)
-    parser.add_argument("archive", type=Path)
+    parser.add_argument("archive", type=Path, nargs="?")
+    parser.add_argument("--source-record-only", action="store_true",
+                        help="Check coordinated source identity and resume-record compatibility without importing an ISO")
     args = parser.parse_args()
-    iso, archive = args.iso.resolve(strict=True), args.archive.resolve(strict=True)
+    if (args.archive is None) != args.source_record_only:
+        parser.error("Supply an archive for region import or use --source-record-only to inspect the source")
+    iso = args.iso.resolve(strict=True)
+    archive = "--source-record-only" if args.source_record_only else str(args.archive.resolve(strict=True))
     subprocess.run(["python3", "build_installer_bridge.py", "--platform", "host"], cwd=ROOT, check=True)
     out = ROOT / "local-only/research/iso-model-install"
     out.mkdir(parents=True, exist_ok=True)
@@ -35,7 +40,7 @@ def main():
         snapshot = [shutil.copyfile(ROOT / path, Path(temporary) / Path(path).name) for path in sources]
         command += snapshot + links + ["-o", str(binary)]
         subprocess.run(command, cwd=ROOT, check=True)
-        subprocess.run([str(binary), str(iso), str(archive)], cwd=ROOT, check=True)
+        subprocess.run([str(binary), str(iso), archive], cwd=ROOT, check=True)
 
 
 if __name__ == "__main__":

@@ -69,6 +69,76 @@ private func extract(_ store:NativeRawResourceStore,_ source:URL)->Result<Native
     var result:Result<NativeRawResourceStore.Snapshot,Error>?
     _=store.extractISO(source,progress:{_ in}){result=$0};wait{result != nil};return result!
 }
+
+private func checkDiscSourceChanges(in folder: URL) throws {
+    typealias Stamp = NativeISOSourceFileStamp
+    let source = folder.appendingPathComponent("provider.iso")
+    let bytes = Data(repeating: 0x41, count: 4096)
+    try bytes.write(to: source)
+    let initial = try Stamp.read(at: source)
+    var original = stat()
+    check(lstat(source.path, &original) == 0, "Initial fixture stat failed")
+    var tag: UInt8 = 0
+    let touchMetadata = {
+        tag += 1
+        guard setxattr(source.path, "org.zgta.fixture", &tag, 1, 0, 0) == 0 else { throw FixtureError.failed }
+    }
+    try touchMetadata()
+    let tagged = try Stamp.read(at: source)
+    check(initial.file != tagged.file && initial.changedFields(comparedTo: tagged) == ["metadata change time"],
+          "The fixture did not reproduce a ctime-only provider metadata change")
+    check(try Data(contentsOf: source) == bytes, "Tagging modified the fixture data")
+    let strict = Stamp(file: initial.file, version: nil)
+    check(strict.hasSameContents(as: strict) && !strict.hasSameContents(as: Stamp(file: tagged.file, version: nil)),
+          "Volumes without write generations must retain strict stamp checks")
+    if initial.version?.generation ?? 0 > 0 {
+        check(initial.hasSameContents(as: tagged), "Tagging unchanged media invalidated its data generation")
+        let store = NativeRawResourceStore(root: folder.appendingPathComponent("provider-store"),
+                                           extractor: fixtureExtractor(Counter(), requireRead: touchMetadata))
+        check(try extract(store, source).get().sourceID == sha(bytes), "Provider tagging prevented raw extraction")
+        let reader = try FileHandle(forReadingFrom: source)
+        let mapping = mmap(nil, bytes.count, PROT_READ, MAP_PRIVATE, reader.fileDescriptor, 0)
+        check(mapping != MAP_FAILED && mapping!.load(as: UInt8.self) == 0x41, "Could not read the private mapping")
+        let readOnly = try Stamp.read(reader.fileDescriptor)
+        munmap(mapping, bytes.count)
+        try reader.close()
+        check(tagged.hasSameContents(as: readOnly), "A read-only APFS mapping invalidated the file")
+    }
+    let writer = try FileHandle(forWritingTo: source)
+    try writer.write(contentsOf: Data([0x42]))
+    let times = [original.st_atimespec, original.st_mtimespec]
+    check(times.withUnsafeBufferPointer { utimensat(AT_FDCWD, source.path, $0.baseAddress, 0) } == 0,
+          "Could not restore fixture modification time")
+    let edited = try Stamp.read(at: source)
+    check(edited.file.size == initial.file.size && edited.file.modifiedSeconds == initial.file.modifiedSeconds &&
+          edited.file.modifiedNanoseconds == initial.file.modifiedNanoseconds && !initial.hasSameContents(as: edited),
+          "Equal size and restored mtime masked an in-place edit")
+    if initial.version?.generation ?? 0 > 0 {
+        check(initial.changedFields(comparedTo: edited).contains("write generation"), "Missing write-generation diagnostic")
+        try writer.seek(toOffset: 0)
+        try writer.write(contentsOf: Data([0x41]))
+        check(try Data(contentsOf: source) == bytes, "Fixture failed to restore original contents")
+        check(try !initial.hasSameContents(as: Stamp.read(at: source)), "A transient write was missed")
+        let fd = open(source.path, O_RDWR)
+        check(fd >= 0, "Cannot open mapping fixture")
+        defer { Darwin.close(fd) }
+        let writable = mmap(nil, bytes.count, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0)
+        check(writable != MAP_FAILED, "Could not map fixture")
+        let mapped = try Stamp.read(fd)
+        munmap(writable, bytes.count)
+        check(mapped.version?.generation == 0 && !mapped.hasSameContents(as: mapped),
+              "An invalid writable-mapping generation was trusted")
+    }
+    try writer.close()
+    try bytes.write(to: source, options: .atomic)
+    let replaced = try Stamp.read(at: source)
+    check(initial.file.inode != replaced.file.inode && !initial.hasSameContents(as: replaced) &&
+          initial.changedFields(comparedTo: replaced).contains("inode"), "A byte-identical replacement was trusted")
+    let replacementStore = NativeRawResourceStore(root: folder.appendingPathComponent("replaced-store"),
+        extractor: fixtureExtractor(Counter(), requireRead: { try bytes.write(to: source, options: .atomic) }))
+    if case .success = extract(replacementStore, source) { preconditionFailure("Replacement during extraction was published") }
+    check(replacementStore.snapshot.sourceID == nil, "Failed replacement published a raw source")
+}
 private func active(_ root:URL)throws->(String,URL,NativeRawResourceStore.Receipt){
     let json=try JSONSerialization.jsonObject(with:Data(contentsOf:root.appendingPathComponent("catalogue.json"))) as! [String:Any]
     let source=json["activeSourceID"] as! String,generation=(json["sources"] as! [String:String])[source]!
@@ -99,6 +169,7 @@ private final class RawService:NativeGameFilesRawService{
 @main struct RawResourceSmoke{
     static func main()throws{
         let folder=URL(fileURLWithPath:CommandLine.arguments[1]),source=folder.appendingPathComponent("authored.iso"),other=folder.appendingPathComponent("other.iso")
+        try checkDiscSourceChanges(in: folder)
         try Data("authored source identity, not an original game ISO".utf8).write(to:source);try Data("different authored source".utf8).write(to:other)
         let root=folder.appendingPathComponent("raw-store"),count=Counter(),factory=fixtureExtractor(count)
         let store=NativeRawResourceStore(root:root,extractor:factory)
