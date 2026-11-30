@@ -13,6 +13,7 @@ final class NativeGameCamera {
         let pitch: Float
         let hidesPlayer: Bool
         let aimSource: SIMD3<Float>?
+        var up = SIMD3<Float>(0, 0, 1)
     }
     struct Foot {
         var position: SIMD3<Float>
@@ -51,6 +52,7 @@ final class NativeGameCamera {
         var heightAboveRoad: Float = 0
         /// Original model ped_frontseat frame in local GTA axes.
         var eye: SIMD3<Float>?
+        var passenger = false
     }
     /// Optional passive diagnostics. This reports observed inputs and results;
     /// it does not apply controls, choose a view, or affect camera integration.
@@ -441,7 +443,7 @@ final class NativeGameCamera {
             let direction = Self.normalized(Self.double(frame.target)-source)
             actual = Frame(source: Self.float(source),target: frame.target,verticalFov: frame.verticalFov,
                 heading: Float(atan2(direction.x,direction.y)),pitch: Float(asin(Self.clamp(direction.z,-1,1))),
-                hidesPlayer: frame.hidesPlayer,aimSource: frame.aimSource)
+                hidesPlayer: frame.hidesPlayer,aimSource: frame.aimSource,up: frame.up)
         } else {shakeGain = 0}
         if let observer,let geometry=vehicleTraceGeometry {
             func array(_ v:SIMD3<Float>)->[Float]{[v.x,v.y,v.z]}
@@ -462,6 +464,16 @@ final class NativeGameCamera {
     private func processVehicle(_ input: Vehicle,delta: Float,look: String? = nil) -> Frame? {
         guard delta.isFinite, delta >= 0, Self.finite(input.position), Self.finite(input.forward), Self.finite(input.right),
               Self.finite(input.moveSpeed), Self.finite(input.turnSpeed), input.up.map(Self.finite) ?? true else { return nil }
+        let manual = carLook
+        defer { carLook = .zero }
+        // These body-mounted views need the installed model and its live pose,
+        // independent of any follow-camera tuning table.
+        if table == nil, usesInstalledWorldProfile, Self.isAirOrWater(input.kind),
+           vehicleView == 4 || vehicleView == 5 {
+            guard vehicleView != 4 || input.eye.map(Self.finite) == true else { return nil }
+            return cockpit(input, kind: input.kind, step: Double(delta) * 50, manual: manual,
+                           look: look, fov: vehicleView == 4 ? 60 : 70, installedBodyView: true)
+        }
         let kind: String
         let p: [Double], desiredDistance: Double, defaultAngle: Double
         if let table {
@@ -480,8 +492,7 @@ final class NativeGameCamera {
         let step = Double(delta)*50,position = Self.double(input.position),forward = Self.double(input.forward),right = Self.double(input.right)
         let move = Self.double(input.moveSpeed),turn = Self.double(input.turnSpeed),up = input.up.map(Self.double)
         let maxX = Double(input.bounds.maxX),minY = Double(input.bounds.minY),maxZ = Double(input.bounds.maxZ)
-        let ground = kind == "car" || kind == "bike",manual = carLook
-        defer { carLook = .zero }
+        let ground = kind == "car" || kind == "bike"
         carDistance = carDistance < desiredDistance ? min(desiredDistance,carDistance+0.12*step) : max(desiredDistance,carDistance-0.12*step)
         var center = position
         var slope = defaultAngle
@@ -583,7 +594,10 @@ final class NativeGameCamera {
         }
         return vehicleFrame(source: finalSource,target: target,around: around,fov: carFov)
     }
-    private func cockpit(_ input: Vehicle,kind: String,step: Double,manual: SIMD2<Double>,look: String?,fov: Double) -> Frame? {
+    static func isAirOrWater(_ kind: String) -> Bool {
+        kind == "heli" || kind == "plane" || kind == "boat"
+    }
+    private func cockpit(_ input: Vehicle,kind: String,step: Double,manual: SIMD2<Double>,look: String?,fov: Double,installedBodyView: Bool = false) -> Frame? {
         let position = Self.double(input.position),forward = Self.double(input.forward),right = Self.double(input.right)
         let up = input.up.map(Self.double) ?? Self.normalized(simd_cross(right,forward))
         if vehicleView == 6 {
@@ -609,12 +623,19 @@ final class NativeGameCamera {
         let local: SIMD3<Double>
         if vehicleView == 5 && kind != "bike" {
             local = SIMD3(0,(bounds.max.map{Double($0.y)} ?? -Double(bounds.minY))-0.15,0.45*Double(bounds.maxZ))
+        } else if installedBodyView, let seat = input.eye {
+            // PC vehicle first person is centred on the longitudinal seat
+            // position. A multiplayer passenger keeps their assigned seat.
+            local = SIMD3(input.passenger ? Double(seat.x) : 0, Double(seat.y) + 0.08, Double(seat.z) + 0.62)
         } else if let eye = input.eye { local = Self.double(eye)+SIMD3(0,0.12,0.62) }
         else { local = SIMD3(-0.4*Double(bounds.maxX),-0.05*Double(bounds.minY),0.7*Double(bounds.maxZ)) }
-        let source = position+right*local.x+forward*local.y+up*local.z
+        var source = position+right*local.x+forward*local.y+up*local.z
+        if installedBodyView && vehicleView == 4 && kind == "boat" { source.z += 0.5 }
         let across = forward*cos(yaw)-right*sin(yaw)
         let direction = across*cos(cockpitPitch)+up*sin(cockpitPitch)
-        return vehicleFrame(source: source,target: source+direction*10,around: source,fov: fov)
+        var result = vehicleFrame(source: source,target: source+direction*10,around: source,fov: fov)
+        if installedBodyView { result.up = Self.float(up) }
+        return result
     }
     private func vehicleFrame(source: SIMD3<Double>,target: SIMD3<Double>,around: SIMD3<Double>,fov: Double) -> Frame {
         var source = source

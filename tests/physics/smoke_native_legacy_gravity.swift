@@ -9,7 +9,7 @@ private func check(_ v:Bool,_ label:String)throws {checks+=1;if !v{throw Failed.
 private func near(_ a:Double,_ b:Double,_ tolerance:Double,_ label:String)throws {
     try check(a.isFinite && b.isFinite && abs(a-b)<=tolerance,"\(label): \(a), expected \(b)")
 }
-private struct CameraFrame {var source=SIMD3<Float>.zero,target=SIMD3<Float>(0,1,0)}
+private struct CameraFrame {var source=SIMD3<Float>.zero,target=SIMD3<Float>(0,1,0),up=SIMD3<Float>(0,0,1)}
 private struct FollowCameraBoundary {
     var resets=0
     mutating func resetFoot(heading:Float,pitch:Float){resets+=1}

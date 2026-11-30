@@ -45,7 +45,7 @@ struct CameraInstalledSection {
                 let maxX:Float,minY:Float,maxZ:Float
                 let minimum:SIMD3<Float>,maximum:SIMD3<Float>
             }
-            struct Configuration {let origin:Double}
+            struct Configuration {let origin:Double; var kind = "car"}
             let bounds:Bounds,configuration:Configuration
         }
         let physics:Physics
@@ -183,6 +183,13 @@ final class CameraAdapterHarness {
             try check(installed.kind=="car" && installed.bounds.maxX==installedBounds.maxX && installed.heightAboveRoad==0.55,
                       "Installed passenger camera must use its verified vehicle bounds and origin")
             try near(installed.position,column(m,3),"Installed camera applied the model origin to its shared root again")
+            for kind in ["boat", "plane", "heli"] {
+                h.installedSection = .init(roadCars: ["900": .init(physics: .init(bounds: installedBounds,
+                    configuration: .init(origin: 0.55, kind: kind)))])
+                let passenger = h.nativeCameraVehicle()!
+                try check(passenger.kind == kind, "Installed passenger lost the boat/aircraft camera class")
+                try installedBodyViews(passenger, passenger: true)
+            }
             h.installedSection=nil
 
             // Preserve the owned-driver fast path despite stale passenger data.
@@ -194,6 +201,12 @@ final class CameraAdapterHarness {
             let driver=h.nativeCameraVehicle()!;try check(driver.kind=="heli" && driver.wheels==0,"owned driver path changed")
             try near(driver.position,stored.position,"driver position changed");try near(driver.moveSpeed,stored.moveSpeed,"driver velocity changed")
             try near(driver.turnSpeed,stored.turnSpeed,"driver angular velocity changed");try near(driver.eye!,stored.eye!,"driver eye changed")
+            for kind in ["boat", "plane", "helicopter"] {
+                h.vehicleKind = kind
+                let actual = h.nativeCameraVehicle()!
+                try installedBodyViews(actual, passenger: false)
+            }
+
 
             // Actual shared-frame parked-body query with explicit physics storage.
             h.groundVehicle!.owned=nil;h.driving=false;h.remotePlayers=[]
@@ -215,6 +228,32 @@ final class CameraAdapterHarness {
         }catch{
             let result:[String:Any]=["status":"FAIL","checks":checks,"failure":(error as? Failure)?.message ?? String(describing:error)]
             print(String(data:try! JSONSerialization.data(withJSONObject:result,options:[.sortedKeys]),encoding:.utf8)!);exit(1)
+        }
+    }
+    static func installedBodyViews(_ input: NativeGameCamera.Vehicle, passenger: Bool) throws {
+        let camera = NativeGameCamera(persistViews: false)
+        camera.setInstalledWorldProfile(true)
+        let seat = input.eye!, up = input.up!
+        for view in [4, 5] {
+            camera.setVehicleView(view)
+            guard let frame = camera.followVehicle(input, delta: 1/60) else {
+                throw Failure(message: "Installed cockpit/bumper returned no render frame")
+            }
+            var expected = input.position
+            if view == 4 {
+                expected += input.right * (passenger ? seat.x : 0) + input.forward * (seat.y + 0.08) + up * (seat.z + 0.62)
+                if input.kind == "boat" { expected.z += 0.5 }
+                let lens = Float(2 * atan(0.75 * tan(Double.pi / 6)) * 180 / Double.pi)
+                try check(abs(frame.verticalFov - lens) < 0.0001, "Installed cockpit lens")
+            } else {
+                expected += input.forward * (input.bounds.max!.y - 0.15) + up * (0.45 * input.bounds.maxZ)
+            }
+            try near(frame.source, expected, "Installed eye did not follow vehicle model")
+            try near(simd_normalize(frame.target - frame.source), input.forward, "Installed body pitch")
+            try near(frame.up, up, "Installed body roll")
+            let looked = camera.followVehicle(input, delta: 1/60, look: "left")!
+            try near(simd_normalize(looked.target - looked.source), -input.right, "Body-relative left look")
+            try near(looked.source, expected, "A glance moved the body anchor")
         }
     }
 }

@@ -6332,7 +6332,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             let kind: String, bounds: NativeGameCamera.Bounds, heightAboveRoad: Float
             if let definition = installedSection?.roadCars[activeVehicleModel]?.physics {
                 let box = definition.bounds
-                kind = "car"
+                let installedKind = definition.configuration.kind
+                kind = NativeGameCamera.isAirOrWater(installedKind) ? installedKind : "car"
                 bounds = .init(maxX: box.maxX, minY: box.minY, maxZ: box.maxZ, min: box.minimum, max: box.maximum)
                 heightAboveRoad = Float(definition.configuration.origin)
             } else if let definition = cameraVehicleDefinitions[activeVehicleModel] {
@@ -6343,7 +6344,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             } else { return nil }
             return .init(kind:kind,position:column(3),forward:column(1),right:column(0),up:column(2),
                 moveSpeed:frame.velocity/50,turnSpeed:frame.angularVelocity/50,wheels:4,
-                bounds:bounds,heightAboveRoad:heightAboveRoad,eye:eye)
+                bounds:bounds,heightAboveRoad:heightAboveRoad,eye:eye,passenger:true)
         }
         if let value = groundVehicle?.cameraFrame {
             return NativeGameCamera.Vehicle(kind: vehicleKind == "helicopter" ? "heli" : vehicleKind == "bicycle" ? "bike" : vehicleKind,
@@ -6367,7 +6368,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var legacyGravity:Float?
     func receiveLegacyGameplay(_ event:NativeSAMPGameplayCommands.Event) {
         let now=ProcessInfo.processInfo.systemUptime
-        let seed=legacyCameraSample?.pose ?? gameCameraFrame.map{NativeSAMPGameCamera.Pose(eye:$0.source,target:$0.target)}
+        let seed=legacyCameraSample?.pose ?? gameCameraFrame.map{NativeSAMPGameCamera.Pose(eye:$0.source,target:$0.target,up:$0.up)}
         let revision=legacyGameCamera.followRevision
         do {
             guard try legacyGameCamera.apply(event,at:now,seed:seed) else{return}
@@ -7138,7 +7139,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let defaultDistance: Float = driving ? 11 : 4.5
         let fallbackEye = camera+SIMD3<Float>(-sin(heading)*defaultDistance,-cos(heading)*defaultDistance,driving ? 4.5 : 2.4)
         let normal=NativeSAMPGameCamera.Pose(eye:gameCameraFrame?.source ?? fallbackEye,
-            target:gameCameraFrame?.target ?? (camera+SIMD3(sin(heading)*2,cos(heading)*2,1.2)))
+            target:gameCameraFrame?.target ?? (camera+SIMD3(sin(heading)*2,cos(heading)*2,1.2)),
+            up:gameCameraFrame?.up ?? SIMD3(0,0,1))
         var owner=legacyGameCamera
         do {
             let sampled=try owner.sample(at:now,normal:normal,subjectProvider:{[weak self] subject,mode in
