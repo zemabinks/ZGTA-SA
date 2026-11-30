@@ -125,6 +125,8 @@ struct RemotePlayer {
     var passive = false
     /// Server-owned weapon skill levels for a streamed legacy player.
     var weaponSkills: [UInt16] = []
+    /// Present only for legacy sync, whose camera direction arrives separately from movement.
+    var legacyAimYaw: Float?
     var swimState:Int { let base=action&63;return (10...16).contains(base) ? base-9:0 }
     var burning:Bool {action&64 != 0}
 }

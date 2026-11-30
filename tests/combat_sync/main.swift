@@ -57,5 +57,62 @@ var shot=try Codec.serverBullet(b).value
 shot.origin=SIMD3(20001,0,0);try reject("origin norm limit"){_=try Codec.bullet(shot)}
 shot.origin = .zero;shot.hitType = .player;shot.hitID=12;shot.offset=SIMD3(1001,0,0);try reject("target offset norm limit"){_=try Codec.bullet(shot)}
 shot.hitType = .none;shot.hitID = .max;shot.offset=SIMD3(20001,0,0);try reject("miss offset norm limit"){_=try Codec.bullet(shot)}
-let report:[String:Any]=["status":"PASS","checks":checks,"officialAimRecords":goldens["aim"]!.count,"officialBulletRecords":goldens["bullet"]!.count,"scope":"Exact wire codecs only. No live server, animation, shot damage or retail timing acceptance."]
+// Capture the displayed Z-up camera, preserving the original 4:3 FOV
+// convention on an ultrawide viewport and a distinct pedestrian look pitch.
+let sourceEye = SIMD3<Float>(1,2,5)
+let sourceTarget = sourceEye + SIMD3<Float>(3,4,0)
+let ordinaryFOV = Float(2 * atan(0.75 * tan(70.0 * Double.pi / 360)) * 180 / Double.pi)
+func capture(_ clip: Int, _ reloading: Bool, aspect: Double = 16.0/9.0) -> Codec.Aim? {
+    Codec.captureAim(mode:53,eye:sourceEye,target:sourceTarget,lookPitch:-0.4,verticalFOV:ordinaryFOV,
+                     aspect:aspect,clip:clip,reloading:reloading)
+}
+let recorded = capture(2,false)!
+try require(recorded.front == SIMD3(0.6,0.8,0) && recorded.position == sourceEye && recorded.aimZ == -0.4, "Capture camera front, position, and independent actor look pitch")
+try require(recorded.zoom == 63 && recorded.aspectRatio == 198 && capture(2,false,aspect:2.16)?.aspectRatio == 255, "Decode base zoom and representable aspect ratio")
+try require([capture(0,false),capture(1,false),capture(99,false),capture(0,true)].map { $0!.weaponState } == [0,1,2,3], "Classify original ammunition state")
+try require(capture(0,false,aspect:.nan) == nil, "Reject a nonfinite viewport")
+try require(Codec.captureAim(mode:4,eye:sourceEye,target:sourceEye,lookPitch:0,verticalFOV:50,aspect:1,clip:0,reloading:false) == nil, "Reject a zero camera direction")
+// Exercise the actual installed camera. Orbiting on foot and looking through
+// the sniper sight place the camera at different points in GTA world space.
+let gameCamera = NativeGameCamera(persistViews: false)
+gameCamera.setInstalledWorldProfile(true)
+let feet = SIMD3<Float>(34,-10,8)
+for (mode, weapon, pitch) in [(UInt8(4), 0, Float(0)), (53, 22, 0.4), (7, 34, -0.4)] {
+    gameCamera.resetFoot(heading: 0.7, pitch: pitch)
+    let foot = NativeGameCamera.Foot(position: feet, weapon: weapon, aiming: weapon != 0,
+        sight: gameCamera.sightForWeapon(weapon), planarSpeed: 0)
+    for _ in 0..<30 { _ = gameCamera.followFoot(foot, delta: 1/60) }
+    guard let frame = gameCamera.followFoot(foot, delta: 1/60),
+          let sample = Codec.captureAim(mode: mode, eye: frame.source, target: frame.target, lookPitch: pitch,
+              verticalFOV: frame.verticalFov, aspect: 19.5/9, clip: 2, reloading: false) else {
+        throw Regression.failed("No view from installed gameplay camera")
+    }
+    let received = try Codec.clientAim(Codec.aim(sample))
+    try require(received.position == frame.source && received.position != feet, "Network camera position replaced by actor feet")
+    try require(received.aimZ == pitch && received.cameraMode == mode && received.aspectRatio == 255, "Lost native camera state")
+    let direction = frame.target - frame.source
+    let length = sqrt(direction.x * direction.x + direction.y * direction.y + direction.z * direction.z)
+    try require(abs(received.front.z - direction.z / length) < 0.00001, "Native camera pitch disagrees with displayed view")
+    try require(frame.hidesPlayer == (mode == 7), "Installed camera sight state lost")
+}
+let sender = Codec.AimSender()
+var sentAims:[Codec.Aim] = []
+func publish(_ time:Double, _ generation:UInt64, _ value:Codec.Aim, accepted:Bool = true) {
+    sender.update(now:time,session:generation,milliseconds:30,sample:{value},send:{ data in
+        sentAims.append(try! Codec.clientAim(data))
+        return accepted
+    })
+}
+publish(1,1,recorded,accepted:false)
+publish(1.01,1,recorded)
+publish(1.04,1,recorded)
+publish(1.08,1,recorded)
+try require(sentAims.count == 2 && sentAims.allSatisfy { $0 == recorded }, "Cadence limits repeated rejected sends")
+publish(2.05,1,recorded)
+publish(2.051,2,recorded)
+try require(sentAims.count == 4, "Resend stationary aim to a new stream window and connection")
+sender.reset()
+publish(2.052,2,capture(0,true)!)
+try require(sentAims.last?.weaponState == 3 && sentAims.count == 5, "Spawn reset publishes even when camera is unchanged")
+let report:[String:Any]=["status":"PASS","checks":checks,"officialAimRecords":goldens["aim"]!.count,"officialBulletRecords":goldens["bullet"]!.count,"scope":"Published packet layouts, camera capture math and sender cadence. Live gameplay and retail comparisons are separate."]
 print(String(data:try JSONSerialization.data(withJSONObject:report,options:[.sortedKeys]),encoding:.utf8)!)

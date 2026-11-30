@@ -19,7 +19,7 @@ import time
 from tests.resources.smoke_native_actor_selection import extract
 
 ROOT=Path(__file__).resolve().parents[2]
-NAMES=['NativeSAMPProtocol','NativeSAMPGameplayCommands','NativeSAMPClient','NativeSAMPWorldConnection',
+NAMES=['NativeSAMPProtocol','NativeSAMPCombatSync','NativeSAMPGameplayCommands','NativeSAMPClient','NativeSAMPWorldConnection',
        'NativeConnectionRecovery','NativeSAMPSkinCatalog','NativeSAMPVehicleCoordinates','NativeActorSelection']
 
 
@@ -50,7 +50,7 @@ def main():
         end=re.search(r'^        (?:case |default:)',function[at+len(marker):],re.M)
         assert end,name
         return function[at:at+len(marker)+end.start()]
-    cases='\n'.join(case(name)for name in ['class','spawnInfo','spawn','weapon'])
+    cases='\n'.join(case(name)for name in ['class','spawnInfo','spawn','weapon','sampLocalIdentity'])
     methods='\n\n'.join(extract(vc,marker)for marker in ['private func showLegacyClass(',
         'private func refreshLegacySpawnInfo(', 'private var legacyClassArtworkReady:', 'private func legacyClassCanSpawn(',
         'private func legacyClassMessage(', 'private func updateLegacyClassAdmission(', 'private func actorSelectionChanged(',
@@ -92,6 +92,15 @@ def main():
             # solely to reproduce RPC68 expose no skill events or metadata.
             source = source.replace('    struct Player {', '    struct Player {\n        var weaponSkills: [UInt16] = []', 1)
             source = source.replace('    var onClass:', '    var onLocalWeaponSkills: (([UInt16]) -> Void)?\n    var onClass:', 1)
+        if label == 'historical-negative' and 'var onLocalIdentity:' not in source:
+            source = source.replace('    var onClass:', '    var onLocalIdentity: ((UInt16?) -> Void)?\n    var onClass:', 1)
+        if label == 'historical-negative' and 'var onRemoteBullet:' not in source:
+            # The historical client emits no combat packets. These inert fields
+            # let the current adapter reproduce the unrelated RPC68 failure.
+            source = source.replace('    struct Player {',
+                '    struct Player {\n        var aimPitch: Float?; var aimYaw: Float = 0; var shotCount = 0', 1)
+            source = source.replace('    var onClass:',
+                '    var onRemoteBullet: ((NativeSAMPCombatSync.Remote<NativeSAMPCombatSync.Bullet>, Bool) -> Void)?\n    var onClass:', 1)
         if 'var onSpawnInfo:' not in source:
             # Unused API compatibility only: historical RPC68 still calls its
             # exact original onClass branch. This member is never invoked.

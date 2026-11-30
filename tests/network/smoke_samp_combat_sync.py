@@ -21,7 +21,8 @@ OUT=ROOT/'local-only/research/samp-combat/tests'
 def main():
     OUT.mkdir(parents=True,exist_ok=True)
     source=REFERENCE.read_text()
-    names=['ios/App/NativeSAMPProtocol.swift','ios/App/NativeSAMPCombatSync.swift','tests/combat_sync/main.swift','tests/combat_sync/reference.cpp','tests/network/smoke_samp_combat_sync.py']
+    runtime=['ios/App/'+name+'.swift' for name in ('ServerAddress','NativeGameCamera','NativeSAMPProtocol','NativeSAMPCombatSync')]
+    names=runtime+['tests/combat_sync/main.swift','tests/combat_sync/reference.cpp','tests/network/smoke_samp_combat_sync.py']
     frozen={name:(ROOT/name).read_bytes()for name in names}
     packets='\n'.join(balanced(source,'struct '+name)+';'for name in ['PlayerAimSync','PlayerBulletSync'])
     shim='''#pragma once
@@ -44,7 +45,8 @@ bool readFLOAT(float&){return false;}bool readVEC3(Vector3&){return false;}bool 
         work=Path(temporary);(work/'reference.hpp').write_text(shim+packets)
         subprocess.run(['xcrun','clang++','-std=c++17','-O1','-I',str(work),str(ROOT/'tests/combat_sync/reference.cpp'),'-o',str(work/'reference')],check=True)
         with(work/'goldens.json').open('w')as output:subprocess.run([str(work/'reference')],stdout=output,check=True)
-        command=['xcrun','swiftc','-O','-module-cache-path',str(OUT/'modules'),str(ROOT/'ios/App/NativeSAMPProtocol.swift'),str(ROOT/'ios/App/NativeSAMPCombatSync.swift'),str(ROOT/'tests/combat_sync/main.swift'),'-o',str(work/'verify')]
+        command=['xcrun','swiftc','-whole-module-optimization','-j','1','-Onone','-module-cache-path',str(OUT/'modules'),
+                 *[str(ROOT/name) for name in runtime],str(ROOT/'tests/combat_sync/main.swift'),'-o',str(work/'verify')]
         built=subprocess.run(command,capture_output=True,text=True);(OUT/'compile.log').write_text(built.stdout+built.stderr)
         if built.returncode:raise RuntimeError(built.stdout+built.stderr)
         result=subprocess.run([str(work/'verify'),str(work/'goldens.json')],capture_output=True,text=True)

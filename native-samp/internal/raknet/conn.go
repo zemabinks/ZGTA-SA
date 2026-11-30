@@ -61,6 +61,9 @@ var (
 	ErrEncryption      = errors.New("raknet: failed to initialize encryption")
 	ErrBanned          = errors.New("raknet: connection banned")
 	ErrInvalidPassword = errors.New("raknet: invalid password")
+
+	ErrReliableAcknowledgement = fmt.Errorf("%w: reliable message unacknowledged after %d attempts", ErrClosed, maxResendAttempts)
+	ErrReliableResend          = fmt.Errorf("%w: failed to retransmit reliable message", ErrClosed)
 )
 
 type outbound struct {
@@ -190,9 +193,9 @@ func (c *Conn) WriteChannel(ctx context.Context, payload []byte, reliability Rel
 	select {
 	case c.send <- request:
 	case <-c.disconnect:
-		return ErrClosed
+		return c.writeCloseReason()
 	case <-c.done:
-		return ErrClosed
+		return c.writeCloseReason()
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -200,9 +203,9 @@ func (c *Conn) WriteChannel(ctx context.Context, payload []byte, reliability Rel
 	case e := <-r:
 		return e
 	case <-c.disconnect:
-		return ErrClosed
+		return c.writeCloseReason()
 	case <-c.done:
-		return ErrClosed
+		return c.writeCloseReason()
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -365,6 +368,8 @@ func (c *Conn) run(password string) {
 					if p.attempts >= maxResendAttempts {
 						if !readySent {
 							c.ready <- fmt.Errorf("%w: reliable packet retry limit", ErrHandshake)
+						} else {
+							c.setTerminalError(ErrReliableAcknowledgement)
 						}
 						return
 					}
@@ -375,6 +380,8 @@ func (c *Conn) run(password string) {
 					if err != nil {
 						if !readySent {
 							c.ready <- err
+						} else {
+							c.setTerminalError(ErrReliableResend)
 						}
 						return
 					}
@@ -518,6 +525,24 @@ func (c *Conn) closeReason() error {
 	}
 	return ErrClosed
 }
+
+// A write on a finished connection has historically matched ErrClosed.
+// Keep that contract and expose the same terminal reason to the read and write
+// loops, either of which can reach the bridge's terminal event first.
+type closedWriteError struct{ error }
+
+func (e closedWriteError) Is(target error) bool {
+	return target == ErrClosed || errors.Is(e.error, target)
+}
+
+func (c *Conn) writeCloseReason() error {
+	reason := c.closeReason()
+	if errors.Is(reason, ErrClosed) {
+		return reason
+	}
+	return closedWriteError{reason}
+}
+
 func (c *Conn) deliver(payload []byte) bool {
 	select {
 	case c.recv <- append([]byte(nil), payload...):

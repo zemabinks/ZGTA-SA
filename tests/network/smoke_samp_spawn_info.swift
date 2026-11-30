@@ -60,6 +60,7 @@ final class Artwork{var status=NativeSAMPArtworkSession.Status(phase:.idle)}
 final class Label{var text:String?}
 final class AdmissionRenderer{
     let selection=NativeActorSelection()
+    var legacyLocalPlayerID: UInt16?, identityAtLastSpawn: UInt16?
     var actorSelectionState:NativeActorSelection.State?{selection.state}
     var ready=Set([0,7,287,20001,20003]),skin=7,requests=[Int](),spawns=0,cancels=0
     var position=SIMD3<Float>(10,20,30),heading:Float=0
@@ -69,7 +70,7 @@ final class AdmissionRenderer{
     }
     func complete(_ skin:Int){guard let request=selection.state?.request,request.skin==skin else{return};ready.insert(skin);self.skin=skin;_=selection.applied(request,nativeSkin:skin,sourceIdentity:"authored-source")}
     func cancelActorSelection(){cancels+=1;selection.cancel()}
-    func legacySpawned(generation:UInt64?){spawns+=1}
+    func legacySpawned(generation:UInt64?){spawns+=1;identityAtLastSpawn=legacyLocalPlayerID}
 }
 final class WeaponBoundary{
     var weapons=[24:50],resets=0,readies=0,gives=0
@@ -286,6 +287,35 @@ class ClassOwner{
         try initialize(client, expectedState: .stopped)
         try check(client.state == .stopped && RecordedTransport.rpcIDs.filter { $0 == 128 }.count == beforeRequest,
                   "A reentrant skill callback issued a stale class request")
+        // The actual InitGame client/adapter and GVC identity case must agree
+        // before the spawn renderer starts. A pre-existing class and its DL
+        // resources survive this metadata notification.
+        try check(ui.renderer!.identityAtLastSpawn == 7, "The normal spawn renderer started without the local player ID")
+        adapter.onEvent = { event in events.append(event); ui.receive(event) }
+        ui.legacyClassSkin = 287
+        let artwork = Artwork()
+        ui.legacyArtwork = artwork
+        let priorCancels = ui.renderer!.cancels
+        try initialize(client)
+        try check(ui.renderer!.legacyLocalPlayerID == 7 && ui.legacyClassSkin == 287 &&
+                  ui.legacyArtwork === artwork && ui.renderer!.cancels == priorCancels,
+                  "InitGame identity slew class selection or world/artwork readiness")
+        client.disconnect()
+        try check(ui.renderer!.legacyLocalPlayerID == nil, "Disconnect retained the previous local player ID")
+        var identityChanges: [UInt16?] = []
+        adapter.onEvent = { event in
+            ui.receive(event)
+            if event["t"] as? String == "sampLocalIdentity" {
+                let id = event["id"] as? UInt16
+                identityChanges.append(id)
+                if id != nil { client.disconnect() }
+            }
+        }
+        let requestsBeforeIdentity = RecordedTransport.rpcIDs.filter { $0 == 128 }.count
+        try initialize(client, expectedState: .stopped)
+        try check(identityChanges == [7, nil] && ui.renderer!.legacyLocalPlayerID == nil &&
+                  RecordedTransport.rpcIDs.filter { $0 == 128 }.count == requestsBeforeIdentity,
+                  "An identity observer retired the session but InitGame resumed its old class request")
         // HISTORICAL_PRESENTATION_CHECK
         client.disconnect()
     }

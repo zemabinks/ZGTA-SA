@@ -19,6 +19,22 @@ second-hand drawing use the selected profile for each character. Focused tests
 used all 37 original firearm rows and the retained installed clip library.
 Physical-device and direct retail comparisons remain open.
 
+The renderer now gets its local player ID directly when the server initializes
+the game. It previously expected the raw packet after the network client had
+already handled it. The corrected path retains class and downloaded-model state
+and clears the ID on disconnect. Both protocol profiles passed an initialization,
+spawn and disconnect regression.
+
+On the same owned server, a second native network client received aim changes,
+release and a shot from each protocol profile. The native app samples camera
+position, direction and projection from the same displayed frame. Tests cover
+the installed on-foot, pistol and scoped camera. Confirming touch input against
+the receiving peer and observing its return shot on screen are still open.
+
+Transport errors now distinguish running out of reliable-send attempts from a
+failed retransmission. Real local sockets exercised both paths. The earlier
+Simulator disconnect still needs a trace with the revised transport.
+
 ## Saved world startup
 
 The world loader now checks each newly declared model against the installed

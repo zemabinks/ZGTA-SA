@@ -94,7 +94,7 @@ jobs:
           cache: false
       - name: Test legacy multiplayer packet and player lifecycle
         run: |
-          python3 build_samp_transport.py --platform host
+          python3 build_samp_transport.py --platform host --test
           python3 tests/network/smoke_samp_lifecycle.py
       - name: Test offline gameplay saves
         run: |

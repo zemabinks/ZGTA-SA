@@ -179,6 +179,14 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
             self.pendingServerEnter=(id,seat,self.client.gameplayGeneration,false);self.flushServerEnter()
         }
         client.onExit = { [weak self]in self?.pendingServerEnter=nil;self?.onEvent?(["t":"exitForced"]) }
+        client.onRemoteBullet = { [weak self] remote, usesFootMarker in
+            self?.onEvent?(["t": "sampBullet", "bullet": remote, "usesFootMarker": usesFootMarker])
+        }
+        client.onLocalIdentity = { [weak self] id in
+            var event: [String: Any] = ["t": "sampLocalIdentity"]
+            event["id"] = id
+            self?.onEvent?(event)
+        }
         client.onLocalWeaponSkills = { [weak self] levels in
             self?.onEvent?(["t": "weaponSkills", "levels": levels])
         }
@@ -245,6 +253,9 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 // action numbers have different meanings in the browser protocol.
                 row.crouching = vehicleID == nil && p.action == 1
                 row.weaponSkills = p.weaponSkills
+                row.aim = p.aimPitch
+                row.legacyAimYaw = p.aimYaw
+                row.shotCount = p.shotCount
                 if passengerSeat == nil { row.kit = vehicle?.flightKit }
                 if let passengerSeat {
                     row.ridingVehicleID = vehicleID.map(String.init)

@@ -86,6 +86,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var legacyOverlay:NativeSAMPTextDrawOverlay?
     private weak var legacyDialog:NativeSAMPDialogController?
     private var legacySelection=false,legacyClassIndex=0
+    private let legacyAimSender = NativeSAMPCombatSync.AimSender()
     private var legacyKeys:UInt16=0
     private var legacyAxes=SIMD2<Int16>.zero
     private var legacySpecialKeys:UInt8=0
@@ -1949,6 +1950,13 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
 
     private func receiveLegacyEvent(_ event:[String:Any]) {
         switch event["t"]as?String {
+        case "sampLocalIdentity":
+            renderer?.legacyLocalPlayerID = event["id"] as? UInt16
+        case "sampBullet":
+            if let bullet = event["bullet"] as? NativeSAMPCombatSync.Remote<NativeSAMPCombatSync.Bullet>,
+               let usesFootMarker = event["usesFootMarker"] as? Bool {
+                renderer?.receiveLegacyShot(bullet, usesFootMarker: usesFootMarker)
+            }
         case "weaponSkills":
             if let levels = event["levels"] as? [UInt16] { applyLegacyWeaponSkills(levels) }
         case "class":
@@ -1969,6 +1977,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             renderer?.receiveLegacyGameplay(command)
             if network.serverInputBlocked{resetControls()}
         case "spawn":
+            legacyAimSender.reset()
             legacyClassSkin=nil;renderer?.cancelActorSelection();updateLegacyClassAdmission()
             renderer?.legacySpawned(generation:network.sampGameplayGeneration)
             weapons.resetClientWeapons();weapons.setClientWeaponReady(true)
@@ -1990,11 +1999,6 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             default:break};updateWeaponHUD()
         case "rpc":
             guard let id=event["id"]as?Int,let byte=UInt8(exactly:id),let data=event["data"]as?Data,let bits=event["bits"]as?Int else{return}
-            if byte==139 {
-                legacyClassSkin=nil;renderer?.cancelActorSelection();updateLegacyClassAdmission()
-                renderer?.clearLegacyWorld();renderer?.legacyLocalPlayerID=(network.legacy as?NativeSAMPWorldConnection)?.client.localID
-                _=legacyArtwork?.reset()
-            }
             if legacyArtwork?.receive(id:byte,data:data)==true{return}
             do {
                 let rpc=NativeSAMPProtocol.RPC(id:byte,data:data,bits:bits)
@@ -3144,6 +3148,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let legacyClient=(network.legacy as?NativeSAMPWorldConnection)?.client
         if active, let legacyClient {
             legacyClient.syncWeaponSlots(now: link.timestamp, snapshot: weapons.legacyWeaponSlotSnapshot)
+            if legacyClient.state == .spawned, !legacyClient.spectating {
+                let generation = legacyClient.gameplayGeneration
+                legacyAimSender.update(now: link.timestamp, session: generation, milliseconds: legacyClient.weaponMilliseconds,
+                    sample: { self.renderer?.legacyAimSample(clip: self.weapons.rounds, reloading: self.weapons.reloading) },
+                    send: { legacyClient.send($0, reliability: 7, channel: 1) && legacyClient.gameplayGeneration == generation })
+            }
         }
         let positionInterval=legacyClient.map{Double(currentVehicle != nil ? $0.carMilliseconds:$0.footMilliseconds)/1000} ?? (network.legacy != nil ? 0.03:0.2)
         if network.isReady, link.timestamp - lastNetwork >= positionInterval-0.000001 {

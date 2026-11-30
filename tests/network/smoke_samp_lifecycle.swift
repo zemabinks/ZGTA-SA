@@ -5,9 +5,9 @@ var checks=0
 func check(_ value:@autoclosure()->Bool,_ message:String){checks+=1;precondition(value(),message)}
 func payload(_ fill:(inout NativeSAMPProtocol.Writer)->Void)->NativeSAMPProtocol.Writer{var w=NativeSAMPProtocol.Writer();fill(&w);return w}
 func rpc(_ client:NativeSAMPClient,_ id:UInt8,_ fill:(inout NativeSAMPProtocol.Writer)->Void)throws{try client.receive(NativeSAMPProtocol.rpc(id,payload(fill)))}
-func remoteFoot(_ id:UInt16,_ point:SIMD3<Float>,action:UInt32=0)->Data{
+func remoteFoot(_ id:UInt16,_ point:SIMD3<Float>,action:UInt32=0,keys:UInt16=0)->Data{
     var w=NativeSAMPProtocol.Writer();w.integer(207,size:1);w.integer(UInt32(id),size:2)
-    w.bit(false);w.bit(false);w.integer(0,size:2);w.vector(point)
+    w.bit(false);w.bit(false);w.integer(UInt32(keys),size:2);w.vector(point)
     for _ in 0..<4{w.bit(false)};for _ in 0..<3{w.integer(0,size:2)}
     w.integer(255,size:1);w.integer(24,size:1);w.integer(action,size:1);w.float(0);return w.data
 }
@@ -42,6 +42,11 @@ do {
         adapter.connect()
         check(client.state == .stopped && status.contains("verified original ISO"), "An unbound ISO session must not open the UDP socket")
         check(adapter.bindOriginalMetadata(skins: skins, coordinates: fleet), "The closed transport did not accept its verified metadata")
+        var remoteBullets: [(UInt16, NativeSAMPCombatSync.Bullet, Bool)] = []
+        adapter.onEvent = { event in
+            if let packet = event["bullet"] as? NativeSAMPCombatSync.Remote<NativeSAMPCombatSync.Bullet>,
+               let foot = event["usesFootMarker"] as? Bool { remoteBullets.append((packet.player,packet.value,foot)) }
+        }
         var visible: [RemotePlayer] = []
         adapter.onPlayers = { visible = $0 }
         try rpc(client,32) { w in
@@ -79,6 +84,38 @@ do {
                   "Original SA-MP foot state did not preserve duck, or turned an unrelated server action into swimming")
         }
         check(visible.first?.weaponSkills == changedSkills, "On-foot sync erased a server-owned skill")
+        let front = SIMD3<Float>(0.5,0.5,sqrt(0.5))
+        let aim = NativeSAMPCombatSync.Aim(cameraMode: 53,front: front,position: SIMD3(10,20,31),
+                                           aimZ: -0.3,zoom: 28,weaponState: 2,aspectRatio: 77)
+        let aimPacket = try NativeSAMPCombatSync.aim(aim,sender:17)
+        try client.receive(aimPacket)
+        check(visible.first?.aim == nil, "Camera sync alone left the character aiming")
+        try client.receive(remoteFoot(17,SIMD3(10,20,31),keys:128))
+        check(abs((visible.first?.aim ?? -10) + 0.3) < 0.0001 && abs((visible.first?.legacyAimYaw ?? 10) + .pi/4) < 0.0001,
+              "Remote look pitch was conflated with camera front, or relative yaw was incorrect")
+        let shot = NativeSAMPCombatSync.Bullet(hitType:.none,hitID:.max,origin:SIMD3(11,21,31),
+                                               position: SIMD3(11,41,25),offset:.zero,weapon:24)
+        let fired = try NativeSAMPCombatSync.bullet(shot,sender:17)
+        try client.receive(fired)
+        check(remoteBullets.count == 1 && remoteBullets[0].0 == 17 && remoteBullets[0].1 == shot && remoteBullets[0].2,
+              "The incoming physical shot was not attributed to its streamed sender")
+        check(visible.first?.shotCount == 1 && visible.first?.life == 100 && visible.first?.weapon == 24,
+              "A presentation-only shot changed another authority or missed the active weapon")
+        var other = shot
+        other.weapon = 22
+        try client.receive(NativeSAMPCombatSync.bullet(other,sender:17))
+        check(remoteBullets.count == 2 && !remoteBullets[1].2 && visible.first?.shotCount == 1,
+              "A late bullet animated a different held weapon")
+        try client.receive(remoteFoot(17,SIMD3(10,20,31),keys:0))
+        check(visible.first?.aim == nil && visible.first?.shotCount == 1,
+              "Releasing aim left a stale posture or replayed a shot")
+        for packet in [aimPacket,fired] {
+            do { try client.receive(Data(packet.dropLast())); preconditionFailure("Truncated combat packet accepted") }
+            catch NativeSAMPCombatSync.Failure.truncated {}
+        }
+        try client.receive(NativeSAMPCombatSync.bullet(shot,sender:987))
+        try client.receive(NativeSAMPCombatSync.aim(aim,sender:987))
+        check(remoteBullets.count == 2 && client.players[987] == nil, "An offstream packet fabricated a remote actor or bullet")
         try rpc(client,163) { $0.integer(17,size:2) }
         try rpc(client, 34) { w in w.integer(17,size:2); w.integer(3,size:4); w.integer(7,size:2) }
         check(client.players[17] == nil && visible.isEmpty, "Offstream skill update recreated a player")

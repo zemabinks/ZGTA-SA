@@ -33,6 +33,19 @@ final class NativeSAMPClient {
         var heading: Float = 0, pitch: Float = 0, roll: Float = 0
         var health = 100, armour = 0, weapon = 0
         var weaponSkills = NativeSAMPProtocol.defaultWeaponSkills
+        var footKeys: UInt16 = 0
+        var cameraFront: SIMD3<Float>?
+        var lookPitch: Float = 0
+        var shotCount = 0
+        var aimPitch: Float? {
+            guard occupancy == .onFoot, !serverReportedDeath, weapon != 0, footKeys & (128 | 4) != 0 else { return nil }
+            return lookPitch
+        }
+        var aimYaw: Float {
+            guard aimPitch != nil, let front = cameraFront, hypot(front.x, front.y) > 0.00001 else { return 0 }
+            let delta = heading - atan2(front.x, front.y)
+            return min(1.4, max(-1.4, atan2(sin(delta), cos(delta))))
+        }
         var velocity = SIMD3<Float>.zero
         var occupancy: VehicleOccupancy = .onFoot
         var vehicle: UInt16? {
@@ -59,6 +72,7 @@ final class NativeSAMPClient {
     // InitGame establishes our player ID. Keep only the latest value per slot.
     private var initialWeaponSkills: [UInt16: [UInt16]] = [:]
     private(set) var localID:UInt16?
+    var onLocalIdentity: ((UInt16?) -> Void)?
     private(set) var classCount=0,classIndex=0
     private(set) var footMilliseconds=30,carMilliseconds=30,weaponMilliseconds=30
     var onEnvironment:((Int?,Int?,Int?,Bool?)->Void)?
@@ -84,6 +98,7 @@ final class NativeSAMPClient {
     var onPosition:((SIMD3<Float>,Float?)->Void)?
     var onHeading:((Float)->Void)?
     var onPlayers:(([Player])->Void)?
+    var onRemoteBullet: ((NativeSAMPCombatSync.Remote<NativeSAMPCombatSync.Bullet>, Bool) -> Void)?
     var onVehicles:(([Vehicle])->Void)?
     var onVitals:((Int?,Int?)->Void)?
     /// Exact server RPC14/66 float values, separate from quantized sync bytes.
@@ -120,6 +135,7 @@ final class NativeSAMPClient {
     func disconnect(){
         timer?.cancel();timer=nil;if handle != 0{zgtasa_samp_close(handle);handle=0}
         resetWeaponReports()
+        let hadLocalIdentity = localID != nil
         joined=false;spawnRequested=false;spawnInfo=nil;localID=nil
         let hadLocalSkills = !localWeaponSkills.isEmpty
         localWeaponSkills.removeAll()
@@ -127,6 +143,7 @@ final class NativeSAMPClient {
         players.removeAll();roster.removeAll();vehicles.removeAll();receivedRPCs.removeAll()
         health=100;armour=0;preciseHealth=100;preciseArmour=0;lastQueuedCar=nil;gameplayGeneration &+= 1;gameplaySequence=0;controllable=true;spectating=false;gravity=nil
         let epoch=gameplayGeneration;setState(.stopped)
+        if hadLocalIdentity, gameplayGeneration == epoch { onLocalIdentity?(nil) }
         if hadLocalSkills, gameplayGeneration == epoch { onLocalWeaponSkills?([]) }
         guard gameplayGeneration==epoch else{return};onRoster?(nil)
         guard gameplayGeneration==epoch else{return};onGameplayCommand?(.init(generation:epoch,sequence:0,command:.reset))
@@ -308,6 +325,29 @@ final class NativeSAMPClient {
         case 34:
             guard !joined,data.count>=13 else{return};var r=try NativeSAMPProtocol.Reader(data.subdata(in:9..<13));let challenge=try r.integer(4)
             if send(try NativeSAMPProtocol.join(version:version,nickname:nickname,installationID:installationID,challenge:challenge)){joined=true;setState(.accepted)}
+        case 203:
+            let aim = try NativeSAMPCombatSync.serverAim(data)
+            guard aim.player != localID, var player = players[aim.player], !player.serverReportedDeath,
+                  player.occupancy == .onFoot else { return }
+            // AimZ is the ped's look pitch. The separate camera front supplies
+            // horizontal direction, even when the camera and arm elevations differ.
+            let pitch = min(Float.pi / 2, max(-Float.pi / 2, aim.value.aimZ))
+            guard player.cameraFront != aim.value.front || player.lookPitch != pitch else { return }
+            player.cameraFront = aim.value.front
+            player.lookPitch = pitch
+            players[aim.player] = player
+            if player.aimPitch != nil { publishedPlayers() }
+        case 206:
+            let bullet = try NativeSAMPCombatSync.serverBullet(data)
+            guard bullet.player != localID, var player = players[bullet.player], !player.serverReportedDeath else { return }
+            let usesFootMarker = player.occupancy == .onFoot && player.weapon == Int(bullet.value.weapon)
+            let generation = gameplayGeneration
+            if usesFootMarker {
+                player.shotCount += 1
+                players[player.id] = player
+            }
+            onRemoteBullet?(bullet, usesFootMarker)
+            if usesFootMarker, generation == gameplayGeneration { publishedPlayers() }
         case 207:try remoteFoot(data)
         case 200:try remoteCar(data)
         case 210:
@@ -357,6 +397,7 @@ final class NativeSAMPClient {
             // Initial gravity precedes outward class/state notifications.
             // Any outward callback may retire the connection reentrantly.
             gravity=intro.gravity;publishGameplay(.gravity(intro.gravity))
+            guard gameplayGeneration==epoch else{return};onLocalIdentity?(intro.id)
             guard gameplayGeneration==epoch else{return};onLocalWeaponSkills?(localWeaponSkills)
             guard gameplayGeneration==epoch else{return};publishedPlayers()
             guard gameplayGeneration==epoch else{return};publishedVehicles()
@@ -505,7 +546,9 @@ final class NativeSAMPClient {
         var r=try NativeSAMPProtocol.Reader(data);_=try r.integer(1);let id=UInt16(try r.integer(2))
         guard var player = players[id], !player.serverReportedDeath else { return }
         for _ in 0..<2{if try r.bit(){_=try r.integer(2)}}
-        _=try r.integer(2);let point=try r.vector(),q=try r.quaternion(),hp=try r.integer(1),weapon=Int(try r.integer(1))&63,action=Int(try r.integer(1)),velocity=try r.compressedVector()
+        let keys=UInt16(try r.integer(2));let point=try r.vector(),q=try r.quaternion(),hp=try r.integer(1),weapon=Int(try r.integer(1))&63,action=Int(try r.integer(1)),velocity=try r.compressedVector()
+        if player.occupancy != .onFoot { player.cameraFront = nil; player.lookPitch = 0 }
+        player.footKeys = keys
         player.position=point
         let angles=NativeSAMPProtocol.nativeAngles(q);player.heading=angles.heading;player.pitch=angles.pitch;player.roll=angles.roll
         func life(_ n:UInt32)->Int{n==15 ? 100:Int(n)*7}

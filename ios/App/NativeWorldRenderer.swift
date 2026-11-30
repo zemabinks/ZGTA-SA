@@ -531,6 +531,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private let legacyFollowCamera = NativeGameCamera(persistViews:false)
     private var legacyGameCamera = NativeSAMPGameCamera()
     private var legacyCameraSample:NativeSAMPGameCamera.Sample?
+    private var legacyNetworkCamera: (mode: UInt8, pose: NativeSAMPGameCamera.Pose, pitch: Float, fov: Float, aspect: Double)?
     private var legacyCameraSubject:NativeSAMPGameCamera.Subject?
     private var legacyCameraDiagnostics=Set<NativeSAMPGameCamera.Diagnostic>()
     var legacySpectating:Bool{legacyGameCamera.spectating}
@@ -1157,6 +1158,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             // Protection is current metadata, independent of buffered motion
             // and the sender clock used to suppress duplicate pose samples.
             presented.passive=player.passive
+            if let yaw = player.legacyAimYaw, player.weapon == presented.weapon {
+                presented.legacyAimYaw = yaw
+                presented.aim = player.aim
+                presented.shotCount = player.shotCount
+            }
             presented.weaponSkills = player.weaponSkills
             return presented
         }
@@ -2753,6 +2759,36 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         return aiming ? Double(cameraPitch):0
     }
     private var currentFootVelocity:SIMD3<Double> {character?.currentVelocity ?? lastFootVelocity}
+    func legacyAimSample(clip: Int, reloading: Bool) -> NativeSAMPCombatSync.Aim? {
+        guard !legacySpectating, let camera = legacyNetworkCamera else { return nil }
+        return NativeSAMPCombatSync.captureAim(mode: camera.mode, eye: camera.pose.eye, target: camera.pose.target,
+            lookPitch: camera.pitch, verticalFOV: camera.fov, aspect: camera.aspect, clip: clip, reloading: reloading)
+    }
+
+    private func legacyNetworkCameraMode() -> UInt8 {
+        if legacyCameraSample?.active == true { return 15 }
+        if driving {
+            switch gameCamera.vehicleViewName {
+            case "eye", "bumper": return 16
+            case "cinematic": return 15
+            default: return vehicleKind == "boat" ? 22 : vehicleKind == "train" ? 3 : 18
+            }
+        }
+        if aiming && canMaintainFootAim {
+            if gameCameraFrame?.hidesPlayer == true {
+                switch equippedWeapon {
+                case 34: return 7
+                case 35: return 8
+                case 36: return 51
+                case 43: return 46
+                default: break
+                }
+            }
+            return 53
+        }
+        return 4
+    }
+
     var currentWireVelocity:SIMD3<Float> {
         driving ? groundVehicle?.nativeLinearVelocity ?? .zero:SwiftRapierWorld.rapierToGTA(SIMD3<Float>(currentFootVelocity))
     }
@@ -2846,6 +2882,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             health<=0 || driving || swimming || climb != nil {acceptedStreamRay=nil}
     }
     func resetDisplayClock() {
+        legacyNetworkCamera = nil
         for event in remoteGunAudio.clear(){onRemoteGunAudio?(event)}
         weaponFlashes.clear()
         localShotVehicles.removeAll();localShotVehicleSource=nil
@@ -4676,6 +4713,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     /// owned vehicle without an exit animation, parking packet or side offset.
     /// The subsequent hello applies the self-hosted server's spawn policy.
     func resetMultiplayerSession() {
+        legacyNetworkCamera = nil
         localHitReaction.reset();footDeathKind=nil;pendingFootHit=nil
         setVehicleCouplingConnection(nil)
         discardOwnedVehicle()
@@ -5235,7 +5273,28 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     func receiveOriginalShot(_ row:[String:Any]) {
-        guard let packet=NativeHumanShots.Packet(row),let player=remotePlayers.first(where:{$0.id==packet.shooter})else{return}
+        guard let packet = NativeHumanShots.Packet(row) else { return }
+        receiveObservedShot(packet)
+    }
+
+    func receiveLegacyShot(_ remote: NativeSAMPCombatSync.Remote<NativeSAMPCombatSync.Bullet>, usesFootMarker: Bool) {
+        let shot = remote.value
+        let impact: NativeOrdinaryShot.Impact?
+        switch shot.hitType {
+        case .none: impact = nil
+        case .player: impact = .person
+        case .vehicle: impact = .car
+        case .object, .playerObject: impact = .world
+        }
+        let event = NativeOrdinaryShot.Event(weapon: Int(shot.weapon), origin: SIMD3<Double>(shot.origin),
+                                             end: SIMD3<Double>(shot.position), impact: impact)
+        let packet = NativeHumanShots.Packet(shooter: String(remote.player), observed: event,
+                                             target: shot.hitType == .player ? String(shot.hitID) : nil)
+        receiveObservedShot(packet, usesFootMarker: usesFootMarker)
+    }
+
+    private func receiveObservedShot(_ packet: NativeHumanShots.Packet, usesFootMarker: Bool = true) {
+        guard let player = remotePlayers.first(where: { $0.id == packet.shooter }) else { return }
         let now=riderMonotonicNow()
         let targetReady=packet.target.map{id in
             guard let target=remotePlayers.first(where:{$0.id==id}),target.code.hasPrefix("s"),
@@ -5243,7 +5302,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             return owner.0==actorName(code:target.code)
         } ?? false
         humanShots.observeStrike(packet,targetReady:targetReady,at:now)
-        guard let immediate=humanShots.receive(packet,footAppearance:player.code.hasPrefix("s"),at:now),
+        guard let immediate=humanShots.receive(packet,footAppearance:usesFootMarker && player.code.hasPrefix("s"),at:now),
               UIApplication.shared.applicationState == .active,view.window != nil else{return}
         ordinaryShotEffects.particles=particleEffects;ordinaryShotEffects.eye=SIMD3<Double>(audioEar)
         ordinaryShotEffects.shot(immediate.event,gunsmoke:false)
@@ -6073,6 +6132,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }catch{onStatus?("SERVER CAMERA COMMAND REJECTED: \(error)")}
     }
     func legacySpawned(generation:UInt64?) {
+        legacyNetworkCamera = nil
         _=try?legacyGameCamera.spawned(at:ProcessInfo.processInfo.systemUptime,generation:generation)
         legacyCameraSample=nil;legacyCameraSubject=nil;legacyCameraDiagnostics.removeAll();legacySpectatorAccumulator=0
     }
@@ -6607,6 +6667,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if let refreshSkin{_=setLegacySkin(refreshSkin)}
     }
     func clearLegacyWorld() {
+        legacyNetworkCamera = nil
         clearLegacyModels();legacyObjects.reset();legacyVirtualWorld=0;legacyLocalPlayerID=nil
     }
     /// Called only with protocol-verified cache receipts. Parsing remains off
@@ -6852,6 +6913,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
         }
         let eye=pose.eye,target=pose.target
+        // Keep the projection and camera mode from the same rendered frame.
+        // Input or a drawable resize can arrive before the network tick.
+        if legacyLocalPlayerID != nil, !legacySpectating, view.drawableSize.height > 0, view.drawableSize.width > 0,
+           installedSection == nil || usesInstalledGameplay || installedWalkSafeFeet != nil {
+            legacyNetworkCamera = (legacyNetworkCameraMode(), pose, Float(footWireAim ?? 0), cameraFov, Double(aspect))
+        } else {
+            legacyNetworkCamera = nil
+        }
         if legacyCameraSample?.active == true{loadNearby()}
         let viewMatrix = Self.lookAt(eye:eye,target:target,up:pose.up)
         let forward = -SIMD3(viewMatrix.columns.0.z,viewMatrix.columns.1.z,viewMatrix.columns.2.z)
@@ -7796,7 +7865,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                             down:$0.down != 0,life:Double($0.life))})
                     let state=NativeRemoteFootAnimation.Snapshot(position:SIMD3<Double>(footPosition),heading:Double(player.heading),
                         velocity:SIMD3<Double>(player.velocity),movement:Double(player.movementRatio),airborne:player.airborne,crouching:player.crouching,
-                        weapon:player.weapon,weaponAnimation:skill.flatMap { installedWeaponAnimations[player.weapon]?[$0] },aim:player.aim.map(Double.init),action:player.action,shots:player.shotCount,life:Double(player.life),
+                        weapon:player.weapon,weaponAnimation:skill.flatMap { installedWeaponAnimations[player.weapon]?[$0] },aim:player.aim.map(Double.init),aimYaw:Double(player.legacyAimYaw ?? 0),action:player.action,shots:player.shotCount,life:Double(player.life),
                         armour:Double(player.armour),down:player.down,paused:player.paused,pitch:Double(player.pitch),roll:Double(player.roll),script:player.scriptAnimation,
                         nearFlooredTarget:groundContext,struck:humanShots.recentStrike(player.id,at:riderTime).map{
                             .init(weapon:$0.weapon,origin:$0.origin,piece:$0.piece,atMilliseconds:$0.atMilliseconds)

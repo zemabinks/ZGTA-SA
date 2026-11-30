@@ -28,8 +28,8 @@ dff,txd=fixtures.assets()
 base_config=ROOT.parent/'ZGTA-SA-core-101/local-only/interop-openmp/release/Server/config.json'
 with tempfile.TemporaryDirectory(dir=out,prefix='snapshot-') as temporary:
     work=pathlib.Path(temporary);(work/'main.swift').write_bytes((ROOT/'tests/artwork_session/server.swift').read_bytes())
-    files=['NativeSAMPArtwork.swift','NativeSAMPArtworkSession.swift','NativeSAMPClient.swift','NativeSAMPProtocol.swift','NativeRenderWareDFF.swift','NativeRenderWareTXD.swift','NativeRenderWareModel.swift']
-    command=['xcrun','swiftc','-O','-module-cache-path','/private/tmp/zgtasa-core-swift-modules','-I',str(ROOT/'native-samp/include'),*[str(ROOT/'ios/App'/p) for p in files],str(work/'main.swift'),'-L',str(ROOT/('local-only/native-samp/macos-'+platform.machine())),'-lzgtasa_samp','-lresolv','-framework','CoreFoundation','-framework','Security','-o',str(work/'verify')]
+    files=['NativeSAMPArtwork.swift','NativeSAMPArtworkSession.swift','NativeSAMPClient.swift','NativeSAMPProtocol.swift','NativeSAMPGameplayCommands.swift','NativeSAMPCombatSync.swift','NativeRenderWareDFF.swift','NativeRenderWareTXD.swift','NativeRenderWareModel.swift']
+    command=['xcrun','swiftc','-O','-module-cache-path',str(out/'modules'),'-I',str(ROOT/'native-samp/include'),*[str(ROOT/'ios/App'/p) for p in files],str(work/'main.swift'),'-L',str(ROOT/('local-only/native-samp/macos-'+platform.machine())),'-lzgtasa_samp','-lresolv','-framework','CoreFoundation','-framework','Security','-o',str(work/'verify')]
     build=subprocess.run(command,capture_output=True,text=True);(out/'build.log').write_text(build.stdout+build.stderr)
     if build.returncode:raise SystemExit(build.stdout+build.stderr)
     reports=[]

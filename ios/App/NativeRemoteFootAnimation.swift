@@ -18,6 +18,7 @@ final class NativeRemoteFootAnimation {
         var weapon = 0
         var weaponAnimation: NativeFootWeaponAnimation?
         var aim: Double?
+        var aimYaw: Double = 0
         var action = 0
         var shots = 0
         var latestShots: Int?
@@ -196,7 +197,7 @@ final class NativeRemoteFootAnimation {
                 flight = nil
             }
         }
-        input.gun = aiming ? .init(pitch:state.aim ?? 0) : nil
+        input.gun = aiming ? .init(pitch:state.aim ?? 0,yaw:state.aimYaw) : nil
         input.guarding = feature == 28 || feature == 36;input.block = feature == 28
         if (10...16).contains(action),!state.riding {
             input.swim = .init(state:action-9,rate:state.movement,pitch:state.pitch)
