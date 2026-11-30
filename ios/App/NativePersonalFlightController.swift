@@ -13,6 +13,16 @@ final class NativePersonalFlightController {
     private(set) var worn=false
     private(set) var flying=false
     private var jetPitch=0.0,jetRoll=0.0,jetVertical=0.0,stopping=false
+    private var gamepadSteering = false
+    private var jetpackTargeting = false
+
+    /// An idle connected controller must not claim a touch or keyboard flight.
+    /// Retain the last active device so releasing a stick does not turn the pilot.
+    func updateJetpackSteering(gamepadActive: Bool, cameraActive: Bool, targeting: Bool) {
+        if gamepadActive { gamepadSteering = true }
+        else if cameraActive { gamepadSteering = false }
+        jetpackTargeting = targeting
+    }
     private(set) var heading=0.0
     private var velocity=V.zero
     private var x=0.0,y=0.0,open=false,up=false,down=false,brake=false
@@ -43,6 +53,8 @@ final class NativePersonalFlightController {
     }
     func wear(_ value:Bool) {
         worn=value;if !value {flying=false}
+        gamepadSteering = false
+        jetpackTargeting = false
         jetPitch=0;jetRoll=0;jetVertical=0;velocity = .zero
     }
     func dives(rising:Double,height:Double?)->Bool {chute==0 && !flying && rising < -10 && (height == nil || height!>20)}
@@ -126,14 +138,21 @@ final class NativePersonalFlightController {
     }
     private func jetpackStep(_ delta:Double,grounded:Bool,heading:Double,height:Double?,gravity:Double)->Step? {
         let ticks=50*delta
-        self.heading=Self.angle(self.heading+Self.clamp(Self.angle(heading-self.heading),-9*delta,9*delta))
+        let turnsWithStick = gamepadSteering && !jetpackTargeting && !grounded
+        if turnsWithStick {
+            // Moving the movement stick right turns clockwise in GTA's Z-up world.
+            // The flight solver uses the opposite yaw in its Y-up basis.
+            self.heading = Self.angle(self.heading - 2.5 * x * delta)
+        } else if (!grounded && !gamepadSteering) || x != 0 || y != 0 {
+            self.heading = Self.angle(self.heading + Self.clamp(Self.angle(heading - self.heading), -9 * delta, 9 * delta))
+        }
         let direction=axes
         stopping=brake && !grounded
         jetVertical=stopping ? 0:down ? -1:up || y != 0 ? 1:0
         let target = -1.309*y*(grounded ? 128.0/60*0.3515625:1)
         jetPitch=stopping ? jetPitch*pow(0.9,ticks):target+(jetPitch-target)*pow(0.9,ticks)
         if stopping {jetRoll=0}
-        else if x != 0 {jetRoll=Self.clamp(jetRoll+2.5*(x>0 ? 1:-1)*delta,-1,1)}
+        else if !turnsWithStick && x != 0 {jetRoll=Self.clamp(jetRoll+2.5*(x>0 ? 1:-1)*delta,-1,1)}
         else {jetRoll=abs(jetRoll)<=5*delta ? 0:jetRoll-5*(jetRoll>0 ? 1:-1)*delta}
         // Ambient gravity is server-controlled; nominal, full, strafe and
         // braking thrust keep their independent original tuning below.

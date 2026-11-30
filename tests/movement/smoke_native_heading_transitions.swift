@@ -23,6 +23,38 @@ import simd
         facing.driving=true;facing.setLegacyPlayerFacing(-1);precondition(facing.actorHeading==active)
         facing.driving=false;facing.climb=1;facing.setLegacyPlayerFacing(-1);precondition(facing.actorHeading==active)
         checks+=6
+        // In the PC jetpack task a neutral grounded pilot keeps their facing.
+        // Airborne gamepad steering uses the left stick for yaw. The right
+        // stick can orbit independently, including after the left stick rests.
+        for hz in [30, 60, 120] {
+            let dt = 1 / Double(hz), start = Double.pi - 0.12
+            let pilot = NativePersonalFlightController()
+            pilot.wear(true)
+            pilot.takeOff(heading: start)
+            pilot.updateJetpackSteering(gamepadActive: true, cameraActive: false, targeting: false)
+            for _ in 0..<hz {
+                pilot.steer(x: 0.5, up: true)
+                _ = pilot.step(delta: dt, grounded: false, heading: -1)
+            }
+            let afterTurn = pilot.heading
+            precondition(distance(afterTurn, start - 1.25) < 1e-9 && pilot.roll == 0)
+            for targeting in [false, true] {
+                pilot.updateJetpackSteering(gamepadActive: false, cameraActive: false, targeting: targeting)
+                pilot.steer()
+                _ = pilot.step(delta: dt, grounded: false, heading: -2)
+                precondition(distance(pilot.heading, afterTurn) < 1e-10)
+            }
+            pilot.updateJetpackSteering(gamepadActive: false, cameraActive: true, targeting: false)
+            pilot.steer(up: true)
+            _ = pilot.step(delta: dt, grounded: false, heading: afterTurn + 0.8)
+            precondition(abs(distance(pilot.heading, afterTurn) - 9 * dt) < 1e-10)
+            let airborneHeading = pilot.heading
+            pilot.takeOff(heading: airborneHeading, velocity: SIMD3(0, -0.2, 0))
+            pilot.steer(down: true)
+            _ = pilot.step(delta: dt, grounded: true, heading: airborneHeading - 2)
+            precondition(!pilot.flying && distance(pilot.heading, airborneHeading) < 1e-10)
+            checks += 5
+        }
         for hz in [30,60,120] {
             for start in [0.0,Double.pi/2,359*Double.pi/180,-179*Double.pi/180] {
                 let foot=NativeFootLocomotion(),flight=NativePersonalFlightController(),handoff=NativeHeadingContinuity()

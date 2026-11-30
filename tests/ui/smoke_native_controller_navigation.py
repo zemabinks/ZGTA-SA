@@ -64,6 +64,10 @@ def main():
     mapping=render[render.index('                input.throttle = Double(throttle)'):render.index('                if vehicleKind=="helicopter" {input.drive')]
     air='input.airbornePadControl' if 'var airbornePadControl:' in dynamics else 'input.pad ? SIMD2(input.steer,input.lean) : .zero'
     running='\n'.join(x for x in vc.splitlines() if x.strip().startswith(('let touchRun =','let running = acceptsInput')))
+    if 'renderer?.updateJetpackSteering(' in vc:
+        held_aim = next(line for line in vc.splitlines() if line.strip().startswith('let heldAim='))
+        routing = method(vc, '        if jetpackTouchControls, acceptsInput {')
+        running = held_aim + '\n' + routing + '\n' + running
     markers=['private var canNavigateMenus:','private var acceptsHeldInput:','private func resetControls()',
              'private func performBinding(','@objc private func jump()',
              'override func present(_ viewControllerToPresent:']

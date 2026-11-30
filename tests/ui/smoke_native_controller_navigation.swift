@@ -54,6 +54,10 @@ enum NativeVehicleDynamics {
     }
 }
 final class Renderer {
+    var flightInputs = [[Bool]]()
+    func updateJetpackSteering(gamepadActive: Bool, cameraActive: Bool, targeting: Bool) {
+        flightInputs.append([gamepadActive, cameraActive, targeting])
+    }
     // RENDER_PAD_OWNER
     var installedGameplayFrameCompleted=true,health=100
     var isPassenger=false
@@ -136,6 +140,35 @@ if expectedHistorical {
     h.performBinding(.pause);check(h.events==[.pause],"historical direct-dispatch test hides the polling defect")
     print("Historical controller navigation negative PASS \(checks)")
 }else{
+    do {
+        let (h, p) = setup()
+        let r = h.renderer!
+        h.network.isReady = true
+        _ = h.poll()
+        check(r.flightInputs.isEmpty, "Foot controls claimed jetpack steering")
+        h.jetpackTouchControls = true
+        h.gasPressed = true
+        _ = h.poll()
+        check(r.flightInputs.last == [false, true, false], "Touch lift yielded to an idle controller")
+        h.gasPressed = false
+        p.rightThumbstick.xAxis.value = 0.7
+        _ = h.poll()
+        check(r.flightInputs.last == [true, false, false], "Camera orbit missed the active controller")
+        p.neutral()
+        _ = h.poll()
+        check(r.flightInputs.last == [false, false, false], "Neutral input forced a steering surface change")
+        p.leftTrigger.isPressed = true
+        _ = h.poll()
+        check(r.flightInputs.last == [true, false, true], "Controller targeting lost its heading branch")
+        p.neutral()
+        h.heldKeys = [HID(rawValue: NativeGameBindings.Key.w.rawValue)]
+        _ = h.poll()
+        check(r.flightInputs.last == [false, true, false], "Keyboard movement did not reclaim camera steering")
+        let count = r.flightInputs.count
+        h.presentedViewController = UIViewController()
+        _ = h.poll()
+        check(r.flightInputs.count == count, "Opening a menu dispatched flight steering")
+    }
     do {
         let (h,p)=setup()
         h.currentVehicle=Vehicle(id:"control",code:"520"); h.context.mode = .vehicle("plane")

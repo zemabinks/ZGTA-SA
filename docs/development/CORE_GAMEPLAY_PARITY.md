@@ -74,11 +74,16 @@ In installed offline gameplay, open **Options → World & Accessibility → Ente
 Cheat Code** and enter `ROCKETMAN` to equip the original jetpack. Hold **Rise**
 to climb, **Descend** to lose height, or **Brake** to slow down. Releasing a
 button ends its input. Stand still on the ground and use **Remove jetpack**
-to drop it. Walking back to
-it within 120 active seconds equips it again. Host tests covered flight,
-landing, collection and expiry. The Mac Metal renderer drew all three parts
-with the installed texture. On-device touch and matched retail placement
-remain unverified. [Mobile menu demonstration](https://www.youtube.com/watch?v=29dSU_OHWu4) ·
+to drop it. Walking back to it within 120 active seconds equips it again.
+Build 389 on iPhone 12 Pro equipped the installed original model, rose 14.87 m
+with touch input, landed, dropped the pack and collected it again. The run
+began with the camera facing about 90° away from CJ. His total turn across the
+flight does not measure his turn on the touchdown frame. The subsequent
+steering regression measures that frame separately. At 30, 60 and 120 Hz,
+moving the camera at contact previously turned a stationary pilot by 8.59°.
+The corrected frame preserved his heading at all three rates. Matching the
+retail camera, targeting and shoulder controls remains open.
+[Mobile menu demonstration](https://www.youtube.com/watch?v=29dSU_OHWu4) ·
 [PC jetpack task](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Tasks/TaskTypes/TaskSimpleJetPack.cpp) ·
 [Pickup timer reference](https://gtaundergroundmod.com/pages/ug-mp/documentation/pickup-types)
 

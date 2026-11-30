@@ -294,6 +294,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private(set) var hasParachute=false
     var personalFlightDown=false
     var personalFlightBrake=false
+    func updateJetpackSteering(gamepadActive: Bool, cameraActive: Bool, targeting: Bool) {
+        personalFlight.updateJetpackSteering(gamepadActive: gamepadActive, cameraActive: cameraActive, targeting: targeting)
+    }
     private var pendingParachuteOpen=false
     var wearingJetpack:Bool {personalFlight.worn}
     var canDropJetpack:Bool {
@@ -879,6 +882,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
     private var heading: Float = 0
     private var actorHeading: Float = 0
+    var installedFootHeadings: (actor: Float, camera: Float) { (actorHeading, heading) }
     private var cameraPitch: Float = -0.15
     private var collisions: [String: WorldCollision] = [:]
     private var collision: WorldCollision? { collisions[activeDetail] }

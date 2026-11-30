@@ -67,13 +67,14 @@ for state in 0..<4 {
 renderer.health = 100
 expect(enter("  rocketman\n") == "Cheat activated." && renderer.wearingJetpack && renderer.hasParachute, "Offline normal options did not equip the original rig")
 renderer.personalFlight.takeOff(heading: 1.37, velocity: SIMD3(0, 3, 1))
+let equippedHeading = renderer.personalFlight.heading
 let speed = renderer.personalFlight.linearVelocity
 expect(enter("ROCKETMAN") == "Cheat activated." && speed == renderer.personalFlight.linearVelocity, "Repeat entry reset flight momentum")
 game.useVehicleControl()
 expect(renderer.wearingJetpack && renderer.droppedJetpacks.isEmpty, "Airborne drop")
 renderer.personalFlight.steer(x: 0, y: 0, open: false, up: false, down: true, stop: false)
 for _ in 0..<120 where renderer.personalFlight.flying {
-    _ = renderer.personalFlight.step(delta: 1.0/60, grounded: true, heading: 1.37, height: 0)
+    _ = renderer.personalFlight.step(delta: 1.0/60, grounded: true, heading: -1.37, height: 0)
 }
 expect(!renderer.personalFlight.flying && renderer.wearingJetpack, "Landing lost equipment")
 renderer.footLocomotion.requestedMovementRatio = 1
@@ -82,6 +83,7 @@ expect(renderer.wearingJetpack, "Walking player dropped the pack")
 renderer.footLocomotion.requestedMovementRatio = 0
 game.useVehicleControl()
 expect(!renderer.wearingJetpack && renderer.hasParachute && renderer.droppedJetpacks.count == 1 && game.network.chat.isEmpty, "Grounded local drop failed")
+expect(abs(renderer.personalFlight.heading - equippedHeading) < 1e-9, "Neutral touchdown and local drop changed equipment yaw")
 let first = renderer.droppedJetpacks[0]
 expect(abs(hypot(first.point.x, first.point.y) - 1.5) < 0.0001 && first.point.z == 0.5 && first.expires == 120, "Dropped pickup position or lifetime")
 renderer.updateInstalledDroppedJetpacks()
@@ -95,6 +97,7 @@ expect(!renderer.wearingJetpack, "Picked up a different room's object")
 renderer.installedSection!.activeRoom = nil; renderer.installedWeaponPickupTime = 120
 renderer.updateInstalledDroppedJetpacks()
 expect(renderer.wearingJetpack && renderer.droppedJetpacks.isEmpty, "Failed to recover the pack at the exact deadline")
+expect(abs(renderer.personalFlight.heading - equippedHeading) < 1e-9, "Grounded recovery changed equipment yaw")
 renderer.installedSectionCollision!.blocked = true
 game.useVehicleControl(); renderer.updateInstalledDroppedJetpacks()
 expect(!renderer.wearingJetpack && renderer.droppedJetpacks.first?.awaitingSeparation == true, "Obstructed drop was immediately consumed")

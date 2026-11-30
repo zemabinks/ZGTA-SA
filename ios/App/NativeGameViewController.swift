@@ -2961,6 +2961,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         if helicopter && keyboard.moving {lift=keyboard.forward;forward=0}
         var gamepadRunning = false
         var gamepadHop=false
+        var jetpackPadActive = false
         var gamepadJumping = false
         var gamepadAttacking = keyboard.attack
         var vehiclePadAxes = (steering: false, pitch: false)
@@ -3004,6 +3005,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             gamepadRunning = pad.buttonA.isPressed && context.mode != .vehicle("bicycle")
             gamepadHop = pad.buttonA.isPressed && context.mode == .vehicle("bicycle")
             gamepadJumping = pad.buttonX.isPressed
+            jetpackPadActive = left != .zero || right != .zero || gamepadRunning || gamepadJumping || pad.leftTrigger.isPressed
             if currentVehicle != nil {
                 // A resting axis leaves the touch or keyboard control available.
                 // Keep small components of a pad diagonal when that axis is otherwise idle.
@@ -3083,6 +3085,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         }
         if network.usesOriginalWorldProtocol,renderer?.originalCoughing==true{forward=0;sideways=0;gamepadJumping=false;gamepadAttacking=false}
         let walking = abs(forward) + abs(sideways) > 0.05
+        if jetpackTouchControls, acceptsInput {
+            let cameraActive = stick.value != .zero || lookStick.value != .zero || gasPressed || brakePressed || handbrakePressed ||
+                keyboard.moving || keyboard.sprint || keyboard.jump || keyboard.flightBrake || keyboard.aim ||
+                keyboard.steeringKeys || keyboard.pitchKeys
+            renderer?.updateJetpackSteering(gamepadActive: jetpackPadActive, cameraActive: cameraActive, targeting: heldAim)
+        }
         let touchRun = jetpackTouchControls ? gasPressed : run
         let touchJump = jetpackTouchControls ? brakePressed : handbrakePressed
         let running = acceptsInput && renderer?.originalCoughing != true && (touchRun || gamepadRunning || keyboard.sprint)
@@ -3196,6 +3204,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 let mode = renderer.driving ? "driving" : renderer.installedWalkGrounded ? "grounded" : "airborne"
                 renderer.view.accessibilityValue = String(format: "%@ %.3f %.3f %.3f speed=%.3f airborneFrames=%d",
                                                            mode, p.x, p.y, p.z, renderer.drivingSpeed, airborneFrames)
+                if !renderer.driving {
+                    let facing = renderer.installedFootHeadings
+                    renderer.view.accessibilityValue? += String(format: " actorYaw=%.5f cameraYaw=%.5f", facing.actor, facing.camera)
+                }
                 let resident = renderer.installedResidency
                 renderer.view.accessibilityValue? += " gpu=\(renderer.installedGameplayFrameCompleted) actor=\(renderer.installedAvatarEncoded) models=\(resident.models) placements=\(resident.placements) bodies=\(resident.bodies) seatedDriver=\(renderer.installedSeatedDriverEncoded) seatedPassenger=\(renderer.installedSeatedPassengerEncoded) remoteActors=\(renderer.installedRemoteAvatarsEncoded) cars=\(renderer.installedRoadVehiclesEncoded) held=\(renderer.installedHeldWeaponsEncoded.sorted().map(String.init).joined(separator: ",")) playable=\(sessionPlayable)"
                 renderer.view.accessibilityValue? += " transportReady=\(network.isReady) admitted=\(installedServerPlaced) serverPlacements=\(isolatedPlacementCount) steps=\(isolatedSimulationSteps) baselines=\(network.connectionBaselineStatus)"
