@@ -2404,13 +2404,13 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         if let input=captured.ordinary {
             guard let frame=renderer.resolveLocalShot(input)else{return}
             renderer.presentLocalShot(frame,input:input,left:left,beforePellets:{[audio]in
-                if weapon != 38{audio.shot(weapon:weapon)}
+                if weapon == 38 { audio.acceptedMinigunShot() } else { audio.shot(weapon:weapon) }
             })
             if installedWorld == .offline { renderer.applyInstalledCivilianShots(frame, input: input) }
             else { network.sendOrdinaryShotBatch(weapon:weapon,claims:frame.claims,ticket:ticket) }
             return
         }
-        audio.shot(weapon: weapon)
+        if weapon == 38 { audio.acceptedMinigunShot() } else { audio.shot(weapon: weapon) }
         guard installedWorld != .offline else { return }
         if NativeStreamShotTargets.weapons.contains(weapon) {
             let candidates=renderer.livingRemotePlayers.map {
@@ -3013,9 +3013,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                            running: running, crouching: renderer.crouching,
                            swimming: renderer.swimming, grounded: !renderer.isAirborne,
                            material:renderer.groundMaterial)
-            // There is one stream voice. Calling stop for every other weapon
-            // would stop the selected flame/spray/minigun voice in the same frame.
-            audio.stream(weapon: weapons.selected, active: streaming)
+            // Flame/spray/foam share one stream voice. The minigun owns its
+            // independent layers and accepted-event lifetime.
+            audio.stream(weapon: weapons.selected, active: streaming && weapons.selected != 38)
+            audio.updateMinigunAudio(mode: canFight ? renderer.nativeMinigunAudioMode : .inactive, delta: Double(delta))
             audio.fire(active:renderer.hasNearbyFire)
             audio.updateVehicle(model: currentVehicle.flatMap { Int($0.code.split(separator: ".").first ?? "") },
                                 kind: renderer.vehicleKind, speed: renderer.drivingSpeed,

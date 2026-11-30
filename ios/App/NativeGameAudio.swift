@@ -68,6 +68,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
     private var swings: [String: NSNumber] = [:]
     private var meleeHits: [String: [NSNumber]] = [:]
     private var lastPickupSoundTime: TimeInterval?
+    private var minigunAudio = NativeMinigunAudioTask()
     enum Pickup: String { case weapon, goodie }
     private var explosionSettings: ExplosionSettings?
     private var streamSounds: [String: StreamSound] = [:]
@@ -204,6 +205,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
                     self.preload(config.layers.map(\.sample) + [config.stereoSample])
                 }
                 self.preload(self.streamSounds.values.map(\.sample))
+                self.preload(NativeOriginalEffectRoutes.minigunSlots.map { "143_\($0)" })
                 if let footsteps = self.footstepSettings {
                     self.preload(footsteps.banks.values.flatMap { bank in
                         (bank.first..<(bank.first + bank.count)).map { "\(bank.bank)_\($0)" }
@@ -217,6 +219,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
 
     func useInstalledSounds(vehicle: NativeOriginalVehicleSFX.Library?, foot: NativeOriginalFootSFX.Library?) {
         guard installedOnly else { return }
+        cancelMinigunAudio()
         data.removeAll();samples.removeAll();road.removeAll();footstepAudio=nil;footstepSettings=nil
         aircraft.removeAll();boats.removeAll();special.removeAll()
         weapons.removeAll();reloads.removeAll();streamSounds.removeAll()
@@ -301,6 +304,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
     }
 
     func suspend() {
+        cancelMinigunAudio()
         cancelReload()
         suspended = true
         weather.stop();rateAudio.stop();vehicleLoops.stopAll(immediate:true)
@@ -321,6 +325,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
     }
 
     func stop() {
+        cancelMinigunAudio()
         cancelReload()
         suspended = true
         weather.stop();rateAudio.stop();vehicleLoops.stopAll(immediate:true)
@@ -469,6 +474,29 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
                 Fade(begins: Double(layer.fadeStart), ends: Double(layer.fadeEnd), from: layer.gain, to: layer.endGain) : nil
             once(layer.sample, rate: layer.rate, gain: layer.gain, pan: layer.pan, fade: fade)
         }
+    }
+
+    func acceptedMinigunShot() {
+        guard !suspended else { return }
+        minigunAudio.acceptedShot()
+    }
+
+    func updateMinigunAudio(mode: NativeMinigunAudioTask.Mode, delta: Double) {
+        guard !suspended else { return }
+        let frame = minigunAudio.update(delta: delta, input: mode)
+        var active = Set<String>()
+        for layer in frame.layers {
+            let id = "effect:minigun:" + layer.id
+            active.insert(id)
+            loop(id, sample: layer.sample, rate: layer.rate, gain: layer.gain, pan: layer.pan)
+        }
+        for id in loops.filter({ $0.hasPrefix("effect:minigun:") && !active.contains($0) }) { stopLoop(id) }
+        if frame.stop { once("143_63", gain: 0.8) }
+    }
+
+    func cancelMinigunAudio() {
+        minigunAudio.reset()
+        for id in loops.filter({ $0.hasPrefix("effect:minigun:") }) { stopLoop(id) }
     }
 
     func stream(weapon: Int, active: Bool) {

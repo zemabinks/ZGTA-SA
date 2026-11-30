@@ -3,6 +3,9 @@ final class Audio {
     // ACTUAL_AUDIO_TYPES
     var installedOnly=true, suspended=false, loadedSampleCount=0
     var lastPickupSoundTime:TimeInterval?
+    var minigunAudio=NativeMinigunAudioTask()
+    var loops=Set<String>()
+    var startedLoops:[String:String]=[:], loopPans:[String:Float]=[:]
     var data:[String:Data]=[:], samples:[String:Sample]=[:]
     var road:[String:[NSNumber]]=[:], aircraft:[String:[Any]]=[:], boats:[String:NSNumber]=[:]
     var special:[String:[Any]]=[:], weapons:[String:[NSNumber]]=[:], reloads:[String:[NSNumber]]=[:]
@@ -14,6 +17,11 @@ final class Audio {
         // Inert playback boundary: unavailable installed samples stay silent.
         if data[sample] != nil {played.append(sample);pans.append(pan)}
     }
+    func loop(_ id:String,sample:String,rate:Float,gain:Float,pan:Float=0) {
+        guard data[sample] != nil else {stopLoop(id);return}
+        loops.insert(id);startedLoops[id]=sample;loopPans[id]=pan
+    }
+    func stopLoop(_ id:String) {loops.remove(id)}
     // ACTUAL_AUDIO_METHODS
 }
 struct NativeMeleeEvent {var weapon:Int}
@@ -77,7 +85,7 @@ for bank in 0..<144 {
 let genrl=work.appendingPathComponent("authored-GENRL");try general.write(to:genrl)
 let payload=try NativeOriginalVehicleSFX.prepare(packNames:packs,bankLookup:lookup,general:genrl)
 let library=try NativeOriginalVehicleSFX.decode(payload)
-check(library.format=="VSF9","New conversion did not include pickup resources")
+check(library.format=="VSFA" && library.samples.count==156,"New conversion did not include all minigun resources")
 let oldSlots=Set(NativeOriginalEffectRoutes.weapons.values.flatMap{$0.prefix(5).filter{$0>=0}.map(Int.init)})
     .union(NativeOriginalEffectRoutes.reloads.values.flatMap{$0})
     .union(NativeOriginalEffectRoutes.streams.values.filter{$0.bank==143}.map(\.slot))
@@ -100,7 +108,12 @@ let previous=try NativeOriginalVehicleSFX.decode(legacy)
 check(previous.format=="VSF7" && previous.samples==legacySamples,"Old receipt no longer decodes unchanged")
 let upgraded=try NativeOriginalVehicleSFX.verifiedUpgrade(payload,for:previous)
 check(upgraded.samples.count>previous.samples.count && previous.samples.allSatisfy{upgraded.samples[$0.key]==$0.value},"Upgrade changed old PCM")
-let oldMelee=try NativeOriginalVehicleSFX.decode(receipt(library.samples.filter{!$0.key.hasPrefix("59_")},"VSF8"))
+let extraMinigun=Set([12,13,14,15,16,63].map{"143_\($0)"})
+let pickupSamples=library.samples.filter{!extraMinigun.contains($0.key)}
+let oldPickup=try NativeOriginalVehicleSFX.decode(receipt(pickupSamples,"VSF9"))
+check(oldPickup.samples.count==150 && oldPickup.format=="VSF9","Prior pickup receipt no longer decodes")
+check(try NativeOriginalVehicleSFX.verifiedUpgrade(payload,for:oldPickup).samples==library.samples,"Prior pickup upgrade changed PCM")
+let oldMelee=try NativeOriginalVehicleSFX.decode(receipt(pickupSamples.filter{!$0.key.hasPrefix("59_")},"VSF8"))
 check(oldMelee.samples.count==146 && oldMelee.format=="VSF8","Prior melee receipt no longer decodes")
 check(try NativeOriginalVehicleSFX.verifiedUpgrade(payload,for:oldMelee).samples==library.samples,"Prior melee upgrade changed PCM")
 var wrong=previous;wrong.sourceTables=Data(repeating:0,count:64)
@@ -164,6 +177,50 @@ c.network.health=65
 check(c.collectOfflineGoodie(.health) && c.network.health==100 && c.audio.played.count==total+2,"Accepted health refill lost chime")
 c.network.health=65;c.installedWorld = .multiplayer;c.offlineActionTime.seconds+=1
 check(!c.collectOfflineGoodie(.health) && c.audio.played.count==total+2,"Live world received offline chime")
+// Accepted minigun sound events retain ownership even when the new frame is
+// unarmed/inactive. The playback sink remains inert; actual native voices are
+// a separate acceptance requirement.
+for rate in [15,30,60,120] {
+    var task=NativeMinigunAudioTask()
+    check(task.update(delta:1.0/Double(rate),input:.inactive).layers.isEmpty,"No fabricated minigun activity")
+    task.acceptedShot()
+    let first=task.update(delta:1.0/Double(rate),input:.inactive,random:{0.25})
+    check(first.layers.count==6 && Set(first.layers.map(\.sample))==Set([11,12,13,15,16].map{"143_\($0)"}),"Accepted last round starts all original firing roles")
+    check(first.layers.first{$0.id=="left"}!.rate==first.layers.first{$0.id=="right"}!.rate,"Main stereo pitch is shared")
+    check(first.layers.first{$0.id=="tailLeft"}!.rate != first.layers.first{$0.id=="tailRight"}!.rate,"Original tail uses opposite pitches")
+    var stops=0,stopTime=0.0
+    for frame in 1...(rate*2) {
+        let value=task.update(delta:1.0/Double(rate),input:.inactive,random:{0.25})
+        if value.stop {stops += 1;stopTime=Double(frame)/Double(rate)}
+    }
+    check(stops==1 && stopTime>0.3 && stopTime<=0.3+1.0/Double(rate)+1e-8,"Strict original inactivity deadline at \(rate) Hz")
+    check(task.update(delta:0,input:.inactive).layers.isEmpty,"Stopped tail does not replay")
+    let spin=task.update(delta:1.0/Double(rate),input:.spinning)
+    check(spin.layers.map(\.sample)==["143_14"],"Non-firing association owns the original motor")
+    task.reset()
+    check(task.update(delta:0,input:.inactive).layers.isEmpty,"Cancellation discards event and tail")
+}
+audio.installedOnly=true;audio.useInstalledSounds(vehicle:library,foot:nil)
+audio.cancelMinigunAudio();audio.startedLoops=[:];audio.played=[]
+audio.updateMinigunAudio(mode:.inactive,delta:1.0/60)
+check(audio.loops.isEmpty && audio.played.isEmpty,"Inactive actual audio bridge stays silent")
+audio.acceptedMinigunShot();audio.updateMinigunAudio(mode:.inactive,delta:1.0/60)
+check(audio.loops.count==6 && Set(audio.startedLoops.values)==Set([11,12,13,15,16].map{"143_\($0)"}),"Actual audio bridge keeps accepted last-shot ownership")
+check(audio.loopPans["effect:minigun:left"] == -0.6 && audio.loopPans["effect:minigun:right"] == 0.6,"Actual stereo loop routing")
+for _ in 0..<60 {audio.updateMinigunAudio(mode:.inactive,delta:1.0/60)}
+check(audio.loops.isEmpty && audio.played==["143_63"],"Actual expiry plays original stop exactly once")
+audio.startedLoops=[:];audio.updateMinigunAudio(mode:.spinning,delta:1.0/60)
+check(audio.startedLoops==["effect:minigun:spin":"143_14"],"Actual non-firing motor route")
+audio.cancelMinigunAudio();audio.startedLoops=[:];audio.played=[];audio.suspended=true
+audio.acceptedMinigunShot();audio.updateMinigunAudio(mode:.firing,delta:0.1)
+audio.suspended=false;audio.updateMinigunAudio(mode:.inactive,delta:0.1)
+check(audio.loops.isEmpty && audio.startedLoops.isEmpty && audio.played.isEmpty,"Suspended input cannot queue a sound replay")
+audio.acceptedMinigunShot();audio.updateMinigunAudio(mode:.inactive,delta:0)
+audio.useInstalledSounds(vehicle:oldPickup,foot:nil)
+check(audio.loops.isEmpty,"Resource replacement stops old minigun voices")
+audio.startedLoops=[:];audio.acceptedMinigunShot();audio.updateMinigunAudio(mode:.inactive,delta:1.0/60)
+check(audio.startedLoops==["effect:minigun:left":"143_11"],"Older pack keeps only its real available layer; no invented samples")
+audio.cancelMinigunAudio()
 if CommandLine.arguments.count==5 {
     func chunk(_ tag:String,_ wav:Data)->Data {
         func word(_ at:Int)->Int {wav.withUnsafeBytes{Int(UInt32(littleEndian:$0.loadUnaligned(fromByteOffset:at,as:UInt32.self)))}}
@@ -188,7 +245,7 @@ if CommandLine.arguments.count==5 {
         check(chunk("fmt ",archived)==chunk("fmt ",sample.wav) && chunk("data",archived)==chunk("data",sample.wav),"Owned format/PCM differs \(name)")
         check(expected["frames"] as! Int==sample.frames && expected["rate"] as! Int==sample.rate && expected["loop"] as! Int==sample.loop,"Owned metadata differs \(name)")
     }
-    check(decoded.format=="VSF9","Owned conversion fell back to an old pack")
+    check(decoded.format=="VSFA" && decoded.samples.count==156,"Owned conversion fell back to an old pack")
     try owned.write(to:work.appendingPathComponent("owned-sounds.bin"))
     print("PASS actual owned GENRL: \(decoded.samples.count) original WAV/metadata comparisons, \(owned.count) bytes; no ISO import or playback device")
 }

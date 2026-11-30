@@ -1,3 +1,24 @@
+## November 30 original minigun audio ownership
+
+The minigun now retains an accepted firing event when consuming its last round
+selects unarmed. Its own audio task handles firing layers, stereo tails, the
+non-firing motor and stop sample, with admitted-time inactivity and cancellation.
+The sound supplement adds six original samples, preserves all 150 earlier
+records and retains frozen older receipt selectors. Native mixer levels remain
+our existing balance; matched retail mix and fade timing are unverified.
+
+Focused tests pass for all 156 authenticated original PCM/format/loop records,
+final-round dispatch, association eligibility, four display rates, pause and
+resource replacement. Both SDK builds pass. Normal Simulator FIRE consumed a
+seeded final round, selected unarmed, and actually started all six firing voices
+plus the original stop sound. The ISO update used the normal native converter
+through a private source-URL hook. Cold reopen retained the bank without an ISO argument or sound replay. Normal
+movement collected the original 200-round minigun, aiming started its motor, and
+release started the stop without spending ammunition. The supplement matched the
+PC-source gold; all prior samples, world resources, regular app and old save were
+preserved. Starting position/vitals/one round were assisted. No Mac asset server
+was available. Original assets and test evidence remain private.
+
 ## November 30 natural minigun pickup and barrel rotation
 
 The original minigun barrel now rotates in its own model frame, driven by the

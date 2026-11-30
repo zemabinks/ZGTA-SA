@@ -63,15 +63,19 @@ def main():
     profile = (ROOT/'ios/App/NativeGunAnimation.swift').read_text()
     locomotion = (ROOT/'ios/App/NativeFootLocomotion.swift').read_text()
     attachment = (ROOT/'ios/App/NativeWeaponAttachment.swift').read_text()
-    source = profile + locomotion + attachment + '''
+    audio_task = declaration((ROOT/'ios/App/NativeShotAudioPlan.swift').read_text(),'struct NativeMinigunAudioTask {')
+    eligibility = (ROOT/'ios/App/NativeCombatEligibility.swift').read_text()
+
+    source = '\n'.join([profile,locomotion,attachment,audio_task,eligibility]) + '''
 enum NativeMeleeDefinitions { enum OriginalWeapons { static let modelNames: [Int:String] = [:] } }
 enum NativeISOExtraction { enum Failure: Error { case invalid(String) } }
 ''' + 'enum NativeISOWeaponModels {\n' + body + '\n}\n'
     foot = (ROOT/'ios/App/NativeFootAnimation.swift').read_text()
     spin = declaration(renderer,'    private func advanceMinigunBarrel(').replace('private func','func',1)
     association = declaration(foot,'    var gunAssociationTime:')
-    fixture = Path(__file__).with_suffix('.swift').read_text().replace('// ACTUAL_BIND', bind).replace('// ACTUAL_SPIN_OWNER',spin).replace('// ACTUAL_ASSOCIATION',association)
-    paths = ['ios/App/NativeISOWeaponModels.swift','ios/App/NativeWorldRenderer.swift','ios/App/NativeGunAnimation.swift','ios/App/NativeFootLocomotion.swift','ios/App/NativeWeaponAttachment.swift','ios/App/NativeFootAnimation.swift']
+    audio_mode = declaration(renderer,'    var nativeMinigunAudioMode:')
+    fixture = Path(__file__).with_suffix('.swift').read_text().replace('// ACTUAL_BIND', bind).replace('// ACTUAL_SPIN_OWNER',spin).replace('// ACTUAL_ASSOCIATION',association).replace('// ACTUAL_AUDIO_MODE',audio_mode)
+    paths = ['ios/App/NativeISOWeaponModels.swift','ios/App/NativeWorldRenderer.swift','ios/App/NativeGunAnimation.swift','ios/App/NativeFootLocomotion.swift','ios/App/NativeWeaponAttachment.swift','ios/App/NativeFootAnimation.swift','ios/App/NativeShotAudioPlan.swift','ios/App/NativeCombatEligibility.swift']
     held = {n: hashlib.sha256((ROOT/n).read_bytes()).hexdigest() for n in paths}
     with tempfile.TemporaryDirectory(dir=output) as tmp:
         work = Path(tmp); (work/'main.swift').write_text(source + fixture)

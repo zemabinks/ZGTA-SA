@@ -18,7 +18,7 @@ enum NativeOriginalVehicleSFX {
         var sourceTables = Data()
         var format = ""
     }
-    static let currentFormat = "VSF9"
+    static let currentFormat = "VSFA"
 
     static func verifiedUpgrade(_ data: Data, for base: Library) throws -> Library {
         let library = try decode(data)
@@ -136,6 +136,12 @@ enum NativeOriginalVehicleSFX {
         init(_ reason:String){self.reason=reason}
         var errorDescription:String? { "Original vehicle audio: " + reason }
     }
+    private static func minigunSelections() -> [Int: [Int]] {
+        var slots = pickupSelections().mapValues(Set.init)
+        slots[143, default: []].formUnion(NativeOriginalEffectRoutes.minigunSlots)
+        return slots.mapValues { $0.sorted() }
+    }
+
     private static func get<T: FixedWidthInteger>(_ data:Data,_ offset:Int,_ type:T.Type) throws -> T {
         guard offset>=0,offset<=data.count-MemoryLayout<T>.size else { throw Failure("truncated bank field") }
         return data.withUnsafeBytes { T(littleEndian:$0.loadUnaligned(fromByteOffset:offset,as:T.self)) }
@@ -145,6 +151,9 @@ enum NativeOriginalVehicleSFX {
         withUnsafeBytes(of:&value) { data.append(contentsOf:$0) }
     }
     static func prepare(packNames: Data, bankLookup: Data, general: URL) throws -> Data {
+        do {
+            return try preparePack(packNames:packNames,bankLookup:bankLookup,url:general,pack:"GENRL",signature:"VSFA",selected:minigunSelections())
+        } catch is Failure {}
         do {
             return try preparePack(packNames:packNames,bankLookup:bankLookup,url:general,pack:"GENRL",signature:"VSF9",selected:pickupSelections())
         } catch is Failure {}
@@ -238,6 +247,9 @@ enum NativeOriginalVehicleSFX {
         return output
     }
     static func decode(_ data: Data) throws -> Library {
+        if data.starts(with: Data("VSFA".utf8)) {
+            return try decodePack(data, signature: "VSFA", selected: minigunSelections())
+        }
         if data.starts(with: Data("VSF9".utf8)) {
             return try decodePack(data, signature: "VSF9", selected: pickupSelections())
         }
@@ -310,6 +322,7 @@ enum NativeOriginalEffectRoutes {
         var sample: String { "\(bank)_\(slot)" }
     }
 
+    static let minigunSlots = [11,12,13,14,15,16,63]
     // Five GENRL bank 143 layers, followed by base pitch, level in dB and
     // pitch for the final layer. A negative layer disables it.
     static let weapons: [Int: [Double]] = [

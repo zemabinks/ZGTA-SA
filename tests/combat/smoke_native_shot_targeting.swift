@@ -52,7 +52,7 @@ final class FixtureWeapons {
     var selected=22,current=Weapon()
     func definition(for id:Int)->Weapon? {id==selected ? current:nil}
 }
-final class FixtureAudio {var count=0;func shot(weapon:Int){count += 1}}
+final class FixtureAudio {var count=0,minigunEvents=0;func shot(weapon:Int){count += 1};func acceptedMinigunShot(){minigunEvents += 1}}
 final class FixtureNetwork {
     struct Shot {let weapon:Int;let origin:SIMD3<Float>;let end:SIMD3<Float>;let player:String?;let ticket:NativeShotTicket;let streamPlayers:[String]}
     let sequence=NativeShotSequence()
@@ -221,7 +221,7 @@ final class ShotEmissionHarness {
     precondition(local.audio.count==2,"Shotgun pellets cannot multiply attack sounds")
     local.weapons.selected=38;local.weapons.current.pellets=1
     localRenderer.localConfig=ordinaryInput(38)
-    precondition(local.fire() && local.audio.count==2 && local.network.ordinaryBatches.count==3,"Local minigun uses its existing stream owner without an extra per-pellet attack")
+    precondition(local.fire() && local.audio.count==2 && local.audio.minigunEvents==1 && local.network.ordinaryBatches.count==3,"Local minigun forwards one accepted event without an extra per-pellet attack")
     checks+=8
 
     let report:[String:Any]=["checks":checks,"baseline":baseline,"evidence":"Actual compatibility selection helper, current extracted VC capture/emission, ordinary pellet resolver, triangle LOS and real shot-sequence claims; no retail parity claim",

@@ -2956,6 +2956,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             if footLaunchRemaining != nil {animator.cancelQueuedLaunch();footLaunchRemaining=nil}
         }
     }
+    var nativeMinigunAudioMode: NativeMinigunAudioTask.Mode {
+        guard equippedWeapon == 38 else { return .inactive }
+        let firing = nativeWeaponStreamActive
+        guard combatEligibility().canAim || firing,
+              let animator = footAnimator, let time = animator.gunAssociationTime,
+              let loop = animator.gunLoop, time - 0.02 < loop.end else { return .inactive }
+        return firing ? .firing : .spinning
+    }
     var nativeWeaponStreamActive:Bool {
         // An accepted last round still owns this frame's presentation after
         // atomic inventory delivery makes the next round unavailable.

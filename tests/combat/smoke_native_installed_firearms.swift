@@ -104,6 +104,10 @@ final class SpinOwner {
     var equippedWeapon = 38
     var footAnimator: Association? = Association()
     var minigunBarrel = NativeMinigunBarrel()
+    var nativeWeaponStreamActive = false
+    var eligibility = NativeCombatEligibility.Context()
+    func combatEligibility() -> NativeCombatEligibility.Context { eligibility }
+    // ACTUAL_AUDIO_MODE
     // ACTUAL_SPIN_OWNER
 }
 var angles: [Double] = []
@@ -147,3 +151,19 @@ require(spin.minigunBarrel.angle == angle, "Rendering only samples phase")
 let safe = spin.minigunBarrel.correction(frame:simd_float4x4(diagonal:SIMD4(0,1,1,1)))
 for column in 0..<4 { require(safe[column] == matrix_identity_float4x4[column], "Singular instance cannot create invalid draw transforms") }
 print("PASS actual native barrel owner, association, fixed clock and local pivot: \(checks) cumulative checks; retail runtime remains separate")
+
+let soundOwner = SpinOwner()
+soundOwner.footAnimator!.gunCycle.control(aim:true)
+_ = soundOwner.footAnimator!.gunCycle.step(delta:0.02,configuration:config)
+require(soundOwner.nativeMinigunAudioMode == .spinning,"Actual association owns non-firing motor")
+soundOwner.eligibility.ready=false
+require(soundOwner.nativeMinigunAudioMode == .spinning,"Empty/unready clip does not invent a fire event or hide an aimed motor")
+soundOwner.eligibility.blocked=true
+require(soundOwner.nativeMinigunAudioMode == .inactive,"Another hand owner suppresses motor")
+soundOwner.eligibility.blocked=false;soundOwner.eligibility.flying=true
+require(soundOwner.nativeMinigunAudioMode == .inactive,"Flight respects the original heavy weapon hand restriction")
+soundOwner.eligibility.flying=false;soundOwner.nativeWeaponStreamActive=true
+require(soundOwner.nativeMinigunAudioMode == .firing,"Actual accepted stream state owns firing layers")
+soundOwner.equippedWeapon=0
+require(soundOwner.nativeMinigunAudioMode == .inactive,"New unarmed snapshot is inactive; accepted audio event retains its separate owner")
+print("PASS native minigun audio task eligibility: \(checks) cumulative checks")

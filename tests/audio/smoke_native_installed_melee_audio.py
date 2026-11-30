@@ -30,12 +30,13 @@ def main():
     source = '\n'.join((ROOT/'ios/App'/n).read_text() for n in names)
     helpers=['native-installer/swift/NativeOriginalZoneInitialization.swift']
     source += '\n'+'\n'.join((ROOT/n).read_text() for n in helpers)
+    source += '\n' + declaration((ROOT/'ios/App/NativeShotAudioPlan.swift').read_text(),'struct NativeMinigunAudioTask {')
     source += '\n' + Path(__file__).with_suffix('.swift').read_text()
     nested = '\n'.join(declaration(game, '    private struct '+n).replace('private struct','struct',1)
                        for n in ['StreamSound','Footsteps','Sample'])
     nested += '\n' + declaration(game, '    enum Pickup:')
     methods = '\n'.join(declaration(game, '    func '+n)
-                        for n in ['useInstalledSounds(', 'swing(', 'meleeHit(', 'pickup('])
+                        for n in ['useInstalledSounds(', 'swing(', 'meleeHit(', 'pickup(', 'acceptedMinigunShot(', 'updateMinigunAudio(', 'cancelMinigunAudio(', 'stream('])
     source = source.replace('// ACTUAL_AUDIO_TYPES', nested).replace('// ACTUAL_AUDIO_METHODS', methods)
     hit = declaration(controller, '    private func consumeFootMeleeHit(').replace('private func','func',1)
     start = controller.index('        renderer?.onMeleeSwing = ')
@@ -44,7 +45,7 @@ def main():
     bridges='\n'.join(declaration(controller,'    private func '+n).replace('private func','func',1)
                       for n in ['collectOfflineWeaponPickup(', 'collectOfflineGoodie('])
     source=source.replace('// ACTUAL_PICKUP_BRIDGES',bridges)
-    paths = ['ios/App/'+n for n in names] + helpers + ['ios/App/NativeGameAudio.swift','ios/App/NativeGameViewController.swift']
+    paths = ['ios/App/'+n for n in names] + helpers + ['ios/App/NativeGameAudio.swift','ios/App/NativeGameViewController.swift','ios/App/NativeShotAudioPlan.swift']
     held = {n:hashlib.sha256((ROOT/n).read_bytes()).hexdigest() for n in paths}
     payload_digest = None
     with tempfile.TemporaryDirectory(dir=output) as temporary:

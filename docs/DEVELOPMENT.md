@@ -67,7 +67,9 @@ The combat and pickup sound check uses authored PCM and an inert playback bounda
 default. Optional `--owned-audio`, `--reference-manifest` and `--reference-wavs`
 inputs compare an owner's original PC banks with authenticated local WAVs.
 Converted data and reports remain in ignored `local-only/`; no output device is
-opened. It also checks pickup stereo routing, admitted-time cadence and controller
-acceptance/rejection dispatch. Native playback, listening and retail behavior are separate checks.
+opened. It also checks pickup stereo routing, admitted-time cadence, accepted
+minigun events after final-round selection changes, motor/firing layers, source
+inactivity and cancellation. Frozen older receipt selectors remain readable.
+Native playback, listening and retail behavior are separate checks.
 
 [← All guides](README.md)

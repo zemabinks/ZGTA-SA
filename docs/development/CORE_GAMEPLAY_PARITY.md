@@ -2751,3 +2751,25 @@ and [player control reference](https://github.com/gta-reversed/gta-reversed/blob
 establish the named frame and spin behavior; matched retail acceptance remains
 open. The native implementation uses admitted fixed ticks for display-rate
 consistency.
+
+### Original minigun audio event ownership
+
+An accepted local minigun shot now retains its audio owner across atomic
+last-round selection changes. The task supplies original dry/sub/main/stereo-tail
+sample roles, the non-firing motor, strict inactivity and stop; suspension and
+resource replacement clear it. The revised supplement retains all 150 old records
+and authenticates six additional original samples. Older selectors are frozen.
+Focused decoder, actual controller dispatch, eligibility and four-rate lifetime
+checks pass, as do both SDK builds. Native final-round acceptance started all six
+firing voices and the stop after selection became unarmed. Cold reopen retained the new bank without an ISO argument or replayed sounds.
+Normal movement collected the original 200 rounds, and aim/release started the
+original motor/stop without ammo consumption. The native supplement exactly
+matched the PC-source result; all earlier samples, world resources, regular app
+and prior save were preserved. Starting position/vitals/one round were assisted.
+No Mac asset server was used.
+
+Existing local mixer levels are retained. Exact retail mix/fade timing, listening,
+physical-device and remote minigun audio remain unverified. The supplementary
+[audio reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Audio/Entities/AEWeaponAudioEntity.cpp)
+supplies sample roles and inactivity behavior; this is not matched retail runtime
+acceptance.
