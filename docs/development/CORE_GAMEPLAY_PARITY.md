@@ -2730,3 +2730,24 @@ Runtime weapon-skill selection and the broader special-weapon families remain
 open. Association identities use the supplementary
 [animation association reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Animation/AnimAssocAnimations.h);
 original tuning comes from the owner's local PC table.
+
+### Original minigun barrel and natural acquisition
+
+A fixed gameplay clock advances the actual association's spin-up/coast state.
+Metal applies rotation only to the original `minigun2` instance, preserving its
+local pivot; render calls do not advance time. Authored tests cover four display
+rates, source association removal, invalid time and repeated draw sampling.
+Both SDKs pass. In the normal Simulator, an original rendered pickup naturally
+granted 200 rounds and triggered both original stereo pickup voices. Normal FIRE
+consumed 57 rounds and actual barrel draws reached the speed cap; release/coast
+returned speed to zero while further draws retained phase/ammo. Only position
+and vitals were assisted. No ISO argument, Mac server, conversion or import was
+used, and resources/regular app/prior save were preserved.
+
+This verifies the named local case, not remote barrel motion, exact visual
+smoothness, retail phase/grip, full minigun audio or current hardware. The
+supplementary [pedestrian presentation reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Entity/Ped/Ped.cpp)
+and [player control reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Entity/Ped/PlayerPed.cpp)
+establish the named frame and spin behavior; matched retail acceptance remains
+open. The native implementation uses admitted fixed ticks for display-rate
+consistency.

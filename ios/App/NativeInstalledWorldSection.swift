@@ -546,10 +546,13 @@ final class NativeInstalledWorldSection {
 
     @discardableResult
     func encodeHeldWeapon(_ id: Int, encoder: MTLRenderCommandEncoder, matrix: simd_float4x4,
-                          transform: simd_float4x4, opacity: Float) throws -> Bool {
+                          transform: simd_float4x4, opacity: Float, barrel: NativeMinigunBarrel? = nil) throws -> Bool {
         guard let model = heldWeapons[id] else { return false }
-        let overrides = NativeRenderWareModel.DrawOverrides(tint: SIMD4(1, 1, 1, opacity))
         for index in model.plan.draws.indices {
+            let instance = model.plan.instances[model.plan.draws[index].instance]
+            let rotation = id == 38 && instance.frameName?.lowercased() == "minigun2"
+                ? barrel?.correction(frame: instance.frameTransform) ?? matrix_identity_float4x4 : matrix_identity_float4x4
+            let overrides = NativeRenderWareModel.DrawOverrides(transform: rotation, tint: SIMD4(1, 1, 1, opacity))
             try model.encode(drawIndex: index, encoder: encoder, pipelines: pipelines,
                              viewProjection: matrix, modelTransform: transform, overrides: overrides)
         }

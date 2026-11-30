@@ -57,7 +57,9 @@ behavior and retail gameplay comparisons remain separate checks.
 
 The installed-firearm check accepts optional `--owned-table` and `--owned-clips`
 inputs for original weapon.dat and installed CLP1 compatibility. Its default uses
-authored rows and checks the actual renderer binding and movement gates.
+authored rows and checks the actual renderer binding and movement gates. It also
+checks the minigun association, fixed spin clock and model-local pivot without
+opening a renderer or audio device.
 
 Historical CORE reports are organized in [docs/research](research/README.md). Living gameplay and compatibility records remain under `docs/development/`. Preserve earlier failed results and scope limitations when updating them.
 

@@ -91,3 +91,59 @@ if CommandLine.arguments.count > 1 {
     print("PASS original 14 firearms, 37 skill rows and retained clip durations; retail runtime remains separate")
 }
 print("PASS installed firearm binding: \(checks) checks")
+
+// Actual association and renderer advance methods with inert scene ownership.
+final class Association {
+    enum GunState { case aim, reload }
+    var usesGunCycle = true, gunState = GunState.aim
+    let gunCycle = NativeGunAnimation()
+    var gunLoop: NativeFootWeaponAnimation.Loop? = .init(start:0.2,end:0.6,fire:0.3)
+    // ACTUAL_ASSOCIATION
+}
+final class SpinOwner {
+    var equippedWeapon = 38
+    var footAnimator: Association? = Association()
+    var minigunBarrel = NativeMinigunBarrel()
+    // ACTUAL_SPIN_OWNER
+}
+var angles: [Double] = []
+for rate in [15,30,60,120] {
+    var barrel = NativeMinigunBarrel()
+    for frame in 0..<(rate*6) {
+        barrel.step(delta:1.0/Double(rate),equipped:true,
+            associationTime:frame<rate*2 ? 0.35:nil,loopEnd:frame<rate*2 ? 0.4:nil)
+    }
+    require(barrel.speed == 0, "Barrel coasts to rest at \(rate) Hz")
+    angles.append(barrel.angle)
+}
+require(angles.allSatisfy { abs($0-angles[0])<1e-9 }, "Display rate cannot advance barrel phase differently")
+let spin = SpinOwner(), association = spin.footAnimator!
+let config = NativeGunAnimation.Configuration(loop:association.gunLoop!,length:1)
+association.gunCycle.control(aim:true)
+_ = association.gunCycle.step(delta:0.02,configuration:config)
+require(association.gunAssociationTime != nil, "Actual active association is exposed")
+for _ in 0..<18 { spin.advanceMinigunBarrel(delta:0.02) }
+require(abs(spin.minigunBarrel.speed-0.45)<1e-9, "Actual renderer owner accelerates to original cap")
+association.gunState = .reload
+require(association.gunAssociationTime == nil, "Reload is not the firing association")
+association.gunState = .aim
+association.gunCycle.drop()
+for _ in 0..<151 { spin.advanceMinigunBarrel(delta:0.02) }
+require(spin.minigunBarrel.speed == 0, "Actual ended association releases spin-up")
+let angle = spin.minigunBarrel.angle
+for delta in [0.0,Double.nan,Double.infinity,1.0] { spin.advanceMinigunBarrel(delta:delta) }
+require(spin.minigunBarrel.angle == angle, "Invalid/unadmitted elapsed time cannot advance phase")
+spin.equippedWeapon = 22
+spin.advanceMinigunBarrel(delta:0.02)
+require(spin.minigunBarrel.angle == angle, "A different held weapon cannot advance this model")
+var frame = simd_float4x4(simd_quatf(angle:0.7,axis:SIMD3(0,0,1)))
+frame.columns.3 = SIMD4(2,3,4,1)
+let expected = frame*simd_float4x4(simd_quatf(angle:Float(angle),axis:SIMD3(1,0,0)))
+for _ in 0..<2 {
+    let actual = spin.minigunBarrel.correction(frame:frame)*frame
+    for column in 0..<4 { require(simd_distance(actual[column],expected[column])<1e-5, "Instance-local rotation retains basis/pivot") }
+}
+require(spin.minigunBarrel.angle == angle, "Rendering only samples phase")
+let safe = spin.minigunBarrel.correction(frame:simd_float4x4(diagonal:SIMD4(0,1,1,1)))
+for column in 0..<4 { require(safe[column] == matrix_identity_float4x4[column], "Singular instance cannot create invalid draw transforms") }
+print("PASS actual native barrel owner, association, fixed clock and local pivot: \(checks) cumulative checks; retail runtime remains separate")

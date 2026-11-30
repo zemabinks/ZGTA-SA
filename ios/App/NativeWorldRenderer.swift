@@ -340,6 +340,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     var onMeleeSwing:((Int)->Void)?
     var onMeleeGroundTarget:((NativeMeleeProbe)->Bool)?
     private var footAnimator: NativeFootAnimation?
+    private var minigunBarrel = NativeMinigunBarrel()
     private let footLocomotion = NativeFootLocomotion()
     private let headingContinuity = NativeHeadingContinuity()
     private var climb:NativeClimbController?
@@ -1873,6 +1874,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedSection = nil
         weaponMuzzleCatalog = nil
         footWeaponDefinitions.removeAll()
+        minigunBarrel = NativeMinigunBarrel()
         riderDefinitions = nil
         skeletalLibrary = nil
         footAnimator = nil
@@ -2863,6 +2865,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         usesInstalledGameplay && footWeaponDefinitions[id]?.use == "gun"
     }
 
+    private func advanceMinigunBarrel(delta: Double) {
+        minigunBarrel.step(delta: delta, equipped: equippedWeapon == 38,
+            associationTime: footAnimator?.gunAssociationTime, loopEnd: footAnimator?.gunLoop?.end)
+    }
+
     private func installOriginalFirearmAnimations(_ firearms: [Int: [NativeISOWeaponModels.Firearm]]) {
         guard let library = skeletalLibrary else { return }
         func loop(_ frames: SIMD3<Int32>) -> NativeFootWeaponAnimation.Loop {
@@ -3229,6 +3236,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             let result = character.update(delta: Double(delta),displacement: next-start,
                 jump: pendingNativeJump,geometryReady: hasGeometry,
                 motion: { [self] step,state,intended in
+                    defer { advanceMinigunBarrel(delta: step) }
                     // Water/parachute handoffs inherit the preceding physical
                     // tick, including when this display frame contains none.
                     lastFootVelocity = character.stepVelocity
@@ -3246,6 +3254,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             let grounded = verticalSpeed == 0
             let state = NativeCharacterController.Output(feet:start,grounded:grounded,rising:Double(verticalSpeed),eased:0,propped:false,pressed:[])
             let motion = footMotion(delta:Double(delta),state:state,intended:.init(displacement:.zero),forward:forward,sideways:sideways,running:running)
+            advanceMinigunBarrel(delta: Double(delta))
             next = start + motion.displacement
             if motion.jump > 0 { verticalSpeed = Float(motion.jump) }
         }
@@ -8361,7 +8370,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                let attachment = NativeWeaponAttachment.transform(weapon:heldWeapon,rightHand:rightHand,spine:spine) {
                 do {
                     if try section.encodeHeldWeapon(heldWeapon, encoder: encoder, matrix: matrix,
-                                                    transform: transform * attachment, opacity: opacity) {
+                                                    transform: transform * attachment, opacity: opacity,
+                                                    barrel: queued?.ownFoot == true ? minigunBarrel : nil) {
                         installedHeldWeaponsEncoded.insert(heldWeapon)
                     }
                     if let identity = queued?.identity,

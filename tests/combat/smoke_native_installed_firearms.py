@@ -60,14 +60,18 @@ def main():
     body = constants + declaration(model, '    struct Firearm {')
     body += '\n' + declaration(model, '    static func decodeFirearms(')
     bind = declaration(renderer, '    private func installOriginalFirearmAnimations(').replace('private func', 'func', 1)
-    profile = (ROOT/'ios/App/NativeGunAnimation.swift').read_text().split('final class NativeGunAnimation')[0]
+    profile = (ROOT/'ios/App/NativeGunAnimation.swift').read_text()
     locomotion = (ROOT/'ios/App/NativeFootLocomotion.swift').read_text()
-    source = profile + locomotion + '''
+    attachment = (ROOT/'ios/App/NativeWeaponAttachment.swift').read_text()
+    source = profile + locomotion + attachment + '''
 enum NativeMeleeDefinitions { enum OriginalWeapons { static let modelNames: [Int:String] = [:] } }
 enum NativeISOExtraction { enum Failure: Error { case invalid(String) } }
 ''' + 'enum NativeISOWeaponModels {\n' + body + '\n}\n'
-    fixture = Path(__file__).with_suffix('.swift').read_text().replace('// ACTUAL_BIND', bind)
-    paths = ['ios/App/NativeISOWeaponModels.swift','ios/App/NativeWorldRenderer.swift','ios/App/NativeGunAnimation.swift','ios/App/NativeFootLocomotion.swift']
+    foot = (ROOT/'ios/App/NativeFootAnimation.swift').read_text()
+    spin = declaration(renderer,'    private func advanceMinigunBarrel(').replace('private func','func',1)
+    association = declaration(foot,'    var gunAssociationTime:')
+    fixture = Path(__file__).with_suffix('.swift').read_text().replace('// ACTUAL_BIND', bind).replace('// ACTUAL_SPIN_OWNER',spin).replace('// ACTUAL_ASSOCIATION',association)
+    paths = ['ios/App/NativeISOWeaponModels.swift','ios/App/NativeWorldRenderer.swift','ios/App/NativeGunAnimation.swift','ios/App/NativeFootLocomotion.swift','ios/App/NativeWeaponAttachment.swift','ios/App/NativeFootAnimation.swift']
     held = {n: hashlib.sha256((ROOT/n).read_bytes()).hexdigest() for n in paths}
     with tempfile.TemporaryDirectory(dir=output) as tmp:
         work = Path(tmp); (work/'main.swift').write_text(source + fixture)

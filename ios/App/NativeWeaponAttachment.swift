@@ -31,3 +31,33 @@ enum NativeWeaponAttachment {
         !swimming && (!jetpackFlying || armWeapon) ? selected : 0
     }
 }
+
+/// Independent original minigun presentation. The caller supplies admitted
+/// gameplay time; rendering samples this state without advancing it.
+struct NativeMinigunBarrel {
+    private(set) var speed = 0.0
+    private(set) var angle = 0.0
+    private var remainder = 0.0
+
+    mutating func step(delta: Double, equipped: Bool, associationTime: Double?, loopEnd: Double?) {
+        guard delta.isFinite, delta > 0, delta <= 0.25 else { return }
+        guard equipped else { remainder = 0; return }
+        remainder += delta
+        while remainder + 1e-10 >= 0.02 {
+            remainder = max(0, remainder - 0.02)
+            if let time = associationTime, let end = loopEnd, time.isFinite, end.isFinite {
+                if time - delta < end { speed = min(0.45, speed + 0.025) }
+            } else { speed = max(0, speed - 0.003) }
+            angle = (angle + speed).truncatingRemainder(dividingBy: 2 * Double.pi)
+        }
+    }
+
+    func correction(frame: simd_float4x4) -> simd_float4x4 {
+        guard (0..<4).allSatisfy({ c in (0..<4).allSatisfy { r in frame[c][r].isFinite } }),
+              abs(simd_determinant(frame)) > 1e-8 else { return matrix_identity_float4x4 }
+        // Uploaded.encode applies an override before the static frame. This
+        // conjugation rotates its local X axis while retaining its pivot.
+        let turn = simd_float4x4(simd_quatf(angle: Float(angle), axis: SIMD3(1,0,0)))
+        return frame * turn * simd_inverse(frame)
+    }
+}

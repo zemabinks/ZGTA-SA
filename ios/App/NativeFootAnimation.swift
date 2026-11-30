@@ -286,6 +286,7 @@ final class NativeFootAnimation {
     var reloading: Bool { gunState == .reload }
     var firing: Bool { usesGunCycle ? gunState == .reload || gunCycle.firing : gunState != .aim }
     var gunUp: Bool { usesGunCycle && gunCycle.on }
+    var gunAssociationTime: Double? { usesGunCycle && gunCycle.on && gunState != .reload ? gunCycle.time : nil }
     var gunShooting: Bool { usesGunCycle && gunCycle.shooting }
     var gunEnded: Bool { gunCycle.ended }
     var fired: Bool { usesGunCycle ? gunCycle.firing && gunCycle.fired : gunState == .fire && gunFired }

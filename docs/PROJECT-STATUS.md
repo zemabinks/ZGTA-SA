@@ -1,3 +1,26 @@
+## November 30 natural minigun pickup and barrel rotation
+
+The original minigun barrel now rotates in its own model frame, driven by the
+actual gun association and admitted gameplay ticks. Spin-up, capped speed and
+coast use a fixed clock; drawing only samples its angle. Focused controls cover
+15/30/60/120 Hz, association removal, other weapons, invalid time and local-pivot
+math. All 37 retained original firearm skill rows remain compatible.
+
+Both SDKs pass. A read-only original-collision probe found a clear approach to
+one original 200-round pickup and confirmed resolved model textures. Starting
+with empty inventory, normal Simulator touch controls collected that rendered
+pickup and played both original weapon-pickup voices. FIRE consumed 57 rounds;
+actual Metal barrel draws reached the spin cap and recorded changing angles.
+After release they coasted to zero, then additional draws kept the same angle
+and ammunition. The existing resources were reused without ISO access arguments,
+conversion, import or a Mac server. Position/vitals were assisted; no weapon was
+granted. Source resources, the regular app and prior save were preserved.
+
+Reviewed captures show the original world pickup and carried textured model.
+Continuous visual comparison, exact retail phase/grip, current hardware, remote
+barrel motion, full minigun audio and runtime skill selection remain separate.
+Both GitHub jobs passed at the preceding `fcaf3b6` checkpoint.
+
 ## November 30 original minigun and firearm movement flags
 
 The ISO combat update now installs the original minigun model, texture, HUD icon
