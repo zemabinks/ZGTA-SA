@@ -109,3 +109,89 @@ do{
     }
     print("PASS landing gait: \(checks) checks, \(cases) completion cases, \(ownedCases) optional owned CPU cases; no rendered/retail claim")
 }catch{print("FAIL landing gait after \(checks): \(error)");exit(2)}
+
+#if INSTALLED_LANDING_CONTACT
+// Clip time, pose weight and footsteps come from the production animation
+// player. The optional local library exercises the installed original tracks.
+func installedContact(_ library: NativeSkeletalAnimationLibrary) throws {
+    let sprint = NativeSprintController()
+    _ = sprint.control(.forMode(.foot), ticks: 1, tapped: true, held: true, staminaLeft: 100, take: { _ in true })
+    let releasedPace = sprint.control(.forMode(.foot), ticks: 1, tapped: false, held: false, staminaLeft: 100, take: { _ in true })
+    try check(releasedPace >= 1, "fixture must retain sprint effort after releasing the button")
+
+    let landings = kinds + [("koSkidBack", "ped/ko_skid_back")]
+    for (kind, clip) in landings {
+        guard let length = library.duration(of: clip), length > 0 else { throw LandingFailure.failed("missing clip " + clip) }
+        for hz in [30, 60, 120] {
+            let dt = 1.0 / Double(hz)
+            for held in [false, true] {
+                let animator = engine(library)
+                var input = NativeFootAnimation.Input()
+                input.ratio = 2
+                input.sprint = releasedPace >= 1
+                for _ in 0..<13 { _ = animator.update(delta: dt, input: input) }
+                var sounds = [String]()
+                animator.onStep = { sounds.append($0) }
+                input.land = kind
+                input.originalLandingSprintHeld = held
+                let knockdown = kind == "koSkidBack"
+                let speed = held && !knockdown ? 2.0 : 1.0
+                var elapsed = 0.0, wallTime = 0.0
+                while elapsed < length {
+                    let previous = elapsed
+                    wallTime += dt
+                    let frame = animator.update(delta: dt, input: input)
+                    input.land = nil
+                    input.originalLandingSprintHeld = nil
+                    elapsed = min(length, elapsed + dt * speed)
+                    guard let pose = frame.blends.first(where: { $0.clip == clip }) else {
+                        throw LandingFailure.failed("lost contact clip before its end: " + clip)
+                    }
+                    try near(pose.time, elapsed, "incorrect speed for " + kind + " held=" + String(held))
+                    let blendIn = knockdown ? 8.0 : 100.0
+                    try near(pose.weight, min(1, wallTime * blendIn),
+                             "incorrect contact pose weight for " + kind)
+                    if previous < length, elapsed == length, !knockdown {
+                        let boundary = animator.update(delta: 0, input: input)
+                        try near(try gait(boundary, animator, library), 0, "gait did not restart at the actual clip end")
+                        try near(boundary.travel.y, 0, "contact replay moved the root")
+                        let resumed = animator.update(delta: dt, input: input)
+                        try check(try gait(resumed, animator, library) > 0, "gait remained held after the clip ended")
+                        let blend = resumed.blends.first(where: { $0.clip == clip })?.weight ?? 0
+                        try near(blend, max(0, 1 - (kind == "land" ? 100.0 : 4.0) * dt), "original callback blend")
+                        try check(!animator.busy, "finished landing still blocked input during its visual fade")
+                    }
+                }
+                let expectedCollapse = knockdown || kind == "collapse"
+                try check(sounds.filter { $0 == "collapse" }.count == (expectedCollapse ? 1 : 0), "wrong number of collapse sounds")
+            }
+        }
+    }
+    let impact = engine(library)
+    var pushed = NativeFootAnimation.Input()
+    pushed.sprint = true
+    pushed.ratio = 2
+    try check(impact.knock("koSkidBack"), "failed to start non-landing knockdown")
+    let impactFrame = impact.update(delta: 1/60, input: pushed)
+    try check(!impactFrame.steps.contains("collapse"), "unrelated knock acquired landing sound")
+
+    // Hosted or flight-owned input has no local original ground contact.
+    let hosted = engine(library)
+    pushed.land = "koSkidBack"
+    let hostedFrame = hosted.update(delta: 1/60, input: pushed)
+    let hostedPose = hostedFrame.blends.first(where: { $0.clip == "ped/ko_skid_back" })
+    try near(hostedPose?.time ?? -1, 2/60, "hosted animation rate changed")
+    try check(!hostedFrame.steps.contains("collapse"), "hosted effects changed")
+}
+do {
+    try installedContact(fixture())
+    if CommandLine.arguments.count > 1 {
+        let url = URL(fileURLWithPath: CommandLine.arguments[1])
+        guard let original = NativeSkeletalAnimationLibrary(data: try Data(contentsOf: url)) else {
+            throw LandingFailure.failed("unreadable installed original animation library")
+        }
+        try installedContact(original)
+    }
+    print("PASS original landing contact, timing, root weights and sound: \(checks) total checks")
+} catch { print("FAIL original landing contact: \(error)"); exit(2) }
+#endif

@@ -106,7 +106,7 @@ final class Harness:UIViewController {
     let weaponCycle=NativeWeaponCycleQueue();var inputWasAvailable=false
     var trafficVehicleEntry=NativeTrafficVehicleEntry()
     var heldKeys:Set<HID>=[],legacyKeys=0,legacyAxes=SIMD2<Float>.zero,legacySpecialKeys=0,legacyCrouchUntil:Double=0
-    var touchMeleeGuard=false,run=false,gasPressed=false,brakePressed=false,handbrakePressed=false,flightBrakePressed=false
+    var touchMeleeGuard=false,run=false,gasPressed=false,brakePressed=false,handbrakePressed=false,flightBrakePressed=false,jetpackTouchControls=false
     var hornPressed=false,bunnyHopPressed=false,nozzleUpPressed=false,nozzleDownPressed=false,firePressed=false,autoReloadWeapon:Int?
     var lastVehicleButton=false,lastJobsButton=false,lastGearButton=false,lastLightsButton=false,lastJumpButton=false,lastAttackButton=false
     var lastWeaponButton=false,lastReloadButton=false,lastCrouchButton=false,lastGamepadAim=false,lastCameraButton=false

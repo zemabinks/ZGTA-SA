@@ -65,6 +65,8 @@ final class NativeCharacterMotor {
     }
     private let world: any NativeCharacterQueries
     var otherColliders = Set<UInt64>()
+    /// Only the locally simulated original traffic fleet owns these shapes.
+    var installedTrafficColliders = Set<UInt64>()
     var gravityAcceleration:Double=20
     private var ignoredBodies = Set<UInt64>()
     private var avoidedColliders = Set<UInt64>()
@@ -130,18 +132,26 @@ final class NativeCharacterMotor {
     private func contacts(at point: V, carrying: UInt64?) {
         ignoredBodies.removeAll()
         var correction = V.zero
+        var trafficNormal = V.zero, trafficDepth = 0.0
         for collider in world.intersections(center: point, halfHeight: 0.55, radius: 0.35,
                                              excludingCollider: world.walker, excludingBody: nil) {
             guard let body = collider.body, otherColliders.contains(collider.id) else { continue }
             ignoredBodies.insert(body)
             guard body != carrying,
                   let contact = world.contact(world.walker,collider.id,prediction: 0),
-                  contact.distance < 0, contact.distance >= -0.15 else { continue }
+                  contact.distance < 0 else { continue }
+            let originalTraffic = installedTrafficColliders.contains(collider.id)
+            guard originalTraffic || contact.distance >= -0.15 else { continue }
             var direction = contact.normal2
             if simd_dot(direction,point-collider.translation) < 0 { direction = -direction }
             let inward = simd_dot(desired,direction)
             if inward < 0 { desired += direction * -inward }
-            correction += direction * (0.03-contact.distance)
+            if originalTraffic {
+                trafficNormal += direction
+                trafficDepth = max(trafficDepth, -contact.distance)
+            } else {
+                correction += direction * (0.03-contact.distance)
+            }
         }
         let smallCenter = point + V(0,0.225,0)
         for collider in world.intersections(center: smallCenter,halfHeight: 0.32500000000000007,radius: 0.31,
@@ -150,6 +160,16 @@ final class NativeCharacterMotor {
         }
         if length(correction) > 0.2 { correction = resized(correction,0.2) }
         desired += correction
+        if trafficDepth > 0 {
+            // Original pedestrian separation combines real contact normals and
+            // uses the deepest contact once, including overlapping hull parts.
+            let normal = trafficNormal / max(1, length(trafficNormal))
+            var distance = 1.5 * trafficDepth
+            if normal.y < -0.5 { distance = 0.75 * trafficDepth }
+            else if distance > 0.3 { distance += 0.3 * trafficDepth }
+            else if distance < 0.005 { distance += 0.005 * trafficDepth }
+            desired += normal * distance
+        }
         avoidedColliders.removeAll(); pressed.removeAll()
         var constraints: [(V,Double,UInt64,V)] = []
         for collider in world.intersections(center: point,halfHeight: 0.55,radius: 0.6,

@@ -1,13 +1,23 @@
 enum ControlState {case normal}
-struct UIColor {static let black=UIColor();func withAlphaComponent(_ value:Double)->UIColor{self}}
-final class Button {var isHidden=false,title="",accessibilityLabel="",backgroundColor=UIColor.black;func setTitle(_ text:String,for state:ControlState){title=text}}
+struct UIColor {static let black=UIColor(),white=UIColor();var cgColor:UIColor{self};func withAlphaComponent(_ value:Double)->UIColor{self}}
+final class Anchor {var isActive=false}
+final class Layer {var borderWidth=0.0,borderColor=UIColor.white}
+final class Button {let layer=Layer();func cancelTracking(with event:Int?){};var isHidden=false,title="",accessibilityLabel="",backgroundColor=UIColor.black;func setTitle(_ text:String,for state:ControlState){title=text}}
 final class Status {var text=""}
 final class HUD {func updateVehicle(name:String?,speed:Float){}}
-final class Radio {var stops=0;func stop(){stops+=1}}
+final class Radio {var canSelectStation=true;var stops=0;func stop(){stops+=1}}
 final class ReloadAudio {var cancels=0;func cancelReload(){cancels+=1}}
 final class Gameplay {var inventoryConnection:String?}
+enum Destination {case offline}
+final class NativeSAMPWorldConnection {
+ final class Client {
+  func changeDriverTrailer(cab:UInt16,trailer:UInt16?)->Bool {false}
+ }
+ let client=Client()
+ func sendTrailerBody(_ body:Int,cab:UInt16){}
+}
 final class Network {
- var legacy:Int?
+ var legacy:Any?
  var usesOriginalWorldProtocol=false
  var legacySpectating=false
  var passengerPublications:[SIMD3<Float>]=[]
@@ -38,9 +48,13 @@ final class Network {
  }
 }
 final class Renderer {
+ var remoteVehicles:[RemoteVehicle]=[],legacyTrailerBody:Int?
+ var canDeployParachute:Bool{isChuting}
  var breathConnections:[String?]=[]
  func setSelfhostBreathConnection(_ nonce:String?){breathConnections.append(nonce)}
- var isPassenger=false
+ let flight=NativePersonalFlightController()
+ var wearingJetpack:Bool {get{flight.worn} set{flight.wear(newValue)}}
+ var personalFlightDown=false,personalFlightBrake=false,originalCoughing=false,isPassenger=false
  var passengerWirePosition=SIMD3<Float>(77,88,99),passengerVelocity=SIMD3<Float>(1,2,0)
  var legacySpectatorPosition:SIMD3<Float>?=SIMD3(123.375,-245.625,31.875)
  var legacyVehicleQuaternion:SIMD4<Float>?=SIMD4(0.1,0.2,0.3,0.9)
@@ -60,7 +74,7 @@ final class Renderer {
  var footWireSupport:(id:String,offset:SIMD3<Float>)?
  var footWireDown=0
  var riderWireAction=1,footWireAction=0,currentWireVelocity=SIMD3<Float>(1,2,3),currentWireAngularVelocity=SIMD3<Float>(4,5,6)
- func vehicleWireKit(tuck:Double)->[Double]?{[tuck,2,3]}
+ func vehicleWireKit(tuck:Double,preciseAircraftNozzle:Bool=false)->[Double]?{[tuck,2,3]}
  func vehicleCouplingMovePacket(_ id:String)->[String:Any]?{packets[id]}
  func rejectVehicleCoupling(_ request:NativeVehicleCoupling.Request){rejections.append(request)}
  func setVehicleCouplingConnection(_ value:String?){connections.append(value)}
@@ -72,6 +86,9 @@ final class Renderer {
  func deferVehicleExit(_ retry:@escaping()->Void){}
 }
 final class Game {
+ var installedWorld:Destination?,installedServerPlaced=true
+ var relocatedOfflineVehicles:[String:RemoteVehicle]=[:],offlineVehicles:[RemoteVehicle]=[]
+ var registeredCars:[RemoteVehicle]{offlineVehicles}
  var legacyKeys:UInt16=0x1234
  var legacyAxes=SIMD2<Int16>(-128,127),legacySpecialKeys:UInt8=3
  var legacyCrouchUntil:TimeInterval=0
@@ -87,7 +104,8 @@ final class Game {
   .init(id:46,name:"Parachute",model:"",range:0,capacity:0,interval:0.3,animation:"",fireKind:"MELEE")],allowLegacySnapshots:true)
  var currentVehicle:RemoteVehicle?=RemoteVehicle(row:["root","Fixture","525",0,0,1,0])!,renderer:Renderer?=Renderer(),acceptsHeldInput=true
  var nozzleUpPressed=false,nozzleDownPressed=false,auxiliaryMode:String?,vehicleTuck:Double=0.6
- var firePressed=false,gasPressed=false,brakePressed=false,handbrakePressed=false,hornPressed=false,bunnyHopPressed=false,flightBrakePressed=false
+ var firePressed=false,gasPressed=false,brakePressed=false,handbrakePressed=false,hornPressed=false,bunnyHopPressed=false,jetpackTouchControls=false,run=false
+ let roadHandbrakeAnchor=Anchor(),jetpackBrakeAnchor=Anchor()
  var aiming=false,resets=0,gears=0,revision=0
  func styleControl(_ button:Button,icon:String?,fallback:String,accessibility:String){button.accessibilityLabel=accessibility}
  func resetControls(){resets+=1;cancelAuxForTest()}
@@ -101,6 +119,13 @@ final class Game {
   // ACTUAL_AXIS
  }
  func select(_ id:Int){revision+=1;_ = weapons.apply(["revision":revision,"selected":id,"weapons":id==0 ? []:[["id":id,"clip":3,"rest":10]]])}
+ func flightFrame()->Bool {
+  let acceptsInput=acceptsHeldInput,gamepadRunning=false,gamepadJumping=false
+  let keyboard=NativeGameBindings.Frame()
+  // ACTUAL_FLIGHT_FRAME
+  if let renderer {renderer.flight.steer(x:0,y:0,open:false,up:running,down:renderer.personalFlightDown,stop:renderer.personalFlightBrake)}
+  return running
+ }
  func publishSupport(){sendCurrentPosition(moving:false,running:false,tuck:0,paused:false)}
  func install(){
   // ACTUAL_CALLBACKS
@@ -184,6 +209,45 @@ ui.renderer!.canUnhitchVehicle=true;ui.updateAuxiliaryControls();ui.toggleCrouch
 check(!ui.crouchButton.isHidden && ui.crouchButton.accessibilityLabel=="Unhitch vehicle" && ui.renderer!.released==1 && ui.gears==0,"Coupling action became a landing gear toggle")
 check(ui.legacyCrouchUntil==0,"Vehicle unhitch incorrectly armed a pedestrian crouch pulse")
 let footCrouch=Game();footCrouch.currentVehicle=nil
+// The same buttons must switch owners before the first equipped frame and
+// release every hold before the first frame after pack removal.
+let jet = Game()
+jet.currentVehicle=nil
+let pilot=jet.renderer!
+jet.run=true;jet.legacyCrouchUntil=123
+pilot.wearingJetpack=true
+jet.updateMovementTouchControls(driving:false)
+check(!jet.flightFrame() && !pilot.flight.lifts && jet.legacyCrouchUntil==0,"Foot sprint or crouch leaked into newly equipped pack")
+check(jet.runButton.isHidden && jet.jumpButton.isHidden && jet.crouchButton.isHidden && !jet.gasButton.isHidden && !jet.brakeButton.isHidden && !jet.handbrakeButton.isHidden,"Flight touch owners are not exclusive")
+check(jet.gasButton.accessibilityLabel=="Hold to rise" && jet.brakeButton.accessibilityLabel=="Hold to descend" && jet.handbrakeButton.accessibilityLabel=="Hold to brake jetpack","Flight buttons lost their actions")
+jet.pressGas()
+check(jet.flightFrame() && pilot.flight.lifts,"Stationary touch did not request takeoff")
+pilot.flight.takeOff(heading:0)
+for _ in 0..<20 {_ = pilot.flight.step(delta:1.0/60,grounded:false)}
+let climbing=pilot.flight.linearVelocity.y
+check(climbing>0,"Real flight controller did not climb")
+jet.releaseGas()
+check(!jet.flightFrame(),"Touch ascent latched after releasing")
+jet.pressBrake()
+_ = jet.flightFrame()
+for _ in 0..<24 {_ = pilot.flight.step(delta:1.0/60,grounded:false)}
+check(pilot.personalFlightDown && pilot.flight.linearVelocity.y<climbing,"Descent was not applied to the original flight controller")
+jet.releaseBrake();jet.pressHandbrake();_ = jet.flightFrame()
+check(!pilot.personalFlightDown && pilot.personalFlightBrake,"Flight brake mixed with descent")
+let downwardSpeed=abs(pilot.flight.linearVelocity.y)
+for _ in 0..<15 {_ = pilot.flight.step(delta:1.0/60,grounded:false)}
+check(abs(pilot.flight.linearVelocity.y)<downwardSpeed,"Original jetpack brake failed to slow descent")
+jet.toggleCrouch()
+check(jet.legacyCrouchUntil==0 && pilot.crouches==0,"Flight brake or its release queued legacy foot crouch")
+jet.releaseHandbrake();_ = jet.flightFrame()
+check(!pilot.personalFlightBrake,"Flight brake stayed held after release")
+jet.pressGas();jet.pressBrake();jet.pressHandbrake()
+pilot.wearingJetpack=false;jet.updateMovementTouchControls(driving:false)
+check(!jet.flightFrame() && !pilot.personalFlightDown && !pilot.personalFlightBrake && !jet.gasPressed && !jet.brakePressed && !jet.handbrakePressed,"Held flight controls escaped into the foot context")
+check(!jet.runButton.isHidden && !jet.jumpButton.isHidden && !jet.crouchButton.isHidden && jet.gasButton.isHidden && jet.brakeButton.isHidden && jet.handbrakeButton.isHidden,"Ground controls did not return")
+jet.releaseGas();jet.releaseBrake();jet.releaseHandbrake()
+check(!jet.flightFrame() && jet.legacyCrouchUntil==0,"Late release recreated a foot input")
+print("PASS stationary touchscreen thrust, release, descent, braking and equip/removal isolation")
 let crouchStart=ProcessInfo.processInfo.systemUptime;footCrouch.toggleCrouch();let crouchEnd=ProcessInfo.processInfo.systemUptime
 check(footCrouch.renderer!.crouches==1 && footCrouch.legacyCrouchUntil>=crouchStart+0.12 && footCrouch.legacyCrouchUntil<=crouchEnd+0.12,"Actual foot crouch did not arm its bounded legacy input pulse")
 let armedCrouch=footCrouch.legacyCrouchUntil;footCrouch.network.health=0;footCrouch.toggleCrouch()

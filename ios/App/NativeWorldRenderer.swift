@@ -1498,6 +1498,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         var excluded: Set<UInt64> = [character.queries.walker, character.queries.probe]
         if installedOffline, room != nil, let groundVehicle {
             excluded.formUnion(groundVehicle.otherColliders)
+            excluded.formUnion(ambientTrafficBodies?.colliders ?? [])
         }
         if let previousRoom = section.activeRoom, previousRoom != room,
            let previousCollision = installedSectionCollision {
@@ -1531,6 +1532,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         if driving { revokeVehicleForServerPlacement() }
         section.activateInterior(room, via: exteriorDoor, warmStreet: installedOffline)
+        if installedOffline, room != nil { retireInstalledStreetTraffic() }
         installedCivilianPopulation?.enterArea(section.activeInterior, at: installedPopulationSeconds)
         installedSectionCollision = collision
         let feet = placement.feet
@@ -1996,6 +1998,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         groundVehicle?.setInstalledRoadVehicles([:])
         installedSectionCollision = nil
         installedExteriorCollision = nil
+        if installedOffline { retireInstalledStreetTraffic() }
         installedOffline = false
         character?.queries.usesInstalledGroundMaterials = false
         offlinePresentationActive = false
@@ -2393,6 +2396,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         objectiveMarker = makeObjectiveMarker()
         groundVehicle?.onKinematicStep = {[weak self] delta in
+            self?.ambientTrafficBodies?.advanceInstalled(by: delta)
             guard let self,let at=self.legacyObjectClock.advance(delta:delta,now:ProcessInfo.processInfo.systemUptime)else{return}
             self.synchronizeLegacyObjectPhysics(at:at)
         }
@@ -3992,6 +3996,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         } else {
             if footAirTime > 0 && (footJumped || footAirTime > 0.35) {
                 animation.land = footAirFell ? (footAirFall > 20 ? "koSkidBack" : "collapse") : locomotion.ratio > 1.5 && locomotion.pushing ? "land" : "fallLand"
+                if installedOffline { animation.originalLandingSprintHeld = running }
                 // The prior task's requested horizontal speed matches the
                 // archived landing input; committed speed is already stopped
                 // by this tick's grounded collision and is not that input.
@@ -5572,7 +5577,15 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         encoder.setRenderPipelineState(self.pipeline);encoder.setDepthStencilState(depth)
     }
+    private func retireInstalledStreetTraffic() {
+        let retired = ambientTrafficBodies?.colliders ?? []
+        ambientTrafficBodies?.removeAll()
+        character?.otherColliders.subtract(retired)
+        character?.motor.installedTrafficColliders.removeAll()
+        presentedAmbientTraffic.removeAll()
+    }
     func advanceAmbientTraffic(at time:Double,active:Bool) {
+        if installedOffline && installedGameplayArea != 0 { return }
         if let population = installedTrafficPopulation, let section = installedSection,
            let ground = installedSectionCollision {
             if installedOffline && !active { return }
@@ -5652,11 +5665,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if ambientTrafficBodies==nil,let world=groundVehicle?.world{ambientTrafficBodies=NativeAmbientTrafficBodies(world:world)}
         let snapshots=presentedAmbientTraffic.map{NativeAmbientTrafficBodies.Snapshot(id:$0.identity.id,generation:$0.generation,model:$0.identity.model,
             position:$0.body.position,heading:$0.body.heading,pitch:$0.body.pitch)}
-        ambientTrafficBodies?.synchronize(snapshots,near:camera,enabled:active,shapes:{[weak self]model in
+        let offlineFoot = installedOffline && !driving && installedGameplayArea == 0
+        ambientTrafficBodies?.synchronize(snapshots,near:camera,enabled:active,installedTime:offlineFoot ? installedPopulationSeconds : nil,shapes:{[weak self]model in
             self?.groundVehicle?.chassisShapes(model)?.map{.init(kind:$0.kind,centre:$0.centre,halfExtents:$0.halfExtents,radius:$0.radius,
                 friction:$0.friction,restitution:$0.restitution,piece:$0.piece)}
         })
-        character?.otherColliders=(groundVehicle?.otherColliders ?? []).union(ambientBodies?.colliders ?? []).union(ambientTrafficBodies?.colliders ?? [])
+        let traffic = ambientTrafficBodies?.colliders ?? []
+        character?.motor.installedTrafficColliders = offlineFoot ? traffic : []
+        character?.otherColliders=(groundVehicle?.otherColliders ?? []).union(ambientBodies?.colliders ?? []).union(traffic)
     }
     private func ambientTrafficDrawContext(name:String,frame:NativeAmbientTrafficScene.Frame)->VehicleDrawContext {
         .init(source:.traffic(frame),token:"traffic:\(frame.identity.id):\(frame.generation):\(name)",appearanceCode:frame.code,

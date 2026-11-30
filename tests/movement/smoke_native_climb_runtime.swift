@@ -5,6 +5,7 @@ import Foundation
 import simd
 
 final class ClimbRuntimeHarness {
+    var installedOffline = false
     static var sharedLibrary:NativeSkeletalAnimationLibrary?
     static var sharedDefinitions:[Int:NativeFootWeaponAnimation]?
     let world:SwiftRapierWorld

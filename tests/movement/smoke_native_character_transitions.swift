@@ -279,6 +279,90 @@ do {
     measurements["matrix"]=["cases":names,"comparedFrames":total,"maxPosition":Double(maxPosition),"maxRising":maxRising,"maxEasing":maxEasing]
 }
 
+
+// On-foot traffic collisions use the local car's physical clock and the
+// combined depth of its real hull contacts. A hosted pose retains its own
+// update policy. This authored flat-front chassis makes crossings observable.
+do {
+    let shape = NativeAmbientTrafficBodies.Shape(kind:"box",centre:F(0,0.65,0),halfExtents:F(1,0.65,2),
+                                                radius:0,friction:0.6,restitution:0,piece:0)
+    for offline in [false, true] {
+        let world = flatWorld(), cars = NativeAmbientTrafficBodies(world:world)
+        world.beforeStep = { cars.advanceInstalled(by:$0) }
+        func sample(_ x:Double, _ time:Double) {
+            cars.synchronize([.init(id:7,generation:1,model:411,position:D(x,0,0),heading:0,pitch:0)],
+                             near:.zero,enabled:true,installedTime:offline ? time : nil,shapes:{ _ in [shape] })
+        }
+        sample(0, 0)
+        world.step()
+        sample(1, 4*tick)
+        for i in 1...4 {
+            if i == 3 { sample(1, 4*tick) }  // Repeated display timestamp.
+            world.step()
+            let id = cars.colliderIDs(id:7,generation:1).first!
+            let x = world.colliderInfo(id)!.translation.x
+            check(abs(x - (offline ? Float(i)/4 : 1)) < 0.00001, "traffic pose advanced on the wrong clock")
+        }
+        sample(5, 2)  // No catch-up sweep following a suspension.
+        world.step()
+        let id = cars.colliderIDs(id:7,generation:1).first!
+        check(abs(world.colliderInfo(id)!.translation.x - 5) < 0.00001, "traffic replayed a discontinuity")
+    }
+    for fixedBody in [false, true] {
+        let world = flatWorld(), player = NativeCharacterController(world:world)!
+        let wallPosition = F(0, 1.5, -3.5)
+        let fixed = fixedBody ? world.addBody(kind:.fixed,position:wallPosition) : nil
+        let wall = world.addBox(halfExtents:F(3,1.5,0.12),body:fixed,position:fixed == nil ? wallPosition : .zero)!
+        world.setColliderGroups(wall,collision:0x0087ffff,solver:0xffffffff)
+        let cars = NativeAmbientTrafficBodies(world:world)
+        world.beforeStep = { cars.advanceInstalled(by:$0) }
+        player.reset(feet:F(0,0,0.02),grounded:true)
+        var nearest = -Float.infinity
+        for frame in 0...42 {
+            let time = Double(frame)/60
+            cars.synchronize([.init(id:7,generation:1,model:411,position:D(0,-4+17*time,0),heading:0,pitch:0)],
+                             near:player.state.feet,enabled:true,installedTime:time,shapes:{ _ in [shape] })
+            player.otherColliders=cars.colliders
+            player.motor.installedTrafficColliders=cars.colliders
+            player.update(delta:tick,displacement:.zero,geometryReady:true)
+            nearest=max(nearest,player.state.feet.y)
+        }
+        check(nearest > 2.5 && nearest < 3.2,"traffic separation pushed a pedestrian through a fixed wall")
+    }
+    for hz in [15, 30, 60, 120] {
+        let dt = 1.0 / Double(hz)
+        for (speed, offset, offline) in [(17.0,0.0,true),(9.0,0.0,true),(17.0,3.0,true),(0.0,0.0,true),(17.0,0.0,false)] {
+            let world = flatWorld(), player = NativeCharacterController(world:world)!
+            let cars = NativeAmbientTrafficBodies(world:world)
+            world.beforeStep = { cars.advanceInstalled(by:$0) }
+            player.reset(feet:F(Float(offset),0,0.02),grounded:true)
+            let duration = speed == 0 ? 1 : 8 / speed
+            var advanced = false
+            for frame in 0...Int(duration / dt) {
+                let time = Double(frame) * dt
+                let position = D(0, -4 + time * speed, 0)
+                cars.synchronize([.init(id:7,generation:1,model:411,position:position,heading:0,pitch:0)],
+                                 near:player.state.feet,enabled:true,installedTime:offline ? time : nil,shapes:{ _ in [shape] })
+                player.otherColliders = cars.colliders
+                player.motor.installedTrafficColliders = offline ? cars.colliders : []
+                player.update(delta:dt,displacement:.zero,geometryReady:true)
+                advanced = advanced || player.state.feet.y > 3
+            }
+            if offline && speed > 0 && offset == 0 {
+                check(advanced && player.state.feet.y > 5, "moving original traffic passed through a stationary player at "+String(hz)+"Hz")
+            } else if offset != 0 || speed == 0 {
+                check(close(player.state.feet,F(Float(offset),0,0.02),0.035), "distant or stopped car pushed the player")
+            }
+            if !offline {
+                let handles=cars.colliderIDs(id:7,generation:1)
+                check(handles.count == 1 && player.motor.installedTrafficColliders.isEmpty,"hosted car acquired local contact ownership")
+            }
+            cars.synchronize([],near:player.state.feet,enabled:false,shapes:{ _ in [shape] })
+            check(cars.colliders.isEmpty,"departed traffic retained a contact body")
+        }
+    }
+}
+
 let report:[String:Any] = ["checks":checks,"failures":failures,"measurements":measurements]
 if CommandLine.arguments.count>1 {
     try JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys])

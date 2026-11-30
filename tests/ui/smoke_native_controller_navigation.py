@@ -63,7 +63,7 @@ def main():
     axes=next(line for line in render.splitlines() if 'var vehicleControllerInput =' in line)
     mapping=render[render.index('                input.throttle = Double(throttle)'):render.index('                if vehicleKind=="helicopter" {input.drive')]
     air='input.airbornePadControl' if 'var airbornePadControl:' in dynamics else 'input.pad ? SIMD2(input.steer,input.lean) : .zero'
-    running=next(x for x in vc.splitlines() if x.strip().startswith('let running = acceptsInput'))
+    running='\n'.join(x for x in vc.splitlines() if x.strip().startswith(('let touchRun =','let running = acceptsInput')))
     markers=['private var canNavigateMenus:','private var acceptsHeldInput:','private func resetControls()',
              'private func performBinding(','@objc private func jump()',
              'override func present(_ viewControllerToPresent:']

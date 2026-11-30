@@ -125,7 +125,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var gasPressed = false
     private var brakePressed = false
     private var handbrakePressed = false
-    private var flightBrakePressed=false
+    private var jetpackTouchControls = false
+    private lazy var roadHandbrakeAnchor = handbrakeButton.trailingAnchor.constraint(equalTo: crouchButton.leadingAnchor, constant: -10)
+    private lazy var jetpackBrakeAnchor = handbrakeButton.centerXAnchor.constraint(equalTo: crouchButton.centerXAnchor)
     private var hornPressed = false
     private var bunnyHopPressed=false
     private var nozzleUpPressed = false
@@ -222,7 +224,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         renderer?.meleeGuardHeld=false;renderer?.meleeBlockHeld=false
         run = false; gasPressed = false; brakePressed = false; handbrakePressed = false
         autoReloadWeapon=nil
-        flightBrakePressed = false; hornPressed = false; bunnyHopPressed=false; nozzleUpPressed = false; nozzleDownPressed = false; firePressed = false
+        hornPressed = false; bunnyHopPressed=false; nozzleUpPressed = false; nozzleDownPressed = false; firePressed = false
         lastVehicleButton = false; lastJobsButton = false; lastGearButton = false; lastLightsButton = false
         lastJumpButton = false; lastAttackButton = false; lastWeaponButton = false; lastReloadButton = false
         lastCrouchButton = false; lastGamepadAim = false; lastCameraButton = false
@@ -1344,8 +1346,6 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         crouchButton.translatesAutoresizingMaskIntoConstraints = false
         styleControl(crouchButton, icon: nil, fallback: "arrow.down.to.line", accessibility: "Toggle crouch")
         crouchButton.addTarget(self, action: #selector(toggleCrouch), for: .touchUpInside)
-        crouchButton.addTarget(self,action:#selector(pressFlightBrake),for:.touchDown)
-        crouchButton.addTarget(self,action:#selector(releaseFlightBrake),for:[.touchUpInside,.touchUpOutside,.touchCancel])
         view.addSubview(crouchButton)
         reloadButton.accessibilityIdentifier = "gameplay.reload"
         for (control, title, action) in [(weaponButton, "PISTOL", #selector(toggleWeapon)),
@@ -1464,7 +1464,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             crouchButton.centerYAnchor.constraint(equalTo: jumpButton.centerYAnchor),
             crouchButton.widthAnchor.constraint(equalToConstant: 44),
             crouchButton.heightAnchor.constraint(equalTo: crouchButton.widthAnchor)
-            ,handbrakeButton.trailingAnchor.constraint(equalTo: crouchButton.leadingAnchor, constant: -10),
+            ,roadHandbrakeAnchor,
             handbrakeButton.centerYAnchor.constraint(equalTo: brakeButton.centerYAnchor),
             handbrakeButton.widthAnchor.constraint(equalToConstant: 44),
             handbrakeButton.heightAnchor.constraint(equalTo: handbrakeButton.widthAnchor)
@@ -1589,7 +1589,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
 
     private func openFlightEquipment() {
         guard presentedViewController==nil,currentVehicle==nil,network.health>0 else{return}
-        let sheet=UIAlertController(title:"FLIGHT EQUIPMENT",message:"Parachute: fire opens the canopy. Jetpack: run or move to rise, jump to descend, crouch to brake.",preferredStyle:.actionSheet)
+        let sheet=UIAlertController(title:"FLIGHT EQUIPMENT",message:"Use Fire to open the parachute. With the jetpack, hold Rise or move forward to climb. Hold Descend to lose height or Brake to slow down.",preferredStyle:.actionSheet)
         sheet.addAction(UIAlertAction(title:"Equip parachute",style:.default){[weak self] _ in self?.network.sendChat("/parachute")})
         let worn=renderer?.wearingJetpack == true
         let jetpack=UIAlertAction(title:worn ? "Remove jetpack":"Equip jetpack",style:.default){[weak self] _ in self?.network.sendChat(worn ? "/dropjetpack":"/jetpack")}
@@ -1638,14 +1638,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     }
     @objc private func controllerChanged() { resetControls(); status.text = GCController.controllers().isEmpty ? "TOUCH CONTROLS ACTIVE" : "CONTROLLER CONNECTED" }
     @objc private func toggleRun() {
-        guard acceptsHeldInput else { return }
+        guard acceptsHeldInput, !jetpackTouchControls, renderer?.wearingJetpack != true else { return }
         run.toggle()
         runButton.layer.borderColor = (run ? UIColor(red: 0.365, green: 0.714, blue: 0.898, alpha: 1) :
                                        UIColor.white.withAlphaComponent(0.3)).cgColor
         runButton.layer.borderWidth = run ? 2.5 : 1
     }
     @objc private func jump() {
-        guard acceptsHeldInput else { return }
+        guard acceptsHeldInput, renderer?.wearingJetpack != true else { return }
         guard !(bindingContext.melee && bindingContext.guarding) else{return}
         renderer?.jump()
     }
@@ -1653,8 +1653,6 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     @objc private func releaseGas() { gasPressed = false }
     @objc private func pressHandbrake() { if acceptsHeldInput { handbrakePressed = true } }
     @objc private func releaseHandbrake() { handbrakePressed = false }
-    @objc private func pressFlightBrake() { if acceptsHeldInput { flightBrakePressed = true } }
-    @objc private func releaseFlightBrake() {flightBrakePressed=false}
     @objc private func pressBrake() { if acceptsHeldInput { brakePressed = true } }
     @objc private func releaseBrake() { brakePressed = false }
     private func updateRadioControl() {
@@ -1782,26 +1780,55 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         vehicleButton.isHidden = false
         let bicycle = driving && renderer?.vehicleKind == "bicycle"
         radioButton.isHidden = !driving || bicycle || !radio.canSelectStation
-        runButton.isHidden = driving
-        let controls=driving && renderer?.isPassenger != true
-        let roadVehicle = controls && !["plane","helicopter","boat","train"].contains(renderer?.vehicleKind ?? "car")
-        // Brake/reverse occupies the old Jump frame. A separate road-only
-        // handbrake keeps both controls hittable, including working/tow modes.
-        jumpButton.isHidden = driving
-        handbrakeButton.isHidden = !roadVehicle
-        gasButton.isHidden = !controls
-        brakeButton.isHidden = !controls
-        let helicopter = driving && renderer?.vehicleKind == "helicopter"
-        styleControl(gasButton, icon: helicopter ? nil : "Touch_gas",
-                     fallback: helicopter ? "arrow.up" : "pedal.accelerator.fill",
-                     accessibility: helicopter ? "Climb" : bicycle ? "Pedal" : "Accelerate")
-        styleControl(brakeButton, icon: nil,
-                     fallback: helicopter ? "arrow.down" : "minus.circle.fill",
-                     accessibility: helicopter ? "Descend" : bicycle ? "Brake" : "Brake or reverse")
+        updateMovementTouchControls(driving: driving)
         if driving {updateAuxiliaryControls()}else{updateWeaponHUD()}
         if driving { setAiming(false); firePressed = false }
         if !driving { gasPressed = false; brakePressed = false; handbrakePressed = false }
         hornPressed = false;nozzleUpPressed = false;nozzleDownPressed = false
+    }
+
+    /// The pedal buttons accept a hold and release on every exit/cancel path.
+    /// Flight owns these controls until the pack is removed, including while grounded.
+    private func updateMovementTouchControls(driving: Bool) {
+        let flight = !driving && renderer?.wearingJetpack == true
+        if flight != jetpackTouchControls {
+            for button in [runButton, jumpButton, crouchButton, gasButton, brakeButton, handbrakeButton] {
+                button.cancelTracking(with: nil)
+            }
+            run = false
+            runButton.layer.borderWidth = 1
+            runButton.layer.borderColor = UIColor.white.withAlphaComponent(0.3).cgColor
+            gasPressed = false
+            brakePressed = false
+            handbrakePressed = false
+            legacyCrouchUntil = 0
+            jetpackTouchControls = flight
+        }
+        let driver = driving && renderer?.isPassenger != true
+        let road = driver && !["plane", "helicopter", "boat", "train"].contains(renderer?.vehicleKind ?? "car")
+        let helicopter = driving && renderer?.vehicleKind == "helicopter"
+        let bicycle = driving && renderer?.vehicleKind == "bicycle"
+        runButton.isHidden = driving || flight
+        jumpButton.isHidden = driving || flight
+        gasButton.isHidden = !driver && !flight
+        brakeButton.isHidden = !driver && !flight
+        handbrakeButton.isHidden = !road && !flight
+        if !driving { crouchButton.isHidden = flight || renderer?.isChuting == true }
+        if flight {
+            roadHandbrakeAnchor.isActive = false
+            jetpackBrakeAnchor.isActive = true
+        } else {
+            jetpackBrakeAnchor.isActive = false
+            roadHandbrakeAnchor.isActive = true
+        }
+        styleControl(gasButton, icon: flight || helicopter ? nil : "Touch_gas",
+                     fallback: flight || helicopter ? "arrow.up" : "pedal.accelerator.fill",
+                     accessibility: flight ? "Hold to rise" : helicopter ? "Climb" : bicycle ? "Pedal" : "Accelerate")
+        styleControl(brakeButton, icon: nil,
+                     fallback: flight || helicopter ? "arrow.down" : "minus.circle.fill",
+                     accessibility: flight ? "Hold to descend" : helicopter ? "Descend" : bicycle ? "Brake" : "Brake or reverse")
+        styleControl(handbrakeButton, icon: nil, fallback: flight ? "pause.fill" : "p.circle.fill",
+                     accessibility: flight ? "Hold to brake jetpack" : "Hold handbrake")
     }
 
     /// Metadata and confirmed links can arrive after entry. Refresh only the
@@ -1850,7 +1877,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         weaponButton.isHidden = chuting
         reloadButton.isHidden = dead || chuting || !usingPistol || (weapons.selected != 39 && (magazine>=weapons.current.capacity || reserve==0))
         aimButton.isHidden = dead || chuting || (!canGuard && (!usingPistol || renderer?.supportsFootWeaponAim != true))
-        crouchButton.isHidden = chuting
+        crouchButton.isHidden = chuting || jetpackTouchControls
         attackButton.isHidden = !dead && (chuting ? !deploy : !detonator && !weapons.current.supportsAttack)
         styleControl(crouchButton,icon:nil,fallback:"arrow.down.to.line",accessibility:"Toggle crouch")
         styleControl(aimButton,icon:nil,fallback:"viewfinder",accessibility:canGuard ? "Toggle melee guard":"Toggle aim")
@@ -2234,7 +2261,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     @objc private func toggleCrouch() {
         guard acceptsHeldInput else { return }
         if currentVehicle != nil {if renderer?.canUnhitchVehicle == true {renderer?.releaseVehicleCoupling()}else{toggleGear()};return}
-        guard currentVehicle == nil, let renderer, network.health > 0 else { return }
+        guard currentVehicle == nil, let renderer, !renderer.wearingJetpack, network.health > 0 else { return }
         legacyCrouchUntil=ProcessInfo.processInfo.systemUptime+0.12
         renderer.toggleCrouch()
         crouchButton.backgroundColor = UIColor.black.withAlphaComponent(renderer.crouching ? 0.7 : 0.3)
@@ -2901,6 +2928,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         var acceptsInput = active && presentedViewController == nil && sessionPlayable && !legacySelection && !network.originalInputBlocked
         if !acceptsInput && inputWasAvailable { resetControls() }
         inputWasAvailable = acceptsInput
+        if jetpackTouchControls != (currentVehicle == nil && renderer?.wearingJetpack == true) {
+            updateMovementTouchControls(driving: currentVehicle != nil)
+        }
         // Over-full-screen panels leave the game visible, so UIKit does not
         // always repeat viewDidAppear when keyboard input should resume.
         if acceptsInput,view.window != nil,!isFirstResponder { becomeFirstResponder() }
@@ -3008,7 +3038,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let heldAim=acceptsInput && (keyboard.aim || (controllerAllowed && controller?.leftTrigger.isPressed == true))
         let guardHeld=acceptsInput && context.melee && (touchMeleeGuard || heldAim)
         renderer?.meleeGuardHeld=guardHeld
-        renderer?.meleeBlockHeld=guardHeld && (handbrakePressed || gamepadJumping || keyboard.jump) && !(firePressed || gamepadAttacking)
+        renderer?.meleeBlockHeld=guardHeld && ((!jetpackTouchControls && handbrakePressed) || gamepadJumping || keyboard.jump) && !(firePressed || gamepadAttacking)
         if let cameraAim=NativeGameBindings.cameraAimUpdate(held:heldAim,previousHeld:lastGamepadAim,melee:usingMelee,current:aiming) {setAiming(cameraAim)}
         if guardHeld {aimButton.backgroundColor=UIColor.black.withAlphaComponent(0.7)}
         lastGamepadAim=heldAim
@@ -3053,16 +3083,18 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         }
         if network.usesOriginalWorldProtocol,renderer?.originalCoughing==true{forward=0;sideways=0;gamepadJumping=false;gamepadAttacking=false}
         let walking = abs(forward) + abs(sideways) > 0.05
-        let running = acceptsInput && renderer?.originalCoughing != true && (run || gamepadRunning || keyboard.sprint)
+        let touchRun = jetpackTouchControls ? gasPressed : run
+        let touchJump = jetpackTouchControls ? brakePressed : handbrakePressed
+        let running = acceptsInput && renderer?.originalCoughing != true && (touchRun || gamepadRunning || keyboard.sprint)
         renderer?.walkHeld = acceptsInput && currentVehicle == nil && keyboard.walk
         if currentVehicle != nil { renderer?.lookCamera(x:cameraLookX,y:cameraLookY,delta:delta) }
         renderer?.vehicleHandbrake = acceptsInput && currentVehicle != nil &&
             (handbrakePressed || gamepadJumping || keyboard.handbrake)
         if network.originalFatal != nil,currentVehicle != nil{renderer?.vehicleHandbrake=true}
         renderer?.vehicleControllerInput = acceptsInput ? vehiclePadAxes : (false, false)
-        renderer?.personalFlightDown=acceptsInput && (handbrakePressed || gamepadJumping || keyboard.jump)
-        renderer?.jumpHeld=acceptsInput && renderer?.originalCoughing != true && (handbrakePressed || gamepadJumping || keyboard.jump)
-        renderer?.personalFlightBrake=acceptsInput && (flightBrakePressed || keyboard.flightBrake)
+        renderer?.personalFlightDown=acceptsInput && (touchJump || gamepadJumping || keyboard.jump)
+        renderer?.jumpHeld=acceptsInput && renderer?.originalCoughing != true && (touchJump || gamepadJumping || keyboard.jump)
+        renderer?.personalFlightBrake=acceptsInput && ((jetpackTouchControls && handbrakePressed) || keyboard.flightBrake)
         vehicleTuck=acceptsInput ? Double(lookVertical):0
         let canFight = acceptsInput && !weaponCycle.busy && currentVehicle == nil && renderer?.isClimbing != true && renderer?.originalCoughing != true && network.health > 0 && !network.passive &&
             renderer?.swimming != true && renderer?.isChuting != true &&

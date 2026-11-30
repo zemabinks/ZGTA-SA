@@ -4,7 +4,7 @@
 
 ZGTA:SA is a work-in-progress, independently developed native iOS client, with an optional self-hosted browser world and experimental connections to other multiplayer services. The goal is a faithful San Andreas sandbox where players can see the same characters, vehicles, customizations and interactions, whichever supported client they use.
 
-> **Development project — not a finished game download.** There is currently **no packaged public iOS release** in this repository. The original GTA: San Andreas game files are **not included**. Compatible original PC ISO conversion and persistent offline native gameplay are implemented in development builds. Private original-resource tests have reached gameplay without the Mac asset server; current full system Files-picker and physical-device acceptance remain incomplete. See the [gameplay parity matrix](docs/development/CORE_GAMEPLAY_PARITY.md).
+> **ZGTA:SA is available as source code.** Build the iOS development app and supply your own compatible original GTA: San Andreas PC ISO. On an iPhone 12 Pro, the app loaded an existing ISO installation, played offline with the Mac asset server stopped, and restored the player’s saved position after a cold launch. A fresh Files import on the current build remains to be verified. [Gameplay parity matrix](docs/development/CORE_GAMEPLAY_PARITY.md)
 
 **[Start here](docs/START-HERE.md)** · **[Game files & ISO](docs/GAME-FILES.md)** · **[Play with friends](docs/MULTIPLAYER.md)** · **[Build for iPhone](docs/development/BUILD-IOS.md)** · **[Get help](docs/TROUBLESHOOTING.md)**
 
@@ -49,7 +49,7 @@ Keep Terminal open and open **http://127.0.0.1:8766/** in a compatible browser. 
 
 ZGTA:SA's own server, external SA-MP/open.mp servers, and the original **play.samp.directory** service are **different multiplayer worlds**. They do not automatically share players. The aim is accurate cross-platform representation **when players are actually connected to the same supported server**.
 
-On our test open.mp server, the native 0.3.7 and 0.3.DL clients can receive a weapon, fire it, and keep its remaining ammunition when switching weapons. See the [hosting and joining guide](docs/MULTIPLAYER.md) and [server compatibility results](docs/development/SERVER_COMPATIBILITY.md) for tested configurations and remaining limits.
+On our open.mp test server, an iPhone using 0.3.7 drove an Infernus with a 0.3.DL Simulator passenger. Both clients rendered the other player in the correct seat and agreed on the car’s final position. The iPhone also joined play.samp.directory as a guest using its installed original map. [Hosting and joining guide](docs/MULTIPLAYER.md) · [Tested configurations and remaining limits](docs/development/SERVER_COMPATIBILITY.md)
 
 ## Source, safety and credits
 

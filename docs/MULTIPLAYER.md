@@ -6,7 +6,7 @@ ZGTA:SA has **three different multiplayer destinations**. They are **not one glo
 | --- | --- | --- |
 | **Your own ZGTA:SA server** | Native iOS and the archived browser client join your independent self-hosted world | Available for development; full shared vehicles, passengers and visual parity still need testing. |
 | **SA-MP / open.mp server** | Native iOS talks to a compatible PC multiplayer server | Experimental client adapter; selected versions and scenarios tested, not every server/plugin. |
-| **Original browser service** | Native iOS attempts to join the separate `play.samp.directory` world | Experimental adapter and sign-in; complete real-world gameplay has not been confirmed. |
+| **Original browser service** | Native iOS joins the world hosted at `play.samp.directory` | An iPhone 12 Pro joined as a guest, rendered nearby players and vehicles, and moved using touch. Live vehicle, combat and mission coverage remains open. |
 
 ## Option 1 — Host your own development lobby
 
@@ -52,9 +52,7 @@ Some controlled open.mp joins and custom-asset scenarios are documented, but **a
 
 ## Option 3 — Try the original browser world
 
-From **MULTIPLAYER**, provide a valid Mac asset origin when required and choose **JOIN ORIGINAL BROWSER WORLD**. Use the service's own legitimate in-app Guest or Discord sign-in flow.
-
-This is **not** the same as your ZGTA:SA independent server and is **not** automatically the same as ordinary SA-MP. A visible player roster does not mean every interaction, vehicle or custom asset works.
+Open **MULTIPLAYER → JOIN ORIGINAL BROWSER WORLD**. Choose **Installed original map** to use the San Andreas files already installed on your iPhone. When the service offers **Play as Guest**, enter an available name. If the name is taken, edit it and submit again. You can also choose **Sign in with Discord**.
 
 ## What “crossplay” means here
 

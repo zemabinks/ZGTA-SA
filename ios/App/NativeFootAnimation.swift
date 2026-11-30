@@ -93,6 +93,9 @@ final class NativeFootAnimation {
         var pace: Double = 1
         var air: String?
         var land: String?
+        /// Sampled on contact by the installed offline on-foot task. Other
+        /// destinations and special activities keep their own landing timing.
+        var originalLandingSprintHeld: Bool?
         var crouch = false
         var strafe: SIMD2<Double>?
         var look: Double = 0
@@ -133,6 +136,7 @@ final class NativeFootAnimation {
         /// ordinary single-sample draw; nil entries retire a landed canopy.
         var canopySamples:[NativeFlightAnimation.Canopy?] = []
     }
+    private enum GaitRestart { case afterBlend, atClipEnd }
     private struct Action {
         var kind: String
         var clip: String
@@ -143,7 +147,7 @@ final class NativeFootAnimation {
         var speed: Double = 1
         // Ordinary landing owns a gait restart; unrelated actions using the
         // same animation clip do not acquire that completion side effect.
-        var restartsGait = false
+        var gaitRestart: GaitRestart?
     }
     private struct Script {
         var clip: String
@@ -272,7 +276,12 @@ final class NativeFootAnimation {
     var sprints: Bool { style.run != style.sprint }
     var sprintShare: Double { sprint }
     var side: Double { lastTravel.x }
-    var busy: Bool { death != nil || action.map { Self.busyKinds.contains($0.kind) || ($0.kind == "fallLand" && $0.time < 0.6 * duration($0.clip)) } == true }
+    var busy: Bool {
+        if death != nil { return true }
+        guard let action else { return false }
+        if action.gaitRestart == .atClipEnd && action.time >= duration(action.clip) { return false }
+        return Self.busyKinds.contains(action.kind) || (action.kind == "fallLand" && action.time < 0.6 * duration(action.clip))
+    }
     var rolling: Bool { action.map { !$0.ending && ["rollL","rollR"].contains($0.kind) } == true }
     var floored: Bool { action.map { Self.floorKinds.contains($0.kind) || ["getUp","getUpFront"].contains($0.kind) } == true }
     var reportedDown:Int {floored ? lastKnockCode:0}
@@ -562,10 +571,15 @@ final class NativeFootAnimation {
         } else if airTime > 0 || input.land != nil {
             let landing: String? = input.land ?? (airTime <= 0.2 ? nil : airTime > 1.5 ? "collapse" : fell || airTime > 0.9 ? "fallLand" : ratio > 1.5 ? "land" : "fallLand")
             if let landing, death == nil, !Self.floorKinds.contains(action?.kind ?? ""), start(landing) > 0 {
-                action?.weight = 1
-                action?.restartsGait = ["land","fallLand","collapse"].contains(landing)
+                action?.weight = input.originalLandingSprintHeld == nil ? 1 : 0
+                let simpleLanding = ["land","fallLand","collapse"].contains(landing)
+                if simpleLanding { action?.gaitRestart = input.originalLandingSprintHeld == nil ? .afterBlend : .atClipEnd }
                 if ["fallLand","collapse"].contains(landing) { step(landing) }
-                if input.sprint && ratio >= 1.5 { action?.speed = 2 }
+                else if landing == "koSkidBack", input.originalLandingSprintHeld != nil { step("collapse") }
+                // A held sprint can accelerate the original land task. The
+                // separate hard-fall/get-up sequence always runs at its own speed.
+                let canAccelerate = input.originalLandingSprintHeld.map { $0 && simpleLanding } ?? true
+                if canAccelerate && input.sprint && ratio >= 1.5 { action?.speed = 2 }
                 if ["koSkidBack","fallFront"].contains(landing) { action?.down = 0.7 }
             }
             airTime = 0; fell = false
@@ -667,15 +681,23 @@ final class NativeFootAnimation {
             current.time = min(length, current.time + dt * current.speed)
             let rolling = ["rollL","rollR"].contains(current.kind)
             if ["stop","stopR"].contains(current.kind) && ratio > 0.3 { current.ending = true }
-            if current.down == nil && current.time >= length - 0.15 { current.ending = true }
-            current.weight = fade(current.weight, !current.ending, 8, 5)
+            if current.gaitRestart == .atClipEnd {
+                // Original land associations finish before auto-removal.
+                // JUMP_LAND's task callback overrides the normal fade rate.
+                if previous >= length { current.ending = true }
+                current.weight = fade(current.weight, !current.ending, 100, current.kind == "land" ? 100 : 4)
+            } else {
+                if current.down == nil && current.time >= length - 0.15 { current.ending = true }
+                current.weight = fade(current.weight, !current.ending, 8, 5)
+            }
             add(current.clip, current.time, current.weight, replace: true, zeroSide: rolling)
             travel += displacement(current.clip, previous, current.time, false, side: rolling) * current.weight
             let completed = current.ending && current.weight <= 0
             // Complete this step's root displacement before changing the
             // gait clock. Resetting between its before/after samples would
             // fabricate backwards travel or an entire extra cycle.
-            if completed && current.restartsGait { phase = 0 }
+            if (current.gaitRestart == .atClipEnd && previous < length && current.time == length) ||
+               (current.gaitRestart == .afterBlend && completed) { phase = 0 }
             action = completed ? nil : current
         }
         if gunState != .fire { gunSpare = 0 }

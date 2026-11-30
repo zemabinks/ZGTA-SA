@@ -11,6 +11,7 @@ final class SupportRuntime {
  let supportScene:NativeVehicleSupportScene?,movingSupport:NativeMovingSupport?
  lazy var legacyCollisionWorld=groundVehicle.flatMap{try?NativeRenderWareCollisionWorld(world:$0.world)}
  var legacyCollisionHandles:[UInt16:[NativeRenderWareCollisionWorld.Handle]]=[:]
+ var ambientTrafficBodies:NativeAmbientTrafficBodies?
  var legacyObjectClock=NativeSAMPObjectSimulationClock()
  var stepProbeHandle:NativeRenderWareCollisionWorld.Handle?,stepProbeOrigin:Double?
  var stepProbeTimes:[Double]=[],stepProbeOrder:[String]=[]

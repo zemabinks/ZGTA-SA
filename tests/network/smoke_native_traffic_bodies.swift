@@ -3,6 +3,20 @@ import Foundation
 import simd
 private var checks=0
 private func check(_ condition:Bool,_ message:String){precondition(condition,message);checks+=1}
+private final class RoomTrafficProbe {
+    final class Character {
+        final class Motor { var installedTrafficColliders = Set<UInt64>() }
+        let motor = Motor()
+        var otherColliders = Set<UInt64>()
+    }
+    let character: Character? = Character()
+    var ambientTrafficBodies: NativeAmbientTrafficBodies?
+    var presentedAmbientTraffic: [UInt16] = []
+    // RETIRE_STREET
+    func accepted(room: String?, installedOffline: Bool) {
+        // ACCEPTED_ROOM
+    }
+}
 @main private enum Main {
     static func main(){
         let world=SwiftRapierWorld(gravity:.zero)!
@@ -45,6 +59,44 @@ private func check(_ condition:Bool,_ message:String){precondition(condition,mes
         check(owner!.colliders.isEmpty && bounded.allSatisfy{world.colliderInfo($0)==nil},"Inactive/streamout traffic retained bodies")
         synchronize([frame()]);let last=owner!.colliders.first!;owner=nil
         check(world.colliderInfo(last)==nil,"Traffic owner disposal leaked chassis")
+        let room = RoomTrafficProbe()
+        let fleet = NativeAmbientTrafficBodies(world:world)
+        room.ambientTrafficBodies = fleet
+        world.beforeStep = { fleet.advanceInstalled(by:$0) }
+        func update(_ x:Double,_ time:Double,_ generation:UInt64) -> UInt64 {
+            fleet.synchronize([frame(x,generation:generation)],near:origin,enabled:true,installedTime:time,shapes:{ _ in [box] })
+            return fleet.colliderIDs(id:17,generation:generation).first!
+        }
+        let old = update(0,0,1)
+        _ = update(1,4/60,1)
+        world.step()
+        let replacement = update(-6,5/60,2)
+        world.step()
+        check(world.colliderInfo(old)==nil && abs(world.colliderInfo(replacement)!.translation.x + 6)<0.0001,
+              "A reused traffic ID interpolated through its retired generation")
+        fleet.synchronize([],near:origin,enabled:true,installedTime:6/60,shapes:{ _ in [box] })
+        world.step()
+        check(fleet.colliders.isEmpty && world.colliderInfo(replacement)==nil,"Empty stream retained a moving collider")
+        let returned = update(8,7/60,2)
+        world.step()
+        check(abs(world.colliderInfo(returned)!.translation.x-8)<0.0001,"A returned ID replayed streamed-out motion")
+        _ = update(9,11/60,2)
+        room.character!.motor.installedTrafficColliders = [returned]
+        room.character!.otherColliders = [returned, 50010]
+        room.presentedAmbientTraffic = [17]
+        room.accepted(room:nil,installedOffline:true)
+        room.accepted(room:"room",installedOffline:false)
+        check(fleet.colliders == [returned],"Exterior or hosted placement discarded an active body")
+        room.accepted(room:"room",installedOffline:true)
+        world.step()
+        check(fleet.colliders.isEmpty && world.colliderInfo(returned)==nil && room.presentedAmbientTraffic.isEmpty,
+              "Accepted offline interior retained the exterior fleet")
+        check(room.character!.motor.installedTrafficColliders.isEmpty && room.character!.otherColliders == [50010],
+              "Interior changed unrelated physical ownership or retained street collisions")
+        let fresh = update(-4,20/60,2)
+        world.step()
+        check(abs(world.colliderInfo(fresh)!.translation.x+4)<0.0001,"Interior departure replayed a pre-door trajectory")
+
         print("PASS actual Rapier traffic bodies: \(checks) checks; authored shapes, contact, mixed-axis pose and bounded lifecycle. No original traffic AI, runover, server transfer, device or retail acceptance")
     }
 }
