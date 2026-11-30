@@ -81,6 +81,10 @@ import simd
         let through=S.Ray(origin:SIMD3(0,0,1),direction:SIMD3(0,1,0),range:30,minimum:0)
         let identity=matrix_identity_double4x4
         near(mesh.hit(ray:through,body:identity,matrices:[identity],visible:[true])?.distance ?? -1,4,"original triangle intersection")
+        let layered = NativeLocalShotMesh(positions: plane + plane.map { $0 + SIMD3(0, 2, 0) },
+            indices: [0,1,2,3,4,5], surfaces: [.init(node:0,start:0,count:6,side:2,transparent:false,opacity:1,additive:false)])!
+        let afterFront = S.Ray(origin: through.origin, direction: through.direction, range: 30, minimum: 5)
+        near(layered.hit(ray:afterFront,body:identity,matrices:[identity],visible:[true])?.distance ?? -1,6,"surface after shot near plane")
         check(mesh.hit(ray:through,body:identity,matrices:[identity],visible:[false])==nil,"hidden node rejected")
         var scaled=identity;scaled.columns.1.y=2;scaled.columns.3.y=3
         near(mesh.hit(ray:through,body:scaled,matrices:[identity],visible:[true])?.distance ?? -1,11,"scaled inverse ray preserves world units")

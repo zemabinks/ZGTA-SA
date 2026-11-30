@@ -23,6 +23,8 @@ final class FrameCarrier {
  let atmosphereMilliseconds:Double=12345
  var indoors=true,usesInstalledGameplay=false,driving=false
  let camera=SIMD3<Float>(100,200,10),vehicleWirePosition=SIMD3<Float>(50,60,7)
+ var hideScenery=false
+ var installedSceneryFocus:SIMD3<Float>? { hideScenery ? nil : (driving ? vehicleWirePosition : camera) }
  let depth=1,pipeline=2
  // Explicit non-GPU environment carrier; production forwarding is checked below.
  struct Uniforms {let viewProjection:simd_float4x4;let settings:SIMD4<Float>;var fogColor=SIMD4<Float>.zero,fogSettings=SIMD4<Float>.zero}
@@ -110,6 +112,9 @@ installedFrame(failEncode:true,gpuError:nil)
 let waiting=FrameCarrier();waiting.usesInstalledGameplay=true
 let pending=FrameCarrier.Section {_ in};pending.sceneReady=false
 waiting.installedSection=pending;waiting.installedSectionCompletion={_ in}
+waiting.hideScenery=true;waiting.run()
+precondition(pending.streamedFocus.isEmpty && waiting.command.handlers.isEmpty && waiting.installedSectionCompletion != nil)
+waiting.hideScenery=false
 waiting.run()
 precondition(waiting.command.handlers.isEmpty && waiting.installedSectionCompletion != nil)
 precondition(pending.streamedFocus==[waiting.camera])

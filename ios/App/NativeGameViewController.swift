@@ -38,7 +38,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var sessionPlayable: Bool {
         switch installedWorld {
         case .offline: return installedWorldReady && !waitingForInstalledPlay && worldLoading.isHidden
-        case .multiplayer: return installedWorldReady && installedServerPlaced && network.isReady
+        case .multiplayer:
+            return installedWorldReady && installedServerPlaced && network.isReady && renderer?.installedGameplayFrameCompleted == true
         case nil: return network.isReady
         }
     }
@@ -383,6 +384,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         view.backgroundColor = .black
         if let renderer {
             renderer.view.isPaused = installedWorld != nil
+            if installedWorld == .multiplayer {
+                renderer.installedNetworkView = { [weak self] in
+                    (playerPlaced: self?.installedServerPlaced == true, sceneVisible: self?.worldLoading.isHidden == true)
+                }
+            }
             renderer.view.accessibilityIdentifier = "gameplay.world"
             renderer.server = installedWorld == nil ? server : nil
             if network.legacy != nil {renderer.networkInterior=0}
@@ -713,7 +719,6 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let installsFullWorld = !updateCharacters && !updateSounds
         let finishingRooms = url == nil && finishStagedRoomUpdate
         let finishingUpdate = url == nil && (finishStagedUpdate || finishingRooms)
-        let offline = installedWorld == .offline
         installation = operation
         installationIssue = nil
         status.text = url == nil ? "OPENING INSTALLED STREETS" : "OPENING ORIGINAL DISC"
@@ -802,7 +807,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 }
                 progress("Preparing nearby scenery and character models…")
                 let section = try NativeInstalledWorldSection(region: region, device: device, streaming: true,
-                    interiors: interiors, updatedEngineSounds: sounds, deferExteriorUpload: offline, cancellation: operation)
+                    interiors: interiors, updatedEngineSounds: sounds, deferExteriorUpload: true, cancellation: operation)
                 try operation.check()
                 let avatar = try NativeInstalledWalkAvatar(source: actor, device: device, cancellation: operation)
                 return (section, avatar, warning)
@@ -958,6 +963,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         do {
             try renderer.placeInstalledNetworkPlayer(at: point, heading: heading, interior: renderer.networkInterior ?? 0, ground: ground)
             installedServerPlaced = true
+            if !worldLoading.isHidden { worldLoading.report("Loading scenery at your spawn point…") }
             if recordIsolatedGameplay { isolatedPlacementCount += 1 }
             lastNetwork = 0
             return true

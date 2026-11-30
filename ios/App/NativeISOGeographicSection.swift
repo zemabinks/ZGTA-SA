@@ -3017,7 +3017,8 @@ enum NativeISOGeographicSection {
         let sectors = try linkedSectors(ids: [id] + primary.additionalReceiptIDs, packs: primary.sectorPacks)
         let dictionaries = primary.exteriorTileStartIndex == nil ? nil : TextureDictionaryCache()
         var coverage = CoverageMerge(primary)
-        var openPack: (number: Int, input: FileHandle)?
+        var openPack: (number: Int, input: FileHandle, headers: NativeISOModelInstallation.PackManifestCache?)?
+        defer { openPack?.headers?.persist() }
         for (index, link) in sectors.enumerated() {
             try check(cancellation)
             if primary.exteriorTileStartIndex != nil, index == 0 || (index + 1).isMultiple(of: 32) || index + 1 == sectors.count {
@@ -3033,7 +3034,9 @@ enum NativeISOGeographicSection {
                         guard info.st_mode & S_IFMT == S_IFREG, info.st_size == pack.window.fileBytes else {
                             throw fail("Unexpected packed world file size.")
                         }
-                        openPack = (pack.number, input)
+                        openPack?.headers?.persist()
+                        let headers = pagingGeometry ? NativeISOModelInstallation.PackManifestCache(source: input, packDigest: pack.digest) : nil
+                        openPack = (pack.number, input, headers)
                         // A paged reopen skips most model payloads. Prefetch just
                         // the first page of each index in this pack.
                         for next in sectors[index...].prefix(while: { $0.packed?.number == pack.number }) {
@@ -3048,7 +3051,7 @@ enum NativeISOGeographicSection {
                     let adjacent = try readFile(url, expectedID: link.id, primary: restored, cancellation: cancellation,
                         pagingGeometry: pagingGeometry, window: link.packed?.window, dictionaries: dictionaries, published: true,
                         combineWithPrimary: false, packInput: link.packed == nil ? nil : openPack?.input,
-                        validatedGroups: validatedGroups)
+                        validatedGroups: validatedGroups, pairHeaders: openPack?.headers)
                     try coverage.append(adjacent, to: &restored)
                 }
             } catch NativeISOExtraction.Failure.cancelled {
@@ -3075,7 +3078,8 @@ enum NativeISOGeographicSection {
                                  pagingGeometry: Bool, publishedLocation: URL? = nil, window: SectorWindow? = nil,
                                  dictionaries: TextureDictionaryCache? = nil, published: Bool = false,
                                  combineWithPrimary: Bool = true, packInput: FileHandle? = nil,
-                                 validatedGroups: PlacementGroups? = nil) throws -> Section.Region {
+                                 validatedGroups: PlacementGroups? = nil,
+                                 pairHeaders: NativeISOModelInstallation.PackManifestCache? = nil) throws -> Section.Region {
         let input = try packInput ?? openCell(url)
         var info = stat()
         guard fstat(input.fileDescriptor, &info) == 0 else { throw posixError() }
@@ -3090,7 +3094,7 @@ enum NativeISOGeographicSection {
         return try read(from: input, length: window?.bytes ?? info.st_size, cancellation: cancellation, expectedID: expectedID, primary: primary,
                         retainingDictionaries: true, pagingGeometry: pagingGeometry, linkedLocations: linkedLocations,
                         fileLength: info.st_size, headerOffset: window?.start ?? 0, dictionaries: dictionaries, published: published,
-                        combineWithPrimary: combineWithPrimary, validatedGroups: validatedGroups)
+                        combineWithPrimary: combineWithPrimary, validatedGroups: validatedGroups, pairHeaders: pairHeaders)
     }
 
     /// The caller has consumed the eight-byte magic on this same open descriptor.
@@ -3098,7 +3102,8 @@ enum NativeISOGeographicSection {
                      primary: Section.Region? = nil, retainingDictionaries: Bool = false, pagingGeometry: Bool = false,
                      linkedLocations: [URL] = [], fileLength: Int64? = nil, headerOffset: UInt64 = 0,
                      dictionaries: TextureDictionaryCache? = nil, published: Bool = false,
-                     combineWithPrimary: Bool = true, validatedGroups: PlacementGroups? = nil) throws -> Section.Region {
+                     combineWithPrimary: Bool = true, validatedGroups: PlacementGroups? = nil,
+                     pairHeaders: NativeISOModelInstallation.PackManifestCache? = nil) throws -> Section.Region {
         let prefix = try Section.exact(4 + SHA256.Digest.byteCount, from: input)
         let bytes = prefix.withUnsafeBytes { Int(UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self))) }
         guard (1...headerLimit).contains(bytes), Int64(44 + bytes) <= length else { throw fail("Invalid geographic cell header size.") }
@@ -3322,7 +3327,7 @@ enum NativeISOGeographicSection {
                 let manifest: NativeISOModelInstallation.Manifest
                 if let digest = saved?.dictionaryManifestDigest {
                     manifest = try NativeISOModelInstallation.readManifest(from: input, fileSize: Int64(m.dataBytes),
-                        modelPath: modelPath, texturePath: texturePath, expectedDigest: digest)
+                        modelPath: modelPath, texturePath: texturePath, expectedDigest: digest, cache: pairHeaders, offset: offset)
                 } else {
                     let full = try NativeISOModelInstallation.readReceipt(from: input, fileSize: Int64(m.dataBytes),
                         modelPath: modelPath, texturePath: texturePath, cancellation: cancellation)

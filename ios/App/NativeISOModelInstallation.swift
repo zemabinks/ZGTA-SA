@@ -504,13 +504,124 @@ enum NativeISOModelInstallation {
         return textures
     }
 
-    static func readManifest(from file: FileHandle, fileSize: Int64, modelPath: String, texturePath: String,
-                             expectedDigest: String) throws -> Manifest {
-        let header = try readManifest(fileSize: fileSize, modelPath: modelPath, texturePath: texturePath) {
-            try readExactly($0, from: file)
+    /// A published sector pack scatters its small dictionary manifests between much larger model payloads.
+    /// Keep only successfully verified headers for that exact open-file generation in the app's purgeable caches.
+    final class PackManifestCache {
+        private struct Generation: Equatable {
+            let device: dev_t, inode: ino_t, bytes: Int64
+            let modifiedSeconds: Int, modifiedNanos: Int, changedSeconds: Int, changedNanos: Int
+
+            init?(_ descriptor: Int32) {
+                var info = stat()
+                guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size > 0 else { return nil }
+                device = info.st_dev; inode = info.st_ino; bytes = info.st_size
+                modifiedSeconds = info.st_mtimespec.tv_sec; modifiedNanos = info.st_mtimespec.tv_nsec
+                changedSeconds = info.st_ctimespec.tv_sec; changedNanos = info.st_ctimespec.tv_nsec
+            }
         }
-        guard header.digest == expectedDigest else { throw invalid("Installed pair differs from the verified geographic manifest.") }
-        return header.manifest
+
+        private static let maximumRows = 2048
+        private static let maximumBytes = 4 * 1024 * 1024
+        private let source: FileHandle
+        private let generation: Generation
+        private let url: URL
+        private let prefix: Data
+        private var headers: [UInt64: Data] = [:]
+        private var storedBytes: Int
+        private var dirty = false
+
+        init?(source: FileHandle, packDigest: String, directory: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first) {
+            guard let directory, NativeResourceManifest.validDigest(packDigest),
+                  let g = Generation(source.fileDescriptor) else { return nil }
+            self.source = source; generation = g
+            url = directory.appendingPathComponent("ZGTA-WorldPairHeaders-v1", isDirectory: true).appendingPathComponent(packDigest)
+            prefix = Data("ZGTA-PH1\n\(packDigest)\n\(g.device):\(g.inode):\(g.bytes):\(g.modifiedSeconds):\(g.modifiedNanos):\(g.changedSeconds):\(g.changedNanos)\n".utf8)
+            storedBytes = prefix.count
+            restore()
+        }
+
+        private func restore() {
+            guard let opened = try? openRegular(url), opened.1 >= prefix.count, opened.1 <= Self.maximumBytes,
+                  let data = try? readExactly(Int(opened.1), from: opened.0), data.starts(with: prefix) else { return }
+            var index = prefix.count
+            var rows: [UInt64: Data] = [:]
+            while index < data.count {
+                guard rows.count < Self.maximumRows, data.count - index >= 12 else { return }
+                let (offset, count) = data.withUnsafeBytes { raw in
+                    (UInt64(littleEndian: raw.loadUnaligned(fromByteOffset: index, as: UInt64.self)),
+                     Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: index + 8, as: UInt32.self))))
+                }
+                index += 12
+                guard (45...(44 + headerLimit)).contains(count), count <= data.count - index,
+                      offset <= UInt64(generation.bytes), UInt64(count) <= UInt64(generation.bytes) - offset,
+                      rows[offset] == nil else { return }
+                rows[offset] = data.subdata(in: index..<(index + count))
+                index += count
+            }
+            headers = rows; storedBytes = data.count
+        }
+
+        func resolve(from file: FileHandle, offset: UInt64, fileSize: Int64,
+                     validate: ((Int) throws -> Data) throws -> Manifest) throws -> Manifest {
+            let readSource = { try readExactly($0, from: file) }
+            guard source === file, (try? file.offset()) == offset, fileSize > 0, offset <= UInt64(generation.bytes),
+                  UInt64(fileSize) <= UInt64(generation.bytes) - offset,
+                  Generation(file.fileDescriptor) == generation else { return try validate(readSource) }
+            if let bytes = headers[offset], bytes.count <= fileSize {
+                var cursor = 0
+                let decoded = try? validate { count in
+                    guard count >= 0, count <= bytes.count - cursor else { throw invalid("Truncated cached model header.") }
+                    defer { cursor += count }
+                    return bytes.subdata(in: cursor..<(cursor + count))
+                }
+                if let decoded, cursor == bytes.count {
+                    try file.seek(toOffset: offset + UInt64(cursor))
+                    return decoded
+                }
+            }
+            var fresh = Data()
+            let value = try validate { count in
+                let part = try readSource(count)
+                fresh.append(part)
+                return part
+            }
+            let prior = headers[offset]?.count
+            let added = fresh.count + (prior == nil ? 12 : 0) - (prior ?? 0)
+            if (prior != nil || headers.count < Self.maximumRows), storedBytes + added <= Self.maximumBytes {
+                headers[offset] = fresh; storedBytes += added; dirty = true
+            }
+            return value
+        }
+
+        func persist() {
+            guard dirty, Generation(source.fileDescriptor) == generation else { return }
+            var data = prefix
+            data.reserveCapacity(storedBytes)
+            for (offset, bytes) in headers.sorted(by: { $0.key < $1.key }) {
+                withUnsafeBytes(of: offset.littleEndian) { data.append(contentsOf: $0) }
+                withUnsafeBytes(of: UInt32(bytes.count).littleEndian) { data.append(contentsOf: $0) }
+                data.append(bytes)
+            }
+            do {
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                                       attributes: [.posixPermissions: 0o700])
+                try data.write(to: url, options: .atomic)
+                dirty = false
+            } catch { /* The installed pack remains sufficient for every read. */ }
+        }
+    }
+
+    static func readManifest(from file: FileHandle, fileSize: Int64, modelPath: String, texturePath: String,
+                             expectedDigest: String, cache: PackManifestCache? = nil, offset: UInt64? = nil) throws -> Manifest {
+        func validate(_ read: (Int) throws -> Data) throws -> Manifest {
+            let header = try readManifest(fileSize: fileSize, modelPath: modelPath, texturePath: texturePath, read: read)
+            guard header.digest == expectedDigest else { throw invalid("Installed pair differs from the verified geographic manifest.") }
+            return header.manifest
+        }
+        if let cache, let offset {
+            return try cache.resolve(from: file, offset: offset, fileSize: fileSize, validate: validate)
+        }
+        return try validate { try readExactly($0, from: file) }
     }
 
     private static func readManifest(fileSize: Int64, modelPath: String, texturePath: String,

@@ -12,6 +12,7 @@ private final class OfflineGame {
     var view = View(), worldLoading = Loading(), network = Network()
     var frameClock = NativeGameFrameClock()
     final class Renderer {
+        var installedGameplayFrameCompleted = false
         func setOfflinePresentationActive(_ active: Bool) {}
         func advanceOfflineClock(by seconds: Double) {}
     }

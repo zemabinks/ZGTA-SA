@@ -10,7 +10,12 @@ final class NativeInstalledRoadCar {
     let rig: NativeInstalledVehicleRig?
     let seats: [SIMD3<Float>]
     let doors: [SIMD3<Float>]
+    let shotTyres: [NativeLocalShots.Tyre]
     let warning: String?
+    let shotGeometry: NativeInstalledVehicleShotGeometry?
+    private(set) var shotMesh: NativeLocalShotMesh?
+    private var requestedShotGeometry = false
+    private static let shotPreparation = DispatchQueue(label: "com.zema.zgtasa.installed-vehicle-shot-mesh", qos: .utility)
     private let car: NativeRenderWareModel.Uploaded
     private let litCarTexture: MTLTexture?
     private let carDrawOrder: [Int]
@@ -18,6 +23,7 @@ final class NativeInstalledRoadCar {
     init(source: NativeISOVehicleInstallation.Asset, device: MTLDevice) throws {
         self.source = source
         let plan = source.plan
+        shotGeometry = NativeInstalledVehicleShotGeometry(plan: plan)
         let uploaded = try NativeRenderWareModel.Uploaded(plan: plan, device: device)
         car = uploaded
         litCarTexture = plan.textures.firstIndex { $0.lookupName == "vehiclelightson128" }.map { uploaded.textures[$0] }
@@ -31,6 +37,7 @@ final class NativeInstalledRoadCar {
         var definition: NativeGroundVehicle.Definition?
         var modelRig: NativeInstalledVehicleRig?
         var seatPositions: [SIMD3<Float>] = [], hinges: [SIMD3<Float>] = []
+        var tyres: [NativeLocalShots.Tyre] = []
         var issue: String?
         if let inputs = source.physicsInputs {
             do {
@@ -46,6 +53,7 @@ final class NativeInstalledRoadCar {
                 }
                 seatPositions = positions
                 hinges = doors
+                tyres = NativeLocalShots.carTyres(row)
                 if let bike = vehicle.bikeConfiguration {
                     guard positions.count == 1 || (!bike.pedalled && positions.count == 2), doors.isEmpty else {
                         throw NativeRenderWareModel.Failure.malformed("installed two-wheel vehicle seats")
@@ -105,6 +113,7 @@ final class NativeInstalledRoadCar {
         physics = definition
         seats = seatPositions
         doors = hinges
+        shotTyres = tyres
         rig = modelRig
         warning = issue
     }
@@ -154,12 +163,9 @@ final class NativeInstalledRoadCar {
             let geometry = car.plan.geometries[car.plan.instances[draw.instance].geometry]
             let material = geometry.materials[geometry.parts[draw.part].material].source
             var state = NativeRenderWareModel.DrawOverrides()
-            if let frame, let pose = rig?.pose(instance: draw.instance, frame: frame) {
-                if !pose.visible { continue }
-                state.transform = pose.transform
-            } else if car.plan.instances[draw.instance].frameName?.hasSuffix("_dam") == true {
-                continue
-            }
+            let pose = drawPose(instance: draw.instance, frame: frame)
+            if !pose.visible { continue }
+            state.transform = pose.transform
             let alpha = Float(material.color.w) / 255
             if material.textureName?.lowercased() == "vehiclelights128" {
                 // Lamp material RGB identifies the lens. The unlit dictionary
@@ -181,4 +187,115 @@ final class NativeInstalledRoadCar {
         return submitted
     }
 
+    func drawPose(instance: Int, frame: NativeVehicleRig.Frame?) -> (transform: simd_float4x4, visible: Bool) {
+        if let frame, let pose = rig?.pose(instance: instance, frame: frame) { return pose }
+        return (matrix_identity_float4x4, car.plan.instances[instance].frameName?.hasSuffix("_dam") != true)
+    }
+
+    /// Called by the drawing thread once a targetable original was submitted.
+    /// Keep geometry preparation off initial world installation and the render loop.
+    func shotMeshForDraw() -> NativeLocalShotMesh? {
+        if !requestedShotGeometry {
+            requestedShotGeometry = true
+            Self.shotPreparation.async { [weak self] in
+                guard let self else { return }
+                let prepared = NativeInstalledVehicleShotGeometry.makeMesh(plan: self.source.plan)
+                DispatchQueue.main.async { [weak self] in self?.shotMesh = prepared }
+            }
+        }
+        return shotMesh
+    }
+}
+
+/// Local hit geometry for an installed vehicle's actual DFF draws. Rigid mesh
+/// vertices are shared across replicated wheel instances. Only pose matrices
+/// and the bounds covering visible instances change between submitted frames.
+struct NativeInstalledVehicleShotGeometry {
+    typealias V = SIMD3<Double>
+    struct Frame {
+        let matrices: [simd_double4x4]
+        let visible: [Bool]
+        let low: V, high: V
+    }
+    private struct Instance {
+        let transform: simd_float4x4
+        let center: V
+        let extent: V
+    }
+    private let instances: [Instance]
+
+    init?(plan: NativeRenderWareModel.Plan) {
+        guard !plan.draws.isEmpty else { return nil }
+        var groups: [(low: V, high: V)] = []
+        for geometry in plan.geometries {
+            guard !geometry.vertices.isEmpty else { return nil }
+            var low = V(repeating: .infinity), high = V(repeating: -.infinity)
+            for vertex in geometry.vertices {
+                let point = V(vertex.position)
+                guard NativeLocalShots.finite(point) else { return nil }
+                low = simd_min(low, point); high = simd_max(high, point)
+            }
+            groups.append((low, high))
+        }
+        var instances: [Instance] = []
+        for item in plan.instances {
+            guard groups.indices.contains(item.geometry) else { return nil }
+            let group = groups[item.geometry]
+            instances.append(Instance(transform: item.frameTransform,
+                center: (group.high + group.low) * 0.5, extent: (group.high - group.low) * 0.5))
+        }
+        self.instances = instances
+    }
+
+    static func makeMesh(plan: NativeRenderWareModel.Plan) -> NativeLocalShotMesh? {
+        var vertices: [SIMD3<Float>] = [], indices: [UInt32] = [], starts: [Int] = []
+        for geometry in plan.geometries {
+            guard !geometry.vertices.isEmpty, geometry.vertices.count < 1_000_000 - vertices.count,
+                  geometry.indices.count < 3_000_000 - indices.count else { return nil }
+            let base = UInt32(vertices.count)
+            starts.append(indices.count)
+            vertices.append(contentsOf: geometry.vertices.map(\.position))
+            for index in geometry.indices {
+                guard Int(index) < geometry.vertices.count else { return nil }
+                indices.append(base + index)
+            }
+        }
+        var surfaces: [NativeLocalShotMesh.Surface] = []
+        for draw in plan.draws {
+            guard plan.instances.indices.contains(draw.instance) else { return nil }
+            let index = plan.instances[draw.instance].geometry
+            guard plan.geometries.indices.contains(index) else { return nil }
+            let geometry = plan.geometries[index]
+            guard geometry.parts.indices.contains(draw.part) else { return nil }
+            let part = geometry.parts[draw.part]
+            guard geometry.materials.indices.contains(part.material), part.indexStart >= 0, part.indexCount > 0,
+                  part.indexCount <= geometry.indices.count, part.indexStart <= geometry.indices.count - part.indexCount else { return nil }
+            let material = geometry.materials[part.material]
+            let alpha = material.modulatesMaterial ? Double(material.source.color.w) / 255 : 1
+            surfaces.append(.init(node: draw.instance, start: starts[index] + part.indexStart,
+                count: part.indexCount, side: 2, transparent: material.usesBlending, opacity: alpha, additive: false))
+        }
+        return NativeLocalShotMesh(positions: vertices, indices: indices, surfaces: surfaces)
+    }
+
+    func frame(pose: (Int) -> (transform: simd_float4x4, visible: Bool)) -> Frame? {
+        var matrices: [simd_double4x4] = [], visible: [Bool] = []
+        var low = V(repeating: .infinity), high = V(repeating: -.infinity)
+        matrices.reserveCapacity(instances.count); visible.reserveCapacity(instances.count)
+        for (i, instance) in instances.enumerated() {
+            let state = pose(i), transform = state.transform * instance.transform
+            let m = simd_double4x4(columns: (SIMD4<Double>(transform[0]), SIMD4<Double>(transform[1]),
+                                              SIMD4<Double>(transform[2]), SIMD4<Double>(transform[3])))
+            matrices.append(m); visible.append(state.visible)
+            guard state.visible else { continue }
+            let center = m * SIMD4(instance.center, 1)
+            let c = V(center.x, center.y, center.z)
+            let d = abs(m[0]) * instance.extent.x + abs(m[1]) * instance.extent.y + abs(m[2]) * instance.extent.z
+            let radius = V(d.x, d.y, d.z)
+            guard NativeLocalShots.finite(c), NativeLocalShots.finite(radius) else { return nil }
+            low = simd_min(low, c - radius); high = simd_max(high, c + radius)
+        }
+        guard NativeLocalShots.finite(low), NativeLocalShots.finite(high) else { return nil }
+        return Frame(matrices: matrices, visible: visible, low: low, high: high)
+    }
 }

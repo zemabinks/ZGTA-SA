@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+private typealias Model = NativeISOModelInstallation
+private typealias Cache = Model.PackManifestCache
+private struct Row: Decodable { let offset: UInt64, extent: Int64, model: String, texture: String, digest: String }
+private var watchedFD: Int32 = -1
+private var sourceReads = 0
+private let args = CommandLine.arguments
+private let source = URL(fileURLWithPath: args[1]), packDigest = args[2]
+private let rows = try JSONDecoder().decode([Row].self, from: Data(contentsOf: URL(fileURLWithPath: args[3])))
+private let work = URL(fileURLWithPath: args[4]), fm = FileManager.default
+private let cacheDir = work.appendingPathComponent("cache")
+private let sidecar = cacheDir.appendingPathComponent("ZGTA-WorldPairHeaders-v1").appendingPathComponent(packDigest)
+private let file = try FileHandle(forReadingFrom: source)
+private let row = rows[0]
+private func openCache(_ input: FileHandle, _ directory: URL = cacheDir) -> Cache {
+    Cache(source: input, packDigest: packDigest, directory: directory)!
+}
+private func decode(_ row: Row, using file: FileHandle, cache: Cache?, model: String? = nil, texture: String? = nil,
+                    extent: Int64? = nil, digest: String? = nil, key: UInt64? = nil) throws -> Model.Manifest {
+    try file.seek(toOffset: row.offset)
+    watchedFD = file.fileDescriptor
+    return try Model.readManifest(from: file, fileSize: extent ?? row.extent, modelPath: model ?? row.model,
+                                  texturePath: texture ?? row.texture, expectedDigest: digest ?? row.digest,
+                                  cache: cache, offset: key ?? row.offset)
+}
+private func rejected(_ body: () throws -> Void) -> Bool {
+    do { try body(); return false } catch { return true }
+}
+private func compare(_ cache: Cache?, file: FileHandle, expected: [Model.Manifest]) throws -> Int {
+    sourceReads = 0
+    for (i, row) in rows.enumerated() {
+        let got = try decode(row, using: file, cache: cache)
+        precondition(got == expected[i])
+        let end = try file.offset()
+        precondition(end > row.offset + 44 && end < row.offset + UInt64(row.extent))
+    }
+    return sourceReads
+}
+private let expected = try rows.map { try decode($0, using: file, cache: nil) }
+private let cold = openCache(file)
+private let coldReads = try compare(cold, file: file, expected: expected)
+precondition(coldReads == 2 * rows.count)
+cold.persist()
+private let reopened = try FileHandle(forReadingFrom: source), warm = openCache(reopened)
+private let warmReads = try compare(warm, file: reopened, expected: expected)
+precondition(warmReads == 0)
+precondition(rejected { _ = try decode(row, using: reopened, cache: warm, model: "other.dff") })
+precondition(rejected { _ = try decode(row, using: reopened, cache: warm, texture: "other.txd") })
+precondition(rejected { _ = try decode(row, using: reopened, cache: warm, extent: row.extent - 1) })
+precondition(rejected { _ = try decode(row, using: reopened, cache: warm, digest: String(repeating: "0", count: 64)) })
+sourceReads = 0
+_ = try decode(row, using: reopened, cache: warm, key: row.offset + 1)
+precondition(sourceReads == 2)
+sourceReads = 0
+_ = try decode(row, using: file, cache: warm)
+precondition(sourceReads == 2)
+
+private let intact = try Data(contentsOf: sidecar)
+private var damaged = intact
+private let magic = Data("ZGTA-RW1".utf8)
+private let pairStart = damaged.range(of: magic)!.lowerBound
+damaged[pairStart + 44] ^= 1
+try damaged.write(to: sidecar, options: .atomic)
+private let damagedCache = openCache(file)
+private let repairedReads = try compare(damagedCache, file: file, expected: expected)
+precondition(repairedReads == 2)
+damagedCache.persist()
+private let repaired = try compare(openCache(file), file: file, expected: expected)
+precondition(repaired == 0)
+
+private let recordStart = pairStart - 12
+private let recordLength = intact.withUnsafeBytes { Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: recordStart + 8, as: UInt32.self))) }
+private let duplicate = intact + intact[recordStart..<(pairStart + recordLength)]
+private var badExtent = intact
+badExtent.replaceSubrange(recordStart..<(recordStart + 8), with: repeatElement(UInt8.max, count: 8))
+private var badLength = intact
+badLength.replaceSubrange((recordStart + 8)..<pairStart, with: repeatElement(UInt8.max, count: 4))
+for bad in [Data(intact.dropLast()), intact + Data([0]), duplicate, badExtent, badLength,
+            Data(repeating: 0, count: 4 * 1024 * 1024 + 1)] {
+    try bad.write(to: sidecar, options: .atomic)
+    let cache = openCache(file)
+    let fallback = try compare(cache, file: file, expected: expected)
+    precondition(fallback == coldReads)
+    cache.persist()
+}
+private let blocked = work.appendingPathComponent("non-directory")
+try Data([0]).write(to: blocked)
+private let unwritable = openCache(file, blocked)
+private let whenBlocked = try compare(unwritable, file: file, expected: expected)
+precondition(whenBlocked == coldReads)
+unwritable.persist()
+precondition(Cache(source: file, packDigest: "../invalid", directory: cacheDir) == nil)
+
+// Corruption tests use a sparse private file containing a single original header.
+// They never write the supplied pack or copy any model, collision or texture payload.
+try file.seek(toOffset: row.offset)
+private let prefixData = try file.read(upToCount: 44)!
+private let headerSize = prefixData.withUnsafeBytes { Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 8, as: UInt32.self))) }
+private let retained = try prefixData + file.read(upToCount: headerSize)!
+private let isolated = work.appendingPathComponent("isolated.pack")
+private let isolatedDir = work.appendingPathComponent("isolated-cache")
+try retained.write(to: isolated)
+private let writable = try FileHandle(forUpdating: isolated)
+try writable.truncate(atOffset: UInt64(row.extent))
+private let first = Row(offset: 0, extent: row.extent, model: row.model, texture: row.texture, digest: row.digest)
+private let smallCache = openCache(writable, isolatedDir)
+_ = try decode(first, using: writable, cache: smallCache)
+smallCache.persist()
+private let isolatedWarm = openCache(writable, isolatedDir)
+sourceReads = 0
+_ = try decode(first, using: writable, cache: isolatedWarm)
+precondition(sourceReads == 0)
+private var old = stat()
+precondition(fstat(writable.fileDescriptor, &old) == 0)
+usleep(2500)
+try writable.seek(toOffset: 44)
+try writable.write(contentsOf: Data([retained[44] ^ 1]))
+private let times = [old.st_atimespec, old.st_mtimespec]
+precondition(times.withUnsafeBufferPointer { futimens(writable.fileDescriptor, $0.baseAddress) } == 0)
+private var changed = stat()
+precondition(fstat(writable.fileDescriptor, &changed) == 0 && old.st_ino == changed.st_ino && old.st_size == changed.st_size)
+precondition(old.st_mtimespec.tv_sec == changed.st_mtimespec.tv_sec && old.st_mtimespec.tv_nsec == changed.st_mtimespec.tv_nsec)
+precondition(old.st_ctimespec.tv_sec != changed.st_ctimespec.tv_sec || old.st_ctimespec.tv_nsec != changed.st_ctimespec.tv_nsec)
+precondition(rejected { _ = try decode(first, using: writable, cache: isolatedWarm) })
+precondition(rejected { _ = try decode(first, using: writable, cache: openCache(writable, isolatedDir)) })
+
+private let replacement = work.appendingPathComponent("replacement.pack")
+try retained.write(to: replacement)
+private let replace = try FileHandle(forUpdating: replacement)
+try replace.truncate(atOffset: UInt64(row.extent))
+try replace.seek(toOffset: 0)
+try replace.write(contentsOf: Data([0]))
+precondition(times.withUnsafeBufferPointer { futimens(replace.fileDescriptor, $0.baseAddress) } == 0)
+precondition(rejected { _ = try decode(first, using: replace, cache: openCache(replace, isolatedDir)) })
+private let summary: [String:Int] = ["rows": rows.count, "coldNestedReads": coldReads, "warmNestedReads": warmReads,
+                                     "corruptRowFallbackReads": repairedReads, "isolatedHeaderBytesCopied": retained.count]
+print(String(decoding: try JSONEncoder().encode(summary), as: UTF8.self))

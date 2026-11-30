@@ -181,6 +181,16 @@ final class NativeLocalShots {
         }
         return near.isFinite ? near:nil
     }
+    /// A successfully drawn original with its exact hull still preparing is
+    /// unresolved cover between the ray's near plane and its range.
+    static func pendingVehicleCover(ray: Ray, body: simd_double4x4, low: V, high: V) -> Double? {
+        let near = max(0, ray.minimum)
+        guard near <= ray.range else { return nil }
+        let clipped = Ray(origin: ray.point(near), direction: ray.direction, range: ray.range - near, minimum: 0)
+        guard let entry = bounds(ray: clipped, body: body, low: low, high: high), entry <= clipped.range else { return nil }
+        return near + entry
+    }
+
     static func vehicle(ray:Ray,bounds:Double?,target:Target,occupants:[Occupant],hull:()->Hull?)->Hit? {
         var bodyHit:Hit?
         for occupant in occupants {for sphere in occupant.spheres {

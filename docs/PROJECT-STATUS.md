@@ -11,14 +11,17 @@ original pistol, a peer, and the HUD. Holding FIRE reduced the magazine from
 17 to 5 and the server counted 12 shots. This run used the earlier client
 without slot reporting. It later disconnected and rejoined. With revised slot
 reporting, the 0.3.7 Simulator and server both started at 51 rounds. The server
-counted 11 shots from the touch control and both ended at 40. The same check
-in the 0.3.DL Simulator remains open.
+counted 11 shots from the touch control and both ended at 40. The 0.3.DL
+Simulator joined and spawned with a peer and the pistol. It timed out waiting
+for the scenery at the spawn point, before the FIRE test could run.
 
 The runtime now uses player-specific skill thresholds and animation profiles
 from the installed PC table. A server skill change keeps carried rounds intact
 and sets the capacity for subsequent loads. Control, muzzle placement and
 second-hand drawing use the selected profile for each character. Focused tests
 used all 37 original firearm rows and the retained installed clip library.
+In the 0.3.7 Simulator, the local player and peer independently switched between
+one and two drawn pistols. The local pistol kept 6 loaded and 34 in reserve.
 Physical-device and direct retail comparisons remain open.
 
 The renderer now gets its local player ID directly when the server initializes
@@ -44,6 +47,12 @@ impact, and zero for a shot into the air. These tests supplied the contact
 points. Hitting the same car through the touch controls and installed
 collision geometry remains a separate test.
 
+The renderer now registers the visible surfaces of an installed vehicle after
+a successful draw. A CPU test using the original Infernus matched 77 rays
+against an independent triangle walk, including six rays through empty space
+inside its bounding box. A shot starting beyond the nearest surface can hit a
+deeper one. A streamed vehicle losing its model also loses its hit target.
+
 The same server granted 20,000 rounds at spawn and an additional 45,535
 afterward. Both native profiles retained the full total. The local inventory
 can hold 99,999 rounds, while the slot report and absolute ammo RPC carry
@@ -58,6 +67,15 @@ membership checks for overlap validation, down from 5,162,179. Shared placement
 groups are validated once and each sector's path is still checked. These counts
 measure this validation step. End-to-end startup time also includes disk I/O,
 decoding and Metal preparation.
+
+One cold Simulator reopen reached the last sector at 536 seconds and began
+connecting at 755 seconds. A subsequent sample on the DL profile found the
+loader waiting on reads of model manifest headers. Multiplayer now defers the
+initial scenery upload until the server supplies a camera or player position,
+or class selection exposes the starting view. A warm reopen can also reuse
+verified model manifest headers from the same installed pack. On five original
+headers it needed zero nested source reads, down from ten on the first pass.
+The next full reopen will measure the effect on player wait time.
 
 ## November 30 remote minigun presentation and control cancellation
 

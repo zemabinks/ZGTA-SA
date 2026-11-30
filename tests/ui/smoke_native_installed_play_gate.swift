@@ -15,6 +15,17 @@ private final class Carrier {
     final class Renderer {
         struct View { var isPaused = false, enableSetNeedsDisplay = true }
         var view = View()
+        struct CameraSample {
+            struct Pose { let eye: SIMD3<Float> }
+            var active: Bool
+            let pose: Pose
+        }
+        var installedNetworkView: (() -> (playerPlaced: Bool, sceneVisible: Bool))?
+        var installedGameplayFrameCompleted = false
+        var legacyCameraSample: CameraSample?
+        var driving = false, camera = SIMD3<Float>(10, 20, 30), vehicleWirePosition = SIMD3<Float>(40, 50, 60)
+        // ACTUAL_SCENERY_FOCUS
+        var scenery: SIMD3<Float>? { installedSceneryFocus }
         func beginInstalledDraw() {
             // ACTUAL_BEGIN_DRAW
         }
@@ -54,6 +65,7 @@ private final class Carrier {
             // ACTUAL_VIEW_GATE
         }
     }
+    var canPlay: Bool { sessionPlayable }
     // ACTUAL_SESSION
     func frame(at time: Double) {
         struct Link { let timestamp: Double }
@@ -117,6 +129,30 @@ private final class Carrier {
             let loading = Carrier(); loading.installedWorld = destination; loading.installView()
             precondition(loading.renderer!.view.isPaused == (destination != nil),
                          "Installed loading must suspend automatic Metal drawing; browser/legacy stays live")
+            let scene = loading.renderer!, serverEye = SIMD3<Float>(2500, 830, 40)
+            if destination == .multiplayer {
+                precondition(scene.scenery == nil, "Hidden provisional spawn loaded the wrong neighborhood")
+                scene.legacyCameraSample = .init(active: false, pose: .init(eye: serverEye))
+                precondition(scene.scenery == nil, "An inactive render camera started a preview upload")
+                scene.legacyCameraSample?.active = true
+                precondition(scene.scenery == serverEye && !loading.canPlay, "A scripted preview requires its own scenery without admitting gameplay")
+                loading.worldLoading.isHidden = true
+                precondition(scene.scenery == serverEye, "A visible class picker replaced the server camera")
+                scene.legacyCameraSample = nil
+                precondition(scene.scenery == scene.camera && !loading.canPlay, "A visible default class backdrop lost its scenery")
+                loading.worldLoading.isHidden = false
+                loading.installedServerPlaced = true
+                loading.network.isReady = true
+                precondition(scene.scenery == scene.camera && !loading.canPlay, "Accepted placement did not request player scenery while the first frame loads")
+                scene.installedGameplayFrameCompleted = true
+                precondition(loading.canPlay, "A rendered server spawn did not admit controls")
+                scene.driving = true
+                precondition(scene.scenery == scene.vehicleWirePosition, "Vehicle scenery followed the stationary foot position")
+                loading.installedServerPlaced = false
+                precondition(scene.scenery == nil && !loading.canPlay, "A disconnected hidden preview reused its former player focus")
+            } else {
+                precondition(scene.scenery == scene.camera && scene.installedNetworkView == nil, "Other destinations inherited multiplayer admission")
+            }
             if destination != nil {
                 loading.renderer!.beginInstalledDraw()
                 precondition(!loading.renderer!.view.isPaused && !loading.renderer!.view.enableSetNeedsDisplay,

@@ -481,8 +481,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
     private struct LocalShotVehicleFrame {
         enum Owner {case player(String,String),registered(String,String),traffic(UInt16,UInt64)}
-        let owner:Owner,key:String,target:NativeLocalShots.Target,mesh:NativeLocalShotMesh
-        let model:String,rig:ObjectIdentifier,incarnation:UInt64
+        enum Source { case prepared(ObjectIdentifier), installed(model: String, car: ObjectIdentifier) }
+        let owner:Owner,key:String,target:NativeLocalShots.Target,mesh:NativeLocalShotMesh?
+        let model:String,source:Source,incarnation:UInt64
         var body:simd_double4x4
         let matrices:[simd_double4x4],visible:[Bool],low:SIMD3<Double>,high:SIMD3<Double>
         var nominalTyres:[NativeLocalShots.Tyre]=[]
@@ -1249,6 +1250,16 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var installedSectionCollision: NativeInstalledSectionCollision?
     private var installedExteriorCollision: NativeInstalledSectionCollision?
     private var installedOffline = false
+    var installedNetworkView: (() -> (playerPlaced: Bool, sceneVisible: Bool))?
+    private var installedSceneryFocus: SIMD3<Float>? {
+        if let view = installedNetworkView?(), !view.playerPlaced {
+            if let sample = legacyCameraSample, sample.active { return sample.pose.eye }
+            // Before the server places us, the provisional foot position only
+            // matters if the class or server UI actually exposes that view.
+            if !view.sceneVisible { return nil }
+        }
+        return driving ? vehicleWirePosition : camera
+    }
     private var waitsForInteriorDoorDeparture = false
     private var installedSectionCompletion: ((Result<Void,Error>) -> Void)?
     private var installedGameplayFrameRequest = UUID()
@@ -2393,7 +2404,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
     func resolveLocalShot(_ input:NativeLocalShots.Input)->NativeLocalShots.Frame? {
         let targetDistance=input.weapon==34 && input.scoped ? (NativeLocalShots.scopedRange(camera:input.camera,feet:input.feet).map{$0+2} ?? 130):130
-        let vehicleFrames=currentLocalShotVehicleFrames()
+        let submittedVehicles = currentLocalShotVehicleFrames()
+        let vehicleFrames = submittedVehicles.filter { $0.mesh != nil }
+        let pendingVehicles = submittedVehicles.filter { $0.mesh == nil }
         var excluded=ambientBodies?.colliders ?? []
         for frame in vehicleFrames {
             switch frame.owner {
@@ -2430,7 +2443,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 }
             }
             let world=trace(0xffff0001)
-            return NativeLocalShots.cover(world:world,unresolved:hasUnresolvedVehicleCover ? trace(0xffff0082,excluding:excluded):nil)
+            let physicalCover = NativeLocalShots.cover(world:world,unresolved:hasUnresolvedVehicleCover ? trace(0xffff0082,excluding:excluded):nil)
+            let pendingCover = pendingVehicles.lazy.compactMap {
+                NativeLocalShots.pendingVehicleCover(ray: ray, body: $0.body, low: $0.low, high: $0.high)
+            }.min()
+            return NativeLocalShots.cover(world: physicalCover, unresolved: pendingCover.map { .unavailable($0) })
         },vehicles:{[weak self] ray in self?.localVehicleShotHits(ray,frames:vehicleFrames) ?? []})
     }
     func applyInstalledCivilianShots(_ frame: NativeLocalShots.Frame, input: NativeLocalShots.Input) {
@@ -2526,6 +2543,21 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         case .traffic(let id,let generation):return ambientTraffic.traffic.actors[id]?.generation==generation ? generation:nil
         }
     }
+    private func localShotVehicleTarget(_ context: VehicleDrawContext)
+        -> (owner: LocalShotVehicleFrame.Owner, key: String, target: NativeLocalShots.Target)? {
+        switch context.source {
+        case .remote(let player):
+            guard player.vehicleHealth > 0 else { return nil }
+            return (.player(player.id,player.code), player.vehicleID.map { "vehicle:\($0)" } ?? "player:\(player.id)",
+                    .init(id: player.id, kind: 2))
+        case .parked(let vehicle,_):
+            return (.registered(vehicle.id,vehicle.code), "vehicle:\(vehicle.id)", .init(id: vehicle.id, kind: 3))
+        case .traffic(let traffic):
+            return (.traffic(traffic.identity.id,traffic.generation), "traffic:\(traffic.identity.id):\(traffic.generation)",
+                    .init(id: "t\(traffic.identity.id)", kind: 3))
+        case .own, .carriage: return nil
+        }
+    }
     private func localShotOccupantIncarnation(_ owner:LocalShotOccupantFrame.Owner)->UInt64? {
         switch owner {
         case .player(let id,_,_,_,_):return localShotPlayerOwners.generation(id)
@@ -2562,9 +2594,15 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private func currentLocalShotVehicleFrames()->[LocalShotVehicleFrame] {
         guard localShotVehicleSource==fixedCJSourceIdentity()else{return []}
         return localShotVehicles.compactMap { frame in
-            guard localShotMeshes[frame.model] === frame.mesh,vehicleRigMeshes[frame.model] != nil,
-                  vehicleRigs[frame.model].map({ObjectIdentifier($0)})==frame.rig,
-                  localShotVehicleIncarnation(frame.owner)==frame.incarnation else{return nil}
+            guard localShotVehicleIncarnation(frame.owner) == frame.incarnation else { return nil }
+            switch frame.source {
+            case .prepared(let rig):
+                guard let mesh = frame.mesh, localShotMeshes[frame.model] === mesh, vehicleRigMeshes[frame.model] != nil,
+                      vehicleRigs[frame.model].map({ ObjectIdentifier($0) }) == rig else { return nil }
+            case .installed(let model, let identity):
+                guard let car = installedSection?.roadCars[model], ObjectIdentifier(car) == identity else { return nil }
+                if let mesh = frame.mesh, car.shotMesh !== mesh { return nil }
+            }
             let current:Bool
             switch frame.owner {
             case .player(let id,let code):current=presentedRemotePlayers.contains {
@@ -2654,9 +2692,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 #endif
     private func localVehicleShotHits(_ ray:NativeLocalShots.Ray,frames:[LocalShotVehicleFrame])->[NativeLocalShots.Hit] {
         frames.compactMap { frame in
+            guard let mesh = frame.mesh else { return nil }
             let bounds=NativeLocalShots.bounds(ray:ray,body:frame.body,low:frame.low,high:frame.high)
             guard let hit=NativeLocalShots.vehicle(ray:ray,bounds:bounds,target:frame.target,occupants:frame.occupants.map(\.hit),hull:{
-                frame.mesh.hit(ray:ray,body:frame.body,matrices:frame.matrices,visible:frame.visible).map {
+                mesh.hit(ray:ray,body:frame.body,matrices:frame.matrices,visible:frame.visible).map {
                     .init(distance:$0.distance,transparent:$0.transparent)
                 }
             })else{return nil}
@@ -3100,7 +3139,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
               running: Bool = false, lookVertical: Float = 0, lift: Float = 0) {
         if usesInstalledGameplay, let collision = installedSectionCollision {
             let focus = driving ? vehicleWirePosition : camera
-            installedSection?.stream(near: focus)
+            if let scenery = installedSceneryFocus { installedSection?.stream(near: scenery) }
             if installedSection?.streamIssue != lastInstalledStreamIssue {
                 lastInstalledStreamIssue = installedSection?.streamIssue
                 if let issue = lastInstalledStreamIssue { onStatus?("Could not load nearby original scenery. " + issue) }
@@ -7019,8 +7058,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         deferredWorldSurfaces.removeAll(keepingCapacity:true)
         installedWaterEncoded = false
         if !indoors { drawWater(eye: eye,matrix: matrix,encoder: encoder) }
-        if installedSceneEncoded, let section = installedSection, let completion = installedSectionCompletion {
-            let focus = driving ? vehicleWirePosition : camera
+        if installedSceneEncoded, let section = installedSection, let completion = installedSectionCompletion,
+           let focus = installedSceneryFocus {
             let waterDrawnAtFocus = installedWaterEncoded && section.residentPlacementCount == 0 &&
                 waterSurface(at: focus) != nil
             if !usesInstalledGameplay || section.hasScene(near: focus, waterDrawnAtFocus: waterDrawnAtFocus) {
@@ -8205,7 +8244,19 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     }
                     let submitted = try originalCar.encode(appearance: context.appearanceCode, transform: transform, matrix: matrix,
                                            encoder: encoder, pipelines: section.pipelines, frame: carFrame)
-                    if submitted { installedRoadVehiclesEncoded += 1 }
+                    if submitted {
+                        installedRoadVehiclesEncoded += 1
+                        if let target = localShotVehicleTarget(context),
+                           let generation = localShotVehicleIncarnation(target.owner),
+                           let geometry = originalCar.shotGeometry,
+                           let pose = geometry.frame(pose: { originalCar.drawPose(instance: $0, frame: carFrame) }) {
+                            nextShotVehicles.append(.init(owner: target.owner, key: target.key,
+                                target: target.target, mesh: originalCar.shotMeshForDraw(), model: name,
+                                source: .installed(model: String(originalCar.source.modelID), car: ObjectIdentifier(originalCar)),
+                                incarnation: generation, body: Self.shotMatrix(transform), matrices: pose.matrices,
+                                visible: pose.visible, low: pose.low, high: pose.high, nominalTyres: originalCar.shotTyres))
+                        }
+                    }
                     if submitted, installedTrafficPopulation == nil, let traffic = context.traffic {
                         ambientTraffic.didPresent(traffic.identity.id, generation: traffic.generation)
                         if recordIsolatedDrawing { installedHostedTrafficDraws.insert("\(traffic.identity.id)/\(traffic.identity.model)") }
@@ -8338,17 +8389,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     let completeFrame=vehicleRigFrame(position:position,modelTransform:transform,rig:rig,context:context)
                     if let geometry=localShotMeshes[name],let box=cameraVehicleDefinitions[String(rig.document.id)]?.bounds.box,
                        box.min.count==3,box.max.count==3 {
-                        var record:(LocalShotVehicleFrame.Owner,String,NativeLocalShots.Target)?
-                        switch context.source {
-                        case .remote(let player):
-                            if player.vehicleHealth>0 {
-                                record=(.player(player.id,player.code),player.vehicleID.map{"vehicle:\($0)"} ?? "player:\(player.id)",.init(id:player.id,kind:2))
-                            }
-                        case .parked(let vehicle,_):record=(.registered(vehicle.id,vehicle.code),"vehicle:\(vehicle.id)",.init(id:vehicle.id,kind:3))
-                        case .traffic(let traffic):record=(.traffic(traffic.identity.id,traffic.generation),"traffic:\(traffic.identity.id):\(traffic.generation)",.init(id:"t\(traffic.identity.id)",kind:3))
-                        case .own,.carriage:break
-                        }
-                        if let (owner,key,target)=record,let incarnation=localShotVehicleIncarnation(owner) {
+                        if let (owner,key,target)=localShotVehicleTarget(context),let incarnation=localShotVehicleIncarnation(owner) {
                             var tyres=localShotTyreDefinitions[rig.document.id] ?? []
                             if let bike=rig.document.joints.bike,!bike.pedalled {
                                 tyres=["front","rear"].enumerated().compactMap{index,name in
@@ -8362,7 +8403,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                                 let center=shotBody*SIMD4(tyre.center,1)
                                 return .init(index:tyre.index,center:SIMD3(center.x,center.y,center.z),radius:tyre.radius)
                             }
-                            nextShotVehicles.append(.init(owner:owner,key:key,target:target,mesh:geometry,model:name,rig:ObjectIdentifier(rig),incarnation:incarnation,body:shotBody,
+                            nextShotVehicles.append(.init(owner:owner,key:key,target:target,mesh:geometry,model:name,source:.prepared(ObjectIdentifier(rig)),incarnation:incarnation,body:shotBody,
                                 matrices:completeFrame.matrices,visible:completeFrame.visible,
                                 low:SIMD3(Double(box.min[0]),Double(box.min[1]),Double(box.min[2])),high:SIMD3(Double(box.max[0]),Double(box.max[1]),Double(box.max[2])),nominalTyres:nominalTyres,tyres:tyres))
                         }

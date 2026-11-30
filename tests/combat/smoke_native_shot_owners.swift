@@ -61,8 +61,13 @@ final class Harness {
     let ambientTraffic=NativeAmbientTrafficScene(),trafficRiderRetention=Retention()
     var trafficOccupantSeats:[Seat]=[],trafficRiderOwners:[String:Rider]=[:]
     var groundVehicle:GroundSnapshot?=GroundSnapshot()
+    final class InstalledCar {
+        var shotMesh: NativeLocalShotMesh?
+        init(mesh: NativeLocalShotMesh?) { shotMesh = mesh }
+    }
     struct InstalledSection {
         var origin: Float
+        var roadCars: [String: InstalledCar] = [:]
         func installedVehicleOrigin(_ model: String) -> Float? { origin }
     }
     var installedSection: InstalledSection?
@@ -107,7 +112,7 @@ final class Harness {
         return p
     }
     static func registered(_ id:String="car",code:String="420")->RemoteVehicle{RemoteVehicle(row:[id,id,code,0,0,0,0])!}
-    static func base(traffic:Bool=false,driver:Bool=false)->Harness {
+    static func base(traffic:Bool=false,driver:Bool=false,installed:Bool=false,pending:Bool=false)->Harness {
         let h=Harness(),actor=NativeSkeletalActor(),geometry=mesh(),rig=NativeVehicleRig()
         h.skeletalActors["ped"]=actor;h.localShotMeshes["taxi"]=geometry;h.vehicleRigs["taxi"]=rig;h.vehicleRigMeshes["taxi"]=1
         let occupant:Harness.LocalShotOccupantFrame
@@ -125,7 +130,16 @@ final class Harness {
             owner = driver ? .player("p","420"):.registered("car","420");key="vehicle:car";target = .init(id:driver ? "p":"car",kind:driver ? 2:3)
             h.remoteVehicles=[registered()]
         }
-        h.localShotVehicles=[.init(owner:owner,key:key,target:target,mesh:geometry,model:"taxi",rig:ObjectIdentifier(rig),incarnation:h.localShotVehicleIncarnation(owner)!,body:matrix_identity_double4x4,matrices:[matrix_identity_double4x4],visible:[true],low:SIMD3(repeating:-1),high:SIMD3(repeating:1),nominalTyres:[.init(index:0,center:.zero,radius:0.2)],occupants:[occupant],tyres:[.init(index:0,center:.zero,radius:0.2)])]
+        let source: Harness.LocalShotVehicleFrame.Source
+        if installed {
+            let car = Harness.InstalledCar(mesh: pending ? nil : geometry)
+            h.installedSection = .init(origin: 0, roadCars: ["420": car])
+            source = .installed(model: "420", car: ObjectIdentifier(car))
+            h.localShotMeshes.removeAll()
+            h.vehicleRigs.removeAll()
+            h.vehicleRigMeshes.removeAll()
+        } else { source = .prepared(ObjectIdentifier(rig)) }
+        h.localShotVehicles=[.init(owner:owner,key:key,target:target,mesh:pending ? nil : geometry,model:"taxi",source:source,incarnation:h.localShotVehicleIncarnation(owner)!,body:matrix_identity_double4x4,matrices:[matrix_identity_double4x4],visible:[true],low:SIMD3(repeating:-1),high:SIMD3(repeating:1),nominalTyres:[.init(index:0,center:.zero,radius:0.2)],occupants:[occupant],tyres:[.init(index:0,center:.zero,radius:0.2)])]
         return h
     }
     static func occupantCount(_ h:Harness)->Int{h.currentLocalShotVehicleFrames().reduce(0){$0+$1.occupants.count}}
@@ -185,6 +199,21 @@ final class Harness {
         h=base();h.localShotMeshes["taxi"]=mesh();check(h.currentLocalShotVehicleFrames().isEmpty,"Replaced mesh reused cached hull")
         h=base();h.vehicleRigs["taxi"]=NativeVehicleRig();check(h.currentLocalShotVehicleFrames().isEmpty,"Replaced built rig reused cached matrices")
         h=base();h.vehicleRigMeshes.removeAll();check(h.currentLocalShotVehicleFrames().isEmpty,"Unready vehicle retained hull")
+        h=base(installed:true)
+        check(h.localVehicleShotHits(ray(0),frames:h.currentLocalShotVehicleFrames()).first?.target.kind==3,"Installed parked vehicle lost its hull without prepared resources")
+        let oldCar=h.installedSection!.roadCars["420"]!
+        h.installedSection?.roadCars["420"]=Harness.InstalledCar(mesh:oldCar.shotMesh)
+        check(h.currentLocalShotVehicleFrames().isEmpty,"A replacement installed car reused a previous draw")
+        h.installedSection?.roadCars["420"]=oldCar
+        oldCar.shotMesh = mesh()
+        check(h.currentLocalShotVehicleFrames().isEmpty,"A replacement installed mesh retained old matrices")
+        h=base(installed:true,pending:true)
+        check(h.currentLocalShotVehicleFrames().count==1,"A drawn, unresolved installed vehicle lost its cover")
+        check(h.localVehicleShotHits(ray(0),frames:h.currentLocalShotVehicleFrames()).isEmpty,"Pending geometry claimed a vehicle hit")
+        h.installedSection?.roadCars["420"]?.shotMesh=mesh()
+        check(h.currentLocalShotVehicleFrames().first?.mesh==nil,"Mesh readiness promoted an earlier draw without its geometry")
+        h=base(installed:true);h.installedSection?.roadCars.removeAll()
+        check(h.currentLocalShotVehicleFrames().isEmpty,"An evicted installed car retained a hit target")
         h=base(driver:true);check(occupantCount(h)==1,"Current driver was rejected")
         h.remotePlayers=[player(driver:true,car:"other")];check(h.currentLocalShotVehicleFrames().isEmpty,"Same model driver switched registered identity but kept old hull")
         h=base(driver:true);h.remotePlayers=[player()];check(h.currentLocalShotVehicleFrames().isEmpty,"New passenger role retained driver hull")

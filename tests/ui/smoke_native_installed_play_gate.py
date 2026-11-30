@@ -47,7 +47,12 @@ def main():
     idle = next(line.strip().removesuffix(',') for line in draw.splitlines() if '.init(clip: idle, time:' in line)
     carrier = carrier.replace('// ACTUAL_IDLE_BLEND', 'return ' + idle)
     view_gate = next(line.strip() for line in source.splitlines() if 'renderer.view.isPaused = installedWorld != nil' in line)
-    carrier = carrier.replace('// ACTUAL_VIEW_GATE', view_gate)
+    carrier = carrier.replace('// ACTUAL_VIEW_GATE', view_gate + '\n' + block(source[source.index(view_gate):], '            if installedWorld == .multiplayer {'))
+    carrier = carrier.replace('// ACTUAL_SCENERY_FOCUS', block(draw, '    private var installedSceneryFocus:'))
+    assert 'deferExteriorUpload: true, cancellation: operation' in block(source, '    private func loadInstalledWorld(')
+    assert 'if let scenery = installedSceneryFocus { installedSection?.stream(near: scenery) }' in block(draw, '    func move(forward:')
+    assert 'let focus = installedSceneryFocus {' in block(draw, '    func draw(in view: MTKView)')
+    assert 'try collision.stream(near: focus)' in block(draw, '    func move(forward:')
     begin_walk = block(draw, '    func beginInstalledWalk(')
     begin_draw = '\n'.join(line.strip() for line in begin_walk.splitlines() if 'view.enableSetNeedsDisplay =' in line or 'view.isPaused =' in line)
     assert begin_draw, 'Missing installed gameplay render admission'
