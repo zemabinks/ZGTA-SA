@@ -30,7 +30,6 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var networkStarted = false
     private var installedServerPlaced = false
     private var offlineVehicles: [RemoteVehicle] = []
-    private var seededOfflineParking = false
     private var offlineParkingFocus: SIMD3<Float>?
     private var offlineParkingVehicleGeneration: Int?
     private var relocatedOfflineVehicles: [String: RemoteVehicle] = [:]
@@ -114,6 +113,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var applicationActive = true
     private let idleOwner=UUID()
     private var gameStopped=false
+    private weak var availableMouseInput: GCMouseInput?
+    private var mouseObservers: [NSObjectProtocol] = []
+    private var mouseLookInput: GCMouseInput?
+    private var mouseLookGeneration: UInt = 0
     private var inputWasAvailable = false
     private var lastNetwork: CFTimeInterval = 0
     private var lastGameplay: CFTimeInterval = 0
@@ -160,6 +163,52 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var canNavigateMenus:Bool { applicationActive && viewIfLoaded?.window != nil && presentedViewController == nil }
     private var acceptsHeldInput: Bool { canNavigateMenus && sessionPlayable && !legacySelection && !network.originalInputBlocked && renderer?.originalCoughing != true }
     override var canBecomeFirstResponder: Bool { true }
+    override var prefersPointerLocked: Bool { mouseLookInput != nil }
+
+    private var canUseMouseLook: Bool {
+        installedWorld != nil && !gameStopped && acceptsHeldInput && currentVehicle == nil && renderer?.acceptsFootMouseLook == true
+    }
+
+    private func startMouseDiscovery() {
+        let changes: [Notification.Name] = [.GCMouseDidConnect, .GCMouseDidDisconnect,
+                                            .GCMouseDidBecomeCurrent, .GCMouseDidStopBeingCurrent]
+        mouseObservers = changes.map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.mouseDevicesChanged()
+            }
+        }
+        mouseDevicesChanged()
+    }
+
+    private func mouseDevicesChanged() {
+        availableMouseInput = (GCMouse.current ?? GCMouse.mice().first)?.mouseInput
+        updateMouseLook(enabled: canUseMouseLook)
+    }
+
+    private func updateMouseLook(enabled: Bool) {
+        let next = enabled ? availableMouseInput : nil
+        guard next !== mouseLookInput else { return }
+        if mouseLookInput == nil, next?.mouseMovedHandler != nil { return }
+        let wantedLock = mouseLookInput != nil
+        mouseLookGeneration &+= 1
+        let generation = mouseLookGeneration
+        mouseLookInput?.mouseMovedHandler = nil
+        mouseLookInput = nil
+        // Other screens can own the device, including the system sign-in sheet.
+        if let next, next.mouseMovedHandler == nil {
+            mouseLookInput = next
+            next.mouseMovedHandler = { [weak self] input, dx, dy in
+                guard let self, self.mouseLookGeneration == generation, self.mouseLookInput === input, self.canUseMouseLook else { return }
+                // The OS can decline pointer lock. Leave the cursor available for the HUD
+                // in that case and only orbit while the secondary button is held.
+                guard self.viewIfLoaded?.window?.windowScene?.pointerLockState?.isLocked == true ||
+                        input.rightButton?.isPressed == true else { return }
+                self.renderer?.lookMouse(deltaX: dx, deltaY: dy)
+            }
+        }
+        if (mouseLookInput != nil) != wantedLock { setNeedsUpdateOfPrefersPointerLocked() }
+    }
+
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
@@ -184,6 +233,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         renderer?.updateSettingsViewport()
     }
     deinit {
+        mouseObservers.forEach(NotificationCenter.default.removeObserver)
+        mouseLookInput?.mouseMovedHandler = nil
         let token=idleOwner
         DispatchQueue.main.async{NativeGameplayIdleTimer.shared.release(token)}
         if let settingsObserver { NotificationCenter.default.removeObserver(settingsObserver) }
@@ -216,6 +267,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         network.cancelTrafficVehicleRequest(pending.trafficID)
     }
     private func resetControls() {
+        updateMouseLook(enabled: false)
         cancelTrafficApproach()
         legacyKeys=0;legacyAxes = .zero;legacySpecialKeys=0;legacyCrouchUntil=0
         heldKeys.removeAll(); stick.reset(); lookStick.reset(); controllerGate.reset()
@@ -709,6 +761,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         }
         NotificationCenter.default.addObserver(self, selector: #selector(applicationResigned), name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(applicationReturned), name: UIApplication.didBecomeActiveNotification, object: nil)
+        if installedWorld != nil { startMouseDiscovery() }
         NotificationCenter.default.addObserver(self, selector: #selector(controllerChanged), name: .GCControllerDidConnect, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(controllerChanged), name: .GCControllerDidDisconnect, object: nil)
         let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
@@ -975,14 +1028,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         offlineParkingVehicleGeneration = renderer.installedVehicleGeneration
         let generated = "zgta-original-parked/"
         var vehicles = offlineVehicles.filter { !$0.id.hasPrefix(generated) }
-        if !seededOfflineParking {
-            let starters = renderer.makeInstalledParkedVehicles(near: focus, heading: renderer.direction)
-            vehicles += starters
-            seededOfflineParking = !starters.isEmpty
-        }
         vehicles += renderer.installedParkedVehicles(near: focus).filter { relocatedOfflineVehicles[$0.id] == nil }
         vehicles += relocatedOfflineVehicles.values.filter { simd_distance_squared($0.position, focus) <= 140 * 140 }
         if let currentVehicle, !vehicles.contains(where: { $0.id == currentVehicle.id }) { vehicles.append(currentVehicle) }
+        // Retry only missing local starters at the existing focus and resource-generation gates.
+        vehicles += renderer.makeInstalledParkedVehicles(near: focus, heading: renderer.direction, preserving: vehicles)
         offlineVehicles = vehicles
         renderer.remoteVehicles = registeredCars
     }
@@ -3095,6 +3145,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let touchJump = jetpackTouchControls ? brakePressed : handbrakePressed
         let running = acceptsInput && renderer?.originalCoughing != true && (touchRun || gamepadRunning || keyboard.sprint)
         renderer?.walkHeld = acceptsInput && currentVehicle == nil && keyboard.walk
+        if availableMouseInput != nil { updateMouseLook(enabled: acceptsInput && canUseMouseLook) }
         if currentVehicle != nil { renderer?.lookCamera(x:cameraLookX,y:cameraLookY,delta:delta) }
         renderer?.vehicleHandbrake = acceptsInput && currentVehicle != nil &&
             (handbrakePressed || gamepadJumping || keyboard.handbrake)
@@ -3233,6 +3284,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 }
                 if installedWorld == .offline {
                     renderer.view.accessibilityValue? += " civilianTrace=\(renderer.installedCivilianTrace) unarmedStrikes=\(isolatedUnarmedStrikes) trafficTrace=\(renderer.installedTrafficTrace) pickupModel=\(renderer.installedPickupModel ?? 0)"
+                    if let vehicle = currentVehicle {
+                        renderer.view.accessibilityValue? += " localVehicleID=\(vehicle.id) localVehicleModel=\(vehicle.code.split(separator: ".").first ?? "")"
+                    }
                     renderer.view.accessibilityValue? += " localAmmo=\(weapons.selected),\(magazine),\(reserve)"
                 } else if network.legacy != nil {
                     renderer.view.accessibilityValue? += " originalRemoteSeats=\(renderer.installedRemoteSeatDraws.sorted().joined(separator: ","))"

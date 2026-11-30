@@ -393,7 +393,7 @@ final class NativeInstalledSectionCollision {
                             road: (center: SIMD3<Float>, forward: SIMD2<Float>, permitsReverse: Bool)?,
                             width: Float, length: Float, height: Float,
                             excluding: Set<SwiftRapierWorld.ColliderID>,
-                            avoiding: SIMD3<Float>? = nil,
+                            avoiding: [SIMD3<Float>] = [],
                             wheelOffsets: (Float) -> [SIMD3<Float>]) -> (floor: SIMD3<Float>, heading: Float)? {
         guard heading.isFinite else { return nil }
         func placement(angle: Float, center: SIMD3<Float>?, requiresDrivingSurface: Bool = false) -> (SIMD3<Float>, Float)? {
@@ -422,7 +422,7 @@ final class NativeInstalledSectionCollision {
                 positions.insert(contentsOf: nearby, at: 0)
             }
             for position in positions {
-                if let avoiding, simd_distance_squared(position, avoiding) < 16 { continue }
+                if avoiding.contains(where: { simd_distance_squared(position, $0) < 16 }) { continue }
                 guard let floor = support(position) else { continue }
                 if center != nil {
                     guard let next = support(floor + forward * 3), support(next + forward * 3) != nil else { continue }

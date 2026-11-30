@@ -1579,12 +1579,30 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     /// The independent free-roam session parks vehicles inside installed exterior coverage.
-    func makeInstalledParkedVehicles(near feet: SIMD3<Float>, heading: Float) -> [RemoteVehicle] {
+    func makeInstalledParkedVehicles(near feet: SIMD3<Float>, heading: Float, preserving vehicles: [RemoteVehicle]) -> [RemoteVehicle] {
         guard installedOffline, installedGameplayArea == 0 else { return [] }
-        let car = makeInstalledParkedCar(near: feet, heading: heading)
-        let bicycle = makeInstalledParkedCar(near: feet, heading: heading, preferredModel: "481", avoiding: car?.position)
-        let starterBoat = installedSection?.hasCompleteExteriorWater == true ? nil : makeInstalledDinghy()
-        return [car, bicycle, starterBoat, makeInstalledDodo()].compactMap { $0 }
+        let existing = Set(vehicles.map(\.id))
+        var added: [RemoteVehicle] = []
+        if !existing.contains("zgta-offline-car") || !existing.contains("zgta-offline-bmx") {
+            // All proposed footprints start within 8 m. Only vehicles within 12 m
+            // can violate their 4 m spacing, including an authored parked generator.
+            var occupied = vehicles.map { vehicle in
+                driving && currentVehicleID == vehicle.id ? vehicleWirePosition : predictedVehicle(vehicle).position
+            }.filter { simd_distance_squared($0, feet) <= 12 * 12 }
+            if !existing.contains("zgta-offline-car"),
+               let car = makeInstalledParkedCar(near: feet, heading: heading, avoiding: occupied) {
+                added.append(car)
+                occupied.append(car.position)
+            }
+            if !existing.contains("zgta-offline-bmx"),
+               let bicycle = makeInstalledParkedCar(near: feet, heading: heading, preferredModel: "481", avoiding: occupied) {
+                added.append(bicycle)
+            }
+        }
+        if !existing.contains("zgta-offline-dinghy"), installedSection?.hasCompleteExteriorWater != true,
+           let boat = makeInstalledDinghy() { added.append(boat) }
+        if !existing.contains("zgta-offline-dodo"), let plane = makeInstalledDodo() { added.append(plane) }
+        return added
     }
 
     func installedParkedVehicles(near focus: SIMD3<Float>) -> [RemoteVehicle] {
@@ -1908,7 +1926,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     private func makeInstalledParkedCar(near feet: SIMD3<Float>, heading: Float,
-                                        preferredModel: String? = nil, avoiding: SIMD3<Float>? = nil) -> RemoteVehicle? {
+                                        preferredModel: String? = nil, avoiding: [SIMD3<Float>]) -> RemoteVehicle? {
         guard usesInstalledGameplay, heading.isFinite, feet.x.isFinite, feet.y.isFinite, feet.z.isFinite,
               let section = installedSection, let collision = installedSectionCollision, let character else { return nil }
         // The Infernus remains available in older, single-car receipts.
@@ -3234,6 +3252,19 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if let size = appPreferences.drawableSize(bounds: view.bounds.size, displayScale: scale),
            view.drawableSize != size { view.drawableSize = size }
     }
+    var acceptsFootMouseLook: Bool {
+        !driving && !isPassenger && !legacySpectating && legacyCameraSample?.active != true && gameCamera.hasFootProfile
+    }
+
+    func lookMouse(deltaX: Float, deltaY: Float) {
+        guard acceptsFootMouseLook, deltaX.isFinite, deltaY.isFinite else { return }
+        let gain = Float(appPreferences.cameraSensitivity) * gameCamera.footTurning
+        // GCMouse is +Y up. The camera's relative pixel owner is +Y down.
+        gameCamera.lookPixels(x: deltaX * gain, y: deltaY * gain * (appPreferences.invertY ? 1 : -1))
+        heading = gameCamera.heading
+        cameraPitch = gameCamera.pitch
+    }
+
     func lookCamera(x: Float,y: Float,delta: Float) {
         gameCamera.lookAnalog(x: x,y: -y,delta: delta,driving: driving,
                               sensitivity: Float(appPreferences.cameraSensitivity), inverted: appPreferences.invertY)

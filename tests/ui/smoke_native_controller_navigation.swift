@@ -123,6 +123,7 @@ final class Harness:UIViewController {
     func cycleCameraPreference(){events.append(.camera)};func toggleGear(){events.append(.gear)}
     func cycleWeapon(_ direction:Int){events.append(direction>0 ? .weaponNext:.weaponPrevious)}
     func updateRadioControl(){events.append(.radioPrevious)};func nextRadioStation(){events.append(.radioNext)}
+    func updateMouseLook(enabled: Bool) { precondition(!enabled, "Controller reset must release the mouse") }
     // ACTUAL_OWNER_METHODS
     // ACTUAL_POLL_OWNER
 }

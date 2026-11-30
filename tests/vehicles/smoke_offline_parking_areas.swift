@@ -20,7 +20,14 @@ final class NativeWorldRenderer {
     var remoteVehicles = [RemoteVehicle](), starterAreas = [Int](), generatorAreas = [Int]()
     struct Section { let hasCompleteExteriorWater = true }
     var installedSection: Section? = Section(), groundVehicle: Ground? = Ground()
-    var destination: Int?
+    var destination: Int?, currentVehicleID: String?
+    var allowCar = true, allowBike = false, allowPlane = false
+    var bicycleProbes = 0, planeProbes = 0
+    var generatorOffset = SIMD3<Float>(40, 0, 0)
+    var parkedCarAvoiding = [SIMD3<Float>]()
+    func predictedVehicle(_ vehicle: RemoteVehicle) -> RemoteVehicle {
+        groundVehicle?.otherVehicle(vehicle.id)?.vehicle ?? vehicle
+    }
     func advanceInstalledInteriorDoor() throws -> Bool {
         guard let destination else { return false }
         installedGameplayArea = destination
@@ -29,16 +36,30 @@ final class NativeWorldRenderer {
     }
     func applying(_ snapshot: Ground.Snapshot, to vehicle: RemoteVehicle) -> RemoteVehicle { snapshot.vehicle }
     func makeInstalledParkedCar(near feet: SIMD3<Float>, heading: Float, preferredModel: String? = nil,
-                                avoiding: SIMD3<Float>? = nil) -> RemoteVehicle? {
-        guard preferredModel == nil else { return nil }
+                                avoiding: [SIMD3<Float>]) -> RemoteVehicle? {
+        if preferredModel != nil {
+            bicycleProbes += 1
+            return allowBike ? RemoteVehicle(id: "zgta-offline-bmx", position: feet + SIMD3(0, -6, 0)) : nil
+        }
         starterAreas.append(installedGameplayArea)
-        return RemoteVehicle(id: "starter", position: feet)
+        parkedCarAvoiding = avoiding
+        guard allowCar else { return nil }
+        for offset in [SIMD3<Float>(4,3,0), SIMD3<Float>(-4,3,0)] {
+            let position = feet + offset
+            if !avoiding.contains(where: { simd_distance_squared($0, position) < 16 }) {
+                return RemoteVehicle(id: "zgta-offline-car", position: position)
+            }
+        }
+        return nil
     }
     func makeInstalledDinghy() -> RemoteVehicle? { nil }
-    func makeInstalledDodo() -> RemoteVehicle? { nil }
+    func makeInstalledDodo() -> RemoteVehicle? {
+        planeProbes += 1
+        return allowPlane ? .init(id: "zgta-offline-dodo", position: SIMD3(500, 500, 10)) : nil
+    }
     func installedParkedVehicles(near focus: SIMD3<Float>) -> [RemoteVehicle] {
         generatorAreas.append(installedGameplayArea)
-        return [RemoteVehicle(id: "zgta-original-parked/stream/2", position: focus)]
+        return [RemoteVehicle(id: "zgta-original-parked/stream/2", position: focus + generatorOffset)]
     }
     // MAKE
     // HIDE
@@ -49,7 +70,7 @@ final class Loading { func show(title:String,detail:String) {} }
 final class Game {
     let network = Network(), worldLoading = Loading()
     var renderer: NativeWorldRenderer?, installedWorld: World? = .offline
-    var seededOfflineParking = false, offlineVehicles = [RemoteVehicle]()
+    var offlineVehicles = [RemoteVehicle]()
     var offlineParkingFocus: SIMD3<Float>?, offlineParkingVehicleGeneration: Int?
     var relocatedOfflineVehicles = [String: RemoteVehicle](), currentVehicle: RemoteVehicle?
     func resetControls() {}
@@ -78,7 +99,7 @@ check(renderer.starterAreas.isEmpty && renderer.generatorAreas.isEmpty && game.r
 try game.door(0)
 check(renderer.starterAreas == [0] && renderer.generatorAreas == [0] && game.registeredCars.count == 2,
       "First exterior ground did not place the starter and generator")
-let firstStarter = game.registeredCars[0], original = game.registeredCars[1]
+let original = game.registeredCars[0], firstStarter = game.registeredCars[1]
 var parked = original
 parked.position.x += 8
 parked.health = 670
@@ -114,4 +135,51 @@ outdoorRenderer.installedGameplayArea = 0
 street.load(outdoorRenderer)
 street.refreshInstalledParking(outdoorRenderer)
 check(outdoorRenderer.starterAreas == [0] && street.registeredCars.count == 2, "An ordinary exterior start lost or duplicated its cars")
-print("PASS cold interior/exterior, first exterior seed, page refresh, rolling state, cross-room suspension, same-focus return, and server authority")
+// A narrow porch can reject the Infernus while the independently parked BMX
+// and a far-away aircraft are available. Moving to another eligible ground
+// footprint must retry only the missing model.
+let porch = Game(), scene = NativeWorldRenderer()
+scene.allowCar = false
+scene.allowBike = true
+scene.allowPlane = true
+scene.generatorOffset = SIMD3(4,3,0)
+porch.load(scene)
+try porch.door(0)
+let bicycle = porch.registeredCars.first { $0.id == "zgta-offline-bmx" }!
+let plane = porch.registeredCars.first { $0.id == "zgta-offline-dodo" }!
+check(scene.starterAreas.count == 1 && !porch.registeredCars.contains(where: { $0.id == "zgta-offline-car" }), "Porch rejection was discarded")
+for _ in 0..<30 { porch.refreshInstalledParking(scene) }
+scene.allowCar = true
+scene.position.x += 31.9
+porch.refreshInstalledParking(scene)
+check(scene.starterAreas.count == 1, "An unchanged neighbourhood retried expensive parking probes")
+scene.position.x += 0.2
+porch.refreshInstalledParking(scene)
+let added = porch.registeredCars.first { $0.id == "zgta-offline-car" }
+let authored = porch.registeredCars.first { $0.id.hasPrefix("zgta-original-parked/") }!
+check(added?.position == scene.position + SIMD3(-4,3,0) && scene.parkedCarAvoiding.contains(authored.position),
+      "Street retry lost the authored generator's first parking spot")
+scene.installedVehicleGeneration += 1
+porch.refreshInstalledParking(scene)
+try porch.door(3)
+try porch.door(0)
+check(scene.starterAreas.count == 2 && scene.bicycleProbes == 1 && scene.planeProbes == 1, "Successful models were probed again")
+check(porch.registeredCars.contains(bicycle) && porch.registeredCars.contains(plane), "Previously placed vehicles moved on retry")
+check(Set(porch.registeredCars.map(\.id)).count == porch.registeredCars.count, "Door return duplicated a registered vehicle")
+
+let page = Game(), pagedScene = NativeWorldRenderer()
+pagedScene.installedGameplayArea = 0
+pagedScene.allowCar = false
+pagedScene.allowPlane = true
+page.load(pagedScene)
+let occupied = RemoteVehicle(id: "zgta-offline-bmx", position: SIMD3(100,100,10))
+page.currentVehicle = occupied
+pagedScene.currentVehicleID = occupied.id
+pagedScene.driving = true
+pagedScene.vehicleWirePosition = pagedScene.position + SIMD3(2,3,0)
+pagedScene.allowCar = true
+pagedScene.installedVehicleGeneration += 1
+page.refreshInstalledParking(pagedScene)
+check(page.registeredCars.contains(occupied) && pagedScene.parkedCarAvoiding.contains(pagedScene.vehicleWirePosition)
+      && pagedScene.starterAreas.count == 2 && pagedScene.planeProbes == 1, "New vehicle pages failed to retry or replaced the occupied vehicle")
+print("PASS cold interior/exterior, partial starter retry, independent generation and distance gates, occupied vehicles, generator spacing, rolling state, room return, and server authority")
