@@ -85,6 +85,11 @@ final class NativeVehicleDynamics {
         struct Drive {var throttle=0.0,steer=0.0;var handbrake=false;var accelerate:Double?,brake:Double?;var pedals:SIMD2<Double>?}
         var throttle = 0.0, steer = 0.0, lean = 0.0
         var handbrake = false, abandoned = false, pad = false
+        var controllerAxes: (steering: Bool, pitch: Bool)?
+        var airbornePadControl: SIMD2<Double> {
+            let axes = controllerAxes ?? (steering: pad, pitch: pad)
+            return SIMD2(axes.steering ? steer : 0, axes.pitch ? lean : 0)
+        }
         /// A physical tow parent's linear motion suppresses the idle stop.
         var movingTow = false
         var riderless = false, hop = false
@@ -679,9 +684,10 @@ final class NativeVehicleDynamics {
             buoyancy?.step(body,input:buoyancyInput,step:stepSize,wheels:grounded)
             move = body.move; turn = body.turn
         }
-        if input.pad && configuration.kind == "car" && flight == nil && table.model != 539 && grounded == 0 {
+        let airbornePad = input.airbornePadControl
+        if airbornePad != .zero && configuration.kind == "car" && flight == nil && table.model != 539 && grounded == 0 {
             let amount = (Set([444,556,557]).contains(table.model) ? 0.0025 : 0.0007) * min(1, 3000 / turnMass) * turnMass * stepSize
-            let steer = Self.clamp(input.steer, -1, 1), lean = -Self.clamp(input.lean, -1, 1)
+            let steer = Self.clamp(airbornePad.x, -1, 1), lean = -Self.clamp(airbornePad.y, -1, 1)
             func allows(_ axis: Vector, _ value: Double) -> Bool {
                 simd_dot(turn, axis) * (value < 0 ? -1 : value > 0 ? 1 : 0) < 0.02
             }

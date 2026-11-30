@@ -35,6 +35,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var relocatedOfflineVehicles: [String: RemoteVehicle] = [:]
     private var offlineDamageRemainder: Double = 0
     private var offlineDeathRecovery = NativeInstalledWalkResume.DeathRecovery.alive
+    private let offlineDeathFade = UIView()
     private var installationIssue: String?
     private var sessionPlayable: Bool {
         switch installedWorld {
@@ -411,6 +412,15 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             status.text = "METAL IS UNAVAILABLE ON THIS DEVICE"
         }
         installHUD()
+        if installedWorld == .offline {
+            offlineDeathFade.frame = view.bounds
+            offlineDeathFade.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            offlineDeathFade.backgroundColor = .black
+            offlineDeathFade.isUserInteractionEnabled = false
+            offlineDeathFade.accessibilityElementsHidden = true
+            offlineDeathFade.alpha = 0
+            view.addSubview(offlineDeathFade)
+        }
         if installedWorld != nil { installWorldLoadingView() }
         settingsObserver = NotificationCenter.default.addObserver(forName: NativeAppSettings.didChange,
             object: nil, queue: .main) { [weak self] notification in
@@ -489,8 +499,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             if result.douse{self.originalEffects.douse(0.3)}
         }
         if installedWorld == .offline {
-            renderer?.onLocalDamage = { [weak self] amount, _ in
+            renderer?.onLocalDamage = { [weak self] amount, weapon in
                 guard let self, amount.isFinite, amount > 0, self.network.health > 0 else { return }
+                // The original jetpack task remains equipped on the ground and rejects fall injuries until dropped.
+                if weapon == 54, self.renderer?.wearingJetpack == true { return }
                 let remaining = max(0, Double(self.network.health) - self.offlineDamageRemainder - amount)
                 let next = remaining < 1 ? 0 : Int(remaining.rounded())
                 self.offlineDamageRemainder = next == 0 ? 0 : Double(next) - remaining
@@ -2345,7 +2357,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             }
             weapons.restoreOfflineRounds([], selected: 0)
             applyOfflineVitals(.init(health: 100, armour: 0, damageRemainder: 0))
-            offlineDeathRecovery = .alive
+            offlineDeathRecovery = .arriving(since: offlineActionTime.seconds)
             worldLoading.show(title: "SAN ANDREAS", detail: atHospital ? "Loading the hospital surroundings…" : "Loading the starting area…")
             previousAudioPosition = nil
             saveOfflinePosition()
@@ -2821,8 +2833,13 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         renderer?.advanceRemoteFootPresentation(at:ProcessInfo.processInfo.systemUptime,active:active)
         renderer?.advanceAmbientPedestrians(at:ProcessInfo.processInfo.systemUptime,active:populationActive)
         renderer?.advanceAmbientTraffic(at:ProcessInfo.processInfo.systemUptime,active:populationActive)
-        if offline, populationActive, offlineDeathRecovery.isDue(health: network.health, at: offlineActionTime.seconds) {
-            respawnInInstalledWorld()
+        if offline {
+            let now = offlineActionTime.seconds
+            if populationActive, offlineDeathRecovery.isDue(health: network.health, at: now) {
+                respawnInInstalledWorld()
+            }
+            let opacity = CGFloat(offlineDeathRecovery.blackOpacity(at: now))
+            if offlineDeathFade.alpha != opacity { offlineDeathFade.alpha = opacity }
         }
         if trafficVehicleEntry.pending != nil,let renderer {
             if !acceptsHeldInput || currentVehicle != nil{cancelTrafficApproach()}
@@ -2889,6 +2906,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         var gamepadHop=false
         var gamepadJumping = false
         var gamepadAttacking = keyboard.attack
+        var vehiclePadAxes = (steering: false, pitch: false)
         var controllerAllowed = false
         if let pad = controller {
             let pressed = [pad.buttonA,pad.buttonB,pad.buttonX,pad.buttonY,pad.leftShoulder,pad.rightShoulder,
@@ -2916,7 +2934,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 touchRaise:nozzleUpPressed,touchLower:nozzleDownPressed,pad:buttons)
             let left = NativeInputMath.stick(x: pad.leftThumbstick.xAxis.value, y: pad.leftThumbstick.yAxis.value)
             let lx = left.x, ly = left.y
-            if abs(lx) + abs(ly) > 0.05 { forward = ly; sideways = lx }
+            if currentVehicle == nil, left != .zero { forward = ly; sideways = lx }
             let right = NativeInputMath.stick(x: pad.rightThumbstick.xAxis.value, y: pad.rightThumbstick.yAxis.value)
             // The radial filter owns the deadzone. A second per-axis threshold
             // drops valid diagonals and changes their direction. As with the
@@ -2929,19 +2947,28 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             gamepadHop = pad.buttonA.isPressed && context.mode == .vehicle("bicycle")
             gamepadJumping = pad.buttonX.isPressed
             if currentVehicle != nil {
-                if abs(ly)>0.05 || !keyboard.pitchKeys {lookVertical=ly}
-                if abs(lx)>0.05 || !keyboard.steeringKeys {steering=lx}
+                // A resting axis leaves the touch or keyboard control available.
+                // Keep small components of a pad diagonal when that axis is otherwise idle.
+                if lx != 0, abs(lx) > 0.05 || (steering == 0 && !keyboard.steeringKeys) {
+                    steering = lx
+                    vehiclePadAxes.steering = true
+                }
+                if ly != 0, abs(ly) > 0.05 || (lookVertical == 0 && !keyboard.pitchKeys) {
+                    lookVertical = ly
+                    vehiclePadAxes.pitch = true
+                }
                 let rudder:Float=(pad.rightShoulder.isPressed ? 1:0)-(pad.leftShoulder.isPressed ? 1:0)
-                if rudder != 0 || keyboard.sideways==0 {sideways=rudder}
+                if buttons.rb || buttons.lb { sideways = rudder }
                 horn = horn || (buttons.leftClick && !context.landingGear)
-                if context.nozzle && !context.working { jets = (pad.dpad.left.isPressed ? 1:0)-(pad.dpad.down.isPressed ? 1:0) }
+                if context.nozzle && !context.working && (buttons.left || buttons.down) {
+                    jets = (buttons.left ? 1 : 0) - (buttons.down ? 1 : 0)
+                }
                 let throttle = pad.rightTrigger.value
                 let braking = pad.leftTrigger.value
                 if helicopter {
                     if throttle > 0.05 || braking > 0.05 { lift = throttle - braking }
                 } else {
                     if throttle > 0.05 || braking > 0.05 { forward = throttle - braking }
-                    else if !keyboard.moving { forward = 0 }
                 }
             } else {
                 gamepadAttacking = gamepadAttacking || pad.rightTrigger.isPressed || (pad.buttonB.isPressed && context.mode != .swim && context.mode != .climb)
@@ -2996,7 +3023,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         renderer?.vehicleHandbrake = acceptsInput && currentVehicle != nil &&
             (handbrakePressed || gamepadJumping || keyboard.handbrake)
         if network.originalFatal != nil,currentVehicle != nil{renderer?.vehicleHandbrake=true}
-        renderer?.vehicleControllerInput = GCController.controllers().contains { $0.extendedGamepad != nil }
+        renderer?.vehicleControllerInput = acceptsInput ? vehiclePadAxes : (false, false)
         renderer?.personalFlightDown=acceptsInput && (handbrakePressed || gamepadJumping || keyboard.jump)
         renderer?.jumpHeld=acceptsInput && renderer?.originalCoughing != true && (handbrakePressed || gamepadJumping || keyboard.jump)
         renderer?.personalFlightBrake=acceptsInput && (flightBrakePressed || keyboard.flightBrake)

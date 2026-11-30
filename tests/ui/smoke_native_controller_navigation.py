@@ -34,7 +34,8 @@ def main():
     local_start=vc.index('        var forward = Float(-stick.value.y)',availability)
     local_end=vc.index('\n',vc.index('        var gamepadAttacking = keyboard.attack',local_start))
     locals_=vc[local_start:local_end]
-    gate_start=vc.index('        var controllerAllowed = false',local_end)
+    gate_start=vc.find('        var vehiclePadAxes =',local_end)
+    if gate_start < 0:gate_start=vc.index('        var controllerAllowed = false',local_end)
     gate_end=vc.index('\n        acceptsInput = acceptsInput && presentedViewController == nil',gate_start)
     gate=vc[gate_start:gate_end]
     if not owner_new:gate=select+'\n'+gate
@@ -46,6 +47,17 @@ def main():
     horn_end=vc.index('\n',vc.index('        lastAttackButton = gamepadAttacking',horn_start))
     fight_start=vc.index('        let canFight = acceptsInput',horn_end)
     fight_end=vc.index('\n',vc.index('        renderer?.weaponTriggerHeld = canFight',fight_start))
+    pedal_end=vc.index('        let walking =',horn_end)
+    pedals=vc[horn_end:pedal_end]
+    pad_owner=next(line for line in vc.splitlines() if 'renderer?.vehicleControllerInput =' in line)
+    move_start=vc.index('            renderer?.move(forward: forward',pedal_end)
+    move=vc[move_start:vc.index('lift: lift)',move_start)+len('lift: lift)')]
+    for n in ['ios/App/NativeWorldRenderer.swift','ios/App/NativeVehicleDynamics.swift']:
+        inputs[n]=(root/n).read_text()
+    render=inputs['ios/App/NativeWorldRenderer.swift']; dynamics=inputs['ios/App/NativeVehicleDynamics.swift']
+    axes=next(line for line in render.splitlines() if 'var vehicleControllerInput =' in line)
+    mapping=render[render.index('                input.throttle = Double(throttle)'):render.index('                if vehicleKind=="helicopter" {input.drive')]
+    air='input.airbornePadControl' if 'var airbornePadControl:' in dynamics else 'input.pad ? SIMD2(input.steer,input.lean) : .zero'
     running=next(x for x in vc.splitlines() if x.strip().startswith('let running = acceptsInput'))
     markers=['private var canNavigateMenus:','private var acceptsHeldInput:','private func resetControls()',
              'private func performBinding(','@objc private func jump()',
@@ -60,11 +72,17 @@ def main():
     audio_methods=method(audio,'    func cancelHornInput()')+'\n'+method(audio,'    func vehicleHornInput(')
     skeleton=(ROOT/'tests/ui/smoke_native_controller_navigation.swift').read_text()
     generated=skeleton.replace('// ACTUAL_AUDIO_METHODS',audio_methods).replace('// ACTUAL_OWNER_METHODS',methods)
+    generated=generated.replace('// DYNAMICS_INPUT',method(dynamics,'    struct Input {')).replace('// RENDER_PAD_OWNER',axes)
+    generated=generated.replace('// RENDER_VEHICLE_INPUT',mapping).replace('// AIRBORNE_AXES','return '+air)
+    condition='        if airbornePad != .zero &&' if 'var airbornePadControl:' in dynamics else '        if input.pad &&'
+    airborne=('let airbornePad=input.airbornePadControl\n' if 'var airbornePadControl:' in dynamics else '')+method(dynamics,condition)
+    curve='\n'.join(next(line for line in dynamics.splitlines() if line.strip().startswith(x)) for x in ('steeringInput = Self.clamp(steeringInput +', 'steering = table.lock * Double.pi / 180 *'))
+    generated=generated.replace('// ACTUAL_CAR_RESPONSE',curve+'\n'+airborne)
     body='''
     func poll(milliseconds:Double=0) -> PollFrame {
         let active=applicationActive && view.window != nil
         let delta:Float=1.0/60.0,link=Link(timestamp:milliseconds/1000)
-'''+top+'\n'+locals_+'\n'+gate+'\n'+blocked+'\n'+vc[horn_start:horn_end]+'\n'+running+'\n'+vc[fight_start:fight_end]+'''
+'''+top+'\n'+locals_+'\n'+gate+'\n'+blocked+'\n'+vc[horn_start:horn_end]+'\n'+pedals+'\n'+running+'\n'+pad_owner+'\n'+vc[fight_start:fight_end]+'\n        let step = Double(delta)\n'+move+'''
         return PollFrame(allowed:controllerAllowed,forward:forward,sideways:sideways,running:running,
                          firing:renderer?.weaponTriggerHeld == true,horn:renderer?.vehicleHorn == true,siren:renderer?.vehicleSiren == true)
     }
@@ -76,7 +94,7 @@ def main():
     for name in names[1:4]:
         target=work/pathlib.Path(name).name;target.write_text(inputs[name]);compile_inputs.append(str(target))
     traffic_copy=work/'NativeTrafficVehicleEntry.swift';traffic_copy.write_text(inputs['ios/App/NativeTrafficVehicleEntry.swift']);compile_inputs.append(str(traffic_copy))
-    exe=work/'verify';command=['xcrun','swiftc','-j','1','-O','-whole-module-optimization','-num-threads','1','-swift-version','5','-module-cache-path',str(work/'modules'),*compile_inputs,str(work/'main.swift'),'-o',str(exe)]
+    exe=work/'verify';command=['xcrun','swiftc','-j','1','-O','-whole-module-optimization','-num-threads','1','-swift-version','5','-module-cache-path',str(out/'modules'),*compile_inputs,str(work/'main.swift'),'-o',str(exe)]
     manifest={'prepared':True,'compiled':False,'executed':False,'sourceRoot':str(root),'historical':a.expect_historical_drop,
               'sourceHashes':{n:hashlib.sha256(v.encode()).hexdigest() for n,v in inputs.items()},
               'testHashes':{n:hashlib.sha256((ROOT/n).read_bytes()).hexdigest() for n in ['tests/ui/smoke_native_controller_navigation.py','tests/ui/smoke_native_controller_navigation.swift']},
@@ -86,7 +104,9 @@ def main():
     print(mp,flush=True)
     if a.prepare_only:return
     subprocess.run(command,check=True,timeout=180)
-    result=subprocess.run([str(exe)],check=True,capture_output=True,text=True,timeout=30)
+    result=subprocess.run([str(exe)],capture_output=True,text=True,timeout=30)
+    if result.returncode:
+        print(result.stdout+result.stderr,flush=True);result.check_returncode()
     manifest.update(compiled=True,executed=True,output=result.stdout);mp.write_text(json.dumps(manifest,indent=2)+'\n')
     (out/('historical-result.json' if a.expect_historical_drop else 'current-result.json')).write_text(json.dumps(manifest,indent=2)+'\n')
     print(result.stdout,end='')

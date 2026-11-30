@@ -1,4 +1,5 @@
 import Foundation
+import simd
 // Authored platform spies around actual extracted GVC polling/dispatch owners.
 // No UIKit, real controller, network, engine or audio output is used.
 final class FakeView {var window:Int?=1}
@@ -33,10 +34,37 @@ final class Text {var text=""}
 final class Weapons {var selected=22}
 struct Vehicle {let id:String,code:String}
 final class Network {
+    var usesOriginalWorldProtocol=false
     var isReady=true,originalInputBlocked=false,health=100,passive=false
     func cancelTrafficVehicleRequest(_ id: UInt16) {}
 }
+enum NativeVehicleDynamics {
+    // DYNAMICS_INPUT
+    typealias Vector=SIMD3<Double>
+    static func clamp(_ value:Double,_ low:Double,_ high:Double)->Double {max(low,min(high,value))}
+    static func carResponse(_ input:Input)->(steering:Double,air:SIMD2<Double>) {
+        struct Configuration { let kind="car" }
+        let configuration=Configuration(),table=(model:400,lock:30.0),stepSize=1.0,velocity=0.0
+        let flight:Int?=nil,grounded=0,turnMass=1200.0,turn=Vector.zero,bodyCentre=Vector.zero
+        let right=Vector(1,0,0),up=Vector(0,1,0),forward=Vector(0,0,1)
+        var steeringInput=0.0,steering=0.0,impulse=Vector.zero
+        func pushTurn(_ value:Vector,at point:Vector) {impulse+=value}
+        // ACTUAL_CAR_RESPONSE
+        return (steering,SIMD2(impulse.x,impulse.y))
+    }
+}
 final class Renderer {
+    // RENDER_PAD_OWNER
+    var installedGameplayFrameCompleted=true,health=100
+    var vehicleInput=NativeVehicleDynamics.Input()
+    var airborneAxes:SIMD2<Double> { let input=vehicleInput; // AIRBORNE_AXES
+    }
+    func move(forward:Float,sideways:Float,turn:Float,delta:Float,running:Bool,lookVertical:Float,lift:Float) {
+        let throttle=forward,steeringInput=max(-1,min(1,turn)),controlsEnabled=true,roadWetness:Float=0
+        var input=NativeVehicleDynamics.Input()
+        // RENDER_VEHICLE_INPUT
+        vehicleInput=input
+    }
     var offlinePresentationActive=true
     func setOfflinePresentationActive(_ active:Bool){offlinePresentationActive=active}
     var originalCoughing=false,vehicleLights=false,isClimbing=false,swimming=false,isChuting=false,wearingJetpack=false
@@ -103,6 +131,57 @@ if expectedHistorical {
     h.performBinding(.pause);check(h.events==[.pause],"historical direct-dispatch test hides the polling defect")
     print("Historical controller navigation negative PASS \(checks)")
 }else{
+    do {
+        let (h,p)=setup()
+        h.currentVehicle=Vehicle(id:"control",code:"520"); h.context.mode = .vehicle("plane")
+        h.context.nozzle=true; h.renderer?.vehicleKind="plane"
+        let r=h.renderer!
+        var failures=[String]()
+        func expect(_ matches:Bool,_ message:String) { checks+=1; if !matches {failures.append(message)} }
+        func near(_ observed:Double,_ expected:Double)->Bool {abs(observed-expected)<0.00001}
+        func key(_ v:NativeGameBindings.Key)->HID {HID(rawValue:v.rawValue)}
+        h.stick.value=CGPoint(x:0.6,y:-0.4);h.nozzleUpPressed=true;h.heldKeys=[key(.w)]
+        _=h.poll()
+        expect(near(r.vehicleInput.steer,0.6) && near(r.vehicleInput.pitch,0.4),"idle pad stole touch steering/pitch")
+        expect(r.vehicleInput.jets==1,"idle D-pad stole touch nozzle")
+        expect(r.airborneAxes == .zero,"touch axes were attributed to a connected pad")
+        let touchCar=NativeVehicleDynamics.carResponse(r.vehicleInput)
+        expect(touchCar.steering<0 && touchCar.air == .zero,"a connected pad changed the physical wheel/air response to touch")
+        p.leftThumbstick.xAxis.value = -0.7;_=h.poll()
+        expect(near(r.vehicleInput.steer,-0.7) && near(r.vehicleInput.pitch,0.4),"pad steering stole independent touch pitch")
+        expect(r.vehicleInput.throttle==1,"steering stick stole keyboard throttle")
+        expect(near(r.airborneAxes.x,-0.7) && r.airborneAxes.y==0,"touch pitch leaked into pad-only airborne controls")
+        let steerCar=NativeVehicleDynamics.carResponse(r.vehicleInput)
+        expect(steerCar.steering>0 && steerCar.air.x != 0 && steerCar.air.y == 0,"mixed pad steering applied an airborne pitch impulse")
+        p.leftThumbstick.xAxis.value=0;p.leftThumbstick.yAxis.value=0.8;p.dpad.down.isPressed=true;_=h.poll()
+        expect(near(r.vehicleInput.steer,0.6) && near(r.vehicleInput.pitch,0.8),"pad pitch stole independent touch steering")
+        expect(r.airborneAxes.x==0 && near(r.airborneAxes.y,0.8),"touch steering leaked into pad-only airborne controls")
+        let pitchCar=NativeVehicleDynamics.carResponse(r.vehicleInput)
+        expect(near(pitchCar.steering,touchCar.steering) && pitchCar.air.x == 0 && pitchCar.air.y != 0,"mixed pad pitch changed touch wheel steering or applied airborne roll")
+        expect(r.vehicleInput.throttle==1 && r.vehicleInput.jets == -1,"keyboard pedal or active D-pad nozzle lost")
+        p.neutral();h.stick.reset();h.nozzleUpPressed=false;h.heldKeys=[key(.keypadTwo),key(.a),key(.s)]
+        _=h.poll()
+        expect(r.vehicleInput.jets == -1 && r.vehicleInput.yaw == -1 && r.vehicleInput.throttle == -1,"neutral pad stole keyboard aircraft axes")
+        p.rightShoulder.isPressed=true;p.rightTrigger.isPressed=true;_=h.poll()
+        expect(r.vehicleInput.yaw == 1 && r.vehicleInput.throttle == 1,"active shoulder or trigger priority changed")
+        p.neutral();h.heldKeys=[];h.context.mode = .vehicle("car");r.vehicleKind="car";h.context.nozzle=false
+        p.leftThumbstick.xAxis.value=0.03;p.leftThumbstick.yAxis.value=0.5;p.leftTrigger.isPressed=true;_=h.poll()
+        expect(near(r.vehicleInput.steer,0.03) && near(r.vehicleInput.lean,0.5) && r.vehicleInput.throttle == -1,"pure pad diagonal or trigger changed")
+        expect(near(r.airborneAxes.x,0.03) && near(r.airborneAxes.y,0.5),"pure pad lost its airborne controls")
+        let pure=NativeVehicleDynamics.carResponse(r.vehicleInput)
+        expect(pure.air.x != 0 && pure.air.y != 0,"pure pad lost airborne car torque")
+        h.network.originalInputBlocked=true;_=h.poll()
+        expect(r.vehicleInput.steer==0 && r.vehicleInput.pitch==0 && r.vehicleInput.throttle==0 && r.airborneAxes == .zero,"disabled gameplay passed vehicle input")
+        h.network.originalInputBlocked=false;p.neutral();_=h.poll()
+        h.context.mode = .vehicle("helicopter");r.vehicleKind="helicopter";h.heldKeys=[key(.w)];p.leftThumbstick.xAxis.value=0.75;_=h.poll()
+        expect(r.vehicleInput.throttle==1 && near(r.vehicleInput.roll,0.75),"helicopter keyboard lift was overwritten by cyclic")
+        GCController.attached=[];h.resetControls();h.stick.value=CGPoint(x:-0.4,y:0.2);h.gasPressed=true;_=h.poll()
+        expect(r.vehicleInput.throttle==1 && near(r.vehicleInput.pitch,-0.2) && near(r.vehicleInput.roll,-0.4) && r.airborneAxes == .zero,"touch controls failed after disconnect")
+        if !failures.isEmpty {
+            FileHandle.standardError.write(Data((failures.joined(separator:"\n")+"\n").utf8))
+            exit(1)
+        }
+    }
     do {
         let (h,p)=setup();h.audio.minigunActive=true;h.resetControls()
         check(!h.audio.minigunActive,"Control cancellation left independent minigun voices active")

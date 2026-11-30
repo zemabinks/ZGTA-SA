@@ -126,7 +126,9 @@ def main():
                     child.wait()
                 (out/(label+'-timeout.json')).write_text(json.dumps({'status':'COMPILE_TIMEOUT','seconds':args.compile_timeout,'command':command,'sourceHashes':{p:sha(v)for p,v in inputs.items()}},indent=2)+'\n')
                 raise
-        if code:raise RuntimeError(label+' compile failed; retained log')
+        if code:
+            print((out/(label+'-compile.log')).read_text(),file=_zgta_sys.stderr)
+            raise RuntimeError(label+' compile failed; retained log')
         ran=subprocess.run([str(binary)],capture_output=True,text=True,timeout=30)
         (out/(label+'-runtime.log')).write_text(ran.stdout+ran.stderr)
         result={'label':label,'compileExit':0,'runExit':ran.returncode,'seconds':time.monotonic()-begin,

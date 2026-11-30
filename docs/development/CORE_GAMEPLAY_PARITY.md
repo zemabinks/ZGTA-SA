@@ -73,10 +73,22 @@ free roam opens every city. Recovery ranks eligible hospitals using
 three-dimensional distance and the original map zones. For interior deaths,
 it translates the player's position through the exterior door they used.
 Older neighborhood installations can recover at their verified starting
-location. The normal death animation, hospital arrival on hardware and retail
-timing still need a matched trial.
+location. Automatic recovery holds the death scene for three seconds, fades
+to black over two seconds, then reveals the hospital over three seconds of
+gameplay. The ordinary loading screen handles missing scenery. A matched
+hardware trial is still needed for the animation, rendered fade and audio.
 [Hospital selection](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Restart.cpp) ·
-[Original death sequence](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/GameLogic.cpp)
+[Original death sequence](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/GameLogic.cpp#L635-L695) ·
+[Camera fade](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Camera.cpp#L1463-L1510)
+
+An idle gamepad leaves touch steering, pitch and nozzle controls available.
+Keyboard throttle stays active when the player steers with a gamepad. A host
+test reproduced eight input conflicts before the fix. Physical mixed-input
+testing is still open. In offline free roam a worn jetpack also prevents fall
+injury when the regular foot motor handles landing. Tests exercised 3, 10 and
+30 metre drops at 15–120 Hz. The damage curve for an unequipped player still
+needs matched retail measurements.
+[Original fall eligibility](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Events/EventDamage.cpp#L151-L159)
 
 Actual previous-owner probes fail the coordinate/jump and exact-expiry cases;
 the correction passes at 15/30/60/120 Hz with the existing pause, cold-state,

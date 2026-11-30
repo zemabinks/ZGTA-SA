@@ -7,15 +7,38 @@ struct NativeInstalledWalkResume: Codable, Equatable {
     /// The gameplay clock pauses with the game. A failed placement stays
     /// available for a manual retry without repeating disk access every frame.
     enum DeathRecovery {
-        case alive, waiting(until: TimeInterval), attempted
+        case alive, dying(since: TimeInterval, previousArrival: TimeInterval?), attempted, arriving(since: TimeInterval)
+
+        private static let deathHold: TimeInterval = 3
+        private static let darken: TimeInterval = 2
+        private static let reveal: TimeInterval = 3
+
+        func blackOpacity(at now: TimeInterval) -> Double {
+            guard now.isFinite else { return 0 }
+            switch self {
+            case .dying(let start, let previousArrival):
+                let reveal = previousArrival.map { 1 - (now - $0) / Self.reveal } ?? 0
+                return min(1, max(0, reveal, (now - start - Self.deathHold) / Self.darken))
+            case .arriving(let start):
+                return min(1, max(0, 1 - (now - start) / Self.reveal))
+            case .alive, .attempted:
+                return 0
+            }
+        }
 
         mutating func isDue(health: Int, at now: TimeInterval) -> Bool {
-            if health > 0 { self = .alive; return false }
             guard now.isFinite, now >= 0 else { return false }
+            if health > 0 {
+                if case .arriving(let start) = self, now < start + Self.reveal { return false }
+                self = .alive
+                return false
+            }
             switch self {
             case .alive:
-                self = .waiting(until: now + 3)
-            case .waiting(let deadline) where now > deadline:
+                self = .dying(since: now, previousArrival: nil)
+            case .arriving(let previous):
+                self = .dying(since: now, previousArrival: previous)
+            case .dying(let start, _) where now >= start + Self.deathHold + Self.darken:
                 self = .attempted
                 return true
             default:

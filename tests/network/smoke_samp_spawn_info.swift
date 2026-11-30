@@ -87,6 +87,7 @@ final class NetworkBoundary{
 }
 class ClassOwner{
     let view=View(),status=Label(),weapons=WeaponBoundary(),network:NetworkBoundary
+    let legacyAimSender=NativeSAMPCombatSync.AimSender()
     var renderer:AdmissionRenderer?=AdmissionRenderer(),legacyArtwork:Artwork?,legacyClassSkin:Int?
     var legacyClassPresentation:UUID?
     var presentedViewController:Controller?,resets=0,presents=0,teleports=0,hudUpdates=0

@@ -910,7 +910,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
     var vehicleHandbrake = false
     var vehicleHop = false
-    var vehicleControllerInput = false
+    var vehicleControllerInput = (steering: false, pitch: false)
     var vehicleJetControl: Float = 0
     var nativeVehicleTransform: simd_float4x4? { isPassenger ? passengerFrame?.transform:groundVehicle?.active == true ? groundVehicle?.modelTransform : nil }
     var nativeVehicleOrientation: simd_quatf? { groundVehicle?.active == true ? groundVehicle?.orientation : nil }
@@ -3277,7 +3277,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 var input = NativeVehicleDynamics.Input()
                 input.throttle = Double(throttle); input.steer = Double(steeringInput)
                 input.lean = Double(lookVertical); input.handbrake = vehicleHandbrake
-                input.pad = vehicleControllerInput; input.wetness = Double(roadWetness)
+                input.controllerAxes = vehicleControllerInput; input.wetness = Double(roadWetness)
                 input.hop = vehicleHop && vehicleKind == "bicycle"
                 input.pitch = Double(lookVertical); input.roll = Double(turn)
                 input.yaw = Double(sideways); input.nobody = health <= 0

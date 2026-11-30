@@ -12,7 +12,7 @@ import hashlib,json,subprocess,tempfile
 ROOT=Path(__file__).resolve().parents[2]
 OUT=ROOT/'local-only/native-physics/tests/respawn-dispatch';OUT.mkdir(parents=True,exist_ok=True)
 APP=['NativeOriginalWorldVitals','NativeOriginalWorldEffects','NativeOriginalWorldProtocol','ServerAddress','NativeInventoryPrediction','NativeOriginalWorldArsenal','NativeWeaponState','NativeWeaponShotDelivery','NativeInstalledWalkResume']
-FILES=[f'ios/App/{name}.swift' for name in APP]+['ios/App/NativeGameViewController.swift','ios/App/NativeMultiplayerClient.swift','ios/App/NativeActorAnimation.swift','tests/network/smoke_native_respawn_dispatch.py']
+FILES=[f'ios/App/{name}.swift' for name in APP]+['ios/App/NativeGameViewController.swift','ios/App/NativeMultiplayerClient.swift','ios/App/NativeActorAnimation.swift','ios/App/NativeGameInput.swift','tests/network/smoke_native_respawn_dispatch.py']
 inputs={p:(ROOT/p).read_bytes() for p in FILES}
 def extract(source,marker):
     start=source.index(marker);at=source.index('{',start);depth=1;end=at+1
@@ -29,6 +29,8 @@ game_methods='\n'.join(extract(vc,marker) for marker in [
     '    private func respawnInInstalledWorld()','    private func applyOfflineVitals('])
 callback='\n'.join(extract(vc,marker) for marker in ['        network.onVitals =','        network.onRespawn ='])
 animation=extract(inputs['ios/App/NativeActorAnimation.swift'].decode(),'struct NativeWeaponAnimation {')
+elapsed_clock=extract(inputs['ios/App/NativeGameInput.swift'].decode(),'final class NativeGameplayElapsedClock {')
+death_tick=extract(vc,'        if offline {\n            let now = offlineActionTime.seconds')
 SWIFT=r'''
 import Foundation
 import CoreFoundation
@@ -112,6 +114,10 @@ final class ReloadAudio {var cancels=0;func cancelReload(){cancels+=1}}
 enum InstalledWorld {case offline,multiplayer}
 final class Game {
     let worldLoading=Loading()
+    let offlineActionTime=NativeGameplayElapsedClock()
+    final class Fade {var alpha=CGFloat.zero}
+    let offlineDeathFade=Fade()
+    func advanceDeath(offline: Bool = true, populationActive: Bool = true) { DEATH_TICK }
     var offlineDeathRecovery = NativeInstalledWalkResume.DeathRecovery.alive
     var installedWorld:InstalledWorld?,installedServerPlaced=false,lastNetwork=10.0,issue:String?
     var recordIsolatedGameplay=false,isolatedPlacementCount=0,installedWorldReady=true
@@ -241,14 +247,38 @@ final class Game {
         for hz in [15,30,60,120] {
             var recovery = NativeInstalledWalkResume.DeathRecovery.alive
             check(!recovery.isDue(health:0, at:10), "Death skipped its presentation")
-            for frame in 0...(3*hz) {
-                check(!recovery.isDue(health:0, at:10+Double(frame)/Double(hz)), "Early hospital placement")
+            for frame in 0..<(5*hz) {
+                let elapsed=Double(frame)/Double(hz), now=10+elapsed
+                check(!recovery.isDue(health:0, at:now), "Early hospital placement")
+                check(abs(recovery.blackOpacity(at:now)-max(0,(elapsed-3)/2))<0.000001,
+                      "The death scene did not hold and then fade smoothly to black")
             }
-            check(recovery.isDue(health:0, at:13+1/Double(hz)), "Recovery did not run")
+            check(recovery.blackOpacity(at:15)==1 && recovery.isDue(health:0, at:15), "Placement must wait for full black")
             check(!recovery.isDue(health:0, at:100), "Unresolved placement retried on its own")
             check(!recovery.isDue(health:100, at:101) && !recovery.isDue(health:0, at:102) &&
-                  recovery.isDue(health:0, at:106), "Second life did not get a fresh death timer")
+                  recovery.isDue(health:0, at:107), "Second life did not get a fresh death timer")
+            recovery = .arriving(since: 15)
+            for frame in 0...(3*hz) {
+                let elapsed=Double(frame)/Double(hz), now=15+elapsed
+                check(!recovery.isDue(health:100,at:now) && abs(recovery.blackOpacity(at:now)-(1-elapsed/3))<0.000001,
+                      "The accepted hospital scene did not reveal over three seconds")
+            }
         }
+        var interrupted=NativeInstalledWalkResume.DeathRecovery.arriving(since: 0)
+        check(!interrupted.isDue(health:0,at:1) && abs(interrupted.blackOpacity(at:1)-2.0/3)<0.000001,
+              "Dying during hospital arrival introduced a flash")
+        check(interrupted.blackOpacity(at:3)==0 && interrupted.blackOpacity(at:5)==0.5 &&
+              interrupted.isDue(health:0,at:6), "A subsequent death lost its own hold and fade")
+        let visual=Game();visual.installedWorld = .offline
+        visual.advanceDeath()
+        for _ in 0..<8 { visual.offlineActionTime.advance(by:0.5);visual.advanceDeath() }
+        check(visual.offlineDeathFade.alpha==0.5 && visual.renderer!.localRespawns==0, "Visual fade did not precede placement")
+        for _ in 0..<5 { visual.advanceDeath(populationActive:false) }
+        check(visual.offlineDeathFade.alpha==0.5, "A suspended game advanced the fade")
+        for _ in 0..<2 { visual.offlineActionTime.advance(by:0.5);visual.advanceDeath() }
+        check(visual.offlineDeathFade.alpha==1 && visual.renderer!.localRespawns==1, "Hospital transfer exposed a partial frame")
+        for _ in 0..<6 { visual.offlineActionTime.advance(by:0.5);visual.advanceDeath() }
+        check(visual.offlineDeathFade.alpha==0 && visual.renderer!.localRespawns==1, "Hospital never cleared the fade")
         var overnight = NativeInstalledWalkResume.WorldClock(restored: 7*1_440_000 - 60_000 + 450, epochMilliseconds:0)
         overnight.leaveHospital()
         check(overnight.milliseconds == 660_000, "Hospital stay missed week rollover or retained a partial game minute")
@@ -291,7 +321,7 @@ def main():
         folder=Path(temporary);sources=[]
         for name in APP:
             p=folder/(name+'.swift');p.write_bytes(inputs[f'ios/App/{name}.swift']);sources.append(str(p))
-        main=SWIFT.replace('HEALTH_PREDICTION',prediction).replace('NETWORK_METHODS',network_methods).replace('CALLBACKS',callback).replace('GAME_METHODS',game_methods)+'\n'+animation
+        main=SWIFT.replace('HEALTH_PREDICTION',prediction).replace('NETWORK_METHODS',network_methods).replace('CALLBACKS',callback).replace('GAME_METHODS',game_methods).replace('DEATH_TICK',death_tick)+'\n'+animation+'\n'+elapsed_clock
         p=folder/'main.swift';p.write_text(main);sources.append(str(p));exe=folder/'verify'
         compile=subprocess.run(['xcrun','swiftc','-whole-module-optimization','-Onone','-num-threads','1','-parse-as-library','-module-cache-path',str(OUT/'module-cache'),*sources,'-o',str(exe)],capture_output=True,text=True,timeout=900)
         (OUT/'compile.log').write_text(compile.stdout+compile.stderr)

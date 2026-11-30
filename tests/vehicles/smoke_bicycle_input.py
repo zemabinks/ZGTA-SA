@@ -26,9 +26,9 @@ struct RiderInputStub {let inside:Bool}
 func rendererInput(_ vehicle:NativeGroundVehicle,_ context:RendererInputContext)->NativeVehicleDynamics.Input {
  let vehicleHealth=context.vehicleHealth,health=context.health
  let ownRiderPlayback:RiderInputStub?=RiderInputStub(inside:context.inside)
- let entryStarted=0.0
+ let entryStarted=0.0,controllingRCVehicle=false
  let forward=context.forward,turn=context.turn,sideways=context.sideways,lookVertical=context.lookVertical,lift=context.lift
- let vehicleHandbrake=context.brake,vehicleHop=context.hop,vehicleControllerInput=context.pad,vehicleJetControl=context.jets,roadWetness=context.wetness,vehicleKind=context.kind
+ let vehicleHandbrake=context.brake,vehicleHop=context.hop,vehicleControllerInput=(steering:context.pad,pitch:context.pad),vehicleJetControl=context.jets,roadWetness=context.wetness,vehicleKind=context.kind
  // This fixture drives an ordinary bicycle, without a staged working rig or
  // negotiated coupling baseline. Use the real ownership helper nonetheless.
  let currentVehicleID:String?="fixture-bike"
@@ -51,7 +51,8 @@ def main():
     anchor = source.index('let start = camera')
     start = source.index('if driving {', anchor) + len('if driving {')
     prefix = source[start:source.index('let table = activeHandling', start)]
-    start = source.index('if let groundVehicle, groundVehicle.active {', start) + len('if let groundVehicle, groundVehicle.active {')
+    ground = source.index('if let groundVehicle, groundVehicle.active {', start)
+    start = source.index('var input = NativeVehicleDynamics.Input()', ground)
     finish = source.index('groundVehicle.update(', start)
     mapping = source[start:finish]
     argument = re.match(r'groundVehicle\.update\([^\n]*input:\s*(\w+),', source[finish:])
