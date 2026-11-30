@@ -702,7 +702,8 @@ extension NativeSAMPWorldConnection {
         var names = region.pedestrianPages.mapValues { $0.entry.model }
         names.merge(avatar.peers.mapValues(\.modelName)) { _, resident in resident }
         names[avatar.modelID] = avatar.modelName
-        let skins = try NativeSAMPSkinCatalog(installedModels: names, hasCompositePlayer: avatar.peers[0]?.modelName == "null")
+        let skins = try NativeSAMPSkinCatalog(installedModels: names, femaleActivity: region.pedestrianFemaleActivity,
+                                              hasCompositePlayer: avatar.peers[0]?.modelName == "null")
         let coordinates = try NativeSAMPVehicleCoordinates(installedOrigins: vehicleOrigins)
         guard bindOriginalMetadata(skins: skins, coordinates: coordinates) else {
             throw NativeRenderWareModel.Failure.malformed("The original ISO resources must be bound before connecting to the server.")

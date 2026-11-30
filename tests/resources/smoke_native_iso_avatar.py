@@ -23,7 +23,11 @@ NAMES = sorted(["idle_stance", "walk_civi", "walk_player", "run_civi", "run_play
 ACTIVITY_GROUPS = ["swim", "car", "biked", "bikeh", "bikes", "bikev", "bmx", "choppa", "mtb", "wayfarer", "quad",
                    "buddy", "colt45", "flame", "python", "rifle", "shotgun", "silenced", "sniper", "tec", "uzi", "wuzi",
                    "parachute", "skate", "truck", "bus", "coach", "dozer", "bf_injection", "kart", "tank", "van",
-                   "baseball", "knife", "sword", "dildo", "flowers", "chainsaw"]
+                   "baseball", "knife", "sword", "dildo", "flowers", "chainsaw", "beach", "sunbathe"]
+PARK_SITTING = {
+    "sunbathe": {"parksit_m_in", "parksit_m_out", "parksit_w_in", "parksit_w_out"},
+    "beach": {"parksit_m_loop", "parksit_w_loop"},
+}
 
 
 def reference(ifp, names=NAMES, activity=()):
@@ -32,7 +36,7 @@ def reference(ifp, names=NAMES, activity=()):
         return struct.pack("<H", len(value)) + value
     clips = {"ped/" + name: row for name, row in clips_from_anp3(ifp, names).items()}
     for group, path in sorted(activity):
-        for name, row in clips_from_anp3(path, clip_names(path)).items():
+        for name, row in clips_from_anp3(path, PARK_SITTING.get(group) or clip_names(path)).items():
             clips[group + "/" + name] = row
     data = bytearray(struct.pack("<4sIII", b"CLP1", len(clips), len(NAMES), 1))
     for name, (duration, tracks) in sorted(clips.items(), key=lambda pair: (not pair[0].startswith("ped/"), pair[0])):

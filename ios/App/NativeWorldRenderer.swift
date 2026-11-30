@@ -647,6 +647,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private(set) var installedWaterEncoded = false
     private(set) var installedWaterWeather = ""
     private(set) var installedLastSwimStroke = ""
+    private(set) var installedUnderwaterWeights: (glide: Double, stroke: Double)?
     private var nearWaterMesh: Mesh?
     private var nearWaterIndices: MTLBuffer?
     private var nearWaterOrigin: SIMD2<Float>?
@@ -3847,6 +3848,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 staminaLeft:stamina.left,take:{ [self] in stamina.take($0) })
         } else {pace=0}
         pendingSprintTap = false
+        let previousStrokeEffort: Double
+        if swimController.usesOriginalStrokeControl, swimController.under,
+           let stroke = footAnimationFrame?.blends.first(where: { $0.clip == "swim/swim_under" }) {
+            previousStrokeEffort = stroke.weight * swimController.pace
+        } else {
+            previousStrokeEffort = 0
+        }
         swimController.steer(push:push,sprint:pace >= 1 ? pace : 0,dive:pendingDive,pitch:Double(cameraPitch))
         pendingDive = false
         if swimController.turns && (push > 0 || swimController.under) {
@@ -3862,7 +3870,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let feet = SIMD3<Double>(SwiftRapierWorld.gtaToRapier(state.feet))
         let jumping = pendingSwimJump;pendingSwimJump = false
         let result = swimController.step(delta:delta,depth:depth,grounded:state.grounded,heading:-Double(actorHeading),
-            feet:feet,jump:jumping,ledge:{ [weak self] in self?.swimmingLedge(feet:feet,heading:-Double(self?.actorHeading ?? 0),surface:feet.y+(depth ?? 0)) },dead:health <= 0)
+            feet:feet,jump:jumping,ledge:{ [weak self] in self?.swimmingLedge(feet:feet,heading:-Double(self?.actorHeading ?? 0),surface:feet.y+(depth ?? 0)) },dead:health <= 0,strokeEffort:previousStrokeEffort)
         if swimController.consumeSplash() { onSplash?() }
         guard let result else { return intended }
         if result.hurt>0{onLocalDamage?(result.hurt,53)}
@@ -3978,7 +3986,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             guard let duration = library.duration(of:clip),duration > 0 else { return nil }
             return library.cycleTravel(clip).y/duration
         }
-        swimController.setSpeeds(breast:swimSpeed("swim_breast"),crawl:swimSpeed("swim_crawl"),under:swimSpeed("swim_under"))
+        swimController.setSpeeds(breast:swimSpeed("swim_breast"),crawl:swimSpeed("swim_crawl"),under:swimSpeed("swim_under"),
+                                 diveDuration:library.duration(of:"swim/swim_dive_under"))
         let animator = NativeFootAnimation(library:library,style:style)
         animator.onStep = { [weak self] kind in self?.onFootstep?(kind) }
         footAnimator = animator;footAnimationModel = model
@@ -7890,6 +7899,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedSeatedDriverEncoded = false
         installedSeatedPassengerEncoded = false
         installedRemoteAvatarsEncoded = 0
+        installedUnderwaterWeights = nil
         installedRemoteSeatDraws.removeAll(keepingCapacity: true)
         installedHostedNPCDraws.removeAll(keepingCapacity: true)
         installedHostedTrafficDraws.removeAll(keepingCapacity: true)
@@ -8345,9 +8355,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 drawPosition=pending.feet;drawHeading=pending.heading
                 ambientGround[npc.id]=("\(npc.skin):\(npc.seed):\(npc.generation)",pending.feet.z,riderTime)
             }
+            let femaleActivity = usesInstalledGameplay
+                ? sampSkinCatalog?.femaleActivity(forInstalledSkin: Int(npc.skin), model: name)
+                : sampSkinCatalog?.femaleActivity(forModel: legacyPedStyles[name] ?? name, sourceIdentity: fixedCJSourceIdentity())
             let snapshot=NativeAmbientPedestrianAnimation.Snapshot(position:drawPosition,heading:drawHeading,
                 speed:hypot(npc.velocity.x,npc.velocity.y),flags:npc.flags,state:npc.state,
-                id:npc.id,seed:npc.seed,femaleActivity:sampSkinCatalog?.femaleActivity(forModel:legacyPedStyles[name] ?? name,sourceIdentity:fixedCJSourceIdentity()) ?? false,
+                id:npc.id,seed:npc.seed,femaleActivity:femaleActivity ?? false,
                 waitingLinkKind:npc.waitingLinkKind)
             guard let frame=animator.update(at:riderTime,active:UIApplication.shared.applicationState == .active && view.window != nil,snapshot:snapshot)else{continue}
             if recordIsolatedDrawing,let watched=observedReleasedDriver,watched.destination==destination,
@@ -8591,6 +8604,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         }
                         if queued?.ownFoot == true {
                             installedAvatarEncoded = true
+                            if recordIsolatedDrawing, swimController.under, queued?.pose != nil, let frame = footAnimationFrame {
+                                installedUnderwaterWeights = (
+                                    frame.blends.last(where: { $0.clip == "swim/swim_glide" })?.weight ?? 0,
+                                    frame.blends.last(where: { $0.clip == "swim/swim_under" })?.weight ?? 0
+                                )
+                            }
                             if recordIsolatedDrawing, swimming, let frame = footAnimationFrame,
                                let stroke = frame.blends.last(where: { $0.weight > 0.5 &&
                                    ($0.clip == "swim/swim_breast" || $0.clip == "swim/swim_crawl") }) {

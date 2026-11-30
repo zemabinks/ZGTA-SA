@@ -59,6 +59,9 @@ import Foundation
         precondition(names[1] == "truth" && names[65] == "kendl" && names[292] == "cesar" && names[299] == "claude")
         precondition(catalog.types?.values["wfypro"] == "prostitute" && catalog.types?.values["lapd1"] == "cop")
         precondition(catalog.types?.values["wmost"] == "civmale" && catalog.types?.values["truth"] == nil)
+        guard let activities = catalog.types?.femaleActivity else { fatalError("Missing original activity profiles.") }
+        precondition(activities[90] == "wfyjg" && activities[92] == "wfyro" && activities[63] == "bfypro")
+        precondition([0, 1, 65, 74, 190, 205, 290, 311].allSatisfy { activities[$0] == nil })
         try input.seek(toOffset: 0)
         let pages = try NativeISOAvatarInstallation.restorePedestrians(catalog, input: input, reading: { bytes, offset in
             try reader.seek(toOffset: offset)

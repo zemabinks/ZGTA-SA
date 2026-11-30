@@ -10,7 +10,12 @@ enum NativeISOAvatarInstallation {
     static let activityGroups = ["swim", "car", "biked", "bikeh", "bikes", "bikev", "bmx", "choppa", "mtb", "wayfarer", "quad",
                                  "buddy", "colt45", "flame", "python", "rifle", "shotgun", "silenced", "sniper", "tec", "uzi", "wuzi",
                                  "parachute", "skate", "truck", "bus", "coach", "dozer", "bf_injection", "kart", "tank", "van",
-                                 "baseball", "knife", "sword", "dildo", "flowers", "chainsaw"]
+                                 "baseball", "knife", "sword", "dildo", "flowers", "chainsaw", "beach", "sunbathe"]
+    static let parkSittingClips: [String: Set<String>] = [
+        "sunbathe": ["parksit_m_in", "parksit_m_out", "parksit_w_in", "parksit_w_out"],
+        "beach": ["parksit_m_loop", "parksit_w_loop"]
+    ]
+    static let currentActivityRevision = 1
     struct Locomotion: Codable, Equatable {
         let walk: String
         let run: String
@@ -75,11 +80,17 @@ enum NativeISOAvatarInstallation {
     struct PedestrianTypes: Codable {
         let definitionsSHA256: String
         let values: [String: String]
+        /// Exact numbered rows with a generic voice bank and a matching population class.
+        /// A missing field identifies world receipts created before voice metadata was retained.
+        var femaleActivity: [Int: String]? = nil
 
-        func validate(models: Set<String>) throws {
+        func validate(models: [Int: String]) throws {
             guard NativeResourceManifest.validDigest(definitionsSHA256), values.count <= 312,
-                  Set(values.keys).isSubset(of: models), values.keys.allSatisfy(validName),
-                  values.values.allSatisfy(validName) else {
+                  Set(values.keys).isSubset(of: Set(models.values)), values.keys.allSatisfy(validName),
+                  values.values.allSatisfy(validName),
+                  femaleActivity?.allSatisfy({ id, model in
+                      id > 0 && models[id] == model && (values[model] == "civfemale" || values[model] == "prostitute")
+                  }) ?? true else {
                 throw fail("Invalid original pedestrian population types.")
             }
         }
@@ -121,7 +132,7 @@ enum NativeISOAvatarInstallation {
                   (1...311).contains(ids.count), ids == ids.sorted(), Set(ids).count == ids.count,
                   Set(entries.map(\.model)).count == entries.count else { throw fail("Invalid original pedestrian catalogue.") }
             try headingRates?.validate(models: Set(entries.map(\.model)))
-            try types?.validate(models: Set(entries.map(\.model)))
+            try types?.validate(models: Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0.model) }))
             if let headingRates, let types, headingRates.definitionsSHA256 != types.definitionsSHA256 {
                 throw fail("Pedestrian movement and population definitions differ.")
             }
@@ -198,7 +209,7 @@ enum NativeISOAvatarInstallation {
 
     private static let idePath = "data/peds.ide"
     private static let statsPath = "data/pedstats.dat"
-    private typealias Definition = (model: String, dictionary: String, group: String, stat: String?, kind: String?)
+    private typealias Definition = (model: String, dictionary: String, group: String, stat: String?, kind: String?, genericVoice: Bool)
 
     private static func readTables(from iso: URL, paths: [String], optional: Set<String> = [], scratch: URL,
                                    cancellation: NativeISOExtraction.Cancellation) throws -> ([String: Data], hasCutscenes: Bool) {
@@ -232,7 +243,7 @@ enum NativeISOAvatarInstallation {
                 if let row {
                     guard (290...299).contains(id), row.model == String(format: "special%02d", id - 289) else { continue }
                 }
-                definitions[id] = (model, model, row?.group ?? missionSlot.group, row?.stat, row?.kind)
+                definitions[id] = (model, model, row?.group ?? missionSlot.group, row?.stat, row?.kind, false)
             }
         }
         return definitions
@@ -274,18 +285,19 @@ enum NativeISOAvatarInstallation {
 
     static func addingHeadingRates(to catalog: PedestrianCatalog, from iso: URL, scratch: URL, required: Bool = true,
                                    cancellation: NativeISOExtraction.Cancellation) throws -> PedestrianCatalog {
-        guard catalog.headingRates == nil || catalog.types == nil else { return catalog }
+        guard catalog.headingRates == nil || catalog.types?.femaleActivity == nil else { return catalog }
         let (tables, _) = try readTables(from: iso, paths: [idePath, statsPath], optional: required ? [] : [statsPath], scratch: scratch, cancellation: cancellation)
         if !required && tables[statsPath] == nil { return catalog }
         guard let ide = tables[idePath], let stats = tables[statsPath] else { throw fail("Missing original heading definitions.") }
         var result = catalog
-        if let previous = catalog.headingRates, previous.definitionsSHA256 != digest(ide) {
+        let definitionsDigest = digest(ide)
+        if [catalog.headingRates?.definitionsSHA256, catalog.types?.definitionsSHA256].compactMap({ $0 }).contains(where: { $0 != definitionsDigest }) {
             throw fail("Choose the same original pedestrian definitions as the installed characters.")
         }
         if result.headingRates == nil {
             result.headingRates = try headingRates(for: catalog.entries, definitions: multiplayerDefinitions(ide), ide: ide, stats: stats)
         }
-        if result.types == nil { result.types = try pedestrianTypes(for: catalog.entries, ide: ide) }
+        if result.types?.femaleActivity == nil { result.types = try pedestrianTypes(for: catalog.entries, ide: ide) }
         _ = try result.validatedSize()
         return result
     }
@@ -495,7 +507,7 @@ enum NativeISOAvatarInstallation {
             if id == 2 {
                 // Multiplayer assigns Maccer to slot 2. This mission model
                 // lives in gta3.img outside the normal numbered peds.ide rows.
-                peer = ("maccer", "maccer", "man", nil, nil)
+                peer = ("maccer", "maccer", "man", nil, nil, false)
             } else if let row = definitions[id] {
                 peer = row
             } else { continue }
@@ -531,7 +543,7 @@ enum NativeISOAvatarInstallation {
             activityBlocks[group] = try archive.animationBlock(named: group, cancellation: cancellation)
         }
         let clips = try NativeIFPAnimation.library(ped: ifp, aliases: aliases, activityBlocks: activityBlocks,
-                                                   maximumBytes: maxClips, cancellation: cancellation)
+                                                   selectingActivityClips: parkSittingClips, maximumBytes: maxClips, cancellation: cancellation)
         try check(cancellation)
         let pair = try archive.sourcePair(modelName: descriptor.model, textureName: descriptor.dictionary, cancellation: cancellation)
         guard pair.dff.count <= maxSource, pair.txd.count <= maxSource, clips.count <= maxClips else { throw fail("The pedestrian exceeds the supported installation budget.") }
@@ -552,24 +564,26 @@ enum NativeISOAvatarInstallation {
         return output
     }
 
-    static func hasMeleeAnimations(in bytes: Data) throws -> Bool {
+    static func hasCurrentActivityAnimations(in bytes: Data) throws -> Bool {
         let library = try restore(bytes).library
-        return meleeAnimationRequirements.allSatisfy(library.contains)
+        return requiredActivityClips.allSatisfy(library.contains)
     }
 
-    private static let meleeAnimationRequirements = ["baseball/bat_1", "knife/knife_1", "sword/sword_1",
+    private static let requiredActivityClips = parkSittingClips.flatMap { group, clips in
+        clips.map { group + "/" + $0 }
+    } + ["baseball/bat_1", "knife/knife_1", "sword/sword_1",
                                                      "dildo/dildo_1", "flowers/flower_attack", "chainsaw/csaw_1"]
 
     /// Refresh only the shared animation payload. Existing character models,
     /// textures, player assembly and locomotion selection remain unchanged.
-    static func addingMeleeAnimations(to bytes: Data, from iso: URL, using archive: NativeISOArchiveModel,
+    static func addingActivityAnimations(to bytes: Data, from iso: URL, using archive: NativeISOArchiveModel,
                                       scratch: URL, cancellation: NativeISOExtraction.Cancellation) throws -> Data {
         let original = try restore(bytes)
-        let required = meleeAnimationRequirements
+        let required = requiredActivityClips
         guard !required.allSatisfy(original.library.contains) else { return bytes }
         let start = magic.count + SHA256.Digest.byteCount
         let receipt = try PropertyListDecoder().decode(Receipt.self, from: bytes.dropFirst(start))
-        let directory = scratch.appendingPathComponent("melee-animations-" + UUID().uuidString, isDirectory: true)
+        let directory = scratch.appendingPathComponent("activity-animations-" + UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let ped = try NativeISOExtraction.withCoordinatedRead(of: iso) { source -> Data in
             let reader = try NativeISOExtraction(source: source, cancellation: cancellation)
@@ -589,17 +603,17 @@ enum NativeISOAvatarInstallation {
         var blocks: [String: Data] = [:]
         for group in activityGroups { blocks[group] = try archive.animationBlock(named: group, cancellation: cancellation) }
         let clips = try NativeIFPAnimation.library(ped: ped, aliases: aliases, activityBlocks: blocks,
-                                                   maximumBytes: maxClips, cancellation: cancellation)
+                                                   selectingActivityClips: parkSittingClips, maximumBytes: maxClips, cancellation: cancellation)
         let updated = Receipt(version: receipt.version, id: receipt.id, model: receipt.model, dictionary: receipt.dictionary,
             originalIFPSHA256: receipt.originalIFPSHA256, clump: receipt.clump, texture: receipt.texture, clips: clips,
             locomotion: receipt.locomotion, peers: receipt.peers, player: receipt.player, playerIssue: receipt.playerIssue)
         let encoder = PropertyListEncoder(); encoder.outputFormat = .binary
         let payload = try encoder.encode(updated)
-        guard payload.count <= maxReceipt - start else { throw fail("Updated combat animations exceed the character budget.") }
+        guard payload.count <= maxReceipt - start else { throw fail("Updated character animations exceed the installation budget.") }
         var result = magic
         result.append(contentsOf: SHA256.hash(data: payload)); result.append(payload)
         let verified = try restore(result)
-        guard required.allSatisfy(verified.library.contains) else { throw fail("The original melee animation library is incomplete.") }
+        guard required.allSatisfy(verified.library.contains) else { throw fail("The original melee or park-sitting animations are incomplete.") }
         try check(cancellation)
         return result
     }
@@ -699,12 +713,16 @@ enum NativeISOAvatarInstallation {
     private static func pedestrianTypes(for entries: [PedestrianCatalog.Entry], ide: Data) throws -> PedestrianTypes {
         let definitions = try pedDefinitions(ide)
         var values: [String: String] = [:]
+        var femaleActivity: [Int: String] = [:]
         for entry in entries {
             guard let row = definitions[entry.id], row.model == entry.model, row.dictionary == entry.dictionary,
                   let kind = row.kind else { continue }
             values[entry.model] = kind
+            if row.genericVoice && (kind == "civfemale" || kind == "prostitute") {
+                femaleActivity[entry.id] = entry.model
+            }
         }
-        return PedestrianTypes(definitionsSHA256: digest(ide), values: values)
+        return PedestrianTypes(definitionsSHA256: digest(ide), values: values, femaleActivity: femaleActivity)
     }
 
     private static func pedDefinitions(_ bytes: Data) throws -> [Int: Definition] {
@@ -726,7 +744,11 @@ enum NativeISOAvatarInstallation {
             let stat = row[4].trimmingCharacters(in: .whitespaces)
             let kind = row[3].trimmingCharacters(in: .whitespaces)
             guard kind.isEmpty || validName(kind) else { throw fail("Invalid original pedestrian population type.") }
-            found[id] = (name, dictionary, group, stat.isEmpty ? nil : stat, kind.isEmpty ? nil : kind)
+            // One retail row separates the final radio ID and voice-bank family with a space.
+            let voice = row.dropFirst(10).flatMap { $0.split(whereSeparator: \.isWhitespace) }
+            let genericVoice = voice.count == 4 && Int(voice[0]) != nil && voice[1] == "ped_type_gen" &&
+                voice[2].hasPrefix("voice_") && voice[3].hasPrefix("voice_")
+            found[id] = (name, dictionary, group, stat.isEmpty ? nil : stat, kind.isEmpty ? nil : kind, genericVoice)
         }
         return found
     }

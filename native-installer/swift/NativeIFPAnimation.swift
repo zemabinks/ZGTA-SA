@@ -66,7 +66,8 @@ enum NativeIFPAnimation {
 
     /// CLP1 stores all clip records before the aliases. Keep the original block
     /// names so seated and swimming animations can use the normal runtime lookup.
-    static func library(ped: Data, aliases: Set<String>, activityBlocks: [String: Data], maximumBytes: Int,
+    static func library(ped: Data, aliases: Set<String>, activityBlocks: [String: Data],
+                        selectingActivityClips: [String: Set<String>] = [:], maximumBytes: Int,
                         cancellation: NativeISOExtraction.Cancellation?) throws -> Data {
         let base = try convert(ped, selecting: nil, additionalAliases: aliases, maximumConvertedBytes: maximumBytes, cancellation: cancellation)
         if activityBlocks.isEmpty { return base.clp1 }
@@ -79,7 +80,7 @@ enum NativeIFPAnimation {
                   group.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 95 }),
                   let data = activityBlocks[group] else { throw Failure.invalid("Invalid activity animation block name.") }
             let remaining = min(maximumBytes, maxBytes) - result.count - aliasBytes
-            let block = try encodeBlock(data, group: group, selecting: nil, additionalAliases: [],
+            let block = try encodeBlock(data, group: group, selecting: selectingActivityClips[group], additionalAliases: [],
                                         maximumConvertedBytes: remaining + 16, cancellation: cancellation)
             keys += block.keyCount
             count += block.clips.count

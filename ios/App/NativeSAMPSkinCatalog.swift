@@ -8,7 +8,7 @@ struct NativeSAMPSkinCatalog {
     enum Error:Swift.Error{case invalid}
     let sourceIdentity:String?
     let mappings:[Int:Mapping]
-    private let activityProfiles:[String:Bool]
+    private let hostedActivityProfiles:[String:Bool]?
     init(data:Data,sourceIdentity:String?=nil)throws{
         self.sourceIdentity=sourceIdentity
         guard data.count<=2_000_000,let object=try JSONSerialization.jsonObject(with:data)as?[String:Any],
@@ -29,11 +29,11 @@ struct NativeSAMPSkinCatalog {
             profiles[model]=female
             result[id]=Mapping(legacyID:id,nativeID:native,model:model,femaleActivity:female)
         }
-        mappings=result;activityProfiles=profiles
+        mappings=result;hostedActivityProfiles=profiles
     }
     /// These IDs come from the converted ISO pedestrian receipts used by the
     /// installed renderer. Its own catalog keeps the original ID namespace.
-    init(installedModels: [Int: String], hasCompositePlayer: Bool = false) throws {
+    init(installedModels: [Int: String], femaleActivity: [Int: String] = [:], hasCompositePlayer: Bool = false) throws {
         guard !installedModels.isEmpty, installedModels.count <= (hasCompositePlayer ? 312 : 311) else { throw Error.invalid }
         var rows: [Int: Mapping] = [:]
         for (id, name) in installedModels {
@@ -41,11 +41,12 @@ struct NativeSAMPSkinCatalog {
                   (1...40).contains(name.utf8.count),
                   name.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 95 })
             else { throw Error.invalid }
-            rows[id] = Mapping(legacyID: id, nativeID: id, model: name)
+            rows[id] = Mapping(legacyID: id, nativeID: id, model: name,
+                               femaleActivity: id > 0 && femaleActivity[id] == name)
         }
         sourceIdentity = nil
         mappings = rows
-        activityProfiles = [:]
+        hostedActivityProfiles = nil
     }
     private static func integer(_ value:Any?)->Int?{
         guard let number=value as?NSNumber,CFGetTypeID(number) != CFBooleanGetTypeID(),number.doubleValue.isFinite,
@@ -55,7 +56,12 @@ struct NativeSAMPSkinCatalog {
     /// default until regenerated from the owner's original voice-bank fields.
     func femaleActivity(forModel model:String,sourceIdentity:String?=nil)->Bool {
         guard self.sourceIdentity==sourceIdentity else{return false}
-        return activityProfiles[model] ?? false
+        return hostedActivityProfiles?[model] ?? false
+    }
+    /// Installed actor identity uses the verified retail ID and model from the current scene.
+    func femaleActivity(forInstalledSkin id: Int, model: String) -> Bool {
+        guard hostedActivityProfiles == nil, let row = mappings[id], row.model == model else { return false }
+        return row.femaleActivity
     }
     func nativeSkin(forLegacy id:Int)->Int?{mappings[id]?.nativeID}
     func model(forLegacy id:Int)->String?{mappings[id]?.model}

@@ -3269,6 +3269,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 renderer.view.accessibilityValue? += " transportReady=\(network.isReady) admitted=\(installedServerPlaced) serverPlacements=\(isolatedPlacementCount) steps=\(isolatedSimulationSteps) baselines=\(network.connectionBaselineStatus)"
                 renderer.view.accessibilityValue? += " shoulderCamera=\(renderer.installedShoulderCamera) audioEvent=\(audio.lastEvent) audioSamples=\(audio.loadedSampleCount)"
                 renderer.view.accessibilityValue? += " roadCamera=\(renderer.installedRoadCameraView ?? "none") swimming=\(renderer.swimming) waterDrawn=\(renderer.installedWaterEncoded) civilians=\(renderer.installedCiviliansEncoded) area=\(renderer.installedGameplayArea)"
+                if let pose = renderer.installedUnderwaterWeights {
+                    renderer.view.accessibilityValue? += String(format: " swimGlide=%.3f swimStroke=%.3f", pose.glide, pose.stroke)
+                }
                 if !renderer.installedWaterWeather.isEmpty {
                     renderer.view.accessibilityValue? += " originalWeather=\(renderer.installedWaterWeather) lastSwimStroke=\(renderer.installedLastSwimStroke)"
                 }

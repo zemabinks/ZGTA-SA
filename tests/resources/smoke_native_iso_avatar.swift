@@ -1172,13 +1172,21 @@ import simd
             guard let block = try archive.animationBlock(named: group, cancellation: nil) else { throw Failure.check("Missing \(group).ifp") }
             activityBlocks[group] = block
         }
-        let collective = try NativeIFPAnimation.library(ped: ifp, aliases: [], activityBlocks: activityBlocks, maximumBytes: 8 * 1024 * 1024, cancellation: nil)
+        let collective = try NativeIFPAnimation.library(ped: ifp, aliases: [], activityBlocks: activityBlocks,
+            selectingActivityClips: NativeISOAvatarInstallation.parkSittingClips, maximumBytes: 8 * 1024 * 1024, cancellation: nil)
         guard collective == (try Data(contentsOf: paths[5])) else {
             throw Failure.check("Combined source animation keys differ from the independent converter")
         }
         guard let integrated = NativeSkeletalAnimationLibrary(data: collective),
               Set(reopened.library.clipNames) == Set(integrated.clipNames) else {
             throw Failure.check("Combined source animation keys did not survive avatar reopen")
+        }
+        for role in ["m", "w"] {
+            for name in ["sunbathe/parksit_" + role + "_in", "beach/parksit_" + role + "_loop", "sunbathe/parksit_" + role + "_out"] {
+                guard let seconds = reopened.library.duration(of: name), seconds > 0 else {
+                    throw Failure.check("Missing original park-sitting animation " + name)
+                }
+            }
         }
         guard let swimTime = reopened.library.duration(of: "swim/swim_crawl"),
               let swim = uploaded.actor.pose(clip: "swim/swim_crawl", elapsed: swimTime / 3, library: reopened.library),

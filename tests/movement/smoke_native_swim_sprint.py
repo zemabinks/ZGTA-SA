@@ -135,6 +135,8 @@ def installed_controls():
     assert 'delta: Float(step), running: running,' in view
     assert 'intended:intended,push:Double(inputLength),running:running)' in world
     assert 'installedOffline = offline' in world
+    assert 'strokeEffort:previousStrokeEffort)' in world
+    assert 'diveDuration:library.duration(of:"swim/swim_dive_under")' in world
     fragments = {
         'POLICY': between(world,'private var installedOffline = false {','\n    }')+'\n    }',
         'TOUCH': between(view[view.index('@objc private func toggleRun()'):],'guard acceptsHeldInput','runButton.layer.borderColor'),
@@ -160,9 +162,11 @@ def main():
         fixture=work/'reference.json'
         subprocess.run(['node',str(js),str(ROOT),str(fixture)],check=True)
         source=work/'verify.swift'
-        source.write_text(''.join((ROOT/'ios/App'/name).read_text() for name in
+        style = (ROOT/'ios/App/NativeFootAnimation.swift').read_text()
+        blends = style[style.index('struct NativeSkeletalBlend {'):style.index('struct NativeFootAnimationStyle {')]
+        source.write_text(blends+'\n'+''.join((ROOT/'ios/App'/name).read_text() for name in
                                  ['NativeGameInput.swift','NativeGameBindings.swift','NativeSprintController.swift',
-                                  'NativeSwimController.swift'])+SWIFT+'\n'+installed_controls())
+                                  'NativeSwimController.swift','NativeSwimAnimation.swift'])+SWIFT+'\n'+installed_controls())
         subprocess.run(['swift','-module-cache-path',str(work/'modules'),str(source),str(fixture)],check=True)
 
 if __name__=='__main__': main()

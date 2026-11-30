@@ -463,6 +463,7 @@ enum NativeISOGeographicSection {
         let omissions: [Section.Omission]
         var avatarBytes: Int
         var avatarSHA256: String?
+        var avatarActivityRevision: Int? = nil
         // This small source table shares the verified placement header. Earlier
         // cell receipts have no water table and remain readable.
         let waterData: Data?
@@ -802,6 +803,7 @@ enum NativeISOGeographicSection {
             let schema: Int
             let sectorPacks: [SectorPack]?
             let pedestrianCatalog: Catalog?
+            let avatarActivityRevision: Int?
             let weapons: NativeISOWeaponModels.Index?
             let population: NativeOriginalPopulationTables?
         }
@@ -813,8 +815,9 @@ enum NativeISOGeographicSection {
             let value = try JSONDecoder().decode(Index.self, from: primaryIndex(file, length: info.st_size))
             guard value.schema == 4, value.sectorPacks?.isEmpty == false, let catalog = value.pedestrianCatalog else { return false }
             let missingMelee = !NativeISOWeaponModels.requiredModelIDs.isSubset(of: Set(value.weapons?.models.map(\.id) ?? []))
-            return value.population?.needsFreeRoamDeclarations != false || missingMelee || value.weapons?.configuration == nil || value.weapons?.unarmedMelee == nil || catalog.sourceRevision == nil ||
-                (catalog.sourceRevision == NativeISOAvatarInstallation.PedestrianCatalog.currentRevision && (catalog.headingRates == nil || catalog.types == nil))
+            return value.avatarActivityRevision != NativeISOAvatarInstallation.currentActivityRevision ||
+                value.population?.needsFreeRoamDeclarations != false || missingMelee || value.weapons?.configuration == nil || value.weapons?.unarmedMelee == nil || catalog.sourceRevision == nil ||
+                (catalog.sourceRevision == NativeISOAvatarInstallation.PedestrianCatalog.currentRevision && (catalog.headingRates == nil || catalog.types?.femaleActivity == nil))
         } catch { return false }
     }
 
@@ -846,7 +849,7 @@ enum NativeISOGeographicSection {
         }
         let previousSize = try previous.validatedSize()
         let replaceModels = previous.sourceRevision != NativeISOAvatarInstallation.PedestrianCatalog.currentRevision
-        if !replaceModels && previous.headingRates != nil && previous.types != nil {
+        if !replaceModels && previous.headingRates != nil && previous.types?.femaleActivity != nil {
             progress("The installed character catalogue is current.")
             return
         }
@@ -973,21 +976,22 @@ enum NativeISOGeographicSection {
         let sourceStamp = try Section.sourceStamp(iso)
         let needsModels = oldWeapons.configuration == nil || oldWeapons.unarmedMelee == nil ||
             !NativeISOWeaponModels.requiredModelIDs.isSubset(of: Set(oldWeapons.models.map(\.id)))
-        let needsAnimations = try !NativeISOAvatarInstallation.hasMeleeAnimations(in: oldAvatar)
+        let needsAnimations = try !NativeISOAvatarInstallation.hasCurrentActivityAnimations(in: oldAvatar)
         let needsDeclarations = manifest.population?.needsFreeRoamDeclarations != false
-        guard needsModels || needsAnimations || needsDeclarations else {
+        let needsActivityMarker = manifest.avatarActivityRevision != NativeISOAvatarInstallation.currentActivityRevision
+        guard needsModels || needsAnimations || needsDeclarations || needsActivityMarker else {
             progress("The installed combat resources and free-roam declarations are current.")
             return
         }
         var updatedCombat: (Data, NativeISOWeaponModels.Index)?
         if needsModels || needsAnimations {
-            progress("Reading original combat models and animations…")
+            progress("Reading original character animations and combat models…")
             try input.seek(toOffset: weaponsStart)
             let oldPayload = try Section.exact(try oldWeapons.size(), from: input)
             try oldPayload.write(to: work.appendingPathComponent(NativeISOWeaponModels.filename), options: .withoutOverwriting)
             updatedCombat = try NativeISOArchiveModel.withExtractedArchive(from: iso, stagingParent: work,
                 cancellation: cancellation) { archive in
-                let avatar = try NativeISOAvatarInstallation.addingMeleeAnimations(to: oldAvatar, from: iso,
+                let avatar = try NativeISOAvatarInstallation.addingActivityAnimations(to: oldAvatar, from: iso,
                     using: archive, scratch: work, cancellation: cancellation)
                 let weapons = try NativeISOWeaponModels.addingRequiredModels(to: oldWeapons, archive: archive, from: iso,
                     directory: work, cancellation: cancellation)
@@ -1003,6 +1007,7 @@ enum NativeISOGeographicSection {
         }
         try sourceStamp.validateRead(Section.sourceStamp(iso), "The selected disc changed during the combat update")
         guard var document = try JSONSerialization.jsonObject(with: original) as? [String: Any] else { throw fail("Invalid saved world index.") }
+        document["avatarActivityRevision"] = NativeISOAvatarInstallation.currentActivityRevision
         if let (avatar, weapons) = updatedCombat {
             document["avatarBytes"] = avatar.count
             document["avatarSHA256"] = Section.digest(avatar)
@@ -1301,6 +1306,9 @@ enum NativeISOGeographicSection {
                 let avatar = try preparingAvatar?(archive)
                 guard (avatar?.count ?? 0) <= 17 * 1024 * 1024 else { throw fail("Avatar exceeds the section budget.") }
                 var primary = try prepare(0, area: cell, reusable: [:], avatar: avatar)
+                if let avatar, try NativeISOAvatarInstallation.hasCurrentActivityAnimations(in: avatar) {
+                    primary.avatarActivityRevision = NativeISOAvatarInstallation.currentActivityRevision
+                }
                 primary.placementGroups = groups.paths
                 primary.airportRoad = true
                 primary.waterfrontRoad = true
@@ -1440,7 +1448,7 @@ enum NativeISOGeographicSection {
                     interiorArchive: interiors, stage: stage, scratch: sourceScratch, store: store,
                     cancellation: cancellation, progress: progress)
                 var primary = upgraded.primary
-                if let old = primary.pedestrianCatalog, old.sourceRevision == nil || old.headingRates == nil || old.types == nil {
+                if let old = primary.pedestrianCatalog, old.sourceRevision == nil || old.headingRates == nil || old.types?.femaleActivity == nil {
                     let refreshed: NativeISOAvatarInstallation.PedestrianCatalog
                     if old.sourceRevision == nil {
                         progress("Updating original character models in the saved installation…")
@@ -1470,11 +1478,12 @@ enum NativeISOGeographicSection {
             var primary = base.primary
             var avatar = base.avatar
             if resumed != nil, let previous = avatar {
-                progress("Checking saved original combat resources…")
-                avatar = try NativeISOAvatarInstallation.addingMeleeAnimations(to: previous, from: iso, using: archive,
+                progress("Checking saved original character animations and combat models…")
+                avatar = try NativeISOAvatarInstallation.addingActivityAnimations(to: previous, from: iso, using: archive,
                     scratch: sourceScratch, cancellation: cancellation)
                 primary.avatarBytes = avatar?.count ?? 0
                 primary.avatarSHA256 = avatar.map(Section.digest)
+                primary.avatarActivityRevision = NativeISOAvatarInstallation.currentActivityRevision
                 if let weapons = primary.weapons {
                     primary.weapons = try NativeISOWeaponModels.addingRequiredModels(to: weapons, archive: archive, from: iso,
                         directory: stage, cancellation: cancellation)
@@ -3659,6 +3668,7 @@ enum NativeISOGeographicSection {
         section.pedestrianPages = pedestrians
         section.pedestrianHeadingRates = value.pedestrianCatalog?.headingRates?.degrees ?? [:]
         section.pedestrianTypes = value.pedestrianCatalog?.types?.values ?? [:]
+        section.pedestrianFemaleActivity = value.pedestrianCatalog?.types?.femaleActivity ?? [:]
         section.rigidAnimations = rigidAnimations
         section.collisionPages = collisionPages
         if keepOwners { section.dictionaryPages = dictionaryPages }
