@@ -665,16 +665,16 @@ final class NativeRadarView: UIView {
     }
 
     var mapImage: UIImage? { didSet { setNeedsDisplay() } }
-    var position = SIMD2<Float>(1480, -1738) { didSet { setNeedsDisplay() } }
+    var position = SIMD2<Float>(1480, -1738) { didSet { if position != oldValue { setNeedsDisplay() } } }
     var playerPosition: SIMD2<Float>? { didSet { setNeedsDisplay() } }
-    var heading: Float = 0 { didSet { setNeedsDisplay() } }
+    var heading: Float = 0 { didSet { if heading != oldValue { setNeedsDisplay() } } }
     var bearing: CGFloat = 0 { didSet { if bearing != oldValue { setNeedsDisplay() } } }
-    var players: [SIMD2<Float>] = [] { didSet { setNeedsDisplay() } }
-    var vehicles: [SIMD2<Float>] = [] { didSet { setNeedsDisplay() } }
+    var players: [SIMD2<Float>] = [] { didSet { if players != oldValue { setNeedsDisplay() } } }
+    var vehicles: [SIMD2<Float>] = [] { didSet { if vehicles != oldValue { setNeedsDisplay() } } }
     var target: SIMD2<Float>? { didSet { setNeedsDisplay() } }
     var waypoint: SIMD2<Float>? { didSet { setNeedsDisplay() } }
     var markers: [NativeRadarMarker] = [] { didSet { setNeedsDisplay() } }
-    var span: CGFloat = 400 { didSet { setNeedsDisplay() } }
+    var span: CGFloat = 360 { didSet { if span != oldValue { setNeedsDisplay() } } }
     var circular = true { didSet { setNeedsDisplay() } }
     var showsMapTiles = true { didSet { if oldValue != showsMapTiles { setNeedsDisplay() } } }
     var showWorldMarkers = true { didSet { setNeedsDisplay() } }

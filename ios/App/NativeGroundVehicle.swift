@@ -367,6 +367,7 @@ final class NativeGroundVehicle {
     private(set) var pitch: Float = 0
     private(set) var roll: Float = 0
     private(set) var speed: Float = 0
+    private(set) var speedMagnitude: Float = 0
     private(set) var model = ""
     var active: Bool { rigid != nil }
     var nativeLinearVelocity:SIMD3<Float> {
@@ -815,6 +816,7 @@ final class NativeGroundVehicle {
     func exit() {
         if let rigid { world.removeBody(rigid) }
         rigid = nil; dynamics = nil; bikeDynamics = nil; trainDynamics = nil; carriages = []; output = nil; accumulator = 0; model = ""; speed = 0
+        speedMagnitude = 0
         wheelClocks = [Double](repeating:0,count:4)
         visualWheelSpeed = 0
         forwardSpeed = 0
@@ -999,6 +1001,7 @@ final class NativeGroundVehicle {
         heading = atan2(y.x,y.y); pitch = asin(max(-1,min(1,y.z)))
         roll = atan2(-x.z,z.z)
         speed = simd_dot(state.linearVelocity,state.rotation.act(SIMD3(0,0,-1)))
+        speedMagnitude = simd_length(state.linearVelocity)
         if let trainDynamics {
             let configurations=trainDynamics.configuration.carriages.compactMap{definitions[String($0)]?.trainConfiguration}
             let poses=trainDynamics.carriages(body:.init(position:SIMD3<Double>(state.position),rotation:rotation),configurations:configurations)

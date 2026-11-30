@@ -1217,7 +1217,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         gameHUD.radar.isHidden = !snapshot.radarVisible
         mapButton.isHidden = !snapshot.radarVisible
         gameHUD.radar.circular = snapshot.radarCircular
-        gameHUD.radar.span = CGFloat(snapshot.radarSpan)
+        let onFootWidth = CGFloat(snapshot.radarSpan)
+        gameHUD.radar.span = renderer?.gameplayRadarSpan(onFoot: onFootWidth) ?? onFootWidth
         gameHUD.radar.showWorldMarkers = snapshot.radarWorldMarkers
         audio.applySettings(snapshot)
         radio.applySettings(snapshot)
@@ -3309,6 +3310,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             gameHUD.radar.loadMap(server:server)
             gameHUD.loadWeaponIcon(server:server,weapon:weapons.selected)
             status.expireIfNeeded()
+            if !gameHUD.radar.isHidden {
+                gameHUD.radar.span = renderer.gameplayRadarSpan(onFoot: CGFloat(appSettings.snapshot.radarSpan))
+            }
             gameHUD.radar.showsMapTiles = renderer.installedGameplayArea == 0
             gameHUD.radar.position = SIMD2(renderer.position.x, renderer.position.y)
             gameHUD.radar.heading = renderer.direction

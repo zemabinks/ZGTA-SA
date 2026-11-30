@@ -4,6 +4,15 @@ import CoreGraphics
 
 @main enum InstalledRadarGridRegression {
     static func main() {
+        let fullWidth: CGFloat = 360
+        for (speed, expected): (Float, CGFloat) in [(0,360),(15,360),(30,530),(-30,530),(45,700),(75,700)] {
+            precondition(abs(NativeRadarRange.vehicleWidth(onFoot: fullWidth, metresPerSecond: speed) - expected) < 0.0001)
+            precondition(abs(NativeRadarRange.vehicleWidth(onFoot: 720, metresPerSecond: speed) - 2*expected) < 0.0001)
+        }
+        for (z, expected): (Float, CGFloat) in [(-5,680),(60,680),(120,680.01),(179,680.0198333),(180,700),(400,700)] {
+            precondition(abs(NativeRadarRange.planeWidth(onFoot: fullWidth, worldZ: z) - expected) < 0.0001)
+        }
+        precondition(NativeRadarRange.vehicleWidth(onFoot: 400, metresPerSecond: .nan) == 400)
         let bounds = CGRect(x: 0,y: 0,width: 100,height: 100)
         func tiles(_ x: Float, _ y: Float, _ span: CGFloat) -> [NativeRadarTileGrid.Tile] {
             NativeRadarTileGrid.visible(center: SIMD2(x,y), span: span, in: bounds)

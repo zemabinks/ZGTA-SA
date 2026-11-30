@@ -189,6 +189,10 @@ final class CameraAdapterHarness {
                 let passenger = h.nativeCameraVehicle()!
                 try check(passenger.kind == kind, "Installed passenger lost the boat/aircraft camera class")
                 try installedBodyViews(passenger, passenger: true)
+                if kind != "boat" {
+                    try check(kind != "plane" || passenger.wheels == 0, "Shared plane invented runway contact")
+                    try installedAircraftChase(passenger)
+                }
             }
             h.installedSection=nil
 
@@ -205,6 +209,7 @@ final class CameraAdapterHarness {
                 h.vehicleKind = kind
                 let actual = h.nativeCameraVehicle()!
                 try installedBodyViews(actual, passenger: false)
+                if kind != "boat" { try installedAircraftChase(actual) }
             }
 
 
@@ -228,6 +233,51 @@ final class CameraAdapterHarness {
         }catch{
             let result:[String:Any]=["status":"FAIL","checks":checks,"failure":(error as? Failure)?.message ?? String(describing:error)]
             print(String(data:try! JSONSerialization.data(withJSONObject:result,options:[.sortedKeys]),encoding:.utf8)!);exit(1)
+        }
+    }
+    static func installedAircraftChase(_ input: NativeGameCamera.Vehicle) throws {
+        let plane = input.kind == "plane"
+        let offsets: [Float] = plane ? [0.05, 1.9, 15.9] : [-3.2, 0.65, 15.9]
+        let lift = max(0, input.bounds.maxZ * 1.1 - 0.2)
+        let target = input.position + (plane ? SIMD3(0, 0, lift) : input.up! * (0.6 * input.bounds.maxZ))
+        let base = 2 * abs(input.bounds.minY) + (plane ? 3.5 + lift : 1)
+        for hz in [15, 30, 60, 120] {
+            let camera = NativeGameCamera(persistViews: false)
+            camera.setInstalledWorldProfile(true)
+            let step = 1 / Float(hz)
+            for view in 1...3 {
+                camera.setVehicleView(view)
+                var settled: NativeGameCamera.Frame?
+                for _ in 0..<(4 * hz) { settled = camera.followVehicle(input, delta: step) }
+                guard let frame = settled else { throw Failure(message: "Missing installed aircraft chase view \(view)") }
+                try near(frame.target, target, "Follow target must use installed aircraft bounds and body axes")
+                try check(abs(simd_distance(frame.source, target) - base - offsets[view - 1]) < 0.001,
+                          "Wrong aircraft chase distance for view \(view) at \(hz) Hz")
+                try near(frame.up, SIMD3(0, 0, 1), "Exterior camera must retain its horizon")
+            }
+            camera.trace = { _, _, _ in 2.3 }
+            let wall = camera.followVehicle(input, delta: step)!
+            try check(abs(simd_distance(wall.source, target) - 2) < 0.001, "Aircraft camera passed through a wall")
+            camera.unavailableDistance = { _, _, _ in 1.3 }
+            let edge = camera.followVehicle(input, delta: step)!
+            try check(abs(simd_distance(edge.source, target) - 1) < 0.001, "Aircraft camera crossed the loaded terrain")
+            camera.setVehicleView(6)
+            try check(camera.followVehicle(input, delta: step) == nil, "Aircraft cinematic needs its own camera placement")
+            camera.trace = nil
+            camera.unavailableDistance = nil
+            var moved = input
+            moved.position += SIMD3(240, -95, 30)
+            moved.forward = -input.forward
+            moved.right = -input.right
+            camera.setVehicleView(4)
+            _ = camera.followVehicle(moved, delta: step)
+            camera.setVehicleView(3)
+            let resumed = camera.followVehicle(moved, delta: step)!
+            let fresh = NativeGameCamera(persistViews: false)
+            fresh.setInstalledWorldProfile(true)
+            fresh.setVehicleView(3)
+            let expected = fresh.followVehicle(moved, delta: step)!
+            try near(resumed.source, expected.source, "Exterior camera resumed from a stale cockpit position")
         }
     }
     static func installedBodyViews(_ input: NativeGameCamera.Vehicle, passenger: Bool) throws {

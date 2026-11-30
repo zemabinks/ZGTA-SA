@@ -2,6 +2,24 @@
 import Foundation
 import CoreGraphics
 
+/// Full HUD width in world metres. The PC radar stores a radius; a chosen
+/// on-foot width scales the entire curve by the same factor.
+enum NativeRadarRange {
+    static func vehicleWidth(onFoot width: CGFloat, metresPerSecond speed: Float) -> CGFloat {
+        guard speed.isFinite else { return width }
+        let fraction = CGFloat(min(30, max(0, abs(speed) - 15))) / 30
+        return width * (1 + fraction * (17.0 / 18.0))
+    }
+
+    static func planeWidth(onFoot width: CGFloat, worldZ: Float) -> CGFloat {
+        guard worldZ.isFinite else { return width }
+        // The PC altitude branch rises by only 0.02 metres of width between
+        // Z 60 and Z 180, then steps to 700. It uses world Z, including on a runway.
+        let originalWidth: CGFloat = worldZ >= 180 ? 700 : 680 + CGFloat(max(0, worldZ - 60)) / 6000
+        return width * (originalWidth / 360)
+    }
+}
+
 /// UIKit coordinates after projecting east/north into the camera's right/forward axes.
 struct NativeRadarProjection {
     let center: SIMD2<Float>

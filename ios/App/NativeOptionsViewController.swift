@@ -69,7 +69,7 @@ final class NativeOptionsViewController: NativeDEPanelViewController {
         toggle("SHOW RADAR", key: \.radarVisible)
         toggle("CIRCULAR RADAR", key: \.radarCircular)
         toggle("WORLD MARKERS", key: \.radarWorldMarkers)
-        slider("RADAR RANGE", key: \.radarSpan, range: 200...1200, step: 50) { "\(Int($0.rounded())) M" }
+        slider("ON-FOOT RADAR WIDTH", key: \.radarSpan, range: 200...1200, step: 10) { "\(Int($0.rounded())) M" }
 
         section("AUDIO")
         slider("MASTER VOLUME", key: \.masterVolume, range: 0...1, step: 0.05, format: Self.percent)

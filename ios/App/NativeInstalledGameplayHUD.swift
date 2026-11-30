@@ -7,6 +7,7 @@ final class NativeInstalledGameplayHUD: UIView {
     private let radar = NativeRadarView()
     private let health = NativeHUDBar(), armour = NativeHUDBar(), breath = NativeHUDBar()
     private var nextUpdate: TimeInterval = 0
+    private var onFootWidth: CGFloat = 360
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -53,7 +54,7 @@ final class NativeInstalledGameplayHUD: UIView {
         let options = NativeAppSettings.shared.snapshot
         radar.isHidden = !options.radarVisible || !radar.hasInstalledTiles
         radar.circular = options.radarCircular
-        radar.span = CGFloat(options.radarSpan)
+        onFootWidth = CGFloat(options.radarSpan)
         radar.showWorldMarkers = options.radarWorldMarkers
     }
 
@@ -75,6 +76,7 @@ final class NativeInstalledGameplayHUD: UIView {
         let oxygen = world.swimmingBreath
         set(breath, oxygen ?? 100, shown: oxygen != nil)
         guard !radar.isHidden else { return }
+        radar.span = world.gameplayRadarSpan(onFoot: onFootWidth)
         let p = SIMD2(world.position.x,world.position.y)
         if radar.position != p { radar.position = p }
         if radar.heading != world.direction { radar.heading = world.direction }

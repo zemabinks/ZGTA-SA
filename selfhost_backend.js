@@ -1937,11 +1937,16 @@ class LocalGame {
     return braking;
   }
 
-  releaseVehicleClaim(claim,{publish=true,removeActor=false}={}) {
+  releaseVehicleClaim(claim,{publish=true,removeActor=false,driverDisconnected=false}={}) {
     if(this.vehicleClaims.get(claim.vehicle.id)!==claim)return;
     this.vehicleClaims.delete(claim.vehicle.id);
     if(this.vehicles.get(claim.vehicle.id)!==claim.vehicle)return;
     claim.vehicle.row[11]=null;
+    // The browser sends its parked body before its on-foot frame. If the
+    // connection ends between the two, finish the accepted body update once.
+    if(driverDisconnected && claim.driving && claim.exitPose && claim.peer.player.health>0 &&
+       !claim.peer.player.insideHome && claim.vehicle.row[9]>0)
+      this.writeVehiclePose(claim.vehicle,claim.exitPose);
     if(claim.driving && claim.vehicle.trafficOrigin)claim.vehicle.row[13]=null;
     if(claim.driving)this.saveVehicleGarage(claim.vehicle,true);
     if(!claim.driving || !publish)return;
@@ -2011,12 +2016,12 @@ class LocalGame {
     this.pruneTerminalVehicleReports(now);
     for(const claim of this.vehicleClaims.values()) {
       const peer=claim.peer,vehicle=claim.vehicle;
-      if(this.vehicles.get(vehicle.id)!==vehicle || !this.peers.has(peer) || peer.closed ||
+      const driverDisconnected=!this.peers.has(peer) || peer.closed || (claim.driving && now-peer.lastSeen>10000);
+      if(this.vehicles.get(vehicle.id)!==vehicle || driverDisconnected ||
          !peer.ready || peer.player.health<=0 || peer.player.insideHome ||
-         vehicle.row[9]<=0 || (!claim.driving && now>=claim.until) ||
-         (claim.driving && now-peer.lastSeen>10000)) {
+         vehicle.row[9]<=0 || (!claim.driving && now>=claim.until)) {
         this.rememberTerminalVehicleReport(claim,now);
-        this.releaseVehicleClaim(claim,{removeActor:claim.driving});
+        this.releaseVehicleClaim(claim,{removeActor:claim.driving,driverDisconnected});
       }
     }
     this.prunePassengerClaims();
@@ -4169,7 +4174,7 @@ class LocalGame {
     this.terminalVehicleReports.delete(peer);
     if (!this.peers.delete(peer)) return;
     for (const p of this.peers) if (p.ready) p.send({t: 'gone', id: String(peer.player.number)});
-    for(const claim of this.vehicleClaims.values())if(claim.peer===peer)this.releaseVehicleClaim(claim);
+    for(const claim of this.vehicleClaims.values())if(claim.peer===peer)this.releaseVehicleClaim(claim,{driverDisconnected:true});
     const passenger=this.passengerClaims.get(peer);
     if(passenger)this.releasePassengerClaim(passenger);
     if(this.coupling?.releasePeer(peer))this.broadcastCouplings();

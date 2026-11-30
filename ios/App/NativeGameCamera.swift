@@ -101,14 +101,22 @@ final class NativeGameCamera {
     private static let installedFootDistances = [1.0, 2.5, 4.0]
     private static let installedScope = Sight(first: 70, least: 15, most: 70)
     private static let installedAimFov = [30: 50.0, 31: 50.0, 33: 35.0]
-    // Follow distances are added to the body length. Only road cars use
-    // this local profile until the corresponding installed vehicle families
-    // have their own handling and seating data.
+    // Follow distances are added to the installed model's body length.
     private static let installedRoadDistances = [0.6, 2.5, 4.8]
     private static let installedRoadAngles = [0.15, 0.19, 0.24]
     private static let installedRoadProfile = [1.15, 0.9, 0.15, 0.8, 12, 0.9, 0.04, 0,
                                                0.88, 0.11, 0.9, 0.22, 1, 0.50, 1.20]
     private static let installedRoadCinematic = [12.0, 6.0, 3.2, 32.0]
+    // Aircraft calibration in the same units and parameter order as the hosted
+    // solver. SA zoom, angle and follow settings are documented in
+    // https://github.com/erorcun/SACarCam/blob/master/SACarCam/SACarCam.cpp#L53-L71
+    // and lines 319–325 of the same reference.
+    private static let installedAircraft: [String: (profile: [Double], distances: [Double], angles: [Double])] = [
+        "plane": ([1.1, 3.5, 0.2, 10, 25, 0.5, 1, 1, 0.75, 0.1, 0.005, 0.2, 1, 1.5533431, 1.5533431],
+                  [0.05, 1.9, 15.9], [0.08, 0.08, 0.06]),
+        "heli": ([1.1, 1, 0.2, 10, 15, 0.05, 0.05, 0, 0.9, 0.05, 0.01, 0.05, 1, 0.17453294, 1.2217305],
+                 [-3.2, 0.65, 15.9], [0.15, 0.3, 0.15])
+    ]
     private var footDistances: [Double]? {
         table?.footDistances ?? (usesInstalledWorldProfile ? Self.installedFootDistances : nil)
     }
@@ -256,7 +264,18 @@ final class NativeGameCamera {
     func cycleFootZoom() { setFootZoom(footZoom%3+1) }
     func setFootZoom(_ value: Int) { footZoom = max(1,min(3,value));if persistViews { UserDefaults.standard.set(footZoom,forKey: "world.view.foot") } }
     func cycleVehicleView() { setVehicleView(vehicleView%6+1) }
-    func setVehicleView(_ value: Int) { let view = max(1,min(6,value));guard view != vehicleView else { return };vehicleView = view;if vehicleView <= 3 {carZoom = vehicleView};resetCockpit();if persistViews { UserDefaults.standard.set(vehicleView,forKey: "world.view.car") } }
+    func setVehicleView(_ value: Int) {
+        let view = max(1, min(6, value))
+        guard view != vehicleView else { return }
+        if table == nil, usesInstalledWorldProfile, Self.installedAircraft[carKind] != nil,
+           vehicleView > 3, view <= 3 {
+            // The body and cinematic views leave the chase history at the old aircraft position.
+            beginVehicle()
+        } else { resetCockpit() }
+        vehicleView = view
+        if view <= 3 { carZoom = view }
+        if persistViews { UserDefaults.standard.set(view, forKey: "world.view.car") }
+    }
     func setVehicleKind(_ value: String) {
         guard let table else { return };let kind = table.vehicleProfiles[value] != nil ? value : "car"
         if kind != carKind {carKind = kind;carDistance = table.vehicleDistances[kind]![carZoom-1]}
@@ -483,11 +502,21 @@ final class NativeGameCamera {
             desiredDistance = table.vehicleDistances[kind]![carZoom - 1]
             defaultAngle = table.vehicleAngles[kind]![carZoom - 1]
         } else {
-            guard usesInstalledWorldProfile, input.kind == "car" || input.kind == "bike" else { return nil }
+            guard usesInstalledWorldProfile else { return nil }
             kind = input.kind
-            p = Self.installedRoadProfile
-            desiredDistance = Self.installedRoadDistances[carZoom - 1]
-            defaultAngle = Self.installedRoadAngles[carZoom - 1]
+            if let aircraft = Self.installedAircraft[kind], vehicleView <= 3 {
+                p = aircraft.profile
+                desiredDistance = aircraft.distances[carZoom - 1]
+                defaultAngle = aircraft.angles[carZoom - 1]
+            } else if kind == "car" || kind == "bike" {
+                p = Self.installedRoadProfile
+                desiredDistance = Self.installedRoadDistances[carZoom - 1]
+                defaultAngle = Self.installedRoadAngles[carZoom - 1]
+            } else { return nil }
+            if carKind != kind {
+                carKind = kind
+                carDistance = desiredDistance
+            }
         }
         let step = Double(delta)*50,position = Self.double(input.position),forward = Self.double(input.forward),right = Self.double(input.right)
         let move = Self.double(input.moveSpeed),turn = Self.double(input.turnSpeed),up = input.up.map(Self.double)

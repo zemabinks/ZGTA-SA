@@ -14,7 +14,7 @@ final class NativeAppSettings {
         var vehicleView: Int = 2
         var radarVisible = true
         var radarCircular = true
-        var radarSpan: Double = 400
+        var radarSpan: Double = 360
         var radarWorldMarkers = true
         var regionalWeather = false
         var reduceMenuMotion = false
@@ -41,7 +41,7 @@ final class NativeAppSettings {
             value.cameraSensitivity = bounded(cameraSensitivity, 0.25...3, fallback: 1)
             value.footView = min(3, max(1, footView))
             value.vehicleView = min(6, max(1, vehicleView))
-            value.radarSpan = bounded(radarSpan, 200...1200, fallback: 400)
+            value.radarSpan = bounded(radarSpan, 200...1200, fallback: Self().radarSpan)
             value.masterVolume = bounded(masterVolume, 0...1, fallback: 1)
             value.effectsVolume = bounded(effectsVolume, 0...1, fallback: 1)
             value.radioVolume = bounded(radioVolume, 0...1, fallback: 1)

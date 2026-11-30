@@ -887,6 +887,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var collisions: [String: WorldCollision] = [:]
     private var collision: WorldCollision? { collisions[activeDetail] }
     private(set) var drivingSpeed: Float = 0
+    private var fallbackRadarSpeed: Float = 0
     private(set) var vehicleHealth = 1000
     private var activeVehicleDamage = ""
     var vehicleDamage: String { groundVehicle?.damageController?.state.text() ?? activeVehicleDamage }
@@ -2880,6 +2881,22 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
     var direction: Float { driving ? heading : actorHeading }
     var cameraDirection: Float { gameCameraFrame?.heading ?? heading }
+    func gameplayRadarSpan(onFoot width: CGFloat) -> CGFloat {
+        guard driving, !legacySpectating, isPassenger || !controllingRCVehicle else { return width }
+        if vehicleKind == "plane", activeVehicleModel != "539" {
+            return NativeRadarRange.planeWidth(onFoot: width, worldZ: vehicleWirePosition.z)
+        }
+        let speed: Float
+        if isPassenger {
+            speed = simd_length(passengerVelocity)
+        } else if let ground = groundVehicle, ground.active {
+            speed = ground.speedMagnitude
+        } else {
+            speed = fallbackRadarSpeed
+        }
+        return NativeRadarRange.vehicleWidth(onFoot: width, metresPerSecond: speed)
+    }
+
     var radarDirection: Float {
         if let sample = legacyCameraSample, sample.active {
             let forward = sample.pose.target - sample.pose.eye
@@ -3601,6 +3618,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 flightVerticalSpeed = 0
             }
             next = start
+        }
+        if driving, groundVehicle?.active != true, delta > 0 {
+            fallbackRadarSpeed = simd_distance(start, next) / delta
         }
         camera = next
         dispatchOwnedVehicleExit()
@@ -4648,6 +4668,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         discardOwnedVehicle();teleport(x:feet.x,y:feet.y,z:feet.z)
     }
     func enter(_ source: RemoteVehicle, kind: String) {
+        fallbackRadarSpeed = 0
         pullingTrafficDriver=source.driverID==nil && (source.trafficDriver?.action==0 || source.trafficDriver?.action==50)
         passengerSeat=nil;passengerFrame=nil;passengerAccumulator=0
         let snapshot=groundVehicle?.takeOtherVehicle(source.id)
@@ -6342,8 +6363,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 bounds = .init(maxX: box.maxX, minY: box.minY, maxZ: box.maxZ, min: vector(box.box?.min), max: vector(box.box?.max))
                 heightAboveRoad = definition.origin
             } else { return nil }
+            // A shared plane transmits its pose, but not wheel contact.
+            // The taxi pitch clamp requires a confirmed wheel on the ground.
+            let wheels = installedSection != nil && kind == "plane" ? 0 : 4
             return .init(kind:kind,position:column(3),forward:column(1),right:column(0),up:column(2),
-                moveSpeed:frame.velocity/50,turnSpeed:frame.angularVelocity/50,wheels:4,
+                moveSpeed:frame.velocity/50,turnSpeed:frame.angularVelocity/50,wheels:wheels,
                 bounds:bounds,heightAboveRoad:heightAboveRoad,eye:eye,passenger:true)
         }
         if let value = groundVehicle?.cameraFrame {
