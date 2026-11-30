@@ -31,6 +31,32 @@ final class NativeISOExtraction {
         var progress:((Progress)->Void)?
         init(_ cancellation:Cancellation){self.cancellation=cancellation}
     }
+    private final class Receiver {
+        let receive: (UnsafeRawBufferPointer) throws -> Void
+        var error: Error?
+        init(_ receive: @escaping (UnsafeRawBufferPointer) throws -> Void) { self.receive = receive }
+    }
+
+    /// A receiver may inspect provisional ranges while the decoder runs. Only
+    /// a successful return verifies every byte against the cabinet checksum.
+    func streamCabinetMember(_ entry: Entry, receive: @escaping (UnsafeRawBufferPointer) throws -> Void) throws {
+        guard entries.indices.contains(entry.index), entries[entry.index] == entry, entry.source == .cabinet else {
+            throw Failure.invalid("Select a member of this original cabinet.")
+        }
+        let receiver = Receiver(receive)
+        let result = zgta_installer_stream_cabinet(handle, UInt32(entry.index), { context, bytes, count in
+            guard let context, let bytes else { return 0 }
+            let receiver = Unmanaged<Receiver>.fromOpaque(context).takeUnretainedValue()
+            do {
+                try receiver.receive(UnsafeRawBufferPointer(start: bytes, count: count))
+                return 1
+            } catch { receiver.error = error; return 0 }
+        }, Unmanaged.passUnretained(receiver).toOpaque())
+        if result == ZGTA_INSTALLER_CANCELLED { throw Failure.cancelled }
+        if let error = receiver.error { throw error }
+        guard result == ZGTA_INSTALLER_OK else { throw Failure.invalid(String(cString: zgta_installer_error(handle))) }
+    }
+
     private let handle:OpaquePointer,context:Context
     let entries:[Entry]
     let cancellation:Cancellation

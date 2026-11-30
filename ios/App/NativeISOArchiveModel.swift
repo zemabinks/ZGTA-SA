@@ -65,10 +65,14 @@ final class NativeISOArchiveModel {
         }
     }
 
-    private init(byteCount: Int64, maxZeroPadding: Int = 2047, read: @escaping (Int64, Int) throws -> Data) throws {
+    private convenience init(byteCount: Int64, maxZeroPadding: Int = 2047, read: @escaping (Int64, Int) throws -> Data) throws {
+        let rows = try NativeVER2Archive.scan(byteCount: byteCount, read: read)
+        self.init(rows: rows, maxZeroPadding: maxZeroPadding, read: read)
+    }
+
+    private init(rows: [NativeVER2Archive.Entry], maxZeroPadding: Int = 2047, read: @escaping (Int64, Int) throws -> Data) {
         self.read = read
         self.maxZeroPadding = maxZeroPadding
-        let rows = try NativeVER2Archive.scan(byteCount: byteCount, read: read)
         entries = Dictionary(grouping: rows, by: \.name)
     }
 
@@ -103,16 +107,108 @@ final class NativeISOArchiveModel {
                                    progress: ((NativeISOExtraction.Progress) -> Void)? = nil) throws -> URL {
         let member = try NativeISOExtraction.withCoordinatedRead(of: iso) { file in
             let extractor = try NativeISOExtraction(source: file, cancellation: cancellation)
-            let matches = extractor.entries.filter { $0.path.lowercased() == image.rawValue }
-            guard matches.count == 1, let member = matches.first, member.source == .cabinet,
-                  member.bytes >= 2048, member.bytes <= 8 * 1024 * 1024 * 1024, member.bytes.isMultiple(of: 2048) else {
-                throw Failure.invalid("Expected a compatible original \(image.rawValue) in the installer cabinet.")
-            }
+            let member = try cabinetMember(image, in: extractor)
             try extractor.extract(indices: [member.index], to: stage, progress: progress)
             return member
         }
         if cancellation.isCancelled { throw NativeISOExtraction.Failure.cancelled }
         return stage.appendingPathComponent(member.path)
+    }
+
+    private static func cabinetMember(_ image: WorldImage, in extractor: NativeISOExtraction) throws -> NativeISOExtraction.Entry {
+        let matches = extractor.entries.filter { $0.path.lowercased() == image.rawValue }
+        guard matches.count == 1, let member = matches.first, member.source == .cabinet,
+              member.bytes >= 2048, member.bytes <= 8 * 1024 * 1024 * 1024, member.bytes.isMultiple(of: 2048) else {
+            throw Failure.invalid("Expected a compatible original \(image.rawValue) in the installer cabinet.")
+        }
+        return member
+    }
+
+    /// Keep the bounded directory prefix and selected allocations. The CAB
+    /// decoder must consume and verify the tail before these bytes are used.
+    private final class SelectedMembers {
+        enum Failure: Error { case budget }
+        let size: Int64
+        let names: Set<String>
+        private var directory = Data()
+        private var directoryBytes: Int?
+        private(set) var entries: [NativeVER2Archive.Entry] = []
+        private var payloads: [Data] = []
+        private var offset: Int64 = 0
+        private var next = 0
+
+        init(size: Int64, names: Set<String>) {
+            self.size = size
+            self.names = names
+        }
+
+        func receive(_ chunk: UnsafeRawBufferPointer) throws {
+            var remaining = chunk[...]
+            if directoryBytes == nil {
+                let count = min(remaining.count, NativeVER2Archive.headerBytes - directory.count)
+                directory.append(contentsOf: remaining.prefix(count))
+                remaining = remaining.dropFirst(count)
+                guard directory.count == NativeVER2Archive.headerBytes else { return }
+                directoryBytes = try NativeVER2Archive.directoryByteCount(header: directory, byteCount: size)
+            }
+            if offset == 0, let directoryBytes {
+                let count = min(remaining.count, directoryBytes - directory.count)
+                directory.append(contentsOf: remaining.prefix(count))
+                remaining = remaining.dropFirst(count)
+                guard directory.count == directoryBytes else { return }
+                entries = try NativeVER2Archive.scan(byteCount: size) { offset, count in
+                    self.directory.subdata(in: Int(offset)..<(Int(offset) + count))
+                }.filter { names.contains($0.name) }.sorted { $0.offset < $1.offset }
+                guard entries.reduce(Int64(0), { $0 + $1.allocatedBytes }) <= 32 << 20 else { throw Failure.budget }
+                payloads = entries.map { _ in Data() }
+                offset = Int64(directoryBytes)
+                directory = Data()
+            }
+            collect(UnsafeRawBufferPointer(rebasing: remaining))
+        }
+
+        private func collect(_ chunk: UnsafeRawBufferPointer) {
+            let end = offset + Int64(chunk.count)
+            defer { offset = end }
+            while next < entries.count {
+                let entry = entries[next]
+                let entryEnd = entry.offset + entry.allocatedBytes
+                guard entry.offset < end else { break }
+                let start = Int(max(offset, entry.offset) - offset)
+                let stop = Int(min(end, entryEnd) - offset)
+                payloads[next].append(contentsOf: chunk[start..<stop])
+                if end < entryEnd { break }
+                next += 1
+            }
+        }
+
+        func read(_ offset: Int64, _ count: Int) throws -> Data {
+            guard let index = entries.firstIndex(where: {
+                offset >= $0.offset && offset + Int64(count) <= $0.offset + $0.allocatedBytes
+            }) else { throw NativeISOArchiveModel.Failure.invalid("The requested original member was not retained.") }
+            let start = Int(offset - entries[index].offset)
+            return payloads[index].subdata(in: start..<(start + count))
+        }
+    }
+
+    static func withSelectedAnimationBlocks<T>(from iso: URL, groups: [String], stagingParent: URL,
+                                                cancellation: NativeISOExtraction.Cancellation,
+                                                _ convert: (NativeISOArchiveModel) throws -> T) throws -> T {
+        let names = Set(groups.map { $0.lowercased() + ".ifp" })
+        let capture: SelectedMembers
+        do {
+            capture = try NativeISOExtraction.withCoordinatedRead(of: iso) { file in
+                let extractor = try NativeISOExtraction(source: file, cancellation: cancellation)
+                let member = try cabinetMember(.exterior, in: extractor)
+                let capture = SelectedMembers(size: Int64(member.bytes), names: names)
+                try extractor.streamCabinetMember(member, receive: capture.receive)
+                return capture
+            }
+        } catch SelectedMembers.Failure.budget {
+            return try withExtractedArchive(from: iso, stagingParent: stagingParent, cancellation: cancellation, convert)
+        }
+        try cancellation.check()
+        return try convert(NativeISOArchiveModel(rows: capture.entries, read: capture.read))
     }
 
     /// Names in numeric stream order. Only the exact region basename followed

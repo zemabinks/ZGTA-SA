@@ -52,8 +52,43 @@ def source_header(iso):
     file.seek(extent*2048);data=file.read(size);assert len(data)==size;return data
    at+=length
  raise AssertionError('Owner ISO header not found')
+def stream_fixtures(folder, original):
+ # Reuse the supported local catalogue, substituting one small synthetic CAB
+ # member. Its final byte lies beyond the prefix a streaming caller retains.
+ import zlib
+ descriptor = struct.unpack_from('<I', original, 12)[0]
+ table = descriptor + struct.unpack_from('<I', original, descriptor + 12)[0]
+ records = table + struct.unpack_from('<I', original, descriptor + 44)[0]
+ count = struct.unpack_from('<I', original, descriptor + 40)[0]
+ def name(at):
+  start = table + struct.unpack_from('<I', original, at + 58)[0]
+  return original[start:original.index(0, start)].lower()
+ record_at = next(at for at in range(records, records + count * 87, 87) if name(at) == b'gta3.img')
+ for final, label in [(1, 'valid'), (2, 'changed')]:
+  original_payload = bytes(128 * 1024 - 1) + bytes([1])
+  payload = original_payload[:-1] + bytes([final])
+  packed = bytearray()
+  for start in range(0, len(payload), 16 * 1024):
+   compressor = zlib.compressobj(wbits=-15)
+   block = compressor.compress(payload[start:start + 16 * 1024]) + compressor.flush()
+   packed.extend(struct.pack('<H', len(block)) + block)
+  header = bytearray(original)
+  struct.pack_into('<HQQQ16s', header, record_at, 4, len(payload), len(packed), 84, hashlib.md5(original_payload).digest())
+  struct.pack_into('<BH', header, record_at + 84, 0, 1)
+  disc = thin_iso(header)
+  cabinet = header[:8] + bytes(76) + packed
+  record_offset = 20 * 2048
+  while b'DATA1.CAB' not in disc[record_offset:record_offset + disc[record_offset]]:
+   record_offset += disc[record_offset]
+  disc[record_offset + 2:record_offset + 10] = number(len(disc) // 2048)
+  disc[record_offset + 10:record_offset + 18] = number(len(cabinet))
+  disc.extend(cabinet + bytes(-len(cabinet) % 2048))
+  disc[16 * 2048 + 80:16 * 2048 + 88] = number(len(disc) // 2048)
+  (folder / ('stream-' + label + '.iso')).write_bytes(disc)
+
 def malformed_fixtures(folder,iso):
  original=source_header(iso);descriptor=struct.unpack_from('<I',original,12)[0];table=descriptor+struct.unpack_from('<I',original,descriptor+12)[0];second=struct.unpack_from('<I',original,descriptor+44)[0];count=struct.unpack_from('<I',original,descriptor+40)[0];cases=[]
+ stream_fixtures(folder,original)
  def save(name,header):(folder/(name+'.iso')).write_bytes(thin_iso(header));cases.append(name)
  save('header-short',original[:20])
  data=bytearray(original);struct.pack_into('<I',data,descriptor+40,0xffffffff);save('file-count',data)

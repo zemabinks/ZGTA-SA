@@ -38,8 +38,20 @@ enum NativeVER2Archive {
     private static let maximumArchiveBytes: Int64 = 8 * 1_024 * 1_024 * 1_024
     private static let maximumEntries = 100_000
     private static let maximumReadBytes = 1_024 * 1_024
-    private static let headerBytes = 8
+    static let headerBytes = 8
     private static let entryBytes = 32
+
+    static func directoryByteCount(header: Data, byteCount: Int64) throws -> Int {
+        guard header.count == headerBytes else { throw Failure.header }
+        let count = try header.withUnsafeBytes { bytes -> Int in
+            guard bytes.prefix(4).elementsEqual([0x56, 0x45, 0x52, 0x32]) else { throw Failure.header }
+            return Int(UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: 4, as: UInt32.self)))
+        }
+        guard count <= maximumEntries else { throw Failure.header }
+        let directoryBytes = headerBytes + count * entryBytes
+        guard Int64(directoryBytes) <= byteCount else { throw Failure.header }
+        return directoryBytes
+    }
 
     static func scan(byteCount: Int64, read: (Int64, Int) throws -> Data) throws -> [Entry] {
         guard (sectorBytes...maximumArchiveBytes).contains(byteCount),
@@ -53,14 +65,9 @@ enum NativeVER2Archive {
             return data
         }
 
-        let header = try exact(0, headerBytes)
-        let count = try header.withUnsafeBytes { bytes -> Int in
-            guard bytes.prefix(4).elementsEqual([0x56, 0x45, 0x52, 0x32]) else { throw Failure.header }
-            return Int(UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: 4, as: UInt32.self)))
-        }
-        guard count <= maximumEntries else { throw Failure.header }
-        let directoryEnd = Int64(headerBytes + count * entryBytes)
-        guard directoryEnd <= byteCount else { throw Failure.header }
+        let directoryBytes = try directoryByteCount(header: exact(0, headerBytes), byteCount: byteCount)
+        let count = (directoryBytes - headerBytes) / entryBytes
+        let directoryEnd = Int64(directoryBytes)
 
         var entries: [Entry] = []
         entries.reserveCapacity(count)

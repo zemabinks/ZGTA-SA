@@ -984,7 +984,15 @@ enum NativeISOGeographicSection {
             return
         }
         var updatedCombat: (Data, NativeISOWeaponModels.Index)?
-        if needsModels || needsAnimations {
+        var updatedAnimations: Data?
+        if needsAnimations && !needsModels {
+            progress("Reading original character animations…")
+            updatedAnimations = try NativeISOArchiveModel.withSelectedAnimationBlocks(from: iso,
+                groups: NativeISOAvatarInstallation.activityGroups, stagingParent: work, cancellation: cancellation) { archive in
+                try NativeISOAvatarInstallation.addingActivityAnimations(to: oldAvatar, from: iso,
+                    using: archive, scratch: work, cancellation: cancellation)
+            }
+        } else if needsModels {
             progress("Reading original character animations and combat models…")
             try input.seek(toOffset: weaponsStart)
             let oldPayload = try Section.exact(try oldWeapons.size(), from: input)
@@ -1008,9 +1016,12 @@ enum NativeISOGeographicSection {
         try sourceStamp.validateRead(Section.sourceStamp(iso), "The selected disc changed during the combat update")
         guard var document = try JSONSerialization.jsonObject(with: original) as? [String: Any] else { throw fail("Invalid saved world index.") }
         document["avatarActivityRevision"] = NativeISOAvatarInstallation.currentActivityRevision
-        if let (avatar, weapons) = updatedCombat {
+        let avatar = updatedAnimations ?? updatedCombat?.0
+        if let avatar {
             document["avatarBytes"] = avatar.count
             document["avatarSHA256"] = Section.digest(avatar)
+        }
+        if let weapons = updatedCombat?.1 {
             document["weapons"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(weapons))
         }
         if needsDeclarations, let population = manifest.population {
@@ -1033,14 +1044,18 @@ enum NativeISOGeographicSection {
             }
         }
         progress("Saving updated original gameplay files…")
-        if let (avatar, updatedWeapons) = updatedCombat {
+        if let avatar {
             try copy(input, from: body, count: avatarStart - body)
             try output.write(contentsOf: avatar)
-            try copy(input, from: avatarEnd, count: weaponsStart - avatarEnd)
-            let weapons = try openCell(work.appendingPathComponent(NativeISOWeaponModels.filename))
-            defer { try? weapons.close() }
-            try copy(weapons, from: 0, count: UInt64(try updatedWeapons.size()))
-            try copy(input, from: weaponsEnd, count: limit - weaponsEnd)
+            if let updatedWeapons = updatedCombat?.1 {
+                try copy(input, from: avatarEnd, count: weaponsStart - avatarEnd)
+                let weapons = try openCell(work.appendingPathComponent(NativeISOWeaponModels.filename))
+                defer { try? weapons.close() }
+                try copy(weapons, from: 0, count: UInt64(try updatedWeapons.size()))
+                try copy(input, from: weaponsEnd, count: limit - weaponsEnd)
+            } else {
+                try copy(input, from: avatarEnd, count: limit - avatarEnd)
+            }
         } else {
             // Pickup and hospital declarations live entirely in the index.
             try copy(input, from: body, count: limit - body)

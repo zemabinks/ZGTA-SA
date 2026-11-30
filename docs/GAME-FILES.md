@@ -1,6 +1,6 @@
 # Game files, ISO and local installation
 
-ZGTA:SA needs game resources to display San Andreas. **Those copyrighted game files are not in this GitHub repository.** Development builds can convert a compatible original PC ISO on-device and reopen retained resources for offline native gameplay. This remains experimental; current full system Files-picker and physical-device acceptance are not complete.
+ZGTA:SA needs game resources to display San Andreas. Supply your own compatible original PC ISO through Files. An iPhone 12 Pro has completed installation, entered the original world and reopened it for offline play with the Mac asset server unavailable. The [gameplay matrix](development/CORE_GAMEPLAY_PARITY.md) tracks which mechanics have been verified.
 
 ## Understand the three file types
 
@@ -50,12 +50,16 @@ Offline play reads the retained installation without a Mac resource server.
 Multiplayer still requires its selected gameplay server. The original ISO is
 kept unchanged; normal app updates can retain installed resources and saves.
 
-Original-disc conversion, interrupted publication/recovery and offline native
-reopening have individual development tests, including an earlier iPhone world
-reopen. A current full import through the system Files picker and physical
-hardware remains acceptance work. See the [gameplay matrix](development/CORE_GAMEPLAY_PARITY.md)
-for what is implemented, tested and still unverified. Complete retail gameplay
-and campaign reproduction are not implied.
+Build 390 imported a 4.23 GB PC disc image through Files on an iPhone 12 Pro.
+The player walked in the original world before and after a cold launch. A
+separate interrupted installation on build 393 reused its first verified pack
+and recovered all 1,672 sectors across 53 packs.
+
+When an installed world needs only a character animation update, the installer
+checks the complete source archive while retaining the selected animation data.
+With the tested PC disc this avoided a 940 MB temporary file and produced the
+same installed world as full extraction. A fresh world or an update that also
+requires combat models still uses full archive staging.
 
 ### Diagnostic raw extraction is separate
 
