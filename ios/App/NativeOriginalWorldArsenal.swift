@@ -108,10 +108,34 @@ final class NativeOriginalWorldArsenal {
         }
         selectedSlot = definition.slot; return true
     }
-    @discardableResult func setAmmo(_ id: Int, total: Int) -> Bool {
+    // open.mp transmits a UInt32, including the bit pattern of a negative Pawn cell.
+    // Only nonnegative signed cell values represent a supported ammo grant.
+    static let legacyGrantAmounts = 0...Int(Int32.max)
+
+    /// PC ped inventory caps the carried total and loads the current skill's clip on a grant.
+    @discardableResult func giveLegacy(_ id: Int, amount: Int) -> Bool {
+        guard let definition = definitions[id], id != 0, amount > 0,
+              Self.legacyGrantAmounts.contains(amount) else { return false }
+        guard definition.usesAmmo else { return give(id, amount: 1) }
+        let slot = definition.slot
+        let previous = slots[slot]
+        let retainAmmo = previous?.id == id || (3...5).contains(slot)
+        let carried = retainAmmo ? (previous?.clip ?? 0) + (previous?.reserve ?? 0) : 0
+        let total = carried + min(amount, 99_999 - carried)
+        let clip = min(total, definition.capacity)
+        var item = previous.flatMap { $0.id == id ? $0 : nil }
+            ?? Item(id: id, slot: slot, clip: 0, reserve: 0)
+        item.clip = clip
+        item.reserve = total - clip
+        slots[slot] = item
+        selectedSlot = slot
+        return true
+    }
+
+    @discardableResult func setAmmo(_ id: Int, total: Int, maximum: Int = 9999) -> Bool {
         guard let index=slots.firstIndex(where:{$0?.id==id}),var item=slots[index],
               let definition=definitions[id],definition.usesAmmo else{return false}
-        let total=max(0,min(9999,total))
+        let total=max(0,min(maximum,total))
         if total==0 {drop(id);return true}
         item.clip=min(item.clip,total);item.reserve=total-item.clip;slots[index]=item;return true
     }

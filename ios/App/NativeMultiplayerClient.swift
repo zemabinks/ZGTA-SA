@@ -1030,13 +1030,19 @@ final class NativeMultiplayerClient {
         guard let first=claims.first else{return false}
         return sendWeaponShot(weapon:weapon,from:SIMD3<Float>(first.origin),to:SIMD3<Float>(first.end),
             player:first.kind==1 ? first.target?.id:nil,ticket:ticket,
-            hitType:first.kind,pellets:first.pellets,piece:first.target?.piece)
+            hitType:first.kind,pellets:first.pellets,piece:first.target?.piece,
+            vehicleOwner:(first.kind == 2 || first.kind == 3) ? first.target?.id : nil)
     }
 
     @discardableResult func sendWeaponShot(weapon: Int, from origin: SIMD3<Float>, to hit: SIMD3<Float>,
                         player: String?, ticket: NativeShotTicket? = nil,streamPlayers:[String]=[],
-                        hitType:Int?=nil,pellets:Int=1,piece:Int?=nil) -> Bool {
-        if let legacy{var packet:[String:Any]=["t":"shot","w":weapon,"o":[origin.x,origin.y,origin.z],"h":[hit.x,hit.y,hit.z]];if let player{packet["target"]=player};return legacy.send(packet)}
+                        hitType:Int?=nil,pellets:Int=1,piece:Int?=nil,vehicleOwner:String?=nil) -> Bool {
+        if let legacy {
+            var packet: [String:Any] = ["t":"shot", "w":weapon, "o":[origin.x,origin.y,origin.z],
+                "h":[hit.x,hit.y,hit.z], "kind":hitType ?? (player == nil ? 0 : 1)]
+            if let owner = player ?? vehicleOwner { packet["target"] = owner }
+            return legacy.send(packet)
+        }
         if usesOriginalWorldProtocol {
             guard isReady,socket != nil,health>0,!passive,(16...43).contains(weapon),
                   [origin.x,origin.y,origin.z,hit.x,hit.y,hit.z].allSatisfy(\.isFinite) else{return false}

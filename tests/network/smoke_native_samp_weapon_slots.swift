@@ -90,6 +90,52 @@ private final class Reporter {
         send(9)
         precondition(report.packets.last == expected([2,0,0,0]))
 
+
+        let wide = Reporter()
+        wide.syncWeaponSlots(now: 0) { [2:(id:22, ammo:-1)] }
+        precondition(wide.packets.isEmpty)
+        wide.syncWeaponSlots(now: 1) { [2:(id:22, ammo:65_536), 1:(id:4, ammo:1)] }
+        precondition(wide.packets == [expected([1,4,1,0,2,22,0,0])])
+        wide.syncWeaponSlots(now: 2) { [2:(id:22, ammo:99_999), 1:(id:4, ammo:1)] }
+        precondition(wide.packets.last == expected([2,22,159,134]))
+        wide.syncWeaponSlots(now: 3) { [2:(id:22, ammo:99_998), 1:(id:4, ammo:1)] }
+        precondition(wide.packets.last == expected([2,22,158,134]))
+
+        let wideOwner = NativeWeaponState(catalog: [pistol], policy: .legacySAMP, originalDefinitions: defs, clock: { 10 })
+        wideOwner.setClientWeaponReady(true)
+        precondition(wideOwner.giveClientWeapon(22, amount: 20_000))
+        precondition(wideOwner.rounds == 17 && wideOwner.reserve == 19_983)
+        precondition(wideOwner.consumeAnimationShot(weapon: 22))
+        precondition(wideOwner.giveClientWeapon(22, amount: 45_536))
+        precondition(wideOwner.rounds == 17 && wideOwner.reserve == 65_518)
+        let dual = NativeWeaponState.Weapon(id: 22, name: pistol.name, model: pistol.model, range: pistol.range,
+                     capacity: 34, interval: pistol.interval, animation: pistol.animation, fireKind: pistol.fireKind)
+        wideOwner.updateLegacyFirearm(dual, slot: 2, reload: 1)
+        precondition(wideOwner.rounds == 17 && wideOwner.reserve == 65_518)
+        precondition(!wideOwner.giveClientWeapon(22, amount: -1))
+        precondition(!wideOwner.giveClientWeapon(22, amount: Int(UInt32.max)))
+        precondition(!wideOwner.giveClientWeapon(24, amount: Int(Int32.max) + 1))
+        precondition(wideOwner.legacyWeaponSlotSnapshot()?[2]?.ammo == 65_535)
+        precondition(wideOwner.giveClientWeapon(22, amount: Int(Int32.max)))
+        precondition(wideOwner.rounds == 34 && wideOwner.reserve == 99_965)
+        wideOwner.updateLegacyFirearm(pistol, slot: 2, reload: 1)
+        precondition(wideOwner.rounds == 34 && wideOwner.reserve == 99_965)
+        precondition(wideOwner.setClientAmmo(22, amount: 0))
+        precondition(wideOwner.setClientAmmo(22, amount: 60_000))
+        precondition(wideOwner.selected == 0 && wideOwner.selectOriginalWeapon(22))
+        precondition(wideOwner.rounds == 17 && wideOwner.reserve == 59_983)
+        precondition(wideOwner.giveClientWeapon(23, amount: 12))
+        precondition(wideOwner.legacyWeaponSlotSnapshot()?[2]?.ammo == 12)
+
+        for (slot, first, second) in [(3,25,26), (4,28,29), (5,30,31), (6,33,34)] {
+            let variants = [first, second].map { id in
+                NativeOriginalWorldArsenal.Definition(id: id, slot: slot, capacity: 2, kind: "INSTANT_HIT", wait: 0, reload: 1)
+            }
+            let swap = NativeOriginalWorldArsenal(definitions: variants)
+            precondition(swap.giveLegacy(first, amount: 40_000) && swap.giveLegacy(second, amount: 12))
+            let expected = slot == 6 ? 12 : 40_012
+            precondition(swap.ammo?.clip == 2 && swap.ammo?.reserve == expected - 2)
+        }
         // Lifecycle and reliable queue behavior, including re-entrant teardown.
         report.spectating = true
         precondition(owner.giveClientWeapon(22, amount: 51))

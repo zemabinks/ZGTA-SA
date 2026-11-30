@@ -75,7 +75,7 @@ private final class Carrier {
         let pose:NativeSkeletalActor.Pose?=nil,arrival:NPCArrival?=nil
         // ACTUAL_NPC_APPEND
     }
-    private func appendFoot(_ player:RemotePlayer,at footPosition:SIMD3<Float>) {
+    private func appendFoot(_ player:RemotePlayer,at footPosition:SIMD3<Float>,skill:Int? = nil) {
         guard Self.remoteAppearanceIsFoot(code:player.code,ridingVehicleID:player.ridingVehicleID) else{return}
         let name="authored-ped",riderTime=1.0,handWeapon=0
         let pose:NativeSkeletalActor.Pose?=nil,flight:NativeFlightAnimation.Frame?=nil
@@ -340,10 +340,11 @@ private final class Carrier {
             p.action=64;p.life=life;return p
         }
         let displayed=SIMD3<Float>(12,-23,34)
-        fire.appendFoot(burningFoot("own",0.5),at:displayed)
-        fire.appendFoot(burningFoot("other",0),at:displayed)
+        fire.appendFoot(burningFoot("own",0.5),at:displayed,skill:2)
+        fire.appendFoot(burningFoot("other",0),at:displayed,skill:0)
         fire.appendPed("authored-ped",displayed,0,0,"",0,0,identity:"own",ownFoot:true)
         check(fire.modelInstances.count==3,"Two remote occurrences and one explicit own occurrence remain separate")
+        check(fire.actorOverrides.map(\.weaponSkill) == [2, 0, nil],"Coincident actors retain their individual weapon skills")
         fire.submitPed(0,submitted:false)
         check(fire.particleEffects!.shown.isEmpty,"No geometry submission means no remote flame burst")
         fire.submitPed(0,submitted:true)

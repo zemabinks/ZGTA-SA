@@ -200,12 +200,33 @@ for version in [NativeSAMPProtocol.Version.v037,.dl]{
         check(actors.last?.first?.position==SIMD3(100,200,299),"Remote onfoot root was not converted to native feet")
     }
     try client.receive(remoteFoot(21,SIMD3(101,202,303)))
+    let impact = SIMD3<Float>(102,202,304)
+    let barrel = SIMD3<Float>(96,201,303)
+    func bullet(_ kind: Int, _ id: UInt16?) throws -> NativeSAMPCombatSync.Bullet {
+        guard let result = adapter.ordinaryBullet(weapon: 22, origin: barrel, hit: impact, kind: kind, owner: id) else {
+            preconditionFailure("A streamed ordinary contact lost its shot")
+        }
+        return try NativeSAMPCombatSync.clientBullet(NativeSAMPCombatSync.bullet(result))
+    }
+    let footImpact = try bullet(1,21)
+    check(footImpact.hitType == .player && footImpact.hitID == 21 && footImpact.offset == SIMD3(1,0,1),
+          "Use the streamed pedestrian root for a standing-player impact")
+    let sceneryImpact = try bullet(4,nil), clearRay = try bullet(0,nil)
+    check(sceneryImpact.hitType == .none && sceneryImpact.offset == impact && clearRay.offset == .zero,
+          "Static scenery and a shot into the air have different callback coordinates")
     check(client.players[21]?.position==SIMD3(101,202,303) && client.players[21]?.name=="Persistent_Name","Real decoded foot sync lost actor/identity")
     check(client.players[21]?.customSkin==(version == .dl ? 20001:nil),"Onfoot sync discarded custom skin")
     try rpc(client,164){w in w.integer(1,size:2);w.integer(411,size:4);w.vector(SIMD3(104,205,306));w.float(0);w.integer(1,size:1);w.integer(1,size:1);w.float(900)}
     check(multiplayer.orderedVehicles.first?.position==SIMD3(104,205,306),"Vehicle body received a pedestrian height correction")
     try client.receive(remoteCar(21,SIMD3(104,205,306)))
     check(client.players[21]?.vehicle==1 && client.players[21]?.weapon==28,"Real decoded car sync lost driver/weapon")
+    for (kind, id) in [(2, UInt16(21)), (3, 1), (1, 21)] {
+        let hull = try bullet(kind,id)
+        check(hull.hitType == .vehicle && hull.hitID == 1 && hull.offset == impact - SIMD3(104,205,306),
+              "Occupied body, driver hull and parked hull must resolve the server's vehicle ID and origin")
+    }
+    let departed = try bullet(3,55), wrongOwner = try bullet(2,1)
+    check(departed.hitType == .none && wrongOwner.hitType == .none, "A missing hull must not become a player impact")
     check(client.players[21]?.customSkin==(version == .dl ? 20001:nil),"InCar sync discarded custom skin")
     if version == .dl{check(actors.last?.first?.position==SIMD3(104,205,306),"Remote driver body received pedestrian correction")}
 
@@ -222,6 +243,9 @@ for version in [NativeSAMPProtocol.Version.v037,.dl]{
     try stream(22,base:0,custom:20002)
     try client.receive(remotePassenger())
     let passengerSkin = version == .dl ? 20002 : 0
+    let seatedImpact = try bullet(1,22)
+    check(seatedImpact.hitType == .vehicle && seatedImpact.hitID == 1 && seatedImpact.offset == impact - SIMD3(104,205,306),
+          "The seated occupant's last personal position must not supply the vehicle impact offset")
     check(passengerRow()?.code == "s\(passengerSkin)" && passengerRow()?.vehicleID == nil,
           "Passenger rendered as a second driver")
     check(passengerRow()?.ridingVehicleID == "1" && passengerRow()?.ridingSeat == 2,

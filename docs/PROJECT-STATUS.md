@@ -9,8 +9,10 @@ and 0.3.DL passed that test.
 The 0.3.7 Simulator joined through the multiplayer menu and rendered the
 original pistol, a peer, and the HUD. Holding FIRE reduced the magazine from
 17 to 5 and the server counted 12 shots. This run used the earlier client
-without slot reporting. It later disconnected and rejoined. The two rendered
-protocol runs with revised slot reporting and skill transitions remain open.
+without slot reporting. It later disconnected and rejoined. With revised slot
+reporting, the 0.3.7 Simulator and server both started at 51 rounds. The server
+counted 11 shots from the touch control and both ended at 40. The same check
+in the 0.3.DL Simulator remains open.
 
 The runtime now uses player-specific skill thresholds and animation profiles
 from the installed PC table. A server skill change keeps carried rounds intact
@@ -34,6 +36,19 @@ the receiving peer and observing its return shot on screen are still open.
 Transport errors now distinguish running out of reliable-send attempts from a
 failed retransmission. Real local sockets exercised both paths. The earlier
 Simulator disconnect still needs a trace with the revised transport.
+
+On both open.mp profiles, the native client's ordinary-shot path reported a
+contact on a streamed Infernus as vehicle ID 1. The server received the
+offset from the vehicle's origin, the absolute position for a scenery
+impact, and zero for a shot into the air. These tests supplied the contact
+points. Hitting the same car through the touch controls and installed
+collision geometry remains a separate test.
+
+The same server granted 20,000 rounds at spawn and an additional 45,535
+afterward. Both native profiles retained the full total. The local inventory
+can hold 99,999 rounds, while the slot report and absolute ammo RPC carry
+only 16 bits. At 65,536 local rounds the server read zero, and at 99,999
+it read 34,463. Exact stock SA-MP behavior above 65,535 remains unverified.
 
 ## Saved world startup
 

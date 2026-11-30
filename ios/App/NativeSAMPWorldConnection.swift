@@ -320,6 +320,45 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
         guard shouldWaitForVehiclePage?(vehicle.model) != true, nativeVehiclePosition(vehicle.position,model:vehicle.model,heading:vehicle.heading,pitch:vehicle.pitch,roll:vehicle.roll) != nil else{return}
         pendingServerEnter=nil;onEvent?(["t":"enter","id":String(pending.id),"seat":Int(pending.seat)])
     }
+    /// A rendered driver hull is keyed by player ID, while a parked hull is
+    /// keyed by vehicle ID. Resolve that ownership before reporting the impact.
+    func ordinaryBullet(weapon: Int, origin: SIMD3<Float>, hit: SIMD3<Float>,
+                        kind: Int, owner: UInt16?) -> NativeSAMPCombatSync.Bullet? {
+        guard (22...34).contains(weapon) || weapon == 38, (0...4).contains(kind) else { return nil }
+        var bullet = NativeSAMPCombatSync.Bullet(hitType: .none, hitID: .max, origin: origin,
+            position: hit, offset: kind == 4 ? hit : .zero, weapon: UInt8(weapon))
+        guard let owner, owner != .max else { return bullet }
+        let vehicleID: UInt16?
+        switch kind {
+        case 1:
+            guard owner != client.localID, let player = client.players[owner], !player.serverReportedDeath else { return bullet }
+            switch player.occupancy {
+            case .onFoot:
+                bullet.hitType = .player
+                bullet.hitID = owner
+                bullet.offset = hit - player.position
+                return bullet
+            case .driving(let id), .seated(let id, _):
+                vehicleID = id
+            case .awaitingPosition:
+                return bullet
+            }
+        case 2:
+            guard case .driving(let id) = client.players[owner]?.occupancy else { return bullet }
+            vehicleID = id
+        case 3:
+            vehicleID = owner
+        default:
+            return bullet
+        }
+        if let vehicleID, let vehicle = client.vehicles[vehicleID] {
+            bullet.hitType = .vehicle
+            bullet.hitID = vehicleID
+            bullet.offset = hit - vehicle.position
+        }
+        return bullet
+    }
+
     @discardableResult func send(_ message:[String:Any])->Bool {
         func number(_ key:String)->Float{(message[key]as?NSNumber)?.floatValue ?? 0}
         func byte(_ key:String)->UInt8{UInt8(max(0,min(255,number(key))))}
@@ -422,12 +461,15 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
             return sent
         case "shot":
             guard state == .ready,client.controllable,!client.spectating,let origin=vector("o"),let hit=vector("h"),let weapon=message["w"]as?Int else{return false}
-            let target=(message["target"]as?String).flatMap(UInt16.init),victim=target.flatMap{client.players[$0]}
-            // Hit/origin are physical world points. Victim positions here are
-            // still raw CPed roots; SA-MP offsets are relative to that root,
-            // so converting the victim to renderer feet would add a false1m.
-            guard let bullet=try?NativeSAMPProtocol.bullet(weapon:weapon,origin:origin,hit:hit,target:target,offset:victim.map{hit-$0.position} ?? .zero),client.send(bullet,reliability:7)else{return false}
-            if let target,let damage=weaponDamage?(weapon),let packet=try?NativeSAMPProtocol.damage(taking:false,player:target,amount:damage,weapon:weapon){_=client.send(packet)}
+            let target = (message["target"] as? String).flatMap(UInt16.init)
+            let kind = message["kind"] as? Int ?? (target == nil ? 0 : 1)
+            let generation = client.gameplayGeneration
+            guard let bullet = ordinaryBullet(weapon: weapon, origin: origin, hit: hit, kind: kind, owner: target),
+                  let packet = try? NativeSAMPCombatSync.bullet(bullet), client.send(packet, reliability: 7) else { return false }
+            if kind == 1, bullet.hitType != .none, let target, client.gameplayGeneration == generation,
+               let damage = weaponDamage?(weapon), let report = try? NativeSAMPProtocol.damage(taking:false,player:target,amount:damage,weapon:weapon) {
+                _ = client.send(report)
+            }
             return true
         case "melee":
             guard state == .ready,client.controllable,!client.spectating,let text=message["to"]as?String,let target=UInt16(text),let weapon=message["weapon"]as?Int,let damage=weaponDamage?(weapon),let packet=try?NativeSAMPProtocol.damage(taking:false,player:target,amount:damage,weapon:weapon)else{return false};return client.send(packet)

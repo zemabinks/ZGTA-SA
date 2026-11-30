@@ -519,13 +519,14 @@ final class NativeWeaponState {
                 }
                 if let previous = legacySlotOwners[slot], previous != id {
                     clientZeroAmmoWeapons.remove(previous)
-                    arsenal.drop(previous)
+                    if amount <= 0 { arsenal.drop(previous) }
                 }
                 legacySlotOwners[slot] = id
             }
             if policy == .legacySAMP,amount<=0 {arsenal.drop(id);clientZeroAmmoWeapons.insert(id);accepted=true}
             else {
                 if policy == .originalWorld {accepted=originalGive(id,amount:Double(amount),arsenal:arsenal)}
+                else if policy == .legacySAMP { accepted = arsenal.giveLegacy(id, amount: amount) }
                 else {accepted=arsenal.give(id,amount:Double(max(0,min(9999,amount))))}
                 if accepted{clientZeroAmmoWeapons.remove(id)}}
         case "ammo":
@@ -533,9 +534,13 @@ final class NativeWeaponState {
                 accepted=arsenal.has(id) || clientZeroAmmoWeapons.contains(id)
                 if accepted {arsenal.drop(id);clientZeroAmmoWeapons.insert(id)}
             }
-            else if arsenal.has(id) {accepted=arsenal.setAmmo(id,total:amount)}
+            else if arsenal.has(id) {
+                accepted = arsenal.setAmmo(id, total: amount, maximum: policy == .legacySAMP ? Int(UInt16.max) : 9999)
+            }
             else if clientZeroAmmoWeapons.contains(id) {
-                let selected=arsenal.selectedID;accepted=arsenal.give(id,amount:Double(min(9999,amount)))
+                let selected=arsenal.selectedID
+                if policy == .legacySAMP { accepted = arsenal.giveLegacy(id, amount: min(amount, Int(UInt16.max))) }
+                else { accepted = arsenal.give(id, amount: Double(min(9999, amount))) }
                 _=arsenal.take(selected);if accepted{clientZeroAmmoWeapons.remove(id)}
             }else{accepted=false}
         default:accepted=false
@@ -544,6 +549,7 @@ final class NativeWeaponState {
     }
     @discardableResult func giveClientWeapon(_ id:Int,amount:Int)->Bool {
         guard (1...46).contains(id) else{return false}
+        if policy == .legacySAMP, !NativeOriginalWorldArsenal.legacyGrantAmounts.contains(amount) { return false }
         return applyClientWeaponOperation("give",id:id,amount:amount)
     }
     @discardableResult func resetClientWeapons()->Bool {applyClientWeaponOperation("reset",id:0,amount:0)}

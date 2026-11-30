@@ -183,7 +183,7 @@ final class NativeSAMPClient {
         preciseHealth=100;preciseArmour=0;health=100;armour=0;lastQueuedCar=nil
         resetWeaponReports()
         spawnRequested=false;setState(.spawned);guard gameplayGeneration==epoch else{return false};onSpawn?(info)
-        for (weapon,amount)in info.weapons{guard gameplayGeneration==epoch else{return false};onWeaponCommand?(.give(weapon,min(9999,amount)))}
+        for (weapon,amount)in info.weapons{guard gameplayGeneration==epoch else{return false};onWeaponCommand?(.give(weapon,amount))}
         return true
     }
     /// One trailer per driver packet. Streamed vehicle lifetimes own the links.
@@ -237,8 +237,9 @@ final class NativeSAMPClient {
     func syncWeaponSlots(now: Double, snapshot: () -> [Int: (id: Int, ammo: Int)]?) {
         guard state == .spawned, !spectating, now.isFinite, now >= nextWeaponReport else { return }
         nextWeaponReport = now + Double(weaponMilliseconds) / 1000
-        guard let snapshot = snapshot() else { return }
-        let current = snapshot.mapValues { NativeSAMPProtocol.WeaponSlot(id: $0.id, ammo: $0.ammo) }
+        guard let snapshot = snapshot(), snapshot.values.allSatisfy({ $0.ammo >= 0 }) else { return }
+        // Grants use 32 bits. A slot report can carry only the low 16 bits of the total.
+        let current = snapshot.mapValues { NativeSAMPProtocol.WeaponSlot(id: $0.id, ammo: Int(UInt16(truncatingIfNeeded: $0.ammo))) }
         // Absent slots may hold unsupported server weapons. Forget their old
         // baseline locally; only explicit zero-ammo/empty records go on wire.
         reportedWeaponSlots = reportedWeaponSlots.filter { current[$0.key] != nil }
@@ -448,7 +449,7 @@ final class NativeSAMPClient {
                 guard initialWeaponSkills[update.player] != nil || initialWeaponSkills.count < 1000 else { return }
                 initialWeaponSkills[update.player, default: NativeSAMPProtocol.defaultWeaponSkills][update.index] = update.level
             }
-        case 22:let id=Int(try r.integer(4)),amount=Int(try r.integer(4));guard id<=46,amount<=9999 else{throw NativeSAMPProtocol.Error.invalid};onWeaponCommand?(.give(id,amount))
+        case 22:let id=Int(try r.integer(4)),amount=Int(try r.integer(4));guard id<=46 else{throw NativeSAMPProtocol.Error.invalid};onWeaponCommand?(.give(id,amount))
         case 21:onWeaponCommand?(.reset)
         case 67:let id=Int(try r.integer(4));guard id<=46 else{throw NativeSAMPProtocol.Error.invalid};onWeaponCommand?(.select(id))
         case 145:let id=Int(try r.integer(1)),amount=Int(try r.integer(2));guard id<=46 else{throw NativeSAMPProtocol.Error.invalid};onWeaponCommand?(.ammo(id,amount))
