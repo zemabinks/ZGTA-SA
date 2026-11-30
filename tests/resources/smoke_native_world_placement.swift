@@ -57,5 +57,56 @@ import simd
         rejected { try NativeWorldPlacement.readDefinitions(source("objs\n123, model_a, other, 20, 0\nend"), path: "duplicate.ide", into: &definitions, parents: &parents) }
         print("PASS text IDE/IPL bounds, timed definitions, signed rotation, interior flags and LOD integrity")
         try StreamPlacementCheck.fixtures()
+        try SectorIndexChecks.run()
+    }
+}
+
+/// Compile the geographic reader's actual group selection and model-overlap
+/// guard with authored headers. No ISO, installed resource or simulator needed.
+private enum SectorIndexChecks {
+    private enum Failure: Error { case invalid }
+    static func fail(_ reason: String) -> Error { Failure.invalid }
+    enum Section {
+        typealias Cell = Int
+        struct Source { let sourcePath: String; let originalSlot: Int }
+    }
+    static let path = "data/maps/la/lae.ipl", adjacentPath = "data/maps/la/lae2.ipl", centralPath = "data/maps/la/lan.ipl"
+    static let centralArrival = 1
+    static let legacyGroups = [path, adjacentPath, centralPath].sorted()
+    static let maxPlacements = 256
+    struct Header {
+        let placementGroups: [String]?
+        var modelSourceIDs: [Int:String] = [:]
+    }
+    // PLACEMENT_GROUPS
+
+    static func choose(_ primary: Header?, _ value: Header, _ validatedGroups: PlacementGroups?) throws -> PlacementGroups {
+        let secondary = primary != nil
+        // SELECT_PLACEMENT_GROUPS
+        return sourceGroups
+    }
+    static func verify(_ ids: Set<Int>, _ shared: [Int], _ primary: Header) throws {
+        // CHECK_MODEL_OVERLAP
+    }
+
+    static func run() throws {
+        let root = Header(placementGroups: legacyGroups)
+        let empty = Header(placementGroups: nil)
+        let cached = try choose(nil, root, nil)
+        let reopened = try choose(root, empty, cached)
+        precondition(reopened.valid(.init(sourcePath: "lae_stream1.ipl", originalSlot: 1)))
+        let changed = Header(placementGroups: (legacyGroups + ["data/maps/vegas/test.ipl"]).sorted())
+        let updated = try choose(changed, empty, cached)
+        precondition(updated.valid(.init(sourcePath: "test_stream0.ipl", originalSlot: 1)))
+        let invalid = Header(placementGroups: legacyGroups + ["data/maps/other/bad.ipl"])
+        precondition((try? choose(invalid, empty, cached)) == nil && (try? choose(nil, invalid, cached)) == nil)
+        let models = Dictionary(uniqueKeysWithValues: (0..<8000).map { ($0, "fixture") })
+        let base = Header(placementGroups: nil, modelSourceIDs: models)
+        for ids: Set<Int> in [[], [8000], Set(8000..<8100)] { try verify(ids, [], base) }
+        for overlap in [0, 3999, 7999] {
+            precondition((try? verify([9000, overlap], [], base)) == nil)
+        }
+        precondition((try? verify([9998, 9999], Array(repeating: 0, count: 255), base)) == nil)
+        print("PASS secondary world indexes, stale group cache and overlapping model rejection")
     }
 }

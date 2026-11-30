@@ -49,7 +49,7 @@ Keep Terminal open and open **http://127.0.0.1:8766/** in a compatible browser. 
 
 ZGTA:SA's own server, external SA-MP/open.mp servers, and the original **play.samp.directory** service are **different multiplayer worlds**. They do not automatically share players. The aim is accurate cross-platform representation **when players are actually connected to the same supported server**.
 
-Read [Host or join multiplayer](docs/MULTIPLAYER.md) before trying mixed browser/iOS or external-server sessions. Vehicle seats, custom content and complete visual parity are still active development targets.
+On our test open.mp server, the native 0.3.7 and 0.3.DL clients can receive a weapon, fire it, and keep its remaining ammunition when switching weapons. See the [hosting and joining guide](docs/MULTIPLAYER.md) and [server compatibility results](docs/development/SERVER_COMPATIBILITY.md) for tested configurations and remaining limits.
 
 ## Source, safety and credits
 

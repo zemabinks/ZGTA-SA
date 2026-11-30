@@ -48,13 +48,43 @@ do {
             w.integer(17,size:2);w.integer(0,size:1);w.integer(105,size:4)
             if version == .dl { w.integer(0,size:4) }
             w.vector(SIMD3(10,20,31));w.float(0);w.integer(0,size:4)
-            for _ in 0..<6 { w.integer(0,size:1) }
+            w.integer(4, size: 1)
+            for index in 0..<11 { w.integer(UInt32(index * 100), size: 2) }
+        }
+        let expectedSkills: [UInt16] = [0,100,200,300,400,500,600,700,800,900,999]
+        check(visible.first?.weaponSkills == expectedSkills, "Streamed player lost its server skills on the way to presentation")
+        var changedSkills = expectedSkills
+        changedSkills[3] = 740
+        try rpc(client, 34) { w in w.integer(17,size:2); w.integer(3,size:4); w.integer(740,size:2) }
+        check(visible.first?.weaponSkills == changedSkills && client.localWeaponSkills.isEmpty,
+              "Remote skill RPC changed a different player or failed to publish the stationary actor")
+        // A partially delivered style/skill list must never replace a live actor.
+        let validPrefix = payload { w in
+            w.integer(17,size:2); w.integer(2,size:1); w.integer(7,size:4)
+            if version == .dl { w.integer(0,size:4) }
+            w.vector(.zero); w.float(180); w.integer(0,size:4)
+        }
+        let tail = payload { w in w.integer(4,size:1); for _ in 0..<11 { w.integer(501,size:2) } }
+        for bits in [1,7,8,16,48,167,176,183] {
+            var partial = validPrefix
+            partial.bytes(tail.data, bits: bits)
+            do { try client.receive(NativeSAMPProtocol.rpc(32, partial)); preconditionFailure("Partial skill tail accepted") }
+            catch NativeSAMPProtocol.Error.invalid {}
+            check(visible.first?.weaponSkills == changedSkills && client.players[17]?.skin == 105,
+                  "Failed stream-in partially replaced existing actor")
         }
         for action: UInt32 in [1,0,10,1] {
             try client.receive(remoteFoot(17,SIMD3(10,20,31),action:action))
             check(visible.first?.crouching == (action==1) && visible.first?.swimState == 0,
                   "Original SA-MP foot state did not preserve duck, or turned an unrelated server action into swimming")
         }
+        check(visible.first?.weaponSkills == changedSkills, "On-foot sync erased a server-owned skill")
+        try rpc(client,163) { $0.integer(17,size:2) }
+        try rpc(client, 34) { w in w.integer(17,size:2); w.integer(3,size:4); w.integer(7,size:2) }
+        check(client.players[17] == nil && visible.isEmpty, "Offstream skill update recreated a player")
+        try client.receive(NativeSAMPProtocol.rpc(32, validPrefix))
+        check(visible.first?.weaponSkills == [UInt16](repeating: 999, count: 11),
+              "Compact restream inherited the departed actor's skills")
         try rpc(client,163) { $0.integer(17,size:2) }
         let verified = NativeSAMPClient.Player(id: 1, name: "Verified", skin: 105)
         let missing = NativeSAMPClient.Player(id: 2, name: "Missing", skin: 195)
@@ -258,6 +288,31 @@ for version in [NativeSAMPProtocol.Version.v037,.dl]{
         w.integer(12,size:1);w.integer(10,size:1);w.float(0.008)
     }
     check(client.roster==[7:"Local_QA"] && presence.last==1,"Local identity missing/duplicated")
+    let defaults = [UInt16](repeating: 999, count: 11)
+    func localSkills() -> [[UInt16]] {
+        events.filter { $0["t"] as? String == "weaponSkills" }.compactMap { $0["levels"] as? [UInt16] }
+    }
+    check(localSkills() == [defaults] && client.localWeaponSkills == defaults, "InitGame omitted initial local skills")
+    let skillPacket = payload { w in w.integer(7,size:2); w.integer(6,size:4); w.integer(201,size:2) }
+    try client.receive(NativeSAMPProtocol.rpc(34, skillPacket))
+    var expected = defaults
+    expected[6] = 201
+    check(localSkills().last == expected && client.localWeaponSkills == expected, "Local skill RPC did not reach gameplay")
+    try client.receive(NativeSAMPProtocol.rpc(34, skillPacket))
+    check(localSkills().count == 2, "Duplicate skill update republished the same local state")
+    for bits in [0,1,16,32,48,63,65] {
+        var malformed = NativeSAMPProtocol.Writer()
+        malformed.bytes(skillPacket.data, bits: min(bits,64))
+        if bits == 65 { malformed.bit(true) }
+        do { try client.receive(NativeSAMPProtocol.rpc(34, malformed)); preconditionFailure("Incorrectly sized skill RPC accepted") }
+        catch NativeSAMPProtocol.Error.invalid {}
+        check(client.localWeaponSkills == expected && localSkills().count == 2, "Malformed RPC changed local state")
+    }
+    for (player, index) in [(UInt32(65535), UInt32(6)), (7, 11), (7, UInt32.max)] {
+        do { try rpc(client, 34) { w in w.integer(player,size:2); w.integer(index,size:4); w.integer(12,size:2) }; preconditionFailure("Invalid skill identity accepted") }
+        catch NativeSAMPProtocol.Error.invalid {}
+    }
+    check(client.players.isEmpty && client.localWeaponSkills == expected, "Bad skill index or player escaped admission")
     let beforeSpawnPosition=teleports.count
     try rpc(client,19){$0.float(180)}
     check(teleports.count==beforeSpawnPosition && events.last?["t"]as?String=="facing",
@@ -289,6 +344,7 @@ for version in [NativeSAMPProtocol.Version.v037,.dl]{
     check(presence.last==2 && client.players.isEmpty,"137-only roster included an origin actor or missed full presence")
     client.disconnect()
     check(client.roster.isEmpty && client.players.isEmpty,"Transport reset retained roster/entities")
+    check(client.localWeaponSkills.isEmpty && localSkills().last == [], "Transport reset retained local skill state")
 }
 for z:Float in [-100,0,9.8203125,1006.171875,1051.53125]{
     let feet=SIMD3<Float>(12,34,z),root=NativeSAMPPedCoordinates.root(feet)

@@ -41,6 +41,23 @@ enum NativeISOWeaponModels {
         let animationGroup: String
         let slot: Int
         let skill: Int
+        let requiredStat: Int
+
+        /// The two machine pistols share a skill, as do rifle and sniper.
+        /// Some guns have only a standard row, even at either end of the scale.
+        static func playerProfile(in rows: [Firearm], levels: [UInt16]) -> Firearm? {
+            guard let standard = rows.first(where: { $0.skill == 1 }) else { return nil }
+            let index: Int
+            switch standard.id {
+            case 22...31: index = standard.id - 22
+            case 32: index = 6
+            case 33, 34: index = 10
+            default: return standard
+            }
+            guard levels.count == 11 else { return standard }
+            let stat = Int(min(999, levels[index]))
+            return rows.filter { $0.skill < 3 && $0.requiredStat <= stat }.max { $0.skill < $1.skill } ?? standard
+        }
         let range: Float
         let offset: SIMD3<Float>
         let capacity: Int
@@ -333,6 +350,7 @@ enum NativeISOWeaponModels {
                   let id = weaponByModel[modelID], installed.contains(id), fields[2] == "INSTANT_HIT",
                   let model = names[id] else { continue }
             guard fields.count >= 26, let skill = Int(fields[14]), (0...3).contains(skill),
+                  let requiredStat = Int(fields[15]), (0...Int(UInt16.max)).contains(requiredStat),
                   let slot = Int(fields[7]), (1..<13).contains(slot),
                   let range = Float(fields[4]), (1...500).contains(range),
                   let capacity = Int(fields[9]), (1...9_999).contains(capacity),
@@ -351,7 +369,7 @@ enum NativeISOWeaponModels {
                 throw invalid
             }
             let name = fields[1].split(separator: "_").map { $0.capitalized }.joined(separator: " ")
-            rows[id, default: []].append(.init(id: id, name: name, model: model, animationGroup: String(fields[8]), slot: slot, skill: skill, range: range,
+            rows[id, default: []].append(.init(id: id, name: name, model: model, animationGroup: String(fields[8]), slot: slot, skill: skill, requiredStat: requiredStat, range: range,
                                                offset: SIMD3(x, y, z), capacity: capacity, damage: damage, accuracy: accuracy,
                                                loopFrames: SIMD3(start, end, fire), crouchFrames: SIMD3(crouchStart, crouchEnd, crouchFire),
                                                breakoutFrame: breakout, moveSpeed: moveSpeed, flags: flags))

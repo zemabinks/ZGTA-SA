@@ -122,15 +122,16 @@ class ClassOwner{
         for ammo in [50,0,0]{w.integer(UInt32(ammo),size:4)}
         return w
     }
-    static func initialize(_ client:NativeSAMPClient)throws{
+    static func initialize(_ client:NativeSAMPClient, expectedState: NativeSAMPClient.State = .selecting, beforeInit: (() throws -> Void)? = nil)throws{
         client.connect(automaticPolling:false)
         var accept=Data(repeating:0,count:13);accept[0]=34;try client.receive(accept)
+        try beforeInit?()
         try rpc(client,139){w in
             for _ in 0..<4{w.bit(false)};w.float(0);w.bit(false);w.float(0)
             for _ in 0..<3{w.bit(false)};w.integer(2,size:4);w.integer(7,size:2);w.bit(false);w.integer(0,size:4)
             w.integer(12,size:1);w.integer(10,size:1);w.float(0.008)
         }
-        try check(client.state == .selecting,"Actual InitGame/requestClass did not select")
+        try check(client.state == expectedState,"Unexpected state after InitGame")
     }
     static func classReply(_ client:NativeSAMPClient,_ row:NativeSAMPProtocol.Writer)throws{
         try rpc(client,128){w in w.integer(1,size:1);w.bytes(row.data)}
@@ -263,6 +264,28 @@ class ClassOwner{
         try classReply(client,spawn(version,skin:7));ui.legacyClassSkin=nil
         let beforeCancel=ui.presents;cancelled.finishDismiss()
         try check(ui.presents==beforeCancel && ui.presentedViewController==nil,"Cancelled selection returned from stale dismissal")
+        try initialize(client, beforeInit: {
+            try rpc(client,34){w in w.integer(8,size:2); w.integer(0,size:4); w.integer(1,size:2)}
+            for value: UInt32 in [10,200] {
+                try rpc(client,34){w in w.integer(7,size:2); w.integer(0,size:4); w.integer(value,size:2)}
+            }
+            try rpc(client,34){w in w.integer(7,size:2); w.integer(2,size:4); w.integer(753,size:2)}
+        })
+        var initial = [UInt16](repeating: 999, count: 11)
+        initial[0] = 200; initial[2] = 753
+        let skills = events.filter { $0["t"] as? String == "weaponSkills" }
+        try check(skills.last?["levels"] as? [UInt16] == initial, "Server skill updates before InitGame were lost or attributed to the wrong player")
+        try initialize(client)
+        try check(events.last(where: { $0["t"] as? String == "weaponSkills" })?["levels"] as? [UInt16] == [UInt16](repeating: 999, count: 11),
+                  "New session inherited another generation's skill updates")
+        // An observer may disconnect on InitGame's initial skill snapshot.
+        let beforeRequest = RecordedTransport.rpcIDs.filter { $0 == 128 }.count
+        adapter.onEvent = { event in
+            if event["t"] as? String == "weaponSkills", let levels = event["levels"] as? [UInt16], !levels.isEmpty { client.disconnect() }
+        }
+        try initialize(client, expectedState: .stopped)
+        try check(client.state == .stopped && RecordedTransport.rpcIDs.filter { $0 == 128 }.count == beforeRequest,
+                  "A reentrant skill callback issued a stale class request")
         // HISTORICAL_PRESENTATION_CHECK
         client.disconnect()
     }

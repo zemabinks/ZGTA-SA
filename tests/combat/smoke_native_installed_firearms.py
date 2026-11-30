@@ -60,6 +60,7 @@ def main():
     body = constants + declaration(model, '    struct Firearm {')
     body += '\n' + declaration(model, '    static func decodeFirearms(')
     bind = declaration(renderer, '    private func installOriginalFirearmAnimations(').replace('private func', 'func', 1)
+    bind += '\n'+declaration(renderer,'    private func installedPlayerFirearm(')+'\n'+declaration(renderer,'    func applyInstalledWeaponSkills(')
     profile = (ROOT/'ios/App/NativeGunAnimation.swift').read_text()
     locomotion = (ROOT/'ios/App/NativeFootLocomotion.swift').read_text()
     attachment = (ROOT/'ios/App/NativeWeaponAttachment.swift').read_text()

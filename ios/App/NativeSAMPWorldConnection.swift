@@ -179,6 +179,9 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
             self.pendingServerEnter=(id,seat,self.client.gameplayGeneration,false);self.flushServerEnter()
         }
         client.onExit = { [weak self]in self?.pendingServerEnter=nil;self?.onEvent?(["t":"exitForced"]) }
+        client.onLocalWeaponSkills = { [weak self] levels in
+            self?.onEvent?(["t": "weaponSkills", "levels": levels])
+        }
         client.onWeaponCommand = { [weak self] command in
             var event:[String:Any]=["t":"weapon"]
             switch command{case .give(let id,let amount):event.merge(["action":"give","id":id,"amount":amount]){_,new in new}
@@ -241,6 +244,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 // SA-MP special action 1 is a detected on-foot duck. Other SA-MP
                 // action numbers have different meanings in the browser protocol.
                 row.crouching = vehicleID == nil && p.action == 1
+                row.weaponSkills = p.weaponSkills
                 if passengerSeat == nil { row.kit = vehicle?.flightKit }
                 if let passengerSeat {
                     row.ridingVehicleID = vehicleID.map(String.init)

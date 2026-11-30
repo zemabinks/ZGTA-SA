@@ -331,6 +331,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var skeletalLibrary: NativeSkeletalAnimationLibrary?
     private var footDefinitions: NativeFootAnimationDefinitions?
     private var footWeaponDefinitions: [Int: NativeFootWeaponAnimation] = [:]
+    private var installedWeaponAnimations: [Int: [Int: NativeFootWeaponAnimation]] = [:]
+
+    private var standardFootWeaponDefinitions: [Int: NativeFootWeaponAnimation] {
+        var result = footWeaponDefinitions
+        for (id, animations) in installedWeaponAnimations { result[id] = animations[1] }
+        return result
+    }
     private var meleeDefinitions:NativeMeleeDefinitions?
     private let meleeInput=NativeMeleeInput()
     private var meleeClock:Double=0
@@ -399,6 +406,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         var flight:NativeFlightAnimation.Frame?
         var identity:String?
         var ownFoot:Bool
+        var weaponSkill: Int?
         var seatedDriver = false
         var seatedPassenger = false
         var remoteSeat: Int?
@@ -1149,6 +1157,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             // Protection is current metadata, independent of buffered motion
             // and the sender clock used to suppress duplicate pose samples.
             presented.passive=player.passive
+            presented.weaponSkills = player.weaponSkills
             return presented
         }
     }
@@ -1873,6 +1882,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedWalkAvatar = nil
         installedSection = nil
         weaponMuzzleCatalog = nil
+        installedWeaponAnimations.removeAll()
         footWeaponDefinitions.removeAll()
         minigunBarrel = NativeMinigunBarrel()
         riderDefinitions = nil
@@ -2026,6 +2036,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             weaponMuzzleCatalog = .init(standard: firearmDefinitions.filter { $0.skill == 1 }, variants: firearmDefinitions)
         }
         installOriginalFirearmAnimations(section.installedFirearms)
+        remoteFootAnimations.removeAll()
         if let tracks = section.originalTrainTracks { groundVehicle?.useInstalledTracks(tracks) }
         groundVehicle?.setInstalledRoadVehicles(section.roadCars.compactMapValues(\.physics))
         groundVehicle?.installedDrivingCoverage = { [weak self] point in
@@ -2352,13 +2363,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 rightHand:actor.transform(bone:24,in:pose),leftHand:actor.transform(bone:34,in:pose),visible:frame.handWeaponVisible)
         }
         return NativeWeaponMuzzle.sample(weapon:weapon,left:left,feet:shotFeet,
-            definition:weaponMuzzleCatalog?.definition(weapon:weapon),pose:source)
+            definition:weaponMuzzleCatalog?.definition(weapon:weapon,skill:footWeaponDefinitions[weapon]?.skill),pose:source)
     }
     /// Capture before inventory consumption can change the selected weapon or
     /// readiness. The accepted marker later resolves this immutable snapshot.
     func captureLocalShot(weapon:Int,left:Bool,range:Float,pellets:Int,accuracy:Double,damage:Double,
                           muzzle:NativeWeaponMuzzle.Sample,barrelClear:Bool)->NativeLocalShots.Input? {
-        guard NativeLocalShots.weapons.contains(weapon),!driving,let frame=gameCameraFrame,let definition=weaponMuzzleCatalog?.definition(weapon:weapon),
+        guard NativeLocalShots.weapons.contains(weapon),!driving,let frame=gameCameraFrame,let definition=weaponMuzzleCatalog?.definition(weapon:weapon,skill:footWeaponDefinitions[weapon]?.skill),
               footWeaponDefinitions[weapon]?.use=="gun" else{return nil}
         let forward=frame.target-frame.source
         guard simd_length_squared(forward)>0 else{return nil}
@@ -2435,7 +2446,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         ordinaryShotEffects.particles=particleEffects;ordinaryShotEffects.eye=SIMD3<Double>(audioEar)
         weaponFlashes.fire(identity:"own",weapon:input.weapon,left:left,
-            twin:weaponMuzzleCatalog?.definition(weapon:input.weapon)?.twin == true,
+            twin:weaponMuzzleCatalog?.definition(weapon:input.weapon,skill:footWeaponDefinitions[input.weapon]?.skill)?.twin == true,
             at:weaponFlashTime,model:pedModels[String(localSkin)],ready:weaponFlashReady(input.weapon))
         beforePellets()
         for (index,pellet)in frame.pellets.prefix(5).enumerated() {
@@ -2875,17 +2886,40 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         func loop(_ frames: SIMD3<Int32>) -> NativeFootWeaponAnimation.Loop {
             .init(start: Double(frames.x) / 30, end: Double(frames.y) / 30, fire: Double(frames.z) / 30)
         }
+        installedWeaponAnimations.removeAll()
         for (id, variants) in firearms {
-            guard let row = variants.first(where: { $0.skill == 1 }),
-                  let clips = row.animationClips(duration: { library.duration(of: $0) }) else { continue }
-            footWeaponDefinitions[id] = .init(id: id, loop: loop(row.loopFrames), crouched: loop(row.crouchFrames),
-                twin: row.twin, arm: row.flags & 2 != 0, reloads: row.flags & 0x1000 != 0, through: false,
-                moveSpeed: row.moveSpeed, breakout: Double(row.breakoutFrame) / 30,
-                clips: clips.mapValues(Optional.some), flags: ["firstPerson": row.firstPerson,
-                    "arm": row.flags & 0x0002 != 0, "heavy": row.flags & 0x0200 != 0,
-                    "moveAim": row.flags & 0x0010 != 0, "moveFire": row.flags & 0x0020 != 0],
-                use: "gun", aims: row.supportsAim)
+            for row in variants where row.skill < 3 {
+                guard let clips = row.animationClips(duration: library.duration(of:)) else { continue }
+                installedWeaponAnimations[id, default: [:]][row.skill] = .init(
+                    id: id, skill: row.skill, loop: loop(row.loopFrames), crouched: loop(row.crouchFrames),
+                    twin: row.twin, arm: row.flags & 2 != 0, reloads: row.flags & 0x1000 != 0, through: false,
+                    moveSpeed: row.moveSpeed, breakout: Double(row.breakoutFrame) / 30,
+                    clips: clips.mapValues(Optional.some), flags: ["firstPerson": row.firstPerson,
+                        "arm": row.flags & 0x0002 != 0, "heavy": row.flags & 0x0200 != 0,
+                        "moveAim": row.flags & 0x0010 != 0, "moveFire": row.flags & 0x0020 != 0],
+                    use: "gun", aims: row.supportsAim)
+            }
+            footWeaponDefinitions[id] = installedWeaponAnimations[id]?[1]
         }
+    }
+
+    private func installedPlayerFirearm(_ id: Int, levels: [UInt16]) -> NativeISOWeaponModels.Firearm? {
+        guard let rows = installedSection?.installedFirearms[id],
+              let profile = NativeISOWeaponModels.Firearm.playerProfile(in: rows, levels: levels),
+              let animations = installedWeaponAnimations[id] else { return nil }
+        return animations[profile.skill] != nil ? profile : rows.first { $0.skill == 1 && animations[1] != nil }
+    }
+
+    func applyInstalledWeaponSkills(_ levels: [UInt16]) -> [NativeISOWeaponModels.Firearm] {
+        var changes: [NativeISOWeaponModels.Firearm] = []
+        for id in installedWeaponAnimations.keys {
+            guard let row = installedPlayerFirearm(id, levels: levels),
+                  row.skill != footWeaponDefinitions[id]?.skill,
+                  let animation = installedWeaponAnimations[id]?[row.skill] else { continue }
+            footWeaponDefinitions[id] = animation
+            changes.append(row)
+        }
+        return changes
     }
 
     func playInstalledReload() -> Bool {
@@ -5225,10 +5259,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     private func emitRemoteFootShots(_ frame:NativeFootAnimation.Frame,player:RemotePlayer,
-                                     actor:NativeSkeletalActor,pose:NativeSkeletalActor.Pose?,feet:SIMD3<Float>) {
+                                     actor:NativeSkeletalActor,pose:NativeSkeletalActor.Pose?,feet:SIMD3<Float>,skill:Int?) {
         let weapon=player.weapon
         guard footWeaponDefinitions[weapon]?.use == "gun",!frame.shots.isEmpty,
-              let definition=weaponMuzzleCatalog?.definition(weapon:weapon)else{return}
+              let definition=weaponMuzzleCatalog?.definition(weapon:weapon,skill:skill)else{return}
         let body=Self.translation(feet)*Self.rotationZ(-player.heading)
         let ready=heldWeaponMeshReady(weapon)
         let source=pose.map{NativeWeaponMuzzle.Pose(weapon:weapon,feet:feet,actorToWorld:body,
@@ -5488,7 +5522,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             guard (response as? HTTPURLResponse)?.statusCode==200,let data,
                   let catalog=try? NativeWeaponMuzzle.Catalog(data:data) else{return}
             DispatchQueue.main.async { [weak self] in
-                guard let self,self.fixedCJSourceIdentity()==modelSource,self.modelIndexToken==modelToken else{return}
+                guard let self,self.fixedCJSourceIdentity()==modelSource,self.modelIndexToken==modelToken,self.installedSection == nil else{return}
                 self.weaponMuzzleCatalog=catalog
             }
         }.resume()
@@ -5512,8 +5546,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             guard let data,(response as? HTTPURLResponse)?.statusCode == 200,
                   let definitions = try? NativeFootWeaponAnimation.load(data:data) else { return }
             DispatchQueue.main.async { [weak self] in
-                guard let self,self.fixedCJSourceIdentity()==modelSource,self.modelIndexToken==modelToken else{return}
+                guard let self,self.fixedCJSourceIdentity()==modelSource,self.modelIndexToken==modelToken,self.installedSection == nil else{return}
                 self.footWeaponDefinitions = definitions
+                self.remoteFootAnimations.removeAll()
             }
         }.resume()
         NativeResourceTransport.dataTask(with:server.path("game/native/melee.json")) { [weak self] data,response,_ in
@@ -7537,9 +7572,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         var nextShotVehicles:[LocalShotVehicleFrame]=[]
         var nextShotOccupants:[String:[LocalShotOccupantFrame]]=[:]
         func appendPed(_ name:String,_ at:SIMD3<Float>,_ heading:Float,_ pitch:Float,_ clip:String,_ elapsed:Double,_ weapon:Int,
-                       pose:NativeSkeletalActor.Pose? = nil,transform:simd_float4x4? = nil,original:Bool = false,flight:NativeFlightAnimation.Frame? = nil,identity:String? = nil,ownFoot:Bool = false,seatedDriver:Bool = false,seatedPassenger:Bool = false,remoteSeat:Int? = nil,hostedNPC:UInt16? = nil,actorFire:Bool = false,actorFireLowered:Bool = false,canopySamples:[NativeFlightAnimation.Canopy?] = [],trafficOccupant:(id:UInt16,generation:UInt64,seat:Int,skin:Int,dead:Bool)? = nil,trafficArrival:(serial:UInt64,id:UInt16,generation:UInt64)? = nil,shotSeat:(car:String,target:String)? = nil) {
+                       pose:NativeSkeletalActor.Pose? = nil,transform:simd_float4x4? = nil,original:Bool = false,flight:NativeFlightAnimation.Frame? = nil,identity:String? = nil,ownFoot:Bool = false,weaponSkill:Int? = nil,seatedDriver:Bool = false,seatedPassenger:Bool = false,remoteSeat:Int? = nil,hostedNPC:UInt16? = nil,actorFire:Bool = false,actorFireLowered:Bool = false,canopySamples:[NativeFlightAnimation.Canopy?] = [],trafficOccupant:(id:UInt16,generation:UInt64,seat:Int,skin:Int,dead:Bool)? = nil,trafficArrival:(serial:UInt64,id:UInt16,generation:UInt64)? = nil,shotSeat:(car:String,target:String)? = nil) {
             let occurrence = actorOverrides.count
-            actorOverrides.append(.init(pose:pose,transform:transform,original:original,flight:flight,identity:identity,ownFoot:ownFoot,seatedDriver:seatedDriver,seatedPassenger:seatedPassenger,remoteSeat:remoteSeat,hostedNPC:hostedNPC,actorFire:actorFire,actorFireLowered:actorFireLowered,canopySamples:canopySamples,trafficOccupant:trafficOccupant,trafficArrival:trafficArrival,shotSeat:shotSeat))
+            actorOverrides.append(.init(pose:pose,transform:transform,original:original,flight:flight,identity:identity,ownFoot:ownFoot,weaponSkill:weaponSkill,seatedDriver:seatedDriver,seatedPassenger:seatedPassenger,remoteSeat:remoteSeat,hostedNPC:hostedNPC,actorFire:actorFire,actorFireLowered:actorFireLowered,canopySamples:canopySamples,trafficOccupant:trafficOccupant,trafficArrival:trafficArrival,shotSeat:shotSeat))
             modelInstances.append((name,at,heading,pitch,clip,elapsed,weapon,nil,occurrence))
         }
         if driving,isPassenger,!legacySpectating,let seat=passengerSeat,let frame=passengerFrame,
@@ -7743,11 +7778,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 var flight:NativeFlightAnimation.Frame?
                 var canopySamples:[NativeFlightAnimation.Canopy?] = []
                 var handWeapon=player.weapon
+                let skill = installedPlayerFirearm(player.weapon, levels: player.weaponSkills)?.skill
                 if let actor=skeletalActors[name],let library=skeletalLibrary,let style=footStyle(for:name,library:library) {
                     let animator:NativeRemoteFootAnimation
                     if let cached=remoteFootAnimations[player.id],cached.0==name {animator=cached.1}
                     else {
-                        animator=NativeRemoteFootAnimation(library:library,style:style,weapons:footWeaponDefinitions)
+                        animator=NativeRemoteFootAnimation(library:library,style:style,weapons:standardFootWeaponDefinitions)
                         humanShots.clearStrike(player.id)
                         remoteFootAnimations[player.id]=(name,animator)
                     }
@@ -7760,7 +7796,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                             down:$0.down != 0,life:Double($0.life))})
                     let state=NativeRemoteFootAnimation.Snapshot(position:SIMD3<Double>(footPosition),heading:Double(player.heading),
                         velocity:SIMD3<Double>(player.velocity),movement:Double(player.movementRatio),airborne:player.airborne,crouching:player.crouching,
-                        weapon:player.weapon,aim:player.aim.map(Double.init),action:player.action,shots:player.shotCount,life:Double(player.life),
+                        weapon:player.weapon,weaponAnimation:skill.flatMap { installedWeaponAnimations[player.weapon]?[$0] },aim:player.aim.map(Double.init),action:player.action,shots:player.shotCount,life:Double(player.life),
                         armour:Double(player.armour),down:player.down,paused:player.paused,pitch:Double(player.pitch),roll:Double(player.roll),script:player.scriptAnimation,
                         nearFlooredTarget:groundContext,struck:humanShots.recentStrike(player.id,at:riderTime).map{
                             .init(weapon:$0.weapon,origin:$0.origin,piece:$0.piece,atMilliseconds:$0.atMilliseconds)
@@ -7781,11 +7817,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         ordinaryShotEffects.particles=particleEffects
                         ordinaryShotEffects.blood(at:SIMD3<Double>(SIMD3(world.x,world.y,world.z)),direction:SIMD3(0,0,1),count:40)
                     }
-                    emitRemoteFootShots(frame,player:player,actor:actor,pose:pose,feet:footPosition)
+                    emitRemoteFootShots(frame,player:player,actor:actor,pose:pose,feet:footPosition,skill:skill)
                     }
                 }
                 if (10...16).contains(player.action & 63) || (20...25).contains(player.action & 63) { handWeapon=0 }
-                appendPed(name,footPosition,player.heading,player.pitch,player.animation,riderTime-player.animationStarted,handWeapon,pose:pose,original:original,flight:flight,identity:player.id,actorFire:player.burning,actorFireLowered:player.life<=0,canopySamples:canopySamples)
+                appendPed(name,footPosition,player.heading,player.pitch,player.animation,riderTime-player.animationStarted,handWeapon,pose:pose,original:original,flight:flight,identity:player.id,weaponSkill:skill,actorFire:player.burning,actorFireLowered:player.life<=0,canopySamples:canopySamples)
                 continue
             }
             let context=remoteVehicleDrawContext(name:name,player:player)
@@ -7909,7 +7945,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             if let current=ambientAnimations[npc.id],current.identity==identity{animator=current.animation}
             else{
                 guard let style = footStyle(for: name, library: library) else { continue }
-                animator=NativeAmbientPedestrianAnimation(library:library,style:style,weapons:footWeaponDefinitions)
+                animator=NativeAmbientPedestrianAnimation(library:library,style:style,weapons:standardFootWeaponDefinitions)
                 ambientAnimations[npc.id]=(identity,animator)
             }
             let destination=NativeTrafficRiderHandoff.Destination(id:npc.id,generation:npc.generation)
@@ -8368,6 +8404,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             let heldWeapon = NativeWeaponAttachment.selectedWeapon(weapon,swimming:false,
                 jetpackFlying:queued?.identity == "own" && personalFlight.flying,
                 armWeapon:footWeaponDefinitions[weapon]?.flags?["arm"] == true)
+            let heldSkill = queued?.ownFoot == true ? footWeaponDefinitions[heldWeapon]?.skill : queued?.weaponSkill
+            let heldMuzzle = weaponMuzzleCatalog?.definition(weapon:heldWeapon,skill:heldSkill)
             if let identity=queued?.identity{weaponFlashes.select(identity:identity,weapon:heldWeapon,model:name)}
             let rightHand:simd_float4x4?
             if let pose,let actor=skeletalActors[name] {
@@ -8388,7 +8426,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         try section.encodeWeaponFlash(heldWeapon, encoder: encoder, matrix: matrix,
                             transform: transform * attachment, opacity: opacity)
                     }
-                    if weaponMuzzleCatalog?.definition(weapon:heldWeapon)?.twin == true, let pose,
+                    if heldMuzzle?.twin == true, let pose,
                        let actor = skeletalActors[name], let left = actor.transform(bone:34,in:pose) {
                         try section.encodeHeldWeapon(heldWeapon, encoder: encoder, matrix: matrix,
                             transform: transform * left * NativeWeaponMuzzle.attachment(left:true), opacity: opacity)
@@ -8409,7 +8447,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                      encoder: encoder,tint:SIMD4(1,1,1,opacity))
                 drawWeaponFlash(name:weaponName,identity:queued?.identity,weapon:heldWeapon,left:false,
                     transform:transform*attachment,matrix:matrix,encoder:encoder)
-                if weaponMuzzleCatalog?.definition(weapon:heldWeapon)?.twin == true,let pose,
+                if heldMuzzle?.twin == true,let pose,
                    let actor=skeletalActors[name],let left=actor.transform(bone:34,in:pose) {
                     draw(mesh:pistol,cellSize:128,matrix:matrix*transform*left*NativeWeaponMuzzle.attachment(left:true),
                         encoder:encoder,tint:SIMD4(1,1,1,opacity))

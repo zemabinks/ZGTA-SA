@@ -91,7 +91,7 @@ enum NativeISOGeographicSection {
     // Source runway floor spans the gap between the eastern coverage circles.
     private static let runwayMidfield = Section.Cell(center: SIMD3(1875, -2493.902, 12.5546875), radius: 108)
 
-    private struct PlacementGroups {
+    struct PlacementGroups {
         private let byStem: [String: String]
         let paths: [String]
 
@@ -3013,6 +3013,7 @@ enum NativeISOGeographicSection {
                              onMissingExtension: ((Error) -> Void)?) throws -> Section.Region {
         guard NativeResourceManifest.validDigest(id), primary.adjacentReceiptID == id, primary.cells == [cell] else { throw fail("Invalid adjacent cell reference.") }
         var restored = primary
+        var validatedGroups: PlacementGroups?
         let sectors = try linkedSectors(ids: [id] + primary.additionalReceiptIDs, packs: primary.sectorPacks)
         let dictionaries = primary.exteriorTileStartIndex == nil ? nil : TextureDictionaryCache()
         var coverage = CoverageMerge(primary)
@@ -3041,9 +3042,13 @@ enum NativeISOGeographicSection {
                             _ = fcntl(input.fileDescriptor, F_RDADVISE, &advice)
                         }
                     }
+                    if validatedGroups == nil {
+                        validatedGroups = try PlacementGroups(primary.placementGroups ?? legacyGroups)
+                    }
                     let adjacent = try readFile(url, expectedID: link.id, primary: restored, cancellation: cancellation,
                         pagingGeometry: pagingGeometry, window: link.packed?.window, dictionaries: dictionaries, published: true,
-                        combineWithPrimary: false, packInput: link.packed == nil ? nil : openPack?.input)
+                        combineWithPrimary: false, packInput: link.packed == nil ? nil : openPack?.input,
+                        validatedGroups: validatedGroups)
                     try coverage.append(adjacent, to: &restored)
                 }
             } catch NativeISOExtraction.Failure.cancelled {
@@ -3069,7 +3074,8 @@ enum NativeISOGeographicSection {
     private static func readFile(_ url: URL, expectedID: String?, primary: Section.Region?, cancellation: NativeISOExtraction.Cancellation?,
                                  pagingGeometry: Bool, publishedLocation: URL? = nil, window: SectorWindow? = nil,
                                  dictionaries: TextureDictionaryCache? = nil, published: Bool = false,
-                                 combineWithPrimary: Bool = true, packInput: FileHandle? = nil) throws -> Section.Region {
+                                 combineWithPrimary: Bool = true, packInput: FileHandle? = nil,
+                                 validatedGroups: PlacementGroups? = nil) throws -> Section.Region {
         let input = try packInput ?? openCell(url)
         var info = stat()
         guard fstat(input.fileDescriptor, &info) == 0 else { throw posixError() }
@@ -3084,7 +3090,7 @@ enum NativeISOGeographicSection {
         return try read(from: input, length: window?.bytes ?? info.st_size, cancellation: cancellation, expectedID: expectedID, primary: primary,
                         retainingDictionaries: true, pagingGeometry: pagingGeometry, linkedLocations: linkedLocations,
                         fileLength: info.st_size, headerOffset: window?.start ?? 0, dictionaries: dictionaries, published: published,
-                        combineWithPrimary: combineWithPrimary)
+                        combineWithPrimary: combineWithPrimary, validatedGroups: validatedGroups)
     }
 
     /// The caller has consumed the eight-byte magic on this same open descriptor.
@@ -3092,7 +3098,7 @@ enum NativeISOGeographicSection {
                      primary: Section.Region? = nil, retainingDictionaries: Bool = false, pagingGeometry: Bool = false,
                      linkedLocations: [URL] = [], fileLength: Int64? = nil, headerOffset: UInt64 = 0,
                      dictionaries: TextureDictionaryCache? = nil, published: Bool = false,
-                     combineWithPrimary: Bool = true) throws -> Section.Region {
+                     combineWithPrimary: Bool = true, validatedGroups: PlacementGroups? = nil) throws -> Section.Region {
         let prefix = try Section.exact(4 + SHA256.Digest.byteCount, from: input)
         let bytes = prefix.withUnsafeBytes { Int(UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self))) }
         guard (1...headerLimit).contains(bytes), Int64(44 + bytes) <= length else { throw fail("Invalid geographic cell header size.") }
@@ -3115,7 +3121,15 @@ enum NativeISOGeographicSection {
         let index = primary?.cells.count ?? 0
         let extra = value.additionalReceiptIDs ?? []
         let links = [value.adjacentReceiptID].compactMap { $0 } + extra
-        let sourceGroups = try PlacementGroups(primary?.placementGroups ?? value.placementGroups ?? legacyGroups)
+        // Only the primary owns the path map. A cached validation is valid
+        // for that exact list; each secondary still verifies its own members.
+        let groupPaths = primary?.placementGroups ?? value.placementGroups ?? legacyGroups
+        let sourceGroups: PlacementGroups
+        if secondary, let validatedGroups, validatedGroups.paths == groupPaths {
+            sourceGroups = validatedGroups
+        } else {
+            sourceGroups = try PlacementGroups(groupPaths)
+        }
         guard value.houseImportIssue.map({ !secondary && (1...200).contains($0.count) }) != false,
               value.houseReceipt.map({ !secondary && value.exteriorTiles != nil && value.houseImportIssue == nil && $0.isValid }) != false,
               value.barberReceipt.map({ !secondary && value.exteriorTiles != nil && $0.isValid }) != false,
@@ -3409,7 +3423,7 @@ enum NativeISOGeographicSection {
             dictionaryIDs[m.id] = m.dictionaryID; names[m.id] = m.name
         }
         if let primary, let shared = value.sharedModels {
-            guard shared.count <= maxPlacements - ids.count, ids.isDisjoint(with: primary.modelSourceIDs.keys) else { throw fail("Duplicate or excessive adjacent cell resources.") }
+            guard shared.count <= maxPlacements - ids.count, ids.allSatisfy({ primary.modelSourceIDs[$0] == nil }) else { throw fail("Duplicate or excessive adjacent cell resources.") }
             for (id, digest) in shared {
                 let collisionPage = primary.collisionPages[id]
                 let residentCollision = primary.collisions[id]

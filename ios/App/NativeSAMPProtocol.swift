@@ -71,6 +71,36 @@ enum NativeSAMPProtocol {
             if value&0xf0==0{bit(true);bytes(Data([UInt8(truncatingIfNeeded:value)]),bits:4,right:true)}else{bit(false);integer(value,size:1)}
         }
     }
+    // The server initializes every player with eleven maxed weapon skill stats.
+    // open.mp player_impl.hpp (2b4a69dd), SDK values.hpp (08cc69a3).
+    static let defaultWeaponSkills = [UInt16](repeating: 999, count: 11)
+
+    struct WeaponSkillUpdate {
+        let player: UInt16
+        let index: Int
+        let level: UInt16
+
+        init(reading reader: inout Reader) throws {
+            guard reader.remaining == 64 else { throw Error.invalid }
+            let id = UInt16(try reader.integer(2))
+            let index = Int(try reader.integer(4))
+            let level = UInt16(try reader.integer(2))
+            guard id != .max, defaultWeaponSkills.indices.contains(index) else { throw Error.invalid }
+            self.player = id
+            self.index = index
+            self.level = min(999, level)
+        }
+    }
+
+    static func streamWeaponSkills(_ reader: inout Reader) throws -> [UInt16] {
+        // Older compact rows used by existing callers end exactly at colour.
+        // Once the extended tail starts, require the entire style + skill list.
+        if reader.remaining == 0 { return defaultWeaponSkills }
+        guard reader.remaining == 8 + 16 * defaultWeaponSkills.count else { throw Error.invalid }
+        _ = try reader.integer(1) // Fighting style has its own gameplay system.
+        return try defaultWeaponSkills.indices.map { _ in min(999, UInt16(try reader.integer(2))) }
+    }
+
     struct RPC {let id: UInt8;let data:Data;let bits:Int}
     static func rpc(_ id: UInt8, _ payload: Writer = Writer()) -> Data {
         var w=Writer();w.integer(20,size:1);w.integer(UInt32(id),size:1);w.compressed(UInt32(payload.bits));w.bytes(payload.data,bits:payload.bits);return w.data
@@ -104,6 +134,29 @@ enum NativeSAMPProtocol {
               (1...64).contains(identity.count),identity.allSatisfy({(48...57).contains($0)||(65...70).contains($0)})else{throw Error.invalid}
         var w=Writer();w.integer(version.number,size:4);w.integer(1,size:1);w.text8(name);w.integer(challenge^version.number,size:4);w.text8(identity);w.text8(Data(version.rawValue.utf8));return rpc(25,w)
     }
+    struct WeaponSlot: Equatable {
+        let id: Int
+        let ammo: Int
+    }
+
+    /// Packet 204 has two target IDs followed by slot records until EOF.
+    /// open.mp Shared/NetCode/core.hpp, PlayerWeaponsUpdate.
+    static func weaponUpdate(_ slots: [Int: WeaponSlot], targetPlayer: UInt16?, targetActor: UInt16?) throws -> Data {
+        guard slots.count <= 13 else { throw Error.invalid }
+        var writer = Writer()
+        writer.integer(204, size: 1)
+        writer.integer(UInt32(targetPlayer ?? .max), size: 2)
+        writer.integer(UInt32(targetActor ?? .max), size: 2)
+        for (index, item) in slots.sorted(by: { $0.key < $1.key }) {
+            guard (0..<13).contains(index), (0...46).contains(item.id),
+                  let ammo = UInt16(exactly: item.ammo), item.id != 0 || ammo == 0 else { throw Error.invalid }
+            writer.integer(UInt32(index), size: 1)
+            writer.integer(UInt32(item.id), size: 1)
+            writer.integer(UInt32(ammo), size: 2)
+        }
+        return writer.data
+    }
+
     struct Foot {
         var position: SIMD3<Float>;var heading: Float;var velocity=SIMD3<Float>.zero
         var health:UInt8=100,armour:UInt8=0,weapon:UInt8=0,action:UInt8=0

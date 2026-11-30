@@ -321,7 +321,7 @@ final class NativeFootAnimation {
         weapon?.swings != nil && weapon != nil && death == nil && (gunState == .fire || gunTime < (fireClip.map(duration) ?? 0))
     }
     func arm(_ definition: NativeFootWeaponAnimation?) {
-        guard weapon?.id != definition?.id else { return }
+        guard weapon?.id != definition?.id || weapon?.skill != definition?.skill else { return }
         let most = max(gunBlend, guardBlend, poiseBlend)
         if let weapon, most > (priorWeapon.map { $0.most * $0.fade } ?? 0) {
             priorWeapon = PriorWeapon(definition: weapon, clip: gunBlend > 0 ? lastGunClip : nil, time: lastGunTime,

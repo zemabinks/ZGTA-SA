@@ -173,6 +173,25 @@ do {
     var twin=weapons[501]!;twin.id=502;twin.twin=true;twin.reloads=true;twin.clips?["reload"]="invented/reload";weapons[502]=twin
     var stream=weapons[501]!;stream.id=503;stream.continuous=true;weapons[503]=stream
     var armed=steady;armed.weapon=501;armed.aim=0;armed.shots=100;armed.movement=0
+    let leftOwner = engine(library,NativeFootAnimationStyle(),weapons)
+    let rightOwner = engine(library,NativeFootAnimationStyle(),weapons)
+    var standard = weapons[501]!
+    standard.skill = 1
+    var advanced = standard
+    advanced.skill = 2
+    advanced.loop!.end = 0.19
+    advanced.twin = true
+    var remote = armed
+    remote.weaponAnimation = standard
+    _ = leftOwner.update(delta:0.02,nowMilliseconds:0,snapshot:remote)
+    _ = rightOwner.update(delta:0.02,nowMilliseconds:0,snapshot:remote)
+    remote.weaponAnimation = advanced
+    _ = leftOwner.update(delta:0.02,nowMilliseconds:20,snapshot:remote)
+    try check(leftOwner.animator.gunLoop?.end == advanced.loop?.end && rightOwner.animator.gunLoop?.end == standard.loop?.end,
+              "A skill change on the same gun updates only the receiving player")
+    remote.weaponAnimation = nil
+    _ = leftOwner.update(delta:0.02,nowMilliseconds:40,snapshot:remote)
+    try check(leftOwner.animator.gunLoop?.end == weapons[501]?.loop?.end, "An unskilled snapshot restores its default animation")
     let shooter=DrawOwner(engine(library,NativeFootAnimationStyle(),weapons))
     let initial=shooter.sample(10,true,armed)!
     try check(!initial.shot && initial.shots.isEmpty,"new owner replayed old shot counter")

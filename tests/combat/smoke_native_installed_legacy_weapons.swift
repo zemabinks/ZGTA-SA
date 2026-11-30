@@ -22,6 +22,7 @@ final class FixtureGame {
     let installedWorld:World = .multiplayer
     let weapons:NativeWeaponState,network:FixtureNetwork
     init(_ policy:NativeWeaponState.Policy){weapons=NativeWeaponState(policy:policy);network=FixtureNetwork(policy == .legacySAMP)}
+    // ACTUAL_FIREARM_PRESENTATION
     func bind(_ section:FixtureSection,_ renderer:FixtureRenderer){let avatar=FixtureAvatar()
         // ACTUAL_INSTALLED_LEGACY_BINDING
     }
@@ -66,6 +67,27 @@ final class FixtureTask:NativeResourceTask {func resume(){};func cancel(){}}
         check(!rejected.installLegacyWeaponDefinitions(bad) && !rejected.canFire,"Malformed typed definitions partly installed")
         check(rejected.installLegacyWeaponDefinitions([definition]),"Invalid source poisoned later valid metadata")
     }
+    let skillOwner = FixtureGame(.legacySAMP)
+    skillOwner.bind(section,FixtureRenderer(Set(rows.keys)))
+    skillOwner.weapons.setClientWeaponReady(true)
+    let sourceProfile = skillOwner.weapons.definition(for:22)!
+    func profile(capacity: Int) -> NativeWeaponState.Weapon {
+        .init(id:22, name:sourceProfile.name, model:sourceProfile.model, range:sourceProfile.range,
+              capacity:capacity, interval:sourceProfile.interval, animation:sourceProfile.animation,
+              fireKind:sourceProfile.fireKind, damage:sourceProfile.damage)
+    }
+    skillOwner.weapons.updateLegacyFirearm(profile(capacity:34),slot:2,reload:0.6)
+    _ = skillOwner.weapons.giveClientWeapon(22,amount:60)
+    check(skillOwner.weapons.rounds == 34 && skillOwner.weapons.reserve == 26,"Server grant uses the active skill profile")
+    skillOwner.weapons.updateLegacyFirearm(profile(capacity:17),slot:2,reload:0.8)
+    check(skillOwner.weapons.rounds == 34 && skillOwner.weapons.reserve == 26,"Skill downgrade changed existing ammunition")
+    _ = skillOwner.weapons.cycleOriginalWeapon(1)
+    _ = skillOwner.weapons.selectOriginalWeapon(22)
+    check(skillOwner.weapons.rounds == 34 && skillOwner.weapons.reserve == 26,"Cycling moved rounds backwards out of a full magazine")
+    check(skillOwner.weapons.consumeAnimationShot(weapon:22,ticket:nil) && skillOwner.weapons.rounds == 33,"Existing rounds remain usable after a skill change")
+    _ = skillOwner.weapons.resetClientWeapons()
+    _ = skillOwner.weapons.giveClientWeapon(22,amount:60)
+    check(skillOwner.weapons.rounds == 17 && skillOwner.weapons.reserve == 43,"Next grant uses the current capacity")
     let document:[String:Any]=["schema":1,"protocol":38,"definitions":[["id":22,"slot":2,"capacity":17,"kind":"INSTANT_HIT","wait":0,"reload":1],["id":4,"slot":1,"capacity":0,"kind":"MELEE","wait":0,"reload":0]]]
     let original=NativeWeaponState(policy:.originalWorld)
     check(original.applyOriginalStaffWeapons(["give":[22,17]]),"Original-service staff grant did not queue")

@@ -1,14 +1,32 @@
-## ISO-only inventory on legacy multiplayer servers
+## Original weapons on legacy multiplayer servers
 
-The native client can use the installed original firearm and melee definitions
-to process server grants before or after metadata becomes ready. A test using
-the owner's PC table covered 14 installed firearm IDs, delayed metadata,
-ordered grants, resets and spending a round. Original resources remain local.
+A fresh ISO-only installation now supplies the inventory definitions needed for
+server grants. On the owned open.mp server, the native inventory and transport
+reported the pistol in slot 2 with 51 rounds, then 50 after a server-counted
+shot. Switching to a knife preserved the pistol's remaining rounds. Both 0.3.7
+and 0.3.DL passed that test.
 
-An official open.mp server under CrossOver exposed a separate issue. A client
-received 51 rounds and the server counted a shot, but its pistol slot still
-reported zero ammunition. Server-observed ammunition and rendered native
-gameplay are separate acceptance gates for both protocol versions.
+The 0.3.7 Simulator joined through the multiplayer menu and rendered the
+original pistol, a peer, and the HUD. Holding FIRE reduced the magazine from
+17 to 5 and the server counted 12 shots. This run used the earlier client
+without slot reporting. It later disconnected and rejoined. The two rendered
+protocol runs with revised slot reporting and skill transitions remain open.
+
+The runtime now uses player-specific skill thresholds and animation profiles
+from the installed PC table. A server skill change keeps carried rounds intact
+and sets the capacity for subsequent loads. Control, muzzle placement and
+second-hand drawing use the selected profile for each character. Focused tests
+used all 37 original firearm rows and the retained installed clip library.
+Physical-device and direct retail comparisons remain open.
+
+## Saved world startup
+
+The world loader now checks each newly declared model against the installed
+model index. Reopening the observed 1,672-sector installation requires 6,945
+membership checks for overlap validation, down from 5,162,179. Shared placement
+groups are validated once and each sector's path is still checked. These counts
+measure this validation step. End-to-end startup time also includes disk I/O,
+decoding and Metal preparation.
 
 ## November 30 remote minigun presentation and control cancellation
 

@@ -13,6 +13,7 @@ struct NativeFootWeaponAnimation: Decodable {
     }
     struct Swing: Decodable { var clip: String; var loop: Loop }
     var id: Int
+    var skill: Int?
     var style: [String: String]?
     var loop: Loop?
     var crouched: Loop?

@@ -22,6 +22,9 @@ final class NativeWeaponState {
     private var originalLastTick: Double?
     private var originalDefinitionsReady = false
     private var installedWeaponPresentation = false
+    // Only slots this session can honestly report are present. A depleted
+    // weapon keeps its ID at zero rounds until the server replaces or resets it.
+    private var legacySlotOwners: [Int: Int] = [:]
     private var legacySessionReady = false
     private var clientZeroAmmoWeapons = Set<Int>()
 
@@ -82,6 +85,17 @@ final class NativeWeaponState {
         catalog.removeAll { ids.contains($0.id) }
         catalog.append(contentsOf: additions)
         onChange?()
+    }
+
+    func updateLegacyFirearm(_ weapon: Weapon, slot: Int, reload: Double) {
+        guard policy == .legacySAMP, originalDefinitionsReady,
+              let arsenal = originalArsenal, let previous = arsenal.definition(for: weapon.id),
+              let index = catalog.firstIndex(where: { $0.id == weapon.id }),
+              previous.slot == slot, previous.kind == "INSTANT_HIT", weapon.fireKind == previous.kind,
+              (1...9999).contains(weapon.capacity), reload.isFinite, (0...60).contains(reload) else { return }
+        arsenal.updateFirearm(.init(id: weapon.id, slot: slot, capacity: weapon.capacity,
+                                    kind: previous.kind, wait: previous.wait, reload: reload))
+        catalog[index] = weapon
     }
 
     func configureOfflineArsenal(_ definitions: [NativeOriginalWorldArsenal.Definition]) {
@@ -373,6 +387,7 @@ final class NativeWeaponState {
         guard policy == .originalWorld || policy == .legacySAMP else { return }
         originalArsenal?.disconnect();pendingClientEvents.removeAll();originalLastTick=clock()
         clientInventoryGeneration &+= 1;clientQueueOverflowed=false
+        legacySlotOwners.removeAll()
         legacySessionReady=false;clientZeroAmmoWeapons.removeAll()
         reloadUntil=0; lastShot = -.infinity; synchronizeOriginalPresentation()
     }
@@ -406,6 +421,42 @@ final class NativeWeaponState {
         reloadUntil=clock()+arsenal.cooldownRemaining
         synchronizeOriginalPresentation(); return true
     }
+    func legacyWeaponSlotSnapshot() -> [Int: (id: Int, ammo: Int)]? {
+        guard policy == .legacySAMP, synchronized, let arsenal = originalArsenal else { return nil }
+        var slots = legacySlotOwners.mapValues { (id: $0, ammo: 0) }
+        for item in arsenal.items where legacySlotOwners[item.slot] == item.id {
+            slots[item.slot] = (item.id, item.clip + item.reserve)
+        }
+        return slots
+    }
+
+    // The server can replace a supported item with one absent from the local
+    // installation. Retire that slot without reporting empty over its new item.
+    private func retireUnsupportedLegacyGrant(_ id: Int, arsenal: NativeOriginalWorldArsenal) {
+        let slot: Int
+        switch id {
+        case 1: slot = 0
+        case 2...9: slot = 1
+        case 22...24: slot = 2
+        case 25...27: slot = 3
+        case 28, 29, 32: slot = 4
+        case 30, 31: slot = 5
+        case 33, 34: slot = 6
+        case 35...38: slot = 7
+        case 16...18, 39: slot = 8
+        case 41...43: slot = 9
+        case 10...15: slot = 10
+        case 44...46: slot = 11
+        case 40: slot = 12
+        default: return
+        }
+        if let previous = legacySlotOwners.removeValue(forKey: slot), previous != 0 {
+            clientZeroAmmoWeapons.remove(previous)
+            arsenal.drop(previous)
+            synchronizeOriginalPresentation()
+        }
+    }
+
     func outgoingOriginalGuns(flush: Bool = false) -> [[Int]]? {
         guard policy == .originalWorld else { return nil }
         tick()
@@ -447,15 +498,31 @@ final class NativeWeaponState {
         tick()
         let accepted:Bool
         switch operation {
-        case "reset":arsenal.clear();clientZeroAmmoWeapons.removeAll();accepted=true
+        case "reset":
+            arsenal.clear();clientZeroAmmoWeapons.removeAll();accepted=true
+            if policy == .legacySAMP { legacySlotOwners = legacySlotOwners.mapValues { _ in 0 } }
         case "select":accepted=arsenal.take(id)
         case "remove":
             accepted=arsenal.has(id) || clientZeroAmmoWeapons.contains(id)
             if accepted {
                 if policy == .originalWorld {_=originalDrop(id,arsenal:arsenal)}else{arsenal.drop(id)}
                 clientZeroAmmoWeapons.remove(id)
+                if policy == .legacySAMP, let slot = arsenal.definition(for: id)?.slot, legacySlotOwners[slot] == id {
+                    legacySlotOwners[slot] = 0
+                }
             }
         case "give":
+            if policy == .legacySAMP {
+                guard let slot = arsenal.definition(for: id)?.slot else {
+                    retireUnsupportedLegacyGrant(id, arsenal: arsenal)
+                    return false
+                }
+                if let previous = legacySlotOwners[slot], previous != id {
+                    clientZeroAmmoWeapons.remove(previous)
+                    arsenal.drop(previous)
+                }
+                legacySlotOwners[slot] = id
+            }
             if policy == .legacySAMP,amount<=0 {arsenal.drop(id);clientZeroAmmoWeapons.insert(id);accepted=true}
             else {
                 if policy == .originalWorld {accepted=originalGive(id,amount:Double(amount),arsenal:arsenal)}

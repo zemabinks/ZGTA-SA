@@ -1,30 +1,79 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Actual ISO metadata-to-legacy-arsenal binding; explicit asset/renderer boundary."""
+"""Exercise the installed metadata binding and actual legacy inventory owner."""
+
+import argparse
+import hashlib
+import json
 from pathlib import Path
-import argparse,hashlib,json,subprocess,tempfile,sys
-ROOT=Path(__file__).resolve().parents[2]
-if str(ROOT)not in sys.path:sys.path.insert(0,str(ROOT))
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 from tests.audio.smoke_native_traffic_audio import declaration
 
+
 def main():
- p=argparse.ArgumentParser(description=__doc__);p.add_argument('--owned-table',type=Path);args=p.parse_args()
- out=ROOT/'local-only/research/installed-legacy-weapons';out.mkdir(parents=True,exist_ok=True)
- names=['ServerAddress','NativeConnectionRecovery','NativeInventoryPrediction','NativeOriginalWorldArsenal','NativeWeaponState']
- paths=[ROOT/'ios/App'/(n+'.swift')for n in names]+[ROOT/'ios/App/NativeISOWeaponModels.swift',ROOT/'ios/App/NativeGameViewController.swift',Path(__file__),Path(__file__).with_suffix('.swift')]
- frozen={str(f):hashlib.sha256(f.read_bytes()).hexdigest()for f in paths}
- model=paths[-4].read_text();vc=paths[-3].read_text()
- a=model.index('    private static let names =');b=model.index('    private static func dictionary(',a)
- constants=model[a:b]+model[model.index('    private static let weaponByModel ='):model.index('\n\n    static func firearmID')]
- decoder='enum NativeMeleeDefinitions {enum OriginalWeapons {static let modelNames:[Int:String]=[:]}}\nenum NativeISOExtraction {enum Failure:Error {case invalid(String)}}\nenum NativeISOWeaponModels {\n'+constants+'\nprivate static let tableLimit=64<<10\n'+declaration(model,'    struct Firearm {')+'\n'+declaration(model,'    static func decodeFirearms(')+'\n}\n'
- a=vc.index('                        let originalFirearms = section.installedFirearms.compactMap');b=vc.index('                        self.waitingForInstalledPlay =',a)
- fixture=paths[-1].read_text().replace('// ACTUAL_INSTALLED_LEGACY_BINDING',vc[a:b])
- with tempfile.TemporaryDirectory(dir=out)as temp:
-  work=Path(temp);(work/'Gate.swift').write_text(decoder+fixture)
-  cmd=['xcrun','swiftc','-parse-as-library','-j','1','-num-threads','1','-module-cache-path',str(out/'modules'),*map(str,paths[:len(names)]),str(work/'Gate.swift'),'-o',str(work/'gate')]
-  built=subprocess.run(cmd,capture_output=True,text=True,timeout=180);(out/'compile.log').write_text(built.stdout+built.stderr);assert built.returncode==0,built.stderr[-4000:]
-  result=subprocess.run([str(work/'gate'),*([str(args.owned_table.resolve())]if args.owned_table else[])],capture_output=True,text=True,timeout=30);(out/'runtime.log').write_text(result.stdout+result.stderr);assert result.returncode==0,result.stdout+result.stderr
- assert all(hashlib.sha256(Path(f).read_bytes()).hexdigest()==v for f,v in frozen.items())
- report=dict(passed=True,sourceHashes=frozen,ownedDataUsed=bool(args.owned_table),output=result.stdout,scope='Actual original-table decoder, literal GameVC installed binding and real WeaponState/Arsenal/FIFO. Authored metadata by default, optional owned table. Asset-admission/renderer boundaries are explicit; no models, Metal, socket, app or retail claim.')
- (out/'proof.json').write_text(json.dumps(report,indent=2)+'\n');print(result.stdout,end='')
-if __name__=='__main__':main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--owned-table", type=Path)
+    args = parser.parse_args()
+    output = ROOT / "local-only/research/installed-legacy-weapons"
+    output.mkdir(parents=True, exist_ok=True)
+
+    app = ROOT / "ios/App"
+    owners = [app / (name + ".swift") for name in (
+        "ServerAddress", "NativeConnectionRecovery", "NativeInventoryPrediction",
+        "NativeOriginalWorldArsenal", "NativeWeaponState",
+    )]
+    model_path = app / "NativeISOWeaponModels.swift"
+    controller_path = app / "NativeGameViewController.swift"
+    fixture_path = Path(__file__).with_suffix(".swift")
+    inputs = owners + [model_path, controller_path, Path(__file__), fixture_path]
+    hashes = {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in inputs}
+    model = model_path.read_text()
+    controller = controller_path.read_text()
+
+    # Compile the same decoder and controller binding as the app. Only the
+    # graphics/installation and asynchronous transport boundaries are fixtures.
+    start = model.index("    private static let names =")
+    constants = model[start:model.index("    private static func dictionary(", start)]
+    start = model.index("    private static let weaponByModel =")
+    constants += model[start:model.index("\n\n    static func firearmID", start)]
+    decoder = "\n".join([
+        "enum NativeMeleeDefinitions { enum OriginalWeapons { static let modelNames: [Int:String] = [:] } }",
+        "enum NativeISOExtraction { enum Failure: Error { case invalid(String) } }",
+        "enum NativeISOWeaponModels {", constants, "private static let tableLimit = 64 << 10",
+        declaration(model, "    struct Firearm {"),
+        declaration(model, "    static func decodeFirearms("), "}",
+    ])
+    start = controller.index("                        let originalFirearms = section.installedFirearms.compactMap")
+    end = controller.index("                        self.waitingForInstalledPlay =", start)
+    fixture = fixture_path.read_text().replace("// ACTUAL_INSTALLED_LEGACY_BINDING", controller[start:end])
+    fixture = fixture.replace("// ACTUAL_FIREARM_PRESENTATION",
+                              declaration(controller, "    private func installedFirearmPresentation("))
+    with tempfile.TemporaryDirectory(dir=output) as directory:
+        work = Path(directory)
+        source, binary = work / "Gate.swift", work / "gate"
+        source.write_text(decoder + "\n" + fixture)
+        command = ["xcrun", "swiftc", "-parse-as-library", "-whole-module-optimization", "-Onone",
+                   "-j", "1", "-num-threads", "1", "-module-cache-path", str(output / "modules"),
+                   *map(str, owners), str(source), "-o", str(binary)]
+        with (output / "compile.log").open("w") as log:
+            subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=600)
+        arguments = [str(args.owned_table.resolve(strict=True))] if args.owned_table else []
+        result = subprocess.run([str(binary), *arguments], capture_output=True, text=True, timeout=30)
+        (output / "runtime.log").write_text(result.stdout + result.stderr)
+        if result.returncode:
+            raise RuntimeError(result.stdout + result.stderr)
+
+    assert all(hashlib.sha256(Path(path).read_bytes()).hexdigest() == digest for path, digest in hashes.items())
+    report = dict(passed=True, sourceHashes=hashes, ownedDataUsed=bool(args.owned_table), output=result.stdout,
+                  scope="ISO table decoder, controller binding and inventory owner. Graphics and transport use fixtures.")
+    (output / "proof.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(result.stdout, end="")
+
+
+if __name__ == "__main__":
+    main()

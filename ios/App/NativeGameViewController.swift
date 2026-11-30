@@ -827,13 +827,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                         let originalFirearms = section.installedFirearms.compactMap { id, variants in
                             renderer.hasInstalledFirearmAnimation(id) ? variants.first { $0.skill == 1 } : nil
                         }
-                        self.weapons.useInstalledPresentation(originalFirearms.map { row in
-                            let pellets = self.installedWorld == .offline && (25...27).contains(row.id) ? 15
-                                : (self.weapons.definition(for: row.id)?.pellets ?? 1)
-                            return .init(id: row.id, name: row.name, model: row.model, range: row.range,
-                                capacity: row.capacity, interval: row.interval, animation: row.animationGroup, fireKind: "INSTANT_HIT",
-                                damage: row.damage, pellets: pellets, accuracy: row.accuracy)
-                        })
+                        self.weapons.useInstalledPresentation(originalFirearms.map(self.installedFirearmPresentation))
                         if self.network.legacy != nil {
                             renderer.enableInstalledUnarmedMelee()
                             let melee = section.installedMeleeWeapons.values.filter {
@@ -856,6 +850,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                         if self.network.legacy == nil { self.network.setLocalSkin(avatar.source.modelID) }
                         self.waitingForInstalledPlay = self.selectDiscOnOpen && url != nil
                         self.installedWorldReady = true
+                        if let session = self.network.legacy as? NativeSAMPWorldConnection {
+                            self.applyLegacyWeaponSkills(session.client.localWeaponSkills)
+                        }
                         self.updateAuxiliaryControls()
                         self.updateWeaponHUD()
                         renderer.view.isAccessibilityElement = true
@@ -1932,8 +1929,28 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         showInstallationIssue("Server interior " + String(interior) + " is unavailable in this installation.", canImport: false)
     }
 
+    private func installedFirearmPresentation(_ row: NativeISOWeaponModels.Firearm) -> NativeWeaponState.Weapon {
+        let pellets = installedWorld == .offline && (25...27).contains(row.id) ? 15
+            : (weapons.definition(for: row.id)?.pellets ?? 1)
+        return .init(id: row.id, name: row.name, model: row.model, range: row.range,
+                     capacity: row.capacity, interval: row.interval, animation: row.animationGroup,
+                     fireKind: "INSTANT_HIT", damage: row.damage, pellets: pellets, accuracy: row.accuracy)
+    }
+
+    private func applyLegacyWeaponSkills(_ levels: [UInt16]) {
+        guard installedWorldReady, network.legacy != nil, let renderer else { return }
+        let changes = renderer.applyInstalledWeaponSkills(levels)
+        for row in changes {
+            weapons.updateLegacyFirearm(installedFirearmPresentation(row), slot: row.slot,
+                                        reload: renderer.installedReloadDuration(row.id) ?? row.interval)
+        }
+        if !changes.isEmpty { updateWeaponHUD() }
+    }
+
     private func receiveLegacyEvent(_ event:[String:Any]) {
         switch event["t"]as?String {
+        case "weaponSkills":
+            if let levels = event["levels"] as? [UInt16] { applyLegacyWeaponSkills(levels) }
         case "class":
             if let skin=event["skin"]as?Int{renderer?.setLegacySkin(skin)}
             showLegacyClass(skin:event["skin"]as?Int ?? 7)
@@ -3125,6 +3142,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             }
         }
         let legacyClient=(network.legacy as?NativeSAMPWorldConnection)?.client
+        if active, let legacyClient {
+            legacyClient.syncWeaponSlots(now: link.timestamp, snapshot: weapons.legacyWeaponSlotSnapshot)
+        }
         let positionInterval=legacyClient.map{Double(currentVehicle != nil ? $0.carMilliseconds:$0.footMilliseconds)/1000} ?? (network.legacy != nil ? 0.03:0.2)
         if network.isReady, link.timestamp - lastNetwork >= positionInterval-0.000001 {
             lastNetwork = link.timestamp

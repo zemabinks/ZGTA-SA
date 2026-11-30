@@ -6,6 +6,9 @@ final class ClipDurations {
     func duration(of name: String) -> Double? { values[name] }
 }
 final class Binding {
+    var installedWeaponAnimations: [Int: [Int: NativeFootWeaponAnimation]] = [:]
+    struct Section { var installedFirearms: [Int: [NativeISOWeaponModels.Firearm]] }
+    var installedSection: Section?
     var skeletalLibrary: ClipDurations?
     var footWeaponDefinitions: [Int:NativeFootWeaponAnimation] = [:]
     init(_ clips: [String:Double]) { skeletalLibrary = .init(clips) }
@@ -73,6 +76,26 @@ do {
     _ = try NativeISOWeaponModels.decodeFirearms(row("238",end:9),installed:[38])
     preconditionFailure("Invalid loop accepted")
 } catch { checks += 1 }
+// Independently authored rows use thresholds different from the retail table.
+func skillRow(_ tier: Int, _ threshold: Int, _ magazine: Int, _ flags: String) -> String {
+    "$ INVENTED INSTANT_HIT 30 35 346 -1 2 colt45 " + String(magazine) +
+        " 25 0 0 0 " + String(tier) + " " + String(threshold) + " 0.75 1 1 8 2 1 8 2 15 " + flags
+}
+let skillData = [skillRow(0,0,7,"2"),skillRow(1,150,11,"2"),skillRow(2,450,19,"802"),skillRow(3,5000,27,"2")].joined(separator:"\n")
+let skillRows = try NativeISOWeaponModels.decodeFirearms(Data(skillData.utf8), installed:[22])
+let skillBinding = Binding(["colt45/colt45_fire":1,"colt45/colt45_crouchfire":1])
+skillBinding.installedSection = .init(installedFirearms:skillRows)
+skillBinding.installOriginalFirearmAnimations(skillRows)
+require(skillBinding.installedWeaponAnimations[22]?.count == 3, "Only player profiles are admitted to the renderer")
+for (level, tier, capacity) in [(0,0,7),(149,0,7),(150,1,11),(449,1,11),(450,2,19),(999,2,19)] {
+    let levels = [UInt16(level)] + Array(repeating:UInt16(0),count:10)
+    let previous = skillBinding.footWeaponDefinitions[22]?.skill
+    let changes = skillBinding.applyInstalledWeaponSkills(levels)
+    require(changes.count == (previous == tier ? 0 : 1), "Do not reset an active weapon within the same tier")
+    require(skillBinding.footWeaponDefinitions[22]?.skill == tier && skillBinding.footWeaponDefinitions[22]?.twin == (tier == 2), "Active animation and second hand follow the player")
+    require(NativeISOWeaponModels.Firearm.playerProfile(in:skillRows[22]!, levels:levels)?.capacity == capacity, "Use the player's source magazine")
+}
+require(skillBinding.applyInstalledWeaponSkills([]).first?.skill == 1, "Removing legacy skills restores the standard presentation")
 if CommandLine.arguments.count > 1 {
     let table = try Data(contentsOf: URL(fileURLWithPath:CommandLine.arguments[1]))
     let durations = try JSONDecoder().decode([String:Double].self,from:Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[2])))
@@ -83,9 +106,15 @@ if CommandLine.arguments.count > 1 {
     require(gun.name == "Minigun" && gun.slot == 7 && gun.capacity == 500 && gun.damage == 140, "Owner original minigun data")
     require(gun.loopFrames == SIMD3(11,12,11) && abs(gun.interval - 1.0/30) < 1e-9, "Original minigun loop")
     require(binder.footWeaponDefinitions[38]!.flags?["heavy"] == true, "Original heavy locomotion gate")
+    for (id, variants) in owned {
+        for level in [0, 39, 40, 199, 200, 499, 500, 998, 999] {
+            let row = NativeISOWeaponModels.Firearm.playerProfile(in:variants,levels:Array(repeating:UInt16(level),count:11))
+            let expected = variants.filter { $0.skill < 3 && $0.requiredStat <= level }.map(\.skill).max() ?? 1
+            require(row?.skill == expected && binder.installedWeaponAnimations[id]?[expected] != nil, "Source threshold and retained clip agree")
+        }
+    }
     for variants in owned.values { for gun in variants {
-        // The runtime selects the standard skill. Other levels stay parsed,
-        // with their own marker/duration compatibility checked directly.
+        // Check the retained clip durations for every row, including the separate cop association.
         require(gun.animationClips(duration:{durations[$0]}) != nil, "Original skill clip compatibility id=\(gun.id) skill=\(gun.skill) group=\(gun.animationGroup) loop=\(gun.loopFrames) crouch=\(gun.crouchFrames)")
     }}
     print("PASS original 14 firearms, 37 skill rows and retained clip durations; retail runtime remains separate")

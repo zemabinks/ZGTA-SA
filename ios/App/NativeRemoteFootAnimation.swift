@@ -16,6 +16,7 @@ final class NativeRemoteFootAnimation {
         var airborne = false
         var crouching = false
         var weapon = 0
+        var weaponAnimation: NativeFootWeaponAnimation?
         var aim: Double?
         var action = 0
         var shots = 0
@@ -120,7 +121,8 @@ final class NativeRemoteFootAnimation {
         let action = state.action & 63
         let feature = !state.riding && ((20...35).contains(action) || action == 36) ? action : 0
         if feature != previousAction { changeAction(from:previousAction,to:feature);previousAction = feature }
-        animator.arm(weapons[state.weapon])
+        let weapon = state.weaponAnimation ?? weapons[state.weapon]
+        animator.arm(weapon)
         let sum = state.life+state.armour
         let downKinds = ["koSkidBack","koSpinR","koSkidFront","koSpinL","floorHit","floorHitF"]
         let down = (1...6).contains(state.down) ? downKinds[state.down-1] : nil
@@ -158,7 +160,6 @@ final class NativeRemoteFootAnimation {
             if let script { _ = animator.act(script.clip,loop:script.how == "l",once:script.how == "o",tag:script.wire) }
         }
         let aiming = state.aim != nil && state.weapon != 0
-        let weapon = weapons[state.weapon]
         let velocity = state.paused ? .zero : state.velocity
         var input = NativeFootAnimation.Input()
         input.ratio = min(2,state.movement);input.sprint = state.movement >= 3

@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Foundation
 
-@main private enum StreamPlacementCheck {
-    static func main() throws {
+#if !ZGTA_PLACEMENT_SUITE
+@main
+#endif
+enum StreamPlacementCheck {
+    static func fixtures() throws {
         var sample = Data(repeating: 0, count: 192)
         sample.replaceSubrange(0..<4, with: "bnry".utf8)
         func put(_ value: UInt32, _ offset: Int, in data: inout Data) {
@@ -47,11 +50,17 @@ import Foundation
         let emptyBlock = try NativeWorldStreamIPL.decode(empty)
         precondition(emptyBlock.instances.isEmpty && emptyBlock.carGeneratorCount == 0)
         print("Passed binary placement field, extent and overlap checks.")
+    }
+
+    #if !ZGTA_PLACEMENT_SUITE
+    static func main() throws {
+        try fixtures()
         if let archive = CommandLine.arguments.dropFirst().first {
             try auditArchive(URL(fileURLWithPath: archive))
         }
     }
 
+    #endif
     private static func auditArchive(_ url: URL) throws {
         let archive = try FileHandle(forReadingFrom: url)
         defer { try? archive.close() }

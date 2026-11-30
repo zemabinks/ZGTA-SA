@@ -123,6 +123,8 @@ struct RemotePlayer {
     var life:Double = 100
     var armour:Double = 0
     var passive = false
+    /// Server-owned weapon skill levels for a streamed legacy player.
+    var weaponSkills: [UInt16] = []
     var swimState:Int { let base=action&63;return (10...16).contains(base) ? base-9:0 }
     var burning:Bool {action&64 != 0}
 }

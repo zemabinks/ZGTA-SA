@@ -88,6 +88,14 @@ jobs:
         with:
           node-version: '22'
       - run: python3 -m pip install Pillow==11.3.0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: native-samp/go.mod
+          cache: false
+      - name: Test legacy multiplayer packet and player lifecycle
+        run: |
+          python3 build_samp_transport.py --platform host
+          python3 tests/network/smoke_samp_lifecycle.py
       - name: Test offline gameplay saves
         run: |
           swiftc ios/App/NativeInstalledWalkResume.swift ios/App/NativeGameInput.swift tests/ui/smoke_native_installed_walk_resume.swift -o "$RUNNER_TEMP/walk-resume"
@@ -98,6 +106,8 @@ jobs:
       - run: python3 tests/combat/smoke_native_original_melee.py
       - run: python3 tests/combat/smoke_native_installed_firearms.py
       - run: python3 tests/combat/smoke_native_installed_legacy_weapons.py
+      - run: python3 tests/network/smoke_native_samp_weapon_slots.py
+      - run: python3 tests/resources/smoke_native_world_placement.py
       - run: python3 tests/movement/smoke_native_remote_foot_clock.py
       - run: python3 tests/audio/smoke_native_installed_melee_audio.py
       - run: python3 tests/resources/smoke_native_original_pickups.py

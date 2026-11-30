@@ -87,6 +87,11 @@ def main():
         marker='    private func receive(_ data:Data)throws{';assert source.count(marker)==1
         source=source.replace(marker,'    func receive(_ data:Data)throws{',1)
         extra=False
+        if label == 'historical-negative' and 'var onLocalWeaponSkills:' not in source:
+            # The current adapter knows about skills. Older clients being run
+            # solely to reproduce RPC68 expose no skill events or metadata.
+            source = source.replace('    struct Player {', '    struct Player {\n        var weaponSkills: [UInt16] = []', 1)
+            source = source.replace('    var onClass:', '    var onLocalWeaponSkills: (([UInt16]) -> Void)?\n    var onClass:', 1)
         if 'var onSpawnInfo:' not in source:
             # Unused API compatibility only: historical RPC68 still calls its
             # exact original onClass branch. This member is never invoked.

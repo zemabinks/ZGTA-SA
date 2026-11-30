@@ -32,6 +32,7 @@ final class NativeSAMPClient {
         var position = SIMD3<Float>.zero
         var heading: Float = 0, pitch: Float = 0, roll: Float = 0
         var health = 100, armour = 0, weapon = 0
+        var weaponSkills = NativeSAMPProtocol.defaultWeaponSkills
         var velocity = SIMD3<Float>.zero
         var occupancy: VehicleOccupancy = .onFoot
         var vehicle: UInt16? {
@@ -48,8 +49,15 @@ final class NativeSAMPClient {
     private var timer:DispatchSourceTimer?
     private var joined=false
     private var spawnRequested=false
+    private var reportedWeaponSlots: [Int: NativeSAMPProtocol.WeaponSlot] = [:]
+    private var nextWeaponReport = -Double.infinity
     private var spawnInfo:NativeSAMPProtocol.Spawn?
     private(set) var state:State = .stopped
+    private(set) var localWeaponSkills: [UInt16] = []
+    var onLocalWeaponSkills: (([UInt16]) -> Void)?
+    // A gamemode may call SetPlayerSkillLevel in OnPlayerConnect, before
+    // InitGame establishes our player ID. Keep only the latest value per slot.
+    private var initialWeaponSkills: [UInt16: [UInt16]] = [:]
     private(set) var localID:UInt16?
     private(set) var classCount=0,classIndex=0
     private(set) var footMilliseconds=30,carMilliseconds=30,weaponMilliseconds=30
@@ -111,10 +119,15 @@ final class NativeSAMPClient {
     }
     func disconnect(){
         timer?.cancel();timer=nil;if handle != 0{zgtasa_samp_close(handle);handle=0}
+        resetWeaponReports()
         joined=false;spawnRequested=false;spawnInfo=nil;localID=nil
+        let hadLocalSkills = !localWeaponSkills.isEmpty
+        localWeaponSkills.removeAll()
+        initialWeaponSkills.removeAll()
         players.removeAll();roster.removeAll();vehicles.removeAll();receivedRPCs.removeAll()
         health=100;armour=0;preciseHealth=100;preciseArmour=0;lastQueuedCar=nil;gameplayGeneration &+= 1;gameplaySequence=0;controllable=true;spectating=false;gravity=nil
         let epoch=gameplayGeneration;setState(.stopped)
+        if hadLocalSkills, gameplayGeneration == epoch { onLocalWeaponSkills?([]) }
         guard gameplayGeneration==epoch else{return};onRoster?(nil)
         guard gameplayGeneration==epoch else{return};onGameplayCommand?(.init(generation:epoch,sequence:0,command:.reset))
     }
@@ -151,6 +164,7 @@ final class NativeSAMPClient {
         if !controllable{controllable=true;publishGameplay(.controllable(true))}
         guard gameplayGeneration==epoch else{return false}
         preciseHealth=100;preciseArmour=0;health=100;armour=0;lastQueuedCar=nil
+        resetWeaponReports()
         spawnRequested=false;setState(.spawned);guard gameplayGeneration==epoch else{return false};onSpawn?(info)
         for (weapon,amount)in info.weapons{guard gameplayGeneration==epoch else{return false};onWeaponCommand?(.give(weapon,min(9999,amount)))}
         return true
@@ -198,6 +212,28 @@ final class NativeSAMPClient {
         if sendRPC(128,w){classIndex=selected;setState(.selecting)}
     }
     func requestSpawn(){guard state == .selecting,spawnInfo != nil,!spawnRequested else{return};if sendRPC(129){spawnRequested=true;setState(.spawning)}}
+    private func resetWeaponReports() {
+        reportedWeaponSlots.removeAll()
+        nextWeaponReport = -.infinity
+    }
+
+    func syncWeaponSlots(now: Double, snapshot: () -> [Int: (id: Int, ammo: Int)]?) {
+        guard state == .spawned, !spectating, now.isFinite, now >= nextWeaponReport else { return }
+        nextWeaponReport = now + Double(weaponMilliseconds) / 1000
+        guard let snapshot = snapshot() else { return }
+        let current = snapshot.mapValues { NativeSAMPProtocol.WeaponSlot(id: $0.id, ammo: $0.ammo) }
+        // Absent slots may hold unsupported server weapons. Forget their old
+        // baseline locally; only explicit zero-ammo/empty records go on wire.
+        reportedWeaponSlots = reportedWeaponSlots.filter { current[$0.key] != nil }
+        let changed = current.filter { reportedWeaponSlots[$0.key] != $0.value }
+        // The client currently has no tracked player/actor aim targets.
+        guard !changed.isEmpty,
+              let packet = try? NativeSAMPProtocol.weaponUpdate(changed, targetPlayer: nil, targetActor: nil) else { return }
+        let generation = gameplayGeneration
+        guard send(packet, reliability: 9, channel: 1), generation == gameplayGeneration, state == .spawned else { return }
+        reportedWeaponSlots = current
+    }
+
     @discardableResult func sendFoot(_ frame:NativeSAMPProtocol.Foot)->Bool{var frame=frame;if !controllable{frame.keys=0;frame.lr=0;frame.ud=0;frame.specialKeys=0};guard state == .spawned,!spectating,let data=try? NativeSAMPProtocol.onFoot(frame)else{return false};health=Int(frame.health);armour=Int(frame.armour);let sent=send(data,reliability:7,channel:1);if sent{lastQueuedCar=nil};return sent}
     @discardableResult func sendCar(_ frame:NativeSAMPProtocol.Car)->Bool{
         var frame=frame;if !controllable{frame.keys=0;frame.lr=0;frame.ud=0;frame.specialKeys=0}
@@ -313,12 +349,15 @@ final class NativeSAMPClient {
             let intro=try NativeSAMPProtocol.introduction(&r)
             guard NativeSAMPGameplayCommands.validGravity(intro.gravity)else{throw NativeSAMPProtocol.Error.invalid}
             let epoch=gameplayGeneration
+            localWeaponSkills = initialWeaponSkills[intro.id] ?? NativeSAMPProtocol.defaultWeaponSkills
+            initialWeaponSkills.removeAll()
             localID=intro.id;classCount=intro.classes;classIndex=0
             footMilliseconds=intro.footMilliseconds;carMilliseconds=intro.carMilliseconds;weaponMilliseconds=intro.weaponMilliseconds
             players.removeAll();vehicles.removeAll();spawnInfo=nil;spawnRequested=false
             // Initial gravity precedes outward class/state notifications.
             // Any outward callback may retire the connection reentrantly.
             gravity=intro.gravity;publishGameplay(.gravity(intro.gravity))
+            guard gameplayGeneration==epoch else{return};onLocalWeaponSkills?(localWeaponSkills)
             guard gameplayGeneration==epoch else{return};publishedPlayers()
             guard gameplayGeneration==epoch else{return};publishedVehicles()
             guard gameplayGeneration==epoch else{return};setState(.selecting)
@@ -352,6 +391,22 @@ final class NativeSAMPClient {
             preciseArmour=value;armour=Int(value)
             let epoch=gameplayGeneration;onPreciseVitals?(nil,preciseArmour)
             if gameplayGeneration==epoch{onVitals?(nil,armour)}
+        case 34:
+            let update = try NativeSAMPProtocol.WeaponSkillUpdate(reading: &r)
+            if update.player == localID {
+                guard localWeaponSkills[update.index] != update.level else { return }
+                localWeaponSkills[update.index] = update.level
+                onLocalWeaponSkills?(localWeaponSkills)
+            } else if var player = players[update.player] {
+                guard player.weaponSkills[update.index] != update.level else { return }
+                player.weaponSkills[update.index] = update.level
+                players[update.player] = player
+                publishedPlayers()
+            } else if localID == nil, state == .accepted {
+                // Bound temporarily retained IDs to the legacy server player limit.
+                guard initialWeaponSkills[update.player] != nil || initialWeaponSkills.count < 1000 else { return }
+                initialWeaponSkills[update.player, default: NativeSAMPProtocol.defaultWeaponSkills][update.index] = update.level
+            }
         case 22:let id=Int(try r.integer(4)),amount=Int(try r.integer(4));guard id<=46,amount<=9999 else{throw NativeSAMPProtocol.Error.invalid};onWeaponCommand?(.give(id,amount))
         case 21:onWeaponCommand?(.reset)
         case 67:let id=Int(try r.integer(4));guard id<=46 else{throw NativeSAMPProtocol.Error.invalid};onWeaponCommand?(.select(id))
@@ -372,6 +427,7 @@ final class NativeSAMPClient {
             let id=UInt16(try r.integer(2));_=try r.integer(1);let skin=Int(try r.integer(4));let custom=version == .dl ? Int(Int32(bitPattern:try r.integer(4))):nil
             let point=try r.vector(),angle=try r.float();_=try r.integer(4)
             var player = Player(id: id, name: roster[id] ?? "Player \(id)")
+            player.weaponSkills = try NativeSAMPProtocol.streamWeaponSkills(&r)
             player.skin = skin
             player.customSkin = custom.flatMap { (20001...30000).contains($0) ? $0 : nil }
             player.position = point

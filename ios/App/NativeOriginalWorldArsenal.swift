@@ -17,7 +17,7 @@ final class NativeOriginalWorldArsenal {
         var until = 0.0, again = 0.0
         var deferredReload = false
     }
-    private let definitions: [Int: Definition]
+    private var definitions: [Int: Definition]
     private var slots: [Item?]
     private var selectedSlot = 0
     private var time = 0.0, globalAgain = 0.0
@@ -54,6 +54,15 @@ final class NativeOriginalWorldArsenal {
         let count = max(1,min(64,slotCount))
         self.definitions = Dictionary(definitions.filter { (0..<count).contains($0.slot) && (0...46).contains($0.id) }.map { ($0.id,$0) }, uniquingKeysWith: { _,new in new })
         slots = Array(repeating: nil, count: count)
+    }
+    /// A server skill update changes subsequent loads. Rounds already carried
+    /// and active reload/cooldown clocks belong to the existing item.
+    func updateFirearm(_ definition: Definition) {
+        guard let previous = definitions[definition.id], previous.slot == definition.slot,
+              previous.kind == "INSTANT_HIT", definition.kind == previous.kind,
+              (1...9999).contains(definition.capacity), definition.reload.isFinite,
+              (0...60).contains(definition.reload) else { return }
+        definitions[definition.id] = definition
     }
     func tick(_ elapsed: Double) {
         guard elapsed.isFinite, elapsed >= 0 else { return }
@@ -132,7 +141,7 @@ final class NativeOriginalWorldArsenal {
         // The browser tops up a non-empty outgoing clip when cycling slots.
         // Direct selection deliberately retains its separate source behavior.
         if var outgoing = selected, let definition = selectedDefinition, definition.usesAmmo, outgoing.clip > 0 {
-            let fill = min(definition.capacity-outgoing.clip,outgoing.reserve)
+            let fill = max(0, min(definition.capacity-outgoing.clip,outgoing.reserve))
             outgoing.clip += fill; outgoing.reserve -= fill; slots[selectedSlot] = outgoing
         }
         selectedSlot = target
@@ -147,7 +156,7 @@ final class NativeOriginalWorldArsenal {
     func reload(held: Bool = false) {
         guard var item = selected, let definition = selectedDefinition, definition.usesAmmo else { return }
         if held, item.clip < definition.capacity, item.reserve > 0 { item.until = max(item.until,time+definition.reload) }
-        let fill = min(definition.capacity-item.clip,item.reserve)
+        let fill = max(0, min(definition.capacity-item.clip,item.reserve))
         item.clip += fill; item.reserve -= fill; item.deferredReload = false
         slots[selectedSlot] = item
     }
