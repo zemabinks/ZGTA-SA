@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 final class Audio {
     // ACTUAL_AUDIO_TYPES
-    var installedOnly=true, loadedSampleCount=0
+    var installedOnly=true, suspended=false, loadedSampleCount=0
+    var lastPickupSoundTime:TimeInterval?
     var data:[String:Data]=[:], samples:[String:Sample]=[:]
     var road:[String:[NSNumber]]=[:], aircraft:[String:[Any]]=[:], boats:[String:NSNumber]=[:]
     var special:[String:[Any]]=[:], weapons:[String:[NSNumber]]=[:], reloads:[String:[NSNumber]]=[:]
     var streamSounds:[String:StreamSound]=[:], sirens:[String:String]=[:], sirenModels=Set<Int>()
     var swings:[String:NSNumber]=["99":99], meleeHits:[String:[NSNumber]]=["99":[99]]
     var footstepAudio:NativeFootstepAudio?, footstepSettings:Footsteps?
-    var played:[String]=[]
-    func once(_ sample:String,rate:Float=1,gain:Float=1) {
+    var played:[String]=[], pans:[Float]=[]
+    func once(_ sample:String,rate:Float=1,gain:Float=1,pan:Float=0) {
         // Inert playback boundary: unavailable installed samples stay silent.
-        if data[sample] != nil {played.append(sample)}
+        if data[sample] != nil {played.append(sample);pans.append(pan)}
     }
     // ACTUAL_AUDIO_METHODS
 }
@@ -29,7 +30,7 @@ final class Renderer {
 }
 final class Network {
     struct Player {var name:String}
-    var health=100,passive=false,admit=true,hit=true,players:[String:Player]=[:]
+    var health=100,armour=0,passive=false,admit=true,hit=true,players:[String:Player]=[:]
     func recordMeleeStrike(weapon:Int)->Bool{admit}
     func sendMeleeHit(to:String,weapon:Int)->Bool{hit}
 }
@@ -48,6 +49,18 @@ final class Controller {
     }
     // ACTUAL_HIT_METHOD
 }
+final class PickupController {
+    enum World {case offline, multiplayer}
+    final class Clock {var seconds=100.0}
+    final class Weapons {
+        var accepted=true,swapped=false
+        func collectOfflineWeapon(_ id:Int,amount:Int,swap:Bool)->Bool{swapped=swap;return accepted}
+    }
+    var installedWorld:World? = .offline,installedWorldReady=true,acceptsHeldInput=true
+    var network=Network(),offlineDamageRemainder=0.0,audio=Audio(),weapons=Weapons(),offlineActionTime=Clock()
+    func applyOfflineVitals(_ value:NativeInstalledWalkResume.Vitals){network.health=value.health;network.armour=value.armour;offlineDamageRemainder=value.damageRemainder}
+    // ACTUAL_PICKUP_BRIDGES
+}
 var checks=0
 func check(_ value:Bool,_ message:String){checks+=1;precondition(value,message)}
 func put<T:FixedWidthInteger>(_ n:T,_ data:inout Data){var n=n.littleEndian;withUnsafeBytes(of:&n){data.append(contentsOf:$0)}}
@@ -64,25 +77,32 @@ for bank in 0..<144 {
 let genrl=work.appendingPathComponent("authored-GENRL");try general.write(to:genrl)
 let payload=try NativeOriginalVehicleSFX.prepare(packNames:packs,bankLookup:lookup,general:genrl)
 let library=try NativeOriginalVehicleSFX.decode(payload)
-check(library.format=="VSF8","New conversion did not include melee resources")
+check(library.format=="VSF9","New conversion did not include pickup resources")
 let oldSlots=Set(NativeOriginalEffectRoutes.weapons.values.flatMap{$0.prefix(5).filter{$0>=0}.map(Int.init)})
     .union(NativeOriginalEffectRoutes.reloads.values.flatMap{$0})
     .union(NativeOriginalEffectRoutes.streams.values.filter{$0.bank==143}.map(\.slot))
-let legacySamples=library.samples.filter {key,_ in !key.hasPrefix("143_") || oldSlots.contains(Int(key.split(separator:"_")[1])!)}
+let legacySamples=library.samples.filter {key,_ in !key.hasPrefix("59_") && (!key.hasPrefix("143_") || oldSlots.contains(Int(key.split(separator:"_")[1])!))}
 check(legacySamples.count==121,"Authored legacy coverage changed")
-var legacy=Data("VSF7".utf8);put(UInt32(legacySamples.count),&legacy);legacy.append(payload[8..<72])
-for key in legacySamples.keys.sorted(by:{a,b in
+func receipt(_ samples:[String:NativeOriginalVehicleSFX.Sample],_ signature:String)->Data {
+var legacy=Data(signature.utf8);put(UInt32(samples.count),&legacy);legacy.append(payload[8..<72])
+for key in samples.keys.sorted(by:{a,b in
     let x=a.split(separator:"_").map{Int($0)!},y=b.split(separator:"_").map{Int($0)!}
     return x[0]==y[0] ? x[1]<y[1]:x[0]<y[0]
 }) {
-    let sample=legacySamples[key]!,id=key.split(separator:"_").map{Int($0)!}
+    let sample=samples[key]!,id=key.split(separator:"_").map{Int($0)!}
     put(UInt16(id[0]),&legacy);put(UInt16(id[1]),&legacy);put(UInt32(sample.rate),&legacy)
     put(Int32(sample.loop),&legacy);put(UInt32(sample.frames),&legacy);legacy.append(sample.wav.dropFirst(44))
 }
+return legacy
+}
+let legacy=receipt(legacySamples,"VSF7")
 let previous=try NativeOriginalVehicleSFX.decode(legacy)
 check(previous.format=="VSF7" && previous.samples==legacySamples,"Old receipt no longer decodes unchanged")
 let upgraded=try NativeOriginalVehicleSFX.verifiedUpgrade(payload,for:previous)
 check(upgraded.samples.count>previous.samples.count && previous.samples.allSatisfy{upgraded.samples[$0.key]==$0.value},"Upgrade changed old PCM")
+let oldMelee=try NativeOriginalVehicleSFX.decode(receipt(library.samples.filter{!$0.key.hasPrefix("59_")},"VSF8"))
+check(oldMelee.samples.count==146 && oldMelee.format=="VSF8","Prior melee receipt no longer decodes")
+check(try NativeOriginalVehicleSFX.verifiedUpgrade(payload,for:oldMelee).samples==library.samples,"Prior melee upgrade changed PCM")
 var wrong=previous;wrong.sourceTables=Data(repeating:0,count:64)
 do {_=try NativeOriginalVehicleSFX.verifiedUpgrade(payload,for:wrong);preconditionFailure("Unrelated disc accepted")}
 catch is NativeOriginalVehicleSFX.Failure {checks+=1}
@@ -114,6 +134,36 @@ audio.useInstalledSounds(vehicle:nil,foot:nil)
 check(audio.loadedSampleCount==0 && audio.data.isEmpty && audio.meleeHits.isEmpty,"Removed pack retained routes or resources")
 audio.installedOnly=false;audio.swings=["4":99];audio.useInstalledSounds(vehicle:nil,foot:nil)
 check(audio.swings["4"]==99,"Installed path replaced live streamed routing")
+for hz in [15,30,60,120] {
+    let a=Audio();a.useInstalledSounds(vehicle:library,foot:nil)
+    a.pickup(.weapon,at:0)
+    check(a.played==["59_27","59_28"] && a.pans==[-1,1],"Original weapon stereo pair")
+    for frame in 1...hz {
+        let at=Double(frame)/Double(hz)
+        if at+1e-9>=5.0/30 {a.pickup(.goodie,at:at);break}
+        a.pickup(.goodie,at:at)
+        check(a.played.count==2,"Display rate changed frontend suppression")
+    }
+    check(a.played==["59_27","59_28","59_16","59_17"] && a.pans==[-1,1,-1,1],"Original goodie stereo pair/cadence")
+    a.pickup(.weapon,at:.nan);a.pickup(.weapon,at:-1);check(a.played.count==4,"Invalid pickup time played")
+    a.suspended=true;a.pickup(.weapon,at:10);check(a.played.count==4,"Suspended pickup played")
+}
+let partial=Audio();partial.useInstalledSounds(vehicle:oldMelee,foot:nil);partial.pickup(.weapon,at:1)
+check(partial.played.isEmpty && partial.lastPickupSoundTime==nil,"Old pack fabricated pickup audio or consumed cadence")
+let c=PickupController();c.audio.useInstalledSounds(vehicle:library,foot:nil)
+check(c.collectOfflineWeaponPickup(4,amount:1) && c.audio.played==["59_27","59_28"],"Accepted weapon lost chime")
+c.weapons.accepted=false;c.offlineActionTime.seconds+=1
+check(!c.collectOfflineWeaponPickup(5,amount:1,swap:true) && c.audio.played.count==2 && c.weapons.swapped,"Rejected swap played chime or lost swap intent")
+c.weapons.accepted=true
+check(c.collectOfflineWeaponPickup(5,amount:1,swap:true) && c.audio.played.count==4,"Accepted swap lost chime")
+c.offlineActionTime.seconds+=1
+check(c.collectOfflineGoodie(.armour) && c.network.armour==100 && c.audio.played.suffix(2)==["59_16","59_17"],"Accepted armour refill lost chime")
+let total=c.audio.played.count;c.offlineActionTime.seconds+=1
+check(!c.collectOfflineGoodie(.armour) && !c.collectOfflineGoodie(.health) && c.audio.played.count==total,"Full vitals played chime")
+c.network.health=65
+check(c.collectOfflineGoodie(.health) && c.network.health==100 && c.audio.played.count==total+2,"Accepted health refill lost chime")
+c.network.health=65;c.installedWorld = .multiplayer;c.offlineActionTime.seconds+=1
+check(!c.collectOfflineGoodie(.health) && c.audio.played.count==total+2,"Live world received offline chime")
 if CommandLine.arguments.count==5 {
     func chunk(_ tag:String,_ wav:Data)->Data {
         func word(_ at:Int)->Int {wav.withUnsafeBytes{Int(UInt32(littleEndian:$0.loadUnaligned(fromByteOffset:at,as:UInt32.self)))}}
@@ -138,8 +188,8 @@ if CommandLine.arguments.count==5 {
         check(chunk("fmt ",archived)==chunk("fmt ",sample.wav) && chunk("data",archived)==chunk("data",sample.wav),"Owned format/PCM differs \(name)")
         check(expected["frames"] as! Int==sample.frames && expected["rate"] as! Int==sample.rate && expected["loop"] as! Int==sample.loop,"Owned metadata differs \(name)")
     }
-    check(decoded.format=="VSF8","Owned conversion fell back to an old pack")
+    check(decoded.format=="VSF9","Owned conversion fell back to an old pack")
     try owned.write(to:work.appendingPathComponent("owned-sounds.bin"))
     print("PASS actual owned GENRL: \(decoded.samples.count) original WAV/metadata comparisons, \(owned.count) bytes; no ISO import or playback device")
 }
-print("PASS installed melee audio: \(checks) conversion/upgrade, resource replacement, actual swing/hit bridge and miss/task checks; inert playback sink")
+print("PASS installed combat/pickup audio: \(checks) conversion/upgrade, resource replacement, actual dispatch, stereo/cadence and accepted/rejected collection checks; inert playback sink")

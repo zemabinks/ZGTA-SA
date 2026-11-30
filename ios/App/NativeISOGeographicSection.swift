@@ -761,7 +761,7 @@ enum NativeISOGeographicSection {
         let work = root.appendingPathComponent("staging/engine-sounds-" + UUID().uuidString, isDirectory:true)
         try FileManager.default.createDirectory(at:work, withIntermediateDirectories:true)
         defer { try? FileManager.default.removeItem(at:work) }
-        progress("Reading the original engine sounds from your disc…")
+        progress("Reading the original sounds from your disc…")
         let payload = try NativeISOExtraction.withCoordinatedRead(of:iso) { source -> Data in
             let disc = try NativeISOExtraction(source:source, cancellation:cancellation)
             let resources: [(String, UInt64)] = [("audio/config/pakfiles.dat",52*256), ("audio/config/banklkup.dat",12*4096), ("audio/sfx/genrl",64*1024*1024)]
@@ -782,7 +782,7 @@ enum NativeISOGeographicSection {
         var envelope = base.receiptDigest
         envelope.append(contentsOf:SHA256.hash(data:payload))
         envelope.append(payload)
-        progress("Saving the verified engine sounds…")
+        progress("Saving the verified original sounds…")
         let lock = try lockedDirectory(root, wait:true)
         defer { Darwin.close(lock) }
         try check(cancellation)

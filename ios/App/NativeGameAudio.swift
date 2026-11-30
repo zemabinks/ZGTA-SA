@@ -67,6 +67,8 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
     private var reloads: [String: [NSNumber]] = [:]
     private var swings: [String: NSNumber] = [:]
     private var meleeHits: [String: [NSNumber]] = [:]
+    private var lastPickupSoundTime: TimeInterval?
+    enum Pickup: String { case weapon, goodie }
     private var explosionSettings: ExplosionSettings?
     private var streamSounds: [String: StreamSound] = [:]
     private var sirens:[String:String]=[:]
@@ -219,6 +221,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         aircraft.removeAll();boats.removeAll();special.removeAll()
         weapons.removeAll();reloads.removeAll();streamSounds.removeAll()
         swings.removeAll();meleeHits.removeAll()
+        lastPickupSoundTime = nil
         sirens.removeAll();sirenModels.removeAll()
         func add(_ entries:[String:NativeOriginalVehicleSFX.Sample]) {
             for (name,entry) in entries {
@@ -647,6 +650,19 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
             guard let self,self.reloadSerial==owner else{return}
             self.once("143_\(row[1].intValue)", gain: 0.5, reloadOwner: owner)
         }
+    }
+
+    func pickup(_ kind: Pickup, at time: TimeInterval) {
+        guard !suspended, time.isFinite, time >= 0,
+              let pair = NativeOriginalEffectRoutes.pickups[kind.rawValue], pair.count == 2 else { return }
+        let sounds = pair.map { "\(NativeOriginalEffectRoutes.pickupBank)_\($0)" }
+        guard sounds.allSatisfy({ samples[$0] != nil }) else { return }
+        // The frontend reference gates five frames at its nominal 30 Hz.
+        // Admitted gameplay time keeps that cadence independent of display FPS.
+        if let last = lastPickupSoundTime, time >= last, time - last + 1e-9 < 5.0 / 30 { return }
+        lastPickupSoundTime = time
+        once(sounds[0], pan: -1)
+        once(sounds[1], pan: 1)
     }
 
     func swing(weapon id: Int) {

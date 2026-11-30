@@ -1,3 +1,27 @@
+## November 30 original pickup stereo audio
+
+Accepted offline weapon and vital pickups now play their original stereo pairs.
+A shared five-frame reference cadence uses admitted gameplay time at a nominal
+30 Hz, independent of display rate. Rejected collections remain silent. The
+original sound supplement adds four frontend samples, retains all 146 earlier
+records and keeps older receipt formats readable.
+
+Focused authored checks and 150 authenticated original PCM/format/loop comparisons
+pass, including stereo routing, cadence at 15/30/60/120 Hz and rejected swaps or
+full vitals. Both SDK builds pass. In the isolated Simulator, Game Files converted
+the actual ISO sound supplement through a private source-URL hook. Its payload
+matched the PC-source result. Normal touch collection of original armour started
+both actual playback voices, changed armour 0→100 with health at 65, then cold
+reopened the bank and vitals without an ISO argument or sound replay. All earlier
+sound records, world resources, source installation, regular app and prior save
+were preserved. Starting injury, position and empty inventory were assisted;
+armour ownership was not seeded. No Mac asset server was used.
+
+Native weapon-pair playback, listening/mix quality, exact retail timing, current
+system Files selection and physical-device acceptance remain separate. The
+cadence and sample identities use supplementary source references, not a matched
+retail trial. Both GitHub jobs passed at the preceding `59afdca` checkpoint.
+
 ## November 30 pickup origin and airborne transitions
 
 Offline weapon and goodie pickup volumes now use the pedestrian origin one unit

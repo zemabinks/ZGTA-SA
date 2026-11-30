@@ -1076,6 +1076,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         network.syncVitals(from: ["health": NSNumber(value: vitals.health), "armour": NSNumber(value: vitals.armour)])
     }
 
+    private func collectOfflineWeaponPickup(_ id: Int, amount: Int, swap: Bool = false) -> Bool {
+        guard weapons.collectOfflineWeapon(id, amount: amount, swap: swap) else { return false }
+        audio.pickup(.weapon, at: offlineActionTime.seconds)
+        return true
+    }
+
     private func collectOfflineGoodie(_ kind: NativeOriginalZoneInitialization.Goodie) -> Bool {
         guard installedWorld == .offline, installedWorldReady, acceptsHeldInput else { return false }
         let current = NativeInstalledWalkResume.Vitals(health: network.health, armour: network.armour,
@@ -1083,6 +1089,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let restored = kind == .health ? current.restoringHealth() : current.restoringArmour()
         guard let restored else { return false }
         applyOfflineVitals(restored)
+        audio.pickup(.goodie, at: offlineActionTime.seconds)
         return true
     }
 
@@ -2099,8 +2106,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 menu.addAction(UIAlertAction(title: "Swap for \(name)", style: .default) { [weak self] _ in
                     guard let self else { return }
                     self.renderer?.collectInstalledWeaponPickup(at: ProcessInfo.processInfo.systemUptime,
-                                                                matching: pickup.source.id) { [weapons = self.weapons] id, ammunition in
-                        weapons.collectOfflineWeapon(id, amount: ammunition, swap: true)
+                                                                matching: pickup.source.id) { [weak self] id, ammunition in
+                        self?.collectOfflineWeaponPickup(id, amount: ammunition, swap: true) == true
                     }
                 })
             }
@@ -2980,8 +2987,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     status.text = "The original doorway is unavailable. " + error.localizedDescription
                 }
             }
-            renderer?.collectInstalledWeaponPickup(at: ProcessInfo.processInfo.systemUptime) { [weapons] weapon, amount in
-                weapons.collectOfflineWeapon(weapon, amount: amount)
+            renderer?.collectInstalledWeaponPickup(at: ProcessInfo.processInfo.systemUptime) { [weak self] weapon, amount in
+                self?.collectOfflineWeaponPickup(weapon, amount: amount) == true
             }
             renderer?.collectInstalledGoodiePickup(at: ProcessInfo.processInfo.systemUptime) { [weak self] kind in
                 self?.collectOfflineGoodie(kind) == true

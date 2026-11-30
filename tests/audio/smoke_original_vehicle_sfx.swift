@@ -32,7 +32,7 @@ import CryptoKit
         let bytes=try NativeOriginalVehicleSFX.prepare(packNames:Data(contentsOf:audio.appendingPathComponent("CONFIG/PakFiles.dat")),
             bankLookup:Data(contentsOf:audio.appendingPathComponent("CONFIG/BankLkup.dat")),general:audio.appendingPathComponent("SFX/GENRL"))
         let library=try NativeOriginalVehicleSFX.decode(bytes)
-        try require(bytes.starts(with: Data("VSF8".utf8)) && library.samples.count == 146 && NativeOriginalVehicleSFX.voices.count == 10,
+        try require(bytes.starts(with: Data("VSF9".utf8)) && library.samples.count == 150 && NativeOriginalVehicleSFX.voices.count == 10,
                     "original road, boat and aircraft profiles and installed firearm/melee effects")
         let aircraft = manifest["aircraft"] as! [String: [Any]], boats = manifest["boats"] as! [String: NSNumber]
         for (id, bank) in NativeOriginalVehicleSFX.propellerBanks {

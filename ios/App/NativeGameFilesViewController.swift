@@ -71,7 +71,7 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
         updateCharactersButton.accessibilityIdentifier = "gamefiles.updateOriginalCharacters"
         updateCharactersButton.isHidden = true
         sourceButtons.append(updateCharactersButton)
-        updateEngineSoundsButton = menuButton("UPDATE ORIGINAL ENGINE SOUNDS") { [weak self] in self?.openInstalledGame(updateSounds:true) }
+        updateEngineSoundsButton = menuButton("UPDATE ORIGINAL SOUNDS") { [weak self] in self?.openInstalledGame(updateSounds:true) }
         updateEngineSoundsButton.accessibilityIdentifier = "gamefiles.updateOriginalEngineSounds"
         updateEngineSoundsButton.isHidden = true
         sourceButtons.append(updateEngineSoundsButton)

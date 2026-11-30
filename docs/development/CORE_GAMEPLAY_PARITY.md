@@ -15,7 +15,7 @@ ISO base immutable. A verified result applies to the named scenario and platform
 | Vehicle controls and interactions | Implemented and tested for selected vehicles and entry, release, coupling and support scenarios. | Run matched retail handling and interactions across road, air, water and rail vehicles. |
 | Ambient population, police and wanted levels | Original navigation, pedestrian crossings and selected traffic routines are tested. Complete offline emergency response and wanted progression remain open. | Compare civilian reactions, traffic escalation, pursuits, arrests and return to normal population. |
 | Combat and damage | Partial. Installed original firearm and discrete melee resources, local marker delivery and saved inventory have scoped tests. Driving collisions, fall damage and recovery also have individual checks. | Verify retail weapon behavior, targeting, reactions, injury and death using matched situations; expand natural pickup coverage, chainsaw contact and special attacks. |
-| World pickups and vitals | Original weapon pickups and one original exterior armour pickup have normal Simulator acquisition/pause/cold tests; ordinary airborne armour collection also passes. Original health/armour models and bounded symbolic declarations are installed locally. | Finish original health placement sources, interior ownership, type-specific vehicle/swim rules, pickup audio and variable vitals maxima; compare retail behavior. |
+| World pickups and vitals | Original weapon pickups and one original exterior armour pickup have normal Simulator acquisition/pause/cold tests; ordinary airborne armour collection also passes. Original health/armour models and bounded symbolic declarations are installed locally. | Finish original health placement sources, interior ownership, type-specific vehicle/swim rules, broader native pickup-audio acceptance and variable vitals maxima; compare retail behavior. |
 | Important world/RP: interiors and interactions | Selected interiors and authored exits are tested. Essential interaction coverage and multiplayer progression remain partial. | Verify usable doors, interiors and shared interaction ownership; keep progression server-authoritative. |
 | Optional single-player: CJ activities | Purchases, exercise activities, body transformations and other optional services remain partial or missing. Existing resources are retained. | These are not blockers for essential gameplay or crossplay. |
 | Essential: standard multiplayer characters | The original catalogue and separate SA-MP/custom-art paths exist. Catalogue counts do not prove every skin and task. | Verify applicable IDs, proportions, movement, combat, seats and collision across standard skins and supported custom models. |
@@ -50,7 +50,7 @@ Health uses the existing 100-point capacity and clears fractional injury;
 armour preserves it. The original health/armour plans have resolved textures and
 zero decoder diagnostics. INITIAL has no health declarations, so no health
 positions are invented. Health world coverage, in-vehicle/swimming collection,
-original audio, stat-based maxima, current hardware and matched PC behavior
+broader audio acceptance, stat-based maxima, current hardware and matched PC behavior
 remain unverified or missing. The supplementary
 [script object-name reference](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Scripts/TheScripts.cpp)
 and [pickup effect reference](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Pickups.cpp)
@@ -2688,3 +2688,23 @@ reviewed; an actual tracer draw receipt is distinct from transient-effect pixel
 or audible-output proof. Local gun hit resolution, human shot/struck integration,
 seated holders, procedural fallback effects and retail comparisons remain open.
 No checklist category is promoted to 1:1.
+
+### Original pickup audio acceptance
+
+Accepted offline weapon pickups use original frontend bank 59 samples 27/28;
+accepted vital pickups use 16/17. Failed swaps and full vitals do not trigger
+audio. The shared nominal five-frame cadence uses admitted gameplay time and
+passes authored 15/30/60/120 Hz checks. All 150 original installed samples match
+authenticated PCM/format/loop references; older packs remain readable.
+
+The normal Simulator sound update converted the owned ISO supplement, preserved
+all 146 earlier records and matched the separate PC-source conversion. Normal
+touch acquisition of original armour started both actual playback voices. Cold
+reopen retained the bank and vitals without an ISO argument, Mac server or old
+sound replay. Initial injury, position and empty inventory were seeded; armour
+was not. Both SDKs pass, with source/world files, regular app and prior save
+preserved. Current system Files, native weapon-pair playback, listening/mixing,
+retail timing and hardware remain unverified. The supplementary
+[frontend audio reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Audio/Entities/AEFrontendAudioEntity.cpp)
+and [nominal frame-limit reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/app/app.h)
+explain the selected pairs and nominal cadence; they are not retail execution.

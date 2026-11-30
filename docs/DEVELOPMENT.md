@@ -56,10 +56,11 @@ behavior and retail gameplay comparisons remain separate checks.
 
 Historical CORE reports are organized in [docs/research](research/README.md). Living gameplay and compatibility records remain under `docs/development/`. Preserve earlier failed results and scope limitations when updating them.
 
-The melee sound check uses authored PCM and an inert playback boundary by
+The combat and pickup sound check uses authored PCM and an inert playback boundary by
 default. Optional `--owned-audio`, `--reference-manifest` and `--reference-wavs`
 inputs compare an owner's original PC banks with authenticated local WAVs.
 Converted data and reports remain in ignored `local-only/`; no output device is
-opened. Native playback, listening and retail behavior are separate checks.
+opened. It also checks pickup stereo routing, admitted-time cadence and controller
+acceptance/rejection dispatch. Native playback, listening and retail behavior are separate checks.
 
 [← All guides](README.md)

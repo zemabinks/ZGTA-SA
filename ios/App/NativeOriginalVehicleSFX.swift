@@ -18,7 +18,7 @@ enum NativeOriginalVehicleSFX {
         var sourceTables = Data()
         var format = ""
     }
-    static let currentFormat = "VSF8"
+    static let currentFormat = "VSF9"
 
     static func verifiedUpgrade(_ data: Data, for base: Library) throws -> Library {
         let library = try decode(data)
@@ -124,6 +124,13 @@ enum NativeOriginalVehicleSFX {
         }
         return slots.mapValues { $0.sorted() }
     }
+    private static func pickupSelections() -> [Int: [Int]] {
+        var slots = meleeSelections().mapValues(Set.init)
+        for pair in NativeOriginalEffectRoutes.pickups.values {
+            slots[NativeOriginalEffectRoutes.pickupBank, default: []].formUnion(pair)
+        }
+        return slots.mapValues { $0.sorted() }
+    }
     struct Failure: LocalizedError {
         let reason:String
         init(_ reason:String){self.reason=reason}
@@ -138,6 +145,9 @@ enum NativeOriginalVehicleSFX {
         withUnsafeBytes(of:&value) { data.append(contentsOf:$0) }
     }
     static func prepare(packNames: Data, bankLookup: Data, general: URL) throws -> Data {
+        do {
+            return try preparePack(packNames:packNames,bankLookup:bankLookup,url:general,pack:"GENRL",signature:"VSF9",selected:pickupSelections())
+        } catch is Failure {}
         do {
             return try preparePack(packNames:packNames,bankLookup:bankLookup,url:general,pack:"GENRL",signature:"VSF8",selected:meleeSelections())
         } catch is Failure {}
@@ -228,6 +238,9 @@ enum NativeOriginalVehicleSFX {
         return output
     }
     static func decode(_ data: Data) throws -> Library {
+        if data.starts(with: Data("VSF9".utf8)) {
+            return try decodePack(data, signature: "VSF9", selected: pickupSelections())
+        }
         if data.starts(with: Data("VSF8".utf8)) {
             return try decodePack(data, signature: "VSF8", selected: meleeSelections())
         }
@@ -280,6 +293,8 @@ enum NativeOriginalVehicleSFX {
 /// Playback routing for the existing native effects mixer. Sample contents
 /// and loop points come exclusively from the disc's bank and lookup table.
 enum NativeOriginalEffectRoutes {
+    static let pickupBank = 59
+    static let pickups: [String: [Int]] = ["weapon": [27, 28], "goodie": [16, 17]]
     // GENRL weapon-bank identities. These discrete routes are supplementary
     // client observations; exact retail surface/task sound policy is separate.
     static let defaultMeleeSwing = 86
