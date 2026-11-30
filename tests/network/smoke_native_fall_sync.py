@@ -37,7 +37,7 @@ def main():
         getters = '\n'.join(function(renderer, n) for n in ['var footWireAction:', 'var footWireAnimation:', 'var footWireAirborne:'])
         assert source.count('    func prepareFootAnimation()') == 1
         source = source.replace('    func prepareFootAnimation()', getters+'\n    func prepareFootAnimation()')
-        for name in ['NativeRemoteFootAnimation', 'NativePedestrianReaction']:
+        for name in ['NativeRemoteFootAnimation', 'NativePedestrianReaction', 'NativeWeaponAttachment']:
             source += '\n'+(root/'ios/App'/f'{name}.swift').read_text()
         owners = runpy.run_path(str(root/'tests/vehicles/smoke_native_parked_phase.py'))['NAMES']
         names = list(dict.fromkeys(owners+['NativeCharacterMotor', 'NativeRapierCharacterQueries', 'NativeCharacterController', 'NativeClimbController', 'NativeRapierClimbQueries']))

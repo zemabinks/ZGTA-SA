@@ -33,6 +33,7 @@ final class NativeRemoteFootAnimation {
     }
     private struct Flight { var at: Double;var jumped: Bool;var fell = false;var fastest: Double = 0 }
     let animator: NativeFootAnimation
+    private(set) var minigunBarrel = NativeMinigunBarrel()
     private let weapons: [Int:NativeFootWeaponAnimation]
     private var previousAction = 0
     private var previousDown = 0
@@ -204,6 +205,8 @@ final class NativeRemoteFootAnimation {
         if (50...62).contains(action),!state.riding {input.fly = .init(state:action-49,pitch:state.pitch,roll:state.roll)}
         hasUnsupportedFlight = false
         var frame = animator.update(delta:delta,input:input)
+        minigunBarrel.step(delta:delta,equipped:state.weapon == 38,
+            associationTime:animator.gunAssociationTime,loopEnd:animator.gunLoop?.end)
         if frame.shot && pending { fired! += 1 }
         // The original remote wrapper gates a controller marker by the
         // outstanding observed shot counter. A finishing gun cycle alone

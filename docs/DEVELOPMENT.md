@@ -72,4 +72,9 @@ minigun events after final-round selection changes, motor/firing layers, source
 inactivity and cancellation. Frozen older receipt selectors remain readable.
 Native playback, listening and retail behavior are separate checks.
 
+The remote-foot clock check uses authored tracks and the actual animation owner
+and renderer barrel-selection expression. It covers per-player barrel time,
+coasting, suspension and independent draw ownership. It does not open Metal or
+establish live-server/retail parity; named native trials remain separate.
+
 [← All guides](README.md)

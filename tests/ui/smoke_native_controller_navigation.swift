@@ -52,6 +52,8 @@ final class Renderer {
     func streamWeapon(_ weapon:Int?,delta:Float){}
 }
 final class Audio {
+    var minigunActive=false
+    func cancelMinigunAudio(){minigunActive=false}
     let hornController=NativeVehicleHornController();let sirenModels:Set<Int>=[596]
     // ACTUAL_AUDIO_METHODS
     func stream(weapon:Int,active:Bool){}
@@ -101,6 +103,12 @@ if expectedHistorical {
     h.performBinding(.pause);check(h.events==[.pause],"historical direct-dispatch test hides the polling defect")
     print("Historical controller navigation negative PASS \(checks)")
 }else{
+    do {
+        let (h,p)=setup();h.audio.minigunActive=true;h.resetControls()
+        check(!h.audio.minigunActive,"Control cancellation left independent minigun voices active")
+        h.audio.minigunActive=true;p.buttonMenu.isPressed=true;_=h.poll()
+        check(!h.audio.minigunActive,"Opening the normal menu left minigun voices active")
+    }
     do {
         let (h,p)=setup()
         h.network.isReady=false;h.installedWorld = .offline;h.installedWorldReady=true

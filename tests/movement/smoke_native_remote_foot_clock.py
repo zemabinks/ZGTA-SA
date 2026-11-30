@@ -27,6 +27,7 @@ def main():
              'NativeRemoteFootAnimation', 'NativeWorldRenderer']
     paths = [ROOT/'ios/App'/(n+'.swift') for n in names]
     paths += [Path(__file__).resolve(), ROOT/'tests/movement/smoke_native_remote_foot_clock.swift']
+    paths.append(ROOT/'ios/App/NativeWeaponAttachment.swift')
     if args.owned_library: paths.append(args.owned_library.resolve())
     if args.owned_definitions:
         assert args.owned_library, '--owned-definitions requires --owned-library'
@@ -37,6 +38,7 @@ def main():
     common = actor[:actor.index('struct NativeSkinVertex')].replace('import Metal','')
     common += '\nfinal class NativeSkeletalActor {\n'+actor[actor.index('    struct OriginalAim {'):actor.index('    struct Pose {')]+'}\n'
     for path in paths[1:6]: common += '\n'+path.read_text()
+    common += '\n'+(ROOT/'ios/App/NativeWeaponAttachment.swift').read_text()
     renderer = paths[7].read_text()
     assert 'animator.update(delta:riderDelta,nowMilliseconds:riderTime*1000,snapshot:state)' not in renderer
     assert 'cached.1.resetDisplayClock()' in renderer
@@ -49,7 +51,11 @@ def main():
     canopy_start = renderer.index('        let targets=canopySamples.isEmpty ? [flight.canopy]:canopySamples')
     targets_end = renderer.index('\n', canopy_start)
     canopy_dispatch = renderer[canopy_start:targets_end] + '\n' + extract(renderer[targets_end:], '        for target in targets {')
-    harness = paths[9].read_text().replace('// ACTUAL_CANOPY_DISPATCH',canopy_dispatch)
+    begin = renderer.index('barrel: queued?.ownFoot == true ?') + len('barrel: ')
+    end = renderer.index(') {',begin)
+    barrel_read = renderer[begin:end].strip()
+    assert 'remoteFootAnimations[$0]?.1.minigunBarrel' in barrel_read
+    harness = paths[9].read_text().replace('// ACTUAL_CANOPY_DISPATCH',canopy_dispatch).replace('// ACTUAL_BARREL_READ',barrel_read)
     results = []
     with tempfile.TemporaryDirectory(prefix='gate-',dir=out) as directory:
         work = Path(directory)

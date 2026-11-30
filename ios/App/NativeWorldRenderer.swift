@@ -8379,7 +8379,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 do {
                     if try section.encodeHeldWeapon(heldWeapon, encoder: encoder, matrix: matrix,
                                                     transform: transform * attachment, opacity: opacity,
-                                                    barrel: queued?.ownFoot == true ? minigunBarrel : nil) {
+                                                    barrel: queued?.ownFoot == true ? minigunBarrel :
+                                                        queued?.identity.flatMap { remoteFootAnimations[$0]?.1.minigunBarrel }) {
                         installedHeldWeaponsEncoded.insert(heldWeapon)
                     }
                     if let identity = queued?.identity,

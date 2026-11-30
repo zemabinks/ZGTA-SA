@@ -229,6 +229,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         renderer?.vehicleWorkingControl=0;vehicleTuck=0
         renderer?.cancelCameraInput(); renderer?.cancelGameplayInput(); renderer?.streamWeapon(nil, delta: 0)
         audio.cancelHornInput()
+        audio.cancelMinigunAudio()
         audio.stream(weapon: 0, active: false)
     }
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {

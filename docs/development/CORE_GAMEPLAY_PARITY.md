@@ -2773,3 +2773,24 @@ physical-device and remote minigun audio remain unverified. The supplementary
 [audio reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Audio/Entities/AEWeaponAudioEntity.cpp)
 supplies sample roles and inactivity behavior; this is not matched retail runtime
 acceptance.
+
+### Remote minigun barrel and control-reset audio
+
+Each remote foot-animation owner advances its own existing fixed barrel state;
+the actual Metal call selects by identity. The focused clock/dispatch suite passes
+2,716 checks, and multiplayer packet/armour/reaction checks pass. Normal native
+Multiplayer connected to an isolated independent backend with a real second
+WebSocket peer. Original remote character and minigun draws were submitted;
+barrel speed reached the cap, coasted to zero after peer aim release, and retained
+phase while further actual draws continued. The local player remained unarmed.
+No asset requests, ISO access argument, conversion or import were used. Resources,
+source installation, regular app and save were preserved. Server spawn/peer aim
+were assisted; this is one rendered app and a second socket peer. Both SDKs pass.
+
+The actual control-reset/menu owner now cancels independent minigun voices;
+its negative control fails before the fix and 99 navigation checks pass after it.
+The controller audio spy is updated, with 185 dispatch checks including final
+minigun rounds across all three connection policies. SA-MP/open.mp rendering was
+not repeated because Docker returned HTTP 500 and a bounded supported-API query
+timed out. Remote minigun audio, physical-device, retail phase/mix and two-rendered-
+client acceptance remain separate.

@@ -44,9 +44,10 @@ final class NativeVehicleRadio {
  }
 }
 final class NativeGameAudio {
- let server:ServerAddress,installedOnly:Bool;var shots=0,reloads=0,reloadCancels=0
+ let server:ServerAddress,installedOnly:Bool;var shots=0,minigunShots=0,reloads=0,reloadCancels=0
  init(server:ServerAddress,installedOnly:Bool){self.server=server;self.installedOnly=installedOnly}
  func shot(weapon:Int){shots+=1}
+ func acceptedMinigunShot(){minigunShots+=1}
  func reload(weapon:Int){reloads+=1}
  func cancelReload(){reloadCancels+=1}
 }
@@ -183,7 +184,7 @@ legacyGame.reload();check(legacyGame.gameplay.calls==0&&legacyGame.weapons.reloa
 clock+=1.1;legacyGame.weapons.tick();legacyGame.cycleWeapon(1)
 check(legacyGame.weapons.selected==31&&legacyGame.gameplay.calls==0,"Legacy actual controller cycles without original/selfhost HTTP protocol")
 for (original,legacy) in [(true,false),(false,true),(false,false)] {
- for (weapon,kind) in [(22,"INSTANT_HIT"),(16,"PROJECTILE")] {
+ for (weapon,kind) in [(22,"INSTANT_HIT"),(38,"INSTANT_HIT"),(16,"PROJECTILE")] {
   let g=game(original,legacy:legacy)
   let policy:NativeWeaponState.Policy=legacy ? .legacySAMP:original ? .originalWorld:.acknowledgedSelfHost
   g.weapons=NativeWeaponState(catalog:[.init(id:weapon,name:"One round",model:"",range:40,capacity:1,interval:0.1,animation:"fixture",fireKind:kind)],policy:policy,originalDefinitions:[.init(id:weapon,slot:2,capacity:1,kind:kind,wait:0,reload:1)],clock:{clock})
@@ -192,7 +193,7 @@ for (original,legacy) in [(true,false),(false,true),(false,false)] {
   else {g.weapons.setConnection("fixture");_=g.weapons.apply(["revision":0,"selected":weapon,"weapons":[["id":weapon,"clip":1,"rest":0]],"ack":["connection":"fixture","processedShot":0]])}
   check(g.consumeFootWeaponShot(weapon:weapon,left:false),"final original/legacy/default round accepted")
   check(g.network.packets.count==1&&g.network.packets[0].weapon==weapon&&g.renderer!.records==1,"accepted last round keeps event-time weapon despite automatic holster")
-  check(g.audio.shots==(kind=="PROJECTILE" ? 0:1),"last round retains event-time fire kind")
+  check(g.audio.shots==(kind=="PROJECTILE" || weapon==38 ? 0:1) && g.audio.minigunShots==(weapon==38 ? 1:0),"last round retains event-time discrete/minigun audio kind")
   check(!g.consumeFootWeaponShot(weapon:weapon,left:true)&&g.network.packets.count==1,"second hand cannot duplicate the exhausted final round")
   if kind=="PROJECTILE" {check(g.network.packets[0].player==nil&&g.network.packets[0].target==SIMD3(0.15,40,1),"last projectile retains launch path")}
  }

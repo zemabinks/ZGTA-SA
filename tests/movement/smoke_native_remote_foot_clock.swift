@@ -60,6 +60,14 @@ struct CanopyDispatch {
         // ACTUAL_CANOPY_DISPATCH
     }
 }
+struct BarrelSnapshot { var ownFoot:Bool;var identity:String? }
+struct BarrelRead {
+    var minigunBarrel:NativeMinigunBarrel
+    var remoteFootAnimations:[String:(String,NativeRemoteFootAnimation)]
+    func sample(_ queued:BarrelSnapshot?)->NativeMinigunBarrel? {
+        return // ACTUAL_BARREL_READ
+    }
+}
 func advance(_ owner:DrawOwner,_ state:NativeRemoteFootAnimation.Snapshot,_ schedule:[Double],_ total:Double=2)throws->(SIMD2<Double>,[String],NativeFootAnimation.Frame) {
     var time=10.0,index=0,travel=SIMD2<Double>.zero,steps:[String]=[]
     guard var final=owner.sample(time,true,state)else{throw ClockFailure.failed("first pose")}
@@ -215,6 +223,47 @@ do {
             try check(display.engine.animator.reloading==direct.animator.reloading,"reload/switch state")
         }
     }
+    // Each remote owns the existing fixed barrel task. A draw reads this
+    // value; repeated timestamps, suspension and rebasing admit no time.
+    var minigun=weapons[503]!;minigun.id=38;weapons[38]=minigun
+    var aimOnly=steady;aimOnly.weapon=38;aimOnly.aim=0;aimOnly.movement=0
+    func barrelAt(_ fps:Int)throws->NativeMinigunBarrel {
+        let owner=DrawOwner(engine(library,NativeFootAnimationStyle(),weapons))
+        _=owner.sample(30,true,aimOnly)
+        for i in 1...fps {_=owner.sample(30+Double(i)/Double(fps),true,aimOnly)}
+        let saved=owner.engine.minigunBarrel
+        try check(saved.speed>0.44 && saved.angle>0,"Remote aim association never spun original barrel")
+        _=owner.sample(31,true,aimOnly);_=owner.sample(35,false,aimOnly);_=owner.sample(40,true,aimOnly)
+        try near(owner.engine.minigunBarrel.angle,saved.angle,"Repeated/suspended/rebased remote barrel advanced")
+        owner.reset();_=owner.sample(100,true,aimOnly)
+        try near(owner.engine.minigunBarrel.angle,saved.angle,"Visibility reset caught up remote barrel")
+        let other=engine(library,NativeFootAnimationStyle(),weapons)
+        try near(other.minigunBarrel.speed,0,"New remote inherited another barrel")
+        try near(other.minigunBarrel.angle,0,"New remote inherited another phase")
+        var quiet=aimOnly;quiet.aim=nil
+        for i in 1...(fps*8){_=owner.sample(100+Double(i)/Double(fps),true,quiet)}
+        try near(owner.engine.minigunBarrel.speed,0,"Released remote association never coasted to rest")
+        let rested=owner.engine.minigunBarrel.angle
+        for i in 1...fps{_=owner.sample(108+Double(i)/Double(fps),true,quiet)}
+        try near(owner.engine.minigunBarrel.angle,rested,"Rested remote barrel kept moving")
+        return saved
+    }
+    let referenceBarrel=try barrelAt(60)
+    for fps in [15,30,120] {
+        let current=try barrelAt(fps)
+        try near(current.speed,referenceBarrel.speed,"Remote barrel speed depends on display rate")
+        try near(current.angle,referenceBarrel.angle,"Remote barrel phase depends on display rate",2e-6)
+    }
+    let remoteBarrelOwner=engine(library,NativeFootAnimationStyle(),weapons)
+    _=remoteBarrelOwner.update(delta:0.2,nowMilliseconds:1000,snapshot:aimOnly)
+    let read=BarrelRead(minigunBarrel:referenceBarrel,remoteFootAnimations:["r":("same-model",remoteBarrelOwner)])
+    for _ in 0..<4 {
+        try near(read.sample(.init(ownFoot:true,identity:"r"))!.angle,referenceBarrel.angle,"Local draw selected another owner")
+        try near(read.sample(.init(ownFoot:false,identity:"r"))!.angle,remoteBarrelOwner.minigunBarrel.angle,"Remote draw selected local barrel")
+    }
+    try check(abs(referenceBarrel.angle-remoteBarrelOwner.minigunBarrel.angle)>0.01,"Dispatch control phases were identical")
+    try check(read.sample(nil)==nil && read.sample(.init(ownFoot:false,identity:nil))==nil && read.sample(.init(ownFoot:false,identity:"missing"))==nil,"Unowned draw borrowed another actor barrel")
+    try near(remoteBarrelOwner.minigunBarrel.angle,read.sample(.init(ownFoot:false,identity:"r"))!.angle,"Reading draw state advanced barrel")
     if CommandLine.arguments.count>2 {
         let data=try Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[2]))
         guard let owned=NativeSkeletalAnimationLibrary(data:data)else{throw ClockFailure.failed("owned CLP decode")}

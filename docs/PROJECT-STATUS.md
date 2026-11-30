@@ -1,3 +1,28 @@
+## November 30 remote minigun presentation and control cancellation
+
+Remote characters now own barrel state advanced by their actual gun-association
+substeps. Metal selects that state by player identity. Focused checks cover four
+display rates, independent owners, suspension, coasting and the literal draw
+selection; packet/reaction regressions pass. Both SDKs pass.
+
+Through the normal native Multiplayer menu, an isolated copy of our independent
+backend and a real second WebSocket peer joined. The native app rendered the
+original remote character and minigun; actual barrel draws reached the spin cap,
+coasted after peer aim release and retained phase while further draws continued.
+Local ammo remained unarmed. No ISO argument, import, conversion or asset request
+was used; resources, source installation, regular app and save were preserved.
+Server spawn/peer aim were assisted. This is one rendered native client observing
+a second socket peer, not two rendered apps or SA-MP/open.mp acceptance. Docker
+returned HTTP 500 and a bounded compatibility query timed out; it was not reset.
+
+Control reset and normal menu presentation now cancel the independent minigun
+audio task. The actual controller-owner negative control failed before the fix;
+99 navigation cases pass after it. A missing audio-spy callback caused the
+preceding checkpoint's native CI failure; its updated dispatch fixture now
+passes 185 cases across original, legacy and independent connection policies.
+Current-head CI remains separate. Remote audio, retail comparison and current
+physical-device acceptance remain open.
+
 ## November 30 original minigun audio ownership
 
 The minigun now retains an accepted firing event when consuming its last round
