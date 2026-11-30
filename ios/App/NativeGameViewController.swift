@@ -525,7 +525,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         renderer?.onVehicleLostInWater = { [weak self] in self?.completeVehicleExit(water:true) }
         renderer?.onVehicleWrecked = { [weak self] in self?.completeVehicleExit(wrecked:true) }
         renderer?.onBikeEjection = { [weak self] event in self?.completeVehicleExit(ejection:event) }
-        renderer?.onMeleeSwing = { [weak self] _ in self?.audio.swing() }
+        renderer?.onMeleeSwing = { [weak self] weapon in self?.audio.swing(weapon:weapon) }
         renderer?.onFootMeleeHit = { [weak self] event in self?.consumeFootMeleeHit(event) ?? false }
         renderer?.onMeleeGroundTarget = { [weak self] probe in
             guard let self,let renderer=self.renderer else{return false}
@@ -2329,7 +2329,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
               renderer.canEmitFootCombatMarker else{return false}
         if canUseOfflineMelee {
             if recordIsolatedGameplay { isolatedUnarmedStrikes += 1 }
-            if renderer.strikeInstalledCivilian(event) { audio.meleeHit() }
+            if renderer.strikeInstalledCivilian(event) { audio.meleeHit(weapon:event.weapon) }
             return true
         }
         guard weapons.canFire, network.recordMeleeStrike(weapon:event.weapon) else { return false }
@@ -2337,7 +2337,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         // remains conditional on a selected visible victim and live transport.
         guard let target=NativeMeleeTargeting.select(event:event,candidates:meleeCandidates,visible:renderer.hasClearShot),
               network.sendMeleeHit(to:target.id,weapon:event.weapon) else{return true}
-        audio.meleeHit()
+        audio.meleeHit(weapon:event.weapon)
         status.text="MELEE ATTACK ON \(network.players[target.id]?.name.uppercased() ?? "PEDESTRIAN")"
         return true
     }

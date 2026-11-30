@@ -77,6 +77,26 @@ grip, victim reactions, chainsaw audio, hardware and matched retail behavior
 remain unverified. Both SDK products pass. The owned-data check now expects all
 16 profiles; unchanged resources were reused rather than importing the ISO again.
 
+Installed melee sound routing now retains weapon identity through the actual
+controller's swing and accepted-hit callbacks. The sound-bank update adds the
+25 missing swing/impact samples to the existing 121, preserving older receipt
+decoding, same-disc upgrade checks and all previous PCM. Installed replacement
+clears stale routes; missing samples remain silent and live routes stay separate.
+Chainsaw motor/cutting audio is not substituted with a generic melee whoosh.
+
+Authored conversion/upgrade and actual dispatch tests cover every melee ID,
+misses, inactive tasks and resource replacement. The original 146-sample pack
+matches authenticated reference WAV format/PCM and loop metadata; ancillary
+C2PA metadata is authenticated separately from audio chunks. Native Game Files
+converted the original ISO sound entries into an isolated supplement using a
+private source-URL hook. Normal knife/brass switching selected distinct original
+samples, and the bank and knife playback survived cold reopen without an ISO
+argument or Mac server. The native payload matches the PC-source conversion;
+the original world files, regular app and prior save were preserved. Inventory
+and position were seeded. Both SDK products pass. These are playback-start and
+resource checks, not retail listening, full surface-specific impact policy,
+continuous chainsaw audio, normal Files selection or hardware acceptance.
+
 The focused Game Files upgrade replaces the shared animation and held-resource
 ranges while retaining world sectors and unrelated payload bytes. Existing
 encoded held pairs remain unchanged. Older receipts without weapon metadata

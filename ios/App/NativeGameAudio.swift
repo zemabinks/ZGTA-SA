@@ -218,6 +218,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         data.removeAll();samples.removeAll();road.removeAll();footstepAudio=nil;footstepSettings=nil
         aircraft.removeAll();boats.removeAll();special.removeAll()
         weapons.removeAll();reloads.removeAll();streamSounds.removeAll()
+        swings.removeAll();meleeHits.removeAll()
         sirens.removeAll();sirenModels.removeAll()
         func add(_ entries:[String:NativeOriginalVehicleSFX.Sample]) {
             for (name,entry) in entries {
@@ -277,6 +278,13 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         }
         for (id, route) in NativeOriginalEffectRoutes.reloads where route.allSatisfy({ samples["143_\($0)"] != nil }) {
             reloads[String(id)] = route.map { NSNumber(value: $0) }
+        }
+        for (id, slot) in NativeOriginalEffectRoutes.meleeSwings where samples["143_\(slot)"] != nil {
+            swings[String(id)] = NSNumber(value: slot)
+        }
+        for (id, slots) in NativeOriginalEffectRoutes.meleeHits {
+            let available = slots.filter { samples["143_\($0)"] != nil }
+            if !available.isEmpty { meleeHits[String(id)] = available.map { NSNumber(value: $0) } }
         }
         for (name, route) in NativeOriginalEffectRoutes.streams where samples[route.sample] != nil {
             streamSounds[name] = StreamSound(sample: route.sample, rate: route.rate, gain: route.gain)
@@ -641,12 +649,14 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    func swing(weapon id: Int = 0) {
-        once("143_\(swings[String(id)]?.intValue ?? 86)",
+    func swing(weapon id: Int) {
+        // Its separate motor task must not emit a generic melee whoosh.
+        guard id != 9 else { return }
+        once("143_\(swings[String(id)]?.intValue ?? NativeOriginalEffectRoutes.defaultMeleeSwing)",
              rate: Float.random(in: 0.95...1.05), gain: 0.5)
     }
 
-    func meleeHit(weapon id: Int = 0) {
+    func meleeHit(weapon id: Int) {
         guard let value = meleeHits[String(id)]?.randomElement() else { return }
         once("143_\(value.intValue)", rate: Float.random(in: 0.95...1.05), gain: 0.8)
     }

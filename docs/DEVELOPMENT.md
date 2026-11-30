@@ -35,6 +35,7 @@ Authored parser, inventory, chainsaw cancellation, pickup-clock and vitals regre
 
 ```sh
 python3 tests/combat/smoke_native_original_melee.py
+python3 tests/audio/smoke_native_installed_melee_audio.py
 python3 tests/resources/smoke_native_original_pickups.py
 python3 tests/resources/smoke_native_pickup_clock.py
 python3 tests/combat/smoke_native_weapon_slot_zero.py
@@ -54,5 +55,11 @@ resource/update acceptance, including original weapon and symbolic armour pickup
 behavior and retail gameplay comparisons remain separate checks.
 
 Historical CORE reports are organized in [docs/research](research/README.md). Living gameplay and compatibility records remain under `docs/development/`. Preserve earlier failed results and scope limitations when updating them.
+
+The melee sound check uses authored PCM and an inert playback boundary by
+default. Optional `--owned-audio`, `--reference-manifest` and `--reference-wavs`
+inputs compare an owner's original PC banks with authenticated local WAVs.
+Converted data and reports remain in ignored `local-only/`; no output device is
+opened. Native playback, listening and retail behavior are separate checks.
 
 [← All guides](README.md)

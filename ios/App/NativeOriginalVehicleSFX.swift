@@ -18,7 +18,7 @@ enum NativeOriginalVehicleSFX {
         var sourceTables = Data()
         var format = ""
     }
-    static let currentFormat = "VSF7"
+    static let currentFormat = "VSF8"
 
     static func verifiedUpgrade(_ data: Data, for base: Library) throws -> Library {
         let library = try decode(data)
@@ -115,6 +115,15 @@ enum NativeOriginalVehicleSFX {
         }
         return slots.mapValues { $0.sorted() }
     }
+    private static func meleeSelections() -> [Int: [Int]] {
+        var slots = fleetSelections().mapValues(Set.init)
+        slots[143, default: []].insert(NativeOriginalEffectRoutes.defaultMeleeSwing)
+        slots[143, default: []].formUnion(NativeOriginalEffectRoutes.meleeSwings.values)
+        for impacts in NativeOriginalEffectRoutes.meleeHits.values {
+            slots[143, default: []].formUnion(impacts)
+        }
+        return slots.mapValues { $0.sorted() }
+    }
     struct Failure: LocalizedError {
         let reason:String
         init(_ reason:String){self.reason=reason}
@@ -129,6 +138,9 @@ enum NativeOriginalVehicleSFX {
         withUnsafeBytes(of:&value) { data.append(contentsOf:$0) }
     }
     static func prepare(packNames: Data, bankLookup: Data, general: URL) throws -> Data {
+        do {
+            return try preparePack(packNames:packNames,bankLookup:bankLookup,url:general,pack:"GENRL",signature:"VSF8",selected:meleeSelections())
+        } catch is Failure {}
         do {
             return try preparePack(packNames:packNames,bankLookup:bankLookup,url:general,pack:"GENRL",signature:"VSF7",selected:fleetSelections())
         } catch is Failure {}
@@ -216,6 +228,9 @@ enum NativeOriginalVehicleSFX {
         return output
     }
     static func decode(_ data: Data) throws -> Library {
+        if data.starts(with: Data("VSF8".utf8)) {
+            return try decodePack(data, signature: "VSF8", selected: meleeSelections())
+        }
         if data.starts(with: Data("VSF7".utf8)) {
             return try decodePack(data, signature: "VSF7", selected: fleetSelections())
         }
@@ -265,6 +280,15 @@ enum NativeOriginalVehicleSFX {
 /// Playback routing for the existing native effects mixer. Sample contents
 /// and loop points come exclusively from the disc's bank and lookup table.
 enum NativeOriginalEffectRoutes {
+    // GENRL weapon-bank identities. These discrete routes are supplementary
+    // client observations; exact retail surface/task sound policy is separate.
+    static let defaultMeleeSwing = 86
+    static let meleeSwings: [Int: Int] = [0: 87, 1: 87, 4: 88, 8: 88, 15: 47]
+    static let meleeHits: [Int: [Int]] = [
+        0: Array(36...43), 1: [44, 58], 2: [48], 3: [35], 4: [57, 81],
+        5: [34, 35], 6: [75], 7: [67], 8: [56], 9: [81],
+        10: [50], 11: [50], 12: [50], 13: [50], 14: [54], 15: [46]
+    ]
     struct Loop {
         let bank: Int, slot: Int
         let rate: Float, gain: Float

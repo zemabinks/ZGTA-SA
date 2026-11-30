@@ -1,3 +1,29 @@
+## November 30 installed melee sound integration
+
+Native melee callbacks now retain the selected weapon identity for swings and
+accepted impacts. Offline installation fills these routes from the original
+sound banks, clears stale routes on resource replacement and keeps live-session
+configuration separate. The sound receipt adds 25 samples while preserving the
+previous 121, with older formats still readable and upgrades tied to the original
+table identities. The chainsaw no longer emits a generic swing whoosh; its motor
+and continuous cutting audio remain separate work.
+
+Authored conversion, old-pack upgrade, route replacement and actual controller
+dispatch tests passed. All 146 original sample formats, PCM payloads and loop
+metadata matched authenticated local reference WAVs. One WAV includes additional
+C2PA metadata: the first whole-file comparison rejected it, and the corrected
+test authenticates that complete file before separately comparing audio chunks.
+
+The isolated Simulator updated only the original sound supplement from the owned
+ISO through Game Files, using a private source-URL hook. Its payload matched the
+PC-source conversion. Normal HIT and weapon selection played distinct knife and
+brass-knuckle samples, then cold-reopened the saved bank and played the knife
+again without an ISO argument or Mac asset server. The original world files,
+regular app and prior test save were preserved; inventory and position were
+seeded. Both SDK builds pass. Victim impact listening, exact retail mixes and
+timings, system Files selection and physical-device acceptance remain separate.
+Both GitHub jobs passed at the preceding chainsaw checkpoint `a78ec70`.
+
 ## November 30 original chainsaw controls
 
 The installed PC chainsaw combo and original idle/walk/run clips now bind to the
