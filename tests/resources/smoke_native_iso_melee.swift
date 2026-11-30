@@ -75,7 +75,7 @@ import CryptoKit
         let current = try FileHandle(forReadingFrom: target)
         defer { try? current.close() }
         let installed = try NativeISOWeaponModels.restore(repaired, from: current, cancellation: nil)
-        precondition(installed.rows.count == 13 && installed.originalMelee.count == 16)
+        precondition(installed.rows.count == 14 && installed.originalMelee.count == 16)
         precondition(repaired.models.map(\.id) == index.models.map(\.id))
         print("PASS old optional-metadata held format reopens, cancelled repair preserves it, matching owned ISO restores original firearm and melee configuration")
     }
@@ -125,6 +125,16 @@ import CryptoKit
             uploadedGoodies.append(kind.model)
         }
         let avatar=try NativeISOAvatarInstallation.restore(receipt)
+        guard let minigun = world.installedFirearms[38]?.first(where: { $0.skill == 1 }),
+              let plan = world.installedWeapons[38],
+              let clips = minigun.animationClips(duration: avatar.library.duration(of:)) else {
+            fatalError("Original minigun model/configuration/animation did not reopen")
+        }
+        precondition(minigun.model == "minigun" && minigun.slot == 7 && minigun.capacity == 500 &&
+                     minigun.damage == 140 && minigun.loopFrames == SIMD3(11,12,11) &&
+                     clips["fire"] == "flame/flame_fire" && clips["reload"] == nil)
+        let heavyGPU = try NativeRenderWareModel.Uploaded(plan: plan, device: device)
+        precondition(!heavyGPU.plan.instances.isEmpty && !heavyGPU.plan.textures.isEmpty)
         let metadata=world.weaponAssets.originalMelee
         precondition(metadata.count==16)
         var admitted:[Int]=[],uploaded:[Int]=[]
@@ -143,7 +153,7 @@ import CryptoKit
         precondition(uploaded==Array(1...15) && admitted==Array(0...15))
         let report:[String:Any] = ["passed":true,"actualOwnedISO":true,"isolatedInstallation":true,
             "cancelPreservedPrimary":true,"reopenedSavedWorld":true,"uploadedOriginalModels":uploaded,
-            "admittedOriginalMeleeProfiles":admitted,"sharedClips":avatar.library.clipCount,
+            "admittedOriginalMeleeProfiles":admitted,"sharedClips":avatar.library.clipCount,"originalMinigunUploaded":true,
             "originalPickupRecords":pickups.count,"ammoFreePickupRecords":ammoFree.count,
             "originalGoodieRecords":goodies.count,"originalHealthRecords":goodies.filter { $0.kind == .health }.count,
             "uploadedOriginalGoodieModels":uploadedGoodies,

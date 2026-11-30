@@ -35,6 +35,7 @@ Authored parser, inventory, chainsaw cancellation, pickup-clock and vitals regre
 
 ```sh
 python3 tests/combat/smoke_native_original_melee.py
+python3 tests/combat/smoke_native_installed_firearms.py
 python3 tests/audio/smoke_native_installed_melee_audio.py
 python3 tests/resources/smoke_native_original_pickups.py
 python3 tests/resources/smoke_native_pickup_clock.py
@@ -53,6 +54,10 @@ held-model receipts without combat metadata. Original inputs stay unchanged;
 clones, converted resources and reports remain in ignored `local-only/`. This is
 resource/update acceptance, including original weapon and symbolic armour pickup metadata, health/armour model texture uploads, and unchanged-update reuse. Normal iOS controls, Files selection, physical-device
 behavior and retail gameplay comparisons remain separate checks.
+
+The installed-firearm check accepts optional `--owned-table` and `--owned-clips`
+inputs for original weapon.dat and installed CLP1 compatibility. Its default uses
+authored rows and checks the actual renderer binding and movement gates.
 
 Historical CORE reports are organized in [docs/research](research/README.md). Living gameplay and compatibility records remain under `docs/development/`. Preserve earlier failed results and scope limitations when updating them.
 

@@ -2708,3 +2708,25 @@ retail timing and hardware remain unverified. The supplementary
 [frontend audio reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Audio/Entities/AEFrontendAudioEntity.cpp)
 and [nominal frame-limit reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/app/app.h)
 explain the selected pairs and nominal cadence; they are not retail execution.
+
+### Installed firearm data and minigun acceptance
+
+Original installed profiles retain arm/heavy and move-aim/move-fire flags, which
+feed the existing attachment and locomotion gates. The source minigun model,
+texture, icon and single-clip association extend combat updates without a fresh
+world import. Poor/pro/cop association mappings resolve the retained IFP clips;
+selection remains standard-skill at runtime. Authored mobility gates pass at
+15/30/60/120 Hz, and all 37 original skill rows across 14 firearms have compatible
+retained clips. No generic pistol fallback is admitted for missing associations.
+
+The actual owned ISO update retains all earlier held pairs, their tail, avatar
+and unrelated payloads. Both SDKs and normal Simulator conversion/render/FIRE,
+release, walk, pause and cold-inventory tests pass. Native and host receipts match.
+Position, initial vitals and minigun inventory were assisted. The native capture
+shows the original textured model and icon; the flash counter records actual
+draw submissions. This is not natural pickup, barrel-spin, precise grip/firing
+pose, victim/vehicle damage, physical-device or matched retail acceptance.
+Runtime weapon-skill selection and the broader special-weapon families remain
+open. Association identities use the supplementary
+[animation association reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Animation/AnimAssocAnimations.h);
+original tuning comes from the owner's local PC table.

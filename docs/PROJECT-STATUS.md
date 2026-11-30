@@ -1,3 +1,28 @@
+## November 30 original minigun and firearm movement flags
+
+The ISO combat update now installs the original minigun model, texture, HUD icon
+and source firing row. Its original single-clip `flame` association binds to the
+native gun task. Installed firearm profiles also retain arm, heavy, move-aim and
+move-fire flags. Poor/pro/cop association names now resolve their actual retained
+clips; runtime selection still uses the standard skill level.
+
+Focused authored controls and all 37 original skill rows across 14 firearms pass,
+including mobility gates at 15/30/60/120 Hz. The owner-ISO update preserves all 32
+prior held pairs, their configuration tail, avatar and unrelated world payloads,
+and adds a 192,683-byte minigun pair. Original resources reopen and upload to Metal;
+an unchanged repeat update reuses the receipt. Both SDK builds pass.
+
+Normal Simulator Game Files performed the same conversion using a private ISO-URL
+hook. The receipt matched the host result. Normal FIRE consumed 67 of 500 seeded
+rounds and submitted original muzzle flashes. Release, walking and menu pause kept
+ammo stable; cold reopen retained the rendered model and 433 rounds without an ISO
+argument or Mac server, and a fresh press consumed another round. Prior resources,
+the regular app and isolated save were preserved. The reviewed capture shows the
+textured original model and icon; precise firing pose, grip, barrel rotation,
+natural acquisition, vehicle/victim damage, hardware and matched retail behavior
+remain separate. Four original minigun declarations are retained for subsequent
+natural-pickup acceptance. Both GitHub jobs passed at the preceding `604ca58`.
+
 ## November 30 original pickup stereo audio
 
 Accepted offline weapon and vital pickups now play their original stereo pairs.

@@ -260,14 +260,14 @@ import simd
             }
             let weaponNames = ["colt45", "silenced", "desert_eagle", "chromegun", "sawnoff", "shotgspa",
                                "micro_uzi", "mp5lng", "ak47", "m4", "tec9", "cuntgun", "sniper"]
-            let weaponIDs = Set(1...15).union(22...34).union([46])
+            let weaponIDs = Set(1...15).union(22...34).union([38,46])
             guard Set(saved.installedWeapons.keys) == weaponIDs,
                   Set(primary.installedWeapons.keys) == weaponIDs,
                   Set(installed.region.installedWeapons.keys) == weaponIDs else {
                 throw Failure.check("Original held models were lost during install or reopen")
             }
             var excludedFlashCount = 0
-            for (id, name) in weaponNames.enumerated().map({ (22 + $0.offset, $0.element) }) + [(46, "gun_para")] {
+            for (id, name) in weaponNames.enumerated().map({ (22 + $0.offset, $0.element) }) + [(38, "minigun"), (46, "gun_para")] {
                 let pair = try archive.sourcePair(modelName: name, textureName: name, cancellation: nil)
                 let dff = try NativeRenderWareDFF.decode(pair.dff)
                 let names = Set(dff.frames.compactMap(\.name).filter { $0.lowercased().contains("flash") })
@@ -311,8 +311,8 @@ import simd
                 }
             }
             guard excludedFlashCount > 0 else { throw Failure.check("Fixture has no original flash frames") }
-            print("PASS 13 original firearms and original folded parachute reopened with their HUD icons; exact mips and samplers, \(excludedFlashCount) separated flash frames, Metal upload")
-            for id in 22...34 {
+            print("PASS 14 original firearms and original folded parachute reopened with their HUD icons; exact mips and samplers, \(excludedFlashCount) separated flash frames, Metal upload")
+            for id in Array(22...34) + [38] {
                 guard let standard = saved.installedFirearms[id]?.first(where: { $0.skill == 1 }),
                       let clips = standard.animationClips(duration: { actor.library.duration(of: $0) }),
                       clips["fire"] != nil, clips["crouchFire"] != nil,
@@ -1452,14 +1452,14 @@ import simd
         if let configuration = weaponIndex.configuration {
             guard configuration.bytes == original[4].count,
                   configuration.sha256 == NativeISORegionInstallation.digest(original[4]),
-                  region.installedFirearms.count == 13, region.installedFirearms.values.reduce(0, { $0 + $1.count }) == 36,
+                  region.installedFirearms.count == 14, region.installedFirearms.values.reduce(0, { $0 + $1.count }) == 37,
                   let gun = region.installedFirearms[22]?.first(where: { $0.skill == 1 }),
                   gun.offset == SIMD3(0.25, 0.05, 0.09), gun.range == 35, gun.capacity == 17,
                   gun.damage == 25, gun.loopFrames == SIMD3(6, 15, 6),
                   region.installedFirearms[22]?.first(where: { $0.skill == 2 })?.twin == true else {
                 throw Failure.check("Restored firearm data differs from the independently extracted original table")
             }
-            print("PASS independently matched original weapon table and 36 firearm skill profiles, including the standard Colt 45")
+            print("PASS independently matched original weapon table and 37 firearm skill profiles, including the standard Colt 45")
         }
         if let installed = weaponIndex.unarmedMelee {
             guard installed.bytes == original[5].count, installed.sha256 == NativeISORegionInstallation.digest(original[5]),

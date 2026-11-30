@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Invented rows exercise the real decoder and renderer binding without game files.
+final class ClipDurations {
+    let values: [String:Double]
+    init(_ values: [String:Double]) { self.values = values }
+    func duration(of name: String) -> Double? { values[name] }
+}
+final class Binding {
+    var skeletalLibrary: ClipDurations?
+    var footWeaponDefinitions: [Int:NativeFootWeaponAnimation] = [:]
+    init(_ clips: [String:Double]) { skeletalLibrary = .init(clips) }
+    // ACTUAL_BIND
+}
+var checks = 0
+func require(_ value: @autoclosure () -> Bool, _ label: String) {
+    checks += 1; precondition(value(), label)
+}
+func row(_ flags: String, group: String = "flame", end: Int = 18) -> Data {
+    // All tuning and marker values in this authored row are invented.
+    Data("$ TEST_HEAVY INSTANT_HIT 30 40 362 -1 7 \(group) 40 20 0.4 0 0.2 1 0 0.8 0.7 9 \(end) 10 9 \(end) 10 24 \(flags)\n".utf8)
+}
+for flags: UInt32 in [0, 2, 4, 0x10, 0x20, 0x200, 0x238, 0x1038] {
+    let rows = try NativeISOWeaponModels.decodeFirearms(row(String(flags,radix:16)), installed:[38])
+    let binder = Binding(["flame/flame_fire": 1])
+    binder.installOriginalFirearmAnimations(rows)
+    if flags & 0x1000 != 0 {
+        require(binder.footWeaponDefinitions[38] == nil, "Absent reload clip must not invent an animation")
+        continue
+    }
+    let profile = binder.footWeaponDefinitions[38]!
+    require(profile.clip("fire") == "flame/flame_fire", "Original association clip")
+    require(profile.clip("crouchFire") == "flame/flame_fire", "Single association has no invented secondary clip")
+    require(profile.clip("reload") == nil, "No fabricated reload")
+    require(profile.flags?["arm"] == (flags & 2 != 0), "Arm flag")
+    require(profile.flags?["heavy"] == (flags & 0x200 != 0), "Heavy flag")
+    require(profile.flags?["moveAim"] == (flags & 0x10 != 0), "Move-aim gate")
+    require(profile.flags?["moveFire"] == (flags & 0x20 != 0), "Move-fire gate")
+    require(profile.requiresAim == (flags & 4 != 0), "Sight flag")
+    require(abs(profile.loop!.start - 0.3) < 1e-9 && abs(profile.loop!.fire - 1.0/3) < 1e-9, "Actual table markers")
+}
+for rate in [15,30,60,120] {
+    for flags: UInt32 in [0,0x10,0x20,0x30] {
+        let binder = Binding(["flame/flame_fire":1])
+        binder.installOriginalFirearmAnimations(try NativeISOWeaponModels.decodeFirearms(row(String(flags,radix:16)),installed:[38]))
+        let profile = binder.footWeaponDefinitions[38]!
+        for aiming in [false,true] {
+            let motor = NativeFootLocomotion()
+            var input = NativeFootLocomotion.Input()
+            input.stick = SIMD2(0,1); input.gunUp = true
+            // The renderer keeps effectiveAim active for a raised whole-body gun.
+            input.aiming = true; input.gunShooting = !aiming
+            input.movingAim = profile.flags?["moveAim"] ?? true
+            input.movingFire = profile.flags?["moveFire"] ?? true
+            var ratio = 0.0
+            for _ in 0..<rate {
+                let frame = motor.update(delta:1.0/Double(rate),input:input)
+                ratio = frame.strafe.map { simd_length($0) } ?? frame.ratio
+            }
+            let allowed = flags & 0x10 != 0 && (aiming || flags & 0x20 != 0)
+            require(allowed ? ratio > 0 : ratio == 0, "Original aim/fire mobility gate at \(rate) Hz")
+        }
+    }
+}
+let rows = try NativeISOWeaponModels.decodeFirearms(row("238"),installed:[38])
+for clips in [[:], ["flame/flame_fire":0.1]] as [[String:Double]] {
+    let binder = Binding(clips); binder.installOriginalFirearmAnimations(rows)
+    require(binder.footWeaponDefinitions[38] == nil, "Missing/truncated original clip rejects binding")
+}
+let unknown = try NativeISOWeaponModels.decodeFirearms(row("238",group:"unknown"),installed:[38])
+let unavailable = Binding(["flame/flame_fire":1]); unavailable.installOriginalFirearmAnimations(unknown)
+require(unavailable.footWeaponDefinitions[38] == nil, "Unknown association cannot use a generic pistol fallback")
+do {
+    _ = try NativeISOWeaponModels.decodeFirearms(row("238",end:9),installed:[38])
+    preconditionFailure("Invalid loop accepted")
+} catch { checks += 1 }
+if CommandLine.arguments.count > 1 {
+    let table = try Data(contentsOf: URL(fileURLWithPath:CommandLine.arguments[1]))
+    let durations = try JSONDecoder().decode([String:Double].self,from:Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[2])))
+    let owned = try NativeISOWeaponModels.decodeFirearms(table,installed:Set(22...34).union([38]))
+    let binder = Binding(durations); binder.installOriginalFirearmAnimations(owned)
+    require(owned.count == 14 && binder.footWeaponDefinitions.count == 14, "All original installed firearms bind")
+    let gun = owned[38]!.first { $0.skill == 1 }!
+    require(gun.name == "Minigun" && gun.slot == 7 && gun.capacity == 500 && gun.damage == 140, "Owner original minigun data")
+    require(gun.loopFrames == SIMD3(11,12,11) && abs(gun.interval - 1.0/30) < 1e-9, "Original minigun loop")
+    require(binder.footWeaponDefinitions[38]!.flags?["heavy"] == true, "Original heavy locomotion gate")
+    for variants in owned.values { for gun in variants {
+        // The runtime selects the standard skill. Other levels stay parsed,
+        // with their own marker/duration compatibility checked directly.
+        require(gun.animationClips(duration:{durations[$0]}) != nil, "Original skill clip compatibility id=\(gun.id) skill=\(gun.skill) group=\(gun.animationGroup) loop=\(gun.loopFrames) crouch=\(gun.crouchFrames)")
+    }}
+    print("PASS original 14 firearms, 37 skill rows and retained clip durations; retail runtime remains separate")
+}
+print("PASS installed firearm binding: \(checks) checks")

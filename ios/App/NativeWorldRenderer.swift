@@ -2874,7 +2874,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             footWeaponDefinitions[id] = .init(id: id, loop: loop(row.loopFrames), crouched: loop(row.crouchFrames),
                 twin: row.twin, arm: row.flags & 2 != 0, reloads: row.flags & 0x1000 != 0, through: false,
                 moveSpeed: row.moveSpeed, breakout: Double(row.breakoutFrame) / 30,
-                clips: clips.mapValues(Optional.some), flags: ["firstPerson": row.firstPerson], use: "gun", aims: row.supportsAim)
+                clips: clips.mapValues(Optional.some), flags: ["firstPerson": row.firstPerson,
+                    "arm": row.flags & 0x0002 != 0, "heavy": row.flags & 0x0200 != 0,
+                    "moveAim": row.flags & 0x0010 != 0, "moveFire": row.flags & 0x0020 != 0],
+                use: "gun", aims: row.supportsAim)
         }
     }
 

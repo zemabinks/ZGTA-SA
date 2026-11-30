@@ -9,7 +9,7 @@ enum NativeISOWeaponModels {
     private static let names = NativeMeleeDefinitions.OriginalWeapons.modelNames.merging([
         22: "colt45", 23: "silenced", 24: "desert_eagle", 25: "chromegun",
         26: "sawnoff", 27: "shotgspa", 28: "micro_uzi", 29: "mp5lng", 30: "ak47",
-        31: "m4", 32: "tec9", 33: "cuntgun", 34: "sniper", 46: "gun_para",
+        31: "m4", 32: "tec9", 33: "cuntgun", 34: "sniper", 38: "minigun", 46: "gun_para",
         jetpackModelID: "jetpack", 1240: "health", 1242: "bodyarmour"
     ]) { _, firearm in firearm }
     private static let jetpackModelID = 370
@@ -19,6 +19,7 @@ enum NativeISOWeaponModels {
     static var requiredModelIDs: Set<Int> {
         Set(NativeMeleeDefinitions.OriginalWeapons.modelNames.keys)
             .union(NativeOriginalZoneInitialization.Goodie.allCases.map(\.model))
+            .union([38])
     }
     private static let payloadLimit = 12 << 20
     static let filename = "original-held-models-v1"
@@ -26,7 +27,7 @@ enum NativeISOWeaponModels {
     private static let meleePath = "data/melee.dat"
     private static let tableLimit = 64 << 10
     private static let weaponByModel = [346: 22, 347: 23, 348: 24, 349: 25, 350: 26, 351: 27, 352: 28,
-                                        353: 29, 355: 30, 356: 31, 372: 32, 357: 33, 358: 34]
+                                        353: 29, 355: 30, 356: 31, 372: 32, 357: 33, 358: 34, 362: 38]
 
     static func firearmID(sourceModel: Int) -> Int? { weaponByModel[sourceModel] }
     static func heldWeaponID(sourceModel: Int) -> Int? {
@@ -60,20 +61,29 @@ enum NativeISOWeaponModels {
             // fire poses but has its own reload.
             let clips: [String]
             switch animationGroup {
-            case "colt45":
-                clips = ["colt45/colt45_fire", "colt45/colt45_crouchfire", "colt45/colt45_reload", "colt45/colt45_crouchreload"]
-            case "sawnoff":
-                clips = ["colt45/colt45_fire", "colt45/colt45_crouchfire", "colt45/sawnoff_reload", "colt45/colt45_crouchreload"]
+            case "colt45", "colt45pro", "colt_cop", "sawnoff", "sawnoffpro":
+                let fire = animationGroup == "colt_cop" ? "colt45_fire_2hands" : "colt45_fire"
+                let crouch = animationGroup.hasSuffix("pro") ? "2guns_crouchfire" : "colt45_crouchfire"
+                let reload = animationGroup.hasPrefix("sawnoff") ? "sawnoff_reload" : "colt45_reload"
+                clips = [fire, crouch, reload, "colt45_crouchreload"].map { "colt45/" + $0 }
             case "silenced":
                 clips = ["silenced/silence_fire", "silenced/silencecrouchfire", "silenced/silence_reload", "silenced/crouchreload"]
-            case "shotgun":
-                clips = ["shotgun/shotgun_fire", "shotgun/shotgun_crouchfire"]
-            case "rifle", "sniper":
-                // The sniper association uses the rifle IFP for its firing
-                // poses. The separate sniper IFP contains only a static pose.
-                clips = ["rifle/rifle_fire", "rifle/rifle_crouchfire", "rifle/rifle_load", "rifle/rifle_crouchload"]
-            case "python", "buddy", "uzi":
-                clips = ["fire", "crouchfire", "reload", "crouchreload"].map { animationGroup + "/" + animationGroup + "_" + $0 }
+            case "shotgun", "shotgunbad":
+                clips = [animationGroup == "shotgunbad" ? "shotgun/shotgun_fire_poor" : "shotgun/shotgun_fire", "shotgun/shotgun_crouchfire"]
+            case "rifle", "riflebad", "sniper":
+                // The sniper association uses rifle firing poses; its own
+                // IFP contains a static sight pose instead.
+                clips = [animationGroup == "riflebad" ? "rifle/rifle_fire_poor" : "rifle/rifle_fire",
+                         "rifle/rifle_crouchfire", "rifle/rifle_load", "rifle/rifle_crouchload"]
+            case "flame" where id == 38:
+                guard flags & 0x1000 == 0 else { return nil }
+                // This association has one original pose, shared by its
+                // standing/secondary loop. It has no separate reload clip.
+                clips = ["flame/flame_fire", "flame/flame_fire"]
+            case "python", "pythonbad", "buddy", "buddybad", "uzi", "uzibad":
+                let poor = animationGroup.hasSuffix("bad")
+                let block = poor ? String(animationGroup.dropLast(3)) : animationGroup
+                clips = [poor ? "fire_poor" : "fire", "crouchfire", "reload", "crouchreload"].map { block + "/" + block + "_" + $0 }
             default:
                 return nil
             }
