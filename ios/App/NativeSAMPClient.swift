@@ -360,9 +360,13 @@ final class NativeSAMPClient {
         var writer = NativeSAMPProtocol.Writer()
         writer.integer(UInt32(id), size: 2)
         guard sendRPC(154, writer) else { return false }
-        let wasPiloting = lastQueuedCar?.id == id && vehicles[id]?.flightKit != nil
+        let wasDriving = lastQueuedCar?.id == id
         lastQueuedCar = nil
-        if wasPiloting { publishedVehicles() }
+        // Driver sync updates our private vehicle cache without publishing on
+        // every tick. Transfer that last queued state back to the world when
+        // releasing the seat, so the next boarding sees current signals,
+        // attitude and condition rather than the original entry snapshot.
+        if wasDriving { publishedVehicles() }
         return true
     }
     private func publishAfterLeavingCab(_ cab: UInt16?) {

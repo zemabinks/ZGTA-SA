@@ -225,8 +225,9 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
     let firstQ=try coordinates == nil ? SIMD4<Float>(cos(0.1),0,0,sin(0.1)):NativeSAMPVehicleCoordinates.rotation(heading:0.6,pitch:0.3,roll:-0.25)
     let finalQ=try coordinates == nil ? (version == .dl ? SIMD4<Float>(cos(0.15),sin(0.15),0,0):firstQ):(version == .dl ? NativeSAMPVehicleCoordinates.rotation(heading:-0.7,pitch:-0.2,roll:0.4):firstQ)
     let drivenRoot=try network(driven,firstQ),parkedRoot=try network(parked,finalQ)
-    transmit(0.4){multiplayer.sendPosition(driven,heading:0,moving:false,running:false,vehicle:car,vehicleHealth:875,weapon:28,legacyRotation:firstQ)}
+    transmit(0.4){multiplayer.sendPosition(driven,heading:0,moving:false,running:false,vehicle:car,vehicleHealth:875,siren:true,weapon:28,legacyRotation:firstQ)}
     try require(wire.vehicles[UInt16(car.id)!]?.position==drivenRoot && wire.vehicles[UInt16(car.id)!]?.health==875,"Successful own200 did not cache actual rawnetwork pose/HP")
+    let signalRevision=wire.vehicles[UInt16(car.id)!]!.sirenRevision
     if coordinates != nil {
         try wait(4,until:{nativeVehicleSamples.contains{row in guard row["phase"]as?String=="cache_driver",let p=row["position"]as?[Float],p.count==3 else{return false};return close(SIMD3(p[0],p[1],p[2]),driven,0.003)}})
         try require(samples.contains{row in guard row["phase"]as?String=="cache_driver",let p=row["position"]as?[Float],p.count==3 else{return false};return close(SIMD3(p[0],p[1],p[2]),drivenRoot)},"Observer did not receive modelroot across actualUDP200")
@@ -235,6 +236,10 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
     try begin("cache_exit")
     multiplayer.sendExit(NativeSAMPPedCoordinates.feet(SIMD3(1510,-1720,13.5)),parked:parked,heading:0,pitch:0,roll:0,vehicle:car,vehicleHealth:840,
         legacyRotation:version == .dl ? finalQ:nil)
+    try require(multiplayer.vehicles[car.id]?.legacySiren?.value==true && multiplayer.vehicles[car.id]?.legacySiren?.revision==signalRevision,
+                "Driver release restored the stale boarding signal or invented a server command")
+    try require(multiplayer.vehicles[car.id]?.health==840 && (multiplayer.vehicles[car.id]?.position).map{close($0,parked,0.003)}==true,
+                "Driver release did not immediately transfer the final vehicle state to the boarding owner")
     transmit(0.4){foot(.init())}
     let finalAngles=NativeSAMPProtocol.nativeAngles(finalQ)
     try require(wire.vehicles[UInt16(car.id)!]?.position==parkedRoot && wire.vehicles[UInt16(car.id)!]?.health==840,"Final queuedparked200 did not replace driver cache")

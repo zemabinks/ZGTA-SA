@@ -1235,7 +1235,8 @@ final class NativeMultiplayerClient {
         // A completed exit can face away from the parked chassis. Keep that
         // actor pose independent of both the body and the resumed camera.
         let facing=footHeading.flatMap{$0.isFinite ? $0:nil} ?? heading
-        var parked=vehicle;parked.position=position;parked.heading=heading;parked.pitch=pitch;parked.roll=roll
+        var parked=vehicles[vehicle.id] ?? vehicle
+        parked.position=position;parked.heading=heading;parked.pitch=pitch;parked.roll=roll
         if vehicles[vehicle.id]==nil {vehicleOrder.append(vehicle.id)}
         parked.health=vehicleHealth;parked.damage=vehicleDamage
         if let vehicleWork {parked.work=max(0,min(2500,vehicleWork))}
