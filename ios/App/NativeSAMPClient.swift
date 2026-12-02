@@ -9,6 +9,8 @@ final class NativeSAMPClient {
     struct Vehicle {let id:UInt16,model:Int;var position:SIMD3<Float>;var heading:Float;var health:Float;let colors:[Int];var pitch:Float=0,roll:Float=0
         var damage = NativeSAMPProtocol.VehicleDamage()
         var parameters = NativeSAMPProtocol.VehicleParameters()
+        var sirenInstalled = false
+        var sirenRevision: UInt64 = 0
         var flightKit: [Float]?
         var trailerID: UInt16?
         mutating func moveTrailer(_ frame: NativeSAMPProtocol.Trailer) {
@@ -317,6 +319,7 @@ final class NativeSAMPClient {
             if n.isFinite,n>0.000001{
                 let angles=NativeSAMPProtocol.nativeAngles(q/n)
                 vehicle.position=frame.position;vehicle.heading=angles.heading;vehicle.pitch=angles.pitch;vehicle.roll=angles.roll;vehicle.health=frame.health
+                vehicle.parameters.siren = frame.siren != 0
                 vehicle.flightKit = NativeSAMPProtocol.flightKit(model: vehicle.model, gearRaised: frame.gear != 0,
                                                                thrust: frame.hydraThrust ?? 0, previous: vehicle.flightKit)
                 // This is the last successfully queued local driver pose, not
@@ -588,7 +591,9 @@ final class NativeSAMPClient {
                 let doors = try r.integer(4), panels = try r.integer(4)
                 let lights = UInt8(try r.integer(1)), tyres = UInt8(try r.integer(1))
                 vehicle.damage = .init(panels:panels,doors:doors,lights:lights,tyres:tyres)
-                _ = try r.integer(1) // Siren installation flag
+                let siren = try r.integer(1)
+                guard siren <= 1 else { throw NativeSAMPProtocol.Error.invalid }
+                vehicle.sirenInstalled = siren == 1
             }
             vehicles[id]=vehicle;publishedVehicles()
         case 148:
@@ -624,6 +629,9 @@ final class NativeSAMPClient {
             let parameters = try NativeSAMPProtocol.VehicleParameters.read(from: &r)
             guard var vehicle = vehicles[id] else { return }
             vehicle.parameters = vehicle.parameters.applying(parameters)
+            // A command is an edge, not a permanent ban on driver input.
+            // Repeated explicit OFF commands must also reset a local toggle.
+            if parameters.siren != nil { vehicle.sirenRevision &+= 1 }
             vehicles[id] = vehicle
             publishedVehicles()
         case 106:
@@ -692,6 +700,7 @@ final class NativeSAMPClient {
         player.receivedAt=time;players[playerID]=player
         if var vehicle=vehicles[vehicleID] {
             vehicle.position=point;vehicle.heading=heading;vehicle.pitch=angles.pitch;vehicle.roll=angles.roll;vehicle.health=Float(hp)
+            vehicle.parameters.siren = siren
             vehicle.flightKit=NativeSAMPProtocol.flightKit(model:vehicle.model,gearRaised:gearRaised,thrust:thrust,previous:vehicle.flightKit)
             vehicles[vehicleID]=vehicle
         }

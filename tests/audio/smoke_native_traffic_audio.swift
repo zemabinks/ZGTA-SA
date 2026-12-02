@@ -55,6 +55,20 @@ import simd
         human.legacyEngine=true
         audio.updateRemoteVehicles([human],traffic:S.trafficSources([car(7,10)],listener:.zero),ear:.zero,forward:SIMD3(0,1,0),top:{_ in nil})
         try check(audio.plans["remote:player:traffic:7"]!.layers.contains{$0.requiresEngine},"Remote engine voices did not resume after power ON")
+        human.code="523.1.0";human.horn=2;human.legacyEngine=false
+        audio.sirenModels.insert(523)
+        audio.updateRemoteVehicles([human],ear:.zero,forward:SIMD3(0,1,0),top:{_ in nil})
+        try check(audio.plans["remote:player:traffic:7"]!.layers.map(\.name)==["siren"],"Eligible motorcycle without an engine bank lost its real siren or acquired a fabricated motor")
+        human.horn=3
+        audio.updateRemoteVehicles([human],ear:.zero,forward:SIMD3(0,1,0),top:{_ in nil})
+        try check(audio.plans["remote:player:traffic:7"]!.layers.map(\.sound)==["authored-yelp"],"Siren-only model lost alternate horn priority")
+        human.code="411.1.0";human.legacySirenInstalled=true
+        audio.updateRemoteVehicles([human],ear:.zero,forward:SIMD3(0,1,0),top:{_ in nil})
+        try check(audio.plans["remote:player:traffic:7"]!.layers.map(\.sound)==["authored-yelp"],"Server-installed siren on a civilian model was dropped")
+        human.legacySirenInstalled=false
+        audio.updateRemoteVehicles([human],ear:.zero,forward:SIMD3(0,1,0),top:{_ in nil})
+        try check(audio.remoteEngines.isEmpty,"A civilian with no installed signal or engine bank retained the previous siren voice")
+        audio.updateRemoteVehicles([],traffic:S.trafficSources([car(7,10)],listener:.zero),ear:.zero,forward:SIMD3(0,1,0),top:{_ in nil})
         let existing=audio.remoteEngines["traffic:7"]!
         audio.updateRemoteVehicles([],traffic:S.trafficSources([car(7,10)],listener:.zero),ear:.zero,forward:SIMD3(0,1,0),top:{_ in nil})
         try check(audio.remoteEngines["traffic:7"]===existing,"Unchanged compact model restarted its voice state")

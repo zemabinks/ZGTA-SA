@@ -64,6 +64,7 @@ struct RemotePlayer {
  var heading:Float=0,pitch:Float=0,roll:Float=0,speed:Float=0
  var vehicleHealth=1000,horn=0
  var legacyEngine:Bool?
+ var legacySirenInstalled=false
 }
 final class VoiceSink {
  var listenerCalls=0,cleared:[String]=[]
@@ -76,6 +77,7 @@ final class Audio {
  var road:[String:[NSNumber]]=["400":[10,20,1,0,3,1]]
  var aircraft:[String:[Any]]=[:],boats:[String:NSNumber]=[:],special:[String:[Any]]=[:],trains:[String:[NSNumber]]=[:]
  var sirens=["wail":"authored-wail","yelp":"authored-yelp"]
+ var sirenModels:Set<Int>=[400] // Explicit eligibility for this authored carrier.
  let vehicleLoops=VoiceSink()
  var remoteEngines:[String:RemoteEngine]=[:],preloads:[Int]=[]
  var plans:[String:NativeVehicleAudioDynamics.Plan]=[:],positions:[String:SIMD3<Double>]=[:]

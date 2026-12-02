@@ -3273,8 +3273,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         }
         // Pad jump edges are dispatched by padActions; keyboard edges by pressesBegan.
         lastJumpButton = gamepadJumping
+        let hornVehicle=currentVehicle.flatMap { network.vehicles[$0.id] }
         let hornState=audio.vehicleHornInput(model:currentVehicle.flatMap{Int($0.code.split(separator:".").first ?? "")},
-            identity:currentVehicle?.id,pressed:acceptsInput && horn && renderer?.hasVehicleHorn == true,milliseconds:link.timestamp*1000)
+            identity:currentVehicle?.id,pressed:acceptsInput && horn && renderer?.hasVehicleHorn == true,milliseconds:link.timestamp*1000,
+            sirenInstalled:hornVehicle?.legacySirenInstalled == true,serverSiren:hornVehicle?.legacySiren)
         renderer?.vehicleHorn=hornState.horn;renderer?.vehicleSiren=hornState.siren
         renderer?.vehicleJetControl = acceptsInput ? jets:0
         renderer?.vehicleWorkingControl = acceptsInput && network.health>0 ? working:0
@@ -3415,7 +3417,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                                 throttle: forward, health: renderer.vehicleHealth, delta: delta,
                                 snapshot:renderer.nativeVehicleAudioSnapshot,hull:renderer.takeVehicleHullAudio(),ear:renderer.audioEar,
                                 engineRunning:renderer.vehicleEngineRunning)
-            audio.horn(model:currentVehicle.flatMap {Int($0.code.split(separator:".").first ?? "")},active:renderer.vehicleHorn,siren:renderer.vehicleSiren)
+            audio.horn(model:currentVehicle.flatMap {Int($0.code.split(separator:".").first ?? "")},active:renderer.vehicleHorn,
+                       siren:renderer.vehicleSiren,sirenInstalled:hornVehicle?.legacySirenInstalled == true)
             audio.updateRemoteVehicles(network.orderedPlayers,traffic:renderer.trafficVehicleAudioSources,ear:renderer.audioEar,forward:renderer.audioForward,
                                        top:{renderer.remoteVehicleAudioTop($0)})
             audio.updateContacts(delta:Double(delta))
@@ -3444,6 +3447,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 renderer.view.accessibilityValue? += " transportReady=\(network.isReady) admitted=\(installedServerPlaced) serverPlacements=\(isolatedPlacementCount) steps=\(isolatedSimulationSteps) baselines=\(network.connectionBaselineStatus)"
                 if renderer.driving {
                     renderer.view.accessibilityValue? += " engineRunning=\(renderer.vehicleEngineRunning) physicalVehicle=\(renderer.nativeVehicleTransform != nil)"
+                    renderer.view.accessibilityValue? += " siren=\(renderer.vehicleSiren) horn=\(renderer.vehicleHorn) addedSiren=\(hornVehicle?.legacySirenInstalled == true)"
+                    if let signal=audio.vehicleSignalProbe {
+                        renderer.view.accessibilityValue? += String(format:" signal=%@ signalFrame=%.1f signalGain=%.4f",signal.sound,signal.frame,signal.gain)
+                    } else { renderer.view.accessibilityValue? += " signal=none" }
+                    renderer.view.accessibilityValue? += " signalGraphRunning=\(audio.vehicleSignalGraphRunning)"
                 }
                 renderer.view.accessibilityValue? += " shoulderCamera=\(renderer.installedShoulderCamera) audioEvent=\(audio.lastEvent) audioSamples=\(audio.loadedSampleCount)"
                 renderer.view.accessibilityValue? += " roadCamera=\(renderer.installedRoadCameraView ?? "none") swimming=\(renderer.swimming) waterDrawn=\(renderer.installedWaterEncoded) civilians=\(renderer.installedCiviliansEncoded) area=\(renderer.installedGameplayArea)"

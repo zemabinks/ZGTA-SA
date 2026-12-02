@@ -384,6 +384,60 @@ for version in [NativeSAMPProtocol.Version.v037,.dl] {
         check(!client.manualVehicleEngineAndLights,"Manual engine authority leaked into another connection")
     }
 }
+for version in [NativeSAMPProtocol.Version.v037,.dl] {
+    let client=NativeSAMPClient(address:"127.0.0.1:1",nickname:"Siren_QA",version:version,installationID:"A")
+    let adapter=NativeSAMPWorldConnection(client:client,skinCatalog:try NativeSAMPSkinCatalog(installedModels:[7:"authored_siren"]))
+    let multiplayer=NativeMultiplayerClient(server:ServerAddress("http://127.0.0.1:1")!,automaticRecoveryTimer:false,legacy:adapter)
+    try introduce(client,manual:false)
+    func streamSiren(_ flag:UInt32)throws {
+        try rpc(client,164) { w in
+            w.integer(1,size:2);w.integer(411,size:4);w.vector(SIMD3(10,20,30));w.float(0)
+            w.integer(1,size:1);w.integer(1,size:1);w.float(900);w.integer(0,size:1)
+            w.integer(0,size:4);w.integer(0,size:4);w.integer(0,size:1);w.integer(0,size:1);w.integer(flag,size:1)
+        }
+    }
+    try streamSiren(1)
+    check(client.vehicles[1]?.sirenInstalled == true && multiplayer.vehicles["1"]?.legacySirenInstalled == true,
+          "A real stream's added-siren capability was discarded")
+    var actors=[RemotePlayer]();multiplayer.onPlayers={actors=$0}
+    try rpc(client,32) { w in
+        w.integer(21,size:2);w.integer(0,size:1);w.integer(7,size:4)
+        if version == .dl {w.integer(0,size:4)}
+        w.vector(SIMD3(10,20,30));w.float(0);w.integer(0,size:4)
+    }
+    try client.receive(remoteCar(21,SIMD3(10,20,30),keys:2,siren:false))
+    check(actors.first?.legacySirenInstalled == true && actors.first?.horn == 1,"Added siren capability or held horn was lost at the driver audio owner")
+    func sirenCommand(_ flag:UInt32)throws {
+        try rpc(client,24) { w in
+            w.integer(1,size:2)
+            for index in 0..<16 {w.integer(index==7 ? flag:255,size:1)}
+        }
+    }
+    for (offset,active) in [true,false,false,true].enumerated() {
+        try sirenCommand(active ? 1:0)
+        let revision=UInt64(offset+1)
+        check(multiplayer.vehicles["1"]?.legacySiren?.value==active && multiplayer.vehicles["1"]?.legacySiren?.revision==revision,
+              "Explicit or repeated siren command did not reach the live control owner")
+        check(actors.first?.horn==(active ? 3:1),"Stationary driver's signal audio did not receive the command")
+        try sirenCommand(255)
+        check(client.vehicles[1]?.sirenRevision==revision && client.vehicles[1]?.parameters.siren==active,
+              "Unset state invented a command or cleared the signal")
+    }
+    try client.receive(remoteCar(21,SIMD3(10,20,30),siren:false))
+    check(client.vehicles[1]?.sirenRevision==4 && client.vehicles[1]?.parameters.siren==false && actors.first?.horn==0,
+          "Fresh driver sync failed to update signal state or invented a server command")
+    do {try sirenCommand(2);preconditionFailure("Invalid siren accepted")}
+    catch NativeSAMPProtocol.Error.invalid {}
+    check(client.vehicles[1]?.sirenRevision==4,"Malformed siren changed the command epoch")
+    do {try streamSiren(2);preconditionFailure("Invalid installed flag accepted")}
+    catch NativeSAMPProtocol.Error.invalid {}
+    check(client.vehicles[1]?.sirenInstalled==true && client.vehicles[1]?.sirenRevision==4,"Malformed stream replaced a current signal owner")
+    try rpc(client,165) { $0.integer(1,size:2) };try streamSiren(0)
+    check(multiplayer.vehicles["1"]?.legacySiren==nil && multiplayer.vehicles["1"]?.legacySirenInstalled==false,
+          "Reused vehicle inherited the old siren installation or command")
+    client.disconnect()
+    check(multiplayer.vehicles.isEmpty,"Disconnected signal remained in the native vehicle owner")
+}
 for version in [NativeSAMPProtocol.Version.v037,.dl]{
     let client=NativeSAMPClient(address:"127.0.0.1:1",nickname:"Local_QA",version:version,installationID:"A")
     let adapter=NativeSAMPWorldConnection(client:client)

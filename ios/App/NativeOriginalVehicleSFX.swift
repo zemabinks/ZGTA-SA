@@ -62,6 +62,9 @@ enum NativeOriginalVehicleSFX {
         457: SpecialVoice(kind: "golf", bank: 63, horn: 1, hornPitch: 1.26)
     ]
     static let sirens = ["wail": "74_10", "yelp": "74_11"]
+    // PC UsesSiren/IsLawEnforcementVehicle. Mr Whoopee has its own tune;
+    // Rhino is explicitly excluded by UsesSiren.
+    static let sirenModels: Set<Int> = [407, 416, 427, 430, 433, 490, 523, 528, 596, 597, 598, 599, 601]
     private static let header = 4 + 400 * 12
     static let maximumBytes = 4 * 1024 * 1024
     private static let legacyVoices = previousVoices.filter { [411, 420, 438].contains($0.key) }

@@ -100,6 +100,10 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
     private var vehicleModel: Int?
     private(set) var loadedSampleCount = 0
     private(set) var lastEvent = ""
+    var vehicleSignalProbe: NativeVehicleLoopAudio.Probe? {
+        vehicleLoops.probe("held:effect:vehicleSiren") ?? vehicleLoops.probe("held:effect:vehicleHorn")
+    }
+    var vehicleSignalGraphRunning: Bool { vehicleLoops.isRunning }
     var volume: Float = 0.7 {
         didSet { volume = max(0, min(1, volume)) }
     }
@@ -261,7 +265,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
             }
             if NativeOriginalVehicleSFX.sirens.values.allSatisfy({ samples[$0] != nil }) {
                 sirens = NativeOriginalVehicleSFX.sirens
-                sirenModels = [596]
+                sirenModels = NativeOriginalVehicleSFX.sirenModels
             }
         }
         if let foot {
@@ -775,13 +779,16 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
 
     func cancelHornInput() { hornController.cancelPress() }
 
-    func vehicleHornInput(model:Int?,identity:String?,pressed:Bool,milliseconds:Double)->NativeVehicleHornController.Frame {
-        hornController.update(pressed:pressed,milliseconds:milliseconds,identity:identity,emergency:model.map{sirenModels.contains($0)} ?? false)
+    func vehicleHornInput(model:Int?,identity:String?,pressed:Bool,milliseconds:Double,
+                          sirenInstalled:Bool=false,serverSiren:(value:Bool,revision:UInt64)?=nil)->NativeVehicleHornController.Frame {
+        let emergency=sirenInstalled || (model.map{sirenModels.contains($0)} ?? false)
+        return hornController.update(pressed:pressed,milliseconds:milliseconds,identity:identity,
+                                     emergency:emergency,serverSiren:serverSiren)
     }
 
-    func horn(model:Int?,active:Bool,siren:Bool=false) {
+    func horn(model:Int?,active:Bool,siren:Bool=false,sirenInstalled:Bool=false) {
         let id = "effect:vehicleHorn"
-        if !suspended,siren,let model,sirenModels.contains(model),let sample=sirens[active ? "yelp":"wail"] {
+        if !suspended,siren,let model,sirenInstalled || sirenModels.contains(model),let sample=sirens[active ? "yelp":"wail"] {
             stopLoop(id);loop("effect:vehicleSiren",sample:sample,rate:1,gain:0.7);return
         }
         stopLoop("effect:vehicleSiren")
@@ -889,15 +896,19 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         typealias S=NativeVehicleAudioSpatial
         let listener=SIMD3<Double>(SwiftRapierWorld.gtaToRapier(ear))
         vehicleLoops.listener(position:listener,forward:SIMD3<Double>(SwiftRapierWorld.gtaToRapier(forward)))
-        let catalogue=S.Catalogue(road:Set(road.keys.compactMap(Int.init)),aircraft:Set(aircraft.keys.compactMap(Int.init)),
-            boats:Set(boats.keys.compactMap(Int.init)),special:Set(special.keys.compactMap(Int.init)),trains:Set(trains.keys.compactMap(Int.init)))
         let sources=players.filter{!$0.code.hasPrefix("s")}.compactMap{player -> S.Source? in
             guard let model=Int(player.code.split(separator:".").first ?? "") else{return nil}
             return .init(identity:.player(player.id),model:model,gtaPosition:player.position,
                 heading:Double(player.heading),pitch:Double(player.pitch),roll:Double(player.roll),
-                speed:Double(player.speed),health:Double(player.vehicleHealth),horn:player.horn&1 != 0,siren:player.horn&2 != 0,
+                speed:Double(player.speed),health:Double(player.vehicleHealth),horn:player.horn&1 != 0,
+                siren:player.horn&2 != 0 && (player.legacySirenInstalled || sirenModels.contains(model)),
                 engineRunning:player.legacyEngine ?? true)
         }+traffic
+        // A genuine siren can sound before that model has an engine voice.
+        // Keep the motor silent rather than borrowing a different car's bank.
+        let signalModels=sirens.isEmpty ? Set<Int>():Set(sources.filter(\.siren).map(\.model))
+        let catalogue=S.Catalogue(road:Set(road.keys.compactMap(Int.init)).union(signalModels),aircraft:Set(aircraft.keys.compactMap(Int.init)),
+            boats:Set(boats.keys.compactMap(Int.init)),special:Set(special.keys.compactMap(Int.init)),trains:Set(trains.keys.compactMap(Int.init)))
         let candidates=sources.map{source in
             S.Candidate(id:source.id,model:source.model,position:SIMD3<Double>(SwiftRapierWorld.gtaToRapier(source.gtaPosition)),speed:source.speed)
         }
@@ -950,11 +961,13 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
                 layers=D.engineLayers(state.road.update(delta:delta,model:candidate.model,share:share,bank:row[1].intValue,
                     pitch:row[2].doubleValue==0 ? 1:row[2].doubleValue,gainDB:row[3].doubleValue))
                 if let layer=D.sputter(model:candidate.model,health:source.health,speedShare:share,roadEnabled:true) {layers += D.engineLayers([layer])}
-                if source.siren,let sample=sirens[source.horn ? "yelp":"wail"] {
-                    layers.append(.init(name:"siren",sound:sample,rate:1,gain:0.9))
-                } else if source.horn,row[4].intValue>=0 {
+                if !source.siren,source.horn,row[4].intValue>=0 {
                     layers.append(.init(name:"horn",sound:"74_\(row[4].intValue)",rate:row[5].doubleValue==0 ? 1:row[5].doubleValue,gain:0.9))
                 }
+            }
+            if source.siren,let sample=sirens[source.horn ? "yelp":"wail"] {
+                layers.removeAll { $0.name == "horn" }
+                layers.append(.init(name:"siren",sound:sample,rate:1,gain:0.9))
             }
             applyVehiclePlan(D.Plan(layers:layers.filter{$0.gain>0 && $0.rate>0.01}).engine(running:source.engineRunning),prefix:prefix,
                              position:candidate.position,panner:S.panner(kind:selected.kind,special:specialKind))

@@ -279,7 +279,9 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                     row.legacyAirClip = air.clip
                 }
                 if driving {
-                    row.horn = p.driverSignals
+                    let siren = vehicle?.parameters.siren ?? (p.driverSignals & 2 != 0)
+                    row.horn = (p.driverSignals & 1) | (siren ? 2 : 0)
+                    row.legacySirenInstalled = vehicle?.sirenInstalled ?? false
                     row.legacyEngine = vehicle?.parameters.engine ?? (self.client.manualVehicleEngineAndLights ? false : nil)
                     row.legacySteering = p.driverSteering.map { ($0.start,$0.target,$0.changedAt) }
                 }
@@ -315,6 +317,8 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 row?.damage = v.damage.nativeAppearance
                 row?.legacyLights = v.parameters.lights ?? (self.client.manualVehicleEngineAndLights ? false : nil)
                 row?.legacyEngine = v.parameters.engine ?? (self.client.manualVehicleEngineAndLights ? false : nil)
+                row?.legacySiren = v.parameters.siren.map { ($0, v.sirenRevision) }
+                row?.legacySirenInstalled = v.sirenInstalled
                 row?.legacyLocked = v.parameters.locked
                 row?.legacyDoors = v.parameters.nativeDoors
                 row?.externallyTowed = externallyTowed.contains(v.id)
