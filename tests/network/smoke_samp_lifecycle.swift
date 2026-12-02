@@ -78,6 +78,12 @@ do {
         check(visible.first?.airborne == false && visible.first?.legacyAirClip == nil,"Standing packet retained the previous jump")
         try client.receive(remoteFoot(17,SIMD3(10,20,31)))
         check(client.players[17]?.footAnimation.id == 0,"Omitted animation retained a stale ID")
+        try client.receive(remoteFoot(17,SIMD3(10,20,31),action:2,animation:1195))
+        check(visible.first?.action == 60 && visible.first?.airborne == false, "Equipped stock jetpack was lost or became an ordinary jump")
+        try client.receive(remoteFoot(17,SIMD3(10,20,31),action:1))
+        check(visible.first?.action == 0 && visible.first?.crouching == true, "Jetpack attachment survived a change to crouch")
+        try client.receive(remoteFoot(17,SIMD3(10,20,31)))
+        check(visible.first?.action == 0 && visible.first?.crouching == false, "Remote equipment or crouch survived clearing special action")
         let expectedSkills: [UInt16] = [0,100,200,300,400,500,600,700,800,900,999]
         check(visible.first?.weaponSkills == expectedSkills, "Streamed player lost its server skills on the way to presentation")
         var changedSkills = expectedSkills

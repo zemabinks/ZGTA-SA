@@ -248,6 +248,23 @@ private struct EncodedFrame {
             let jump = actor.update(delta: 1.0/60, displacement: SIMD3(0,-5.0/60,0), jump: 6.07, geometryReady: true)
             try require(!jump.grounded && jump.feet.z > feet.z + 0.05, "Low side contact cancelled upward takeoff")
         }
+        let launch = SIMD3<Float>(1958.454, 1339.605, 14.387188)
+        var baseline: (peak: Float, end: SIMD3<Float>)?
+        for rate in [60, 30, 120] {
+            actor.reset(feet: launch, grounded: true)
+            let dt = 1.0 / Double(rate)
+            var peak = launch.z
+            for tick in 0..<(2 * rate) {
+                let frame = actor.update(delta: dt, displacement: SIMD3(0, -5 * Float(dt), 0),
+                                         jump: tick == 0 ? 6.07 : 0, geometryReady: true)
+                peak = max(peak, frame.feet.z)
+            }
+            try require(peak > launch.z + 0.5 && actor.state.grounded, "Jump or landing lost at \(rate) Hz")
+            if let baseline {
+                try require(abs(peak - baseline.peak) < 0.02 && simd_distance(actor.state.feet, baseline.end) < 0.02,
+                            "Changing display rate changed the stock spawn jump trajectory")
+            } else { baseline = (peak, actor.state.feet) }
+        }
         // Repeat under an actual solid ceiling. No upward sweep may go through it.
         actor.reset(feet: start, grounded: true)
         let ceiling = SwiftRapierWorld.gtaToRapier(start) + SIMD3(0,1.88,0)
@@ -287,13 +304,16 @@ private struct EncodedFrame {
         let paging = CommandLine.arguments.contains("--paged")
         guard let region = try NativeISORegionInstallation.loadWalkingCoverage(from: store, pagingGeometry: paging), region.cells.count >= 3,
               let origin = region.cells.first?.center, let north = region.cells.max(by: { $0.center.y < $1.center.y })?.center,
-              let south = region.cells.min(by: { $0.center.y < $1.center.y })?.center,
-              let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {
-            throw Failure.check("Requires reopened authentic original cells and a working Metal device")
+              let south = region.cells.min(by: { $0.center.y < $1.center.y })?.center else {
+            throw Failure.check("Requires reopened authentic original cells")
         }
         if CommandLine.arguments.contains("--stock-spawn-jump") {
             try checkStockSpawnJump(region)
             print("PASS original stock spawn takeoff and solid ceiling")
+            return
+        }
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {
+            throw Failure.check("Requires a working Metal device")
         }
         try checkRayCoverage(region)
         if paging {

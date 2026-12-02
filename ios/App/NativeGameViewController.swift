@@ -3424,6 +3424,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     renderer.view.accessibilityValue? += String(format: " actorYaw=%.5f cameraYaw=%.5f", facing.actor, facing.camera)
                 }
                 let resident = renderer.installedResidency
+                let remoteJetpack = renderer.flightAudioVoices.contains { voice in
+                    renderer.remotePlayers.contains { $0.id == voice.id }
+                }
+                renderer.view.accessibilityValue? += " remoteJetpack=\(remoteJetpack)"
                 renderer.view.accessibilityValue? += " gpu=\(renderer.installedGameplayFrameCompleted) actor=\(renderer.installedAvatarEncoded) models=\(resident.models) placements=\(resident.placements) bodies=\(resident.bodies) seatedDriver=\(renderer.installedSeatedDriverEncoded) seatedPassenger=\(renderer.installedSeatedPassengerEncoded) remoteActors=\(renderer.installedRemoteAvatarsEncoded) cars=\(renderer.installedRoadVehiclesEncoded) held=\(renderer.installedHeldWeaponsEncoded.sorted().map(String.init).joined(separator: ",")) playable=\(sessionPlayable)"
                 renderer.view.accessibilityValue? += " transportReady=\(network.isReady) admitted=\(installedServerPlaced) serverPlacements=\(isolatedPlacementCount) steps=\(isolatedSimulationSteps) baselines=\(network.connectionBaselineStatus)"
                 renderer.view.accessibilityValue? += " shoulderCamera=\(renderer.installedShoulderCamera) audioEvent=\(audio.lastEvent) audioSamples=\(audio.loadedSampleCount)"

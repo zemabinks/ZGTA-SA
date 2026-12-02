@@ -10,6 +10,30 @@
   if !legacy {
    for mode in [NativeInstalledPlayerMode.offline, .classicMultiplayer, .hostedMultiplayer] {
     let classic = mode != .hostedMultiplayer
+    let interrupted = try ClimbRuntimeHarness(root:root, top:0.1, depth:2)
+    interrupted.installedPlayerMode = mode
+    let walker = interrupted.character!
+    walker.reset(feet:[50,0,0],active:true,grounded:true)
+    for delay in [0,5] {
+     interrupted.jump()
+     precondition(interrupted.footLaunchRemaining != nil, "Jump was never queued")
+     for _ in 0..<delay { _ = interrupted.frame(1.0/60) }
+     interrupted.cancelGameplayInput()
+     for _ in 0..<30 { _ = interrupted.frame(1.0/60) }
+     precondition(interrupted.firstLaunch == nil && walker.state.grounded && interrupted.footLaunchRemaining == nil,
+                  "Revoking input during wind-up produced an unrequested jump")
+    }
+    interrupted.jump()
+    for _ in 0..<40 {
+     _ = interrupted.frame(1.0/60)
+     if interrupted.firstLaunch != nil { break }
+    }
+    precondition(!walker.state.grounded && walker.state.rising > 0, "New input failed after cancellation")
+    let atLaunch = walker.state.feet.z
+    interrupted.cancelGameplayInput()
+    _ = interrupted.frame(1.0/60)
+    precondition(!walker.state.grounded && walker.state.feet.z > atLaunch, "Input cancellation erased an existing airborne trajectory")
+
     for heldAtContact in [false, true] {
      let task = try ClimbRuntimeHarness(root:root, top:0.1, depth:2)
      task.installedPlayerMode = mode

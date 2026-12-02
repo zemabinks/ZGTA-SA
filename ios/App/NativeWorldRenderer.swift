@@ -3148,6 +3148,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         acceptedStreamShot=false
         pendingNativeJump=0;pendingSwimJump=false;pendingDive=false;pendingSprintTap=false
         character?.cancelPendingInput()
+        if footLaunchRemaining != nil {
+            footAnimator?.cancelQueuedLaunch()
+            footLaunchRemaining = nil
+        }
         pendingClimbPull=false;pendingClimbDrop=false;jumpHeld=false;walkHeld=false
         pendingParachuteOpen=false;sprintWasHeld=false
         vehicleHop=false;groundVehicle?.cancelPendingInput()

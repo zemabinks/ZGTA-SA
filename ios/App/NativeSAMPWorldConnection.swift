@@ -258,6 +258,11 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 // SA-MP special action 1 is a detected on-foot duck. Other SA-MP
                 // action numbers have different meanings in the browser protocol.
                 row.crouching = vehicleID == nil && p.action == 1
+                // Stock sync identifies a worn jetpack but has no nozzle or thrust state.
+                // Use the ordinary equipped pose and keep the peer's transmitted motion.
+                if vehicleID == nil, !p.serverReportedDeath, p.health > 0, p.action == 2 {
+                    row.action = 60
+                }
                 if vehicleID == nil, !p.serverReportedDeath, p.action == 0,
                    let air = NativeSAMPProtocol.AirAnimation(rawValue: p.footAnimation.id) {
                     row.airborne = true

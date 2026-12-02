@@ -928,7 +928,7 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
                                          kit: world.vehicleWireKit(tuck: 0), vehicleWork: world.vehicleWorkingValue)
                 } else {
                     network.sendPosition(world.position, heading: world.direction, moving: movement != .zero, running: running,
-                                         airborne: world.footWireAirborne, animation: world.footWireAnimation, crouching: world.crouching,
+                                         airborne: world.footWireAirborne, animation: legacyClient != nil ? world.legacyFootWireAnimation : world.footWireAnimation, crouching: world.crouching,
                                          movement: world.footWireMovementRatio, action: world.footWireAction, velocity: world.currentWireVelocity,
                                          down: world.footWireDown)
                 }
