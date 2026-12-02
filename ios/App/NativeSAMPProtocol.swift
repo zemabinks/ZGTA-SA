@@ -302,6 +302,50 @@ enum NativeSAMPProtocol {
     }
 
     /// Legacy vehicle damage masks from open.mp Shared/NetCode/vehicle.hpp.
+    /// RPC24 uses signed byte states: -1 leaves a parameter unspecified.
+    /// The field order is documented by open.mp Shared/NetCode/vehicle.hpp.
+    struct VehicleParameters: Equatable {
+        var engine: Bool?, lights: Bool?, alarm: Bool?, locked: Bool?
+        var bonnet: Bool?, boot: Bool?, objective: Bool?, siren: Bool?
+        private(set) var doors: [Bool?] = Array(repeating: nil, count: 4)
+        private(set) var windows: [Bool?] = Array(repeating: nil, count: 4)
+        var nativeDoors: [Bool?] { [bonnet, boot] + doors }
+
+        func applying(_ update: Self) -> Self {
+            // Unspecified bytes do not issue an actuator change. A new
+            // vehicle stream creates a fresh parameter owner instead.
+            var value = self
+            value.engine = update.engine ?? engine; value.lights = update.lights ?? lights
+            value.alarm = update.alarm ?? alarm; value.locked = update.locked ?? locked
+            value.bonnet = update.bonnet ?? bonnet; value.boot = update.boot ?? boot
+            value.objective = update.objective ?? objective; value.siren = update.siren ?? siren
+            for index in 0..<4 {
+                value.doors[index] = update.doors[index] ?? doors[index]
+                value.windows[index] = update.windows[index] ?? windows[index]
+            }
+            return value
+        }
+
+        static func read(from reader: inout Reader) throws -> Self {
+            var flags: [Bool?] = []
+            for _ in 0..<16 {
+                switch try reader.integer(1) {
+                case 0: flags.append(false)
+                case 1: flags.append(true)
+                case 255: flags.append(nil)
+                default: throw Error.invalid
+                }
+            }
+            var value = Self()
+            value.engine = flags[0]; value.lights = flags[1]
+            value.alarm = flags[2]; value.locked = flags[3]
+            value.bonnet = flags[4]; value.boot = flags[5]
+            value.objective = flags[6]; value.siren = flags[7]
+            value.doors = Array(flags[8..<12]); value.windows = Array(flags[12..<16])
+            return value
+        }
+    }
+
     struct VehicleDamage: Equatable {
         var panels: UInt32 = 0
         var doors: UInt32 = 0

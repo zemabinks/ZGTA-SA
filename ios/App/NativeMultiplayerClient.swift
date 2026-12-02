@@ -145,6 +145,10 @@ struct RemoteVehicle {
     var roll: Float = 0
     var health: Int
     var damage = ""
+    /// Explicit stock-server overrides; absent states retain native behavior.
+    var legacyLights: Bool?
+    var legacyLocked: Bool?
+    var legacyDoors: [Bool?]?
     var work = 0
     var driverID:String?
     var externallyTowed = false

@@ -9154,6 +9154,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 input.offsets=projected.offsets
             }
         }
+        if let id=context.heldDoorID, let vehicle=remoteVehicles.first(where: { $0.id == id }),
+           vehicle.legacyLights != nil || vehicle.legacyDoors?.contains(where: { $0 != nil }) == true {
+            let doors = NativeVehicleDamage(mass:1000,flags:groundVehicle?.modelFlags(String(rig.document.id)) ?? 0,model:rig.document.id).doors
+            input.applyServerControls(lights:vehicle.legacyLights,doors:vehicle.legacyDoors ?? [],
+                                      limits:doors.map { ($0.closed,$0.open,$0.axis) })
+        }
         if let heldID=context.heldDoorID,let held=riderDoorHolds[heldID] {
             let doors=own != nil ? own?.doors:NativeVehicleDamage(mass:1000,flags:groundVehicle?.modelFlags(String(rig.document.id)) ?? 0,model:rig.document.id).doors
             if let doors {

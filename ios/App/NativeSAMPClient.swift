@@ -8,6 +8,7 @@ final class NativeSAMPClient {
     enum State: String { case stopped, connecting, accepted, selecting, spawning, spawned, wasted, failed }
     struct Vehicle {let id:UInt16,model:Int;var position:SIMD3<Float>;var heading:Float;var health:Float;let colors:[Int];var pitch:Float=0,roll:Float=0
         var damage = NativeSAMPProtocol.VehicleDamage()
+        var parameters = NativeSAMPProtocol.VehicleParameters()
         var flightKit: [Float]?
         var trailerID: UInt16?
         mutating func moveTrailer(_ frame: NativeSAMPProtocol.Trailer) {
@@ -348,7 +349,7 @@ final class NativeSAMPClient {
         if text.hasPrefix("/"){guard bytes.count<=1024 else{return};w.integer(UInt32(bytes.count),size:4);w.bytes(bytes);_=sendRPC(50,w)}
         else{guard bytes.count<=144 else{return};w.text8(bytes);_=sendRPC(101,w)}
     }
-    @discardableResult func enterVehicle(_ id:UInt16,passenger:Bool=false)->Bool{guard state == .spawned,controllable,!spectating,vehicles[id] != nil else{return false};var w=NativeSAMPProtocol.Writer();w.integer(UInt32(id),size:2);w.integer(passenger ? 1:0,size:1);return sendRPC(26,w)}
+    @discardableResult func enterVehicle(_ id:UInt16,passenger:Bool=false)->Bool{guard state == .spawned,controllable,!spectating,let vehicle=vehicles[id],vehicle.parameters.locked != true else{return false};var w=NativeSAMPProtocol.Writer();w.integer(UInt32(id),size:2);w.integer(passenger ? 1:0,size:1);return sendRPC(26,w)}
     @discardableResult func exitVehicle(_ id: UInt16) -> Bool {
         guard state == .spawned, controllable, !spectating else { return false }
         var writer = NativeSAMPProtocol.Writer()
@@ -615,6 +616,13 @@ final class NativeSAMPClient {
                     break
                 }
             }
+            publishedVehicles()
+        case 24:
+            let id = UInt16(try r.integer(2))
+            let parameters = try NativeSAMPProtocol.VehicleParameters.read(from: &r)
+            guard var vehicle = vehicles[id] else { return }
+            vehicle.parameters = vehicle.parameters.applying(parameters)
+            vehicles[id] = vehicle
             publishedVehicles()
         case 106:
             let id = UInt16(try r.integer(2))

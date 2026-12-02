@@ -207,5 +207,43 @@ final class PresentationClock {
         try check(lens(remoteBright,3).emissive && lens(remoteBright,6).emissive,"compact lamps replaced remote command")
         let parkedDark=draw(lampHost,"car",context(.parked(H.RemoteVehicle(),nil),"lamp-parked"),47)
         try check(!lens(parkedDark,3).emissive && !lens(parkedDark,6).emissive,"compact weather leaked into parked lights")
+
+        // Server controls pass through the literal renderer for each owner.
+        var controlled=H.RemoteVehicle();controlled.id="server-controls";controlled.legacyLights=true
+        lampHost.remoteVehicles=[controlled]
+        let sources:[H.VehicleDrawContext.Source]=[.own(.init(input:NativeVehicleRig.Input(),doors:nil,wheelOffsets:[:],wheelAngles:[],speed:0,steering:0,rearSteering:0,fallbackSteering:0)),.remote(remoteLamp),.parked(controlled,nil)]
+        for (index,source) in sources.enumerated() {
+            let bound=H.VehicleDrawContext(source:source,token:"server-\(index)",appearanceCode:"400.0.0",roll:0,origin:0,exactTransform:nil,heldDoorID:controlled.id)
+            let bright=draw(lampHost,"car",bound,48+Double(index))
+            try check(lens(bright,3).emissive && lens(bright,6).emissive,"server lights did not reach owner \(index)")
+            lampHost.remoteVehicles[0].legacyLights=false
+            let dark=draw(lampHost,"car",bound,51+Double(index))
+            try check(!lens(dark,3).emissive && !lens(dark,6).emissive,"server OFF did not override owner \(index)")
+            lampHost.remoteVehicles[0].legacyLights=true
+        }
+        let limits:[(closed:Double,open:Double,axis:Int)]=(0..<6).map { (index:Int) in
+            (closed:Double(index)*0.01,open:Double(index+1)*0.3,axis:index%3)
+        }
+        var doorInput=NativeVehicleRig.Input()
+        doorInput.applyServerControls(lights:true,doors:[true,false,nil,true,nil,false],limits:limits)
+        try check(doorInput.lights && doorInput.doorAngles.count==6,"server door owner did not initialize limits")
+        for index in 0..<6 {
+            let open=index==0 || index==3
+            try close(doorInput.doorAngles[index],open ? limits[index].open:limits[index].closed,"server door index \(index)")
+            try check(doorInput.doorAxes[index]==limits[index].axis,"server hinge axis \(index)")
+        }
+        let retainedAngles=doorInput.doorAngles
+        doorInput.applyServerControls(lights:nil,doors:Array(repeating:nil,count:6),limits:limits)
+        try check(doorInput.lights && doorInput.doorAngles==retainedAngles,"unset server states changed native state")
+        for length in [0,1,5,7] {
+            doorInput.applyServerControls(lights:nil,doors:Array(repeating:true,count:length),limits:limits)
+            try check(doorInput.doorAngles==retainedAngles,"malformed server door count escaped bounds")
+        }
+        var invalidLimits=limits;invalidLimits[2].open = .infinity
+        doorInput.applyServerControls(lights:nil,doors:Array(repeating:true,count:6),limits:invalidLimits)
+        try check(doorInput.doorAngles==retainedAngles,"invalid server hinge limit changed state")
+        doorInput.scorched=true
+        doorInput.applyServerControls(lights:true,doors:[],limits:[])
+        try check(!doorInput.lights,"server lights relit a scorched vehicle")
     }
 }

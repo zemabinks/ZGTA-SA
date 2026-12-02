@@ -60,6 +60,29 @@ func exercise(_ version: NativeSAMPProtocol.Version, towTruck: Bool) throws -> [
     submit = position
     phase = "remote driver"; try until { driver.localID.flatMap { observer.players[$0]?.vehicle } == cab.id }
     func remoteDriver() -> RemotePlayer? { players.first { $0.name == driverName && $0.vehicleID == String(cab.id) } }
+    phase = "server locks vehicle and opens original components"
+    driver.sendChat("/params")
+    try until {
+        guard let parameters=driver.vehicles[cab.id]?.parameters,
+              let other=observer.vehicles[cab.id]?.parameters,
+              let row=rows.first(where: { $0.id == String(cab.id) }) else { return false }
+        return parameters==other && parameters.engine==true && parameters.lights==true && parameters.locked==true &&
+            parameters.bonnet==true && parameters.boot==true && parameters.doors == [true,false,true,false] &&
+            parameters.windows == [true,false,true,false] && row.legacyLights==true && row.legacyLocked==true &&
+            row.legacyDoors == [true,true,true,false,true,false]
+    }
+    guard !driver.enterVehicle(cab.id), !observer.enterVehicle(cab.id,passenger:true) else {
+        throw TrailerTestFailure(description:"A player-initiated entry ignored the streamed server lock")
+    }
+    phase = "server unlocks and closes vehicle components"
+    driver.sendChat("/paramsreset")
+    try until {
+        guard let parameters=observer.vehicles[cab.id]?.parameters,
+              let row=rows.first(where: { $0.id == String(cab.id) }) else { return false }
+        return driver.vehicles[cab.id]?.parameters==parameters && parameters.lights==false && parameters.locked==false &&
+            parameters.nativeDoors == Array(repeating:false,count:6) && row.legacyLocked==false && row.legacyLights==false
+    }
+    guard observer.enterVehicle(cab.id,passenger:true) else { throw TrailerTestFailure(description:"An unlocked server vehicle retained its old lock") }
     phase = "signed reverse speed, steering and horn on observed driver"
     submit = {
         _ = input.send(["t":"me","driving":true,"vehicle":String(cab.id),
@@ -132,7 +155,7 @@ func exercise(_ version: NativeSAMPProtocol.Version, towTruck: Bool) throws -> [
         guard let id = driver.localID, observer.players[id]?.occupancy == .onFoot else { return false }
         return rows.first(where: { $0.id == String(trailer.id) })?.externallyTowed == false
     }
-    var result: [String: Any] = ["observedServerDamageRepair":true,"observedDriverDamageRepair":true,"observedReverseAndInputRelease":true,"driverExitReleasedControl":true,"profile":profile,"cab":cab.model,"trailer":trailer.model,"observedMetres":8,"scriptedAttachDetach":true,"driverAttachDetach":true]
+    var result: [String: Any] = ["observedServerVehicleParameters":true,"lockedEntryRejected":true,"observedServerDamageRepair":true,"observedDriverDamageRepair":true,"observedReverseAndInputRelease":true,"driverExitReleasedControl":true,"profile":profile,"cab":cab.model,"trailer":trailer.model,"observedMetres":8,"scriptedAttachDetach":true,"driverAttachDetach":true]
     if !towTruck {
         phase = "vehicle roof attachment"
         guard driver.enterVehicle(cab.id) else { throw TrailerTestFailure(description: "Roof test cab unavailable") }

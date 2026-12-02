@@ -312,6 +312,9 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 guard let p=self.nativeVehiclePosition(v.position,model:v.model,heading:v.heading,pitch:v.pitch,roll:v.roll)else{return nil}
                 var row = RemoteVehicle(row:[String(v.id),"Vehicle \(v.model)","\(v.model).\(v.colors[0]).\(v.colors[1]).0.",p.x,p.y,p.z,-v.heading,v.pitch,-v.roll,Int(max(0,min(1000,v.health)))])
                 row?.damage = v.damage.nativeAppearance
+                row?.legacyLights = v.parameters.lights
+                row?.legacyLocked = v.parameters.locked
+                row?.legacyDoors = v.parameters.nativeDoors
                 row?.externallyTowed = externallyTowed.contains(v.id)
                 row?.flightKit = v.flightKit
                 return row

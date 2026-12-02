@@ -114,6 +114,8 @@ final class VehiclePresentationHarness {
     }
     struct RemoteVehicle {
         var id="authored-parked"
+        var legacyLights:Bool?
+        var legacyDoors:[Bool?]?
         var damage=String(repeating:"0",count:19)
         var health=1000
         var flightKit:[Float]?=nil
@@ -131,6 +133,7 @@ final class VehiclePresentationHarness {
     }
     var groundVehicle:GroundCarrier?=GroundCarrier()
     var camera=SIMD3<Float>.zero
+    var remoteVehicles=[RemoteVehicle]()
     var gameHour:Float=12,roadWetness:Float=0
     var particleEffects:NativeParticleEffects?
     var vehicleThermalStates=[String:NativeVehicleThermalEffects.State]()

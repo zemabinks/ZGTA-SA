@@ -336,6 +336,47 @@ for version in [NativeSAMPProtocol.Version.v037,.dl]{
         w.integer(1,size:2);w.integer(411,size:4);w.vector(SIMD3(104,205,306));w.float(0)
         w.integer(1,size:1);w.integer(1,size:1);w.float(900)
     }
+    check(client.vehicles[1]?.parameters == .init() && multiplayer.vehicles["1"]?.legacyLights == nil,
+          "A fresh vehicle invented server parameter overrides")
+    let parameterBytes: [UInt32] = [1,1,0,1,1,0,1,0,1,0,1,0,0,1,0,1]
+    func params(_ id: UInt32, _ flags: [UInt32]) throws {
+        try rpc(client,24) { w in w.integer(id,size:2);for flag in flags { w.integer(flag,size:1) } }
+    }
+    try params(1,parameterBytes)
+    let parameters = client.vehicles[1]!.parameters
+    check(parameters.engine == true && parameters.lights == true && parameters.alarm == false && parameters.locked == true,
+          "Vehicle parameter primary byte order or signed states changed")
+    check(parameters.bonnet == true && parameters.boot == false && parameters.objective == true && parameters.siren == false,
+          "Vehicle accessory parameter order changed")
+    check(parameters.doors == [true,false,true,false] && parameters.windows == [false,true,false,true],
+          "Vehicle door/window order changed")
+    check(multiplayer.vehicles["1"]?.legacyLights == true && multiplayer.vehicles["1"]?.legacyLocked == true &&
+          multiplayer.vehicles["1"]?.legacyDoors == [true,false,true,false,true,false],
+          "The real adapter and multiplayer owner dropped server presentation/lock controls")
+    for length in 0..<16 {
+        do { try params(1,Array(parameterBytes.prefix(length)));preconditionFailure("Truncated vehicle parameters accepted") }
+        catch NativeSAMPProtocol.Error.truncated {}
+        check(client.vehicles[1]?.parameters == parameters && multiplayer.vehicles["1"]?.legacyLocked == true,
+              "A truncated parameter update partially changed the streamed vehicle")
+    }
+    for index in 0..<16 {
+        var invalid=parameterBytes;invalid[index]=2
+        do { try params(1,invalid);preconditionFailure("Invalid vehicle parameter state accepted") }
+        catch NativeSAMPProtocol.Error.invalid {}
+        check(client.vehicles[1]?.parameters == parameters,"Invalid signed parameter mutated state")
+    }
+    try params(1999,parameterBytes)
+    check(client.vehicles.count == 1,"Unknown vehicle parameter RPC created a stream entity")
+    try params(1,Array(repeating:255,count:16))
+    check(client.vehicles[1]?.parameters == parameters && multiplayer.vehicles["1"]?.legacyLights == true &&
+          multiplayer.vehicles["1"]?.legacyLocked == true,"Unset states overwrote already applied vehicle controls")
+    try rpc(client,165) { $0.integer(1,size:2) }
+    try rpc(client,164) { w in
+        w.integer(1,size:2);w.integer(411,size:4);w.vector(SIMD3(104,205,306));w.float(0)
+        w.integer(1,size:1);w.integer(1,size:1);w.float(900)
+    }
+    check(client.vehicles[1]?.parameters == .init() && multiplayer.vehicles["1"]?.legacyLocked == nil,
+          "A reused vehicle stream inherited stale manual controls")
     try rpc(client,106) { w in
         w.integer(1,size:2);w.integer(0x03020031,size:4);w.integer(0x03040201,size:4);w.integer(69,size:1);w.integer(5,size:1)
     }

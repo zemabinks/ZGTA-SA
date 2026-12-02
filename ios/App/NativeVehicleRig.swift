@@ -16,6 +16,22 @@ final class NativeVehicleRig {
         var lights=false,braking=false,scorched=false
         var extras:Set<Int>?
         var appearanceCode:String?
+        mutating func applyServerControls(lights: Bool?, doors: [Bool?],
+                                          limits: [(closed: Double, open: Double, axis: Int)]) {
+            if let lights { self.lights = lights && !scorched }
+            guard doors.count == 6, limits.count == 6, doors.contains(where: { $0 != nil }),
+                  limits.allSatisfy({ $0.closed.isFinite && $0.open.isFinite && (0...2).contains($0.axis) }) else { return }
+            guard doorAngles.isEmpty || doorAngles.count == 6,
+                  doorAxes.isEmpty || doorAxes.count == 6 else { return }
+            if doorAngles.isEmpty { doorAngles = limits.map(\.closed) }
+            if doorAxes.isEmpty { doorAxes = limits.map(\.axis) }
+            for index in doors.indices {
+                if let open = doors[index] {
+                    doorAngles[index] = open ? limits[index].open : limits[index].closed
+                    doorAxes[index] = limits[index].axis
+                }
+            }
+        }
     }
     struct State { var gearShare=0.0;var rotorSpin=0.0 }
     struct Draw {

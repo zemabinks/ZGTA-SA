@@ -2872,6 +2872,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             status.text = "NO AVAILABLE VEHICLE WITHIN 8 M"
             return
         }
+        if nearest.legacyLocked == true {
+            status.text = "VEHICLE LOCKED"
+            return
+        }
         if installedWorld == .offline {
             enterAsDriver(nearest)
             return
