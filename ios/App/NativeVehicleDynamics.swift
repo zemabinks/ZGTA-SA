@@ -668,7 +668,8 @@ final class NativeVehicleDynamics {
                 brakeForce: brakeForce, handbrake: input.handbrake, grounded: grounded, wetness: input.wetness)
         }
         if engineRunning && fun & 2 != 0 && gas > 0 && drivenContacts > 0 && forwardSpeed >= 0 && 50 * forwardSpeed < 150 {
-            move += forward * (9 * 2 * gearbox.accel * 0.4 * gas * stepSize * Double(drivenContacts))
+            let boost: Double = 18 * gearbox.accel * 0.4 * gas * stepSize * Double(drivenContacts)
+            move += forward * boost
         }
         let spinThrottle = Swift.abs(gas) > 0.05 ? gas : simultaneous
         let spinMaximum = Swift.abs(gearbox.gears[transmission.gear].max) * min(1, Swift.abs(spinThrottle))
