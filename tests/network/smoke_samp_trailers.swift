@@ -103,7 +103,25 @@ func exercise(_ version: NativeSAMPProtocol.Version, towTruck: Bool) throws -> [
         guard let id = driver.localID, observer.players[id]?.occupancy == .onFoot else { return false }
         return rows.first(where: { $0.id == String(trailer.id) })?.externallyTowed == false
     }
-    return ["observedReverseAndInputRelease":true,"driverExitReleasedControl":true,"profile":profile,"cab":cab.model,"trailer":trailer.model,"observedMetres":8,"scriptedAttachDetach":true,"driverAttachDetach":true]
+    var result: [String: Any] = ["observedReverseAndInputRelease":true,"driverExitReleasedControl":true,"profile":profile,"cab":cab.model,"trailer":trailer.model,"observedMetres":8,"scriptedAttachDetach":true,"driverAttachDetach":true]
+    if !towTruck {
+        phase = "police car entry"
+        guard let police = driver.vehicles.values.first(where: { $0.model == 596 }),
+              driver.enterVehicle(police.id) else { throw TrailerTestFailure(description: "Police car unavailable") }
+        let body = try coordinates.body(police.position, model: police.model, rotation: SIMD4(1,0,0,0))
+        driving = true
+        for signals in [2, 3, 1, 0] {
+            phase = "emergency driver horn and siren mask \(signals)"
+            submit = {
+                _ = input.send(["t":"me","driving":true,"vehicle":String(police.id),
+                                "x":body.x,"y":body.y,"z":body.z,"rotation":[1,0,0,0],
+                                "health":1000,"life":100,"keys":signals & 1 == 1 ? 2 : 0,"horn":signals])
+            }
+            try until { players.contains { $0.name == driverName && $0.vehicleID == String(police.id) && $0.horn == signals } }
+        }
+        result["observedPoliceHornAndSiren"] = true
+    }
+    return result
 }
 let results = try [false,true].flatMap { tow in try [exercise(.v037,towTruck:tow),exercise(.dl,towTruck:tow)] }
 try JSONSerialization.data(withJSONObject: results, options:.prettyPrinted).write(to:URL(fileURLWithPath:CommandLine.arguments[2]), options:.atomic)
