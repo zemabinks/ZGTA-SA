@@ -225,13 +225,16 @@ final class NativeTrainDynamics {
         }
         return result
     }
-    func step(delta:Double,throttle:Double,handbrake:Bool)->Output {
+    func step(delta:Double,throttle:Double,handbrake:Bool,engineRunning:Bool=true)->Output {
         let ticks=50*delta,input=min(1,max(-1,throttle)),accelerate=max(0,input),braking=max(0,-input)
         var drive=accelerate-braking,brake=0.0
-        if abs(normalizedSpeed)>=0.001 {
+        if abs(normalizedSpeed)>=0.001 || !engineRunning && normalizedSpeed != 0 {
             if normalizedSpeed>0 { drive=accelerate;brake=braking }
             else { drive = -braking;brake=accelerate }
         }
+        // The signed pedal also brakes a train moving in the opposite direction.
+        // Cut drive after resolving it, so engine OFF never cuts the service brake.
+        if !engineRunning { drive=0 }
         if handbrake { drive=0;brake=1 }
         normalizedSpeed += drive*ticks*0.002/weight
         if brake != 0 {

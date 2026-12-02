@@ -4,9 +4,12 @@ Server engine authority now reaches driven car, motorcycle, boat, aircraft,
 train and powered working-part controls. Power cuts retain the existing brake,
 steering, momentum and gravity owners. Manual engine/lights mode defaults new
 streams to off. Motor audio is filtered separately from tyre, track, brake,
-horn and siren layers. Authored force/audio cases pass at 15–120 Hz; unchanged
+horn and siren layers. 769 authored force/audio checks pass at 15–120 Hz; unchanged
 cached browser replays pass 8,160 car frames, 8,280 bike frames, 8,040 aircraft
-contexts and 6,960 buoyancy contexts. Physical power-toggle acceptance, grounded
+contexts, 6,960 buoyancy contexts and 10,800 train frames. The unpowered train
+resolves its signed service brake before suppressing drive, including its slow
+stop threshold; its ordinary powered browser profile stays unchanged. Physical
+power-toggle acceptance, grounded
 bicycle policy, helicopter autorotation and matched retail timings remain open.
 
 The PC 1.0 US retail release is the behavior reference. Test the standalone

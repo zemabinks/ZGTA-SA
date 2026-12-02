@@ -5,7 +5,7 @@ from pathlib import Path
 import hashlib,json,subprocess,tempfile
 
 ROOT=Path(__file__).resolve().parents[2]
-NAMES=['NativeVehicleDynamics','NativeVehicleForces','NativeVehicleBuoyancy','NativeFlightDynamics','NativeBikeDynamics',
+NAMES=['NativeVehicleDynamics','NativeVehicleForces','NativeVehicleBuoyancy','NativeFlightDynamics','NativeBikeDynamics','NativeTrainDynamics',
        'NativeVehicleInputOwnership','NativeVehicleAudioDynamics']
 out=ROOT/'local-only/research/vehicle-power'
 out.mkdir(parents=True,exist_ok=True)

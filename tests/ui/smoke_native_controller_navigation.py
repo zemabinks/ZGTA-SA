@@ -65,6 +65,10 @@ def main():
     render=inputs['ios/App/NativeWorldRenderer.swift']; dynamics=inputs['ios/App/NativeVehicleDynamics.swift']
     axes=next(line for line in render.splitlines() if 'var vehicleControllerInput =' in line)
     mapping=render[render.index('                input.throttle = Double(throttle)'):render.index('                if vehicleKind=="helicopter" {input.drive')]
+    engine_start=vc.find('        if network.legacy != nil, let vehicle = currentVehicle {')
+    engine_owner='' if engine_start<0 else vc[engine_start:vc.index('        if availableMouseInput != nil',engine_start)]
+    if engine_owner:
+        mapping=next(line for line in render.splitlines() if 'input.engineRunning = vehicleEngineRunning' in line)+'\n'+mapping
     air='input.airbornePadControl' if 'var airbornePadControl:' in dynamics else 'input.pad ? SIMD2(input.steer,input.lean) : .zero'
     running='\n'.join(x for x in vc.splitlines() if x.strip().startswith(('let touchRun =','let running = acceptsInput')))
     if 'renderer?.updateJetpackSteering(' in vc:
@@ -99,7 +103,7 @@ def main():
     func poll(milliseconds:Double=0) -> PollFrame {
         let active=applicationActive && view.window != nil
         let delta:Float=1.0/60.0,link=Link(timestamp:milliseconds/1000)
-'''+top+'\n'+locals_+'\n'+gate+'\n'+blocked+'\n'+vc[horn_start:horn_end]+'\n'+pedals+'\n'+running+'\n'+pad_owner+'\n'+vc[fight_start:fight_end]+'\n'+wire_pedals+'\n        let step = Double(delta)\n'+move+'''
+'''+top+'\n'+locals_+'\n'+gate+'\n'+blocked+'\n'+vc[horn_start:horn_end]+'\n'+pedals+'\n'+running+'\n'+engine_owner+'\n'+pad_owner+'\n'+vc[fight_start:fight_end]+'\n'+wire_pedals+'\n        let step = Double(delta)\n'+move+'''
         return PollFrame(allowed:controllerAllowed,forward:forward,sideways:sideways,running:running,
                          firing:renderer?.weaponTriggerHeld == true,horn:renderer?.vehicleHorn == true,siren:renderer?.vehicleSiren == true)
     }

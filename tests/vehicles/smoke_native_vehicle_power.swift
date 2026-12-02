@@ -90,6 +90,32 @@ import simd
             input=NativeVehicleDynamics.Input();input.throttle=1;input.engineRunning=false
             helicopter.step(forces(),input:input,step:50*delta)
             check(helicopter.turning>=0 && helicopter.turning<0.22,"Helicopter rotor did not wind down")
+            let tracks=NativeTrainTracks(data:try JSONSerialization.data(withJSONObject:["lines":[["points":[0,0,0,0,1000,0,1000,1000,0,1000,0,0]]]]))!
+            let trainConfig=NativeTrainDynamics.Configuration(model:537,origin:0,lower:0,
+                minimum:SIMD3(-1,-5,-1),maximum:SIMD3(1,5,1))
+            func train()->NativeTrainDynamics {
+                NativeTrainDynamics(configuration:trainConfig,tracks:tracks,position:SIMD3(0,0,-500),heading:0)!
+            }
+            for direction in [-1.0,1.0] {
+                let rolling=train(),braking=train(),idle=train()
+                for _ in 0..<Int(rate) {
+                    _=rolling.step(delta:delta,throttle:direction,handbrake:false)
+                    _=braking.step(delta:delta,throttle:direction,handbrake:false)
+                    _=idle.step(delta:delta,throttle:direction,handbrake:false,engineRunning:false)
+                }
+                check(idle.speed==0,"Unpowered stationary train produced drive force")
+                let before=abs(rolling.speed)
+                _=rolling.step(delta:delta,throttle:direction,handbrake:false,engineRunning:false)
+                _=braking.step(delta:delta,throttle:-direction,handbrake:false,engineRunning:false)
+                check(abs(rolling.speed)>0 && abs(rolling.speed)<before,"Engine OFF train lost coasting or kept accelerating")
+                check(abs(braking.speed)<abs(rolling.speed),"Engine OFF disabled the signed train service brake")
+                for _ in 0..<Int(rate)*2 {
+                    _=braking.step(delta:delta,throttle:-direction,handbrake:false,engineRunning:false)
+                }
+                check(braking.speed==0,"Unpowered train service brake did not reach zero or began reverse drive")
+                _=braking.step(delta:delta,throttle:-direction,handbrake:false,engineRunning:true)
+                check(braking.speed*direction<0,"Train did not resume reverse drive after engine restart")
+            }
         }
         typealias D=NativeVehicleAudioDynamics
         let engine=D.Layer(name:"idle",sound:"authored-engine",rate:1,gain:1)

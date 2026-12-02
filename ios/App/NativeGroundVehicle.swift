@@ -893,7 +893,8 @@ final class NativeGroundVehicle {
             guard let body = world.bodyState(rigid) else { exit(); return }
             if let trainDynamics {
                 let wrecked=damageController.map{$0.state.wrecked || $0.state.health<=0} ?? false
-                let result=trainDynamics.step(delta:fixed,throttle:wrecked || !input.engineRunning ? 0:input.throttle,handbrake:input.handbrake || wrecked)
+                let result=trainDynamics.step(delta:fixed,throttle:wrecked ? 0:input.throttle,handbrake:input.handbrake || wrecked,
+                                              engineRunning:input.engineRunning && !wrecked)
                 world.setBodyState(.init(position:SIMD3<Float>(result.pose.position),rotation:simd_quatf(vector:SIMD4<Float>(result.pose.rotation.vector)),
                     linearVelocity:SIMD3<Float>(result.linearVelocity),angularVelocity:SIMD3<Float>(result.angularVelocity)),for:rigid)
                 world.setBrowserRotation(rigid,rotation:simd_quatf(vector:SIMD4<Float>(result.pose.rotation.vector)))

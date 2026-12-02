@@ -32,8 +32,10 @@ final class Layer {var borderWidth:Double=0,borderColor:Int=0}
 final class Button {let layer=Layer()}
 final class Text {var text=""}
 final class Weapons {var selected=22}
-struct Vehicle {let id:String,code:String}
+struct Vehicle {let id:String,code:String;var legacyEngine:Bool?}
 final class Network {
+    var legacy:Bool?
+    var vehicles=[String:Vehicle]()
     var usesOriginalWorldProtocol=false
     var isReady=true,originalInputBlocked=false,health=100,passive=false
     func cancelTrafficVehicleRequest(_ id: UInt16) {}
@@ -73,6 +75,7 @@ final class Renderer {
         vehicleInput=input
     }
     var offlinePresentationActive=true
+    var vehicleEngineRunning=true
     func setOfflinePresentationActive(_ active:Bool){offlinePresentationActive=active}
     var originalCoughing=false,vehicleLights=false,isClimbing=false,swimming=false,isChuting=false,wearingJetpack=false
     var hasLandingGear=false,hasJetNozzle=false,hasVehicleWorkingControls=false,vehicleWorkingIsTow=false,canUnhitchVehicle=false
@@ -198,6 +201,16 @@ if expectedHistorical {
         func expect(_ matches:Bool,_ message:String) { checks+=1; if !matches {failures.append(message)} }
         func near(_ observed:Double,_ expected:Double)->Bool {abs(observed-expected)<0.00001}
         func key(_ v:NativeGameBindings.Key)->HID {HID(rawValue:v.rawValue)}
+        h.network.legacy=true
+        for power in [true,false,true] {
+            h.network.vehicles["control"]=Vehicle(id:"control",code:"520",legacyEngine:power)
+            _=h.poll()
+            expect(r.vehicleEngineRunning==power && r.vehicleInput.engineRunning==power,"Literal owner/renderer handoff used the stale entry vehicle for power")
+        }
+        h.network.vehicles.removeAll();_=h.poll()
+        expect(!r.vehicleInput.engineRunning,"Removed authoritative vehicle retained engine power")
+        h.network.legacy=nil;_=h.poll()
+        expect(r.vehicleInput.engineRunning,"An independent destination inherited legacy engine authority")
         h.stick.value=CGPoint(x:0.6,y:-0.4);h.nozzleUpPressed=true;h.heldKeys=[key(.w)]
         _=h.poll()
         expect(near(r.vehicleInput.steer,0.6) && near(r.vehicleInput.pitch,0.4),"idle pad stole touch steering/pitch")
