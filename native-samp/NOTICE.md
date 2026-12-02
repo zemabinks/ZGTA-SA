@@ -5,14 +5,18 @@ This product is licensed under the Apache License, Version 2.0.
 
 ## ZGTA SA extraction and modifications
 
-The files in `internal/raknet` except `native_latency_test.go` are from
+The files in `internal/raknet` except `native_latency_test.go`,
+`terminal_reason_test.go` and `send_latency_test.go` are from
 SA-MP-Android/SA-MP-Pilot, commit aa8c7971d2f3c8762a9f20c9ef35b42d5927a768.
 Their Apache2.0 license and upstream copyright notice are preserved here.
-`conn.go` is modified: read polling is10ms instead of100ms, avoiding a quiet
-server delaying native outgoing input. The public source excludes the Pilot
+`conn.go` is modified: an independent bounded socket reader allows sends and
+retry timers to proceed without waiting for an incoming packet or read timeout.
+The reader is joined before graceful disconnect transfers socket ownership.
+Ordering counters, disconnect servicing and terminal diagnostics also include
+ZGTA changes. The public source excludes the Pilot
 frontend, bot movement, account storage and client-check emulation.
 
-`bridge.go`, `main.go`, `bridge_test.go`, `native_latency_test.go`, the C API
+`bridge.go`, `main.go`, `bridge_test.go`, the three tests listed above, the C API
 header/module, C ABI test and build script are independent ZGTA SA additions
 under the repository's AGPL-3.0-only license. The bridge adds cancellation,
 bounded event/send ownership and a reliable internal RakNet heartbeat after

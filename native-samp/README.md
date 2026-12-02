@@ -53,8 +53,12 @@ The transport uses independent ordered/sequenced counters, uint16 sequence
 wrapping, acknowledgement/retry handling and bounded incoming split assembly.
 The bridge sends a reliable internal RakNet ping every5s after acceptance,
 so a broken UDP path eventually exhausts reliable retries even if movement
-uses unreliable sync. A quiet-server50-packet UDP test guards native uplink
-against the original100ms polling delay.
+uses unreliable sync. A bounded socket reader runs independently of outgoing
+sends and retry timers. Quiet-server paced and burst tests guard against
+movement/aim accumulating read-poll delay. Reader shutdown returns exclusive
+socket ownership to the graceful-disconnect drain. Socket read failures report
+an immediate closed-connection reason; lost reliable acknowledgements retain
+their separate bounded retry diagnosis.
 
 ## Bounds and limitations
 

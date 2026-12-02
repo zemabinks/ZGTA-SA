@@ -18,7 +18,7 @@ func TestAdmittedReliableTerminalReason(t *testing.T) {
 		expected    error
 	}{
 		{"lost acknowledgements", false, ErrReliableAcknowledgement},
-		{"unavailable local socket", true, ErrReliableResend},
+		{"unavailable local socket", true, ErrSocketRead},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			server, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
@@ -72,8 +72,8 @@ func TestAdmittedReliableTerminalReason(t *testing.T) {
 				t.Fatalf("missing transport admission: %v", err)
 			}
 			if test.closeSocket {
-				// Precisely the next real resend fails. Keep the graceful
-				// disconnect signal and application context untouched.
+				// The independent reader now observes a closed socket immediately.
+				// Keep the disconnect signal and application context untouched.
 				if err = conn.udp.Close(); err != nil {
 					t.Fatal(err)
 				}

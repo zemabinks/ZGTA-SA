@@ -108,6 +108,12 @@ func TestConnectionHandshakeAndReliableExchange(t *testing.T) {
 	if e = <-serverReady; e != nil {
 		t.Fatal(e)
 	}
+	// Sending acceptance on the peer does not establish that the local loop
+	// has admitted it. Exercise graceful close after actual local admission.
+	accepted, e := conn.Read(ctx)
+	if e != nil || len(accepted) != 1 || accepted[0] != PacketConnectionAccepted {
+		t.Fatalf("missing local transport admission: %v", e)
+	}
 	if e = conn.Close(); e != nil {
 		t.Fatal(e)
 	}

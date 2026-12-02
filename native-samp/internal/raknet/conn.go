@@ -1,4 +1,4 @@
-// ZGTA SA modification:10ms read poll avoids100ms uplink stalls for native input.
+// ZGTA SA modification: socket reads must not pace outgoing native input.
 package raknet
 
 import (
@@ -64,6 +64,7 @@ var (
 
 	ErrReliableAcknowledgement = fmt.Errorf("%w: reliable message unacknowledged after %d attempts", ErrClosed, maxResendAttempts)
 	ErrReliableResend          = fmt.Errorf("%w: failed to retransmit reliable message", ErrClosed)
+	ErrSocketRead              = fmt.Errorf("%w: UDP socket read failed", ErrClosed)
 )
 
 type outbound struct {
@@ -235,16 +236,65 @@ func (c *Conn) Close() error {
 	})
 	return nil
 }
+
+type socketDatagram struct {
+	data []byte
+	err  error
+}
+
+// Only this worker reads the socket during normal service. Keep its handoff
+// bounded, and join it before the graceful-disconnect reader takes ownership.
+func (c *Conn) readDatagrams() (<-chan socketDatagram, func()) {
+	packets := make(chan socketDatagram, 1)
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		buffer := make([]byte, maxDatagramSize)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			_ = c.udp.SetReadDeadline(time.Now().Add(readPollInterval))
+			n, err := c.udp.Read(buffer)
+			if timeout, ok := err.(net.Error); ok && timeout.Timeout() {
+				continue
+			}
+			packet := socketDatagram{data: append([]byte(nil), buffer[:n]...), err: err}
+			select {
+			case packets <- packet:
+			case <-stop:
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	var once sync.Once
+	return packets, func() {
+		once.Do(func() {
+			close(stop)
+			_ = c.udp.SetReadDeadline(time.Now())
+			<-done
+		})
+	}
+}
+
 func (c *Conn) run(password string) {
 	defer close(c.done)
 	defer close(c.recv)
 	defer c.udp.Close()
+	datagrams, stopReader := c.readDatagrams()
+	defer stopReader()
 	pending := map[uint16]*pendingFrame{}
 	received := map[uint16]struct{}{}
 	receiver := newReceiverState()
 	var nextMessage uint16
 	admitted := false
 	gracefulDisconnect := func() {
+		stopReader()
 		if !admitted {
 			return
 		}
@@ -262,12 +312,20 @@ func (c *Conn) run(password string) {
 	}
 	ticker := time.NewTicker(readPollInterval)
 	defer ticker.Stop()
-	buffer := make([]byte, maxDatagramSize)
 	for {
-		_ = c.udp.SetReadDeadline(time.Now().Add(readPollInterval))
-		n, e := c.udp.Read(buffer)
-		if e == nil && n > 0 {
-			acks, frames, decodeErr := DecodeDatagram(buffer[:n])
+		select {
+		case <-c.disconnect:
+			gracefulDisconnect()
+			return
+		case <-c.ctx.Done():
+			gracefulDisconnect()
+			return
+		case packet := <-datagrams:
+			if packet.err != nil {
+				c.setTerminalError(ErrSocketRead)
+				return
+			}
+			acks, frames, decodeErr := DecodeDatagram(packet.data)
 			if decodeErr != nil && !admitted {
 				c.setTerminalError(fmt.Errorf("%w: invalid connected response: %v", ErrHandshake, decodeErr))
 				return
@@ -344,14 +402,6 @@ func (c *Conn) run(password string) {
 					}
 				}
 			}
-		}
-		select {
-		case <-c.disconnect:
-			gracefulDisconnect()
-			return
-		case <-c.ctx.Done():
-			gracefulDisconnect()
-			return
 		case req := <-c.send:
 			if len(pending) >= maxPendingReliable && req.reliability.reliable() {
 				req.result <- ErrQueueFull
@@ -386,7 +436,6 @@ func (c *Conn) run(password string) {
 					p.attempts++
 				}
 			}
-		default:
 		}
 	}
 }
