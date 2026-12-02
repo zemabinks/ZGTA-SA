@@ -45,7 +45,7 @@ enum NativeISORegionInstallation {
         let doorName: String
         let area: UInt8
         let insideText: String
-        let outsideText: String
+        let outsideText: String?
         let firstPlacement: String
         let radius: Float
         let placementCount: ClosedRange<Int>
@@ -56,7 +56,7 @@ enum NativeISORegionInstallation {
 
         var filename: String { "installed-original-" + id + "-v1.zgta" }
         var placementMembers: [String] { [firstPlacement] + additionalStreams }
-        var exteriorPaths: [String] { [outsideText] + additionalExteriorPaths }
+        var exteriorPaths: [String] { [outsideText].compactMap { $0 } + additionalExteriorPaths }
         var exteriorDoorCount: Int { expectedExteriorDoors ?? exteriorPaths.count }
 
         static let house = Self(id: "carl-house", name: "Johnson house", doorName: "CARLS", area: 3,
@@ -92,6 +92,10 @@ enum NativeISORegionInstallation {
         static let didierSachs = Self(id: "didier-sachs", name: "Didier Sachs", doorName: "CSEXL", area: 14,
             insideText: "data/maps/interior/gen_int5.ipl", outsideText: "data/maps/la/law2.ipl",
             firstPlacement: "gen_int5_stream6.ipl", radius: 27, placementCount: 34...34, solidModel: 18031, expectedExteriorDoors: 1)
+        // The CHANGER entrances in the original save houses are themselves indoors.
+        static let changingRoom = Self(id: "changing-room", name: "changing room", doorName: "CHANGER", area: 14,
+            insideText: "data/maps/interior/gen_int5.ipl", outsideText: nil,
+            firstPlacement: "gen_int5_stream5.ipl", radius: 9, placementCount: 12...12, solidModel: 18088)
         static let victim = Self(id: "victim", name: "Victim", doorName: "CSDESGN", area: 5,
             insideText: "data/maps/interior/gen_int5.ipl", outsideText: "data/maps/la/law2.ipl",
             firstPlacement: "gen_int5_stream5.ipl", radius: 27, placementCount: 6...6, solidModel: 18008,
@@ -136,15 +140,15 @@ enum NativeISORegionInstallation {
         static let additional: [Self] = [.sharedBarber, .subUrban, .prolaps, .binco, .zip, .didierSachs, .victim,
                                          .groveGym, .losSantosPolice, .convenienceStore, .smallConvenienceStore,
                                          .sanFierroGym, .lasVenturasGym, .losSantosTattoo,
-                                         .sanFierroTattoo, .lasVenturasTattoo, .ammuNationRange]
+                                         .sanFierroTattoo, .lasVenturasTattoo, .ammuNationRange, .changingRoom]
         static let supported: [Self] = [.house, .barber] + additional
     }
 
     struct InteriorDoors: Codable {
-        let exterior: NativeWorldPlacement.EntryExit
+        let exterior: NativeWorldPlacement.EntryExit?
         let interior: NativeWorldPlacement.EntryExit
         var additionalExteriors: [NativeWorldPlacement.EntryExit]? = nil
-        var exteriorDoors: [NativeWorldPlacement.EntryExit] { [exterior] + (additionalExteriors ?? []) }
+        var exteriorDoors: [NativeWorldPlacement.EntryExit] { [exterior].compactMap { $0 } + (additionalExteriors ?? []) }
 
         func isValid(for original: OriginalInterior) -> Bool {
             func valid(_ door: NativeWorldPlacement.EntryExit) -> Bool {
@@ -153,7 +157,8 @@ enum NativeISORegionInstallation {
                     simd_length_squared(door.entrance - door.exit) < 100
             }
             let outside = exteriorDoors
-            return outside.count <= original.exteriorDoorCount && Set(outside.map(\.entrance)).count == outside.count &&
+            return (exterior == nil) == original.exteriorPaths.isEmpty &&
+                outside.count <= original.exteriorDoorCount && Set(outside.map(\.entrance)).count == outside.count &&
                 outside.allSatisfy { valid($0) && $0.destinationArea == 0 && $0.flags & 4 != 0 && $0.entrance.z < 100 } &&
                 valid(interior) && interior.destinationArea == original.area && (950...1100).contains(interior.entrance.z)
         }
@@ -584,10 +589,10 @@ enum NativeISORegionInstallation {
             (world.entryExits[path] ?? []).filter { $0.name == original.doorName && $0.flags & 4 != 0 }
         }
         guard let entrance = world.entryExits[definitionPath]?.first(where: { $0.name == original.doorName && $0.destinationArea == original.area }),
-              streetDoors.count == original.exteriorDoorCount, let streetDoor = streetDoors.first else {
-            throw fail("The original paired doors are missing from the active IPLs.")
+              streetDoors.count == original.exteriorDoorCount else {
+            throw fail("The original room doors are missing from the active IPLs.")
         }
-        let doors = InteriorDoors(exterior: streetDoor, interior: entrance,
+        let doors = InteriorDoors(exterior: streetDoors.first, interior: entrance,
                                   additionalExteriors: streetDoors.count > 1 ? Array(streetDoors.dropFirst()) : nil)
         guard doors.isValid(for: original) else { throw fail("The original interior door metadata is incompatible.") }
         func convertRoom(_ archive: NativeISOArchiveModel) throws -> [PlacedModel] {

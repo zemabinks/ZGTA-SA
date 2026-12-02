@@ -29,6 +29,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var offlineSaveState: OfflineSaveState = .disabled
     private var networkStarted = false
     private var installedServerPlaced = false
+    private enum ClassScenery { case waiting, placed, unavailable }
+    private var legacyClassScenery = ClassScenery.waiting
+    private var pendingLegacySpawn: (id: UUID, point: SIMD3<Float>, heading: Float?)?
     private var offlineVehicles: [RemoteVehicle] = []
     private var offlineParkingFocus: SIMD3<Float>?
     private var offlineParkingVehicleGeneration: Int?
@@ -620,6 +623,16 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         network.onConnectionState = { [weak self] state in self?.connectionChanged(state) }
         network.onStatus = { [weak self] text in
             guard let self else { return }
+            if self.installedWorld == .multiplayer, self.installedWorldReady,
+               !self.installedServerPlaced, !self.worldLoading.isHidden,
+               let legacy = self.network.legacy as? NativeSAMPWorldConnection {
+                if let failure = legacy.client.terminalJoinFailure {
+                    self.worldLoading.joinFailed(failure)
+                    self.pauseAfterTerminalError()
+                } else {
+                    self.worldLoading.report(text)
+                }
+            }
             if self.installedWorld == .multiplayer, self.network.usesOriginalWorldProtocol,
                self.network.isReady, !self.installedServerPlaced, text.hasPrefix("ONLINE AS ") {
                 self.status.text = text + " · WAITING FOR SERVER SPAWN"
@@ -716,7 +729,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             }
             self.resetControls()
             self.audio.cancelReload()
-            _ = self.placeServerPlayer(at: point, heading: heading)
+            if self.installedWorld == .multiplayer, let legacy = self.network.legacy as? NativeSAMPWorldConnection {
+                self.placeLegacyServerPlayer(at: point, heading: heading, client: legacy.client)
+            } else {
+                _ = self.placeServerPlayer(at: point, heading: heading)
+            }
         }
         network.onEnvironment = { [weak self] weather, shift, hold in
             guard let self else{return}
@@ -986,7 +1003,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                             renderer.enableInstalledWeaponPickups(resuming: saved?.inventory?.pickups ?? [])
                             self.refreshInstalledParking(renderer)
                         } else if self.view.window != nil {
-                            self.worldLoading.show(title: "JOINING MULTIPLAYER", detail: "Waiting for the server to place your character…")
+                            self.worldLoading.show(title: "JOINING MULTIPLAYER", detail: "Connecting to the multiplayer server…")
                             self.startGameConnection()
                         }
                         let notes = [warning, self.status.restingText, avatar.source.playerIssue, radioWarning].compactMap { $0 }
@@ -1049,6 +1066,42 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         renderer.remoteVehicles = registeredCars
     }
 
+    private func placeLegacyServerPlayer(at point: SIMD3<Float>, heading: Float?, client: NativeSAMPClient) {
+        guard let renderer else { return }
+        let area = renderer.networkInterior ?? 0
+        pendingLegacySpawn = nil
+        if client.state == .selecting || client.state == .spawning {
+            // SetPlayerPos during class selection stages the preview, before admission.
+            do {
+                try renderer.placeInstalledNetworkPlayer(at: point, heading: heading, interior: area)
+                legacyClassScenery = .placed
+            } catch {
+                legacyClassScenery = .unavailable
+            }
+            updateLegacyClassAdmission()
+            return
+        }
+        if client.state == .spawned, !installedServerPlaced {
+            legacyClassScenery = .waiting
+            worldLoading.show(title: "JOINING MULTIPLAYER", detail: "Loading scenery at your spawn point…")
+        }
+        if client.state == .spawned, !installedServerPlaced, area != 0,
+           !renderer.containsInstalledRoom(area, at: point) {
+            // Stock servers can change the interior in OnPlayerSpawn after sending
+            // the class spawn point. Keep the requested position until then.
+            let id = UUID()
+            pendingLegacySpawn = (id, point, heading)
+            worldLoading.show(title: "JOINING MULTIPLAYER", detail: "Waiting for the server’s spawn interior…")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                guard let self, !self.gameStopped, self.pendingLegacySpawn?.id == id else { return }
+                self.pendingLegacySpawn = nil
+                _ = self.placeServerPlayer(at: point, heading: heading)
+            }
+            return
+        }
+        _ = placeServerPlayer(at: point, heading: heading)
+    }
+
     private func placeServerPlayer(at point: SIMD3<Float>, heading: Float?, ground: Bool = false) -> Bool {
         guard let renderer else { return false }
         guard installedWorld == .multiplayer else {
@@ -1086,9 +1139,17 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private func showInstallationIssue(_ message: String, canImport: Bool) {
         installationIssue = message
         canRepairInstallation = canImport
+        if !canImport { pauseAfterTerminalError() }
         worldLoading.dismiss()
         status.text = message
         presentInstallationIssue()
+    }
+
+    private func pauseAfterTerminalError() {
+        // Back is the only remaining action. UIKit handles it without either game loop.
+        displayLink?.isPaused = true
+        renderer?.view.isPaused = true
+        NativeGameplayIdleTimer.shared.release(idleOwner)
     }
     private func presentInstallationIssue() {
         guard let message = installationIssue, presentedViewController == nil, view.window != nil, !gameStopped else { return }
@@ -1163,6 +1224,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private func updateWorldLoading(renderer: NativeWorldRenderer) {
         guard installedWorldReady else { return }
         if installedWorld == .multiplayer && legacySelection { worldLoading.dismiss(); return }
+        if legacyClassSkin != nil, legacyClassScenery == .placed,
+           renderer.installedGameplayFrameCompleted, renderer.installedAvatarEncoded {
+            worldLoading.dismiss()
+            return
+        }
         if !worldLoading.isHidden, let issue = renderer.installedSpawnIssue {
             worldLoading.report("Loading nearby original scenery failed. " + issue)
         }
@@ -1252,6 +1318,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             return
         }
         installedServerPlaced = false
+        pendingLegacySpawn = nil
+        legacyClassScenery = .waiting
         gameplay.setConnectionReady(false)
         audio.cancelReload()
         legacyClassSkin=nil;renderer?.cancelActorSelection()
@@ -2057,7 +2125,15 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         processOriginalFatal()
     }
     private func applyLegacyInterior(_ interior: Int?) {
+        let previous = renderer?.networkInterior
         renderer?.networkInterior = interior
+        if let arrival = pendingLegacySpawn, let interior, previous != interior {
+            pendingLegacySpawn = nil
+            _ = placeServerPlayer(at: arrival.point, heading: arrival.heading)
+            return
+        }
+        if let client = (network.legacy as? NativeSAMPWorldConnection)?.client,
+           client.state == .selecting || client.state == .spawning { return }
         guard installedWorld == .multiplayer, let interior, interior != 0,
               renderer?.supportsInstalledInterior(interior) != true else { return }
         installedServerPlaced = false
@@ -2217,7 +2293,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     }
     private func legacyClassMessage(skin:Int)->String {
         let model=renderer?.actorSelectionState?.legacyClassMessage(skin:skin) ?? "Skin \(skin)\nWAITING FOR CHARACTER MODEL"
-        return legacyClassArtworkReady ? model:model+"\nWAITING FOR SERVER MODEL DOWNLOADS"
+        var lines = [model]
+        if let issue = legacyArtwork?.status.failure { lines.append("Server model download failed: " + issue.description) }
+        else if !legacyClassArtworkReady { lines.append("WAITING FOR SERVER MODEL DOWNLOADS") }
+        if legacyClassScenery == .unavailable { lines.append("Class preview scenery is unavailable in this installation.") }
+        return lines.joined(separator: "\n")
     }
     private func updateLegacyClassAdmission(){
         guard let panel=presentedViewController as?UIAlertController,
@@ -3507,6 +3587,15 @@ private final class NativeWorldLoadingView: UIView {
         back.setTitle("Cancel", for: .normal)
         report(detail)
         isHidden = false
+    }
+
+    func joinFailed(_ message: String) {
+        heading.text = "COULD NOT JOIN"
+        detail.text = message
+        meter.isHidden = true
+        activity.stopAnimating()
+        play.isHidden = true
+        back.setTitle("Back", for: .normal)
     }
 
     func report(_ text: String, fraction: Float? = nil) {

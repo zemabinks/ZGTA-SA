@@ -55,7 +55,7 @@ final class UIAlertController:Controller{
     func addAction(_ value:UIAlertAction){actions.append(value)}
 }
 final class View{var window:Bool?=true;let bounds=CGRect(x:0,y:0,width:960,height:540)}
-enum NativeSAMPArtworkSession{enum Phase{case idle,ready,downloading};struct Status{var phase:Phase}}
+enum NativeSAMPArtworkSession{enum Phase{case idle,ready,downloading};struct Status{var phase:Phase;var failure:String?}}
 final class Artwork{var status=NativeSAMPArtworkSession.Status(phase:.idle)}
 final class Label{var text:String?}
 final class AdmissionRenderer{
@@ -90,6 +90,8 @@ class ClassOwner{
     let legacyAimSender=NativeSAMPCombatSync.AimSender()
     var renderer:AdmissionRenderer?=AdmissionRenderer(),legacyArtwork:Artwork?,legacyClassSkin:Int?
     var legacyClassPresentation:UUID?
+    enum ClassScenery { case waiting, placed, unavailable }
+    var legacyClassScenery = ClassScenery.waiting
     var presentedViewController:Controller?,resets=0,presents=0,teleports=0,hudUpdates=0
     init(_ adapter:NativeSAMPWorldConnection){network=NetworkBoundary(adapter);renderer!.selection.onChange={[weak self]in self?.actorSelectionChanged($0)}}
     func resetControls(){resets+=1}

@@ -5,6 +5,7 @@ let cfg = CommandLine.arguments
 guard cfg.count == 3, ["037", "dl"].contains(cfg[1]), let port = UInt16(cfg[2]), port > 0 else {
   exit(64)
 }
+let password = readLine() ?? ""
 let profile = cfg[1]
 let address = "127.0.0.1:" + String(port)
 let names = ["QAWalker", "QAObserver"]
@@ -22,11 +23,40 @@ func log(_ s: String) {
   print(s)
   fflush(stdout)
 }
+var passwordControl = "unprotected"
+if !password.isEmpty {
+  // A single known-invalid control in this owner-run loopback room.
+  let rejected = NativeSAMPClient(address: address, nickname: "QAControl",
+    version: profile == "037" ? .v037 : .dl,
+    installationID: try NativeSAMPProtocol.installationID(source: Data("ABCDEFGHIJ0123456789".utf8)),
+    password: password == "QA-invalid" ? "QA-other" : "QA-invalid")
+  var admitted = false
+  rejected.onState = { if $0 == .accepted { admitted = true } }
+  rejected.onStatus = { log("Control: " + $0) }
+  rejected.connect(automaticPolling: false)
+  let deadline = ProcessInfo.processInfo.systemUptime + 17
+  while rejected.state == .connecting && ProcessInfo.processInfo.systemUptime < deadline {
+    rejected.poll()
+    Thread.sleep(forTimeInterval: 0.01)
+  }
+  if !admitted, rejected.state == .failed,
+    rejected.terminalJoinFailure == "The server declined this password. Check it and join again." {
+    passwordControl = "declined"
+  } else if profile == "037", !admitted, rejected.state == .failed,
+    rejected.terminalJoinFailure == "The server did not confirm the join request. Check the connection and room password, then try again." {
+    // The stock 0.3.7 server can leave the connection request unacknowledged.
+    passwordControl = "unacknowledged"
+  } else {
+    passwordControl = "unconfirmed"
+    log("No explicit password refusal, control state " + rejected.state.rawValue)
+  }
+  rejected.disconnect()
+}
 for i in 0..<2 {
   let client = NativeSAMPClient(
     address: address, nickname: names[i], version: profile == "037" ? .v037 : .dl,
     installationID: try NativeSAMPProtocol.installationID(
-      source: Data((i == 0 ? "123456789ABCDEFGHIJK" : "0123456789ABCDEFGHIJ").utf8)))
+      source: Data((i == 0 ? "123456789ABCDEFGHIJK" : "0123456789ABCDEFGHIJ").utf8)), password: password)
   clients.append(client)
   client.onStatus = { s in log("status \(i) \(s)") }
   client.onClass = { info in
@@ -107,10 +137,10 @@ while ProcessInfo.processInfo.systemUptime < expire {
 }
 let distance = (snap.max() ?? 0) - (snap.min() ?? 0)
 let ok =
-  selected.count == 2 && spawn.count == 2 && chats.count == 2 && didWalk && sentRows > 30
+  passwordControl != "unconfirmed" && selected.count == 2 && spawn.count == 2 && chats.count == 2 && didWalk && sentRows > 30
   && distance > 3.5
 log(
-  "summary profile=\(profile) classes=\(selected.count) spawned=\(spawn.count) remoteChats=\(chats.count) footSent=\(sentRows) observerMetres=\(distance) passed=\(ok)"
+  "summary profile=\(profile) passwordControl=\(passwordControl) classes=\(selected.count) spawned=\(spawn.count) remoteChats=\(chats.count) footSent=\(sentRows) observerMetres=\(distance) passed=\(ok)"
 )
 clients.forEach { $0.disconnect() }
 exit(ok ? 0 : 1)

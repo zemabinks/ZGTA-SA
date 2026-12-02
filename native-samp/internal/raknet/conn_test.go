@@ -51,7 +51,7 @@ func TestConnectionHandshakeAndReliableExchange(t *testing.T) {
 		}
 		packet = decodeTestDatagram(buffer[:n], uint16(server.LocalAddr().(*net.UDPAddr).Port))
 		_, frames, e := DecodeDatagram(packet)
-		if e != nil || len(frames) != 1 || string(frames[0].Payload) != string([]byte{packetConnectionRequest})+"secret" {
+		if e != nil || len(frames) != 1 || string(frames[0].Payload) != string([]byte{packetConnectionRequest})+"secret\x00" {
 			serverReady <- ErrHandshake
 			return
 		}

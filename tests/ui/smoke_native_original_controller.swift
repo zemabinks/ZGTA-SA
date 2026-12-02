@@ -52,6 +52,7 @@ final class NativeGameAudio {
  func cancelReload(){reloadCancels+=1}
 }
 final class NativeWorldRenderer {
+ var usesInstalledBrowserSkins = false
  var presentedRemotePlayers:[HarnessPlayer]=[.init(id:"peer",position:SIMD3(0,10,0))]
  var remotePlayers:[HarnessPlayer]{presentedRemotePlayers}
  // ACTUAL_PASSIVE_ADMISSION
@@ -112,6 +113,9 @@ let rooms=Game(server:assets,installedWorld:.offline,finishStagedRoomUpdate:true
 check(rooms.finishStagedRoomUpdate && !rooms.selectDiscOnOpen && !rooms.finishStagedUpdate,
       "Completed offline rooms use the installed-resource path without opening Files")
 let hosted=Game(server:assets,networkServer:world,installedWorld:.multiplayer,selectDiscOnOpen:true,finishStagedUpdate:true,finishStagedRoomUpdate:true)
+let stock=Game(server:assets,networkServer:world,legacy:HarnessLegacy(),installedWorld:.multiplayer)
+check(hosted.renderer?.usesInstalledBrowserSkins == true && stock.renderer?.usesInstalledBrowserSkins == false && offline.renderer?.usesInstalledBrowserSkins == false,
+      "Only the installed browser multiplayer destination uses browser skin numbers")
 check(!hosted.selectDiscOnOpen && !hosted.finishStagedUpdate && !hosted.finishStagedRoomUpdate && hosted.renderer?.hostedPopulationConnection?.origin.url == world.url,
       "Hosted installed world uses the selected server for its population data")
 var clock=0.0

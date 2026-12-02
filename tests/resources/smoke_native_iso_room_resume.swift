@@ -63,6 +63,13 @@ extension NativeISOGeographicSection {
             }
             precondition(original.placementCount.contains(room.instances.count) &&
                 room.interiorDoors?.exteriorDoors.count == original.exteriorDoorCount)
+            if original.id == Section.OriginalInterior.changingRoom.id {
+                precondition(room.sourceSlots == [120, 121, 122, 123, 128, 129, 130, 131, 137, 138, 139, 140])
+                precondition(room.instances.map(\.modelID) == [2087, 2103, 2406, 2295, 2074, 18088, 1567, 2295, 2654, 2689, 2689, 2689])
+                precondition(room.collisions[18088]?.hasCollisionVolumes == true)
+                precondition(room.interiorDoors?.interior.exit == SIMD3<Float>(255.137, -41.5322, 1001.07))
+                precondition(room.interiorDoors?.exteriorDoors.isEmpty == true)
+            }
         }
         print("PASS original resumed conversion gained \(missing.count) rooms, retained prior metadata and avatar, and skipped duplicate work")
     }

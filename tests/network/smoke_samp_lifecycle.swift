@@ -159,6 +159,19 @@ do {
         }
     }
 }
+for version in [NativeSAMPProtocol.Version.v037,.dl] {
+    let peer = NativeSAMPClient(address:"127.0.0.1:1",nickname:"QA_Reject",version:version,installationID:"A")
+    let connection = NativeSAMPWorldConnection(client:peer)
+    connection.connect()
+    try rpc(peer,130) { $0.integer(1,size:1) }
+    let generation = peer.gameplayGeneration
+    connection.tick(now:ProcessInfo.processInfo.systemUptime+120)
+    check(peer.gameplayGeneration == generation && peer.state == .failed && connection.state == .stopped,
+          "Explicit server refusal reopened the connection")
+    check(peer.terminalJoinFailure?.contains("REJECTED") == true, "Lost the server refusal")
+    connection.disconnect()
+    check(peer.terminalJoinFailure == nil, "A new session retained an old refusal")
+}
 for version in [NativeSAMPProtocol.Version.v037,.dl]{
     let client=NativeSAMPClient(address:"127.0.0.1:1",nickname:"Local_QA",version:version,installationID:"A")
     let adapter=NativeSAMPWorldConnection(client:client)

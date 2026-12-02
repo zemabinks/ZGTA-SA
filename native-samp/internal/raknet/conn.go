@@ -102,7 +102,6 @@ type Conn struct {
 	disconnect chan struct{}
 	send       chan outbound
 	recv       chan []byte
-	ready      chan error
 	done       chan struct{}
 	accepted   []byte
 	remotePort uint16
@@ -138,7 +137,7 @@ func Dial(ctx context.Context, address, password string) (*Conn, error) {
 		return nil, e
 	}
 	runCtx, cancel := context.WithCancel(context.Background())
-	c := &Conn{udp: udp, ctx: runCtx, cancel: cancel, disconnect: make(chan struct{}), send: make(chan outbound, outboundQueueSize), recv: make(chan []byte, inboundQueueSize), ready: make(chan error, 1), done: make(chan struct{}), remotePort: uint16(remote.Port)}
+	c := &Conn{udp: udp, ctx: runCtx, cancel: cancel, disconnect: make(chan struct{}), send: make(chan outbound, outboundQueueSize), recv: make(chan []byte, inboundQueueSize), done: make(chan struct{}), remotePort: uint16(remote.Port)}
 	copy(c.remoteIPv4[:], remote.IP.To4())
 	go c.run(password)
 	return c, nil
@@ -244,15 +243,23 @@ func (c *Conn) run(password string) {
 	received := map[uint16]struct{}{}
 	receiver := newReceiverState()
 	var nextMessage uint16
-	readySent := false
+	admitted := false
 	gracefulDisconnect := func() {
-		if !readySent {
+		if !admitted {
 			return
 		}
 		c.drainGracefulDisconnect(&nextMessage, pending, received, receiver)
 	}
-	connectionPayload := append([]byte{packetConnectionRequest}, []byte(password)...)
-	_ = c.queueFrame(connectionPayload, Reliable, 0, &nextMessage, pending)
+	connectionPayload := []byte{packetConnectionRequest}
+	if password != "" {
+		// Stock RakNet includes the terminating NUL for a supplied server password.
+		connectionPayload = append(connectionPayload, password...)
+		connectionPayload = append(connectionPayload, 0)
+	}
+	if err := c.queueFrame(connectionPayload, Reliable, 0, &nextMessage, pending); err != nil {
+		c.setTerminalError(err)
+		return
+	}
 	ticker := time.NewTicker(readPollInterval)
 	defer ticker.Stop()
 	buffer := make([]byte, maxDatagramSize)
@@ -261,8 +268,8 @@ func (c *Conn) run(password string) {
 		n, e := c.udp.Read(buffer)
 		if e == nil && n > 0 {
 			acks, frames, decodeErr := DecodeDatagram(buffer[:n])
-			if decodeErr != nil && !readySent {
-				c.ready <- fmt.Errorf("%w: invalid connected response: %v", ErrHandshake, decodeErr)
+			if decodeErr != nil && !admitted {
+				c.setTerminalError(fmt.Errorf("%w: invalid connected response: %v", ErrHandshake, decodeErr))
 				return
 			}
 			if decodeErr == nil {
@@ -290,18 +297,17 @@ func (c *Conn) run(password string) {
 						if len(payload) > 0 {
 							switch payload[0] {
 							case PacketConnectionAccepted:
-								if !readySent {
+								if !admitted {
 									c.accepted = append([]byte(nil), payload...)
 									confirmation := make([]byte, 1+len(c.remoteIPv4)+2)
 									confirmation[0] = packetNewIncomingConnection
 									copy(confirmation[1:], c.remoteIPv4[:])
 									binary.LittleEndian.PutUint16(confirmation[1+len(c.remoteIPv4):], c.remotePort)
 									if confirmErr := c.queueFrame(confirmation, Reliable, 0, &nextMessage, pending); confirmErr != nil {
-										c.ready <- confirmErr
+										c.setTerminalError(confirmErr)
 										return
 									}
-									c.ready <- nil
-									readySent = true
+									admitted = true
 								}
 								if !c.deliver(payload) {
 									if c.ctx.Err() != nil || c.disconnectRequested() {
@@ -310,22 +316,13 @@ func (c *Conn) run(password string) {
 									return
 								}
 							case packetDisconnection:
-								if !readySent {
-									c.ready <- ErrServerClosed
-								}
 								c.setTerminalError(ErrServerClosed)
 								return
 							case packetConnectionLost:
-								if !readySent {
-									c.ready <- ErrConnectionLost
-								}
 								c.setTerminalError(ErrConnectionLost)
 								return
 							case packetFailedEncryption, packetConnectionBanned, packetInvalidPassword:
 								reason := connectionRejection(payload[0])
-								if !readySent {
-									c.ready <- reason
-								}
 								c.setTerminalError(reason)
 								return
 							case packetInternalPing:
@@ -366,8 +363,8 @@ func (c *Conn) run(password string) {
 			for _, p := range pending {
 				if now.Sub(p.sent) >= resendInterval {
 					if p.attempts >= maxResendAttempts {
-						if !readySent {
-							c.ready <- fmt.Errorf("%w: reliable packet retry limit", ErrHandshake)
+						if !admitted {
+							c.setTerminalError(fmt.Errorf("%w: reliable packet retry limit", ErrHandshake))
 						} else {
 							c.setTerminalError(ErrReliableAcknowledgement)
 						}
@@ -378,8 +375,8 @@ func (c *Conn) run(password string) {
 						_, err = c.writeDatagram(data)
 					}
 					if err != nil {
-						if !readySent {
-							c.ready <- err
+						if !admitted {
+							c.setTerminalError(err)
 						} else {
 							c.setTerminalError(ErrReliableResend)
 						}

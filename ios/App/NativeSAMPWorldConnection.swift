@@ -123,6 +123,12 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
             switch next {
             case .spawned,.wasted:self.failures=0;self.setState(.ready)
             case .failed:
+                if self.client.terminalJoinFailure != nil {
+                    self.desired = false
+                    self.retryAt = nil
+                    self.setState(.stopped)
+                    return
+                }
                 self.setState(self.desired ? .reconnecting:.stopped)
                 if self.desired{self.failures+=1;self.retryAt=ProcessInfo.processInfo.systemUptime+min(60,pow(2,Double(min(5,self.failures))))}
             case .stopped:self.setState(self.desired ? .connecting:.stopped)

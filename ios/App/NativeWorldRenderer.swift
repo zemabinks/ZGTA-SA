@@ -1488,6 +1488,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     /// Admission happens before touching the current foot state or an owned car.
     func supportsInstalledInterior(_ area: Int) -> Bool { installedSection?.supportsInterior(area) == true }
+    func containsInstalledRoom(_ area: Int, at point: SIMD3<Float>) -> Bool {
+        installedSection?.interiorRoom(in: area, near: point, preferred: nil) != nil
+    }
     var installedGameplayArea: Int { installedSection?.activeInterior ?? 0 }
 
     @discardableResult

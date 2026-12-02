@@ -55,7 +55,8 @@ final class Renderer {
  func setOfflinePresentationActive(_ active:Bool){offlinePresentationActive=active}
  var endedInstalledGameplay=0,placedPoint:SIMD3<Float>?,rejectInstalledPlacement=false
  func endInstalledGameplay(){endedInstalledGameplay+=1}
- @discardableResult func placeInstalledNetworkPlayer(at point:SIMD3<Float>,heading:Float?,interior:Int,ground:Bool) throws -> SIMD3<Float> {
+ func containsInstalledRoom(_ area: Int, at point: SIMD3<Float>) -> Bool { installedInteriors.contains(area) && point.z > 900 }
+ @discardableResult func placeInstalledNetworkPlayer(at point:SIMD3<Float>,heading:Float?,interior:Int,ground:Bool=false) throws -> SIMD3<Float> {
    if rejectInstalledPlacement { throw CocoaError(.fileReadCorruptFile) }
    placedPoint=point;teleport(x:point.x,y:point.y,z:point.z,direction:heading);return point
  }
@@ -116,6 +117,11 @@ enum ButtonState {case normal}
 final class Radar {var target:SIMD2<Float>?=SIMD2(1,2)}
 final class HUD {let radar=Radar();var vehicle:String?="OLD";func updateVehicle(name:String?,speed:Float){vehicle=name}}
 final class Gameplay {var ready=false,refreshes=0;func setConnectionReady(_ value:Bool){ready=value};func refresh(){precondition(ready);refreshes+=1}}
+final class NativeSAMPClient {
+ enum State { case selecting, spawning, spawned }
+ var state = State.selecting
+}
+final class NativeSAMPWorldConnection { let client = NativeSAMPClient() }
 final class Network {var usesOriginalWorldProtocol=false;var positionAcknowledgements=false;var onTeleport:((SIMD3<Float>,Float?)->Void)?;var passengerExitWrites=0;func sendPassengerExit(_ point:SIMD3<Float>,heading:Float){passengerExitWrites+=1};var legacy:AnyObject?;var stops=0,activities=[Bool]();func setApplicationActive(_ value:Bool){activities.append(value)};func disconnect(){stops+=1;ownerCalls.append("network-disconnect")}}
 final class Audio {var stops=0,reloadCancels=0;func stop(){stops+=1};func cancelReload(){reloadCancels+=1}}
 final class Display {var invalidated=false;func invalidate(){invalidated=true;ownerCalls.append("display-invalidate")}}
@@ -137,9 +143,13 @@ final class Installation { var cancelled=false;func cancel(){cancelled=true} }
 final class WorldLoading {
  var isHidden=false,reports=0
  func report(_ message:String){reports+=1}
+ func show(title:String,detail:String){isHidden=false}
 }
 final class Game:Parent {
  let worldLoading=WorldLoading()
+ enum ClassScenery { case waiting, placed, unavailable }
+ var legacyClassScenery = ClassScenery.waiting
+ var pendingLegacySpawn: (id: UUID, point: SIMD3<Float>, heading: Float?)?
  var installedWorld:InstalledWorld?,installedServerPlaced=false,networkStarted=true
  var recordIsolatedGameplay=false,isolatedPlacementCount=0
  var installation:Installation?,saved=0,issue:String?
@@ -160,7 +170,7 @@ final class Game:Parent {
  var isBeingDismissed=false,isMovingFromParent=false,presentingViewController:Presenter?=Presenter()
  func resetControls(){heldKeys=[];controlResets+=1}
  func setDrivingControls(_ value:Bool){drivingControls=value}
-'''+ '\n func installPlacementCallback(){\n'+method(vc,'        network.onTeleport =')+'\n}\n'+method(vc,'    private func placeServerPlayer(')+method(vc,'    private func applyLegacyInterior(')+method(vc,'    private func connectionChanged(')+method(vc,'    private func vehicleRemoved(')+method(vc,'    private func stopGame()')+method(vc,'    override func viewWillDisappear(')+method(vc,'    @objc private func applicationResigned()')+method(vc,'    @objc private func applicationReturned()')+r'''
+'''+ '\n func installPlacementCallback(){\n'+method(vc,'        network.onTeleport =')+'\n}\n'+method(vc,'    private func placeLegacyServerPlayer(')+method(vc,'    private func placeServerPlayer(')+method(vc,'    private func applyLegacyInterior(')+method(vc,'    private func connectionChanged(')+method(vc,'    private func vehicleRemoved(')+method(vc,'    private func stopGame()')+method(vc,'    override func viewWillDisappear(')+method(vc,'    @objc private func applicationResigned()')+method(vc,'    @objc private func applicationReturned()')+r'''
 }
 var checks=0
 func check(_ value:Bool,_ message:String){checks+=1;precondition(value,message)}
@@ -175,6 +185,30 @@ check(hosted.worldLoading.reports==1,"accepted placement reported to a hidden ov
 hosted.renderer?.rejectInstalledPlacement=true
 hosted.network.onTeleport?(SIMD3(0,0,0),nil)
 check(!hosted.installedServerPlaced && hosted.network.stops==1 && hosted.issue != nil && hosted.renderer?.placedPoint==road,"rejected placement held position and closed the socket")
+let stock = Game(), transport = NativeSAMPWorldConnection()
+stock.installedWorld = .multiplayer; stock.network.legacy = transport; stock.installPlacementCallback()
+let preview = SIMD3<Float>(258,-41,1001), spawn = SIMD3<Float>(1958,1343,14)
+stock.applyLegacyInterior(14)
+check(stock.network.stops == 0, "A class selection interior cannot disconnect the player")
+stock.renderer?.rejectInstalledPlacement = true
+stock.network.onTeleport?(preview,nil)
+check(!stock.installedServerPlaced && stock.legacyClassScenery == .unavailable && stock.issue == nil, "Missing class scenery admitted or disconnected the player")
+stock.renderer?.rejectInstalledPlacement = false
+stock.renderer?.installedInteriors.insert(14)
+stock.network.onTeleport?(preview,nil)
+check(!stock.installedServerPlaced && stock.legacyClassScenery == .placed && stock.renderer?.placedPoint == preview, "A rendered preview was counted as a spawn")
+transport.client.state = .spawned
+stock.network.onTeleport?(spawn,1.25)
+check(stock.pendingLegacySpawn?.point == spawn && !stock.installedServerPlaced, "Old preview interior consumed the exterior spawn")
+stock.applyLegacyInterior(0)
+check(stock.installedServerPlaced && stock.pendingLegacySpawn == nil && stock.renderer?.placedPoint == spawn && stock.renderer?.heading == 1.25, "Server exterior did not resolve the original spawn")
+stock.installedServerPlaced = false
+stock.applyLegacyInterior(14); stock.network.onTeleport?(spawn,0)
+stock.network.onTeleport?(preview,0)
+check(stock.installedServerPlaced && stock.pendingLegacySpawn == nil && stock.renderer?.placedPoint == preview, "A newer valid server location did not supersede a pending one")
+stock.installedServerPlaced = false
+stock.network.onTeleport?(spawn,nil); stock.connectionChanged(.stopped)
+check(stock.pendingLegacySpawn == nil && stock.legacyClassScenery == .waiting, "Disconnect retained a pending spawn")
 let inside=Game();inside.installedWorld = .multiplayer;inside.installedServerPlaced=true
 inside.applyLegacyInterior(0)
 check(inside.installedServerPlaced && inside.network.stops==0 && inside.renderer?.networkInterior==0,"supported exterior interrupted the admitted session")

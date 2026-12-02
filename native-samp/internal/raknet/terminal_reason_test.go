@@ -120,3 +120,58 @@ func TestQueuedWriteGetsTerminalReason(t *testing.T) {
 		t.Fatalf("queued write returned %v", err)
 	}
 }
+
+func TestHandshakeFailureReachesReadAndWrite(t *testing.T) {
+	rejection, err := EncodeDatagram(nil, []Frame{{Reliability: Reliable, Payload: []byte{packetInvalidPassword}, PayloadBits: 8}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name     string
+		response []byte
+		want     error
+	}{
+		{"password rejected", rejection, ErrInvalidPassword},
+		{"incomplete response", []byte{0xff}, ErrHandshake},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer server.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			deadline, _ := ctx.Deadline()
+			server.SetDeadline(deadline)
+			sent := make(chan error, 1)
+			go func() {
+				var request [128]byte
+				for _, reply := range [][]byte{{packetOpenConnectionReply, 0}, tc.response} {
+					_, peer, err := server.ReadFromUDP(request[:])
+					if err == nil {
+						_, err = server.WriteToUDP(reply, peer)
+					}
+					if err != nil {
+						sent <- err
+						return
+					}
+				}
+				sent <- nil
+			}()
+			conn, err := Dial(ctx, server.LocalAddr().String(), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			if err := <-sent; err != nil {
+				t.Fatal(err)
+			}
+			_, readErr := conn.Read(ctx)
+			writeErr := conn.Write(ctx, []byte{packetInternalPing}, Reliable)
+			if !errors.Is(readErr, tc.want) || !errors.Is(writeErr, tc.want) || !errors.Is(writeErr, ErrClosed) {
+				t.Fatalf("read %v, write %v, want %v", readErr, writeErr, tc.want)
+			}
+		})
+	}
+}

@@ -66,6 +66,7 @@ final class NativeSAMPClient {
     private var nextWeaponReport = -Double.infinity
     private var spawnInfo:NativeSAMPProtocol.Spawn?
     private(set) var state:State = .stopped
+    private(set) var terminalJoinFailure: String?
     private(set) var localWeaponSkills: [UInt16] = []
     var onLocalWeaponSkills: (([UInt16]) -> Void)?
     // A gamemode may call SetPlayerSkillLevel in OnPlayerConnect, before
@@ -125,16 +126,17 @@ final class NativeSAMPClient {
     func connect(automaticPolling:Bool=true){
         let expected=gameplayGeneration &+ 1
         disconnect();guard gameplayGeneration==expected,handle==0,state == .stopped else{return}
-        guard zgtasa_samp_abi_version()==1 else{fail("UNSUPPORTED NATIVE TRANSPORT ABI");return}
-        guard (try? NativeSAMPProtocol.join(version:version,nickname:nickname,installationID:installationID,challenge:0)) != nil else{fail("INVALID PLAYER NAME OR INSTALLATION ID");return}
+        guard zgtasa_samp_abi_version()==1 else{fail("UNSUPPORTED NATIVE TRANSPORT ABI", retry: false);return}
+        guard (try? NativeSAMPProtocol.join(version:version,nickname:nickname,installationID:installationID,challenge:0)) != nil else{fail("INVALID PLAYER NAME OR INSTALLATION ID", retry: false);return}
         let pass=Data(password.utf8)
         handle=address.withCString {p in pass.withUnsafeBytes {b in zgtasa_samp_open(p,UInt32(address.utf8.count),b.bindMemory(to:UInt8.self).baseAddress,UInt32(pass.count),15000)}}
-        guard handle != 0 else{fail("INVALID LEGACY SERVER ADDRESS");return};setState(.connecting)
+        guard handle != 0 else{fail("INVALID LEGACY SERVER ADDRESS", retry: false);return};setState(.connecting)
         if automaticPolling{let t=DispatchSource.makeTimerSource(queue:.main);t.schedule(deadline:.now(),repeating:.milliseconds(10));t.setEventHandler{[weak self]in self?.poll()};timer=t;t.resume()}
     }
     func disconnect(){
         timer?.cancel();timer=nil;if handle != 0{zgtasa_samp_close(handle);handle=0}
         resetWeaponReports()
+        terminalJoinFailure = nil
         let hadLocalIdentity = localID != nil
         joined=false;spawnRequested=false;spawnInfo=nil;localID=nil
         let hadLocalSkills = !localWeaponSkills.isEmpty
@@ -148,7 +150,15 @@ final class NativeSAMPClient {
         guard gameplayGeneration==epoch else{return};onRoster?(nil)
         guard gameplayGeneration==epoch else{return};onGameplayCommand?(.init(generation:epoch,sequence:0,command:.reset))
     }
-    private func fail(_ reason:String){let epoch=gameplayGeneration &+ 1;disconnect();guard gameplayGeneration==epoch,state == .stopped else{return};setState(.failed);guard gameplayGeneration==epoch else{return};onStatus?(reason)}
+    private func fail(_ reason: String, retry: Bool = true) {
+        let epoch = gameplayGeneration &+ 1
+        disconnect()
+        guard gameplayGeneration == epoch, state == .stopped else { return }
+        terminalJoinFailure = retry ? nil : reason
+        setState(.failed)
+        guard gameplayGeneration == epoch else { return }
+        onStatus?(reason)
+    }
     func poll(){
         guard handle != 0 else{return}
         let epoch=gameplayGeneration
@@ -161,7 +171,19 @@ final class NativeSAMPClient {
             kind=buffer.withUnsafeMutableBufferPointer{zgtasa_samp_poll(handle,$0.baseAddress,UInt32($0.count),&required)}
             guard required<=buffer.count else{fail("INVALID TRANSPORT EVENT");return}
             let packet=Data(buffer.prefix(Int(required)))
-            if kind==3{fail(String(decoding:packet,as:UTF8.self));return}
+            if kind == 3 {
+                switch String(decoding: packet, as: UTF8.self) {
+                case "raknet: invalid password":
+                    fail("The server declined this password. Check it and join again.", retry: false)
+                case "raknet: handshake failed: reliable packet retry limit" where !password.isEmpty:
+                    fail("The server did not confirm the join request. Check the connection and room password, then try again.", retry: false)
+                case "raknet: connection banned":
+                    fail("This server has banned this connection.", retry: false)
+                case let reason:
+                    fail(reason)
+                }
+                return
+            }
             guard kind==1 || kind==2 else{fail("INVALID TRANSPORT EVENT");return}
             do{try receive(packet)}catch{onStatus?("INVALID LEGACY PACKET: \(error)")}
             guard handle != 0,gameplayGeneration==epoch else{return}
@@ -385,7 +407,7 @@ final class NativeSAMPClient {
         }
         var r=try NativeSAMPProtocol.Reader(rpc.data,bits:rpc.bits)
         switch rpc.id{
-        case 130:fail("SERVER REJECTED THE CLIENT (\(try r.integer(1)))")
+        case 130:fail("SERVER REJECTED THE CLIENT (\(try r.integer(1)))", retry: false)
         case 139:
             let intro=try NativeSAMPProtocol.introduction(&r)
             guard NativeSAMPGameplayCommands.validGravity(intro.gravity)else{throw NativeSAMPProtocol.Error.invalid}

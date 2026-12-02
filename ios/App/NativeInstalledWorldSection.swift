@@ -102,6 +102,10 @@ final class NativeInstalledWorldSection {
     private var activeInteriorDoors: NativeISORegionInstallation.InteriorDoors? {
         activeRoom.flatMap { interiorRegions[$0]?.interiorDoors }
     }
+    private var activeStreetDoor: NativeWorldPlacement.EntryExit? {
+        guard let doors = activeInteriorDoors?.exteriorDoors, doors.indices.contains(activeExteriorDoor) else { return nil }
+        return doors[activeExteriorDoor]
+    }
     var activeInterior: Int { Int(activeInteriorDoors?.interior.destinationArea ?? 0) }
     var hasCompleteExteriorWater: Bool { activeRoom == nil && region.hasCompleteExteriorReceipts }
     private var geometry: NativeInstalledWorldGeometry {
@@ -560,8 +564,7 @@ final class NativeInstalledWorldSection {
 
     func hospitalForFreeRoam(deathAt point: SIMD3<Float>) -> NativeOriginalZoneInitialization.HospitalRestart? {
         var exteriorPoint = point
-        if let doors = activeInteriorDoors {
-            let streetDoor = doors.exteriorDoors[activeExteriorDoor]
+        if let doors = activeInteriorDoors, let streetDoor = activeStreetDoor {
             exteriorPoint += streetDoor.entrance - doors.interior.exit
         }
         // This standalone mode opens all three cities from the start.
@@ -570,7 +573,8 @@ final class NativeInstalledWorldSection {
 
     func interiorDoorway(near point: SIMD3<Float>) -> Doorway? {
         if let doors = activeInteriorDoors {
-            return (doors.interior, doors.exteriorDoors[activeExteriorDoor], nil, activeExteriorDoor)
+            guard let streetDoor = activeStreetDoor else { return nil }
+            return (doors.interior, streetDoor, nil, activeExteriorDoor)
         }
         return exteriorDoorways.min {
             simd_distance_squared($0.door.entrance, point) < simd_distance_squared($1.door.entrance, point)
@@ -587,9 +591,9 @@ final class NativeInstalledWorldSection {
         if let previous = activeRoom, previous != room { interiorGeometry[previous]?.evictScene() }
         activeRoom = room
         activeExteriorDoor = activeInteriorDoors?.exteriorDoors.indices.contains(exteriorDoor) == true ? exteriorDoor : 0
-        if warmStreet, let doors = activeInteriorDoors {
+        if warmStreet, let door = activeStreetDoor {
             // Prepare the actual return street in the background while the room is active.
-            exteriorGeometry.stream(near: doors.exteriorDoors[activeExteriorDoor].exit)
+            exteriorGeometry.stream(near: door.exit)
         }
     }
 
