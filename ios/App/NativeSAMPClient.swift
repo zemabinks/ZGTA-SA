@@ -244,13 +244,20 @@ final class NativeSAMPClient {
         return true
     }
 
-    func requestClass(_ index:Int){
-        guard joined,state != .spawned,index >= -Int(Int32.max),index<=Int(Int32.max)else{return}
+    @discardableResult func requestClass(_ index: Int) -> Bool {
+        guard joined, state == .selecting, !spawnRequested, Int32(exactly: index) != nil else { return false }
         let count=max(1,classCount),selected=(index%count+count)%count
         var w=NativeSAMPProtocol.Writer();w.integer(UInt32(selected),size:4)
-        if sendRPC(128,w){classIndex=selected;setState(.selecting)}
+        guard sendRPC(128,w) else { return false }
+        classIndex = selected
+        return true
     }
-    func requestSpawn(){guard state == .selecting,spawnInfo != nil,!spawnRequested else{return};if sendRPC(129){spawnRequested=true;setState(.spawning)}}
+    @discardableResult func requestSpawn() -> Bool {
+        guard state == .selecting, spawnInfo != nil, !spawnRequested, sendRPC(129) else { return false }
+        spawnRequested = true
+        setState(.spawning)
+        return true
+    }
     private func resetWeaponReports() {
         reportedWeaponSlots.removeAll()
         nextWeaponReport = -.infinity
@@ -434,7 +441,16 @@ final class NativeSAMPClient {
         case 68:let info=try NativeSAMPProtocol.spawn(&r,version:version);spawnInfo=info;onSpawnInfo?(info)
         case 129:
             let result=try r.integer(1)
-            if result==0{spawnRequested=false;setState(.selecting);onStatus?("SPAWN DECLINED");return}
+            if result == 0 {
+                guard spawnRequested, state == .spawning, spawnInfo != nil else { return }
+                let epoch = gameplayGeneration
+                spawnRequested = false
+                setState(.selecting)
+                guard gameplayGeneration == epoch else { return }
+                onStatus?("SPAWN DECLINED")
+                if gameplayGeneration == epoch, state == .selecting, let info = spawnInfo { onClass?(info) }
+                return
+            }
             guard result==1 && spawnRequested || result==2,let info=spawnInfo else{return}
             _=acceptServerSpawn(info)
         case 12,13:onPosition?(try r.vector(),nil)

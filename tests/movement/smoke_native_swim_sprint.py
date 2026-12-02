@@ -135,7 +135,9 @@ def installed_controls():
     assert 'if controllerAllowed, let pad = controller {' in view
     assert 'delta: Float(step), running: running,' in view
     assert 'intended:intended,push:Double(inputLength),running:running)' in world
-    assert 'installedOffline = offline' in world
+    assert 'NativeInstalledPlayerMode(offline: self.installedWorld == .offline,' in view
+    assert 'legacySAMP: self.network.legacy is NativeSAMPWorldConnection)' in view
+    assert 'playerMode: playerMode)' in view and 'installedPlayerMode = playerMode' in world
     assert 'strokeEffort:previousStrokeEffort)' in world
     assert 'diveDuration:library.duration(of:"swim/swim_dive_under")' in world
     assert 'surfaceSwimStick: surfaceSwimStick)' in view
@@ -147,7 +149,8 @@ def installed_controls():
         'SURFACE_PAD': between(view, 'if currentVehicle == nil, left != .zero {', '            let right = NativeInputMath.stick'),
         'SURFACE_OWNER': between(view, 'if !acceptsInput || currentVehicle != nil { footMovementFromStick = false }', '        renderer?.beginGameplayFrame()'),
         'SURFACE_POLICY': line(world, 'swimController.usesSurfaceStickRelease = installedOffline && surfaceSwimStick'),
-        'POLICY': between(world,'private var installedOffline = false {','\n    }')+'\n    }',
+        'MODE': between(world,'enum NativeInstalledPlayerMode {','\n}').strip()+'\n}',
+        'POLICY': between(world,'private var installedPlayerMode:','private var usesClassicPlayerMovement:')+line(world,'private var usesClassicPlayerMovement:'),
         'TOUCH': between(view[view.index('@objc private func toggleRun()'):],'guard acceptsHeldInput','runButton.layer.borderColor'),
         'PAD': line(view,'gamepadRunning = pad.buttonA.'),
         'TOUCH_RUN': line(view,'let touchRun = '),

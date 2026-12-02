@@ -58,6 +58,7 @@ for delta in [1.0/30, 1.0/50, 1.0/60, 1.0/120] {
     precondition(mixed.swimController.ratio==0 && !mixed.footMovementFromStick)
 }
 print("PASS installed surface release: touch, gamepad, keyboard, mouse camera, mixed ownership and blocked controls at four cadences")
+// MODE
 private final class SwimDispatch {
     struct Button { var isPressed: Bool }
     struct Pad { var buttonA: Button }
@@ -75,8 +76,8 @@ private final class SwimDispatch {
     var coveredReleaseBlend = false
     // POLICY
 
-    func install(offline: Bool) {
-        installedOffline=offline
+    func install(mode: NativeInstalledPlayerMode) {
+        installedPlayerMode = mode
         swimController.enter(velocity:.zero,rising:0,depth:8)
     }
     func tapRun() {
@@ -98,9 +99,9 @@ private final class SwimDispatch {
         // EFFORT
         let sample=swimController.step(delta:delta,depth:8,strokeEffort:previousStrokeEffort)!
         let state = swimController.state
-        let expectedRate = installedOffline ? 1 + previousPace * weight : (state == .under ? 2 : 1)
+        let expectedRate = usesClassicPlayerMovement ? 1 + previousPace * weight : (state == .under ? 2 : 1)
         let observed = (previousBreath - swimController.breath) * 1150
-        precondition(abs(observed - 50 * delta * expectedRate) < 1e-9, "Breath must follow the playing stroke on the offline profile")
+        precondition(abs(observed - 50 * delta * expectedRate) < 1e-9, "Breath must follow the playing stroke for the active movement profile")
         if weight > 0 && weight < 1 {
             if state == .under { coveredStrokeBlend = true }
             if state == .glide { coveredReleaseBlend = true }
@@ -110,19 +111,23 @@ private final class SwimDispatch {
     }
 }
 
+precondition(NativeInstalledPlayerMode(offline:true,legacySAMP:false) == .offline)
+precondition(NativeInstalledPlayerMode(offline:false,legacySAMP:true) == .classicMultiplayer)
+precondition(NativeInstalledPlayerMode(offline:false,legacySAMP:false) == .hostedMultiplayer)
 for hz in [15,30,60,120] {
-    for offline in [true,false] {
+    for mode in [NativeInstalledPlayerMode.offline, .classicMultiplayer, .hostedMultiplayer] {
+        let classic = mode != .hostedMultiplayer
         for touch in [true,false] {
             let control=SwimDispatch()
-            control.install(offline:offline)
+            control.install(mode:mode)
             _=control.frame(hz:hz,forward:0,buttonA:false) // Admit the physical pad in neutral.
             var travel=0.0
             for _ in 0..<hz {
                 let (state,metres)=control.frame(hz:hz,forward:1,buttonA:false)
-                precondition(state==(offline ? .glide : .under),"Directional input selected the wrong underwater animation")
+                precondition(state==(classic ? .glide : .under),"Directional input selected the wrong underwater animation")
                 travel+=metres
             }
-            precondition(offline ? travel==0 : travel>0)
+            precondition(classic ? travel==0 : travel>0)
             if touch {control.tapRun()}
             for _ in 0..<hz {
                 let (state,metres)=control.frame(hz:hz,forward:0,buttonA:!touch)
@@ -137,13 +142,14 @@ for hz in [15,30,60,120] {
     }
 }
 for duration in [0.5, 32.0/30, 1.4] {
-    for offline in [true,false] {
+    for mode in [NativeInstalledPlayerMode.offline, .classicMultiplayer, .hostedMultiplayer] {
+        let classic = mode != .hostedMultiplayer
         let motor = NativeSwimController()
-        motor.usesOriginalStrokeControl = offline
+        motor.usesOriginalStrokeControl = mode.usesClassicMovement
         motor.setSpeeds(breast:nil,crawl:nil,under:nil,diveDuration:duration)
         motor.enter(velocity:.zero,rising:0,depth:1.8)
         motor.steer(dive:true)
-        let deadline = offline ? duration : 1.07
+        let deadline = classic ? duration : 1.07
         let dt = 1.0 / 120
         _ = motor.step(delta:dt,depth:2.5)  // The dive edge starts the clip at time zero.
         precondition(motor.state == .dive)
@@ -156,4 +162,4 @@ for duration in [0.5, 32.0/30, 1.4] {
         precondition(motor.state == .glide)
     }
 }
-print("PASS installed swim controls: touch RUN toggle, held controller A, neutral and release at four frame rates; existing network directional strokes retained")
+print("PASS installed swim controls: touch RUN toggle, held controller A, neutral and release at four frame rates; classic multiplayer glide and hosted multiplayer directional strokes")

@@ -91,7 +91,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private weak var weaponPanel: NativeWeaponShopPanel?
     private var currentVehicle: RemoteVehicle?
     private var legacyOverlay:NativeSAMPTextDrawOverlay?
-    private weak var legacyDialog:NativeSAMPDialogController?
+    private var legacyDialog:NativeSAMPDialogController?
     private var legacySelection=false,legacyClassIndex=0
     private let legacyAimSender = NativeSAMPCombatSync.AimSender()
     private var legacyKeys:UInt16=0
@@ -919,8 +919,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                         guard !operation.isCancelled else { throw NativeISOExtraction.Failure.cancelled }
                         let savedState = self.installedWorld == .offline ? NativeInstalledWalkResume.read(from: store.root) : .missing
                         let saved = savedState.position
-                        try renderer.beginInstalledGameplay(section: section, avatar: avatar, resuming: saved,
-                                                                      offline: self.installedWorld == .offline)
+                        let playerMode = NativeInstalledPlayerMode(offline: self.installedWorld == .offline,
+                                                                 legacySAMP: self.network.legacy is NativeSAMPWorldConnection)
+                        try renderer.beginInstalledGameplay(section: section, avatar: avatar, resuming: saved, playerMode: playerMode)
                         if let session = self.network.legacy as? NativeSAMPWorldConnection {
                             let catalog = try section.bindInstalledResources(to: session, avatar: avatar)
                             try renderer.useInstalledLegacySkinCatalog(catalog)
@@ -2190,6 +2191,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         case "spawn":
             legacyAimSender.reset()
             legacyClassSkin=nil;renderer?.cancelActorSelection();updateLegacyClassAdmission()
+            if let picker = presentedViewController as? UIAlertController,
+               picker.title == "SELECT CHARACTER", !picker.isBeingDismissed {
+                picker.dismiss(animated: false)
+            }
             renderer?.legacySpawned(generation:network.sampGameplayGeneration)
             weapons.resetClientWeapons();weapons.setClientWeaponReady(true)
             if let skin=event["skin"]as?Int{renderer?.setLegacySkin(skin)}
@@ -2258,19 +2263,23 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private func showLegacyClass(skin:Int){
         legacyClassSkin=skin
         let presentation=UUID();legacyClassPresentation=presentation
-        guard view.window != nil else{return};resetControls()
+        guard view.window != nil, legacyDialog == nil else{return};resetControls()
         let show={ [weak self] in
             guard let self,self.presentedViewController==nil else{return}
-            guard self.legacyClassPresentation==presentation,let currentSkin=self.legacyClassSkin else{return}
+            guard self.legacyDialog == nil, self.legacyClassPresentation==presentation,let currentSkin=self.legacyClassSkin else{return}
             let panel=UIAlertController(title:"SELECT CHARACTER",message:self.legacyClassMessage(skin:currentSkin),preferredStyle:.actionSheet)
-            panel.addAction(UIAlertAction(title:"Previous",style:.default){[weak self]_ in _=self?.network.legacy?.send(["t":"classStep","delta":-1])})
+            let step: (Int) -> Void = { [weak self] delta in
+                guard let self, self.legacyClassPresentation == presentation else { return }
+                self.sendLegacyClassAction(["t":"classStep", "delta":delta])
+            }
+            panel.addAction(UIAlertAction(title:"Previous",style:.default){_ in step(-1)})
             let spawn=UIAlertAction(title:"SPAWN",style:.default){[weak self]_ in
-                guard let self,let current=self.legacyClassSkin else{return}
+                guard let self, self.legacyClassPresentation == presentation, let current=self.legacyClassSkin else{return}
                 self.requestLegacyClassSpawn(skin:current)
             }
             spawn.isEnabled=self.legacyClassCanSpawn(skin:currentSkin)
             panel.addAction(spawn)
-            panel.addAction(UIAlertAction(title:"Next",style:.default){[weak self]_ in _=self?.network.legacy?.send(["t":"classStep","delta":1])})
+            panel.addAction(UIAlertAction(title:"Next",style:.default){_ in step(1)})
             panel.addAction(UIAlertAction(title:"Back to servers",style:.cancel){[weak self]_ in self?.dismiss(animated:true)})
             panel.popoverPresentationController?.sourceView=self.view;panel.popoverPresentationController?.sourceRect=CGRect(x:self.view.bounds.midX,y:self.view.bounds.midY,width:1,height:1)
             self.present(panel,animated:false)
@@ -2325,18 +2334,67 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             }}
             return
         }
-        if network.legacy?.send(["t":"spawn"]) != true{status.text="SPAWN REQUEST COULD NOT BE SENT"}
+        sendLegacyClassAction(["t":"spawn"])
     }
+    private func sendLegacyClassAction(_ message: [String: Any]) {
+        guard legacyDialog == nil, legacyClassSkin != nil else { return }
+        guard network.legacy?.send(message) != true else { return }
+        status.text = "CHARACTER REQUEST COULD NOT BE SENT"
+        if let picker = presentedViewController as? UIAlertController,
+           picker.title == "SELECT CHARACTER", !picker.isBeingDismissed {
+            picker.dismiss(animated: false) { [weak self] in self?.presentLegacyDialogOrClass() }
+        } else {
+            presentLegacyDialogOrClass()
+        }
+    }
+    private func replaceLegacyDialog(with model: NativeSAMPServerUI.Dialog?) {
+        resetControls()
+        let previous = legacyDialog
+        let panel = model.map { model in
+            NativeSAMPDialogController(dialog: model) { [weak self] data in
+                self?.network.legacy?.send(["t": "rpc", "data": data]) == true
+            }
+        }
+        legacyDialog = panel
+        panel?.onAnswered = { [weak self, weak panel] in
+            guard let self, let panel, self.legacyDialog === panel else { return }
+            self.legacyDialog = nil
+            self.presentLegacyDialogOrClass()
+        }
+        if let previous {
+            previous.invalidate { [weak self] in self?.presentLegacyDialogOrClass() }
+        } else {
+            presentLegacyDialogOrClass()
+        }
+    }
+
+    private func presentLegacyDialogOrClass() {
+        guard !gameStopped, view.window != nil else { return }
+        if let current = presentedViewController, current.isBeingDismissed {
+            if current.transitionCoordinator?.animate(alongsideTransition: nil, completion: { [weak self] _ in self?.presentLegacyDialogOrClass() }) != true {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.presentLegacyDialogOrClass() }
+            }
+            return
+        }
+        guard let panel = legacyDialog else {
+            if presentedViewController == nil, let skin = legacyClassSkin,
+               (network.legacy as? NativeSAMPWorldConnection)?.client.state == .selecting {
+                showLegacyClass(skin: skin)
+            }
+            return
+        }
+        if let current = presentedViewController {
+            if current !== panel {
+                current.dismiss(animated: false) { [weak self] in self?.presentLegacyDialogOrClass() }
+            }
+        } else {
+            present(panel, animated: false)
+        }
+    }
+
     private func applyLegacyUI(_ event:NativeSAMPServerUI.Event){
         if case .dialog(let model)=event {
-            resetControls();legacyDialog?.invalidate();legacyDialog=nil
-            guard let model else{return}
-            let presentDialog={ [weak self] in
-                guard let self,self.presentedViewController==nil else{return}
-                let panel=NativeSAMPDialogController(dialog:model,onResponse:{[weak self]in self?.network.legacy?.send(["t":"rpc","data":$0]) == true})
-                self.legacyDialog=panel;self.present(panel,animated:false)
-            }
-            if let current=presentedViewController{current.dismiss(animated:false,completion:presentDialog)}else{presentDialog()}
+            replaceLegacyDialog(with: model)
             return
         }
         if legacyOverlay==nil {

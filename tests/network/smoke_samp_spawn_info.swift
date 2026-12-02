@@ -9,6 +9,7 @@ import Darwin
 
 enum RecordedTransport {
     static var next:UInt64=0,handles=Set<UInt64>(),sent=[Data]()
+    static var refuseWrites = false
     static var rpcIDs:[UInt8]{sent.compactMap{(try?NativeSAMPProtocol.rpc($0))?.id}}
 }
 func zgtasa_samp_abi_version()->UInt32{1}
@@ -17,7 +18,7 @@ func zgtasa_samp_open(_ address:UnsafePointer<CChar>,_ size:UInt32,_ pass:Unsafe
 }
 func zgtasa_samp_close(_ handle:UInt64){RecordedTransport.handles.remove(handle)}
 func zgtasa_samp_send(_ handle:UInt64,_ data:UnsafePointer<UInt8>?,_ size:UInt32,_ reliability:UInt32,_ channel:UInt32)->Int32{
-    guard RecordedTransport.handles.contains(handle),let data else{return -1}
+    guard !RecordedTransport.refuseWrites, RecordedTransport.handles.contains(handle),let data else{return -1}
     RecordedTransport.sent.append(Data(bytes:data,count:Int(size)));return 0
 }
 func zgtasa_samp_poll(_ handle:UInt64,_ data:UnsafeMutablePointer<UInt8>?,_ size:UInt32,_ needed:UnsafeMutablePointer<UInt32>)->Int32{
@@ -41,12 +42,30 @@ final class UIAlertAction{
 }
 class Controller{
     var title:String?,onDismiss:(()->Void)?
+    var isBeingDismissed = false
+    var transitionCoordinator: Transition? { nil }
     var deferDismiss=false,completions=[()->Void]()
     func dismiss(animated:Bool,completion:(()->Void)?=nil){
         if deferDismiss{completions.append{[weak self]in self?.onDismiss?();completion?()}}
         else{onDismiss?();completion?()}
     }
     func finishDismiss(){let saved=completions;completions=[];for action in saved{action()}}
+}
+final class Transition {
+    func animate(alongsideTransition: ((Int)->Void)?, completion: ((Int)->Void)?) -> Bool { false }
+}
+enum NativeSAMPServerUI { struct Dialog { let id: Int } }
+final class NativeSAMPDialogController: Controller {
+    let dialog: NativeSAMPServerUI.Dialog
+    let submit: (Data) -> Bool
+    var onAnswered: (() -> Void)?
+    init(dialog: NativeSAMPServerUI.Dialog, onResponse: @escaping (Data) -> Bool) {
+        self.dialog = dialog; self.submit = onResponse
+    }
+    func invalidate(completion: (() -> Void)? = nil) {
+        onAnswered = nil
+        dismiss(animated: false, completion: completion)
+    }
 }
 final class Popover{var sourceView:View?;var sourceRect=CGRect.zero}
 final class UIAlertController:Controller{
@@ -86,6 +105,8 @@ final class NetworkBoundary{
     init(_ legacy:NativeSAMPWorldConnection){self.legacy=legacy}
 }
 class ClassOwner{
+    var legacyDialog: NativeSAMPDialogController?
+    var gameStopped = false
     let view=View(),status=Label(),weapons=WeaponBoundary(),network:NetworkBoundary
     let legacyAimSender=NativeSAMPCombatSync.AimSender()
     var renderer:AdmissionRenderer?=AdmissionRenderer(),legacyArtwork:Artwork?,legacyClassSkin:Int?
@@ -165,9 +186,42 @@ class ClassOwner{
         try check(abs((events.last?["heading"]as?Float ?? 9)+Float.pi/4)<0.00001,"Class heading changed")
         try check(ui.renderer!.position==SIMD3(10,20,30),"Class response overwrote explicit preview position")
         try check(ui.presents==1 && ui.legacyClassSkin==7,"Normal class UI did not open once")
-        client.requestSpawn();try check(client.state == .spawning,"Actual requestSpawn guard failed")
+        let writesBefore = RecordedTransport.sent.count
+        RecordedTransport.refuseWrites = true
+        try check(!adapter.send(["t":"spawn"]) && !adapter.send(["t":"classStep","delta":1]),
+                  "The class menu reported that a refused transport write succeeded")
+        let failedPicker = ui.presentedViewController as! UIAlertController
+        let failedAction = failedPicker.actions.first { $0.title == "SPAWN" }!
+        failedAction.handler?(failedAction)
+        try check(ui.presentedViewController !== failedPicker && ui.presentedViewController?.title == "SELECT CHARACTER",
+                  "A failed send left the player without a class picker")
+        RecordedTransport.refuseWrites = false
+        try check(client.state == .selecting && RecordedTransport.sent.count == writesBefore,
+                  "A refused write changed the pending class selection")
+        try check(adapter.send(["t":"spawn"]) && client.state == .spawning,"Actual requestSpawn guard failed")
+        try check(!adapter.send(["t":"classStep","delta":1]) && !adapter.send(["t":"spawn"]) && client.state == .spawning,
+                  "A pending spawn accepted another menu action")
+        ui.replaceLegacyDialog(with: .init(id: 12))
+        let dialog = ui.legacyDialog
+        try check(dialog != nil && ui.presentedViewController === dialog, "Server dialog did not supersede class selection")
+        try rpc(client,129){$0.integer(0,size:1)}
+        try check(client.state == .selecting && ui.presentedViewController === dialog,
+                  "A denied spawn displaced the server dialog")
+        let oldAnswer = dialog?.onAnswered
+        ui.replaceLegacyDialog(with: .init(id: 13))
+        oldAnswer?()
+        try check(ui.legacyDialog?.dialog.id == 13 && ui.presentedViewController === ui.legacyDialog,
+                  "A completed older dialog replaced the current one")
+        let latestDialog = ui.legacyDialog
+        latestDialog?.dismiss(animated: false, completion: latestDialog?.onAnswered)
+        try check(ui.legacyDialog == nil && (ui.presentedViewController as? UIAlertController)?.title == "SELECT CHARACTER",
+                  "Answering the active dialog did not return the still-pending class choice")
+        client.requestSpawn()
         try rpc(client,129){$0.integer(1,size:4)}
         try check(client.state == .spawned && ui.legacyClassSkin==nil,"Normal authorized spawn failed")
+        try check(ui.presentedViewController == nil, "An accepted spawn left the class sheet blocking the game")
+        try rpc(client,129){$0.integer(0,size:1)}
+        try check(client.state == .spawned && ui.legacyClassSkin == nil, "A stale denial revoked an authorized spawn")
         try check(positions.last==SIMD3(100,200,29),"Actual spawn placement lost one root conversion")
         ui.presentedViewController?.dismiss(animated:false)
 
@@ -192,7 +246,11 @@ class ClassOwner{
         try check(events.last?["selection"]as?Bool==false && events.last?["point"]==nil,"Future metadata exposed live placement")
         try rpc(client,129){$0.integer(1,size:4)}
         try check(ui.renderer!.spawns==before.spawns,"Unrequested Allow1 spawned live actor")
+        ui.replaceLegacyDialog(with: .init(id: 19))
+        let spawnDialog = ui.legacyDialog
         try rpc(client,129){$0.integer(2,size:4)}
+        try check(spawnDialog != nil && ui.presentedViewController === spawnDialog, "A forced spawn dismissed a server-owned dialog")
+        ui.replaceLegacyDialog(with: nil)
         let effective=version == .dl ? 20003:287
         try check(ui.renderer!.skin==effective && positions.last==nextPoint-SIMD3(0,0,1),"Forced spawn failed to use updated cached info")
         try check(ui.weapons.weapons[31]==50 && ui.renderer!.spawns==before.spawns+1,"Forced spawn lost future weapons or duplicated")

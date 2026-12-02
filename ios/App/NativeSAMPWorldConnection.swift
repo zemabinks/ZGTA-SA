@@ -376,9 +376,11 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
             lastDeath=client.reportDeath(reason:reason,killer:killer)
         }
         switch message["t"]as?String {
-        case "class":client.requestClass((message["index"]as?Int) ?? 0);return true
-        case "classStep":guard let delta=message["delta"]as?Int,delta == -1 || delta==1 else{return false};client.requestClass(client.classIndex+delta);return true
-        case "spawn":client.requestSpawn();return true
+        case "class": return client.requestClass((message["index"] as? Int) ?? 0)
+        case "classStep":
+            guard let delta = message["delta"] as? Int, delta == -1 || delta == 1 else { return false }
+            return client.requestClass(client.classIndex + delta)
+        case "spawn": return client.requestSpawn()
         case "chat":guard let line=message["text"]as?String else{return false};client.sendChat(line);return state == .ready || client.state == .selecting
         case "rpc":guard let data=message["data"]as?Data else{return false};return client.send(data)
         case "spectator":

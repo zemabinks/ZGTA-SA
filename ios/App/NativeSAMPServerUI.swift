@@ -101,6 +101,7 @@ final class NativeSAMPDialogController:UIViewController,UITableViewDataSource,UI
     let dialog:NativeSAMPServerUI.Dialog
     let encoding:NativeSAMPTextCodec.Encoding
     private let submit:(Data)->Bool
+    var onAnswered: (() -> Void)?
     private var active=true,selectedRow:Int?
     private let field=UITextField(),table=UITableView(frame:.zero,style:.plain),errorLabel=UILabel()
     init(dialog:NativeSAMPServerUI.Dialog,encoding:NativeSAMPTextCodec.Encoding = .windows1252,onResponse:@escaping(Data)->Bool){
@@ -110,7 +111,13 @@ final class NativeSAMPDialogController:UIViewController,UITableViewDataSource,UI
     required init?(coder:NSCoder){fatalError("init(coder:) has not been implemented")}
     override var canBecomeFirstResponder:Bool{true}
     override var keyCommands:[UIKeyCommand]?{[UIKeyCommand(input:UIKeyCommand.inputEscape,modifierFlags:[],action:#selector(cancelDialog)),UIKeyCommand(input:"\r",modifierFlags:[],action:#selector(acceptDialog))]}
-    func invalidate(){active=false;dismiss(animated:false)}
+    func invalidate(completion: (() -> Void)? = nil) {
+        active = false
+        onAnswered = nil
+        field.text = ""
+        if presentingViewController != nil, !isBeingDismissed { dismiss(animated: false, completion: completion) }
+        else { completion?() }
+    }
     override func viewDidLoad(){
         super.viewDidLoad();view.backgroundColor=UIColor.black.withAlphaComponent(0.55)
         let panel=UIView();panel.translatesAutoresizingMaskIntoConstraints=false;panel.backgroundColor=UIColor(white:0.07,alpha:0.98);panel.layer.borderWidth=1;panel.layer.borderColor=UIColor.gray.cgColor;panel.layer.cornerRadius=6;view.addSubview(panel)
@@ -149,7 +156,8 @@ final class NativeSAMPDialogController:UIViewController,UITableViewDataSource,UI
         do{
             let packet=try NativeSAMPServerUI.dialogResponse(dialog,accepted:accepted,selectedRow:selectedRow,input:field.text ?? "",encoding:encoding)
             guard submit(packet)else{errorLabel.text="The response could not be queued. Please retry.";errorLabel.isHidden=false;return}
-            active=false;field.text="";dismiss(animated:true)
+            active=false;field.text=""
+            dismiss(animated: true, completion: onAnswered)
         }catch{errorLabel.text="Input is too long or cannot be encoded for this server.";errorLabel.isHidden=false}
     }
 }

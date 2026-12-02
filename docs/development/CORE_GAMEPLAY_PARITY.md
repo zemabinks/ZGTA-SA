@@ -31,13 +31,19 @@ ISO base immutable. A verified result applies to the named scenario and platform
 | Audio, environment and presentation | Installed radio, HUD, original loading media, weather tables and native sound effects have individual checks. | Verify availability during a fresh offline run and compare source timing, mixes and day/night transitions against retail. |
 
 
-Offline jump takeoff now uses the run or sprint animation weight immediately
-before launch. A fast sideways or diagonal jump on static ground retains both
-horizontal velocity components. Jumping from a moving support adds its
-horizontal motion once. A host test using original PC animation clips and the
-native character controller checked 16 offline and multiplayer takeoffs, plus
-140 obstacle, heading and frame-rate combinations. The player body-stat
-multiplier and a side-by-side retail run remain unverified.
+Installed offline and classic SA-MP players sample run and sprint animation
+weights at takeoff, retain fast horizontal momentum on static ground, and add
+a moving support’s horizontal speed once. Both sample held sprint at landing
+contact and glide underwater until swim sprint starts a stroke. Browser and
+independent hosted destinations use their existing local controls. SA-MP
+continues to supply position, gravity, spectator and control commands.
+
+Host tests with locally installed animation tracks and Rapier covered 24
+takeoffs, six landing contacts, 140 obstacle cases and 20 swim-wall cases.
+In a one-second underwater test, direction alone moved the classic SA-MP
+player 0 m and the hosted player 0.74 m. Activating swim sprint then moved
+the classic player 2.15 m. These measurements cover the native host fixture.
+The player body-stat multiplier and matched retail timings remain open.
 [PC jump task](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Tasks/TaskTypes/TaskSimpleJump.cpp#L117-L154)
 
 Original armour declarations use negative SCM model operands. The initializer

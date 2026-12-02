@@ -22,6 +22,7 @@ final class UIAlertAction {
 class Controller {
     var title: String?
     var dismissed = false
+    var isBeingDismissed = false
     var onDismiss: (() -> Void)?
     func dismiss(animated: Bool, completion: (() -> Void)? = nil) { dismissed = true; onDismiss?(); completion?() }
 }
@@ -56,6 +57,7 @@ final class ClassPanelOwner {
     enum ClassScenery { case waiting, placed, unavailable }
     var legacyClassScenery = ClassScenery.waiting
     var legacyClassPresentation: UUID?
+    var legacyDialog: Controller?
     var presentedViewController: Controller?
     var resets = 0
     func resetControls() { resets += 1 }
@@ -66,6 +68,9 @@ final class ClassPanelOwner {
         }
     }
     func dismiss(animated: Bool) { presentedViewController = nil }
+    func presentLegacyDialogOrClass() {
+        if legacyDialog == nil, presentedViewController == nil, let skin = legacyClassSkin { showLegacyClass(skin: skin) }
+    }
     // ACTUAL_CLASS_METHODS
 }
 

@@ -5,7 +5,7 @@ import Foundation
 import simd
 
 final class ClimbRuntimeHarness {
-    var installedOffline = false
+    var usesClassicPlayerMovement = false
     static var sharedLibrary:NativeSkeletalAnimationLibrary?
     static var sharedDefinitions:[Int:NativeFootWeaponAnimation]?
     let world:SwiftRapierWorld
@@ -103,14 +103,14 @@ final class ClimbRuntimeHarness {
     func attemptClimbForTest()->Bool {beginClimb(state:character!.state,extended:true)}
     // ACTUAL_RENDERER_METHODS
 
-    @discardableResult func frame(_ delta:Double,forward:Float=0,sideways:Float=0)->NativeCharacterController.Output {
+    @discardableResult func frame(_ delta:Double,forward:Float=0,sideways:Float=0,running:Bool=false)->NativeCharacterController.Output {
         displayFrames += 1
         let output=character!.update(delta:delta,displacement:.zero,geometryReady:true,motion:{[self] step,state,intended in
             let taskBefore=climb
             let partBefore=taskBefore?.part
             let motion:NativeCharacterController.Motion
             if let held=climbingMotion(delta:step,state:state,intended:intended) {motion=held}
-            else {footCalls += 1;motion=footMotion(delta:step,state:state,intended:intended,forward:forward,sideways:sideways,running:false)}
+            else {footCalls += 1;motion=footMotion(delta:step,state:state,intended:intended,forward:forward,sideways:sideways,running:running)}
             if taskBefore==nil,let task=climb {
                 precondition(task.feet==SIMD3<Double>(SwiftRapierWorld.gtaToRapier(state.feet)),"Constructor tick incorrectly advanced the new task")
                 precondition(task.part == .jump || task.part == .edge)

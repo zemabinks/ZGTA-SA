@@ -4,6 +4,17 @@ import simd
 import CryptoKit
 import OSLog
 
+enum NativeInstalledPlayerMode {
+    case offline, classicMultiplayer, hostedMultiplayer
+
+    init(offline: Bool, legacySAMP: Bool) {
+        if offline { self = .offline }
+        else { self = legacySAMP ? .classicMultiplayer : .hostedMultiplayer }
+    }
+
+    var usesClassicMovement: Bool { self != .hostedMultiplayer }
+}
+
 /// Renders the locally hosted WRL2 world directly with Metal. Game meshes and
 /// texture atlases stay on the Mac; the app fetches only visible cells.
 final class NativeWorldRenderer: NSObject, MTKViewDelegate {
@@ -1336,9 +1347,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private(set) var installedHeldWeaponsEncoded: Set<Int> = []
     private var installedSectionCollision: NativeInstalledSectionCollision?
     private var installedExteriorCollision: NativeInstalledSectionCollision?
-    private var installedOffline = false {
-        didSet { swimController.usesOriginalStrokeControl = installedOffline }
+    private var installedPlayerMode: NativeInstalledPlayerMode? {
+        didSet { swimController.usesOriginalStrokeControl = usesClassicPlayerMovement }
     }
+    private var installedOffline: Bool { installedPlayerMode == .offline }
+    private var usesClassicPlayerMovement: Bool { installedPlayerMode?.usesClassicMovement == true }
     var installedNetworkView: (() -> (playerPlaced: Bool, sceneVisible: Bool))?
     private var installedSceneryFocus: SIMD3<Float>? {
         if let view = installedNetworkView?(), !view.playerPlaced {
@@ -1427,7 +1440,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     @discardableResult
     func beginInstalledGameplay(section: NativeInstalledWorldSection, avatar: NativeInstalledWalkAvatar?,
                                 resuming saved: NativeInstalledWalkResume? = nil,
-                                offline: Bool) throws -> SIMD3<Float> {
+                                playerMode: NativeInstalledPlayerMode) throws -> SIMD3<Float> {
         guard server == nil, meshes.isEmpty, installedSection == nil else {
             throw NativeRenderWareCollisionWorld.Failure.invalid("another map source is already attached to this renderer")
         }
@@ -1439,7 +1452,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         bindInstalledSection(section, avatar: avatar, collision: collision)
         usesInstalledGameplay = true
-        installedOffline = offline
+        installedPlayerMode = playerMode
+        let offline = installedOffline
         character?.queries.usesInstalledGroundMaterials = offline
         offlinePresentationActive = false
         if offline {
@@ -2087,7 +2101,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedSectionCollision = nil
         installedExteriorCollision = nil
         if installedOffline { retireInstalledStreetTraffic() }
-        installedOffline = false
+        installedPlayerMode = nil
         character?.queries.usesInstalledGroundMaterials = false
         offlinePresentationActive = false
         offlineWorldClock = nil
@@ -4137,7 +4151,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         } else {
             if footAirTime > 0 && (footJumped || footAirTime > 0.35) {
                 animation.land = footAirFell ? (footAirFall > 20 ? "koSkidBack" : "collapse") : locomotion.ratio > 1.5 && locomotion.pushing ? "land" : "fallLand"
-                if installedOffline { animation.originalLandingSprintHeld = running }
+                if usesClassicPlayerMovement { animation.originalLandingSprintHeld = running }
                 // The prior task's requested horizontal speed matches the
                 // archived landing input; committed speed is already stopped
                 // by this tick's grounded collision and is not that input.
@@ -4153,7 +4167,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
             footAirTime = 0;footAirFall = 0;footAirFell = false;footJumped = false;footJumpMinimum = 0
         }
-        let originalLaunchSpeed = jumping && installedOffline ? animator.originalJumpHorizontalSpeed : nil
+        let originalLaunchSpeed = jumping && usesClassicPlayerMovement ? animator.originalJumpHorizontalSpeed : nil
         let frame = animator.update(delta:delta,input:animation);footAnimationFrame = frame
         // The classic landing task emits its contact sound for a moving
         // jump too. The animation owner already emits stationary/collapse

@@ -206,8 +206,10 @@ final class OwnedWeapons {
  func finishReloadRequest(id:String,succeeded:Bool?){if succeeded != nil{reloading=false}}
  func reviveOriginalWeapons(){}
 }
+final class NativeSAMPClient {}
+final class NativeSAMPWorldConnection { let client = NativeSAMPClient() }
 final class Peer {
- var legacy:Int?
+ var legacy:AnyObject?
  var vehicles=["car":Vehicle(id:"car")],usesClientOwnedWeapons=false,positionAcknowledgements=false
  var usesOriginalWorldProtocol=false,originalRespawnWasDead=false,inventoryConnection:String?="peer"
  var onEnter:((String,Bool)->Void)?,onPassengerEnter:((String,Int,Bool)->Void)?
@@ -238,6 +240,11 @@ typealias RemoteVehicle=Vehicle
 enum InstalledWorld {case offline,multiplayer}
 final class Controller {
  var installedWorld:InstalledWorld?,installedServerPlaced=false
+ var pendingLegacySpawn:(id:UUID,point:SIMD3<Float>,heading:Float?)?
+ enum ClassScenery { case waiting, placed }
+ var legacyClassScenery = ClassScenery.waiting
+ var legacyPlacements = 0
+ func placeLegacyServerPlayer(at point:SIMD3<Float>,heading:Float?,client:NativeSAMPClient){legacyPlacements+=1}
  var offlineDamageRemainder:Double=0.25
  var offlineSaveCount=0
  func saveOfflinePosition(){offlineSaveCount+=1}
@@ -293,6 +300,9 @@ let deniedPassenger=controller();begin(deniedPassenger);deniedPassenger.network.
 check(Sink.played.count==2,"denied passenger request canceled a continuing foot reload")
 let teleported=controller();begin(teleported);teleported.network.onTeleport?(.zero,nil);drain()
 check(Sink.played.count==1 && teleported.renderer!.teleports==1,"actual teleport callback retained reload phase")
+let legacyTP=controller();legacyTP.installedWorld = .multiplayer;legacyTP.network.legacy=NativeSAMPWorldConnection()
+begin(legacyTP);legacyTP.network.onTeleport?(.zero,nil);drain()
+check(Sink.played.count==1 && legacyTP.legacyPlacements==1,"stock-server placement retained the pending reload sound")
 let originalTP=controller();begin(originalTP);originalTP.leaveForOriginalTeleport();drain()
 check(Sink.played.count==1,"actual original teleport helper retained phase")
 let replacedTask=controller();begin(replacedTask);replacedTask.renderer!.onReloadTaskCancelled?();drain()

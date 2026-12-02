@@ -222,6 +222,26 @@ private struct EncodedFrame {
 }
 
 @main private struct WorldGeometrySmoke {
+    static func checkRayCoverage(_ region: NativeISORegionInstallation.Region) throws {
+        guard let physics = SwiftRapierWorld(gravity: .zero) else { throw Failure.check("No Rapier world") }
+        func coverage(_ areas: [NativeInstalledSectionCollision.SpawnArea]) throws -> NativeInstalledSectionCollision {
+            try .init(world: physics, instances: [], sourceSlots: [], collisions: [:], walkingAreas: areas)
+        }
+        let authored = try coverage(region.cells.map { ($0.center, $0.radius) })
+        for cell in region.cells {
+            let distance = cell.radius * 0.75
+            try require(authored.coveredDistance(from: cell.center, direction: SIMD3(1,0,0), distance: distance) == distance,
+                        "A short ray inside an original cell lost coverage")
+        }
+        // A ray may finish in a mapped cell beyond a gap, or cross a seam
+        // between overlapping cells. The first uncovered point decides it.
+        let fixture = try coverage([(.zero, 6), (SIMD3(10,0,0), 6), (SIMD3(30,0,0), 4)])
+        try require(fixture.coveredDistance(from: .zero, direction: SIMD3(1,0,0), distance: 30) == 16,
+                    "Ray skipped the first gap between cells")
+        try require(fixture.coveredDistance(from: SIMD3(16,0,0), direction: SIMD3(1,0,0), distance: 20) == 0,
+                    "Ray crossed a gap starting on a circular boundary")
+    }
+
     static func main() throws {
         let store = NativeResourceStore(root: URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true))
         let paging = CommandLine.arguments.contains("--paged")
@@ -231,6 +251,7 @@ private struct EncodedFrame {
               let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {
             throw Failure.check("Requires reopened authentic original cells and a working Metal device")
         }
+        try checkRayCoverage(region)
         if paging {
             try require(region.models.isEmpty && region.dictionaryPages.isEmpty &&
                         Set(region.modelPages.keys) == Set(region.instances.map(\.modelID)),

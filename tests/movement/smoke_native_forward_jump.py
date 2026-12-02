@@ -31,9 +31,6 @@ for label,root in ([('historical',args.negative_root.resolve())]if args.negative
  names=['NativeCombatEligibility','NativeGunAnimation','NativeSwimAnimation','NativeFlightAnimation','NativeFootAnimation','NativePersonalFlightController','NativeFootLocomotion','NativeHeadingContinuity','NativeSprintController','NativeMelee','NativeMeleeInput','NativeFallDamage']
  for name in names:source+='\n'+(root/'ios/App'/f'{name}.swift').read_text()
  harness=(root/'tests/movement/smoke_native_climb_runtime.swift').read_text().split('@main enum ClimbRuntimeSmoke {')[0]
- clip_path='root.appendingPathComponent("local-only/site/game/native/models/animations.clips.bin")'
- assert harness.count(clip_path)==1
- harness=harness.replace(clip_path,'URL(fileURLWithPath:CommandLine.arguments[3])')
  assert harness.count('// ACTUAL_RENDERER_METHODS')==1
  harness=harness.replace('// ACTUAL_RENDERER_METHODS',shot+'\n'+extracted)
  assert harness.count('    var health=100')==1 and harness.count('            expectedHeld=motion.heldFeet')==1
@@ -51,7 +48,15 @@ for label,root in ([('historical',args.negative_root.resolve())]if args.negative
                  launchMotorRows.append([Double(fixedSteps),character!.motor.rising,pose?.time ?? -1,pose?.weight ?? 0])
              }""")
  source+='\n'+harness+'\n'+(BASE/'tests/movement/smoke_native_forward_jump.swift').read_text()
- work=out/(label+'-'+str(time.time_ns()));work.mkdir();(work/'main.swift').write_text(source)
+ work=out/(label+'-'+str(time.time_ns()));work.mkdir()
+ clip_path='root.appendingPathComponent("local-only/site/game/native/models/animations.clips.bin")'
+ assert source.count(clip_path)==1
+ source=source.replace(clip_path,'URL(fileURLWithPath:CommandLine.arguments[3])')
+ if label=='current':
+  source=function(renderer,'enum NativeInstalledPlayerMode {')+'\n'+source
+  assert source.count('var usesClassicPlayerMovement = false') == 1
+  source=source.replace('var usesClassicPlayerMovement = false','var installedPlayerMode: NativeInstalledPlayerMode?\n'+function(renderer,'private var usesClassicPlayerMovement:'))
+ (work/'main.swift').write_text(source)
  physics=['SwiftRapierWorld','NativeCharacterMotor','NativeRapierCharacterQueries','NativeCharacterController','NativeClimbController','NativeRapierClimbQueries']
  files=[root/'ios/App'/f'{n}.swift'for n in physics+names]+[root/'ios/App/NativeWorldRenderer.swift',root/'ios/App/NativeSkeletalActor.swift',root/'tests/movement/smoke_native_climb_runtime.swift',BASE/'tests/movement/smoke_native_forward_jump.swift',Path(__file__).resolve(),library,clips,BASE/'local-only/site/game/native/foot-animation.json']
  frozen={str(p):sha(p)for p in files}
@@ -59,14 +64,15 @@ for label,root in ([('historical',args.negative_root.resolve())]if args.negative
  def save():(work/'report.json').write_text(json.dumps(report,indent=2)+'\n')
  save()
  try:
-  command=['xcrun','swiftc','-parse-as-library','-whole-module-optimization','-Onone','-num-threads','1','-module-cache-path',str(out/'modules'),'-I',str(BASE/'native-physics/include'),*[str(root/'ios/App'/f'{n}.swift')for n in physics],str(work/'main.swift'),str(library),'-framework','Security','-framework','CoreFoundation','-o',str(work/'verify')]
+  command=['xcrun','swiftc',*(['-D','INSTALLED_PLAYER_MODE'] if label=='current' else []),'-parse-as-library','-whole-module-optimization','-Onone','-num-threads','1','-module-cache-path',str(out/'modules'),'-I',str(BASE/'native-physics/include'),*[str(root/'ios/App'/f'{n}.swift')for n in physics],str(work/'main.swift'),str(library),'-framework','Security','-framework','CoreFoundation','-o',str(work/'verify')]
   r=subprocess.run(command,capture_output=True,text=True,timeout=600);(work/'compile.log').write_text(r.stdout+r.stderr);report['compileExit']=r.returncode;save();assert r.returncode==0,'Compile failure is not a reproduced gameplay difference'
   command=[str(work/'verify'),str(BASE),str(work/'actual-cases.json'),str(clips)]+(['legacy']if label=='historical'else[])
   r=subprocess.run(command,capture_output=True,text=True,timeout=120);(work/'runtime.log').write_text(r.stdout+r.stderr);report['runtimeExit']=r.returncode;save();assert r.returncode==(42 if label=='historical'else 0)
   actual=json.loads((work/'actual-cases.json').read_text());assert len(actual['cases'])==140 and actual['differences']==(40 if label=='historical'else 0)
   momentum = len(actual['momentum'])
-  assert momentum == (0 if label == 'historical' else 16)
-  report.update(momentumCases=momentum,status='EXPECTED_OLD_DIFFERENCES'if label=='historical'else'PASS',cases=140,differences=actual['differences'])
+  assert momentum == (0 if label == 'historical' else 24)
+  assert len(actual['landings']) == (0 if label=='historical' else 6)
+  report.update(landingCases=len(actual['landings']),momentumCases=momentum,status='EXPECTED_OLD_DIFFERENCES'if label=='historical'else'PASS',cases=140,differences=actual['differences'])
  finally:
   report.update(sourceHeld=all(sha(Path(p))==h for p,h in frozen.items()),completedAt=time.time(),path=str(work));save()
  assert report['sourceHeld'];reports.append(report)

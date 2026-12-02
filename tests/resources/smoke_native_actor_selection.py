@@ -65,7 +65,7 @@ def main():
         'private func showLegacyClass(', 'private var legacyClassArtworkReady:',
         'private func legacyClassCanSpawn(', 'private func legacyClassMessage(',
         'private func updateLegacyClassAdmission(', 'private func actorSelectionChanged(',
-        'private func requestLegacyClassSpawn('])
+        'private func requestLegacyClassSpawn(', 'private func sendLegacyClassAction('])
     source = inputs[paths[5]].decode() + '\n' + inputs[paths[4]].decode().replace('// ACTUAL_CLASS_METHODS', methods)
     renderer_checks = ''
     if not args.admission_only:

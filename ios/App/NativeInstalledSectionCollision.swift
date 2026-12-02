@@ -264,7 +264,7 @@ final class NativeInstalledSectionCollision {
         let a = simd_length_squared(horizontal)
         guard a.isFinite else { return 0 }
         if a < 1e-16 { return distance }
-        var intervals = walkingAreas.compactMap { area -> (Double, Double)? in
+        func interval(in area: SpawnArea) -> (Double, Double)? {
             let offset = SIMD2<Double>(Double(origin.x-area.center.x), Double(origin.y-area.center.y))
             let b = simd_dot(offset, horizontal)
             let discriminant = b*b - a*(simd_length_squared(offset) - Double(area.radius)*Double(area.radius))
@@ -272,6 +272,14 @@ final class NativeInstalledSectionCollision {
             let span = sqrt(discriminant)
             return ((-b-span)/a, (-b+span)/a)
         }
+        // A circular cell is convex. An interval containing both ends
+        // certifies this ray without scanning every installed world cell.
+        for index in walkingAreaSectors.candidates(near: origin) {
+            if let (start, end) = interval(in: walkingAreas[index]), start <= 0, end >= Double(distance) {
+                return distance
+            }
+        }
+        var intervals = walkingAreas.compactMap(interval(in:))
         func mergedDistance(_ ranges: [(Double, Double)]) -> Float {
             var end = 0.0
             for interval in ranges.sorted(by: { $0.0 < $1.0 }) {
