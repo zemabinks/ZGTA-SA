@@ -397,6 +397,7 @@ for version in [NativeSAMPProtocol.Version.v037,.dl] {
         }
     }
     try streamSiren(1)
+    let streamRevision=client.vehicles[1]!.sirenRevision
     check(client.vehicles[1]?.sirenInstalled == true && multiplayer.vehicles["1"]?.legacySirenInstalled == true,
           "A real stream's added-siren capability was discarded")
     var actors=[RemotePlayer]();multiplayer.onPlayers={actors=$0}
@@ -415,7 +416,7 @@ for version in [NativeSAMPProtocol.Version.v037,.dl] {
     }
     for (offset,active) in [true,false,false,true].enumerated() {
         try sirenCommand(active ? 1:0)
-        let revision=UInt64(offset+1)
+        let revision=streamRevision+UInt64(offset+1)
         check(multiplayer.vehicles["1"]?.legacySiren?.value==active && multiplayer.vehicles["1"]?.legacySiren?.revision==revision,
               "Explicit or repeated siren command did not reach the live control owner")
         check(actors.first?.horn==(active ? 3:1),"Stationary driver's signal audio did not receive the command")
@@ -424,16 +425,16 @@ for version in [NativeSAMPProtocol.Version.v037,.dl] {
               "Unset state invented a command or cleared the signal")
     }
     try client.receive(remoteCar(21,SIMD3(10,20,30),siren:false))
-    check(client.vehicles[1]?.sirenRevision==4 && client.vehicles[1]?.parameters.siren==false && actors.first?.horn==0,
+    check(client.vehicles[1]?.sirenRevision==streamRevision+4 && client.vehicles[1]?.parameters.siren==false && actors.first?.horn==0,
           "Fresh driver sync failed to update signal state or invented a server command")
     do {try sirenCommand(2);preconditionFailure("Invalid siren accepted")}
     catch NativeSAMPProtocol.Error.invalid {}
-    check(client.vehicles[1]?.sirenRevision==4,"Malformed siren changed the command epoch")
+    check(client.vehicles[1]?.sirenRevision==streamRevision+4,"Malformed siren changed the command epoch")
     do {try streamSiren(2);preconditionFailure("Invalid installed flag accepted")}
     catch NativeSAMPProtocol.Error.invalid {}
-    check(client.vehicles[1]?.sirenInstalled==true && client.vehicles[1]?.sirenRevision==4,"Malformed stream replaced a current signal owner")
+    check(client.vehicles[1]?.sirenInstalled==true && client.vehicles[1]?.sirenRevision==streamRevision+4,"Malformed stream replaced a current signal owner")
     try rpc(client,165) { $0.integer(1,size:2) };try streamSiren(0)
-    check(multiplayer.vehicles["1"]?.legacySiren==nil && multiplayer.vehicles["1"]?.legacySirenInstalled==false,
+    check(multiplayer.vehicles["1"]?.legacySiren?.value==false && multiplayer.vehicles["1"]!.legacySiren!.revision>streamRevision+4 && multiplayer.vehicles["1"]?.legacySirenInstalled==false,
           "Reused vehicle inherited the old siren installation or command")
     client.disconnect()
     check(multiplayer.vehicles.isEmpty,"Disconnected signal remained in the native vehicle owner")

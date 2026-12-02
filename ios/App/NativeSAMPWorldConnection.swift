@@ -317,7 +317,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 row?.damage = v.damage.nativeAppearance
                 row?.legacyLights = v.parameters.lights ?? (self.client.manualVehicleEngineAndLights ? false : nil)
                 row?.legacyEngine = v.parameters.engine ?? (self.client.manualVehicleEngineAndLights ? false : nil)
-                row?.legacySiren = v.parameters.siren.map { ($0, v.sirenRevision) }
+                row?.legacySiren = (v.parameters.siren ?? false, v.sirenRevision)
                 row?.legacySirenInstalled = v.sirenInstalled
                 row?.legacyLocked = v.parameters.locked
                 row?.legacyDoors = v.parameters.nativeDoors

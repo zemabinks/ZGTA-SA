@@ -35,6 +35,8 @@ import Foundation
         _=frame(true,2)
         let added=frame(false,2.08)
         check(added.siren,"The actual GVC call dropped a server-installed civilian siren")
+        network.vehicles[car.id]?.legacySiren=(false,0)
+        check(frame(false,2.1).siren,"A late natural snapshot with no command cancelled an unreported local toggle")
         audio.horn(model:411,active:false,siren:added.siren,sirenInstalled:true)
         check(audio.voices["effect:vehicleSiren"]?.sample=="74_10","Added civilian siren could not route actual installed samples")
         network.vehicles[car.id]?.legacySiren=(false,1)

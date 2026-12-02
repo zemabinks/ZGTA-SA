@@ -13,7 +13,10 @@ final class NativeVehicleHornController {
     func cancelPress() { began=nil }
     func update(pressed:Bool,milliseconds:Double,identity:String?,emergency:Bool,
                 serverSiren:(value:Bool,revision:UInt64)?=nil)->Frame {
-        if identity != self.identity {self.identity=identity;siren=false;began=nil;appliedServerRevision=nil}
+        if identity != self.identity {
+            self.identity=identity;siren=serverSiren?.value ?? false;began=nil
+            appliedServerRevision=serverSiren?.revision ?? 0
+        }
         if let command=serverSiren,appliedServerRevision != command.revision {
             siren=command.value;appliedServerRevision=command.revision
         }

@@ -70,6 +70,7 @@ final class NativeSAMPClient {
     private let password:String
     private var handle:UInt64=0
     private var timer:DispatchSourceTimer?
+    private var vehicleSirenEpoch: UInt64 = 0
     private var joined=false
     private var spawnRequested=false
     private var reportedWeaponSlots: [Int: NativeSAMPProtocol.WeaponSlot] = [:]
@@ -595,6 +596,8 @@ final class NativeSAMPClient {
                 guard siren <= 1 else { throw NativeSAMPProtocol.Error.invalid }
                 vehicle.sirenInstalled = siren == 1
             }
+            vehicleSirenEpoch &+= 1
+            vehicle.sirenRevision = vehicleSirenEpoch
             vehicles[id]=vehicle;publishedVehicles()
         case 148:
             let trailer = UInt16(try r.integer(2)), cab = UInt16(try r.integer(2))
@@ -631,7 +634,10 @@ final class NativeSAMPClient {
             vehicle.parameters = vehicle.parameters.applying(parameters)
             // A command is an edge, not a permanent ban on driver input.
             // Repeated explicit OFF commands must also reset a local toggle.
-            if parameters.siren != nil { vehicle.sirenRevision &+= 1 }
+            if parameters.siren != nil {
+                vehicleSirenEpoch &+= 1
+                vehicle.sirenRevision = vehicleSirenEpoch
+            }
             vehicles[id] = vehicle
             publishedVehicles()
         case 106:
