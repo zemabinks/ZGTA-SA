@@ -258,6 +258,11 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 // SA-MP special action 1 is a detected on-foot duck. Other SA-MP
                 // action numbers have different meanings in the browser protocol.
                 row.crouching = vehicleID == nil && p.action == 1
+                if vehicleID == nil, !p.serverReportedDeath, p.action == 0,
+                   let air = NativeSAMPProtocol.AirAnimation(rawValue: p.footAnimation.id) {
+                    row.airborne = true
+                    row.legacyAirClip = air.clip
+                }
                 row.weaponSkills = p.weaponSkills
                 row.aim = p.aimPitch
                 row.legacyAimYaw = p.aimYaw
@@ -462,6 +467,9 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 let sent=client.sendCar(car);deathAfterSync(sent,health:car.playerHealth);return sent
             }
             var foot=NativeSAMPProtocol.Foot(position:NativeSAMPPedCoordinates.root(position),heading:-number("heading"));foot.velocity=velocity;foot.health=byte("health");foot.armour=byte("armour");foot.weapon=byte("weapon");foot.keys=keys;foot.lr=lr;foot.ud=ud;foot.specialKeys=special
+            if let air = NativeSAMPProtocol.AirAnimation(clip: message["anim"] as? String) {
+                foot.animation = air.rawValue
+            }
             if message["crouch"]as?Bool==true{foot.action=1}
             if (60...62).contains((message["act"]as?Int ?? 0)&63){foot.action=2}
             let sent=client.sendFoot(foot)

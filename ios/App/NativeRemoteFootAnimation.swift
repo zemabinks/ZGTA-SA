@@ -30,6 +30,7 @@ final class NativeRemoteFootAnimation {
         var pitch: Double = 0
         var roll: Double = 0
         var script: String?
+        var legacyAirClip: String?
         var nearFlooredTarget = false
         var struck:Strike?
     }
@@ -150,10 +151,13 @@ final class NativeRemoteFootAnimation {
         }
         life = sum
         let obstacleJump = state.script == NativeFootAnimation.obstacleJumpWireAnimation
-        let falling = state.script == NativeFootAnimation.fallingWireAnimation &&
+        let falling = (state.script == NativeFootAnimation.fallingWireAnimation || state.legacyAirClip == NativeFootAnimation.fallingWireAnimation) &&
             state.airborne && action == 0 && state.life > 0 && !state.riding
         // The browser can present this through its existing generic script
         // field. Native keeps it in the air lane, with no rooted/script owner.
+        let ordinaryAir = state.airborne && action == 0 && state.life > 0 && !state.riding
+        let jumping = ordinaryAir && state.legacyAirClip == "ped/jump_glide/l/1"
+        let gliding = ordinaryAir && state.legacyAirClip == "ped/fall_glide/l/1"
         let script = state.life > 0 && !state.riding && !obstacleJump && !falling ? Self.manual(state.script) : nil
         if script?.wire != previousScript {
             let old = previousScript;previousScript = script?.wire
@@ -184,9 +188,11 @@ final class NativeRemoteFootAnimation {
             var current = flight ?? Flight(at:now,jumped:velocity.z > 0)
             current.fastest = max(current.fastest,-velocity.z)
             if velocity.z < -5 && state.position.z-(ground ?? -.infinity) > 4 { current.fell = true }
+            if jumping { current.jumped = true; current.fell = false }
+            if gliding { current.jumped = false; current.fell = false }
             if falling {current.fell=true}
             input.air = obstacleJump && action == 0 && state.life > 0 && !state.riding ? "climbJump" :
-                current.fell ? "fall" : current.jumped ? "jump" : now-current.at > 350 ? "glide" : nil
+                current.fell ? "fall" : current.jumped ? "jump" : gliding || now-current.at > 350 ? "glide" : nil
             flight = current
         } else {
             ground = state.position.z

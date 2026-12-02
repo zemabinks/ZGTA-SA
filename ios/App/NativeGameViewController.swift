@@ -2899,7 +2899,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                                  vehicleHealth: renderer.vehicleHealth,
                                  vehicleDamage:renderer.vehicleDamage,lights:renderer.vehicleLights,horn:renderer.vehicleHorn,siren:renderer.vehicleSiren,
                                  airborne: renderer.footWireAirborne, weapon:renderer.effectiveWireWeapon,
-                                 firing: renderer.isFiring, animation: renderer.footWireAnimation,
+                                 firing: renderer.isFiring, animation: network.legacy is NativeSAMPWorldConnection ? renderer.legacyFootWireAnimation : renderer.footWireAnimation,
                                  crouching: renderer.crouching,swimState: renderer.swimmingState,
                                  swimPitch: renderer.swimmingPitch,swimRatio: renderer.swimmingRatio,
                                  movement:renderer.footWireMovementRatio,aim:renderer.footWireAim,

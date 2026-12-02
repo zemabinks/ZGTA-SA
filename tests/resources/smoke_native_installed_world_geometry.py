@@ -25,6 +25,7 @@ def main():
     parser.add_argument("--require-lod", action="store_true", help="Require an actual near/far linked pair from the saved district")
     parser.add_argument("--paged", action="store_true", help="Exercise the gameplay reader and the same Metal frames with disk-backed models")
     parser.add_argument("--cancel-only", action="store_true", help="Check cancellation on the verified original scene without repeating the streaming replay")
+    parser.add_argument("--stock-spawn-jump", action="store_true", help="Exercise walking and takeoff against the original Las Venturas spawn geometry")
     args = parser.parse_args()
     source = args.receipt_store.resolve(strict=True)
     if not (source / "installed-lae-section-v1.zgta").is_file():
@@ -32,7 +33,8 @@ def main():
     destination = ROOT / "local-only/research/iso-model-game-files/geometry-residency"
     destination.mkdir(parents=True, exist_ok=True)
     files, links = host_inputs(True, True)
-    files.extend(["ios/App/NativeInstalledWorldGeometry.swift", "tests/resources/smoke_native_installed_world_geometry.swift"])
+    files.extend(["ios/App/NativeCharacterMotor.swift", "ios/App/NativeRapierCharacterQueries.swift",
+                  "ios/App/NativeCharacterController.swift", "ios/App/NativeInstalledWorldGeometry.swift", "tests/resources/smoke_native_installed_world_geometry.swift"])
     with tempfile.TemporaryDirectory(dir=destination, prefix="host-") as temp:
         temp = Path(temp)
         # The installer constructor prepares its working subdirectories. Keep
@@ -72,7 +74,7 @@ def main():
             subprocess.run(command + swift + links + ["-o", str(linked)], cwd=ROOT, check=True)
             linked.replace(binary)
         flags = [flag for flag, enabled in [("--require-lod", args.require_lod), ("--paged", args.paged),
-                                            ("--cancel-only", args.cancel_only)] if enabled]
+                                            ("--cancel-only", args.cancel_only), ("--stock-spawn-jump", args.stock_spawn_jump)] if enabled]
         subprocess.run([str(binary), str(store), *flags], cwd=ROOT, check=True)
 
 

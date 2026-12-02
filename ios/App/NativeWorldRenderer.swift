@@ -3032,6 +3032,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if footJumped && footAnimator?.climbJumpActive == true{return NativeFootAnimation.obstacleJumpWireAnimation}
         return footAirFell ? NativeFootAnimation.fallingWireAnimation:nil
     }
+    var legacyFootWireAnimation: String? {
+        if let clip = footWireAnimation { return clip }
+        guard footWireAirborne, health > 0, !swimming, footWireAction == 0 else { return nil }
+        return footJumped ? NativeSAMPProtocol.AirAnimation.jump.clip : NativeSAMPProtocol.AirAnimation.glide.clip
+    }
     var footWireAirborne:Bool {climb==nil && !personalFlight.on && footAirTime>0.05}
     var footWireDown:Int {driving ? 0:footAnimator?.reportedDown ?? 0}
     var footWireAim:Double? {
@@ -3611,6 +3616,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         var characterOutput: NativeCharacterController.Output?
         if !driving, let character {
             if !characterActive { character.reset(feet: start); characterActive = true }
+            character.motor.usesClassicJumpCollision = usesClassicPlayerMovement
             let hasGeometry = installedWalkSafeFeet != nil || (groundVehicle?.isCellLoaded(activeDetail) == true && meshes[activeDetail] != nil)
             let result = character.update(delta: Double(delta),displacement: next-start,
                 jump: pendingNativeJump,geometryReady: hasGeometry,
@@ -8225,7 +8231,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     let state=NativeRemoteFootAnimation.Snapshot(position:SIMD3<Double>(footPosition),heading:Double(player.heading),
                         velocity:SIMD3<Double>(player.velocity),movement:Double(player.movementRatio),airborne:player.airborne,crouching:player.crouching,
                         weapon:player.weapon,weaponAnimation:skill.flatMap { installedWeaponAnimations[player.weapon]?[$0] },aim:player.aim.map(Double.init),aimYaw:Double(player.legacyAimYaw ?? 0),action:player.action,shots:player.shotCount,life:Double(player.life),
-                        armour:Double(player.armour),down:player.down,paused:player.paused,pitch:Double(player.pitch),roll:Double(player.roll),script:player.scriptAnimation,
+                        armour:Double(player.armour),down:player.down,paused:player.paused,pitch:Double(player.pitch),roll:Double(player.roll),script:player.scriptAnimation,legacyAirClip:player.legacyAirClip,
                         nearFlooredTarget:groundContext,struck:humanShots.recentStrike(player.id,at:riderTime).map{
                             .init(weapon:$0.weapon,origin:$0.origin,piece:$0.piece,atMilliseconds:$0.atMilliseconds)
                         })

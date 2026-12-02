@@ -5,11 +5,16 @@ var checks=0
 func check(_ value:@autoclosure()->Bool,_ message:String){checks+=1;precondition(value(),message)}
 func payload(_ fill:(inout NativeSAMPProtocol.Writer)->Void)->NativeSAMPProtocol.Writer{var w=NativeSAMPProtocol.Writer();fill(&w);return w}
 func rpc(_ client:NativeSAMPClient,_ id:UInt8,_ fill:(inout NativeSAMPProtocol.Writer)->Void)throws{try client.receive(NativeSAMPProtocol.rpc(id,payload(fill)))}
-func remoteFoot(_ id:UInt16,_ point:SIMD3<Float>,action:UInt32=0,keys:UInt16=0)->Data{
+func remoteFoot(_ id:UInt16,_ point:SIMD3<Float>,action:UInt32=0,keys:UInt16=0,animation:UInt16?=nil,surfing:Bool=false)->Data{
     var w=NativeSAMPProtocol.Writer();w.integer(207,size:1);w.integer(UInt32(id),size:2)
     w.bit(false);w.bit(false);w.integer(UInt32(keys),size:2);w.vector(point)
     for _ in 0..<4{w.bit(false)};for _ in 0..<3{w.integer(0,size:2)}
-    w.integer(255,size:1);w.integer(24,size:1);w.integer(action,size:1);w.float(0);return w.data
+    w.integer(255,size:1);w.integer(24,size:1);w.integer(action,size:1);w.float(0)
+    w.bit(surfing)
+    if surfing { w.integer(17,size:2);w.vector(SIMD3(0,0,1.5)) }
+    w.bit(animation != nil)
+    if let animation { w.integer(UInt32(animation),size:2);w.integer(0x1234,size:2) }
+    return w.data
 }
 func remoteCar(_ id:UInt16,_ point:SIMD3<Float>)->Data{
     var w=NativeSAMPProtocol.Writer();w.integer(200,size:1);w.integer(UInt32(id),size:2);w.integer(1,size:2)
@@ -56,6 +61,23 @@ do {
             w.integer(4, size: 1)
             for index in 0..<11 { w.integer(UInt32(index * 100), size: 2) }
         }
+        for surfing in [false,true] {
+            for (id, clip) in [(UInt16(1195),"ped/jump_glide/l/1"),(1130,"ped/fall_fall/h/0"),(1132,"ped/fall_glide/l/1")] {
+                let position = SIMD3<Float>(10,20,31)
+                try client.receive(remoteFoot(17,position,animation:id,surfing:surfing))
+                check(visible.first?.airborne == true && visible.first?.legacyAirClip == clip, "Standing at apex despite a stock air animation")
+                check(client.players[17]?.footAnimation.flags == 0x1234, "Animation flags lost after optional surfing offset")
+                check(NativeSAMPProtocol.AirAnimation(clip:clip)?.rawValue == id, "Return packet used another animation ID")
+                let incomplete=remoteFoot(17,position+SIMD3(2,0,0),animation:id,surfing:surfing).dropLast(2)
+                do { try client.receive(incomplete);preconditionFailure("Accepted incomplete animation flags") }
+                catch NativeSAMPProtocol.Error.truncated {}
+                check(client.players[17]?.position == position, "Partial motion packet changed the live pose")
+            }
+        }
+        try client.receive(remoteFoot(17,SIMD3(10,20,31),animation:1189))
+        check(visible.first?.airborne == false && visible.first?.legacyAirClip == nil,"Standing packet retained the previous jump")
+        try client.receive(remoteFoot(17,SIMD3(10,20,31)))
+        check(client.players[17]?.footAnimation.id == 0,"Omitted animation retained a stale ID")
         let expectedSkills: [UInt16] = [0,100,200,300,400,500,600,700,800,900,999]
         check(visible.first?.weaponSkills == expectedSkills, "Streamed player lost its server skills on the way to presentation")
         var changedSkills = expectedSkills

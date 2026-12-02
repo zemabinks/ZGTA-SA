@@ -65,6 +65,7 @@ final class NativeCharacterMotor {
     }
     private let world: any NativeCharacterQueries
     var otherColliders = Set<UInt64>()
+    var usesClassicJumpCollision = false
     /// Only the locally simulated original traffic fleet owns these shapes.
     var installedTrafficColliders = Set<UInt64>()
     var gravityAcceleration:Double=20
@@ -285,6 +286,26 @@ final class NativeCharacterMotor {
         }
         let before = current
         var moved = move(desired)
+        // A combined sweep can stall at the rounded edge of a low obstacle.
+        // Spend only the remaining ascent, from the position actually reached.
+        // The second sweep uses the same capsule, ceilings and exclusions.
+        if usesClassicJumpCollision, !overridden, !held, rising > 0,
+           moved.y < desired.y * 0.5,
+           lastNormals.contains(where: { $0.y >= 0 && $0.x * desired.x + $0.z * desired.z < -1e-6 }) {
+            let contactPosition = current
+            let sideContacts = collisionContacts
+            let sideNormals = lastNormals
+            let ascent = move(V(0, desired.y - moved.y, 0))
+            if ascent.y > 0 {
+                moved += ascent
+                collisionContacts.insert(contentsOf: sideContacts, at: 0)
+                lastNormals.insert(contentsOf: sideNormals, at: 0)
+            } else {
+                current = contactPosition
+                collisionContacts = sideContacts
+                lastNormals = sideNormals
+            }
+        }
         if standing && abs(moved.y) > 0.001 { current = before; moved = .zero }
         var wall = !standing && rising < 0 && collidedHorizontally()
         if !overridden && rising > 0 && moved.y < rising*dt*0.5 { rising = 0 }

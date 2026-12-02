@@ -34,6 +34,7 @@ final class NativeSAMPClient {
         var health = 100, armour = 0, weapon = 0
         var weaponSkills = NativeSAMPProtocol.defaultWeaponSkills
         var footKeys: UInt16 = 0
+        var footAnimation: (id: UInt16, flags: UInt16) = (0, 0)
         var cameraFront: SIMD3<Float>?
         var lookPitch: Float = 0
         var shotCount = 0
@@ -587,6 +588,7 @@ final class NativeSAMPClient {
         for _ in 0..<2{if try r.bit(){_=try r.integer(2)}}
         let keys=UInt16(try r.integer(2));let point=try r.vector(),q=try r.quaternion(),hp=try r.integer(1),weapon=Int(try r.integer(1))&63,action=Int(try r.integer(1)),velocity=try r.compressedVector()
         if player.occupancy != .onFoot { player.cameraFront = nil; player.lookPitch = 0 }
+        player.footAnimation = try NativeSAMPProtocol.footAnimation(from: &r)
         player.footKeys = keys
         player.position=point
         let angles=NativeSAMPProtocol.nativeAngles(q);player.heading=angles.heading;player.pitch=angles.pitch;player.roll=angles.roll

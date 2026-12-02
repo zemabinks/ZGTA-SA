@@ -127,6 +127,7 @@ struct RemotePlayer {
     var weaponSkills: [UInt16] = []
     /// Present only for legacy sync, whose camera direction arrives separately from movement.
     var legacyAimYaw: Float?
+    var legacyAirClip: String?
     var swimState:Int { let base=action&63;return (10...16).contains(base) ? base-9:0 }
     var burning:Bool {action&64 != 0}
 }

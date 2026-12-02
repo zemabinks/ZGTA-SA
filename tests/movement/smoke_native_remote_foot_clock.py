@@ -66,6 +66,7 @@ def main():
             command = ['xcrun','swiftc','-O','-whole-module-optimization','-num-threads','1',
                        '-module-cache-path',str(out/'modules'),str(p),'-o',str(binary)]
             started = time.monotonic()
+            if label == 'current': command[2:2] = ['-D','LEGACY_AIR_ANIMATION']
             built = subprocess.run(command,capture_output=True,text=True,timeout=240)
             (out/(label+'-compile.log')).write_text(built.stdout+built.stderr)
             if built.returncode: raise RuntimeError(label+' compilation failed; see retained log')

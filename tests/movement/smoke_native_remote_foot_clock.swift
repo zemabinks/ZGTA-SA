@@ -16,7 +16,7 @@ func number(_ n:Float,_ data:inout Data){word(n.bitPattern,&data)}
 func string(_ s:String,_ data:inout Data){var n=UInt16(s.utf8.count).littleEndian;withUnsafeBytes(of:&n){data.append(contentsOf:$0)};data.append(contentsOf:s.utf8)}
 func fixture()throws->NativeSkeletalAnimationLibrary {
     var names=["ped/idle_stance","ped/walk_player","ped/run_player","ped/sprint_civi",
-        "ped/jump_launch","ped/jump_glide","ped/fall_fall","ped/fall_land","ped/jump_land",
+        "ped/jump_launch","ped/jump_glide","ped/fall_glide","ped/fall_fall","ped/fall_land","ped/jump_land",
         "ped/climb_jump","ped/climb_idle","ped/climb_pull","ped/climb_stand","ped/climb_jump_b",
         "ped/climb_stand_finish","ped/climb_jump2fall","ped/swim_tread","ped/ko_shot_front",
         "ped/idle_armed","ped/handsup","invented/fire","invented/reload",
@@ -78,8 +78,32 @@ func advance(_ owner:DrawOwner,_ state:NativeRemoteFootAnimation.Snapshot,_ sche
     }
     return(travel,steps,final)
 }
+#if LEGACY_AIR_ANIMATION
+func checkStockAirPoses(_ library: NativeSkeletalAnimationLibrary) throws {
+    // At the apex, velocity alone cannot identify the original air association.
+    for (wire, clip) in [("ped/jump_glide/l/1", "ped/jump_glide"), ("ped/fall_glide/l/1", "ped/fall_glide"), ("ped/fall_fall/h/0", "ped/fall_fall")] {
+        let actor = engine(library)
+        var sample = NativeRemoteFootAnimation.Snapshot()
+        sample.airborne = true
+        sample.legacyAirClip = wire
+        let pose = actor.update(delta: 1.0/60, nowMilliseconds: 10_000, snapshot: sample)
+        try check(pose.blends.contains { $0.clip == clip && $0.weight > 0 }, "Missing first airborne pose " + clip)
+        try check(actor.animator.tagged == nil, "Air pose became a scripted task")
+        sample.airborne = false
+        sample.legacyAirClip = nil
+        var settled = pose
+        for tick in 1...60 {
+            settled = actor.update(delta: 1.0/60, nowMilliseconds: 10_000 + Double(tick)*1000/60, snapshot: sample)
+        }
+        try check(!settled.blends.contains { $0.clip == clip && $0.weight > 0 }, "Air pose survived landing")
+    }
+}
+#endif
 do {
     let library=try fixture()
+    #if LEGACY_AIR_ANIMATION
+    try checkStockAirPoses(library)
+    #endif
     let historical=CommandLine.arguments[1]=="historical"
     var steady=NativeRemoteFootAnimation.Snapshot();steady.movement=1;steady.velocity=SIMD3(0,1,0)
     // Independent canonical one-sixtieth updates, without the display adapter.
@@ -286,6 +310,9 @@ do {
     if CommandLine.arguments.count>2 {
         let data=try Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[2]))
         guard let owned=NativeSkeletalAnimationLibrary(data:data)else{throw ClockFailure.failed("owned CLP decode")}
+        #if LEGACY_AIR_ANIMATION
+        try checkStockAirPoses(owned)
+        #endif
         let result=try advance(DrawOwner(engine(owned)),steady,[0.2])
         let control=try advance(DrawOwner(engine(owned)),steady,[1.0/60])
         try near(result.0.y,control.0.y,"owned gait elapsed",1e-5)

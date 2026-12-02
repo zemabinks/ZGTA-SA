@@ -157,6 +157,40 @@ enum NativeSAMPProtocol {
         return writer.data
     }
 
+    /// On-foot animation indices from open.mp's animation list. These three
+    /// associations identify airborne ped movement even at the apex of a jump.
+    enum AirAnimation: UInt16 {
+        case fall = 1130, glide = 1132, jump = 1195
+
+        var clip: String {
+            switch self {
+            case .fall: return "ped/fall_fall/h/0"
+            case .glide: return "ped/fall_glide/l/1"
+            case .jump: return "ped/jump_glide/l/1"
+            }
+        }
+
+        init?(clip: String?) {
+            switch clip {
+            case Self.fall.clip: self = .fall
+            case Self.glide.clip: self = .glide
+            case Self.jump.clip: self = .jump
+            default: return nil
+            }
+        }
+    }
+
+    /// The server writes the optional surfing ID and offset before animation.
+    /// Parse them before committing the new pose, including for unknown clips.
+    static func footAnimation(from reader: inout Reader) throws -> (id: UInt16, flags: UInt16) {
+        if try reader.bit() {
+            _ = try reader.integer(2)
+            _ = try reader.vector()
+        }
+        guard try reader.bit() else { return (0, 0) }
+        return (UInt16(try reader.integer(2)), UInt16(try reader.integer(2)))
+    }
+
     struct Foot {
         var position: SIMD3<Float>;var heading: Float;var velocity=SIMD3<Float>.zero
         var health:UInt8=100,armour:UInt8=0,weapon:UInt8=0,action:UInt8=0

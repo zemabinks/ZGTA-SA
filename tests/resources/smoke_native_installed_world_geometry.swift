@@ -222,6 +222,46 @@ private struct EncodedFrame {
 }
 
 @main private struct WorldGeometrySmoke {
+    static func checkStockSpawnJump(_ region: NativeISORegionInstallation.Region) throws {
+        let start = SIMD3<Float>(1958.378, 1343.157, 14.387187)
+        guard let physics = SwiftRapierWorld(gravity: SIMD3(0,-20,0)),
+              let actor = NativeCharacterController(world: physics) else { throw Failure.check("No walking physics") }
+        let section = try NativeInstalledSectionCollision(world: physics, instances: region.instances,
+            sourceSlots: region.sourceSlots, collisions: region.collisions, collisionPages: region.collisionPages,
+            walkingAreas: region.cells.map { ($0.center, $0.radius) },
+            usesAuthoredFootprintCoverage: region.hasCompleteExteriorReceipts, streamingNear: start)
+        let excluded: Set<UInt64> = [actor.queries.walker, actor.queries.probe]
+        try require(physics.step() && section.floorBelow(start, excluding: excluded) != nil,
+                    "Requires the installed original Las Venturas stock spawn")
+        actor.motor.usesClassicJumpCollision = true
+        // Walk up to the actual low collider on model 8393. Starting a few
+        // millimetres clear of it can make the original failing sweep pass.
+        for stride: Float in [0.04, 0.05, 0.06, 0.07] {
+            actor.reset(feet: start, grounded: true)
+            for _ in 0..<150 {
+                let frame = actor.update(delta: 1.0/60, displacement: SIMD3(0,-stride,0), geometryReady: true)
+                if !frame.grounded || frame.feet.y < 1339.5 { break }
+            }
+            let feet = actor.state.feet
+            try require(actor.state.grounded && abs(feet.y - 1339.607) < 0.02 &&
+                        actor.hasJumpClearance(feet: feet), "Original launch position or clearance changed")
+            let jump = actor.update(delta: 1.0/60, displacement: SIMD3(0,-5.0/60,0), jump: 6.07, geometryReady: true)
+            try require(!jump.grounded && jump.feet.z > feet.z + 0.05, "Low side contact cancelled upward takeoff")
+        }
+        // Repeat under an actual solid ceiling. No upward sweep may go through it.
+        actor.reset(feet: start, grounded: true)
+        let ceiling = SwiftRapierWorld.gtaToRapier(start) + SIMD3(0,1.88,0)
+        guard let box = physics.addBox(halfExtents: SIMD3(2,0.06,2), position: ceiling) else {
+            throw Failure.check("Ceiling fixture")
+        }
+        defer { physics.removeCollider(box) }
+        try require(physics.step() && !actor.hasJumpClearance(feet: start), "Overhead clearance admitted a solid ceiling")
+        for tick in 0..<60 {
+            let frame = actor.update(delta: 1.0/60, displacement: SIMD3(0,-0.01,0), jump: tick == 0 ? 6.07 : 0, geometryReady: true)
+            try require(frame.feet.z < start.z + 0.12, "Walker passed through the ceiling")
+        }
+    }
+
     static func checkRayCoverage(_ region: NativeISORegionInstallation.Region) throws {
         guard let physics = SwiftRapierWorld(gravity: .zero) else { throw Failure.check("No Rapier world") }
         func coverage(_ areas: [NativeInstalledSectionCollision.SpawnArea]) throws -> NativeInstalledSectionCollision {
@@ -250,6 +290,10 @@ private struct EncodedFrame {
               let south = region.cells.min(by: { $0.center.y < $1.center.y })?.center,
               let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {
             throw Failure.check("Requires reopened authentic original cells and a working Metal device")
+        }
+        if CommandLine.arguments.contains("--stock-spawn-jump") {
+            try checkStockSpawnJump(region)
+            print("PASS original stock spawn takeoff and solid ceiling")
         }
         try checkRayCoverage(region)
         if paging {
