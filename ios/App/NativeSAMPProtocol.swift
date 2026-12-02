@@ -180,15 +180,31 @@ enum NativeSAMPProtocol {
         }
     }
 
-    /// The server writes the optional surfing ID and offset before animation.
-    /// Parse them before committing the new pose, including for unknown clips.
-    static func footAnimation(from reader: inout Reader) throws -> (id: UInt16, flags: UInt16) {
-        if try reader.bit() {
-            _ = try reader.integer(2)
-            _ = try reader.vector()
+    /// Legacy offsets are world-axis differences from the vehicle model root.
+    /// open.mp core.hpp foot sync and NPC/npc.cpp both use vehicle position + offset.
+    struct FootSupport: Equatable {
+        let id: UInt16
+        let offset: SIMD3<Float>
+        var vehicleID: UInt16? { (1..<2000).contains(id) ? id : nil }
+
+        func root(vehicleRoot: SIMD3<Float>) -> SIMD3<Float>? {
+            let result = vehicleRoot + offset
+            return result.x.isFinite && result.y.isFinite && result.z.isFinite ? result : nil
         }
-        guard try reader.bit() else { return (0, 0) }
-        return (UInt16(try reader.integer(2)), UInt16(try reader.integer(2)))
+    }
+
+    /// Parse the entire optional tail before committing a new live player pose.
+    static func footExtras(from reader: inout Reader) throws -> (animation: (id: UInt16, flags: UInt16), support: FootSupport?) {
+        let support: FootSupport?
+        if try reader.bit() {
+            support = FootSupport(id: UInt16(try reader.integer(2)), offset: try reader.vector())
+        } else {
+            support = nil
+        }
+        let animation: (UInt16, UInt16)
+        if try reader.bit() { animation = (UInt16(try reader.integer(2)), UInt16(try reader.integer(2))) }
+        else { animation = (0, 0) }
+        return (animation, support)
     }
 
     struct Foot {

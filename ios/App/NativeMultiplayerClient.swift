@@ -130,6 +130,7 @@ struct RemotePlayer {
     /// Stock in-car sync sends the driver's stick position, not a measured wheel angle.
     var legacySteering: NativeSAMPProtocol.SteeringSample?
     var legacyAirClip: String?
+    var legacyFootSupport: NativeSAMPProtocol.FootSupport?
     var swimState:Int { let base=action&63;return (10...16).contains(base) ? base-9:0 }
     var burning:Bool {action&64 != 0}
 }

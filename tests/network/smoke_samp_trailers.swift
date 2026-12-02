@@ -13,11 +13,12 @@ func exercise(_ version: NativeSAMPProtocol.Version, towTruck: Bool) throws -> [
     let driverName = (towTruck ? "TowHook_" : "TowDriver_") + profile
     let driver = NativeSAMPClient(address: address, nickname: driverName, version: version, installationID: installation)
     let observer = NativeSAMPClient(address: address, nickname: "TowViewer_" + profile, version: version, installationID: installation)
-    let input = NativeSAMPWorldConnection(client: driver, vehicleCoordinates: coordinates)
     let skins = try NativeSAMPSkinCatalog(installedModels: [7: "male01"])
+    let input = NativeSAMPWorldConnection(client: driver, vehicleCoordinates: coordinates, skinCatalog: skins)
     let view = NativeSAMPWorldConnection(client: observer, vehicleCoordinates: coordinates, skinCatalog: skins)
     var rows = [RemoteVehicle](), phase = "stream both original models"
-    var players = [RemotePlayer]()
+    var players = [RemotePlayer](), roofPlayers = [RemotePlayer]()
+    input.onPlayers = { roofPlayers = $0 }
     view.onPlayers = { players = $0 }
     var errors = [String]()
     driver.onStatus = { errors.append($0) }; observer.onStatus = { errors.append($0) }
@@ -32,6 +33,7 @@ func exercise(_ version: NativeSAMPProtocol.Version, towTruck: Bool) throws -> [
     let foot = NativeSAMPProtocol.Foot(position: SIMD3(1510,-1720,13.5), heading: 0)
     var tick = -Double.infinity, driving = false
     var submit: () -> Void = {}
+    var submitObserver: () -> Void = { _ = observer.sendFoot(foot) }
     func until(_ predicate: () -> Bool) throws {
         let end = ProcessInfo.processInfo.systemUptime + 16
         while !predicate() && ProcessInfo.processInfo.systemUptime < end {
@@ -39,7 +41,7 @@ func exercise(_ version: NativeSAMPProtocol.Version, towTruck: Bool) throws -> [
             let now = ProcessInfo.processInfo.systemUptime
             if now-tick > 0.07 {
                 if !driving { _ = driver.sendFoot(foot) }
-                _ = observer.sendFoot(foot); submit(); tick = now
+                submitObserver(); submit(); tick = now
             }
             RunLoop.current.run(until: Date().addingTimeInterval(0.004))
         }
@@ -105,6 +107,45 @@ func exercise(_ version: NativeSAMPProtocol.Version, towTruck: Bool) throws -> [
     }
     var result: [String: Any] = ["observedReverseAndInputRelease":true,"driverExitReleasedControl":true,"profile":profile,"cab":cab.model,"trailer":trailer.model,"observedMetres":8,"scriptedAttachDetach":true,"driverAttachDetach":true]
     if !towTruck {
+        phase = "vehicle roof attachment"
+        guard driver.enterVehicle(cab.id) else { throw TrailerTestFailure(description: "Roof test cab unavailable") }
+        driving = true
+        let roofOffset = SIMD3<Float>(0.3,-0.4,1.7)
+        var vehicleRoot = cab.position
+        let cabRotation = try NativeSAMPVehicleCoordinates.rotation(heading: 1.2, pitch: 0.3, roll: -0.2)
+        submit = {
+            let at = try! coordinates.body(vehicleRoot, model: cab.model, rotation: cabRotation)
+            _ = input.send(["t":"me","driving":true,"vehicle":String(cab.id),
+                            "x":at.x,"y":at.y,"z":at.z,"rotation":[cabRotation.x,cabRotation.y,cabRotation.z,cabRotation.w],
+                            "health":1000,"life":100])
+        }
+        try until { driver.localID.flatMap { observer.players[$0]?.vehicle } == cab.id }
+        submitObserver = {
+            let at = NativeSAMPPedCoordinates.feet(vehicleRoot + roofOffset)
+            _ = view.send(["t":"me","x":at.x,"y":at.y,"z":at.z,"health":100,"vx":12,
+                           "on":["v":String(cab.id),"x":0,"y":0,"z":0]])
+        }
+        func roofRider() -> RemotePlayer? { roofPlayers.first { $0.name == "TowViewer_" + profile } }
+        func attached() -> Bool {
+            guard let rider = roofRider(), rider.supportVehicleID == String(cab.id),
+                  let offset = rider.legacyFootSupport?.offset else { return false }
+            return rider.movementRatio == 0 && simd_distance(offset,roofOffset)<0.001 && simd_distance(rider.position,NativeSAMPPedCoordinates.feet(vehicleRoot+roofOffset))<0.001
+        }
+        try until(attached)
+        phase = "moving roof and unrotated stock offset"
+        vehicleRoot += SIMD3(8,3,1)
+        try until(attached)
+        phase = "roof jump releases support"
+        submitObserver = {
+            let at = NativeSAMPPedCoordinates.feet(vehicleRoot+roofOffset)+SIMD3(0,0,2)
+            _ = view.send(["t":"me","x":at.x,"y":at.y,"z":at.z,"health":100,"anim":"ped/jump_glide/l/1"])
+        }
+        try until { roofRider().map { $0.supportVehicleID == nil && $0.legacyAirClip == "ped/jump_glide/l/1" } ?? false }
+        result["observedRoofAttachMoveRelease"] = true
+        // Resume ordinary foot updates before reusing the observer for emergency signals.
+        submitObserver = { _ = observer.sendFoot(foot) }
+        submit = {}; driving = false
+        try until { driver.localID.flatMap { observer.players[$0]?.occupancy } == .onFoot }
         phase = "police car entry"
         guard let police = driver.vehicles.values.first(where: { $0.model == 596 }),
               driver.enterVehicle(police.id) else { throw TrailerTestFailure(description: "Police car unavailable") }

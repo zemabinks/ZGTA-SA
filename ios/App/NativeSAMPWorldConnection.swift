@@ -260,6 +260,13 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 // SA-MP special action 1 is a detected on-foot duck. Other SA-MP
                 // action numbers have different meanings in the browser protocol.
                 row.crouching = vehicleID == nil && p.action == 1
+                if vehicleID == nil, !p.serverReportedDeath, p.health > 0, p.action != 2,
+                   let support = p.footSupport, let id = support.vehicleID, self.client.vehicles[id] != nil {
+                    row.supportVehicleID = String(id)
+                    row.legacyFootSupport = support
+                    // Carry motion belongs to the platform. A stationary rider keeps the idle pose.
+                    if p.footAxes == .zero { row.movementRatio = 0 }
+                }
                 // Stock sync identifies a worn jetpack but has no nozzle or thrust state.
                 // Use the ordinary equipped pose and keep the peer's transmitted motion.
                 if vehicleID == nil, !p.serverReportedDeath, p.health > 0, p.action == 2 {
@@ -480,6 +487,12 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
             var foot=NativeSAMPProtocol.Foot(position:NativeSAMPPedCoordinates.root(position),heading:-number("heading"));foot.velocity=velocity;foot.health=byte("health");foot.armour=byte("armour");foot.weapon=byte("weapon");foot.keys=keys;foot.lr=lr;foot.ud=ud;foot.specialKeys=special
             if let air = NativeSAMPProtocol.AirAnimation(clip: message["anim"] as? String) {
                 foot.animation = air.rawValue
+            }
+            if foot.health > 0, !(60...62).contains((message["act"] as? Int ?? 0) & 63),
+               let support = message["on"] as? [String: Any], let text = support["v"] as? String,
+               let id = UInt16(text), (1..<2000).contains(id), let vehicle = client.vehicles[id] {
+                foot.support = id
+                foot.supportOffset = foot.position - vehicle.position
             }
             if message["crouch"]as?Bool==true{foot.action=1}
             if (60...62).contains((message["act"]as?Int ?? 0)&63){foot.action=2}

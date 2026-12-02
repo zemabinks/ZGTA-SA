@@ -88,7 +88,12 @@ def main():
     generated=generated.replace('// RENDER_VEHICLE_INPUT',mapping).replace('// AIRBORNE_AXES','return '+air)
     condition='        if airbornePad != .zero &&' if 'var airbornePadControl:' in dynamics else '        if input.pad &&'
     airborne=('let airbornePad=input.airbornePadControl\n' if 'var airbornePadControl:' in dynamics else '')+method(dynamics,condition)
-    curve='\n'.join(next(line for line in dynamics.splitlines() if line.strip().startswith(x)) for x in ('steeringInput = Self.clamp(steeringInput +', 'steering = table.lock * Double.pi / 180 *'))
+    response = 'steering = table.lock * Double.pi / 180 *'
+    if 'steering = configuration.steeringAngle(' in dynamics:
+        response = 'steering = configuration.steeringAngle('
+        configuration = 'struct Configuration { let kind="car"; let table=(model:400,lock:30.0)\n'+method(dynamics,'func steeringAngle(')+'\n}'
+        generated = generated.replace('struct Configuration { let kind="car" }', configuration)
+    curve='\n'.join(next(line for line in dynamics.splitlines() if line.strip().startswith(x)) for x in ('steeringInput = Self.clamp(steeringInput +', response))
     generated=generated.replace('// ACTUAL_CAR_RESPONSE',curve+'\n'+airborne)
     body='''
     func poll(milliseconds:Double=0) -> PollFrame {

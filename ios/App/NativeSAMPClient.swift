@@ -36,6 +36,8 @@ final class NativeSAMPClient {
         var driverSteering: NativeSAMPProtocol.SteeringSample?
         var driverSignals = 0
         var forwardSpeed: Float = 0
+        var footSupport: NativeSAMPProtocol.FootSupport?
+        var footAxes = SIMD2<Int16>.zero
         var footKeys: UInt16 = 0
         var footAnimation: (id: UInt16, flags: UInt16) = (0, 0)
         var cameraFront: SIMD3<Float>?
@@ -581,6 +583,7 @@ final class NativeSAMPClient {
             if lastQueuedCar?.id == id { lastQueuedCar = nil }
             vehicles.removeValue(forKey: id)
             for (playerID, player) in players {
+                if player.footSupport?.vehicleID == id { players[playerID]?.footSupport = nil }
                 switch player.occupancy {
                 case .driving(id), .seated(id, _):
                     players[playerID]?.occupancy = .awaitingPosition
@@ -596,10 +599,14 @@ final class NativeSAMPClient {
     private func remoteFoot(_ data:Data)throws{
         var r=try NativeSAMPProtocol.Reader(data);_=try r.integer(1);let id=UInt16(try r.integer(2))
         guard var player = players[id], !player.serverReportedDeath else { return }
-        for _ in 0..<2{if try r.bit(){_=try r.integer(2)}}
+        let sideways = try r.bit() ? Int16(bitPattern: UInt16(r.integer(2))) : 0
+        let forward = try r.bit() ? Int16(bitPattern: UInt16(r.integer(2))) : 0
         let keys=UInt16(try r.integer(2));let point=try r.vector(),q=try r.quaternion(),hp=try r.integer(1),weapon=Int(try r.integer(1))&63,action=Int(try r.integer(1)),velocity=try r.compressedVector()
         if player.occupancy != .onFoot { player.cameraFront = nil; player.lookPitch = 0 }
-        player.footAnimation = try NativeSAMPProtocol.footAnimation(from: &r)
+        let extras = try NativeSAMPProtocol.footExtras(from: &r)
+        player.footAnimation = extras.animation
+        player.footSupport = extras.support
+        player.footAxes = SIMD2(sideways, forward)
         player.footKeys = keys
         player.position=point
         let angles=NativeSAMPProtocol.nativeAngles(q);player.heading=angles.heading;player.pitch=angles.pitch;player.roll=angles.roll
@@ -629,6 +636,7 @@ final class NativeSAMPClient {
         let time = ProcessInfo.processInfo.systemUptime
         let axis = min(1, max(-1, Float(steering) / 128))
         let previous = player.vehicle == vehicleID ? player.driverSteering : nil
+        player.footSupport = nil
         player.driverSteering = previous?.updating(to: axis, at: time) ?? .init(start: axis, target: axis, changedAt: time)
         player.driverSignals = (keys & 2 == 0 ? 0 : 1) | (siren ? 2 : 0)
         player.occupancy = vehicles[vehicleID] == nil ? .awaitingPosition : .driving(vehicle: vehicleID)
@@ -645,6 +653,7 @@ final class NativeSAMPClient {
     private func remotePassenger(_ data: Data) throws {
         let frame = try NativeSAMPProtocol.remotePassenger(data)
         guard var player = players[frame.playerID], !player.serverReportedDeath else { return }
+        player.footSupport = nil
         player.position = frame.position
         player.health = frame.health
         player.armour = frame.armour

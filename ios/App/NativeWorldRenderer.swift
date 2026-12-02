@@ -6130,6 +6130,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if driving,currentVehicleID==id,groundVehicle?.active==true {transform=groundVehicle?.modelTransform}
         else{transform=groundVehicle?.otherVehicle(id)?.transform}
         guard let transform else{return nil}
+        if let legacy = player.legacyFootSupport {
+            return legacy.root(vehicleRoot: SIMD3(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z))
+                .map(NativeSAMPPedCoordinates.feet)
+        }
         let at=transform*SIMD4(player.supportOffset,1)
         return SIMD3(at.x,at.y,at.z)
     }

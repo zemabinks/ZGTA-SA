@@ -5,13 +5,22 @@ var checks=0
 func check(_ value:@autoclosure()->Bool,_ message:String){checks+=1;precondition(value(),message)}
 func payload(_ fill:(inout NativeSAMPProtocol.Writer)->Void)->NativeSAMPProtocol.Writer{var w=NativeSAMPProtocol.Writer();fill(&w);return w}
 func rpc(_ client:NativeSAMPClient,_ id:UInt8,_ fill:(inout NativeSAMPProtocol.Writer)->Void)throws{try client.receive(NativeSAMPProtocol.rpc(id,payload(fill)))}
-func remoteFoot(_ id:UInt16,_ point:SIMD3<Float>,action:UInt32=0,keys:UInt16=0,animation:UInt16?=nil,surfing:Bool=false)->Data{
+func remoteFoot(_ id:UInt16,_ point:SIMD3<Float>,action:UInt32=0,keys:UInt16=0,animation:UInt16?=nil,surfing:Bool=false,supportID:UInt16=17,supportOffset:SIMD3<Float>=SIMD3(0,0,1.5),velocity:SIMD3<Float> = .zero,axes:SIMD2<Int16> = .zero)->Data{
     var w=NativeSAMPProtocol.Writer();w.integer(207,size:1);w.integer(UInt32(id),size:2)
-    w.bit(false);w.bit(false);w.integer(UInt32(keys),size:2);w.vector(point)
+    for axis in [axes.x, axes.y] {
+        w.bit(axis != 0)
+        if axis != 0 { w.integer(UInt32(UInt16(bitPattern: axis)), size: 2) }
+    }
+    w.integer(UInt32(keys),size:2);w.vector(point)
     for _ in 0..<4{w.bit(false)};for _ in 0..<3{w.integer(0,size:2)}
-    w.integer(255,size:1);w.integer(24,size:1);w.integer(action,size:1);w.float(0)
+    w.integer(255,size:1);w.integer(24,size:1);w.integer(action,size:1)
+    let length = sqrt(velocity.x*velocity.x + velocity.y*velocity.y + velocity.z*velocity.z)
+    w.float(length)
+    if length > 0.00001 {
+        for i in 0..<3 { w.integer(UInt32(((velocity[i]/length+1)*32767.5).rounded()),size:2) }
+    }
     w.bit(surfing)
-    if surfing { w.integer(17,size:2);w.vector(SIMD3(0,0,1.5)) }
+    if surfing { w.integer(UInt32(supportID),size:2);w.vector(supportOffset) }
     w.bit(animation != nil)
     if let animation { w.integer(UInt32(animation),size:2);w.integer(0x1234,size:2) }
     return w.data
@@ -101,6 +110,38 @@ do {
             w.integer(1,size:2); w.integer(411,size:4); w.vector(SIMD3(104,205,306)); w.float(0)
             w.integer(1,size:1); w.integer(1,size:1); w.float(900)
         }
+        let roofOffset = SIMD3<Float>(2,-3,1.5)
+        for id: UInt16 in [1, 0, 2001, .max] {
+            try client.receive(remoteFoot(17,SIMD3(104,205,310),animation:1195,surfing:true,supportID:id,supportOffset:roofOffset,velocity:SIMD3(0.3,0,0)))
+            check(visible.first?.supportVehicleID == (id == 1 ? "1" : nil), "Object or absent vehicle surfing became a native car attachment")
+            check(id != 1 || visible.first?.movementRatio == 0, "A stationary roof rider started running with the platform")
+            check(id != 1 || visible.first?.legacyFootSupport?.offset == roofOffset, "Stock world-axis support offset was rotated or discarded")
+            check(client.players[17]?.footAnimation.id == 1195, "The support tail hid the following animation")
+        }
+        try client.receive(remoteFoot(17,SIMD3(104,205,310),animation:1195,surfing:true,supportID:1,supportOffset:roofOffset))
+        try client.receive(remoteFoot(17,SIMD3(104,205,310),surfing:true,supportID:1,supportOffset:roofOffset,velocity:SIMD3(0.3,0,0),axes:SIMD2(-128,64)))
+        check(client.players[17]?.footAxes == SIMD2(-128,64) && (visible.first?.movementRatio ?? 0)>0,
+              "Roof movement discarded its signed stick axes")
+        let retained = client.players[17]?.footSupport
+        do {
+            try client.receive(Data(remoteFoot(17,SIMD3(114,215,320),animation:1195,surfing:true,supportID:1,supportOffset:roofOffset+SIMD3(1,1,1)).dropLast(2)))
+            preconditionFailure("Incomplete support animation accepted")
+        } catch NativeSAMPProtocol.Error.truncated {}
+        check(client.players[17]?.footSupport == retained && visible.first?.position == SIMD3(104,205,309),
+              "Partial optional tail changed the attachment or live feet")
+        check(retained?.root(vehicleRoot: SIMD3(108,210,312)) == SIMD3(110,207,313.5), "Stock support is a world-axis offset")
+        try client.receive(remoteFoot(17,SIMD3(104,205,310),action:2,surfing:true,supportID:1))
+        check(visible.first?.supportVehicleID == nil, "A flying jetpack stayed stuck to a vehicle")
+        try client.receive(remoteFoot(17,SIMD3(104,205,310),surfing:true,supportID:1))
+        try rpc(client,165) { $0.integer(1,size:2) }
+        check(client.players[17]?.footSupport == nil && visible.first?.supportVehicleID == nil, "A removed vehicle retained its roof passenger")
+        try rpc(client,164) { w in
+            w.integer(1,size:2); w.integer(411,size:4); w.vector(SIMD3(104,205,306)); w.float(0)
+            w.integer(1,size:1); w.integer(1,size:1); w.float(900)
+        }
+        check(visible.first?.supportVehicleID == nil, "A reused vehicle ID acquired an obsolete roof passenger")
+        try client.receive(remoteFoot(17,SIMD3(104,205,310)))
+        check(client.players[17]?.footSupport == nil, "A plain foot update retained surfing")
         let carPoint = SIMD3<Float>(104,205,306)
         let straight = NativeSAMPProtocol.SteeringSample(start: 0, target: 0, changedAt: 0)
         let turning = straight.updating(to: 1, at: 2)
