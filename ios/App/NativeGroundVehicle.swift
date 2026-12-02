@@ -607,6 +607,9 @@ final class NativeGroundVehicle {
         return SwiftRapierWorld.rapierToGTA(SIMD3<Float>(feet))
     }
     func modelOrigin(_ model: String) -> Float? { definitions[model].map { Float($0.configuration.origin) } }
+    func stockSteeringPose(model: String, axis: Float, forwardSpeed: Float) -> Double {
+        definitions[model]?.configuration.stockSteeringPose(axis: axis, forwardSpeed: forwardSpeed) ?? 0
+    }
     func modelLength(_ model:String)->Double? {definitions[model]?.length}
     func chassisShapes(_ model:UInt16)->[Definition.Shape]? {definitions[String(model)]?.chassis}
     /// Query another peer's existing chassis without acquiring or parking it.

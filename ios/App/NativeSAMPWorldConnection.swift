@@ -243,7 +243,9 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 let code = passengerSeat == nil
                     ? vehicle.map { "\($0.model).\($0.colors[0]).\($0.colors[1]).0." } ?? "s\(skin)"
                     : "s\(skin)"
-                let speed=sqrt(p.velocity.x*p.velocity.x+p.velocity.y*p.velocity.y)
+                let footSpeed = hypot(p.velocity.x, p.velocity.y)
+                let driving = p.vehicle != nil
+                let speed = driving ? p.forwardSpeed : footSpeed
                 let position:SIMD3<Float>
                 let heading = passengerSeat == nil ? p.heading : vehicle?.heading ?? p.heading
                 let pitch = passengerSeat == nil ? p.pitch : vehicle?.pitch ?? p.pitch
@@ -254,7 +256,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                                                                 heading: heading, pitch: pitch, roll: roll) else { return nil }
                     position = body
                 }else{position=NativeSAMPPedCoordinates.feet(p.position)}
-                var row = RemotePlayer(id:String(p.id),name:p.name,position:position,code:code,heading:heading,pitch:pitch,roll:roll,speed:speed,steer:0,skin:skin,animation:speed>0.15 ? "run_player/l/1":"idle_stance/l/1",animationStarted:ProcessInfo.processInfo.systemUptime,weapon:p.weapon,vehicleID:p.vehicle.map(String.init),vehicleHealth:vehicle.map{Int(max(0,min(1000,$0.health)))} ?? 1000,movementRatio:min(3,speed/2),velocity:p.velocity,packetReceivedAt:p.receivedAt,life:Double(p.health),armour:Double(p.armour))
+                var row = RemotePlayer(id:String(p.id),name:p.name,position:position,code:code,heading:heading,pitch:pitch,roll:roll,speed:speed,steer:0,skin:skin,animation:speed>0.15 ? "run_player/l/1":"idle_stance/l/1",animationStarted:ProcessInfo.processInfo.systemUptime,weapon:p.weapon,vehicleID:p.vehicle.map(String.init),vehicleHealth:vehicle.map{Int(max(0,min(1000,$0.health)))} ?? 1000,movementRatio:min(3,footSpeed/2),velocity:p.velocity,packetReceivedAt:p.receivedAt,life:Double(p.health),armour:Double(p.armour))
                 // SA-MP special action 1 is a detected on-foot duck. Other SA-MP
                 // action numbers have different meanings in the browser protocol.
                 row.crouching = vehicleID == nil && p.action == 1
@@ -268,6 +270,10 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                     row.airborne = true
                     row.legacyAirClip = air.clip
                 }
+                if driving {
+                    row.horn = p.driverSignals
+                    row.legacySteering = p.driverSteering
+                }
                 row.weaponSkills = p.weaponSkills
                 row.aim = p.aimPitch
                 row.legacyAimYaw = p.aimYaw
@@ -279,6 +285,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 }
                 return row
             };self.onPlayers?(rows)
+            self.flushServerEnter()
         }
         client.onVehicles = { [weak self] values in
             guard let self else{return}
@@ -299,7 +306,6 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 self.trailerRevision += 1
                 self.onEvent?(["t":"sampTrailers","links":links,"revision":self.trailerRevision,"generation":self.client.gameplayGeneration])
             }
-            self.client.onPlayers?(self.client.players.values.sorted{$0.id<$1.id});self.flushServerEnter()
         }
     }
     private func nativeVehiclePosition(_ root:SIMD3<Float>,model:Int,heading:Float,pitch:Float,roll:Float)->SIMD3<Float>? {

@@ -268,6 +268,23 @@ enum NativeSAMPProtocol {
         return kit
     }
 
+    struct SteeringSample {
+        let start: Float
+        let target: Float
+        let changedAt: Double
+
+        func value(at time: Double) -> Float {
+            // The local solver closes one fifth of the remaining gap per 20 ms tick.
+            let remaining = Float(pow(0.8, max(0, time - changedAt) * 50))
+            return target + (start - target) * remaining
+        }
+
+        func updating(to input: Float, at time: Double) -> Self {
+            if target == input { return self }
+            return Self(start: value(at: time), target: input, changedAt: time)
+        }
+    }
+
     struct Car {
         var id:UInt16;var position:SIMD3<Float>;var quaternion:SIMD4<Float>
         var velocity=SIMD3<Float>.zero;var health:Float=1000

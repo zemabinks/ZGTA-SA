@@ -127,6 +127,8 @@ struct RemotePlayer {
     var weaponSkills: [UInt16] = []
     /// Present only for legacy sync, whose camera direction arrives separately from movement.
     var legacyAimYaw: Float?
+    /// Stock in-car sync sends the driver's stick position, not a measured wheel angle.
+    var legacySteering: NativeSAMPProtocol.SteeringSample?
     var legacyAirClip: String?
     var swimState:Int { let base=action&63;return (10...16).contains(base) ? base-9:0 }
     var burning:Bool {action&64 != 0}

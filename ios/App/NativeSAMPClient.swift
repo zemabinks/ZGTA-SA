@@ -33,6 +33,9 @@ final class NativeSAMPClient {
         var heading: Float = 0, pitch: Float = 0, roll: Float = 0
         var health = 100, armour = 0, weapon = 0
         var weaponSkills = NativeSAMPProtocol.defaultWeaponSkills
+        var driverSteering: NativeSAMPProtocol.SteeringSample?
+        var driverSignals = 0
+        var forwardSpeed: Float = 0
         var footKeys: UInt16 = 0
         var footAnimation: (id: UInt16, flags: UInt16) = (0, 0)
         var cameraFront: SIMD3<Float>?
@@ -338,15 +341,24 @@ final class NativeSAMPClient {
         if wasPiloting { publishedVehicles() }
         return true
     }
-    private func publishedPlayers(releasedDriverOf cab: UInt16? = nil) {
-        onPlayers?(players.keys.sorted().compactMap { players[$0] })
+    private func publishAfterLeavingCab(_ cab: UInt16?) {
         if let cab, vehicles[cab]?.trailerID != nil {
-            // A foot, passenger or departure event can end remote trailer
-            // control without changing the parked hitch on the server.
+            // Leaving a cab changes the hitch and its driver's presentation together.
             publishedVehicles()
+        } else {
+            publishedPlayers()
         }
     }
-    private func publishedVehicles(){onVehicles?(vehicles.keys.sorted().compactMap{vehicles[$0]})}
+    private func publishedPlayers() {
+        onPlayers?(players.keys.sorted().compactMap { players[$0] })
+    }
+    private func publishedVehicles() {
+        let generation = gameplayGeneration
+        onVehicles?(vehicles.keys.sorted().compactMap { vehicles[$0] })
+        guard gameplayGeneration == generation else { return }
+        // Passenger and driver poses depend on the updated vehicle snapshot.
+        publishedPlayers()
+    }
     private func receive(_ data:Data)throws{
         guard let tag=data.first else{return}
         switch tag{
@@ -430,7 +442,6 @@ final class NativeSAMPClient {
             gravity=intro.gravity;publishGameplay(.gravity(intro.gravity))
             guard gameplayGeneration==epoch else{return};onLocalIdentity?(intro.id)
             guard gameplayGeneration==epoch else{return};onLocalWeaponSkills?(localWeaponSkills)
-            guard gameplayGeneration==epoch else{return};publishedPlayers()
             guard gameplayGeneration==epoch else{return};publishedVehicles()
             guard gameplayGeneration==epoch else{return};setState(.selecting)
             guard gameplayGeneration==epoch else{return};roster[intro.id]=nickname;onRoster?(roster)
@@ -503,7 +514,7 @@ final class NativeSAMPClient {
             roster.removeValue(forKey: id)
             let formerCab = players.removeValue(forKey: id)?.vehicle
             onRoster?(roster)
-            publishedPlayers(releasedDriverOf: formerCab)
+            publishAfterLeavingCab(formerCab)
         case 32:
             let id=UInt16(try r.integer(2));_=try r.integer(1);let skin=Int(try r.integer(4));let custom=version == .dl ? Int(Int32(bitPattern:try r.integer(4))):nil
             let point=try r.vector(),angle=try r.float();_=try r.integer(4)
@@ -515,11 +526,11 @@ final class NativeSAMPClient {
             player.heading = -angle * .pi / 180
             player.receivedAt = ProcessInfo.processInfo.systemUptime
             let formerCab = players.updateValue(player, forKey: id)?.vehicle
-            publishedPlayers(releasedDriverOf: formerCab)
+            publishAfterLeavingCab(formerCab)
         case 163:
             let id = UInt16(try r.integer(2))
             let formerCab = players.removeValue(forKey: id)?.vehicle
-            publishedPlayers(releasedDriverOf: formerCab)
+            publishAfterLeavingCab(formerCab)
         case 166:
             let id = UInt16(try r.integer(2))
             guard var player = players[id], !player.serverReportedDeath else { return }
@@ -539,7 +550,7 @@ final class NativeSAMPClient {
             player.roll = 0
             player.receivedAt = ProcessInfo.processInfo.systemUptime
             let formerCab = players.updateValue(player, forKey: id)?.vehicle
-            publishedPlayers(releasedDriverOf: formerCab)
+            publishAfterLeavingCab(formerCab)
         case 153:
             let id=try r.integer(version == .dl ? 2:4),skin=Int(try r.integer(4));let raw=version == .dl ? Int(Int32(bitPattern:try r.integer(4))):nil
             let custom=raw.flatMap{(20001...30000).contains($0) ? $0:nil}
@@ -596,29 +607,39 @@ final class NativeSAMPClient {
         player.health=life(hp>>4);player.armour=life(hp&15);player.weapon=weapon;player.action=action;player.velocity=velocity*50;player.occupancy = .onFoot
         player.receivedAt=ProcessInfo.processInfo.systemUptime
         let formerCab = players.updateValue(player, forKey: id)?.vehicle
-        publishedPlayers(releasedDriverOf: formerCab)
+        publishAfterLeavingCab(formerCab)
     }
     private func remoteCar(_ data:Data)throws{
         var r=try NativeSAMPProtocol.Reader(data);_=try r.integer(1);let playerID=UInt16(try r.integer(2)),vehicleID=UInt16(try r.integer(2))
         guard var player = players[playerID], !player.serverReportedDeath else { return }
-        for _ in 0..<3{_=try r.integer(2)}
+        let steering = Int16(bitPattern: UInt16(try r.integer(2)))
+        _ = try r.integer(2) // Up/down axis
+        let keys = try r.integer(2)
         let q=try r.quaternion(),point=try r.vector(),velocity=try r.compressedVector(),hp=try r.integer(2),life=try r.integer(1),weapon=Int(try r.integer(1))&63
-        _ = try r.bit() // siren
+        let siren = try r.bit()
         let gearRaised = try r.bit()
         let thrust: UInt32 = try r.bit() ? r.integer(4) : 0
         let attached = try r.bit() ? UInt16(try r.integer(2)) : nil
         _ = setTrailer(attached, for: vehicleID)
         let angles=NativeSAMPProtocol.nativeAngles(q),heading=angles.heading
         player.position=point;player.heading=heading;player.pitch=angles.pitch;player.roll=angles.roll;player.velocity=velocity*50;player.weapon=weapon
+        // A vehicle's local +Y is forward in the stock GTA coordinate system.
+        let forward = SIMD3(sin(heading) * cos(angles.pitch), cos(heading) * cos(angles.pitch), sin(angles.pitch))
+        player.forwardSpeed = player.velocity.x * forward.x + player.velocity.y * forward.y + player.velocity.z * forward.z
+        let time = ProcessInfo.processInfo.systemUptime
+        let axis = min(1, max(-1, Float(steering) / 128))
+        let previous = player.vehicle == vehicleID ? player.driverSteering : nil
+        player.driverSteering = previous?.updating(to: axis, at: time) ?? .init(start: axis, target: axis, changedAt: time)
+        player.driverSignals = (keys & 2 == 0 ? 0 : 1) | (siren ? 2 : 0)
         player.occupancy = vehicles[vehicleID] == nil ? .awaitingPosition : .driving(vehicle: vehicleID)
         player.health=life>>4==15 ? 100:Int(life>>4)*7;player.armour=life&15==15 ? 100:Int(life&15)*7
-        player.receivedAt=ProcessInfo.processInfo.systemUptime;players[playerID]=player
+        player.receivedAt=time;players[playerID]=player
         if var vehicle=vehicles[vehicleID] {
             vehicle.position=point;vehicle.heading=heading;vehicle.pitch=angles.pitch;vehicle.roll=angles.roll;vehicle.health=Float(hp)
             vehicle.flightKit=NativeSAMPProtocol.flightKit(model:vehicle.model,gearRaised:gearRaised,thrust:thrust,previous:vehicle.flightKit)
             vehicles[vehicleID]=vehicle
         }
-        publishedPlayers();publishedVehicles()
+        publishedVehicles()
     }
 
     private func remotePassenger(_ data: Data) throws {
@@ -636,6 +657,6 @@ final class NativeSAMPClient {
         player.occupancy = vehicles[frame.vehicleID] == nil
             ? .awaitingPosition : .seated(vehicle: frame.vehicleID, seat: frame.seat)
         let formerCab = players.updateValue(player, forKey: frame.playerID)?.vehicle
-        publishedPlayers(releasedDriverOf: formerCab)
+        publishAfterLeavingCab(formerCab)
     }
 }

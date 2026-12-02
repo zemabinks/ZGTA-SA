@@ -66,6 +66,16 @@ final class NativeVehicleDynamics {
         var kind = "car"
         var hydraulics = false
         var nitro = false
+
+        func steeringAngle(input: Double, forwardSpeedPerTick: Double) -> Double {
+            let response = kind == "plane" ? input * max(1 - forwardSpeedPerTick, 0.1) : input * abs(input)
+            return table.lock * Double.pi / 180 * response
+        }
+
+        func stockSteeringPose(axis: Float, forwardSpeed: Float) -> Double {
+            // The local solver negates the stick. The wheel rig and driver pose negate its angle again.
+            return -steeringAngle(input: -Double(axis), forwardSpeedPerTick: Double(forwardSpeed) / 50)
+        }
     }
     struct BodyState {
         var position: Vector
@@ -565,7 +575,7 @@ final class NativeVehicleDynamics {
             if velocity > 0.35 { braking *= 0.5 }
             else if input.pedals == nil, braking == 0, abs(originalInput.throttle) < 10.0 / 255, simd_length(move) < 0.1 { braking = 0.5 }
         }
-        steering = table.lock * Double.pi / 180 * (configuration.kind == "plane" ? steeringInput * max(1 - velocity,0.1) : steeringInput * Swift.abs(steeringInput))
+        steering = configuration.steeringAngle(input: steeringInput, forwardSpeedPerTick: velocity)
         if flags & 64 != 0 {
             rearSteering = input.handbrake ? -steering + (rearSteering + steering) * pow(0.1, stepSize) : rearSteering * pow(0.9, stepSize)
         }

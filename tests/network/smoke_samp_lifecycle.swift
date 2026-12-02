@@ -16,10 +16,22 @@ func remoteFoot(_ id:UInt16,_ point:SIMD3<Float>,action:UInt32=0,keys:UInt16=0,a
     if let animation { w.integer(UInt32(animation),size:2);w.integer(0x1234,size:2) }
     return w.data
 }
-func remoteCar(_ id:UInt16,_ point:SIMD3<Float>)->Data{
-    var w=NativeSAMPProtocol.Writer();w.integer(200,size:1);w.integer(UInt32(id),size:2);w.integer(1,size:2)
-    for _ in 0..<3{w.integer(0,size:2)};for _ in 0..<4{w.bit(false)};for _ in 0..<3{w.integer(0,size:2)}
-    w.vector(point);w.float(0);w.integer(900,size:2);w.integer(255,size:1);w.integer(28,size:1);return w.data
+func remoteCar(_ id: UInt16, _ point: SIMD3<Float>, steering: Int16 = 0, keys: UInt16 = 0,
+               siren: Bool = false, velocity: SIMD3<Float> = .zero, rotation: SIMD4<Float> = SIMD4(1,0,0,0)) -> Data {
+    var w = NativeSAMPProtocol.Writer()
+    w.integer(200,size:1); w.integer(UInt32(id),size:2); w.integer(1,size:2)
+    w.integer(UInt32(UInt16(bitPattern:steering)),size:2); w.integer(0,size:2); w.integer(UInt32(keys),size:2)
+    for i in 0..<4 { w.bit(rotation[i] < 0) }
+    for i in 1..<4 { w.integer(UInt32((abs(rotation[i])*65535).rounded()),size:2) }
+    w.vector(point)
+    let length = sqrt(velocity.x*velocity.x + velocity.y*velocity.y + velocity.z*velocity.z)
+    w.float(length)
+    if length > 0.00001 {
+        for i in 0..<3 { w.integer(UInt32(((velocity[i]/length+1)*32767.5).rounded()),size:2) }
+    }
+    w.integer(900,size:2); w.integer(255,size:1); w.integer(28,size:1)
+    w.bit(siren); w.bit(false); w.bit(false); w.bit(false)
+    return w.data
 }
 func remotePassenger(seat: UInt8 = 2) -> Data {
     // Tag 211, player 22, vehicle 1, seat/cuffed/drive-by flags, packed
@@ -53,7 +65,8 @@ do {
                let foot = event["usesFootMarker"] as? Bool { remoteBullets.append((packet.player,packet.value,foot)) }
         }
         var visible: [RemotePlayer] = []
-        adapter.onPlayers = { visible = $0 }
+        var playerSnapshots = 0
+        adapter.onPlayers = { visible = $0; playerSnapshots += 1 }
         try rpc(client,32) { w in
             w.integer(17,size:2);w.integer(0,size:1);w.integer(105,size:4)
             if version == .dl { w.integer(0,size:4) }
@@ -84,6 +97,38 @@ do {
         check(visible.first?.action == 0 && visible.first?.crouching == true, "Jetpack attachment survived a change to crouch")
         try client.receive(remoteFoot(17,SIMD3(10,20,31)))
         check(visible.first?.action == 0 && visible.first?.crouching == false, "Remote equipment or crouch survived clearing special action")
+        try rpc(client,164) { w in
+            w.integer(1,size:2); w.integer(411,size:4); w.vector(SIMD3(104,205,306)); w.float(0)
+            w.integer(1,size:1); w.integer(1,size:1); w.float(900)
+        }
+        let carPoint = SIMD3<Float>(104,205,306)
+        let straight = NativeSAMPProtocol.SteeringSample(start: 0, target: 0, changedAt: 0)
+        let turning = straight.updating(to: 1, at: 2)
+        for hz in [30, 60, 120] {
+            var held = turning
+            for frame in 1...hz { held = held.updating(to: 1, at: 2 + Double(frame) / Double(hz)) }
+            check(held.changedAt == 2 && abs(held.value(at: 2.02) - 0.2) < 0.00001, "Repeated driver packets restarted steering")
+            let reverse = held.updating(to: -1, at: 2.02)
+            check(abs(reverse.value(at: 2.02) - 0.2) < 0.00001 && abs(reverse.value(at: 2.04) + 0.04) < 0.00001,
+                  "Steering reversal snapped or changed with the presentation rate")
+        }
+        let tilted = try NativeSAMPVehicleCoordinates.rotation(heading: .pi/2, pitch: .pi/6)
+        for flags in 0...3 {
+            let before = playerSnapshots
+            try client.receive(remoteCar(17,carPoint,steering:-64,keys:flags & 1 == 1 ? 2 : 0,
+                                         siren:flags & 2 != 0,velocity:SIMD3(0,0,-0.4),rotation:tilted))
+            check(playerSnapshots == before + 1, "A single driving packet must publish exactly one occupant snapshot")
+            let driver = visible.first
+            check(driver?.horn == flags && driver?.legacySteering?.target == -0.5, "Independent driver horn, siren or steering was lost")
+            check(abs((driver?.speed ?? 0) + 10) < 0.002, "Vehicle forward speed ignored its pitch or lost the sign")
+        }
+        try client.receive(remoteCar(17,carPoint,steering:128,velocity:SIMD3(0.25,0,0)))
+        check(abs(visible.first?.speed ?? 1) < 0.002 && visible.first?.legacySteering?.target == 1, "A sideways slide became forward motion")
+        try client.receive(remoteCar(17,carPoint,steering:-32768,keys:2,siren:true))
+        check(visible.first?.legacySteering?.target == -1, "Out-of-range steering reached the rider")
+        try client.receive(remoteFoot(17,carPoint,keys:2))
+        check(visible.first?.horn == 0 && visible.first?.legacySteering?.target == nil, "Driver controls leaked into on-foot presentation")
+        try client.receive(remoteFoot(17,SIMD3(10,20,31)))
         let expectedSkills: [UInt16] = [0,100,200,300,400,500,600,700,800,900,999]
         check(visible.first?.weaponSkills == expectedSkills, "Streamed player lost its server skills on the way to presentation")
         var changedSkills = expectedSkills

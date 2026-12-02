@@ -8270,7 +8270,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             guard let source=riderDefinitions?.models[model],let sourceSeat=source.seats.first,let place=sourceSeat.position else {continue}
             let animator=remoteRiderAnimations[player.id] ?? NativeRiderAnimation(duration:{ [weak self] in self?.skeletalLibrary?.duration(of:$0) })
             remoteRiderAnimations[player.id]=animator
-            var input=NativeRiderAnimation.Input(speed:Double(player.speed),steer:Double(player.steer),dead:player.life<=0)
+            var input=NativeRiderAnimation.Input(speed:Double(player.speed),steer:remoteSteeringPose(player, at: riderTime),dead:player.life<=0)
             if source.astride,let samples=remoteBikeSamples[player.id] {
                 let bike=remoteBikeAnimations[player.id] ?? NativeRemoteBikeAnimation();remoteBikeAnimations[player.id]=bike
                 let frame=bike.update(model:model,maxLean:source.bike?["maxLean"],now:riderTime,presentationDelta:riderDelta,sample:samples.0,previous:samples.1,
@@ -9059,6 +9059,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
     }
 
+    private func remoteSteeringPose(_ player: RemotePlayer, at time: Double) -> Double {
+        guard let axis = player.legacySteering?.value(at: time) else { return Double(player.steer) }
+        let model = String(player.code.prefix { $0 != "." })
+        return groundVehicle?.stockSteeringPose(model: model, axis: axis, forwardSpeed: player.speed) ?? 0
+    }
+
     private func vehicleRigFrame(position:SIMD3<Float>,modelTransform:simd_float4x4,rig:NativeVehicleRig,context:VehicleDrawContext)->NativeVehicleRig.Frame {
         let now=ProcessInfo.processInfo.systemUptime
         let player=context.player,parked=context.parked,own=context.own,token=context.token
@@ -9067,7 +9073,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         input.appearanceCode=context.appearanceCode
         if own==nil {
             let speed=context.traffic?.speed ?? Double(context.isCarriage ? context.carriageSpeed:player?.speed ?? 0)
-            input.steering=context.traffic?.body.steering ?? Double(player?.steer ?? 0)
+            input.steering=context.traffic?.body.steering ?? player.map { remoteSteeringPose($0, at: now) } ?? 0
             var spins=vehicleRigSpins[token] ?? .zero
             let front=rig.document.joints.bike?.hubs["front"]?.radius ?? 0.36
             let rear=rig.document.joints.bike?.hubs["rear"]?.radius ?? 0.36

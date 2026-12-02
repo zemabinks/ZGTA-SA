@@ -14,8 +14,11 @@ func exercise(_ version: NativeSAMPProtocol.Version, towTruck: Bool) throws -> [
     let driver = NativeSAMPClient(address: address, nickname: driverName, version: version, installationID: installation)
     let observer = NativeSAMPClient(address: address, nickname: "TowViewer_" + profile, version: version, installationID: installation)
     let input = NativeSAMPWorldConnection(client: driver, vehicleCoordinates: coordinates)
-    let view = NativeSAMPWorldConnection(client: observer, vehicleCoordinates: coordinates)
+    let skins = try NativeSAMPSkinCatalog(installedModels: [7: "male01"])
+    let view = NativeSAMPWorldConnection(client: observer, vehicleCoordinates: coordinates, skinCatalog: skins)
     var rows = [RemoteVehicle](), phase = "stream both original models"
+    var players = [RemotePlayer]()
+    view.onPlayers = { players = $0 }
     var errors = [String]()
     driver.onStatus = { errors.append($0) }; observer.onStatus = { errors.append($0) }
     driver.onClass = { _ in driver.requestSpawn() }; observer.onClass = { _ in observer.requestSpawn() }
@@ -54,6 +57,20 @@ func exercise(_ version: NativeSAMPProtocol.Version, towTruck: Bool) throws -> [
     guard driver.enterVehicle(cab.id) else { throw TrailerTestFailure(description:"Driver entry failed") }
     submit = position
     phase = "remote driver"; try until { driver.localID.flatMap { observer.players[$0]?.vehicle } == cab.id }
+    func remoteDriver() -> RemotePlayer? { players.first { $0.name == driverName && $0.vehicleID == String(cab.id) } }
+    phase = "signed reverse speed, steering and horn on observed driver"
+    submit = {
+        _ = input.send(["t":"me","driving":true,"vehicle":String(cab.id),
+                        "x":cabBody.x,"y":cabBody.y,"z":cabBody.z,"rotation":[1,0,0,0],
+                        "vx":0,"vy":-4,"vz":0,"health":1000,"life":100,"keys":2,"lr":-64])
+    }
+    try until {
+        guard let row = remoteDriver() else { return false }
+        return abs(row.speed + 4) < 0.01 && row.legacySteering?.target == -0.5 && row.horn == 1
+    }
+    phase = "release of driver input on observed driver"
+    submit = position
+    try until { remoteDriver().map { $0.speed == 0 && $0.legacySteering?.target == 0 && $0.horn == 0 } ?? false }
     driver.sendChat("/attach")
     phase = "scripted attachment"; try until { driver.vehicles[cab.id]?.trailerID == trailer.id }
     var body = try coordinates.body(root, model: loadModel, rotation: rotation)
@@ -86,7 +103,7 @@ func exercise(_ version: NativeSAMPProtocol.Version, towTruck: Bool) throws -> [
         guard let id = driver.localID, observer.players[id]?.occupancy == .onFoot else { return false }
         return rows.first(where: { $0.id == String(trailer.id) })?.externallyTowed == false
     }
-    return ["driverExitReleasedControl":true,"profile":profile,"cab":cab.model,"trailer":trailer.model,"observedMetres":8,"scriptedAttachDetach":true,"driverAttachDetach":true]
+    return ["observedReverseAndInputRelease":true,"driverExitReleasedControl":true,"profile":profile,"cab":cab.model,"trailer":trailer.model,"observedMetres":8,"scriptedAttachDetach":true,"driverAttachDetach":true]
 }
 let results = try [false,true].flatMap { tow in try [exercise(.v037,towTruck:tow),exercise(.dl,towTruck:tow)] }
 try JSONSerialization.data(withJSONObject: results, options:.prettyPrinted).write(to:URL(fileURLWithPath:CommandLine.arguments[2]), options:.atomic)
