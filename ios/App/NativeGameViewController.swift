@@ -3442,6 +3442,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 renderer.view.accessibilityValue? += " remoteJetpack=\(remoteJetpack)"
                 renderer.view.accessibilityValue? += " gpu=\(renderer.installedGameplayFrameCompleted) actor=\(renderer.installedAvatarEncoded) models=\(resident.models) placements=\(resident.placements) bodies=\(resident.bodies) seatedDriver=\(renderer.installedSeatedDriverEncoded) seatedPassenger=\(renderer.installedSeatedPassengerEncoded) remoteActors=\(renderer.installedRemoteAvatarsEncoded) cars=\(renderer.installedRoadVehiclesEncoded) held=\(renderer.installedHeldWeaponsEncoded.sorted().map(String.init).joined(separator: ",")) playable=\(sessionPlayable)"
                 renderer.view.accessibilityValue? += " transportReady=\(network.isReady) admitted=\(installedServerPlaced) serverPlacements=\(isolatedPlacementCount) steps=\(isolatedSimulationSteps) baselines=\(network.connectionBaselineStatus)"
+                if renderer.driving {
+                    renderer.view.accessibilityValue? += " engineRunning=\(renderer.vehicleEngineRunning) physicalVehicle=\(renderer.nativeVehicleTransform != nil)"
+                }
                 renderer.view.accessibilityValue? += " shoulderCamera=\(renderer.installedShoulderCamera) audioEvent=\(audio.lastEvent) audioSamples=\(audio.loadedSampleCount)"
                 renderer.view.accessibilityValue? += " roadCamera=\(renderer.installedRoadCameraView ?? "none") swimming=\(renderer.swimming) waterDrawn=\(renderer.installedWaterEncoded) civilians=\(renderer.installedCiviliansEncoded) area=\(renderer.installedGameplayArea)"
                 if let pose = renderer.installedUnderwaterWeights {
