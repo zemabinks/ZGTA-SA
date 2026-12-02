@@ -144,13 +144,15 @@ final class NativeFlightDynamics {
         body.move += body.right*(e.sideSlip*side*abs(side)*step)
         let rear=body.forward*rearExtent,tailSpeed=body.speed(at:rear),tailSide = -simd_dot(tailSpeed,body.right)
         let steeringSpeed=hover ? (speed>0 ? max(speed,power):min(speed,power)):speed
-        body.pushTurn(body.right*((e.yawStab*tailSide*abs(tailSide)+e.yaw*yaw*steeringSpeed)*body.turnMass*step),at:rear)
+        let yawImpulse:Double = (e.yawStab*tailSide*abs(tailSide)+e.yaw*yaw*steeringSpeed)*body.turnMass*step
+        body.pushTurn(body.right*yawImpulse,at:rear)
         body.torque(body.right,roll*e.roll*speed*step,at:body.up)
         var horizon=V(-body.forward.z,0,body.forward.x);if body.up.y<=0 { horizon = -horizon }
         let stabilization=e.rollStab*(body.right.y>0 ? -1.0:1)*(1-simd_dot(body.right,horizon))*(1-abs(body.forward.y))*(direction != nil ? 0.5:1)
         body.torque(body.right,stabilization*step,at:body.up)
         let tailVertical = -simd_dot(tailSpeed,body.up)
-        body.pushTurn(body.up*((e.pitchStab*tailVertical*abs(tailVertical)+e.pitch*pitch*speed)*body.turnMass*step),at:rear)
+        let pitchImpulse:Double = (e.pitchStab*tailVertical*abs(tailVertical)+e.pitch*pitch*speed)*body.turnMass*step
+        body.pushTurn(body.up*pitchImpulse,at:rear)
         let vertical=simd_dot(body.move,body.up)/max(0.01,simd_length(body.move))
         let form=e.formLift*(gearUp ? 1:e.gearDownL)
         let attack=direction != nil ? -asin(Self.clamp(vertical,-1,1)):-vertical
@@ -160,7 +162,8 @@ final class NativeFlightDynamics {
         var local=body.quaternion.conjugate.act(body.turn);let rollSpeed = -local.z
         local=V(local.x*resistance[0],local.y*resistance[2],local.z)
         body.turn=body.quaternion.act(local)
-        body.turn += body.forward*(rollSpeed/(e.speedRes[1]*rollSpeed*rollSpeed+1)*resistance[1]-rollSpeed)
+        let rollDamping:Double = rollSpeed/(e.speedRes[1]*rollSpeed*rollSpeed+1)*resistance[1]-rollSpeed
+        body.turn += body.forward*rollDamping
         let moveLength=simd_length(body.move),turnLength=simd_length(body.turn)
         if moveLength>1.5 { body.move *= 1.5/moveLength };if turnLength>0.2 { body.turn *= 0.2/turnLength }
     }
