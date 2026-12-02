@@ -57,6 +57,9 @@ def main():
     pad_owner=next(line for line in vc.splitlines() if 'renderer?.vehicleControllerInput =' in line)
     move_start=vc.index('            renderer?.move(forward: forward',pedal_end)
     move=vc[move_start:vc.index('\n            reconcileAimOwnership()',move_start)]
+    if 'surfaceSwimStick:' in move:
+        start = vc.index('        if !acceptsInput || currentVehicle != nil { footMovementFromStick = false }', pedal_end)
+        move = vc[start:vc.index('        renderer?.beginGameplayFrame()', start)] + move
     for n in ['ios/App/NativeWorldRenderer.swift','ios/App/NativeVehicleDynamics.swift']:
         inputs[n]=(root/n).read_text()
     render=inputs['ios/App/NativeWorldRenderer.swift']; dynamics=inputs['ios/App/NativeVehicleDynamics.swift']

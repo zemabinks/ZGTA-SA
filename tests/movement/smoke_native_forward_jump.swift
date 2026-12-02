@@ -5,6 +5,47 @@
   let output=URL(fileURLWithPath:CommandLine.arguments[2])
   let legacy=CommandLine.arguments.dropFirst(3).contains("legacy")
   var rows=[[String:Any]](),differences=0
+  var takeoffs = [[String:Any]]()
+  if !legacy {
+   for offline in [true, false] {
+    for (incomingGTA, support, runWeight, sprintWeight) in [
+     (SIMD2(2.0, 0), false, 0.0, 0.0),
+     (SIMD2(15.7, 0), false, 0.0, 0.0),
+     (SIMD2(15.9, 0), false, 0.0, 0.0),
+     (SIMD2(-19.0, -9), false, 0.0, 0.0),
+     (SIMD2(22.0, 0), true, 0.0, 0.0),
+     (SIMD2(0.0, 0), false, 0.75, 0.0),
+     (SIMD2(0.0, 0), false, 1.0, 0.4),
+     (SIMD2(0.0, 0), false, 1.0, 1.0)
+    ] {
+     let task = try ClimbRuntimeHarness(root:root, top:0.1, depth:2)
+     task.installedOffline = offline
+     let character = task.character!
+     character.reset(feet:[50,0,0], active:true, grounded:true)
+     _ = character.update(delta:1.0/60, displacement:[Float(incomingGTA.x/60),Float(incomingGTA.y/60),0], geometryReady:true)
+     let incoming = SIMD2(character.currentVelocity.x, -character.currentVelocity.z)
+     precondition(simd_distance(incoming,incomingGTA)<0.02 && character.state.grounded)
+     character.takeSupportVelocity = { jump in jump && support ? [3,0] : nil }
+     var gait = NativeFootAnimation.Input()
+     gait.ratio = 1 + runWeight
+     gait.sprint = sprintWeight > 0
+     _ = task.footAnimator!.update(delta:sprintWeight/5, input:gait)
+     task.footLaunchRemaining = 0
+     _ = task.frame(1.0/60)
+     guard let launch = task.firstLaunch else { preconditionFailure("Expected a committed jump") }
+     let pcSpeed = sprintWeight > 0 ? 8.5 + 2.5*sprintWeight : 5 + 3.5*runWeight
+     let hostedSprint = max(0, sprintWeight - 5.0/60)
+     let hostedSpeed = hostedSprint > 0 ? 8.5 + 2.5*hostedSprint : 5
+     let retainsMomentum = offline && !support && simd_length_squared(incoming) >= 50*pcSpeed
+     let expected = retainsMomentum ? incoming : SIMD2(support ? 3 : 0, offline ? pcSpeed : hostedSpeed)
+     precondition(simd_distance(SIMD2(launch.x,launch.y),expected)<0.11,
+                  "Wrong launch velocity for incoming \(incomingGTA), offline=\(offline), support=\(support), sprint=\(sprintWeight): \(launch) expected \(expected)")
+     takeoffs.append(["offline":offline,"carrier":support,"incoming":[incoming.x,incoming.y],
+                      "run":runWeight,"sprint":sprintWeight,"expected":[expected.x,expected.y],
+                      "actual":[launch.x,launch.y]])
+    }
+   }
+  }
   for hz in [15,30,60,120,144] {
    for angle in [0.0,Double.pi/2,Double.pi,-Double.pi/2] {
     for kind in ["open","front-beam","rear-beam","disabled-beam","high-beam","vehicle-beam","ped-beam"] {
@@ -100,7 +141,7 @@
     }
    }
   }
-  let report:[String:Any]=["status":differences>0 ? "ACTUAL_NATIVE_FORWARD_JUMP_DIFFERENCES":"PASS","cases":rows,"differences":differences,"scope":"Actual byte-preserved Renderer, local original CLP, native controller/motor and Rapier. Authored beam removal after actual launch admission isolates later physical gravity. Pinned community reconstruction establishes this contract; no original-PC timing, complete collision policy, normal App, hardware or full1:1 acceptance."]
+  let report:[String:Any]=["status":differences>0 ? "ACTUAL_NATIVE_FORWARD_JUMP_DIFFERENCES":"PASS","cases":rows,"momentum":takeoffs,"differences":differences,"scope":"Actual byte-preserved Renderer, local original CLP, native controller/motor and Rapier. Authored beam removal after actual launch admission isolates later physical gravity. Pinned community reconstruction establishes this contract; no original-PC timing, complete collision policy, normal App, hardware or full1:1 acceptance."]
   try JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]).write(to:output)
   print("Actual forward jump:",rows.count,"cases;",differences,"differences")
   precondition(differences==(legacy ? 40:0),"Unexpected actual-owner result")

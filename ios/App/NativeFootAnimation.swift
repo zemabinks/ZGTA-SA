@@ -275,6 +275,12 @@ final class NativeFootAnimation {
     var sprintSpeed: Double { speed(style.sprint) }
     var sprints: Bool { style.run != style.sprint }
     var sprintShare: Double { sprint }
+    /// Original unmodified player takeoff in world units per second.
+    /// The last evaluated sprint association takes precedence over the run.
+    var originalJumpHorizontalSpeed: Double {
+        if gaitAssociationWeights.z > 0 { return 8.5 + 2.5 * Double(gaitAssociationWeights.z) }
+        return 5 + 3.5 * Double(gaitAssociationWeights.y)
+    }
     var side: Double { lastTravel.x }
     var busy: Bool {
         if death != nil { return true }

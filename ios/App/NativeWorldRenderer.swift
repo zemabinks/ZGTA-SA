@@ -4150,6 +4150,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
             footAirTime = 0;footAirFall = 0;footAirFell = false;footJumped = false;footJumpMinimum = 0
         }
+        let originalLaunchSpeed = jumping && installedOffline ? animator.originalJumpHorizontalSpeed : nil
         let frame = animator.update(delta:delta,input:animation);footAnimationFrame = frame
         // The classic landing task emits its contact sound for a moving
         // jump too. The animation owner already emits stationary/collapse
@@ -4161,10 +4162,20 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         var travel = NativeFootLocomotion.worldTravel(frame.travel,heading:locomotion.heading)
         if airborne {
             if jumping {
-                let speed: Double = frame.sprintShare > 0 ? 8.5+2.5*frame.sprintShare : 5+3.5*min(1,max(0,locomotion.ratio-1))
                 let inherited=character?.takeSupportVelocity?(true)
                 motion.supportVelocityTransferred=inherited != nil
-                footAirVelocity = obstacleJump ? .zero : SIMD2(sin(locomotion.heading),cos(locomotion.heading))*speed+(inherited ?? .zero)
+                let velocity = character?.currentVelocity ?? .zero
+                let horizontal = SIMD2(velocity.x, -velocity.z)
+                if obstacleJump {
+                    footAirVelocity = .zero
+                } else if let speed = originalLaunchSpeed, inherited == nil, simd_length_squared(horizontal) >= 50 * speed {
+                    // The PC task compares squared current speed to its unsquared
+                    // threshold in 50 Hz units. Retain both axes on a fast takeoff.
+                    footAirVelocity = horizontal
+                } else {
+                    let speed = originalLaunchSpeed ?? (frame.sprintShare > 0 ? 8.5+2.5*frame.sprintShare : 5+3.5*min(1,max(0,locomotion.ratio-1)))
+                    footAirVelocity = SIMD2(sin(locomotion.heading),cos(locomotion.heading))*speed+(inherited ?? .zero)
+                }
             }else if !state.grounded,let inherited=character?.takeSupportVelocity?(false) {
                 motion.supportVelocityTransferred=true
                 footAirVelocity += inherited

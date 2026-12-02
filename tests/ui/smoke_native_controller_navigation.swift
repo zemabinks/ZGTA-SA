@@ -55,6 +55,7 @@ enum NativeVehicleDynamics {
 }
 final class Renderer {
     var flightInputs = [[Bool]]()
+    var surfaceStick = false
     func updateJetpackSteering(gamepadActive: Bool, cameraActive: Bool, targeting: Bool) {
         flightInputs.append([gamepadActive, cameraActive, targeting])
     }
@@ -64,7 +65,8 @@ final class Renderer {
     var vehicleInput=NativeVehicleDynamics.Input()
     var airborneAxes:SIMD2<Double> { let input=vehicleInput; // AIRBORNE_AXES
     }
-    func move(forward:Float,sideways:Float,turn:Float,delta:Float,running:Bool,lookVertical:Float,lift:Float,roadPedals:SIMD2<UInt8>?=nil) {
+    func move(forward:Float,sideways:Float,turn:Float,delta:Float,running:Bool,lookVertical:Float,lift:Float,roadPedals:SIMD2<UInt8>?=nil,surfaceSwimStick:Bool=false) {
+        surfaceStick = surfaceSwimStick
         let throttle=forward,steeringInput=max(-1,min(1,turn)),controlsEnabled=true,roadWetness:Float=0
         var input=NativeVehicleDynamics.Input()
         // RENDER_VEHICLE_INPUT
@@ -96,6 +98,7 @@ struct Link {let timestamp:Double}
 struct PollFrame {let allowed:Bool,forward:Float,sideways:Float,running:Bool,firing:Bool,horn:Bool,siren:Bool}
 final class Harness:UIViewController {
     enum InstalledWorld {case offline, multiplayer}
+    var footMovementFromStick = false, mouseOwnsFootLook = false
     var sampledKeys=NativeSAMPInput.Frame()
     var installedWorld:InstalledWorld?
     var installedWorldReady=false,installedServerPlaced=false,waitingForInstalledPlay=false
@@ -141,6 +144,22 @@ if expectedHistorical {
     h.performBinding(.pause);check(h.events==[.pause],"historical direct-dispatch test hides the polling defect")
     print("Historical controller navigation negative PASS \(checks)")
 }else{
+    do {
+        let (h, pad) = setup()
+        pad.leftThumbstick.yAxis.value = 0.8
+        _ = h.poll()
+        check(h.renderer!.surfaceStick, "On-foot gamepad motion did not reach swimming")
+        pad.neutral()
+        _ = h.poll()
+        check(h.renderer!.surfaceStick, "Neutral gamepad release lost its owner")
+        h.mouseOwnsFootLook = true
+        _ = h.poll()
+        check(!h.renderer!.surfaceStick, "Active mouse inherited the analog swim release")
+        h.mouseOwnsFootLook = false
+        h.currentVehicle = Vehicle(id:"1",code:"car")
+        _ = h.poll()
+        check(!h.renderer!.surfaceStick && !h.footMovementFromStick, "Vehicle entry retained on-foot stick ownership")
+    }
     do {
         let (h, p) = setup()
         let r = h.renderer!

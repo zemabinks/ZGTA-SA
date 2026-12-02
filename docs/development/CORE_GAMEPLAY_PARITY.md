@@ -31,6 +31,15 @@ ISO base immutable. A verified result applies to the named scenario and platform
 | Audio, environment and presentation | Installed radio, HUD, original loading media, weather tables and native sound effects have individual checks. | Verify availability during a fresh offline run and compare source timing, mixes and day/night transitions against retail. |
 
 
+Offline jump takeoff now uses the run or sprint animation weight immediately
+before launch. A fast sideways or diagonal jump on static ground retains both
+horizontal velocity components. Jumping from a moving support adds its
+horizontal motion once. A host test using original PC animation clips and the
+native character controller checked 16 offline and multiplayer takeoffs, plus
+140 obstacle, heading and frame-rate combinations. The player body-stat
+multiplier and a side-by-side retail run remain unverified.
+[PC jump task](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Tasks/TaskTypes/TaskSimpleJump.cpp#L117-L154)
+
 Original armour declarations use negative SCM model operands. The initializer
 reader now resolves supported names through the bounded 24-byte used-object
 table, preserving literal identities and excluding conditional declarations.
