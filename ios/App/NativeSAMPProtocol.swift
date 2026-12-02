@@ -301,6 +301,73 @@ enum NativeSAMPProtocol {
         }
     }
 
+    /// Legacy vehicle damage masks from open.mp Shared/NetCode/vehicle.hpp.
+    struct VehicleDamage: Equatable {
+        var panels: UInt32 = 0
+        var doors: UInt32 = 0
+        var lights: UInt8 = 0
+        var tyres: UInt8 = 0
+
+        static func read(from reader: inout Reader) throws -> Self {
+            let panels = try reader.integer(4), doors = try reader.integer(4)
+            let lights = UInt8(try reader.integer(1)), tyres = UInt8(try reader.integer(1))
+            return Self(panels: panels, doors: doors, lights: lights, tyres: tyres)
+        }
+
+        init(panels: UInt32 = 0, doors: UInt32 = 0, lights: UInt8 = 0, tyres: UInt8 = 0) {
+            self.panels = panels
+            self.doors = doors
+            self.lights = lights
+            self.tyres = tyres
+        }
+
+        init?(nativeAppearance: String, previous: Self) {
+            let bytes = Array(nativeAppearance.utf8)
+            guard bytes.count == 19, bytes.allSatisfy({ (48...52).contains($0) }) else { return nil }
+            self = previous
+            let values = bytes.map { UInt32($0 - 48) }
+            let oldValues = previous.nativeAppearance.utf8.map { UInt32($0 - 48) }
+            // Unchanged native slots retain precise stock states and unsupported mask bits.
+            for index in 0..<4 where values[index] != oldValues[index] {
+                let value = values[index], look = value >= 3 ? value - 3 : value
+                let damaged: UInt32 = look == 1 ? 2 : 0
+                let state: UInt32 = look == 2 ? 4 : damaged | (value >= 3 ? 1 : 0)
+                let shift = index * 8
+                doors = (doors & ~(UInt32(7) << shift)) | (state << shift)
+            }
+            for (panel, part) in [(0,6),(1,7),(4,8),(5,9),(6,10)] where values[part] != oldValues[part] {
+                let look = values[part]
+                let damaged: UInt32 = look == 1 || look == 4 ? 1 : 0
+                let state: UInt32 = look == 2 ? 3 : damaged
+                let shift = panel * 4
+                panels = (panels & ~(UInt32(15) << shift)) | (state << shift)
+            }
+            lights &= ~UInt8(69)
+            if values[11] == 1 { lights |= 1 }
+            if values[12] == 1 { lights |= 4 }
+            if values[13] == 1 || values[14] == 1 { lights |= 64 }
+            tyres &= ~UInt8(15)
+            for (index, bit) in [3,2,1,0].enumerated() where values[15 + index] > 0 { tyres |= 1 << bit }
+        }
+
+        var nativeAppearance: String {
+            var parts = [Int](repeating: 0, count: 11)
+            for door in 0..<4 {
+                let state = Int((doors >> (door * 8)) & 7)
+                let look = state & 4 != 0 ? 2 : state & 2 != 0 ? 1 : 0
+                parts[door] = look == 2 ? 2 : look + (state & 1 != 0 ? 3 : 0)
+            }
+            // Native draw slots cover front wings, windscreen and both bumpers.
+            for (panel, part) in [(0,6),(1,7),(4,8),(5,9),(6,10)] {
+                let state = (panels >> (panel * 4)) & 15
+                parts[part] = state == 3 ? 2 : state > 0 ? 1 : 0
+            }
+            let lamps = [lights & 1, (lights >> 2) & 1, (lights >> 6) & 1, (lights >> 6) & 1].map(Int.init)
+            let wheels = [3,2,1,0].map { Int((tyres >> $0) & 1) }
+            return (parts + lamps + wheels).map(String.init).joined()
+        }
+    }
+
     struct Car {
         var id:UInt16;var position:SIMD3<Float>;var quaternion:SIMD4<Float>
         var velocity=SIMD3<Float>.zero;var health:Float=1000

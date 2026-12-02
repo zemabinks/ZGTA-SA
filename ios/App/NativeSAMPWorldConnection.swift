@@ -259,11 +259,12 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 var row = RemotePlayer(id:String(p.id),name:p.name,position:position,code:code,heading:heading,pitch:pitch,roll:roll,speed:speed,steer:0,skin:skin,animation:speed>0.15 ? "run_player/l/1":"idle_stance/l/1",animationStarted:ProcessInfo.processInfo.systemUptime,weapon:p.weapon,vehicleID:p.vehicle.map(String.init),vehicleHealth:vehicle.map{Int(max(0,min(1000,$0.health)))} ?? 1000,movementRatio:min(3,footSpeed/2),velocity:p.velocity,packetReceivedAt:p.receivedAt,life:Double(p.health),armour:Double(p.armour))
                 // SA-MP special action 1 is a detected on-foot duck. Other SA-MP
                 // action numbers have different meanings in the browser protocol.
+                row.vehicleDamage = vehicle?.damage.nativeAppearance ?? ""
                 row.crouching = vehicleID == nil && p.action == 1
                 if vehicleID == nil, !p.serverReportedDeath, p.health > 0, p.action != 2,
                    let support = p.footSupport, let id = support.vehicleID, self.client.vehicles[id] != nil {
                     row.supportVehicleID = String(id)
-                    row.legacyFootSupport = support
+                    row.legacyFootSupport = (support.id,support.offset)
                     // Carry motion belongs to the platform. A stationary rider keeps the idle pose.
                     if p.footAxes == .zero { row.movementRatio = 0 }
                 }
@@ -279,7 +280,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 }
                 if driving {
                     row.horn = p.driverSignals
-                    row.legacySteering = p.driverSteering
+                    row.legacySteering = p.driverSteering.map { ($0.start,$0.target,$0.changedAt) }
                 }
                 row.weaponSkills = p.weaponSkills
                 row.aim = p.aimPitch
@@ -294,6 +295,12 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
             };self.onPlayers?(rows)
             self.flushServerEnter()
         }
+        client.onVehicleCondition = { [weak self] id, health, damage in
+            var event: [String:Any] = ["t":"vehicleCondition","id":String(id)]
+            if let health { event["health"] = health }
+            if let damage { event["damage"] = damage }
+            self?.onEvent?(event)
+        }
         client.onVehicles = { [weak self] values in
             guard let self else{return}
             let remoteCabs = Set(self.client.players.values.compactMap(\.vehicle))
@@ -304,6 +311,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
             self.onVehicles?(values.compactMap{v in
                 guard let p=self.nativeVehiclePosition(v.position,model:v.model,heading:v.heading,pitch:v.pitch,roll:v.roll)else{return nil}
                 var row = RemoteVehicle(row:[String(v.id),"Vehicle \(v.model)","\(v.model).\(v.colors[0]).\(v.colors[1]).0.",p.x,p.y,p.z,-v.heading,v.pitch,-v.roll,Int(max(0,min(1000,v.health)))])
+                row?.damage = v.damage.nativeAppearance
                 row?.externallyTowed = externallyTowed.contains(v.id)
                 row?.flightKit = v.flightKit
                 return row
@@ -482,7 +490,9 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 car.velocity=velocity;car.health=number("health");car.playerHealth=byte("life");car.armour=byte("armour");car.weapon=byte("weapon");car.siren=number("horn")>=2 ? 1:0
                 if let model = client.vehicles[id]?.model { car.applyFlightKit(message["kit"] as? [NSNumber], model: model) }
                 car.keys=keys;car.lr=lr;car.ud=ud;car.specialKeys=special
-                let sent=client.sendCar(car);deathAfterSync(sent,health:car.playerHealth);return sent
+                let sent=client.sendCar(car)
+                if sent,let appearance=message["damage"] as? String { _ = client.reportVehicleDamage(id,appearance:appearance) }
+                deathAfterSync(sent,health:car.playerHealth);return sent
             }
             var foot=NativeSAMPProtocol.Foot(position:NativeSAMPPedCoordinates.root(position),heading:-number("heading"));foot.velocity=velocity;foot.health=byte("health");foot.armour=byte("armour");foot.weapon=byte("weapon");foot.keys=keys;foot.lr=lr;foot.ud=ud;foot.specialKeys=special
             if let air = NativeSAMPProtocol.AirAnimation(clip: message["anim"] as? String) {

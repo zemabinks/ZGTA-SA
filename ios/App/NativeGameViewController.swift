@@ -671,6 +671,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             self?.chatPanel?.update(lines)
         }
         network.onVehicles = { [weak self] vehicles in self?.renderer?.remoteVehicles = vehicles }
+        network.onVehicleCondition = { [weak self] id, health, damage in
+            self?.renderer?.observeNetworkVehicleCondition(id:id,health:health,appearance:damage)
+        }
         network.onVehicleRemoved = { [weak self] id in self?.vehicleRemoved(id) }
         network.onEnter = { [weak self] id, okay in
             guard let self else { return }

@@ -128,9 +128,9 @@ struct RemotePlayer {
     /// Present only for legacy sync, whose camera direction arrives separately from movement.
     var legacyAimYaw: Float?
     /// Stock in-car sync sends the driver's stick position, not a measured wheel angle.
-    var legacySteering: NativeSAMPProtocol.SteeringSample?
+    var legacySteering: (start:Float,target:Float,changedAt:Double)?
     var legacyAirClip: String?
-    var legacyFootSupport: NativeSAMPProtocol.FootSupport?
+    var legacyFootSupport: (id:UInt16,offset:SIMD3<Float>)?
     var swimState:Int { let base=action&63;return (10...16).contains(base) ? base-9:0 }
     var burning:Bool {action&64 != 0}
 }
@@ -510,6 +510,7 @@ final class NativeMultiplayerClient {
     var onPresence: ((Int, [String]) -> Void)?
     var onVehicles: (([RemoteVehicle]) -> Void)?
     /// Explicit despawn differs from omission in a streamed vehicle list.
+    var onVehicleCondition:((String,Float?,String?)->Void)?
     var onVehicleRemoved: ((String) -> Void)?
     var onEnter: ((String, Bool) -> Void)?
     var onPassengerEnter:((String,Int,Bool)->Void)?
@@ -614,6 +615,10 @@ final class NativeMultiplayerClient {
                 if let names=message["players"]as?[String:String]{self.legacyHasRoster=true;self.legacyRoster=names;self.onPresence?(names.count,names.keys.sorted().compactMap{names[$0]})}
             case "chat":if let line=message["text"]as?String{self.chatMessages.append(line);self.chatMessages=Array(self.chatMessages.suffix(50));self.onChat?(self.chatMessages)}
             case "position":if let p=message["point"]as?SIMD3<Float>{self.onTeleport?(p,message["heading"]as?Float)}
+            case "vehicleCondition":
+                if let id = message["id"] as? String {
+                    self.onVehicleCondition?(id,(message["health"] as? NSNumber)?.floatValue,message["damage"] as? String)
+                }
             case "environment":self.onEnvironment?(message["weather"]as?Int,message["shift"]as?Double,message["hold"]as?Double)
             case "vitals":
                 if self.legacyVitals.seed(health:(message["health"]as?NSNumber)?.doubleValue,armour:(message["armour"]as?NSNumber)?.doubleValue){self.publishLegacyVitals()}

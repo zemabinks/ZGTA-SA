@@ -15,7 +15,7 @@ from pathlib import Path
 import argparse,hashlib,json,os,platform,subprocess
 
 ROOT=Path(__file__).resolve().parents[2]
-HELPERS=['NativeVehicleThermalEffects.swift','NativeParticleEffects.swift','NativeVehicleRig.swift','NativeVehiclePaint.swift','NativeVehicleDamage.swift',
+HELPERS=['NativeSAMPProtocol.swift','NativeVehicleThermalEffects.swift','NativeParticleEffects.swift','NativeVehicleRig.swift','NativeVehiclePaint.swift','NativeVehicleDamage.swift',
          'NativeRemoteSuspension.swift','NativeRemoteBikeAnimation.swift']
 HELPERS += ['NativeAmbientPedestrianProtocol.swift', 'NativeAmbientPedestrianPaths.swift', 'NativeAmbientTrafficProtocol.swift', 'NativeAmbientTrafficRoads.swift', 'NativeAmbientTraffic.swift', 'NativeAmbientTrafficMotion.swift', 'NativeAmbientTrafficPresentation.swift', 'NativeAmbientTrafficScene.swift']
 HELPER_SOURCES = {name: ROOT/'ios/App'/name for name in HELPERS + ['NativeOriginalPathQuery.swift']}
@@ -96,12 +96,15 @@ def harness(renderer):
     # local ProcessInfo alias supplies an authored deterministic monotonic clock.
     public_structures=[s.replace('private struct ','struct ',1)for s in structures]
     callable_method=method.replace('private func ','func ',1)
+    steering=declaration(renderer,'    private func remoteSteeringPose(') if '    private func remoteSteeringPose(' in renderer else ''
     source='''import Foundation
 import simd
 final class VehiclePresentationHarness {
     typealias ProcessInfo=PresentationClock
     struct RemotePlayer {
         var id:String
+        var code="400.0.0.0."
+        var legacySteering:(start:Float,target:Float,changedAt:Double)?
         var speed:Float=0,steer:Float=0
         var velocity=SIMD3<Float>.zero
         var kit:[Float]?=nil
@@ -124,6 +127,7 @@ final class VehiclePresentationHarness {
         func electric(_ model:String)->Bool{false}
         func handlingFlags(_ model:String)->Int{0}
         func modelFlags(_ model:String)->Int{0}
+        func stockSteeringPose(model:String,axis:Float,forwardSpeed:Float)->Double{0}
     }
     var groundVehicle:GroundCarrier?=GroundCarrier()
     var camera=SIMD3<Float>.zero
@@ -142,7 +146,7 @@ final class VehiclePresentationHarness {
     func remoteSuspensionContact(_ ray:NativeRemoteSuspension.Ray)->NativeRemoteSuspension.Contact{
         queryCount+=1;return query(ray)
     }
-'''+ '\n'.join(public_structures)+'\n'+callable_method+'\n'+thermal+'\n}\n'
+'''+ '\n'.join(public_structures)+'\n'+callable_method+'\n'+steering+'\n'+thermal+'\n}\n'
     return source,dict(methodSHA256=digest(method.encode()),thermalMethodSHA256=digest(thermal.encode()) if thermal else None,
                        structureSHA256={name:digest(s.encode())for name,s in zip(STRUCTS,structures)},
                        bodyPreserved=callable_method[callable_method.index('{'):]==method[method.index('{'):])

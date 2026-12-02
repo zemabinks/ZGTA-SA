@@ -7,6 +7,7 @@ import ZGTASAMPTransport
 final class NativeSAMPClient {
     enum State: String { case stopped, connecting, accepted, selecting, spawning, spawned, wasted, failed }
     struct Vehicle {let id:UInt16,model:Int;var position:SIMD3<Float>;var heading:Float;var health:Float;let colors:[Int];var pitch:Float=0,roll:Float=0
+        var damage = NativeSAMPProtocol.VehicleDamage()
         var flightKit: [Float]?
         var trailerID: UInt16?
         mutating func moveTrailer(_ frame: NativeSAMPProtocol.Trailer) {
@@ -107,6 +108,7 @@ final class NativeSAMPClient {
     var onPlayers:(([Player])->Void)?
     var onRemoteBullet: ((NativeSAMPCombatSync.Remote<NativeSAMPCombatSync.Bullet>, Bool) -> Void)?
     var onVehicles:(([Vehicle])->Void)?
+    var onVehicleCondition:((UInt16,Float?,String?)->Void)?
     var onVitals:((Int?,Int?)->Void)?
     /// Exact server RPC14/66 float values, separate from quantized sync bytes.
     var onPreciseVitals:((Float?,Float?)->Void)?
@@ -288,6 +290,20 @@ final class NativeSAMPClient {
     }
 
     @discardableResult func sendFoot(_ frame:NativeSAMPProtocol.Foot)->Bool{var frame=frame;if !controllable{frame.keys=0;frame.lr=0;frame.ud=0;frame.specialKeys=0};guard state == .spawned,!spectating,let data=try? NativeSAMPProtocol.onFoot(frame)else{return false};health=Int(frame.health);armour=Int(frame.armour);let sent=send(data,reliability:7,channel:1);if sent{lastQueuedCar=nil};return sent}
+    @discardableResult func reportVehicleDamage(_ id:UInt16,appearance:String)->Bool {
+        guard state == .spawned,controllable,!spectating,lastQueuedCar?.id==id,
+              let vehicle=vehicles[id],
+              let damage=NativeSAMPProtocol.VehicleDamage(nativeAppearance:appearance,previous:vehicle.damage) else {return false}
+        guard damage != vehicle.damage else {return true}
+        var writer=NativeSAMPProtocol.Writer()
+        writer.integer(UInt32(id),size:2);writer.integer(damage.panels,size:4);writer.integer(damage.doors,size:4)
+        writer.integer(UInt32(damage.lights),size:1);writer.integer(UInt32(damage.tyres),size:1)
+        let generation=gameplayGeneration
+        guard sendRPC(106,writer) else {return false}
+        if gameplayGeneration==generation {vehicles[id]?.damage=damage}
+        return true
+    }
+
     @discardableResult func sendCar(_ frame:NativeSAMPProtocol.Car)->Bool{
         var frame=frame;if !controllable{frame.keys=0;frame.lr=0;frame.ud=0;frame.specialKeys=0}
         guard state == .spawned,!spectating,let data=try?NativeSAMPProtocol.car(frame)else{return false}
@@ -563,7 +579,15 @@ final class NativeSAMPClient {
         case 164:
             let id=UInt16(try r.integer(2)),model=Int(try r.integer(4)),point=try r.vector(),angle=try r.float(),c1=Int(try r.integer(1)),c2=Int(try r.integer(1)),hp=try r.float()
             guard (400...611).contains(model)else{onStatus?("CUSTOM VEHICLE MODEL NEEDS AN IMPORTER");return}
-            vehicles[id]=Vehicle(id:id,model:model,position:point,heading:-angle * .pi/180,health:hp,colors:[c1,c2]);publishedVehicles()
+            var vehicle = Vehicle(id:id,model:model,position:point,heading:-angle * .pi/180,health:hp,colors:[c1,c2])
+            if r.remaining > 0 {
+                _ = try r.integer(1) // Interior
+                let doors = try r.integer(4), panels = try r.integer(4)
+                let lights = UInt8(try r.integer(1)), tyres = UInt8(try r.integer(1))
+                vehicle.damage = .init(panels:panels,doors:doors,lights:lights,tyres:tyres)
+                _ = try r.integer(1) // Siren installation flag
+            }
+            vehicles[id]=vehicle;publishedVehicles()
         case 148:
             let trailer = UInt16(try r.integer(2)), cab = UInt16(try r.integer(2))
             if setTrailer(trailer, for: cab) { publishedVehicles() }
@@ -592,7 +616,21 @@ final class NativeSAMPClient {
                 }
             }
             publishedVehicles()
-        case 147:let id=UInt16(try r.integer(2)),hp=try r.float();vehicles[id]?.health=hp;publishedVehicles()
+        case 106:
+            let id = UInt16(try r.integer(2))
+            let damage = try NativeSAMPProtocol.VehicleDamage.read(from: &r)
+            guard vehicles[id] != nil else { return }
+            vehicles[id]?.damage = damage
+            let generation = gameplayGeneration
+            publishedVehicles()
+            if generation == gameplayGeneration { onVehicleCondition?(id,nil,damage.nativeAppearance) }
+        case 147:
+            let id = UInt16(try r.integer(2)), health = try r.float()
+            guard vehicles[id] != nil else { return }
+            vehicles[id]?.health = health
+            let generation = gameplayGeneration
+            publishedVehicles()
+            if generation == gameplayGeneration { onVehicleCondition?(id,health,nil) }
         default:onRawRPC?(rpc)
         }
     }

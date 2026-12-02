@@ -2978,6 +2978,18 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let target=SIMD3<Double>(SwiftRapierWorld.gtaToRapier(camera)),source=SIMD3(point.x,point.z,-point.y)
         return NativeFootLocomotion.supportKnockSide(velocity:target-source,heading:Double(actorHeading))==0
     }
+    func observeNetworkVehicleCondition(id:String,health:Float?,appearance:String?) {
+        guard driving, currentVehicleID == id else { return }
+        if let appearance, NativeVehicleDamage.decode(appearance) != nil {
+            activeVehicleDamage = appearance
+            groundVehicle?.damageController?.state.observeAppearance(appearance)
+        }
+        if let health, health.isFinite {
+            vehicleHealth = Int(min(1000,max(0,health)))
+            groundVehicle?.damageController?.state.observeHealth(Double(health))
+        }
+    }
+
     @discardableResult func repairOriginalVehicle()->Bool{
         guard driving,let damage=groundVehicle?.damageController else{return false}
         damage.state.fix();vehicleHealth=1000;activeVehicleDamage=damage.state.text();return true
@@ -6131,7 +6143,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         else{transform=groundVehicle?.otherVehicle(id)?.transform}
         guard let transform else{return nil}
         if let legacy = player.legacyFootSupport {
-            return legacy.root(vehicleRoot: SIMD3(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z))
+            return NativeSAMPProtocol.FootSupport(id:legacy.id,offset:legacy.offset).root(vehicleRoot: SIMD3(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z))
                 .map(NativeSAMPPedCoordinates.feet)
         }
         let at=transform*SIMD4(player.supportOffset,1)
@@ -9064,7 +9076,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     private func remoteSteeringPose(_ player: RemotePlayer, at time: Double) -> Double {
-        guard let axis = player.legacySteering?.value(at: time) else { return Double(player.steer) }
+        guard let sample = player.legacySteering else { return Double(player.steer) }
+        let axis = NativeSAMPProtocol.SteeringSample(start:sample.start,target:sample.target,changedAt:sample.changedAt).value(at:time)
         let model = String(player.code.prefix { $0 != "." })
         return groundVehicle?.stockSteeringPose(model: model, axis: axis, forwardSpeed: player.speed) ?? 0
     }

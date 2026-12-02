@@ -142,6 +142,46 @@ do {
         check(visible.first?.supportVehicleID == nil, "A reused vehicle ID acquired an obsolete roof passenger")
         try client.receive(remoteFoot(17,SIMD3(104,205,310)))
         check(client.players[17]?.footSupport == nil, "A plain foot update retained surfing")
+        let panels: UInt32 = 0x03020031, doors: UInt32 = 0x03040201
+        let masks = NativeSAMPProtocol.VehicleDamage(panels: panels, doors: doors, lights: 69, tyres: 5)
+        check(masks.nativeAppearance == "3124001210211110101", "Stock panel, door, rear lamp or tyre order does not match the native rig")
+        check(NativeSAMPProtocol.VehicleDamage(nativeAppearance:masks.nativeAppearance,previous:masks) == masks,
+              "An unchanged native appearance changed precise stock damage")
+        let preserved = NativeSAMPProtocol.VehicleDamage(panels:0x00002300,doors:0,lights:0,tyres:0)
+        let changed = NativeSAMPProtocol.VehicleDamage(nativeAppearance:"3124001210211110101",previous:preserved)!
+        check(changed.panels & 0xFF00 == preserved.panels & 0xFF00, "Native damage erased unsupported rear-quarter state")
+        check(NativeSAMPProtocol.VehicleDamage(nativeAppearance:"wrong",previous:masks) == nil,
+              "Malformed local appearance reached the network damage packet")
+        var observedVehicles = [RemoteVehicle]()
+        adapter.onVehicles = { observedVehicles = $0 }
+        try rpc(client,106) { w in
+            w.integer(1,size:2);w.integer(panels,size:4);w.integer(doors,size:4);w.integer(69,size:1);w.integer(5,size:1)
+        }
+        check(client.vehicles[1]?.damage == masks && observedVehicles.first?.damage == masks.nativeAppearance,
+              "A server damage update did not reach the native parked vehicle")
+        try client.receive(remoteCar(17,SIMD3(104,205,306)))
+        check(visible.first?.vehicleDamage == masks.nativeAppearance, "Driver presentation lost the vehicle's component damage")
+        do {
+            try rpc(client,106) { w in
+                w.integer(1,size:2);w.integer(0,size:4);w.integer(0,size:4);w.integer(0,size:1)
+            }
+            preconditionFailure("Incomplete tyre status accepted")
+        } catch NativeSAMPProtocol.Error.truncated {}
+        check(client.vehicles[1]?.damage == masks && visible.first?.vehicleDamage == masks.nativeAppearance,
+              "A truncated update partly repaired a live vehicle")
+        try rpc(client,106) { w in
+            w.integer(1,size:2);w.integer(0,size:4);w.integer(0,size:4);w.integer(0,size:1);w.integer(0,size:1)
+        }
+        check(observedVehicles.first?.damage == String(repeating:"0",count:19) && visible.first?.vehicleDamage == String(repeating:"0",count:19),
+              "Repair did not restore the driver and vehicle appearance")
+        try rpc(client,164) { w in
+            w.integer(1,size:2);w.integer(411,size:4);w.vector(SIMD3(104,205,306));w.float(0)
+            w.integer(1,size:1);w.integer(1,size:1);w.float(900);w.integer(0,size:1)
+            w.integer(doors,size:4);w.integer(panels,size:4);w.integer(69,size:1);w.integer(5,size:1);w.integer(0,size:1)
+        }
+        check(client.vehicles[1]?.damage == masks && observedVehicles.first?.damage == masks.nativeAppearance,
+              "A streamed vehicle swapped its door and panel masks")
+        try client.receive(remoteFoot(17,SIMD3(104,205,306)))
         let carPoint = SIMD3<Float>(104,205,306)
         let straight = NativeSAMPProtocol.SteeringSample(start: 0, target: 0, changedAt: 0)
         let turning = straight.updating(to: 1, at: 2)
@@ -290,6 +330,20 @@ for version in [NativeSAMPProtocol.Version.v037,.dl]{
     let client=NativeSAMPClient(address:"127.0.0.1:1",nickname:"Local_QA",version:version,installationID:"A")
     let adapter=NativeSAMPWorldConnection(client:client)
     let multiplayer=NativeMultiplayerClient(server:ServerAddress("http://127.0.0.1:1")!,automaticRecoveryTimer:false,legacy:adapter)
+    var vehicleObservations = [(String,Float?,String?)]()
+    multiplayer.onVehicleCondition = { vehicleObservations.append(($0,$1,$2)) }
+    try rpc(client,164) { w in
+        w.integer(1,size:2);w.integer(411,size:4);w.vector(SIMD3(104,205,306));w.float(0)
+        w.integer(1,size:1);w.integer(1,size:1);w.float(900)
+    }
+    try rpc(client,106) { w in
+        w.integer(1,size:2);w.integer(0x03020031,size:4);w.integer(0x03040201,size:4);w.integer(69,size:1);w.integer(5,size:1)
+    }
+    check(vehicleObservations.last?.0 == "1" && vehicleObservations.last?.1 == nil && vehicleObservations.last?.2 == "3124001210211110101",
+          "The normal multiplayer owner lost server component damage")
+    try rpc(client,147) { $0.integer(1,size:2);$0.float(250.5) }
+    check(vehicleObservations.last?.0 == "1" && vehicleObservations.last?.1 == 250.5 && vehicleObservations.last?.2 == nil,
+          "The normal multiplayer owner lost a partial vehicle health update")
     var actors=[[RemotePlayer]](),presence=[Int](),events=[[String:Any]](),teleports=[SIMD3<Float>]()
     multiplayer.onPlayers={actors.append($0)};multiplayer.onPresence={count,_ in presence.append(count)}
     multiplayer.onLegacyEvent={events.append($0)}

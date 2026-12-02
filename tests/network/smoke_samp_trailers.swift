@@ -73,6 +73,33 @@ func exercise(_ version: NativeSAMPProtocol.Version, towTruck: Bool) throws -> [
     phase = "release of driver input on observed driver"
     submit = position
     try until { remoteDriver().map { $0.speed == 0 && $0.legacySteering?.target == 0 && $0.horn == 0 } ?? false }
+    let damagedAppearance = "3124001210211110101"
+    if towTruck {
+        guard rows.first(where: { $0.id == String(trailer.id) })?.damage == damagedAppearance else {
+            throw TrailerTestFailure(description: "Initial vehicle damage was discarded or decoded in the wrong order")
+        }
+    }
+    phase = "server damages panels, doors, lights and tyres"
+    driver.sendChat("/damage")
+    try until { remoteDriver()?.vehicleDamage == damagedAppearance && rows.first(where: { $0.id == String(cab.id) })?.damage == damagedAppearance }
+    phase = "server restores vehicle components"
+    driver.sendChat("/repair")
+    try until { remoteDriver()?.vehicleDamage == String(repeating:"0",count:19) && rows.first(where: { $0.id == String(cab.id) })?.damage == String(repeating:"0",count:19) }
+    phase = "driver reports native component damage"
+    submit = {
+        _ = input.send(["t":"me","driving":true,"vehicle":String(cab.id),
+                        "x":cabBody.x,"y":cabBody.y,"z":cabBody.z,"rotation":[1,0,0,0],
+                        "health":1000,"life":100,"damage":damagedAppearance])
+    }
+    try until { remoteDriver()?.vehicleDamage == damagedAppearance }
+    phase = "driver reports native component restoration"
+    submit = {
+        _ = input.send(["t":"me","driving":true,"vehicle":String(cab.id),
+                        "x":cabBody.x,"y":cabBody.y,"z":cabBody.z,"rotation":[1,0,0,0],
+                        "health":1000,"life":100,"damage":String(repeating:"0",count:19)])
+    }
+    try until { remoteDriver()?.vehicleDamage == String(repeating:"0",count:19) }
+    submit = position
     driver.sendChat("/attach")
     phase = "scripted attachment"; try until { driver.vehicles[cab.id]?.trailerID == trailer.id }
     var body = try coordinates.body(root, model: loadModel, rotation: rotation)
@@ -105,7 +132,7 @@ func exercise(_ version: NativeSAMPProtocol.Version, towTruck: Bool) throws -> [
         guard let id = driver.localID, observer.players[id]?.occupancy == .onFoot else { return false }
         return rows.first(where: { $0.id == String(trailer.id) })?.externallyTowed == false
     }
-    var result: [String: Any] = ["observedReverseAndInputRelease":true,"driverExitReleasedControl":true,"profile":profile,"cab":cab.model,"trailer":trailer.model,"observedMetres":8,"scriptedAttachDetach":true,"driverAttachDetach":true]
+    var result: [String: Any] = ["observedServerDamageRepair":true,"observedDriverDamageRepair":true,"observedReverseAndInputRelease":true,"driverExitReleasedControl":true,"profile":profile,"cab":cab.model,"trailer":trailer.model,"observedMetres":8,"scriptedAttachDetach":true,"driverAttachDetach":true]
     if !towTruck {
         phase = "vehicle roof attachment"
         guard driver.enterVehicle(cab.id) else { throw TrailerTestFailure(description: "Roof test cab unavailable") }
