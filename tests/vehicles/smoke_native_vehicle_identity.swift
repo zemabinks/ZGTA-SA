@@ -27,6 +27,7 @@ private struct GroundFixture {
     var others=[String:Other](),origins=[String:Float]()
     func handlingFlags(_ value:String)->Int{0}
     func modelFlags(_ value:String)->Int{0}
+    func stockSteeringPose(model:String,axis:Float,forwardSpeed:Float)->Double{0}
     func modelOrigin(_ value:String)->Float{origins[value] ?? 0}
     func otherVehicle(_ value:String)->Other?{others[value]}
 }

@@ -50,7 +50,7 @@ def main():
     legacy_foot = block(legacy, '    private func remoteFoot(')
     receipt = legacy_foot.index('player.receivedAt=ProcessInfo.processInfo.systemUptime')
     stored = legacy_foot.index('players.updateValue(player, forKey: id)')
-    published = legacy_foot.index('publishedPlayers(releasedDriverOf:')
+    published = legacy_foot.index('publishAfterLeavingCab(formerCab)')
     assert receipt < stored < published
     assert 'packetReceivedAt:p.receivedAt' in adapter
     harness=Path(__file__).with_suffix('.swift').read_text()
