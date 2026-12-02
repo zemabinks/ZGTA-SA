@@ -10,6 +10,7 @@ enum NativeVehicleAudioDynamics {
         let gain: Double
         var restart = false
         var startFraction = 0.0
+        var requiresEngine = false
     }
     struct Gear: Codable { var max = 0.0, up = 0.0, down = 0.0 }
     struct Box: Codable {
@@ -59,7 +60,20 @@ enum NativeVehicleAudioDynamics {
         return points.last![1]
     }
     static func decibels(_ value: Double) -> Double { pow(10, value/20) }
-    struct Plan { let layers: [Layer]; var retain: Set<String> = [] }
+    struct Plan {
+        let layers: [Layer]
+        var retain: Set<String> = []
+        func engine(running: Bool) -> Self {
+            running ? self : Self(layers: layers.filter { !$0.requiresEngine })
+        }
+    }
+    static func engineLayers(_ layers: [Layer], named: Set<String>? = nil) -> [Layer] {
+        layers.map { layer in
+            var value = layer
+            value.requiresEngine = named?.contains(layer.name) ?? true
+            return value
+        }
+    }
     static func roadPlan(_ output: RoadMix, runUpBank: Int, idleBank: Int,
                          pitch: Double = 1, gainDB: Double = 0) -> Plan {
         var layers: [Layer] = []

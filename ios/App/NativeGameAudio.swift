@@ -800,7 +800,8 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
     /// browser. Sample-clock playback retains the attack and archived loop tail.
     func updateVehicle(model:Int?,kind:String,speed:Float,throttle:Float,health:Int,delta:Float,
                        snapshot:NativeGroundVehicle.AudioSnapshot? = nil,
-                       hull:NativeGroundVehicle.HullAudio? = nil,ear:SIMD3<Float> = .zero) {
+                       hull:NativeGroundVehicle.HullAudio? = nil,ear:SIMD3<Float> = .zero,
+                       engineRunning:Bool = true) {
         guard !suspended else {return}
         guard let model,health>0 else {if vehicleModel != nil {clearVehicle()};return}
         if model != vehicleModel {clearVehicle();vehicleModel=model;preloadVehicle(model)}
@@ -822,11 +823,11 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
             input.up=up;input.nose=nose;input.side=side;input.behind=behind;input.away=distance
             let output=D.aircraft(kind:type,bank:(row.count>1 ? row[1] as? NSNumber:nil)?.intValue ?? 0,
                                   input:input,previousPitch:aircraftPitch,delta:time,random:Double.random(in:0..<1))
-            aircraftPitch=output.pitch;layers=output.layers
+            aircraftPitch=output.pitch;layers=D.engineLayers(output.layers)
             layers += D.tyres(skid:snapshot?.skid ?? 0,surface:snapshot?.surface ?? 2,flat:false,speed:velocity,top:top)
         } else if let bank=boats[key] {
-            layers=boatEngine.update(delta:time,throttle:hull?.gas ?? max(-0.3,gas),afloat:hull?.afloat ?? true,
-                                     up:hull?.up ?? 1,distance:distance,speed:velocity,bank:bank.intValue)
+            layers=D.engineLayers(boatEngine.update(delta:time,throttle:hull?.gas ?? max(-0.3,gas),afloat:hull?.afloat ?? true,
+                                     up:hull?.up ?? 1,distance:distance,speed:velocity,bank:bank.intValue))
             if let hull,let slam=boatEngine.slam(magnitude:hull.slam,time:ProcessInfo.processInfo.systemUptime,distance:distance) {
                 once(slam.sound,rate:Float(slam.rate),gain:Float(slam.gain))
             }
@@ -835,11 +836,11 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
             input.share=abs(velocity)/max(top,1);input.speed=velocity;input.accel=max(0,gas);input.brake=max(0,-gas)
             input.up=up;input.nose=nose;input.side=side
             if ["rcHeli","rcPlane","hover"].contains(type) {input.rotor=snapshot?.rotorScalar}
-            layers=specialEngine.update(delta:time,kind:type,bank:bank.intValue,input:input)
+            layers=D.engineLayers(specialEngine.update(delta:time,kind:type,bank:bank.intValue,input:input))
             if type == "golf" {layers += D.tyres(skid:snapshot?.skid ?? 0,surface:snapshot?.surface ?? 2,flat:false,speed:velocity,top:top)}
         } else if let row=trains[key],row.count>1 {
             var input=D.SpecialInput();input.speed=velocity;input.accel=max(0,gas);input.brake=max(0,-gas);input.nose=nose
-            layers=specialEngine.train(delta:time,brakeBank:row[0].intValue,engineBank:row[1].intValue,input:input)
+            layers=D.engineLayers(specialEngine.train(delta:time,brakeBank:row[0].intValue,engineBank:row[1].intValue,input:input),named:["engine"])
         } else if let row=road[key],row.count>=6 {
             var input=D.RoadInput();input.id=model;input.speed=velocity;input.accel=max(0,gas);input.brake=max(0,-gas)
             input.box=D.Box.fallback(top:max(top,1));input.gear=min(5,1+Int(floor(abs(velocity)/max(top,1)*5)))
@@ -856,13 +857,14 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
             let output=roadEngine.update(delta:time,input:input,runUpDuration:duration,loopStart:loopStart)
             let plan=D.roadPlan(output,runUpBank:row[0].intValue,idleBank:row[1].intValue,
                                 pitch:row[2].doubleValue == 0 ? 1:row[2].doubleValue,gainDB:row[3].doubleValue)
-            layers=plan.layers;retain=plan.retain
+            layers=D.engineLayers(plan.layers);retain=plan.retain
             if let reverse=reverseEngine.update(delta:time,gas:gas,gear:input.gear,speed:velocity,ground:input.grounded,
-                                                box:snapshot?.heard != nil && !input.bike ? input.box:nil) {layers.append(reverse)}
-            if let sputter=D.sputter(model:model,health:Double(health),speedShare:abs(velocity)/max(top,1),roadEnabled:true) {layers.append(sputter)}
+                                                box:snapshot?.heard != nil && !input.bike ? input.box:nil) {layers += D.engineLayers([reverse])}
+            if let sputter=D.sputter(model:model,health:Double(health),speedShare:abs(velocity)/max(top,1),roadEnabled:true) {layers += D.engineLayers([sputter])}
             layers += D.tyres(skid:snapshot?.skid ?? 0,surface:snapshot?.surface ?? 2,flat:snapshot?.flat ?? false,speed:velocity,top:top)
         }
-        applyVehiclePlan(D.Plan(layers:layers.filter{$0.gain>0 && $0.rate>0.01},retain:retain))
+        let coastingRotor = (kind=="plane" || kind=="helicopter") && (snapshot?.rotorScalar ?? 0)>0.0001
+        applyVehiclePlan(D.Plan(layers:layers.filter{$0.gain>0 && $0.rate>0.01},retain:retain).engine(running:engineRunning || coastingRotor))
     }
 
     private func preloadVehicle(_ model:Int) {
@@ -893,7 +895,8 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
             guard let model=Int(player.code.split(separator:".").first ?? "") else{return nil}
             return .init(identity:.player(player.id),model:model,gtaPosition:player.position,
                 heading:Double(player.heading),pitch:Double(player.pitch),roll:Double(player.roll),
-                speed:Double(player.speed),health:Double(player.vehicleHealth),horn:player.horn&1 != 0,siren:player.horn&2 != 0)
+                speed:Double(player.speed),health:Double(player.vehicleHealth),horn:player.horn&1 != 0,siren:player.horn&2 != 0,
+                engineRunning:player.legacyEngine ?? true)
         }+traffic
         let candidates=sources.map{source in
             S.Candidate(id:source.id,model:source.model,position:SIMD3<Double>(SwiftRapierWorld.gtaToRapier(source.gtaPosition)),speed:source.speed)
@@ -926,34 +929,34 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
                 input.up=vertical.y;input.nose=ahead.y;input.side=right.y;input.behind=behind;input.away=distance
                 let output=D.aircraft(kind:type,bank:(row.count>1 ? row[1] as? NSNumber:nil)?.intValue ?? 0,input:input,
                                       previousPitch:state.pitch,delta:delta,remote:true,random:Double.random(in:0..<1))
-                state.pitch=output.pitch;layers=output.layers.filter{$0.name != "far"}
+                state.pitch=output.pitch;layers=D.engineLayers(output.layers.filter{$0.name != "far"})
                 let far=output.layers.filter{$0.name=="far" && $0.gain>0 && $0.rate>0.01}
-                applyVehiclePlan(.init(layers:far),prefix:"far:"+candidate.id,position:candidate.position,panner:S.panner(kind:.aircraft,far:true))
+                applyVehiclePlan(D.Plan(layers:D.engineLayers(far)).engine(running:source.engineRunning),prefix:"far:"+candidate.id,position:candidate.position,panner:S.panner(kind:.aircraft,far:true))
             } else if let row=special[key],row.count>1,let type=row[0] as? String,let bank=row[1] as? NSNumber {
                 specialKind=type
                 var input=D.SpecialInput();input.share=abs(speed)/max(maximum,1);input.up=vertical.y;input.nose=ahead.y;input.side=right.y
-                layers=state.special.update(delta:delta,kind:type,bank:bank.intValue,input:input)
+                layers=D.engineLayers(state.special.update(delta:delta,kind:type,bank:bank.intValue,input:input))
                 if source.horn,row.count>3,let horn=row[2] as? NSNumber,horn.intValue>=0 {
                     let rate=(row[3] as? NSNumber)?.doubleValue ?? 1
                     layers.append(.init(name:"horn",sound:"74_\(horn.intValue)",rate:rate==0 ? 1:rate,gain:0.9))
                 }
             } else if let row=trains[key],row.count>1 {
                 var input=D.SpecialInput();input.speed=speed;input.mine=false;input.nose=ahead.y
-                layers=state.special.train(delta:delta,brakeBank:row[0].intValue,engineBank:row[1].intValue,input:input)
+                layers=D.engineLayers(state.special.train(delta:delta,brakeBank:row[0].intValue,engineBank:row[1].intValue,input:input),named:["engine"])
             } else if let bank=boats[key] {
                 let gas=state.boat.remoteThrottle(speed:speed,time:now)
-                layers=state.boat.update(delta:delta,throttle:gas,afloat:true,up:vertical.y,distance:distance,speed:speed,bank:bank.intValue)
+                layers=D.engineLayers(state.boat.update(delta:delta,throttle:gas,afloat:true,up:vertical.y,distance:distance,speed:speed,bank:bank.intValue))
             } else if let row=road[key],row.count>=6 {
-                layers=state.road.update(delta:delta,model:candidate.model,share:share,bank:row[1].intValue,
-                    pitch:row[2].doubleValue==0 ? 1:row[2].doubleValue,gainDB:row[3].doubleValue)
-                if let layer=D.sputter(model:candidate.model,health:source.health,speedShare:share,roadEnabled:true) {layers.append(layer)}
+                layers=D.engineLayers(state.road.update(delta:delta,model:candidate.model,share:share,bank:row[1].intValue,
+                    pitch:row[2].doubleValue==0 ? 1:row[2].doubleValue,gainDB:row[3].doubleValue))
+                if let layer=D.sputter(model:candidate.model,health:source.health,speedShare:share,roadEnabled:true) {layers += D.engineLayers([layer])}
                 if source.siren,let sample=sirens[source.horn ? "yelp":"wail"] {
                     layers.append(.init(name:"siren",sound:sample,rate:1,gain:0.9))
                 } else if source.horn,row[4].intValue>=0 {
                     layers.append(.init(name:"horn",sound:"74_\(row[4].intValue)",rate:row[5].doubleValue==0 ? 1:row[5].doubleValue,gain:0.9))
                 }
             }
-            applyVehiclePlan(.init(layers:layers.filter{$0.gain>0 && $0.rate>0.01}),prefix:prefix,
+            applyVehiclePlan(D.Plan(layers:layers.filter{$0.gain>0 && $0.rate>0.01}).engine(running:source.engineRunning),prefix:prefix,
                              position:candidate.position,panner:S.panner(kind:selected.kind,special:specialKind))
         }
     }

@@ -280,6 +280,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 }
                 if driving {
                     row.horn = p.driverSignals
+                    row.legacyEngine = vehicle?.parameters.engine ?? (self.client.manualVehicleEngineAndLights ? false : nil)
                     row.legacySteering = p.driverSteering.map { ($0.start,$0.target,$0.changedAt) }
                 }
                 row.weaponSkills = p.weaponSkills
@@ -312,7 +313,8 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 guard let p=self.nativeVehiclePosition(v.position,model:v.model,heading:v.heading,pitch:v.pitch,roll:v.roll)else{return nil}
                 var row = RemoteVehicle(row:[String(v.id),"Vehicle \(v.model)","\(v.model).\(v.colors[0]).\(v.colors[1]).0.",p.x,p.y,p.z,-v.heading,v.pitch,-v.roll,Int(max(0,min(1000,v.health)))])
                 row?.damage = v.damage.nativeAppearance
-                row?.legacyLights = v.parameters.lights
+                row?.legacyLights = v.parameters.lights ?? (self.client.manualVehicleEngineAndLights ? false : nil)
+                row?.legacyEngine = v.parameters.engine ?? (self.client.manualVehicleEngineAndLights ? false : nil)
                 row?.legacyLocked = v.parameters.locked
                 row?.legacyDoors = v.parameters.nativeDoors
                 row?.externallyTowed = externallyTowed.contains(v.id)

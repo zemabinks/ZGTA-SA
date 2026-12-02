@@ -239,14 +239,17 @@ enum NativeSAMPProtocol {
     struct Introduction {
         let id:UInt16;let classes:Int;let hour:Int;let weather:Int;let gravity:Float
         var footMilliseconds=30,carMilliseconds=30,weaponMilliseconds=30
+        var manualVehicleEngineAndLights = false
     }
     static func introduction(_ r:inout Reader)throws->Introduction {
         for _ in 0..<4{_=try r.bit()};_=try r.float();_=try r.bit();_=try r.float()
-        for _ in 0..<3{_=try r.bit()};let classes=Int(try r.integer(4)),id=UInt16(try r.integer(2))
+        for _ in 0..<2{_=try r.bit()};let manual=try r.bit()
+        let classes=Int(try r.integer(4)),id=UInt16(try r.integer(2))
         guard classes<=10000 else{throw Error.invalid};_=try r.bit();_=try r.integer(4)
         let hour=Int(try r.integer(1)),weather=Int(try r.integer(1)),gravity=try r.float()
         guard hour<24 else{throw Error.invalid}
         var result=Introduction(id:id,classes:classes,hour:hour,weather:weather,gravity:gravity)
+        result.manualVehicleEngineAndLights = manual
         if r.remaining>7 {
             _=try r.bit();_=try r.integer(4);_=try r.bit()
             func interval(_ value:UInt32)->Int{value==0 ? 30:max(10,min(1000,Int(value)))}

@@ -44,6 +44,17 @@ import simd
         audio.updateRemoteVehicles([human],traffic:S.trafficSources([car(7,10)],listener:.zero),ear:.zero,forward:SIMD3(0,1,0),top:{_ in nil})
         try check(Set(audio.remoteEngines.keys)==["player:traffic:7","traffic:7"],"Typed traffic replaced an unrelated human vehicle")
         try check(audio.positions["remote:player:traffic:7"]==SIMD3(0,3,-2),"Human vehicle coordinate mapping changed")
+        human.legacyEngine=false
+        for signals in [1,2] {
+            human.horn=signals
+            audio.updateRemoteVehicles([human],ear:.zero,forward:SIMD3(0,1,0),top:{_ in nil})
+            let stopped=audio.plans["remote:player:traffic:7"]!.layers
+            try check(!stopped.contains{$0.requiresEngine},"Actual remote consumer retained engine voices after server power OFF")
+            try check(stopped.contains{$0.name==(signals==1 ? "horn":"siren")},"Power OFF disabled an electrical sound owner")
+        }
+        human.legacyEngine=true
+        audio.updateRemoteVehicles([human],traffic:S.trafficSources([car(7,10)],listener:.zero),ear:.zero,forward:SIMD3(0,1,0),top:{_ in nil})
+        try check(audio.plans["remote:player:traffic:7"]!.layers.contains{$0.requiresEngine},"Remote engine voices did not resume after power ON")
         let existing=audio.remoteEngines["traffic:7"]!
         audio.updateRemoteVehicles([],traffic:S.trafficSources([car(7,10)],listener:.zero),ear:.zero,forward:SIMD3(0,1,0),top:{_ in nil})
         try check(audio.remoteEngines["traffic:7"]===existing,"Unchanged compact model restarted its voice state")

@@ -5,6 +5,14 @@ var checks=0
 func check(_ value:@autoclosure()->Bool,_ message:String){checks+=1;precondition(value(),message)}
 func payload(_ fill:(inout NativeSAMPProtocol.Writer)->Void)->NativeSAMPProtocol.Writer{var w=NativeSAMPProtocol.Writer();fill(&w);return w}
 func rpc(_ client:NativeSAMPClient,_ id:UInt8,_ fill:(inout NativeSAMPProtocol.Writer)->Void)throws{try client.receive(NativeSAMPProtocol.rpc(id,payload(fill)))}
+func introduce(_ client:NativeSAMPClient,manual:Bool)throws {
+    try rpc(client,139) { w in
+        for _ in 0..<4 { w.bit(false) };w.float(0);w.bit(false);w.float(0)
+        w.bit(false);w.bit(false);w.bit(manual)
+        w.integer(1,size:4);w.integer(7,size:2);w.bit(false);w.integer(0,size:4)
+        w.integer(12,size:1);w.integer(10,size:1);w.float(0.008)
+    }
+}
 func remoteFoot(_ id:UInt16,_ point:SIMD3<Float>,action:UInt32=0,keys:UInt16=0,animation:UInt16?=nil,surfing:Bool=false,supportID:UInt16=17,supportOffset:SIMD3<Float>=SIMD3(0,0,1.5),velocity:SIMD3<Float> = .zero,axes:SIMD2<Int16> = .zero)->Data{
     var w=NativeSAMPProtocol.Writer();w.integer(207,size:1);w.integer(UInt32(id),size:2)
     for axis in [axes.x, axes.y] {
@@ -325,6 +333,56 @@ for version in [NativeSAMPProtocol.Version.v037,.dl] {
     check(peer.terminalJoinFailure?.contains("REJECTED") == true, "Lost the server refusal")
     connection.disconnect()
     check(peer.terminalJoinFailure == nil, "A new session retained an old refusal")
+}
+for version in [NativeSAMPProtocol.Version.v037,.dl] {
+    for manual in [false,true] {
+        let client=NativeSAMPClient(address:"127.0.0.1:1",nickname:"Power_QA",version:version,installationID:"A")
+        let adapter=NativeSAMPWorldConnection(client:client,skinCatalog:try NativeSAMPSkinCatalog(installedModels:[7:"authored_power"]))
+        let multiplayer=NativeMultiplayerClient(server:ServerAddress("http://127.0.0.1:1")!,automaticRecoveryTimer:false,legacy:adapter)
+        try introduce(client,manual:manual)
+        check(client.manualVehicleEngineAndLights==manual,"InitGame bit72 lost manual engine/lights authority")
+        func stream()throws {
+            try rpc(client,164) { w in
+                w.integer(1,size:2);w.integer(411,size:4);w.vector(SIMD3(10,20,30));w.float(0)
+                w.integer(1,size:1);w.integer(1,size:1);w.float(900)
+            }
+        }
+        try stream()
+        let defaultPower:Bool?=manual ? false:nil
+        check(multiplayer.vehicles["1"]?.legacyEngine==defaultPower && multiplayer.vehicles["1"]?.legacyLights==defaultPower,
+              "A fresh vehicle ignored server manual mode or invented an automatic override")
+        var actors=[RemotePlayer]()
+        multiplayer.onPlayers={actors=$0}
+        try rpc(client,32) { w in
+            w.integer(21,size:2);w.integer(0,size:1);w.integer(7,size:4)
+            if version == .dl {w.integer(0,size:4)}
+            w.vector(SIMD3(10,20,30));w.float(0);w.integer(0,size:4)
+        }
+        try client.receive(remoteCar(21,SIMD3(10,20,30)))
+        check(actors.count==1 && actors.first?.vehicleID=="1","Authored driver fixture was not admitted by its explicit skin catalog")
+        check(actors.first?.legacyEngine==defaultPower,"Remote driver lost manual engine default")
+        for running in [true,false,true] {
+            try rpc(client,24) { w in
+                w.integer(1,size:2);w.integer(running ? 1:0,size:1)
+                for _ in 1..<16 { w.integer(255,size:1) }
+            }
+            check(multiplayer.vehicles["1"]?.legacyEngine==running,"Server engine update lost at actual multiplayer owner")
+            check(actors.first?.legacyEngine==running,"A stationary driver's audio owner did not receive the engine RPC")
+            try rpc(client,24) { w in w.integer(1,size:2);for _ in 0..<16 { w.integer(255,size:1) } }
+            check(multiplayer.vehicles["1"]?.legacyEngine==running,"Unset engine state overwrote the latest authoritative value")
+        }
+        try rpc(client,165) { $0.integer(1,size:2) };try stream()
+        check(multiplayer.vehicles["1"]?.legacyEngine==defaultPower,"Reused vehicle inherited the old stream's engine state")
+        let bad=payload { w in
+            for _ in 0..<4 {w.bit(false)};w.float(0);w.bit(false);w.float(0)
+            w.bit(false);w.bit(false);w.bit(!manual)
+        }
+        do {try client.receive(NativeSAMPProtocol.rpc(139,bad));preconditionFailure("Truncated InitGame accepted")}
+        catch NativeSAMPProtocol.Error.truncated {}
+        check(client.manualVehicleEngineAndLights==manual,"A partial introduction mutated engine authority")
+        client.disconnect()
+        check(!client.manualVehicleEngineAndLights,"Manual engine authority leaked into another connection")
+    }
 }
 for version in [NativeSAMPProtocol.Version.v037,.dl]{
     let client=NativeSAMPClient(address:"127.0.0.1:1",nickname:"Local_QA",version:version,installationID:"A")

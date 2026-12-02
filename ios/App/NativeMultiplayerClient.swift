@@ -129,6 +129,7 @@ struct RemotePlayer {
     var legacyAimYaw: Float?
     /// Stock in-car sync sends the driver's stick position, not a measured wheel angle.
     var legacySteering: (start:Float,target:Float,changedAt:Double)?
+    var legacyEngine: Bool?
     var legacyAirClip: String?
     var legacyFootSupport: (id:UInt16,offset:SIMD3<Float>)?
     var swimState:Int { let base=action&63;return (10...16).contains(base) ? base-9:0 }
@@ -147,6 +148,7 @@ struct RemoteVehicle {
     var damage = ""
     /// Explicit stock-server overrides; absent states retain native behavior.
     var legacyLights: Bool?
+    var legacyEngine: Bool?
     var legacyLocked: Bool?
     var legacyDoors: [Bool?]?
     var work = 0

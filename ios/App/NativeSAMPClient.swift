@@ -97,6 +97,7 @@ final class NativeSAMPClient {
     private(set) var gameplayGeneration:UInt64=0
     private var gameplaySequence:UInt64=0
     private(set) var controllable=true,spectating=false
+    private(set) var manualVehicleEngineAndLights = false
     private(set) var gravity:Float?
     var onStatus:((String)->Void)?
     var onClass:((NativeSAMPProtocol.Spawn)->Void)?
@@ -152,7 +153,7 @@ final class NativeSAMPClient {
         localWeaponSkills.removeAll()
         initialWeaponSkills.removeAll()
         players.removeAll();roster.removeAll();vehicles.removeAll();receivedRPCs.removeAll()
-        health=100;armour=0;preciseHealth=100;preciseArmour=0;lastQueuedCar=nil;gameplayGeneration &+= 1;gameplaySequence=0;controllable=true;spectating=false;gravity=nil
+        health=100;armour=0;preciseHealth=100;preciseArmour=0;lastQueuedCar=nil;gameplayGeneration &+= 1;gameplaySequence=0;controllable=true;spectating=false;gravity=nil;manualVehicleEngineAndLights=false
         let epoch=gameplayGeneration;setState(.stopped)
         if hadLocalIdentity, gameplayGeneration == epoch { onLocalIdentity?(nil) }
         if hadLocalSkills, gameplayGeneration == epoch { onLocalWeaponSkills?([]) }
@@ -455,6 +456,7 @@ final class NativeSAMPClient {
             initialWeaponSkills.removeAll()
             localID=intro.id;classCount=intro.classes;classIndex=0
             footMilliseconds=intro.footMilliseconds;carMilliseconds=intro.carMilliseconds;weaponMilliseconds=intro.weaponMilliseconds
+            manualVehicleEngineAndLights = intro.manualVehicleEngineAndLights
             players.removeAll();vehicles.removeAll();spawnInfo=nil;spawnRequested=false
             // Initial gravity precedes outward class/state notifications.
             // Any outward callback may retire the connection reentrantly.

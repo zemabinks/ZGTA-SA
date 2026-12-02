@@ -132,7 +132,7 @@ checks or claim compatibility with those extensions.
 
 Build 402 was updated in place on iPhone 12 Pro with the existing signing team. Its original resources and preferences were preserved. Offline Metal rendering, touch movement, jumping/landing, camera input and cold restoration passed using the existing installation. Separate password-protected open.mp rooms admitted the phone and two native transport peers on both 0.3.7 and 0.3.DL. The phone rendered the original Infernus damage/repair changes. These are one-rendered-client checks; the earlier two-rendered-client seating results remain separate.
 
-The next vehicle-parameter stage handles lights, locks and six door positions. Engine, alarm, objective, siren override and window actuation remain incomplete. The [official parameter definitions](https://open.mp/docs/scripting/functions/SetVehicleParamsEx) and [wire field order](https://github.com/openmultiplayer/open.mp/blob/master/Shared/NetCode/vehicle.hpp) guide independent compatibility work.
+Build403 handles lights, locks and six door positions. On both open.mp protocol profiles, the physical phone displayed the original Infernus component changes and “VEHICLE LOCKED,” then boarded the unlocked passenger seat and exited normally. Both SDKs passed, and the same-identity update retained all541 original-resource/save files and four preference hashes. Engine, alarm, objective, siren override and window actuation remain incomplete. The [official parameter definitions](https://open.mp/docs/scripting/functions/SetVehicleParamsEx) and [wire field order](https://github.com/openmultiplayer/open.mp/blob/master/Shared/NetCode/vehicle.hpp) guide independent compatibility work.
 
 ## Original browser world
 

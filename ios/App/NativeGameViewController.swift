@@ -3314,6 +3314,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let touchJump = jetpackTouchControls ? brakePressed : handbrakePressed
         let running = acceptsInput && renderer?.originalCoughing != true && (touchRun || gamepadRunning || keyboard.sprint)
         renderer?.walkHeld = acceptsInput && currentVehicle == nil && keyboard.walk
+        if network.legacy != nil, let vehicle = currentVehicle {
+            // Read the current streamed owner, not the value captured at entry.
+            renderer?.vehicleEngineRunning = network.vehicles[vehicle.id].map { $0.legacyEngine ?? true } ?? false
+        } else { renderer?.vehicleEngineRunning = true }
         if availableMouseInput != nil { updateMouseLook(enabled: acceptsInput && canUseMouseLook) }
         if currentVehicle != nil { renderer?.lookCamera(x:cameraLookX,y:cameraLookY,delta:delta) }
         renderer?.vehicleHandbrake = acceptsInput && currentVehicle != nil &&
@@ -3409,7 +3413,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             audio.updateVehicle(model: currentVehicle.flatMap { Int($0.code.split(separator: ".").first ?? "") },
                                 kind: renderer.vehicleKind, speed: renderer.drivingSpeed,
                                 throttle: forward, health: renderer.vehicleHealth, delta: delta,
-                                snapshot:renderer.nativeVehicleAudioSnapshot,hull:renderer.takeVehicleHullAudio(),ear:renderer.audioEar)
+                                snapshot:renderer.nativeVehicleAudioSnapshot,hull:renderer.takeVehicleHullAudio(),ear:renderer.audioEar,
+                                engineRunning:renderer.vehicleEngineRunning)
             audio.horn(model:currentVehicle.flatMap {Int($0.code.split(separator:".").first ?? "")},active:renderer.vehicleHorn,siren:renderer.vehicleSiren)
             audio.updateRemoteVehicles(network.orderedPlayers,traffic:renderer.trafficVehicleAudioSources,ear:renderer.audioEar,forward:renderer.audioForward,
                                        top:{renderer.remoteVehicleAudioTop($0)})

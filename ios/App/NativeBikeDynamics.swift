@@ -282,7 +282,9 @@ final class NativeBikeDynamics {
         else { averageNormal = V(0,1,0) }
         let frontTouch = touching(0), rearTouch = touching(2), frontPoint = contactPoint(0), rearPoint = contactPoint(2)
         let forwardSpeed = simd_dot(move,forward)
-        let engine = transmission.stepTransmission(delta:delta,throttle:gas,speed:forwardSpeed,contacts:rearContact,smoothing:false)
+        if !input.engineRunning && !configuration.pedalled { gas = 0; burnout = false }
+        let requestedEngine = transmission.stepTransmission(delta:delta,throttle:gas,speed:forwardSpeed,contacts:rearContact,smoothing:false)
+        let engine = input.engineRunning || configuration.pedalled ? requestedEngine : 0
         if frontTouch && !rearTouch && nose<parameter("stoppieAng") { brake *= max(0,1-(parameter("stoppieAng")-nose)/0.15) }
         let brakeForce = transmission.transmissionBrake*brake*stepSize, frontBrake = 2*table.brakeBias, rearBrake = 2*(1-table.brakeBias)
         let frontGrip = 2*table.bias, traction = table.traction/250*0.25

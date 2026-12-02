@@ -893,7 +893,7 @@ final class NativeGroundVehicle {
             guard let body = world.bodyState(rigid) else { exit(); return }
             if let trainDynamics {
                 let wrecked=damageController.map{$0.state.wrecked || $0.state.health<=0} ?? false
-                let result=trainDynamics.step(delta:fixed,throttle:wrecked ? 0:input.throttle,handbrake:input.handbrake || wrecked)
+                let result=trainDynamics.step(delta:fixed,throttle:wrecked || !input.engineRunning ? 0:input.throttle,handbrake:input.handbrake || wrecked)
                 world.setBodyState(.init(position:SIMD3<Float>(result.pose.position),rotation:simd_quatf(vector:SIMD4<Float>(result.pose.rotation.vector)),
                     linearVelocity:SIMD3<Float>(result.linearVelocity),angularVelocity:SIMD3<Float>(result.angularVelocity)),for:rigid)
                 world.setBrowserRotation(rigid,rotation:simd_quatf(vector:SIMD4<Float>(result.pose.rotation.vector)))
@@ -918,7 +918,7 @@ final class NativeGroundVehicle {
             var controls = input
             if let work=couplingDefinitions[model]?.working {
                 let alive=damageController.map{!$0.state.wrecked && $0.state.health>0} ?? true
-                workingState.update(delta:fixed,pad:alive ? workingControl:0,towed:workingTowed,configuration:work)
+                workingState.update(delta:fixed,pad:alive && input.engineRunning ? workingControl:0,towed:workingTowed,configuration:work)
                 updateWorkingPlateColliders()
                 updateWorkingShapeColliders()
             }
@@ -928,6 +928,7 @@ final class NativeGroundVehicle {
                 if damage.wrecked || damage.health<=0 {
                     cancelPendingInput()
                     controls = .init();controls.handbrake=true
+                    controls.engineRunning = false
                     controls.nobody=input.nobody || damage.health<=0
                 }
             }

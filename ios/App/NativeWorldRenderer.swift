@@ -927,6 +927,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var activeVehicleDamage = ""
     var vehicleDamage: String { groundVehicle?.damageController?.state.text() ?? activeVehicleDamage }
     var vehicleLights = false
+    var vehicleEngineRunning = true
     var vehicleHorn = false
     var vehicleSiren=false
     private var verticalSpeed: Float = 0
@@ -3520,6 +3521,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     groundVehicle.configureBicycleHopAnimation(duration:hopClip.flatMap{skeletalLibrary?.duration(of:$0)})
                 }
                 var input = NativeVehicleDynamics.Input()
+                input.engineRunning = vehicleEngineRunning
                 input.throttle = Double(throttle); input.steer = Double(steeringInput)
                 if let roadPedals, vehicleKind == "car" {
                     input.accelerate = Double(roadPedals.x) / 255

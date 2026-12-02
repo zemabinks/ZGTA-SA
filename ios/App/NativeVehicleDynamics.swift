@@ -109,6 +109,7 @@ final class NativeVehicleDynamics {
         var wetness = 0.0
         var pitch = 0.0, roll = 0.0, yaw = 0.0, jets = 0.0
         var nobody = false
+        var engineRunning = true
         var drive:Drive?
     }
     struct TransmissionSnapshot {
@@ -224,6 +225,7 @@ final class NativeVehicleDynamics {
     private let flags: Int
     private var steeringInput = 0.0, steering = 0.0, rearSteering = 0.0, gas = 0.0, braking = 0.0
     private var burnout = false, simultaneous = 0.0, engineReserve = 1.0, soundSpin = 0.0
+    private var engineRunning = true
     private var heardAccel=0.0,heardBrake=0.0,heardGrounded=0.0,heardClimb=0.0
     private var heardHandbrake=false
     var transmissionSnapshot:TransmissionSnapshot {.init(gears:gearbox.gears.map{.init(max:$0.max,up:$0.up,down:$0.down)},count:gearbox.count,max:gearbox.max,reverse:gearbox.reverse)}
@@ -302,9 +304,14 @@ final class NativeVehicleDynamics {
         return engineForce(throttle: throttle, speed: speed, contacts: contacts, nitro: nitro, smoothing: smoothing)
     }
     func boostForce(throttle: Double, contacts: Int, delta: Double) -> Double {
-        9 * 2 * gearbox.accel * 0.4 * throttle * (50 * delta) * Double(contacts)
+        engineRunning ? 9 * 2 * gearbox.accel * 0.4 * throttle * (50 * delta) * Double(contacts) : 0
     }
     private func engineForce(throttle: Double, speed: Double, contacts: Int, nitro: Bool, smoothing: Bool = true) -> Double {
+        // The gearbox clock keeps advancing while propulsion is disabled.
+        let force = transmissionForce(throttle:throttle,speed:speed,contacts:contacts,nitro:nitro,smoothing:smoothing)
+        return engineRunning ? force : 0
+    }
+    private func transmissionForce(throttle: Double, speed: Double, contacts: Int, nitro: Bool, smoothing: Bool) -> Double {
         if speed < gearbox.reverse { return 0 }
         var allowed = smoothing && transmission.changing <= 0.001
         var contactCount = contacts
@@ -516,6 +523,7 @@ final class NativeVehicleDynamics {
     func step(delta: Double, input originalInput: Input, body: BodyState,gravity:Double=0.008,
               raycast: (Vector, Vector, Double) -> RayHit?) -> Output {
         var input=originalInput
+        engineRunning = input.engineRunning
         if let drive=originalInput.drive {
             input.throttle=drive.throttle;input.steer=drive.steer;input.handbrake=drive.handbrake
             input.accelerate=drive.accelerate;input.brake=drive.brake;input.pedals=drive.pedals
@@ -632,6 +640,7 @@ final class NativeVehicleDynamics {
         if engineReserve < 0 { engineReserve -= stepSize / 1000; if engineReserve < -1 { engineReserve = 0.000001 } }
         else if configuration.nitro && engineReserve < 1 { engineReserve = min(1, stepSize / 100 * max(0.25, 1 - gas) + engineReserve) }
         let previousGear = transmission.gear
+        if !engineRunning { gas = 0; burnout = false; simultaneous = 0 }
         let driveForce = engineForce(throttle: gas, speed: forwardSpeed, contacts: drivenContacts,
                                     nitro: configuration.nitro && engineReserve < 0)
         let traction = table.traction / 250 * 0.25 * (table.model == 539 && originalInput.throttle == 0 ? 4 : 1)
@@ -658,7 +667,7 @@ final class NativeVehicleDynamics {
             applyAxle(front: true, angle: frontAngle, traction: traction, driveForce: driveForce,
                 brakeForce: brakeForce, handbrake: input.handbrake, grounded: grounded, wetness: input.wetness)
         }
-        if fun & 2 != 0 && gas > 0 && drivenContacts > 0 && forwardSpeed >= 0 && 50 * forwardSpeed < 150 {
+        if engineRunning && fun & 2 != 0 && gas > 0 && drivenContacts > 0 && forwardSpeed >= 0 && 50 * forwardSpeed < 150 {
             move += forward * (9 * 2 * gearbox.accel * 0.4 * gas * stepSize * Double(drivenContacts))
         }
         let spinThrottle = Swift.abs(gas) > 0.05 ? gas : simultaneous
