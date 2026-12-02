@@ -8,9 +8,22 @@ horn and siren layers. 769 authored force/audio checks pass at 15–120 Hz; unch
 cached browser replays pass 8,160 car frames, 8,280 bike frames, 8,040 aircraft
 contexts, 6,960 buoyancy contexts and 10,800 train frames. The unpowered train
 resolves its signed service brake before suppressing drive, including its slow
-stop threshold; its ordinary powered browser profile stays unchanged. Physical
-power-toggle acceptance, grounded
-bicycle policy, helicopter autorotation and matched retail timings remain open.
+stop threshold; its ordinary powered browser profile stays unchanged. On iPhone
+12 Pro build 407, both 0.3.7 and 0.3.DL profiles on the owned open.mp server
+passed normal touch boarding, stationary engine-off throttle, powered driving,
+moving power cut, coasting, braking, restart and exit with the installed original
+Infernus. One actual headless native observer received these transitions; its
+stopped horizontal position matched the phone within 4 mm. Other vehicle
+families on hardware, grounded bicycle policy, helicopter autorotation, a second
+rendered power-toggle client and matched retail timings remain open.
+
+That test exposed a transport backlog rather than an engine-force failure:
+local physics had applied engine-off while the remote position lagged roughly
+37 m. Socket reads now run through a bounded worker independently of sends and
+retry timers, with exclusive ownership returned before graceful disconnect.
+A quiet loopback burst of 32 sequential frames fell from 758 ms to 0.3 ms.
+The bridge/transport race tests, Apple archive links and both full app SDK builds
+pass. This host burst is a scheduling regression, not an internet latency claim.
 
 The PC 1.0 US retail release is the behavior reference. Test the standalone
 Files import, persistent resources and offline gameplay before major multiplayer
