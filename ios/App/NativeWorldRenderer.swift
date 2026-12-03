@@ -3314,6 +3314,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
     func setNativeFightingStyle(_ style:UInt8) {meleeStyles.setStyle(style)}
     var nativeMeleeVariant:Int? {activeFootWeaponProfile?.meleeStyle}
+    var nativeFootPoseClip:String? {
+        guard let sample=footAnimationFrame?.blends.last(where:{$0.weight>0.5 && !$0.clip.isEmpty}) else{return nil}
+        return sample.clip+"/l/1"
+    }
     var hasNativeFootMeleeTiming:Bool {
         footAnimator != nil && activeMeleeDefinition != nil && health>0 && !driving && !swimming && climb==nil && !personalFlight.on
     }

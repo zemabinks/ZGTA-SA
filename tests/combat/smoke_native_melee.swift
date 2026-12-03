@@ -55,6 +55,10 @@ for scenario in document["cases"] as! [[String:Any]] {
   check(renderer.footAnimator!.aside==row["aside"] as? String,"Actual running/ground aside")
   check(flags.guarding==row["guarding"] as! Bool && flags.blocking==row["blocking"] as! Bool,"Actual guard/block gates")
   check((event != nil)==frame.shot,"Renderer dispatches each melee marker exactly once")
+  if (row["ratio"]as! NSNumber).doubleValue==0,let expected=row["travel"]as? [Double] {
+   check(abs(frame.travel.x-expected[0])<1e-5 && abs(frame.travel.y-expected[1])<1e-5,"Standing melee root travel diverged from actual R6")
+  }
+
   if let event{check(event.feet==SIMD3(1480,-1738,13) && event.weapon==renderer.equippedWeapon,"Event-time selected identity/feet");check(event.attack==(event.aside=="ground" ? -1:event.aside=="run" ? 0:renderer.footAnimator!.swing+1),"Source attack identity")}
   if accepted{acceptedTotal += 1};frames += 1
  }

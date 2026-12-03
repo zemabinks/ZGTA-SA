@@ -12,6 +12,7 @@ final class Owner {
     // ACTUAL_CONNECTION_ID
     var footWeaponDefinitions=profiles,meleeDefinitions:NativeMeleeDefinitions?=NativeMeleeDefinitions(original:weapons.weapons)
     var skeletalLibrary:NativeSkeletalAnimationLibrary?=library
+    var footAnimationFrame:NativeFootAnimation.Frame?
     var footAnimator:NativeFootAnimation?=NativeFootAnimation(library:library,random:{0.25})
     let meleeStyles=NativeMeleeStyleController(),meleeInput=NativeMeleeInput(),footLocomotion=NativeFootLocomotion()
     var equippedWeapon=0,health=100,driving=false,swimming=false,climb:Int?,personalFlight=Flight()
@@ -27,7 +28,7 @@ final class Owner {
         let flags=meleeControls(delta:delta,grounded:true)
         advanceMelee(flags,feet:.zero,ratio:0,delta:delta)
         var input=NativeFootAnimation.Input();input.guarding=flags.guarding;input.block=flags.blocking
-        return footAnimator!.update(delta:delta,input:input)
+        let frame=footAnimator!.update(delta:delta,input:input);footAnimationFrame=frame;return frame
     }
     var activeStyle:Int? {activeFootWeaponProfile?.meleeStyle}
     var activeDamage:Double {activeMeleeDefinition!.combo.attacks[0].damage}
@@ -65,6 +66,15 @@ for hz in [15,30,60,120] {
         check(hits==1,"Accepted original strike must deliver exactly one hit marker")
         check(owner.footAnimator!.armedWith==0 && owner.activeStyle==Int(id),"Routine arm erased style identity")
         check(frame.blends.contains{$0.clip==chosen} || !owner.footAnimator!.firing,"Original association not selected")
+
+        if id==15 || id==16 {
+            owner.meleeGuardHeld=true;owner.meleeBlockHeld=true
+            for _ in 0..<hz {_ = owner.step(dt)}
+            check(owner.nativeFootPoseClip?.hasPrefix("ped/fighta_block/")==true,"Cached rendered guard pose did not use the original fallback")
+            let cached=owner.nativeFootPoseClip
+            check(owner.nativeFootPoseClip==cached,"A display-only sample lost the cached rendered clip")
+            owner.meleeGuardHeld=false;owner.meleeBlockHeld=false
+        }
         check(owner.requestFootMeleeAttack(),"Primary punch rejected after a special attack")
         _ = owner.step(dt);check(owner.activeStyle==nil,"Primary punch retained alternate style")
     }

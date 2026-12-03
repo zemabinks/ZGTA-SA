@@ -223,6 +223,13 @@ connection-identity checks. A changed legacy player identity also retires the pr
 variant and sampled clip, so the next physical gate can distinguish task
 acceptance from successful key delivery. Physical verification of this follow-up
 is pending; the 419 phone results above do not establish it.
+Build 420 confirmed accepted variants 5/6/7 and ordinary-primary resets on the
+phone before a guard assertion exposed a stale clip-name report. The displayed
+block pose was present; the legacy label could be overwritten between fixed
+updates. The follow-up diagnostic reads the same cached pose as Metal. Original
+resource checks now cover that cached guard pose and display-only reads. The
+remaining physical style/guard acceptance is still pending.
+
 
 
 Parked vehicle impact classification now separates free-flight applied forces

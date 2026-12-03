@@ -11,7 +11,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),{arc
  if(begin<0||end<0||a<0||b<0||c<0)throw Error('Original melee boundaries changed');
  const fire=source.slice(a,b)+source.slice(b+3,c)+';';
  const cases=[];
- for(const hz of [30,60,120])for(const spec of[{id:0,mode:'tap'},{id:0,mode:'held'},{id:0,mode:'guard'},{id:0,mode:'run'},{id:0,mode:'ground'},{id:5,mode:'tap'},{id:8,mode:'tap'},{id:9,mode:'held'}]){
+ for(const hz of [15,30,60,120])for(const spec of[{id:0,mode:'tap'},{id:0,mode:'held'},{id:0,mode:'guard'},{id:0,mode:'run'},{id:0,mode:'ground'},{id:5,mode:'tap'},{id:8,mode:'tap'},{id:9,mode:'held'}]){
   const ped=await api.gp('bmori','bmori'),style=await load(66799).r({model:'bmori'},data),C=api.R6(ped,style,data.clips);C.arm(await F.OP(spec.id));
   let accepted=false;const context={C,T:ped,eB:F.U1(spec.id),eU:'melee',tH:0,tU:false,e0:false,eG:false,tk:0,tx:{ready:true},th:true,S:{swing(){accepted=true}},lt:()=>context.groundTarget};vm.createContext(context);const rows=[];
   for(let i=0;i<hz*3;i++){
@@ -19,8 +19,8 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),{arc
    const row={delta:Math.fround(1/hz),held,guard:spec.mode==='guard'&&i<hz,block:spec.mode==='guard'&&i>=hz/3&&i<hz*2/3,ratio:spec.mode==='run'?1.5:0,ground:spec.mode==='ground',weapon:spec.id};
    Object.assign(context,{l:row.delta,ew:held,ef:row.guard,eM:row.block,eH:true,V:row.ratio,K:row.ratio,groundTarget:row.ground});accepted=false;
    vm.runInContext('(function(){'+input+'tU=ew;'+fire+'})()',context);
-   C.update(row.delta,{ratio:row.ratio,guard:context.ex,block:context.eb});
-   rows.push({...row,accepted,shot:C.shot,swing:C.swing,aside:C.aside??null,guarding:context.ex,blocking:context.eb});
+   const forward=C.update(row.delta,{ratio:row.ratio,guard:context.ex,block:context.eb});
+   rows.push({...row,travel:[C.side,forward],accepted,shot:C.shot,swing:C.swing,aside:C.aside??null,guarding:context.ex,blocking:context.eb});
   }
   cases.push({...spec,hz,rows});ped.dispose();
  }
