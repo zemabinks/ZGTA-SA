@@ -1,5 +1,7 @@
 # ZGTA:SA
 
+> **Latest development — 3 December 2026:** [Open the current source branch](https://github.com/zemabinks/ZGTA-SA/tree/codex/native-iso-world-crossplay-385) for the native ISO installer, installed-world gameplay and recent multiplayer fixes. [Integration PR #51](https://github.com/zemabinks/ZGTA-SA/pull/51) records the verified scope and remaining work. This `main` branch is an older code checkpoint; its limitations below do not describe the current development branch. The project is still in development and does not claim complete 1:1 gameplay parity.
+
 **An experimental GTA: San Andreas free-roam and multiplayer project for iPhone and iPad, built with Swift and Apple's Metal graphics API.**
 
 ZGTA:SA is a work-in-progress, independently developed native iOS client, with an optional self-hosted browser world and experimental connections to other multiplayer services. The goal is a faithful San Andreas sandbox where players can see the same characters, vehicles, customizations and interactions, whichever supported client they use.
