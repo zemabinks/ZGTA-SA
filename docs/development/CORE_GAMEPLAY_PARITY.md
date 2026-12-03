@@ -13,6 +13,24 @@ covers one draw. Physical iPhone gameplay, retail visual timing, animated textur
 slots, per-curve loops, emitter matrices, culling and play modes still need verification
 or implementation. The texture preparer currently accepts a single source mip level.
 
+A separate host integration test updated an isolated copy of an earlier world
+from the original ISO. A second process reopened it with the ISO unavailable.
+All three stored effects files matched the PC resources byte for byte. All 739
+earlier animation clips, 14 aliases, 33 held models and unrelated world data
+survived the update. A disc missing the optional effect files can still update
+the other gameplay resources. Repeating that selection preserves the saved
+receipt. Supplying the complete original ISO restored the same manifest and
+resource bytes as the uninterrupted update.
+
+Local flame, spray and foam particles now start at the beginning of their
+emission curve when the player presses fire. Holding the trigger advances the
+curve up to one second. A release resets it. For remote actors, the native client
+uses the browser's pending shot counts to refresh a 350 ms window, emits from
+the posed muzzle when available and positions the loop sound at the actor.
+Archived client replay and focused Swift tests cover the timing, clock resets,
+independent sound sources and weapon switches. In-game verification with two
+rendered clients and comparison against PC retail gameplay remain open.
+
 The next original-resource compatibility batch admits the actual flamethrower,
 spray-can and extinguisher DFF/TXD pairs, original table fire types and animation
 associations. The existing on-device update transaction adds these held models

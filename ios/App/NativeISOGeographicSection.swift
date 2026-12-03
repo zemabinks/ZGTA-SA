@@ -935,23 +935,18 @@ enum NativeISOGeographicSection {
     }
 
     private static func prepareOriginalEffects(from iso: URL, directory: URL,
-                                               cancellation: NativeISOExtraction.Cancellation) throws -> Data {
+                                               cancellation: NativeISOExtraction.Cancellation) throws -> NativeOriginalParticleResources.Preparation {
         let scratch = directory.appendingPathComponent("effect-cabinet-" + UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: scratch) }
         return try NativeISOExtraction.withCoordinatedRead(of: iso) { source in
             let reader = try NativeISOExtraction(source: source, cancellation: cancellation)
-            let entries = try NativeOriginalParticleResources.sourceFiles.map { name, maximum -> NativeISOExtraction.Entry in
-                let matches = reader.entries.filter { $0.path.lowercased() == name }
-                guard matches.count == 1, let entry = matches.first, entry.source == .cabinet,
-                      (1...UInt64(maximum)).contains(entry.bytes) else {
-                    throw fail("Missing, ambiguous or oversized original effect source: " + name)
-                }
-                return entry
+            guard let entries = try NativeISOVehicleInstallation.originalEffectEntries(in: reader.entries) else {
+                return .unavailable(NativeOriginalParticleResources.missingSourcesMessage)
             }
             try reader.extract(indices: entries.map(\.index), to: scratch)
             let files = try entries.map { try Data(contentsOf: scratch.appendingPathComponent($0.path)) }
             try check(cancellation)
-            return try NativeOriginalParticleResources.prepare(fxp: files[0], particle: files[1], effects: files[2])
+            return NativeOriginalParticleResources.prepareOptional(fxp: files[0], particle: files[1], effects: files[2])
         }
     }
 
@@ -1014,10 +1009,18 @@ enum NativeISOGeographicSection {
             progress("The installed combat resources and free-roam declarations are current.")
             return
         }
-        var originalEffects: Data?
+        var originalEffects: Data?, effectIssue: String?
         if needsEffects {
             progress("Reading original particle definitions and textures…")
-            originalEffects = try prepareOriginalEffects(from: iso, directory: work, cancellation: cancellation)
+            switch try prepareOriginalEffects(from: iso, directory: work, cancellation: cancellation) {
+            case .ready(let data): originalEffects = data
+            case .unavailable(let issue):
+                effectIssue = issue
+                progress(issue)
+                if !needsModels && !needsAnimations && !needsDeclarations && !needsActivityMarker && manifest.particleIssue == issue {
+                    return
+                }
+            }
         }
         var updatedCombat: (Data, NativeISOWeaponModels.Index)?
         var updatedAnimations: Data?
@@ -1056,6 +1059,8 @@ enum NativeISOGeographicSection {
             let index = VehicleSoundIndex(bytes: originalEffects.count, sha256: Section.digest(originalEffects))
             document["originalParticles"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(index))
             document.removeValue(forKey: "particleIssue")
+        } else if let effectIssue {
+            document["particleIssue"] = effectIssue
         }
         let avatar = updatedAnimations ?? updatedCombat?.0
         if let avatar {
@@ -1404,7 +1409,7 @@ enum NativeISOGeographicSection {
                 progress("Preparing original vehicles and their shared textures…")
                 var sounds: VehicleSoundIndex?, soundIssue: String?, feet: VehicleSoundIndex?, footIssue: String?
                 var hud:VehicleSoundIndex?,hudIssue:String?
-                var particles: VehicleSoundIndex?, particleIssue: String? = "The selected disc lacks original particle definitions or textures."
+                var particles: VehicleSoundIndex?, particleIssue: String? = NativeOriginalParticleResources.missingSourcesMessage
                 primary.vehicleCatalog = try NativeISOVehicleInstallation.stageCatalog(from: iso, archive: archive, into: stage, cancellation: cancellation, preparingHUD: { table,fonts,atlas in
                     try check(cancellation)
                     let bytes:Data
@@ -1416,13 +1421,15 @@ enum NativeISOGeographicSection {
                     hud=index
                 }, preparingEffects: { fxp, particle, effects in
                     try check(cancellation)
-                    let bytes: Data
-                    do { bytes = try NativeOriginalParticleResources.prepare(fxp: fxp, particle: particle, effects: effects) }
-                    catch { particleIssue = "Unsupported original particle definitions or textures: " + String(error.localizedDescription.prefix(180)); return }
-                    let index = VehicleSoundIndex(bytes: bytes.count, sha256: Section.digest(bytes))
-                    _ = try index.size()
-                    try bytes.write(to: stage.appendingPathComponent(NativeOriginalParticleResources.filename), options: .withoutOverwriting)
-                    particles = index; particleIssue = nil
+                    switch NativeOriginalParticleResources.prepareOptional(fxp: fxp, particle: particle, effects: effects) {
+                    case .ready(let bytes):
+                        let index = VehicleSoundIndex(bytes: bytes.count, sha256: Section.digest(bytes))
+                        _ = try index.size()
+                        try bytes.write(to: stage.appendingPathComponent(NativeOriginalParticleResources.filename), options: .withoutOverwriting)
+                        particles = index; particleIssue = nil
+                    case .unavailable(let issue):
+                        particleIssue = issue
+                    }
                 }, preparingFootsteps: { names,lookup,bank,general,surfaceAudio,surfaceInfo in
                     try check(cancellation)
                     let bytes: Data

@@ -36,7 +36,7 @@ def main():
     before = {str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
     actor = paths[0].read_text()
     # The real decoder and real aim value type, without any Metal actor code.
-    common = actor[:actor.index('struct NativeSkinVertex')].replace('import Metal','')
+    common = actor[:actor.index('struct NativeSkinVertex')].replace('import Metal\n','').replace('import CryptoKit\n','')
     common += '\nfinal class NativeSkeletalActor {\n'+actor[actor.index('    struct OriginalAim {'):actor.index('    struct Pose {')]+'}\n'
     for path in paths[1:6]: common += '\n'+path.read_text()
     for name in ['NativeMelee','NativeMeleeInput']: common += '\n'+(ROOT/'ios/App'/(name+'.swift')).read_text()

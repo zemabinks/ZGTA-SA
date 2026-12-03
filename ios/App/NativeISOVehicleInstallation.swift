@@ -255,6 +255,20 @@ enum NativeISOVehicleInstallation {
     private static func check(_ cancellation: NativeISOExtraction.Cancellation?) throws {
         if cancellation?.isCancelled == true { throw NativeISOExtraction.Failure.cancelled }
     }
+    /// Optional family. Validate every matching member even if another is missing.
+    static func originalEffectEntries(in entries: [NativeISOExtraction.Entry]) throws -> [NativeISOExtraction.Entry]? {
+        var selected: [NativeISOExtraction.Entry] = []
+        for (path, limit) in NativeOriginalParticleResources.sourceFiles {
+            let matches = entries.filter { $0.path.lowercased() == path }
+            guard matches.count <= 1 else { throw fail("Ambiguous original effect source: " + path) }
+            guard let entry = matches.first else { continue }
+            guard entry.source == .cabinet, entry.bytes > 0, entry.bytes <= UInt64(limit) else {
+                throw fail("Invalid original effect source: " + path)
+            }
+            selected.append(entry)
+        }
+        return selected.count == NativeOriginalParticleResources.sourceFiles.count ? selected : nil
+    }
     static func stageCatalog(from iso: URL, archive: NativeISOArchiveModel, into stage: URL,
                              cancellation: NativeISOExtraction.Cancellation,
                              preparingHUD: ((Data, Data, Data) throws -> Void)? = nil,
@@ -321,17 +335,13 @@ enum NativeISOVehicleInstallation {
             }
             var effects: [NativeISOExtraction.Entry] = []
             if preparingEffects != nil {
-                for (name, limit) in NativeOriginalParticleResources.sourceFiles {
-                    let matches = reader.entries.filter { $0.path.lowercased() == name }
-                    guard matches.count <= 1 else { throw fail("Ambiguous original effect source: " + name) }
-                    guard let entry = matches.first else { effects.removeAll(); break }
-                    guard entry.source == .cabinet, (1...UInt64(limit)).contains(entry.bytes) else {
-                        throw fail("Invalid original effect source: " + name)
-                    }
-                    effects.append(entry)
-                }
+                effects = try originalEffectEntries(in: reader.entries) ?? []
             }
-            try reader.extract(indices: (entries + sounds + foot + hud + executable + effects).map(\.index), to: directory)
+            var selected = entries
+            for group in [sounds, foot, hud, executable, effects] {
+                selected.append(contentsOf: group)
+            }
+            try reader.extract(indices: selected.map(\.index), to: directory)
             if effects.count == 3, let preparingEffects {
                 let files = try effects.map { try Data(contentsOf: directory.appendingPathComponent($0.path)) }
                 try preparingEffects(files[0], files[1], files[2])

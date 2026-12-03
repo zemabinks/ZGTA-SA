@@ -2601,12 +2601,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     func streamWeapon(_ weapon: Int?, delta: Float) {
         if let weapon {
             guard let ray=acceptedStreamRay,ray.weapon==weapon else{weaponEffects.endStream();return}
-            let source=ray.origin,way=ray.direction
-            weaponEffects.stream(weapon:weapon,from:source,direction:way,delta:delta)
-            let name=weapon==37 ? "flamethrower":weapon==41 ? "spraycan":weapon==42 ? "extinguisher":nil
-            if let name {
-                particleEffects?.burst(name,at:SIMD3<Double>(source),delta:Double(delta),options:.init(clock:1,turn:simd_quatd(from:SIMD3<Double>(0,1,0),to:SIMD3<Double>(way))))
-            }
+            guard let stream = weaponEffects.stream(weapon: weapon, from: ray.origin, direction: ray.direction, delta: delta) else { return }
+            let name = weapon == 37 ? "flamethrower" : weapon == 41 ? "spraycan" : "extinguisher"
+            let rotation = simd_quatd(from: SIMD3<Double>(0, 1, 0), to: SIMD3<Double>(stream.direction))
+            particleEffects?.burst(name, at: SIMD3<Double>(stream.position), delta: Double(min(delta, 0.1)),
+                options: .init(clock: Double(min(1, stream.held)), turn: rotation))
         } else { weaponEffects.endStream() }
     }
 
@@ -5762,6 +5761,29 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
     }
 
+    private func emitRemoteFootStream(_ stream: NativeRemoteFootAnimation.StreamPresentation,
+                                      frame: NativeFootAnimation.Frame, player: RemotePlayer,
+                                      actor: NativeSkeletalActor, pose: NativeSkeletalActor.Pose?,
+                                      feet: SIMD3<Float>, skill: Int?) {
+        let weapon = player.weapon
+        let body = Self.translation(feet) * Self.rotationZ(-player.heading)
+        let source = pose.map {
+            NativeWeaponMuzzle.Pose(weapon: weapon, feet: feet, actorToWorld: body,
+                rightHand: actor.transform(bone: 24, in: $0), leftHand: actor.transform(bone: 34, in: $0),
+                visible: frame.handWeaponVisible)
+        }
+        let definition = weaponMuzzleCatalog?.definition(weapon: weapon, skill: skill)
+        let muzzle = heldWeaponMeshReady(weapon) ? NativeWeaponMuzzle.sample(weapon: weapon,
+            left: frame.shotLeft, feet: feet, definition: definition, pose: source) : nil
+        let origin = muzzle.flatMap { $0.posed ? SIMD3<Double>($0.origin) : nil } ?? SIMD3<Double>(feet) + SIMD3(0, 0, 1.3)
+        guard NativeOrdinaryShot.finite(origin) else { return }
+        let turn = simd_quatd(from: SIMD3<Double>(0, 1, 0), to: stream.direction)
+        particleEffects?.burst(stream.effect, at: origin, delta: stream.delta, options: .init(clock: stream.clock, turn: turn))
+        if let voice = remoteGunAudio.hold(identity: player.id, weapon: weapon, at: origin) {
+            onRemoteGunAudio?(voice)
+        }
+    }
+
     private func ordinaryShotWorldHit(origin:SIMD3<Double>,direction:SIMD3<Double>,distance:Double)->(Double,NativeOrdinaryShotEffects.Contact)? {
         var contact:NativeOrdinaryShotEffects.Contact?
         let result=worldRay(from:SIMD3<Float>(origin),direction:SIMD3<Float>(direction),distance:Float(distance),groups:0xffff0001,onHit:{hit in
@@ -8148,6 +8170,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         remoteBikeAnimations = remoteBikeAnimations.filter { riderIDs.contains($0.key) }
         let footIDs = Set(remotePlayers.filter { Self.remoteAppearanceIsFoot(code:$0.code,ridingVehicleID:$0.ridingVehicleID) }.map(\.id))
         remoteFootAnimations = remoteFootAnimations.filter { footIDs.contains($0.key) }
+        let latestStreamShots = Dictionary(remotePlayers.compactMap { player -> (String, Int)? in
+            guard NativeRemoteFootAnimation.StreamPresentation.effect(for: player.weapon) != nil else { return nil }
+            return (player.id, player.shotCount)
+        }, uniquingKeysWith: { _, latest in latest })
         var sampledRemoteFootIDs=Set<String>()
         remoteBikeFrames.removeAll(keepingCapacity:true)
         let flightIDs=Set(remotePlayers.map(\.id)).union(["own"])
@@ -8399,7 +8425,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                             down:$0.down != 0,life:Double($0.life))})
                     let state=NativeRemoteFootAnimation.Snapshot(position:SIMD3<Double>(footPosition),heading:Double(player.heading),
                         velocity:SIMD3<Double>(player.velocity),movement:Double(player.movementRatio),airborne:player.airborne,crouching:player.crouching,
-                        weapon:player.weapon,weaponAnimation:skill.flatMap { installedWeaponAnimations[player.weapon]?[$0] },aim:player.aim.map(Double.init),aimYaw:Double(player.legacyAimYaw ?? 0),action:player.action,shots:player.shotCount,life:Double(player.life),
+                        weapon:player.weapon,weaponAnimation:skill.flatMap { installedWeaponAnimations[player.weapon]?[$0] },aim:player.aim.map(Double.init),aimYaw:Double(player.legacyAimYaw ?? 0),action:player.action,shots:player.shotCount,latestShots:latestStreamShots[player.id],life:Double(player.life),
                         armour:Double(player.armour),down:player.down,paused:player.paused,pitch:Double(player.pitch),roll:Double(player.roll),script:player.scriptAnimation,legacyAirClip:player.legacyAirClip,
                         nearFlooredTarget:groundContext,meleeKeys:player.legacyMeleeKeys,meleeStyle:player.legacyFightingStyle,struck:humanShots.recentStrike(player.id,at:riderTime).map{
                             .init(weapon:$0.weapon,origin:$0.origin,piece:$0.piece,atMilliseconds:$0.atMilliseconds)
@@ -8421,6 +8447,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         ordinaryShotEffects.blood(at:SIMD3<Double>(SIMD3(world.x,world.y,world.z)),direction:SIMD3(0,0,1),count:40)
                     }
                     emitRemoteFootShots(frame,player:player,actor:actor,pose:pose,feet:footPosition,skill:skill)
+                    if let stream = animator.streamPresentation {
+                        emitRemoteFootStream(stream, frame: frame, player: player, actor: actor, pose: pose,
+                            feet: footPosition, skill: skill)
+                    }
                     }
                 }
                 if (10...16).contains(player.action & 63) || (20...25).contains(player.action & 63) { handWeapon=0 }

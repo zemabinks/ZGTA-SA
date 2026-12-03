@@ -98,6 +98,75 @@ func checkStockAirPoses(_ library: NativeSkeletalAnimationLibrary) throws {
         try check(!settled.blends.contains { $0.clip == clip && $0.weight > 0 }, "Air pose survived landing")
     }
 }
+func checkStreamPresentation(_ library: NativeSkeletalAnimationLibrary,
+                             profiles: [Int: NativeFootWeaponAnimation]) throws {
+    var weapons = profiles
+    for (id, effect) in [(37, "flamethrower"), (41, "spraycan"), (42, "extinguisher")] {
+        var profile = weapons[501]!
+        profile.id = id
+        profile.use = "stream"
+        profile.continuous = id == 41
+        weapons[id] = profile
+        let owner = DrawOwner(engine(library, NativeFootAnimationStyle(), weapons))
+        let heading = Double.pi / 2 + 0.4
+        var state = NativeRemoteFootAnimation.Snapshot(heading: heading, weapon: id,
+            aim: .pi / 6, aimYaw: 0.4, shots: 50)
+        _ = owner.sample(10, true, state)
+        try check(owner.engine.streamPresentation == nil, "New actor replayed a historical stream")
+        state.shots += 1
+        let first = owner.sample(10.02, true, state)!
+        let stream = owner.engine.streamPresentation!
+        try check(stream.effect == effect && first.shot == (id != 41), "Stream admission waited for a muzzle marker")
+        try near(stream.delta, 0.02, "Stream did not receive display elapsed time")
+        try near(stream.clock, 0.02, "Stream clock did not start at the current interval")
+        try near(stream.direction.x, cos(.pi / 6), "Stream heading and separate remote aim yaw")
+        try near(stream.direction.y, 0, "Stream horizontal axis")
+        try near(stream.direction.z, 0.5, "Stream pitch axis")
+        _ = owner.sample(10.02, true, state)
+        try check(owner.engine.streamPresentation == nil, "Duplicate draw emitted a stream twice")
+        _ = owner.sample(10.369, true, state)
+        try near(owner.engine.streamPresentation!.delta, 0.1, "A slow display delivered a particle burst above the frame cap")
+        try near(owner.engine.streamPresentation!.clock, 0.12, "Stream retired before 350 ms from its observation")
+        _ = owner.sample(10.370, true, state)
+        try check((owner.engine.streamPresentation != nil) == (id == 41), "Stream window did not expire at 350 ms or missed a pending spray refresh")
+        if id == 41 {
+            for index in 1...11 { _ = owner.sample(10.37 + Double(index) * 0.08, true, state) }
+            try near(owner.engine.streamPresentation!.clock, 1, "Continuous stream exceeded its emission clock cap")
+            state.aim = nil
+            _ = owner.sample(11.27, true, state)
+            try check(owner.engine.streamPresentation == nil, "Unaimed stream kept rendering")
+            state.aim = 0
+            _ = owner.sample(11.29, true, state)
+            try near(owner.engine.streamPresentation!.clock, 0.02, "Aim restoration inherited an old emission clock")
+            state.weapon = 37
+            _ = owner.sample(11.31, true, state)
+            try check(owner.engine.streamPresentation == nil, "Weapon change reused a pending stream count")
+            state.shots += 1
+            _ = owner.sample(11.33, true, state)
+            try check(owner.engine.streamPresentation?.effect == "flamethrower", "New weapon missed its own counter advance")
+            try near(owner.engine.streamPresentation!.clock, 0.02, "New weapon inherited another stream's emission clock")
+            let replacement = DrawOwner(engine(library, NativeFootAnimationStyle(), weapons))
+            _ = replacement.sample(11.33, true, state)
+            _ = replacement.sample(11.34, true, state)
+            try check(replacement.engine.streamPresentation == nil, "Replacement actor inherited an active stream")
+            _ = owner.sample(11.35, false, state)
+            _ = owner.sample(12, true, state)
+            _ = owner.sample(12.02, true, state)
+            try check(owner.engine.streamPresentation == nil, "Resumed actor replayed a suspended stream")
+            state.shots += 1
+            _ = owner.sample(12.04, true, state)
+            try check(owner.engine.streamPresentation != nil, "Restored actor rejected a fresh shot")
+            state.weapon = 41
+            state.shots += 1
+            _ = owner.sample(12.06, true, state)
+            try check(owner.engine.streamPresentation?.effect == "spraycan", "Immediate switch missed a fresh stream observation")
+            try near(owner.engine.streamPresentation!.clock, 0.04, "Continuous holder lost its effect clock across a stream-type switch")
+            state.latestShots = 0
+            _ = owner.sample(12.08, true, state)
+            try check(owner.engine.streamPresentation == nil, "Newest counter rewind left a stale stream active")
+        }
+    }
+}
 #endif
 do {
     let library=try fixture()
@@ -266,6 +335,9 @@ do {
             try check(display.engine.animator.reloading==direct.animator.reloading,"reload/switch state")
         }
     }
+    #if LEGACY_AIR_ANIMATION
+    try checkStreamPresentation(library, profiles: weapons)
+    #endif
     // Each remote owns the existing fixed barrel task. A draw reads this
     // value; repeated timestamps, suspension and rebasing admit no time.
     var minigun=weapons[503]!;minigun.id=38;weapons[38]=minigun

@@ -18,6 +18,20 @@ enum NativeOriginalParticleResources {
         let textures: NativeOriginalFXTextures.Plan
         let runtimeDefinitions: Data
     }
+    static let missingSourcesMessage = "The selected disc lacks original particle definitions or textures."
+
+    enum Preparation {
+        case ready(Data)
+        case unavailable(String)
+    }
+
+    /// Format incompatibility affects this optional family only. Disc I/O,
+    /// cancellation and installation failures remain with the transaction.
+    static func prepareOptional(fxp: Data, particle: Data, effects: Data) -> Preparation {
+        do { return .ready(try prepare(fxp: fxp, particle: particle, effects: effects)) }
+        catch { return .unavailable("Unsupported original particle definitions or textures: " + String(error.localizedDescription.prefix(180))) }
+    }
+
     static func prepare(fxp: Data, particle: Data, effects: Data) throws -> Data {
         let files = [fxp, particle, effects]
         guard zip(files, sourceFiles).allSatisfy({ (1...$0.1.1).contains($0.0.count) }),

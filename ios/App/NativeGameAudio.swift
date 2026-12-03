@@ -639,7 +639,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         let point=event.position
         let layer=NativeVehicleAudioDynamics.Layer(name:"body",sound:sound.sample,rate:Double(sound.rate),gain:Double(sound.gain))
         vehicleLoops.apply(.init(layers:[layer]),prefix:id,gain:Double(volume),spatialPosition:SIMD3(point.x,point.z,-point.y),
-            panner:.init(reference:14,maximum:260,rolloff:1.6),forceLoop:true)
+            panner:.init(reference:event.referenceDistance,maximum:event.maximumDistance,rolloff:1.6),forceLoop:true)
         loops.insert(id+":body")
     }
     private func reserveShotGroup(prefix:String)->String {

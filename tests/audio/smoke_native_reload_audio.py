@@ -200,6 +200,7 @@ final class OwnedWeapons {
  struct Item {let id:Int;var name="Fixture";var capacity=17}
  var selected=22,reloading=false,weapons:[Item]=[],current=Item(id:22),onChange:(()->Void)?
  var usesClientOwnedInventory=false
+ var permitsManualReload=true
  func setConnection(_ nonce:String?){}
  func reloadOriginal()->Bool{true}
  func beginReloadRequest()->String{reloading=true;return "request"}
@@ -315,6 +316,10 @@ for state in [NativeMultiplayerClient.ConnectionState.ready,.reconnecting]{
  let c=controller();begin(c);c.connectionChanged(state);drain()
  check(Sink.played.count==(state == .ready ? 2:1),"actual session-prefix owner boundary")
 }
+let fuel=controller();fuel.weapons.selected=37;fuel.weapons.permitsManualReload=false
+fuel.reload();drain()
+check(Sink.played.isEmpty && !fuel.weapons.reloading && fuel.gameplay.pending.isEmpty,
+      "A stream tool must not start a manual reload sound or request")
 let rejected=controller();rejected.reload();rejected.gameplay.pending.removeFirst()(false);drain()
 check(Sink.played==["143_11"] && rejected.renderer!.cancels==1,"actual HTTP rejection retained delayed phase")
 let acceptedReload=controller();acceptedReload.reload();acceptedReload.gameplay.pending.removeFirst()(true);drain()

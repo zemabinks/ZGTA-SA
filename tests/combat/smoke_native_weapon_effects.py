@@ -12,6 +12,7 @@ _ZGTA_ROOT = _zgta_Path(__file__).resolve().parents[2]
 if str(_ZGTA_ROOT) not in _zgta_sys.path: _zgta_sys.path.insert(0, str(_ZGTA_ROOT))
 
 from pathlib import Path
+import argparse
 import subprocess
 import tempfile
 
@@ -116,6 +117,14 @@ assert(hits.count==1)
 helper.trace={_,_,_ in NativeWeaponEffects.Contact(distance:1,normal:SIMD3(-1,0,0))}
 helper.stream(weapon:37,from:SIMD3(0,0,0.9),direction:SIMD3(1,0,0),delta:0.2,people:targets)
 assert(hits.count==1,"blocked stream cannot hit")
+let switched = helper.stream(weapon:41,from:.zero,direction:SIMD3(0,2,0),delta:0.03)!
+assert(helper.streams.count==1 && switched.weapon==41 && abs(switched.held-0.33)<0.00001)
+assert(switched.direction==SIMD3(0,1,0),"stream emission uses the normalized axis")
+helper.endStream()
+let restarted=helper.stream(weapon:42,from:.zero,direction:SIMD3(0,1,0),delta:0.02)!
+assert(abs(restarted.held-0.02)<0.00001,"release must restart the local visual clock")
+assert(helper.stream(weapon:42,from:.zero,direction:.zero,delta:0.02)==nil)
+
 helper.clear();helper.lob(weapon:39,from:.zero,direction:SIMD3(1,0,0));assert(helper.detonateSatchels());assert(helper.projectiles.isEmpty)
 let snapshot = try JSONSerialization.jsonObject(with: Data("[{\"id\":\"p-14\",\"weapon\":16,\"position\":[1480.123,-1738.456,13.789],\"velocity\":[0.12,3.45,-6.78],\"age\":0.2,\"lifetime\":2}]".utf8)) as! [[String:Any]]
 helper.synchronizeServer(snapshot)
@@ -127,16 +136,22 @@ print("PASS: \(cases.count) projectile paths/fuses/bounces match archived JS; ra
 
 
 def main():
-    chunk = next(path for path in (ROOT / 'local-only/site/_next/static/chunks').glob('*.js')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--site', type=Path, default=ROOT/'local-only/site')
+    parser.add_argument('--module-cache', type=Path)
+    args = parser.parse_args()
+    chunk = next(path for path in (args.site / '_next/static/chunks').glob('*.js')
                  if 'let cY=function(e)' in path.read_text())
-    with tempfile.TemporaryDirectory(prefix='zgta-projectiles-') as temporary:
+    out = ROOT/'local-only/research/weapon-effects'
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out) as temporary:
         work = Path(temporary)
         js = work / 'reference.js'; js.write_text(JAVASCRIPT)
         cases = work / 'cases.json'
         subprocess.run(['node', str(js), str(chunk), str(cases)], check=True)
         swift = work / 'verify.swift'
         swift.write_text((ROOT / 'ios/App/NativeWeaponEffects.swift').read_text() + SWIFT)
-        subprocess.run(['swift', '-module-cache-path', str(work / 'modules'), str(swift), str(cases)], check=True)
+        subprocess.run(['swift', '-module-cache-path', str((args.module_cache or out/'modules').resolve()), str(swift), str(cases)], check=True)
 
 
 if __name__ == '__main__':

@@ -93,7 +93,6 @@ final class NativeWeaponEffects {
     private(set) var projectiles: [Projectile] = []
     private(set) var fires: [Fire] = []
     private(set) var streams: [Stream] = []
-    private var streamHeld: [Int: Float] = [:]
     private var streamTimers: [Int: Float] = [:]
     private var nextID: UInt64 = 1
     private var simulationRemainder:Double=0
@@ -195,19 +194,19 @@ final class NativeWeaponEffects {
     /// Call each frame while the trigger is held. As in the public client,
     /// hit checks occur immediately on a new stream then every 0.3 seconds.
     /// The caller maps the returned hit to its server's damage request.
+    @discardableResult
     func stream(weapon: Int, from origin: SIMD3<Float>, direction: SIMD3<Float>,
-                delta: Float, people: [Target] = []) {
+                delta: Float, people: [Target] = []) -> Stream? {
         guard [37, 41, 42].contains(weapon), let direction = Self.unit(direction),
-              Self.valid(origin), delta.isFinite, delta > 0 else { return }
+              Self.valid(origin), delta.isFinite, delta > 0 else { return nil }
         let range: Float = weapon == 37 ? 5.1 : weapon == 41 ? 6.1 : 10.1
-        let held = (streamHeld[weapon] ?? 0) + delta
-        streamHeld[weapon] = held
+        // The local holder owns one emitter clock, including direct weapon switches.
+        let held = (streams.first?.held ?? 0) + min(delta, 0.1)
         let value = Stream(weapon: weapon, position: origin, direction: direction,
             range: range, held: held, lifetime: 1,
             speed: weapon == 37 ? 0.5 : weapon == 41 ? 0.05 : 0.1,
             radius: weapon == 37 ? 0.0075 : 0.5, spread: weapon == 37 ? 2 : 0.01)
-        streams.removeAll { $0.weapon == weapon }
-        streams.append(value)
+        streams = [value]
         var elapsed = (streamTimers[weapon] ?? 0.3) + delta
         if elapsed >= 0.3 {
             elapsed = 0
@@ -225,15 +224,15 @@ final class NativeWeaponEffects {
             extinguish(origin: origin, direction: direction, range: range, delta: delta)
             onDouse?(origin, delta)
         }
+        return value
     }
 
     func endStream(weapon: Int? = nil) {
         if let weapon {
-            streamHeld.removeValue(forKey: weapon)
             streamTimers.removeValue(forKey: weapon)
             streams.removeAll { $0.weapon == weapon }
         } else {
-            streamHeld.removeAll(); streamTimers.removeAll(); streams.removeAll()
+            streamTimers.removeAll(); streams.removeAll()
         }
     }
 

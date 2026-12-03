@@ -8,6 +8,21 @@ final class NativeRemoteFootAnimation {
     struct Strike {
         let weapon:Int,origin:SIMD3<Double>,piece:Int?,atMilliseconds:Double
     }
+    struct StreamPresentation {
+        let effect: String
+        let direction: SIMD3<Double>
+        let delta: Double
+        let clock: Double
+
+        static func effect(for weapon: Int) -> String? {
+            switch weapon {
+            case 37: return "flamethrower"
+            case 41: return "spraycan"
+            case 42: return "extinguisher"
+            default: return nil
+            }
+        }
+    }
     struct Snapshot {
         var position = SIMD3<Double>.zero
         var heading: Double = 0
@@ -55,6 +70,12 @@ final class NativeRemoteFootAnimation {
     private var displayTime: Double?
     private var displaySnapshot: Snapshot?
     private var displayFrame: NativeFootAnimation.Frame?
+    private var streamWeapon: Int?
+    private var streamCounterFloor = 0
+    private var streamObservedShots: Int?
+    private var streamFiredAt: Double?
+    private var streamHeld: Double = 0
+    private(set) var streamPresentation: StreamPresentation?
     var hasUnsupportedFlight: Bool = false
 
     init(library: NativeSkeletalAnimationLibrary,style: NativeFootAnimationStyle,weapons: [Int:NativeFootWeaponAnimation],meleeDefinitions:NativeMeleeDefinitions?=nil,fightingStyles:NativeMeleeDefinitions.OriginalFightingStyles?=nil,random: ()->Double = {Double.random(in:0..<1)}) {
@@ -66,7 +87,51 @@ final class NativeRemoteFootAnimation {
     /// A pose owner starts when it is first sampled, rather than inheriting
     /// another actor's last draw. Visibility and application suspension rebase
     /// this clock without resetting the character's animation/task state.
-    func resetDisplayClock() { displayTime = nil; displaySnapshot = nil }
+    func resetDisplayClock() {
+        displayTime = nil
+        displaySnapshot = nil
+        resetStream()
+    }
+
+    private func resetStream() {
+        streamWeapon = nil
+        streamObservedShots = nil
+        streamFiredAt = nil
+        streamHeld = 0
+        streamPresentation = nil
+    }
+
+    private func observeStream(_ state: Snapshot, latest: Int, pending: Bool, at now: Double) {
+        let shots = min(state.shots, latest)
+        if streamWeapon != state.weapon || shots < (streamObservedShots ?? shots) {
+            // A gun change must not reuse an outstanding shot from the old weapon.
+            streamCounterFloor = min(shots, streamObservedShots ?? shots)
+            streamWeapon = state.weapon
+            streamFiredAt = nil
+        }
+        streamObservedShots = shots
+        if state.life <= 0 || state.riding || state.paused {
+            streamCounterFloor = shots
+            streamFiredAt = nil
+        }
+        if pending, shots > streamCounterFloor { streamFiredAt = now }
+    }
+
+    private func sampleStream(_ state: Snapshot, at now: Double, delta: Double) {
+        streamPresentation = nil
+        guard let effect = StreamPresentation.effect(for: state.weapon),
+              let pitch = state.aim, pitch.isFinite, let firedAt = streamFiredAt,
+              now - firedAt >= 0, now - firedAt < 350,
+              state.life > 0, !state.riding, !state.paused else {
+            streamHeld = 0
+            return
+        }
+        let heading = state.heading - state.aimYaw
+        guard heading.isFinite else { streamHeld = 0; return }
+        streamHeld = min(1, streamHeld + delta)
+        let direction = SIMD3(sin(heading) * cos(pitch), cos(heading) * cos(pitch), sin(pitch))
+        streamPresentation = .init(effect: effect, direction: direction, delta: delta, clock: streamHeld)
+    }
 
     func update(at time: Double, active: Bool, snapshot state: Snapshot) -> NativeFootAnimation.Frame? {
         guard active, time.isFinite, (time*1000).isFinite else {
@@ -75,15 +140,18 @@ final class NativeRemoteFootAnimation {
         }
         let before = displayTime, previous = displaySnapshot
         displayTime = time; displaySnapshot = state
+        streamPresentation = nil
         let elapsed = before.map { time - $0 } ?? 0
+        let milliseconds = time * 1000
         // A real discontinuity observes the current state at zero elapsed;
         // it cannot replay background time, shots or old flight velocity.
         guard elapsed.isFinite, elapsed >= 0, elapsed <= 0.5 else {
-            displayFrame = update(delta:0,nowMilliseconds:time*1000,snapshot:state)
+            resetStream()
+            displayFrame = update(delta:0,nowMilliseconds:milliseconds,snapshot:state,streamObservationAt:milliseconds)
             return displayFrame
         }
         if elapsed == 0 {
-            displayFrame = update(delta:0,nowMilliseconds:time*1000,snapshot:state)
+            displayFrame = update(delta:0,nowMilliseconds:milliseconds,snapshot:state,streamObservationAt:milliseconds)
             return displayFrame
         }
         let count = min(30,max(1,Int(ceil(elapsed*60 - 1e-10))))
@@ -103,7 +171,8 @@ final class NativeRemoteFootAnimation {
                 let turn = atan2(sin(state.heading-previous.heading),cos(state.heading-previous.heading))
                 sample.heading = previous.heading + turn*share
             }
-            let frame = update(delta:step,nowMilliseconds:(time-elapsed+Double(index)*step)*1000,snapshot:sample)
+            let frame = update(delta:step,nowMilliseconds:(time-elapsed+Double(index)*step)*1000,snapshot:sample,
+                               streamObservationAt:index == 1 ? milliseconds : nil)
             totalTravel += frame.travel; steps += frame.steps; shots += frame.shots
             if frame.shot { shot = true; shotLeft = frame.shotLeft }
             canopySamples.append(frame.flight?.canopy)
@@ -114,6 +183,7 @@ final class NativeRemoteFootAnimation {
         frame.shot = shot; if shot { frame.shotLeft = shotLeft }
         frame.canopySamples = canopySamples
         displayFrame = frame
+        sampleStream(state, at: milliseconds, delta: min(0.1, elapsed))
         return frame
     }
 
@@ -125,7 +195,8 @@ final class NativeRemoteFootAnimation {
         return frame
     }
 
-    func update(delta: Double,nowMilliseconds now: Double,snapshot state: Snapshot) -> NativeFootAnimation.Frame {
+    func update(delta: Double,nowMilliseconds now: Double,snapshot state: Snapshot,
+                streamObservationAt: Double? = nil) -> NativeFootAnimation.Frame {
         let action = state.action & 63
         let feature = !state.riding && ((20...35).contains(action) || action == 36) ? action : 0
         if feature != previousAction { changeAction(from:previousAction,to:feature);previousAction = feature }
@@ -210,6 +281,7 @@ final class NativeRemoteFootAnimation {
         if fired == nil || latest < fired! { fired = min(state.shots,latest) }
         if state.shots > fired!+3 { fired = state.shots-3 }
         let pending = state.shots > fired!
+        if let streamObservationAt { observeStream(state, latest: latest, pending: pending, at: streamObservationAt) }
         if pending { _ = animator.fire(held:false,aside:state.movement > 1 ? "run" : state.nearFlooredTarget ? "ground" : nil) }
         if state.airborne {
             var current = flight ?? Flight(at:now,jumped:velocity.z > 0)
