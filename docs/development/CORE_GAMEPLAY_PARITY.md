@@ -24,8 +24,23 @@ applies the original van-seat and restricted-vehicle lean-out rules, and admits
 centerline motorcycle/quad seats without weakening car-side validation. Passenger
 sync now carries the selected weapon and actual legacy controls; paused input
 releases those controls. Focused source regressions pass; hardware acceptance of
-these followup changes is pending. Local drive-by input, dedicated aim camera,
-shot contacts, windows/IK and matched retail timing remain incomplete.
+these followup changes passed on iPhone 12 Pro against both owned profiles: the
+original motorcycle/quad passenger poses, van front/rear and coach restrictions,
+selected passenger weapon, held/released analog input and normal exit. Existing
+739 clips were reused; 542 resource/save entries and four preference hashes were
+preserved during the same-identity update. The separate peer remains headless.
+Local drive-by input, dedicated aim camera, shot contacts, windows/IK and matched
+retail timing remain incomplete.
+
+A subsequent physical build-425 control trial reproduced crouching surviving a
+Sprint request. The original PlayerControlDucked task clears duck on that input,
+even when another restriction prevents sprinting. The fixed foot simulation now
+resolves that transition before locomotion and animation. Corrected phone
+acceptance is pending. Focused original-resource tests cover released, pressed
+and held Sprint at 15/30/50/60/120 Hz with ordinary and heavy weapons, while
+preserving the browser movement profile. Original run-state entry thresholds remain unverified
+because the referenced SetRealMoveAnim implementation still calls the original
+PC executable; no guessed threshold is labeled as original behavior.
 
 Build 409 on iPhone 12 Pro passes added-siren Infernus, standard police-car
 and police-motorcycle signal tests on both owned open.mp protocol profiles.

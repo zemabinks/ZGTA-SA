@@ -32,7 +32,7 @@ final class Owner {
     init(){meleeStyles.install(styles,duration:library.duration(of:))}
     func prepareFootAnimation(){}
     // ACTUAL_RENDERER_METHODS
-    func step(_ delta:Double)->NativeFootAnimation.Frame {
+    func step(_ delta:Double,running:Bool=false)->NativeFootAnimation.Frame {
         let animator=footAnimator!
         // ACTUAL_ROUTINE_ARM
         let flags=meleeControls(delta:delta,grounded:true)
@@ -177,6 +177,24 @@ for original in [true,false] {
     owner.swimController.on=true;owner.toggleCrouch();check(owner.pendingDive,"Crouch weapon gate stole the swimming dive control")
 }
 let duck=Owner();duck.toggleCrouch();check(duck.crouching,"Ordinary melee crouch was rejected")
+for hz in [15,30,50,60,120] {
+    for original in [true,false] {
+        for heavyWeapon in [false,true] {
+            let owner=Owner();owner.usesClassicPlayerMovement=original
+            if heavyWeapon {owner.equippedWeapon=9;owner.footWeaponDefinitions[9]=chainsaw}
+            owner.toggleCrouch();_ = owner.step(1/Double(hz))
+            check(owner.crouching,"Released Sprint retired an ordinary crouch")
+            _ = owner.step(1/Double(hz),running:true)
+            check(owner.crouching == !original,"Sprint request did not retire only the original duck task")
+            if original {owner.toggleCrouch()}
+            _ = owner.step(1/Double(hz),running:true)
+            check(owner.crouching == !original,"Held Sprint allowed the duck task to restart")
+            if original {owner.toggleCrouch()}
+            _ = owner.step(1/Double(hz))
+            check(owner.crouching,"Released Sprint did not permit a fresh crouch")
+        }
+    }
+}
 var spray=chainsaw;spray.id=41;spray.use="gun";spray.flags=["crouchFire":false]
 check(!spray.forbidsOriginalCrouch,"The original spray-can crouch exception was lost")
 for hz in [15,30,60,120] {

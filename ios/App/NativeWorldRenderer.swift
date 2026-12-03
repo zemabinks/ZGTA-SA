@@ -4116,7 +4116,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if health>0 {footDeathKind=nil;pendingFootHit=nil}
         headingContinuity.resumeFoot(facing:Double(actorHeading),locomotion:footLocomotion)
         let definition = activeFootWeaponProfile
-        if usesClassicPlayerMovement,definition?.forbidsOriginalCrouch == true {crouching=false}
+        // The original duck task exits on the Sprint request, including when
+        // weapon or stamina restrictions prevent an actual sprint. Resolve
+        // this before locomotion/animation consume the shared crouch state.
+        if usesClassicPlayerMovement && (definition?.forbidsOriginalCrouch == true || (health>0 && running)) {crouching=false}
         animator.arm(definition)
         if health <= 0 && !animator.dead { animator.die(footDeathKind ?? "koFront") }
         else if health > 0 && animator.dead { animator.revive() }

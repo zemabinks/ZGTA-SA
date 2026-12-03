@@ -99,6 +99,7 @@ final class Renderer {
  var vehicleRigStates=["old":1],vehicleRigTimes=["old":1],vehicleRigSpins=["old":1]
  var vehicleThermalStates=["old":1],vehicleThermalHot=["old":1]
  var remoteRiderPlayback=["old":1],remoteRiderActions=["old":1],remoteRiderCapture=["old":1],remoteRiderPrevious=["old":1],remoteRiderAnimations=["old":1]
+ var remoteDriveByAnimations=["old":1]
  var remoteFootAnimations=["old":1],remoteBikeAnimations=["old":1],remoteBikeSamples=["old":1],remoteBikeFrames=["old":1]
  var flightCanopyPoses=["own":1],flightCanopyLanded=["own":1],flightAudioVoices=[1]
  var lastRiderDraw:Double=123,remoteServerTimeOffsetMilliseconds:Double?=456
@@ -260,6 +261,7 @@ check(world.legacyNetworkCamera==nil,"lost connection retained the last render-c
 check(world.vehicleRigStates.isEmpty && world.vehicleRigTimes.isEmpty && world.vehicleRigSpins.isEmpty,"old vehicle presentation survives new peer")
 check(world.vehicleThermalStates.isEmpty && world.vehicleThermalHot.isEmpty,"old thermal phase/hot owner survives new peer")
 check(world.remoteRiderPlayback.isEmpty && world.remoteRiderActions.isEmpty && world.remoteRiderCapture.isEmpty && world.remoteRiderPrevious.isEmpty && world.remoteRiderAnimations.isEmpty,"same-id rider reused an old session task/pose")
+check(world.remoteDriveByAnimations.isEmpty,"new connection retained an old passenger combat pose owner")
 check(world.passengerSeat==nil && world.passengerFrame==nil && world.passengerAccumulator==0,"new peer retains old passenger authority/frame/timing")
 check(world.remoteFootAnimations.isEmpty && world.remoteBikeAnimations.isEmpty && world.remoteBikeSamples.isEmpty && world.remoteBikeFrames.isEmpty,"same-id remote ped reused old animation samples")
 check(world.flightCanopyPoses.isEmpty && world.flightCanopyLanded.isEmpty && world.flightAudioVoices.isEmpty,"own landed canopy or old flight audio survives new world")
@@ -317,6 +319,7 @@ check(gone.renderer!.camera==beforeGone && gone.renderer!.actorHeading==Float(1.
 check(gone.renderer!.pendingVehicleExit==nil && gone.renderer!.ownRiderPlayback==nil,"despawn retained delayed rider task")
 check(gone.renderer!.remotePlayers==[1] && gone.renderer!.projectileRows==[1] && gone.renderer!.hasParachute,"one despawn cleared unrelated live world")
 check(gone.renderer!.weaponEffects.clears==0 && !gone.renderer!.remoteRiderAnimations.isEmpty,"single despawn cleared unrelated effects/animations")
+check(gone.renderer!.remoteDriveByAnimations==["old":1],"single vehicle despawn cleared unrelated passenger pose owners")
 check(gone.gameplay.ready && gone.network.stops==0 && gone.radio.stops==1 && gone.gameHUD.vehicle==nil && !gone.drivingControls,"despawn failed to retain connection/reset vehicle UI")
 gone.vehicleRemoved("old-car")
 check(gone.renderer!.groundVehicle!.exits==1 && gone.radio.stops==1,"repeated despawn repeated owned exit")
