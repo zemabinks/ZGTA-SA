@@ -32,8 +32,18 @@ type 1, including a previously supported Sanchez. VSFC conversion corrects that
 selection and includes 156 car/motorcycle profiles and 284 samples. The older
 265-sample pack remains readable; its preserved Sanchez is registered again.
 202 original-data checks cover every previous vehicle registration, all new
-loader rows and an upgrade preserving every old PCM sample. The physical-device
-refresh of this correction remains pending.
+loader rows and an upgrade preserving every old PCM sample. On iPhone 12 Pro,
+build 411 selected the actual on-phone ISO through Files and generated the same
+9,944,456-byte VSFC payload as the native reference. Normal offline play and a
+real process termination/relaunch loaded all 327 vehicle/effect/footstep samples,
+without an asset server or another ISO selection. The in-place update preserved
+542 original/save file metadata entries and four preference hashes. In the owned
+0.3.7 room, the original Sanchez passed normal touch boarding, driving, braking,
+engine-off and exit with advancing original PCM cursors and a running native
+audio graph. The PCJ-600 also reached idle and driving playback, but disconnected
+before the engine-off result; that case remains incomplete and under
+investigation. The separate observer was headless; no acoustic or matched retail
+audio acceptance is claimed.
 
 The next local-audio candidate reads the original train type and player/dummy
 banks from the same verified data table. VSFD adds six brake, engine and track

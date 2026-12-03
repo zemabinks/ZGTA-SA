@@ -8,6 +8,7 @@ final class Audio {
     var startedLoops:[String:String]=[:], loopPans:[String:Float]=[:]
     var data:[String:Data]=[:], samples:[String:Sample]=[:]
     var road:[String:[NSNumber]]=[:], aircraft:[String:[Any]]=[:], boats:[String:NSNumber]=[:]
+    var trains:[String:[NSNumber]]=["stale":[132,131]]
     var special:[String:[Any]]=[:], weapons:[String:[NSNumber]]=[:], reloads:[String:[NSNumber]]=[:]
     var streamSounds:[String:StreamSound]=[:], sirens:[String:String]=[:], sirenModels=Set<Int>()
     var swings:[String:NSNumber]=["99":99], meleeHits:[String:[NSNumber]]=["99":[99]]
@@ -120,6 +121,7 @@ var wrong=previous;wrong.sourceTables=Data(repeating:0,count:64)
 do {_=try NativeOriginalVehicleSFX.verifiedUpgrade(payload,for:wrong);preconditionFailure("Unrelated disc accepted")}
 catch is NativeOriginalVehicleSFX.Failure {checks+=1}
 let audio=Audio();audio.useInstalledSounds(vehicle:library,foot:nil)
+check(audio.trains.isEmpty,"Replacing the installed sound pack retained unavailable train routes")
 check(audio.swings["99"]==nil && audio.meleeHits["99"]==nil,"Previous world routes survived installed replacement")
 for id in 0...15 {
     audio.played=[];audio.swing(weapon:id)
