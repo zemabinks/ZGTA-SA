@@ -27,12 +27,18 @@ struct NativeMainMenuLayout {
         let girlSide=min(girlSlot.width,girlSlot.height)
         portrait=CGRect(x:girlSlot.midX-girlSide/2,y:girlSlot.maxY-girlSide,width:girlSide,height:girlSide)
         fontSize=50*scale
-        visualRowHeight=65*scale
-        let rowHeight=max(44,visualRowHeight), x=canvasX+leftWidth*0.2
-        // MULTIPLAYER is longer than START: preserve its left edge and font,
-        // allowing its touch/selection rectangle to extend to the right.
-        let rowWidth=max(leftWidth*0.6,390*scale)
-        let top=min(leftTop+leftHeight*0.5+0.104034*scale,safe.maxY-rowHeight*3)
-        buttons=(0..<3).map{CGRect(x:x,y:top+CGFloat($0)*rowHeight,width:rowWidth,height:rowHeight)}
+        // The running iPhone menu centers all three captions under the logo.
+        // Its first row is three quarters down the title canvas.
+        visualRowHeight = 94 * scale
+        let rowHeight = max(44, visualRowHeight)
+        let firstCenter = canvasY + canvasHeight * 0.75
+        let top = min(firstCenter - rowHeight / 2, safe.maxY - rowHeight * 3)
+        let center = logo.midX
+        let designScale = scale
+        buttons = (0..<3).map { index in
+            let rowWidth = max(44, (index == 0 ? 390 : 312) * designScale)
+            return CGRect(x: center - rowWidth / 2, y: top + CGFloat(index) * rowHeight,
+                          width: rowWidth, height: rowHeight)
+        }
     }
 }

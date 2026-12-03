@@ -129,7 +129,7 @@ private final class NativeDETitleButton:UIButton {
         func srgb(_ v:Double)->CGFloat {CGFloat(v <= 0.0031308 ? 12.92*v:1.055*pow(v,1/2.4)-0.055)}
         selectedShadow.tintColor=UIColor(red:srgb(0.097586997),green:srgb(0.250158012),blue:srgb(0.054480001),alpha:1)
         for item in [selectedShadow,selectedImage]{item.contentMode = .scaleToFill;item.isUserInteractionEnabled=false;addSubview(item)}
-        caption.text=title;caption.numberOfLines=1;caption.adjustsFontSizeToFitWidth=true;caption.minimumScaleFactor=0.8
+        caption.text=title;caption.textAlignment = .center;caption.numberOfLines=1;caption.adjustsFontSizeToFitWidth=true;caption.minimumScaleFactor=0.8
         caption.layer.shadowRadius=0;caption.isUserInteractionEnabled=false;addSubview(caption)
         addGestureRecognizer(UIHoverGestureRecognizer(target:self,action:#selector(hover(_:))))
         updateStyle()

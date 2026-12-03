@@ -165,8 +165,20 @@ final class NativeSwimController {
                 // The PC breath owner samples the existing swim stroke association
                 // before advancing the next animation frame, including its fade.
                 let multiplier = usesOriginalStrokeControl ? 1 + max(0, strokeEffort) : (state == .under ? 2 : 1)
-                oxygen = max(0,oxygen-ticks*multiplier)
-                if oxygen <= 0 { result.hurt = 49.5*delta }
+                if usesOriginalStrokeControl {
+                    if oxygen > 0 {
+                        oxygen = max(0, oxygen - ticks * multiplier)
+                    } else {
+                        // The PC player breath task issues a whole-number damage
+                        // factor only when this simulation tick starts out of air.
+                        // The native foot motor owns the fixed simulation cadence.
+                        let factor = (3 * ticks * multiplier).rounded(.down)
+                        result.hurt = factor * 0.33
+                    }
+                } else {
+                    oxygen = max(0, oxygen - ticks * multiplier)
+                    if oxygen <= 0 { result.hurt = 49.5 * delta }
+                }
             } else { oxygen = min(1150,oxygen+2*ticks) }
         }
         if desiredOffset > 0 {

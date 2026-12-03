@@ -172,3 +172,37 @@ for duration in [0.5, 32.0/30, 1.4] {
     }
 }
 print("PASS installed swim controls: touch RUN toggle, held controller A, neutral and release at four frame rates; classic multiplayer glide and hosted multiplayer directional strokes")
+
+// Step the swim controller at the foot motor's fixed rate and aggregate its hits at different display rates.
+// The final positive breath tick is a separate event from the first injury.
+for classic in [true, false] {
+    let motor = NativeSwimController()
+    motor.usesOriginalStrokeControl = classic
+    motor.enter(velocity: .zero, rising: 0, depth: 8)
+    while motor.breath > 0 {
+        let sample = motor.step(delta: 0.02, depth: 8)!
+        let finalBrowserTick = !classic && motor.breath == 0
+        precondition(abs(sample.hurt - (finalBrowserTick ? 0.99 : 0)) < 1e-8)
+    }
+    let fixed = 1.0 / 60
+    for hz in [15, 30, 50, 60, 120] {
+        for (effort, expected) in [(0.0, 0.66), (0.5, 0.99), (1.0, 1.65)] {
+            var carry = 0.0, total = 0.0, steps = 0
+            for _ in 0..<hz {
+                carry += 1.0 / Double(hz)
+                while carry + 1e-10 >= fixed {
+                    carry -= fixed
+                    total += motor.step(delta: fixed, depth: 8, strokeEffort: effort)!.hurt
+                    steps += 1
+                }
+            }
+            precondition(steps == 60)
+            precondition(abs(total - (classic ? expected * 60 : 49.5)) < 1e-8)
+        }
+    }
+    motor.ashore(0.1)
+    precondition(motor.breath > 0 && motor.step(delta: fixed, depth: 8)!.hurt == 0)
+    motor.revive()
+    precondition(motor.breath == 1)
+}
+print("PASS breath depletion, stroke-weighted injuries, recovery and browser behavior at five display rates")

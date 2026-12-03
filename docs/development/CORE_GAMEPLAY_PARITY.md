@@ -1,5 +1,13 @@
 ## Standalone acceptance and retail comparison
 
+The Definitive Edition reference opened on an iPhone 12 Pro, responded to
+Game and Start, played the opening cinematic and reached the starting alley
+with CJ, the BMX, minimap and touch controls visible. The native title menu
+now centers its captions under the logo and places the group near the bottom
+of the canvas. Compact phones retain separate 44-point touch targets inside
+their safe areas. Eight host layout cases cover iPhone, iPad and the original
+canvas. A same-device comparison of the updated native title remains open.
+
 The native installer reads original PC particle definitions and both texture dictionaries
 from the selected disc. The saved world includes their checksum. Existing installations
 can add them through **Update Original Gameplay Files**. The Metal renderer binds the
@@ -30,6 +38,17 @@ the posed muzzle when available and positions the loop sound at the actor.
 Archived client replay and focused Swift tests cover the timing, clock resets,
 independent sound sources and weapon switches. In-game verification with two
 rendered clients and comparison against PC retail gameplay remain open.
+
+Offline and classic multiplayer swimming now spend the last breath before the
+first drowning hit. Subsequent hits use the current underwater stroke weight
+and speed. The fixed foot simulation quantizes the raw hit before applying the
+ordinary player damage scale. Tests cover glide, fading and full strokes,
+surfacing and revival. At 15, 30, 50, 60 and 120 display frames per second,
+the same number of fixed steps produced the same total injury. The archived
+browser profile retained its existing drowning rate. Character-specific lung
+capacity and matched retail health measurements remain open.
+[PC breath task](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Entity/Ped/PlayerPed.cpp#L720)
+and [player damage response](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/PedDamageResponseCalculator.cpp#L40).
 
 The next original-resource compatibility batch admits the actual flamethrower,
 spray-can and extinguisher DFF/TXD pairs, original table fire types and animation
