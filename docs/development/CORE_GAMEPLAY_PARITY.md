@@ -53,7 +53,13 @@ server gravity, including zero and negative values, remains authoritative across
 mode changes and resets. Parked impact compensation reads that same world force.
 The original [PC gravity reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Entity/Physical.cpp#L823)
 uses 0.008 in the original velocity/time units. Focused Rapier mode, override and
-momentum-preservation tests pass; updated SDK and physical acceptance are pending.
+momentum-preservation tests pass, along with both SDK builds and both GitHub jobs
+for checkpoint 427. On iPhone 12 Pro, normal offline play rendered the original
+world and character, reported the selected 20 m/s² profile, and passed the
+crouch/Sprint transitions using the existing installation. The same-identity
+update preserved 542 resource/save entries and four preference hashes. Actual
+body acceleration was measured in the host Rapier gate; a phone body-drop
+measurement and matched retail timing remain unverified.
 
 Build 409 on iPhone 12 Pro passes added-siren Infernus, standard police-car
 and police-motorcycle signal tests on both owned open.mp protocol profiles.
