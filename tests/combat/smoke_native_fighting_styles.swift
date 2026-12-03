@@ -9,6 +9,7 @@ let styles=try NativeMeleeDefinitions.OriginalFightingStyles(meleeData:rawMelee)
 let profiles=weapons.weapons.compactMapValues{$0.animation(duration:library.duration(of:))}
 struct Flight {var on=false}
 final class Owner {
+    // ACTUAL_CONNECTION_ID
     var footWeaponDefinitions=profiles,meleeDefinitions:NativeMeleeDefinitions?=NativeMeleeDefinitions(original:weapons.weapons)
     var skeletalLibrary:NativeSkeletalAnimationLibrary?=library
     var footAnimator:NativeFootAnimation?=NativeFootAnimation(library:library,random:{0.25})
@@ -31,6 +32,8 @@ final class Owner {
     var activeStyle:Int? {activeFootWeaponProfile?.meleeStyle}
     var activeDamage:Double {activeMeleeDefinition!.combo.attacks[0].damage}
 }
+let browser:[[String:Any]]? = try CommandLine.arguments.count>2 ?
+    (JSONSerialization.jsonObject(with:Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[2]))) as? [String:Any])?["styles"] as? [[String:Any]]:nil
 var checks=0
 func check(_ value:Bool,_ message:String){checks+=1;precondition(value,message)}
 for hz in [15,30,60,120] {
@@ -41,6 +44,17 @@ for hz in [15,30,60,120] {
         var frame=owner.step(dt),hits=frame.shots.count
         let expected=styles.styles[Int(id)]!.animation(duration:library.duration(of:))!
         check(owner.activeStyle==Int(id),"Same inventory ID failed to select style")
+        if id==15 || id==16 {check(owner.canNativeFootMeleeGuard,"Accepted kick/elbow profile lost ordinary guard capability")}
+        if let reference=browser?.first(where:{($0["style"]as?Int)==Int(id)}) {
+            let choice=owner.meleeStyles.candidate(definition:weapons.weapons[0]!.definition,profile:profiles[0]!,alternate:true)!
+            let clips=reference["clips"]as! [String:Any]
+            for key in ["guardIdle","guardBlock"] {
+                let expected=(clips[key]as! [String:Any])["name"]as! String
+                check(choice.animation.clip(key)?.split(separator:"/").last?.lowercased()==expected.lowercased(),"Guard fallback disagrees with actual archived engine")
+            }
+            check(abs(choice.animation.guardAt!-(reference["guardAt"]as! Double))<1e-6 && abs(choice.animation.guardTo!-(reference["guardTo"]as! Double))<1e-6,"Guard timing differs from the archived profile")
+        }
+
         let chosen=expected.swings![0].clip
         owner.setNativeFightingStyle(id==5 ? 6:5)
         check(owner.activeStyle==Int(id),"Mid-strike server style mutation replaced accepted pose")
@@ -72,5 +86,18 @@ for hz in [15,30,60,120] {
         }
         check(seen && hits==0 && markers==1,"Remote style \(id) at \(hz)Hz: seen=\(seen), hits=\(hits), markers=\(markers), firing=\(remote.animator.firing), clip=\(chosen)")
     }
+}
+for hz in [15,30,60,120] {
+    let owner=Owner();owner.legacyLocalPlayerID=17;owner.setNativeFightingStyle(5)
+    check(owner.requestFootMeleeAttack(alternate:true),"Connected style request rejected")
+    _ = owner.step(1/Double(hz));check(owner.activeStyle==5,"Connected style did not take ownership")
+    owner.legacyLocalPlayerID=17
+    check(owner.activeStyle==5 && owner.footAnimator!.firing,"Duplicate identity replaced an accepted task")
+    owner.legacyLocalPlayerID=nil
+    check(owner.activeStyle==nil && owner.meleeStyles.requestedStyle==4 && !owner.footAnimator!.firing,"Disconnected identity retained an accepted style/task")
+    for _ in 0..<hz {check(owner.step(1/Double(hz)).shots.isEmpty,"A disconnected task emitted an old hit marker")}
+    owner.legacyLocalPlayerID=18;owner.setNativeFightingStyle(6)
+    check(owner.requestFootMeleeAttack(alternate:true),"Replacement connection could not use its new style")
+    _ = owner.step(1/Double(hz));check(owner.activeStyle==6,"Replacement connection retained the previous style")
 }
 print("PASS \(checks) real-original-resource local/remote style, marker, identity and input checks at15/30/60/120Hz")

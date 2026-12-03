@@ -434,8 +434,17 @@ final class NativeMeleeStyleController {
         }
         guard let source=admitted[Int(requestedStyle)]else{return nil}
         let d=source.definition
-        let definition=NativeMeleeDefinitions.Definition(id:ordinary.id,range:d.range,blocks:d.blocks,combo:d.combo,moving:d.moving,ground:d.ground)
         var animation=source.animation;animation.id=ordinary.id
+        var blocks=d.blocks
+        // The archived browser profile retains the ordinary unarmed guard
+        // for seven-slot kick/elbow groups. Those groups have no guard slots
+        // of their own; use only the already admitted ordinary associations.
+        if !blocks,ordinary.blocks,let idle=profile.clip("guardIdle"),let block=profile.clip("guardBlock"),
+           let start=profile.guardAt,let end=profile.guardTo,start.isFinite,end.isFinite,end>=start {
+            var clips=animation.clips ?? [:];clips["guardIdle"]=idle;clips["guardBlock"]=block
+            animation.clips=clips;animation.guardAt=start;animation.guardTo=end;blocks=true
+        }
+        let definition=NativeMeleeDefinitions.Definition(id:ordinary.id,range:d.range,blocks:blocks,combo:d.combo,moving:d.moving,ground:d.ground)
         return .init(definition:definition,animation:animation)
     }
     func accept(_ choice:Choice){active=choice}

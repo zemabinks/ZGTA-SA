@@ -106,7 +106,11 @@ for id:UInt8 in [4,5,6,7,15,16] {
     selection.setStyle(id)
     let candidate=selection.candidate(definition:ordinary.definition,profile:ordinaryAnimation,alternate:true)!
     precondition(candidate.animation.id==0 && candidate.animation.meleeStyle==Int(id))
-    if id==15 || id==16 {precondition(candidate.animation.clip("guardIdle")==nil && !candidate.definition.blocks)}
+    if id==15 || id==16 {
+        precondition(styles.styles[Int(id)]!.animation(duration:{_ in 1.5})!.clip("guardIdle")==nil,"A seven-slot source gained a fictitious guard")
+        precondition(candidate.animation.clip("guardIdle")==ordinaryAnimation.clip("guardIdle") && candidate.definition.blocks,"Kick/elbow lost its admitted ordinary guard fallback")
+        precondition(candidate.animation.guardAt==ordinaryAnimation.guardAt && candidate.animation.guardTo==ordinaryAnimation.guardTo)
+    }
     if (5...7).contains(id) {precondition(candidate.animation.moving!.clip.hasSuffix("_m"))}
     selection.accept(candidate)
     selection.setStyle(4)
@@ -121,6 +125,11 @@ let boxing=selection.candidate(definition:ordinary.definition,profile:ordinaryAn
 selection.accept(boxing);selection.setStyle(6)
 precondition(selection.definition(ordinary.definition)?.combo.attacks[0].damage==31,"Server style mutation changed an accepted strike")
 selection.resetSelection();precondition(selection.profile(ordinaryAnimation)?.meleeStyle==nil && selection.requestedStyle==6)
+selection.setStyle(15)
+var noGuard=ordinaryAnimation;noGuard.clips?["guardIdle"]=nil
+let unavailableGuard=selection.candidate(definition:ordinary.definition,profile:noGuard,alternate:true)!
+precondition(!unavailableGuard.definition.blocks && unavailableGuard.animation.clip("guardIdle")==nil,"Absent ordinary guard was fabricated")
+
 selection.setStyle(255)
 precondition(selection.candidate(definition:ordinary.definition,profile:ordinaryAnimation,alternate:true)==nil)
 let bat=original.weapons[5]!

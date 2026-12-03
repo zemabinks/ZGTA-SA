@@ -200,10 +200,30 @@ protected retail task code and direct retail execution remain unavailable.
 212 original-resource local/remote task checks cover clip selection, one local
 marker, remote marker suppression and same-weapon transitions at 15/30/60/120 Hz.
 712 client/adapter lifecycle checks include both legacy profiles. Authored input,
-control and remote-clock regressions also pass. Device upgrade/rendering, live
-style input, exact task dispatch, root-motion extraction, guard fallback for
-seven-slot groups and matched retail timings remain open. This is partial
-fighting compatibility, not verified retail fighting parity.
+control and remote-clock regressions also pass. Build 419 on iPhone 12 Pro has now selected the existing original ISO through
+Files, upgraded the shared gameplay animations, and cold-reopened the original
+offline world without another selection or asset server. Readback verifies
+181,817,856 other resource bytes plus every original avatar model/texture field
+were retained; only the animation payload/revision and previously missing female
+activity declarations changed. The actual on-phone CLP passes the same 212 task
+checks. Both owned protocol profiles pass normal touch target/secondary/primary
+inputs for all six server-selected styles with live own/remote GPU actor counters.
+The observer remains headless. Restoring unchanged private browser cache files
+also enabled all 5,040 input/R6 replay frames and 31,275 checks. Still captures
+show the original actor but do not establish frame-accurate attack presentation.
+Exact task dispatch, fighting-style acquisition, root-motion extraction, damage
+policy, two rendered clients and matched retail timings remain open. This is
+partial fighting compatibility, not verified retail fighting parity.
+
+A subsequent actual browser-profile comparison found the missing ordinary guard
+fallback for the seven-slot kick/elbow groups. Native secondary selection now
+retains that admitted unarmed idle/block pair and its timing without inventing
+new group associations. Original on-phone resources pass 541 local/remote, archived guard-profile and
+connection-identity checks. A changed legacy player identity also retires the previous fighting task and buffered hit while repeated identity notifications preserve a current strike. A test-only world diagnostic exposes the accepted
+variant and sampled clip, so the next physical gate can distinguish task
+acceptance from successful key delivery. Physical verification of this follow-up
+is pending; the 419 phone results above do not establish it.
+
 
 Parked vehicle impact classification now separates free-flight applied forces
 from subsequent rigid-body contacts. Previously, an original Dodo definition
@@ -2880,7 +2900,7 @@ platform, never for the entire original mechanic by inference.
 | Moving vehicle support | Body-local feet, platform yaw, slip, jump, momentum, boat decks, body replacement, remote attachment | Core90 implements separate support/carry ownership and integrates actual native queries, post-step presentation and browser-shaped attachment/detach. See [bounded evidence and limitations](../research/gameplay/CORE_MOVING_SUPPORT_90.md); rendered/device/retail acceptance remains open | audit |
 | Combat aim | Hip/arm/whole-body aim, camera-relative yaw/pitch, moving aim, crouch, target line/occlusion | Shortest-arc gun yaw fixed; coherent event-time muzzle/target/LOS repair passes245 checks; actual per-hand muzzle replay adds600 frames/5,415 checks. Original aim feel and skeletal victim hitboxes remain unverified | audit |
 | Combat fire/reload | Weapon cadence, reload cancel, empty clip, held trigger, weapon switch, recoil, projectile and hit events | Animation-owned emission and atomic ACK prediction integrated;3200 delayed frames and actual Swift HTTP/WS tests pass. Reload ACK duplicates no longer restart the same countdown; released pre-muzzle input is cancelled at native reload boundaries. Bounded receive-time credit now accepts 69,060 actual native animation events under the stated 15–144 Hz/20 ms jitter envelope; server reload/damage policies and precise recoil still differ/unverified | audit |
-| Melee/damage | Combo timing, hit range/line, block, knockdown, hit reaction, death/revive | Core92 connects accepted local hits to real directional flinch/stun/death responses and publishes knock/get-up tags. [Evidence/limits](../research/combat/CORE_LOCAL_HIT_92.md). Core93 makes front blocks prevent authoritative damage and delivers each unchanged-health parry through a separate hit sequence. [Evidence/limits](../research/combat/CORE_MELEE_PARRY_93.md). Animation-marker melee and source-based reach remain integrated. Special moves, fighting-style acquisition, weapons1–15 acquisition, damage policy for10–15 and full original victim/AI behavior remain gaps | gap |
+| Melee/damage | Combo timing, hit range/line, block, knockdown, hit reaction, death/revive | Core92 connects accepted local hits to real directional flinch/stun/death responses and publishes knock/get-up tags. [Evidence/limits](../research/combat/CORE_LOCAL_HIT_92.md). Core93 makes front blocks prevent authoritative damage and delivers each unchanged-health parry through a separate hit sequence. [Evidence/limits](../research/combat/CORE_MELEE_PARRY_93.md). Animation-marker melee and source-based reach remain integrated. Six original-data secondary style profiles and server style delivery are integrated with qualified host/device evidence above; exact special-task dispatch, fighting-style acquisition, weapons1–15 acquisition, damage policy for10–15 and full original victim/AI behavior remain gaps | gap |
 | Weapon attachment | Hands/spine, dual wield, parachute/jetpack, vehicle drive-by | Event-time hand24/34 muzzle transforms match600 archived rig frames;53 original weapon/skill offset rows match; weapon46 spine placement and consistent carried/wire selection are covered by real-rig tests. Core88 removes fake utility-slot attacks and retains actual detonator/deploy actions. Camera/binocular functionality and drive-by remain incomplete | gap |
 | Touch | Safe-area geometry, multitouch, release/cancel, context buttons, overlays, keyboard | Core106 separates the covered handbrake from brake/reverse. Real UIKit passes20574 checks across144 synthetic layout contexts and reproduces270 old overlap failures; actual full-game Simulator guest/taxi/touch/exit passes with distinct hittable targets and Jump restoration. [Evidence/limits](../research/ui/CORE_TOUCH_OWNERSHIP_106.md). Physical exclusive-input, simultaneous multitouch and retail response/deceleration remain open | audit |
 | Device lifecycle | Gameplay keeps the display awake; background, replacement and final exit restore the prior policy | Core104 adds a token-owned idle policy,886 pure checks and61 extracted owner/lifecycle checks. Actual warning disappearance is captured. The318.782s harness-command-free interval and later resume/state changes lacked confirmed human isolation; controlled idle/continuity acceptance remains open and input/teleport suspicions are withdrawn | audit |

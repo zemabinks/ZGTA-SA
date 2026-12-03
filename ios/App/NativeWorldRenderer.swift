@@ -211,7 +211,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private(set) var legacyCustomSkinsEncoded = Set<Int>()
     private let recordIsolatedDrawing = ProcessInfo.processInfo.arguments.contains("--isolated-original-disc-test")
     var legacyVirtualWorld:Int32=0
-    var legacyLocalPlayerID:UInt16?
+    var legacyLocalPlayerID:UInt16? {
+        didSet {
+            guard legacyLocalPlayerID != oldValue else{return}
+            // A new connection identity retires the previous fighting task;
+            // ordinary in-session style RPCs still preserve an accepted hit.
+            meleeStyles.reset();meleeInput.cancel();footAnimator?.cancelMeleeInput()
+        }
+    }
     private var legacyModelPipelines:NativeRenderWareModel.Pipelines?
     private var legacyPedPipelines:NativeRenderWarePedModel.Pipelines?
     private var legacyModels:[Int32:NativeRenderWareModel.Uploaded]=[:]
@@ -3306,6 +3313,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         return value
     }
     func setNativeFightingStyle(_ style:UInt8) {meleeStyles.setStyle(style)}
+    var nativeMeleeVariant:Int? {activeFootWeaponProfile?.meleeStyle}
     var hasNativeFootMeleeTiming:Bool {
         footAnimator != nil && activeMeleeDefinition != nil && health>0 && !driving && !swimming && climb==nil && !personalFlight.on
     }

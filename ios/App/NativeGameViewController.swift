@@ -3462,6 +3462,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     let facing = renderer.installedFootHeadings
                     renderer.view.accessibilityValue? += String(format: " actorYaw=%.5f cameraYaw=%.5f", facing.actor, facing.camera)
                 }
+                renderer.view.accessibilityValue? += " meleeVariant=\(renderer.nativeMeleeVariant ?? -1) footAnimation=\(renderer.animationName)"
                 let resident = renderer.installedResidency
                 let remoteJetpack = renderer.flightAudioVoices.contains { voice in
                     renderer.remotePlayers.contains { $0.id == voice.id }
