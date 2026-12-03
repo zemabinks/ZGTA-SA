@@ -28,7 +28,7 @@ final class Harness {
     var registeredCars: [RemoteVehicle] { offlineCar.map { [$0] } ?? network.orderedVehicles }
     // ACTUAL_TRAFFIC_CANDIDATE
     // ACTUAL_REGISTERED_CANDIDATE
-    func update(climbing:Bool=false,dropping:Bool=false){
+    func update(climbing:Bool=false,dropping:Bool=false,special:Bool=false){
         let renderer=renderer!
         // ACTUAL_VISIBILITY
     }
@@ -39,6 +39,10 @@ final class Harness {
     static func frame(_ id:Int,_ position:SIMD3<Double>)->NativeAmbientTrafficScene.Frame{.init(id:id,body:.init(position:position))}
     static func main(){
         let h=Harness();h.update();check(h.vehicleButton.isHidden,"Empty foot context exposes a vehicle")
+        if VERIFY_MELEE_CONTEXT {
+            h.update(special:true);check(!h.vehicleButton.isHidden,"Available targeted melee action lost the shared touch control")
+            h.update();check(h.vehicleButton.isHidden,"Released melee target left an unavailable vehicle action")
+        }
         h.network.orderedVehicles=[.init(position:SIMD3(2,0,0))];h.update();check(!h.vehicleButton.isHidden,"Existing registered entry disappeared")
         h.network.orderedVehicles=[];h.network.canRequestTrafficVehicle=true
         h.renderer!.presentedAmbientTraffic=[frame(17,SIMD3(2,0,0))];h.update()
