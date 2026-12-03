@@ -193,6 +193,9 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
             event["id"] = id
             self?.onEvent?(event)
         }
+        client.onLocalFightingStyle = { [weak self] style in
+            self?.onEvent?(["t":"fightingStyle","style":style])
+        }
         client.onLocalWeaponSkills = { [weak self] levels in
             self?.onEvent?(["t": "weaponSkills", "levels": levels])
         }
@@ -286,6 +289,8 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                     row.legacySteering = p.driverSteering.map { ($0.start,$0.target,$0.changedAt) }
                 }
                 row.weaponSkills = p.weaponSkills
+                row.legacyFightingStyle=p.fightingStyle
+                row.legacyMeleeKeys=p.occupancy == .onFoot ? p.footKeys:0
                 row.aim = p.aimPitch
                 row.legacyAimYaw = p.aimYaw
                 row.shotCount = p.shotCount

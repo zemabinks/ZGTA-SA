@@ -329,6 +329,7 @@ final class NativeInstalledWorldSection {
     }
     var installedMeleeWeapons: [Int: NativeMeleeDefinitions.OriginalWeapons.Weapon] { region.weaponAssets.originalMelee }
     var installedUnarmedMelee: NativeMeleeDefinitions.OriginalUnarmed? { region.weaponAssets.unarmedMelee }
+    var installedFightingStyles:NativeMeleeDefinitions.OriginalFightingStyles? {region.weaponAssets.fightingStyles}
     var installedWeaponIcons: [Int: CGImage] { region.weaponAssets.icons }
     private(set) var roadCars: [String: NativeInstalledRoadCar]
     private let device: MTLDevice

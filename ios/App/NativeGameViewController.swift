@@ -98,6 +98,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var legacyAxes=SIMD2<Int16>.zero
     private var legacySpecialKeys:UInt8=0
     private var legacyCrouchUntil:Double=0
+    private var legacyMeleeAlternateUntil:Double=0
     private var legacyArtwork:NativeSAMPArtworkSession?
     private var legacyClassSkin:Int?
     private var legacyClassPresentation:UUID?
@@ -279,7 +280,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         footMovementFromStick = false
         updateMouseLook(enabled: false)
         cancelTrafficApproach()
-        legacyKeys=0;legacyAxes = .zero;legacySpecialKeys=0;legacyCrouchUntil=0
+        legacyKeys=0;legacyAxes = .zero;legacySpecialKeys=0;legacyCrouchUntil=0;legacyMeleeAlternateUntil=0
         heldKeys.removeAll(); stick.reset(); lookStick.reset(); controllerGate.reset()
         previousPad = .init(); resetControllerMenuInput(); weaponCycle.cancel()
         touchMeleeGuard=false
@@ -335,7 +336,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         else if renderer?.swimming == true {mode = .swim}
         else if renderer?.isChuting == true {mode = .parachute}
         else if renderer?.wearingJetpack == true {mode = .jetpack}
-        let canGuard=usingMelee && renderer?.canNativeFootMeleeGuard == true && network.health>0 && !network.passive
+        let canGuard=usingMelee && renderer?.canNativeFootMeleeTarget == true && network.health>0 && !network.passive
         let keyboardAim=heldKeys.contains { [NativeGameBindings.Key.delete.rawValue,NativeGameBindings.Key.caps.rawValue].contains(Int($0.rawValue)) }
         return .init(mode:mode,landingGear:renderer?.hasLandingGear == true,nozzle:renderer?.hasJetNozzle == true,
                      melee:canGuard,guarding:canGuard && (touchMeleeGuard || keyboardAim || lastGamepadAim),
@@ -350,7 +351,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         case .crouch,.dive:toggleCrouch()
         case .enter:toggleVehicle()
         case .meleeAlternate:
-            if renderer?.requestFootMeleeAttack(alternate:true) != true {status.text="SPECIAL MELEE ATTACK IS NOT AVAILABLE FOR THIS PROFILE"}
+            if renderer?.requestFootMeleeAttack(alternate:true) == true {legacyMeleeAlternateUntil=ProcessInfo.processInfo.systemUptime+0.12}
+            else {status.text="SPECIAL MELEE ATTACK IS NOT AVAILABLE FOR THIS PROFILE"}
         case .weaponPrevious:cycleWeapon(-1)
         case .weaponNext:cycleWeapon(1)
         case .reload:reload()
@@ -2020,14 +2022,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let chuting = renderer?.isChuting == true
         let deploy = renderer?.canDeployParachute == true
         let detonator = weapons.selected == 40
-        let canGuard=renderer?.canNativeFootMeleeGuard == true
+        let canGuard=renderer?.canNativeFootMeleeTarget == true
         weaponButton.isHidden = chuting
         reloadButton.isHidden = dead || chuting || !usingPistol || (weapons.selected != 39 && (magazine>=weapons.current.capacity || reserve==0))
         aimButton.isHidden = dead || chuting || (!canGuard && (!usingPistol || renderer?.supportsFootWeaponAim != true))
         crouchButton.isHidden = chuting || jetpackTouchControls
         attackButton.isHidden = !dead && (chuting ? !deploy : !detonator && !weapons.current.supportsAttack)
         styleControl(crouchButton,icon:nil,fallback:"arrow.down.to.line",accessibility:"Toggle crouch")
-        styleControl(aimButton,icon:nil,fallback:"viewfinder",accessibility:canGuard ? "Toggle melee guard":"Toggle aim")
+        styleControl(aimButton,icon:nil,fallback:"viewfinder",accessibility:canGuard ? "Toggle melee target":"Toggle aim")
         styleControl(attackButton,icon:usingPistol && !dead && !deploy ? "Touch_fire":nil,
                      fallback:dead ? "arrow.clockwise":deploy ? "arrow.up.forward.circle":detonator ? "bolt.circle":usingPistol ? "scope":"hand.raised.fingers.spread.fill",
                      accessibility:dead ? "Respawn":deploy ? "Open parachute":detonator ? "Detonate planted satchels":usingPistol ? "Fire":"Hit")
@@ -2184,6 +2186,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                let usesFootMarker = event["usesFootMarker"] as? Bool {
                 renderer?.receiveLegacyShot(bullet, usesFootMarker: usesFootMarker)
             }
+        case "fightingStyle":
+            if let style=event["style"] as? UInt8 {renderer?.setNativeFightingStyle(style)}
         case "weaponSkills":
             if let levels = event["levels"] as? [UInt16] { applyLegacyWeaponSkills(levels) }
         case "class":
@@ -2466,7 +2470,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     @objc private func toggleAim() {
         guard acceptsHeldInput else { return }
         if currentVehicle != nil { renderer?.vehicleLights.toggle();return }
-        if renderer?.canNativeFootMeleeGuard == true {
+        if renderer?.canNativeFootMeleeTarget == true {
             touchMeleeGuard.toggle();setAiming(false)
             aimButton.backgroundColor=UIColor.black.withAlphaComponent(touchMeleeGuard ? 0.7:0.3)
         } else {setAiming(usingMelee ? false:!aiming)}
@@ -2808,6 +2812,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     @objc private func toggleVehicle() {
         guard acceptsHeldInput else{return}
         guard let renderer else { return }
+        if currentVehicle == nil, bindingContext.guarding, renderer.canNativeFootMeleeAlternate {performBinding(.meleeAlternate);return}
         if renderer.isClimbing {renderer.letGoOfLedge();return}
         if installedWorld == .offline, renderer.wearingJetpack { renderer.dropInstalledJetpack(); return }
         if renderer.canDropJetpack {network.sendChat("/dropjetpack");return}
@@ -3350,7 +3355,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let canFight = acceptsInput && !weaponCycle.busy && currentVehicle == nil && renderer?.isClimbing != true && renderer?.originalCoughing != true && network.health > 0 && !network.passive &&
             renderer?.swimming != true && renderer?.isChuting != true &&
             (renderer?.wearingJetpack != true || renderer?.hasNativeFootWeaponTiming == true || renderer?.hasNativeFootMeleeTiming == true)
-        if !canFight { renderer?.cancelWeaponInput() }
+        if !canFight { renderer?.cancelWeaponInput();legacyMeleeAlternateUntil=0 }
         renderer?.weaponTriggerHeld = canFight && (firePressed || gamepadAttacking)
         var legacyInput=NativeSAMPInput.State()
         legacyInput.enabled=acceptsInput;legacyInput.driving=currentVehicle != nil
@@ -3366,7 +3371,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         legacyInput.crouch=ProcessInfo.processInfo.systemUptime<legacyCrouchUntil || heldKeys.contains(.keyboardC)
         legacyInput.fire=canFight && (firePressed || gamepadAttacking)
         legacyInput.sprint=running;legacyInput.jump=renderer?.jumpHeld==true
-        legacyInput.aim=aiming;legacyInput.handbrake=renderer?.vehicleHandbrake==true
+        legacyInput.aim=aiming || (canFight && guardHeld)
+        legacyInput.enterExit=canFight && ProcessInfo.processInfo.systemUptime<legacyMeleeAlternateUntil
+        legacyInput.handbrake=renderer?.vehicleHandbrake==true
         legacyInput.horn=horn;legacyInput.walk=renderer?.walkHeld==true
         legacyInput.look=renderer?.cameraLookDirection
         legacyInput.action=currentVehicle != nil ? renderer?.vehicleHop==true:heldKeys.contains(.keyboardTab)
@@ -3538,14 +3545,15 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             if currentVehicle == nil {
                 let climbing=renderer.isClimbing
                 let dropping = installedWorld == .offline ? renderer.canDropInstalledJetpack : renderer.canDropJetpack
-                let context=climbing ? "climb":dropping ? "drop":"enter"
+                let special=bindingContext.guarding && renderer.canNativeFootMeleeAlternate
+                let context=climbing ? "climb":dropping ? "drop":special ? "melee":"enter"
                 if context != contextActionShown {
                     contextActionShown=context
                     styleControl(vehicleButton,icon:context == "enter" ? "Touch_enter_exit":nil,
-                        fallback:climbing ? "hand.raised.slash":dropping ? "arrow.down.to.line":"car.side.fill",
-                        accessibility:climbing ? "Let go":dropping ? "Remove jetpack":"Enter vehicle")
+                        fallback:climbing ? "hand.raised.slash":dropping ? "arrow.down.to.line":special ? "figure.martial.arts":"car.side.fill",
+                        accessibility:climbing ? "Let go":dropping ? "Remove jetpack":special ? "Special melee attack":"Enter vehicle")
                 }
-                vehicleButton.isHidden = !climbing && !dropping &&
+                vehicleButton.isHidden = !climbing && !dropping && !special &&
                     ((installedWorld == .offline && renderer.wearingJetpack) ||
                      (nearestRegisteredVehicleForEntry(using: renderer) == nil && nearbyTrafficVehicleForEntry == nil))
             }

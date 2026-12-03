@@ -44,7 +44,7 @@ final class Renderer {
     // renderer camera call with this supplied presentation input.
     var footPresentationPosition=SIMD3<Float>.zero
     var currentFootVelocity=SIMD3<Double>.zero
-    var meleeGuardHeld=false,meleeBlockHeld=false,vehicleLights=false,canNativeFootMeleeGuard=false
+    var meleeGuardHeld=false,meleeBlockHeld=false,vehicleLights=false,canNativeFootMeleeTarget=false
     var vehicleKind="car",hasLandingGear=false,hasJetNozzle=false,hasVehicleWorkingControls=false,vehicleWorkingIsTow=false,canUnhitchVehicle=false
     var wearingJetpack:Bool {personalFlight.worn}
     var motionScenario:(()->Void)?
@@ -148,7 +148,7 @@ do {
     let renderer=try Renderer(), owner=Owner(renderer)
     owner.usingMelee=true
     owner.touchMeleeGuard=true
-    renderer.canNativeFootMeleeGuard=true
+    renderer.canNativeFootMeleeTarget=true
     owner.poll(held:false,handbrakePressed:true)
     check(renderer.meleeBlockHeld,"On-foot guard lost its touch block")
     owner.jetpackTouchControls=true

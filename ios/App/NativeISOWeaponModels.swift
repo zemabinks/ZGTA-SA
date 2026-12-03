@@ -137,6 +137,7 @@ enum NativeISOWeaponModels {
         var canopy: NativeRenderWarePedModel.Plan?
         var unarmedMelee: NativeMeleeDefinitions.OriginalUnarmed?
         var originalMelee: [Int: NativeMeleeDefinitions.OriginalWeapons.Weapon] = [:]
+        var fightingStyles: NativeMeleeDefinitions.OriginalFightingStyles?
     }
 
     struct Jetpack {
@@ -441,6 +442,7 @@ enum NativeISOWeaponModels {
         if let entry = index.unarmedMelee {
             let bytes = try verifiedBytes(entry, name: "melee configuration")
             installed.unarmedMelee = try .init(bytes)
+            installed.fightingStyles = try .init(meleeData:bytes)
             if let configuration {
                 installed.originalMelee = try NativeMeleeDefinitions.OriginalWeapons(weaponData: configuration,
                     meleeData: bytes, installed: Set(installed.plans.keys)).weapons

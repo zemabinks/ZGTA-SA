@@ -92,13 +92,30 @@ enum NativeSAMPProtocol {
         }
     }
 
-    static func streamWeaponSkills(_ reader: inout Reader) throws -> [UInt16] {
-        // Older compact rows used by existing callers end exactly at colour.
-        // Once the extended tail starts, require the entire style + skill list.
-        if reader.remaining == 0 { return defaultWeaponSkills }
-        guard reader.remaining == 8 + 16 * defaultWeaponSkills.count else { throw Error.invalid }
-        _ = try reader.integer(1) // Fighting style has its own gameplay system.
-        return try defaultWeaponSkills.indices.map { _ in min(999, UInt16(try reader.integer(2))) }
+    // open.mp Shared/NetCode/core.hpp: RPC89 = uint16 player + uint8 style.
+    static func validFightingStyle(_ style:UInt8)->Bool {[4,5,6,7,15,16].contains(style)}
+    struct FightingStyleUpdate {
+        let player:UInt16,style:UInt8
+        init(reading reader:inout Reader)throws {
+            guard reader.remaining==24 else{throw Error.invalid}
+            let player=UInt16(try reader.integer(2)),style=UInt8(try reader.integer(1))
+            guard player != .max,validFightingStyle(style)else{throw Error.invalid}
+            self.player=player;self.style=style
+        }
+    }
+    struct StreamCombat {
+        let style:UInt8,skills:[UInt16]
+        init(reading reader:inout Reader)throws {
+            if reader.remaining==0 {style=4;skills=defaultWeaponSkills;return}
+            guard reader.remaining==8+16*defaultWeaponSkills.count else{throw Error.invalid}
+            let style=UInt8(try reader.integer(1))
+            guard validFightingStyle(style)else{throw Error.invalid}
+            let skills=try defaultWeaponSkills.indices.map{_ in min(999,UInt16(try reader.integer(2)))}
+            self.style=style;self.skills=skills
+        }
+    }
+    static func streamWeaponSkills(_ reader:inout Reader)throws->[UInt16] {
+        try StreamCombat(reading:&reader).skills
     }
 
     struct RPC {let id: UInt8;let data:Data;let bits:Int}

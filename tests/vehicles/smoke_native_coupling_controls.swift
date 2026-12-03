@@ -59,7 +59,7 @@ final class Renderer {
  var legacySpectatorPosition:SIMD3<Float>?=SIMD3(123.375,-245.625,31.875)
  var legacyVehicleQuaternion:SIMD4<Float>?=SIMD4(0.1,0.2,0.3,0.9)
  var hasVehicleWorkingControls=false,hasJetNozzle=false,vehicleWorkingIsTow=false,canUnhitchVehicle=false
- var hasLandingGear=false,hasVehicleHorn=true,vehicleKind="car",supportsFootWeaponAim=true,canNativeFootMeleeGuard=false,isChuting=false
+ var hasLandingGear=false,hasVehicleHorn=true,vehicleKind="car",supportsFootWeaponAim=true,canNativeFootMeleeTarget=false,isChuting=false
  var vehicleWorkingValue:Int?=2500,workingWrites=0
  var vehicleWorkingControl:Float=0 {didSet{workingWrites+=1}}
  var vehicleJetControl:Float=0

@@ -257,6 +257,37 @@ extension NativeMeleeDefinitions {
         }
     }
 
+    /// Named original melee.dat combos, kept separate from weapon/inventory
+    /// identity. PC style changes select special attacks; primary fists retain
+    /// the ordinary unarmed definition. Absent optional styles stay unavailable.
+    struct OriginalFightingStyles {
+        struct Style {
+            let id:Int
+            let weapon:OriginalWeapons.Weapon
+            var definition:Definition{weapon.definition}
+            func animation(duration:(String)->Double?)->NativeFootWeaponAnimation? {
+                guard var profile=weapon.animation(duration:duration)else{return nil}
+                profile.meleeStyle=id;return profile
+            }
+        }
+        let styles:[Int:Style]
+        init(meleeData:Data)throws {
+            let tables=try OriginalCombo.tables(meleeData)
+            guard let ordinary=tables["UNARMED_1"]else{throw CocoaError(.fileReadCorruptFile)}
+            let unarmed=try OriginalCombo(ordinary)
+            var result=[Int:Style]()
+            for (id,name) in [(4,"UNARMED_1"),(5,"UNARMED_2"),(6,"UNARMED_3"),(7,"UNARMED_4"),(15,"KICK_STD"),(16,"PISTOL_WHIP")] {
+                guard let table=tables[name]else{continue}
+                let combo=try OriginalCombo(table)
+                let moving=combo.flags&8 != 0 ? combo:unarmed,ground=combo.flags&4 != 0 ? combo:unarmed
+                let definition=Definition(id:0,range:combo.range,blocks:combo.flags&0x200 != 0,
+                    combo:.init(group:combo.group,attacks:combo.attacks,flags:String(combo.flags,radix:16)),moving:moving.moving,ground:ground.ground)
+                result[id]=Style(id:id,weapon:.init(id:0,slot:0,name:name,model:"",definition:definition,combo:combo,movingCombo:moving,groundCombo:ground))
+            }
+            styles=result
+        }
+    }
+
     fileprivate struct OriginalCombo {
         let group: String
         let range: Float
@@ -319,6 +350,18 @@ extension NativeMeleeDefinitions {
         let idle, block: String?
         var style: [String: String]? = nil
         init?(group: String) {
+            // These are the original association slots, including intentional
+            // repeated aliases and groups with no block/idle association.
+            if ["melee_2","melee_3","melee_4"].contains(group) {
+                let family=group=="melee_2" ? "b":group=="melee_3" ? "c":"d",prefix="fight_"+family+"/fight"+family
+                attacks=(1...3).map{prefix+"_"+String($0)}
+                moving=prefix+"_m";ground=prefix+"_g";idle=prefix+"_idle";block=prefix+"_block";return
+            }
+            if group=="kick_std" || group=="pistlwhp" {
+                let first=group=="kick_std" ? "fight_e/fightkick":"ped/gun_butt"
+                let second=group=="kick_std" ? "fight_e/fightkick_b":"ped/gun_butt_crouch"
+                attacks=[first,second,first];moving=first;ground=first;idle=nil;block=nil;return
+            }
             let prefix: String
             switch group {
             case "melee_1": prefix = "ped/fighta"
@@ -347,4 +390,53 @@ extension NativeMeleeDefinitions {
     init(original weapons: [Int: OriginalWeapons.Weapon]) {
         entries = weapons.mapValues(\.definition)
     }
+}
+
+/// Resource-backed special-attack selection. Preparing a buffered input never
+/// changes the active strike's definition; the animation owner commits only an
+/// accepted task. Weapon and connection owners explicitly reset the selection.
+final class NativeMeleeStyleController {
+    struct Choice {
+        let definition:NativeMeleeDefinitions.Definition
+        let animation:NativeFootWeaponAnimation
+    }
+    private var admitted=[Int:Choice]()
+    private var active:Choice?
+    private(set) var requestedStyle:UInt8=4
+
+    func install(_ source:NativeMeleeDefinitions.OriginalFightingStyles?,duration:(String)->Double?) {
+        admitted.removeAll();active=nil
+        for (id,style) in source?.styles ?? [:] {
+            guard let profile=style.animation(duration:duration),style.definition.compatible(profile,duration:duration)else{continue}
+            admitted[id] = .init(definition:style.definition,animation:profile)
+        }
+    }
+    func setStyle(_ id:UInt8){requestedStyle=id}
+    func reset(){requestedStyle=4;active=nil}
+    func resetSelection(){active=nil}
+    func profile(_ ordinary:NativeFootWeaponAnimation?)->NativeFootWeaponAnimation? {
+        guard let ordinary else{return nil}
+        guard let active,active.animation.id==ordinary.id else{return ordinary}
+        return active.animation
+    }
+    func definition(_ ordinary:NativeMeleeDefinitions.Definition?)->NativeMeleeDefinitions.Definition? {
+        guard let ordinary else{return nil}
+        guard let active,active.definition.id==ordinary.id else{return ordinary}
+        return active.definition
+    }
+    func candidate(definition ordinary:NativeMeleeDefinitions.Definition,profile:NativeFootWeaponAnimation,alternate:Bool)->Choice? {
+        guard ordinary.id==profile.id,profile.use=="melee"else{return nil}
+        if !alternate{return .init(definition:ordinary,animation:profile)}
+        guard ordinary.id==0 || ordinary.id==1 else{return nil}
+        if requestedStyle==4 {
+            var value=profile;value.meleeStyle=4
+            return .init(definition:ordinary,animation:value)
+        }
+        guard let source=admitted[Int(requestedStyle)]else{return nil}
+        let d=source.definition
+        let definition=NativeMeleeDefinitions.Definition(id:ordinary.id,range:d.range,blocks:d.blocks,combo:d.combo,moving:d.moving,ground:d.ground)
+        var animation=source.animation;animation.id=ordinary.id
+        return .init(definition:definition,animation:animation)
+    }
+    func accept(_ choice:Choice){active=choice}
 }

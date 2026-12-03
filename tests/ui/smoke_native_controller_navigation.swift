@@ -120,7 +120,7 @@ final class Harness:UIViewController {
     weak var menuControllerPad:GCExtendedGamepad?;var controllerMenuEdge=NativeReleaseEdge(pressed:true)
     let weaponCycle=NativeWeaponCycleQueue();var inputWasAvailable=false
     var trafficVehicleEntry=NativeTrafficVehicleEntry()
-    var heldKeys:Set<HID>=[],legacyKeys=0,legacyAxes=SIMD2<Float>.zero,legacySpecialKeys=0,legacyCrouchUntil:Double=0
+    var heldKeys:Set<HID>=[],legacyKeys=0,legacyAxes=SIMD2<Float>.zero,legacySpecialKeys=0,legacyCrouchUntil:Double=0,legacyMeleeAlternateUntil:Double=0
     var touchMeleeGuard=false,run=false,gasPressed=false,brakePressed=false,handbrakePressed=false,flightBrakePressed=false,jetpackTouchControls=false
     var hornPressed=false,bunnyHopPressed=false,nozzleUpPressed=false,nozzleDownPressed=false,firePressed=false,autoReloadWeapon:Int?
     var lastVehicleButton=false,lastJobsButton=false,lastGearButton=false,lastLightsButton=false,lastJumpButton=false,lastAttackButton=false

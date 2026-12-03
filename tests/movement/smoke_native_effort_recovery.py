@@ -21,7 +21,7 @@ NAMES=['NativeGunAnimation','NativeSwimAnimation','NativeFlightAnimation','Nativ
        'NativeSprintController','NativeSwimController','NativeMelee','NativeMeleeInput','NativeFallDamage','NativeCombatEligibility']
 FOOT=['private func footMotion(','private func beginClimb(','private func climbingMotion(',
       'private func emitFootWeaponEvents(','func cancelWeaponInput(','func cancelGameplayInput(','func letGoOfLedge(',
-      'private var activeMeleeDefinition:','var hasNativeFootMeleeTiming:','var canNativeFootMeleeGuard:',
+      'private var activeFootWeaponProfile:','private var activeMeleeDefinition:','var hasNativeFootMeleeTiming:','var canNativeFootMeleeGuard:',
       'private func meleeControls(','private func advanceMelee(','private func cancelFootAimForTask(']
 WATER=['private func swimmingMotion(','private func personalFlightMotion(',
        'private var personalFlightAnimationInput:','func cancelGameplayInput(','var swimmingBreath:','private func cancelFootAimForTask(']

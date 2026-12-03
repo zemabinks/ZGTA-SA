@@ -180,6 +180,31 @@ open. Rail-constrained velocity and original retail
 impulse timing remain unsupported or unverified; this is not complete train or
 vehicle parity.
 
+Original fighting-style resources now have separate secondary-attack profiles;
+ordinary punches keep the unarmed profile. Same-weapon variant changes rearm the
+animation owner, while buffered previews and server style changes cannot replace
+an accepted strike's clip, marker or damage definition. Primary edges take
+priority over simultaneous secondary input. Touch melee targeting exposes the
+existing context button; keyboard/controller secondary bindings use the same
+request. Legacy aim/secondary keys and server RPC89 style updates reach the
+local owner and streamed remote snapshots, with strict payload validation and
+connection resets. Remote key-driven tasks remain visual and do not invent
+server damage events. The RPC layout and supported styles follow the
+[open.mp implementation](https://github.com/openmultiplayer/open.mp/blob/master/Shared/NetCode/core.hpp).
+
+The original PC association table confirms all six selected groups and aliases.
+Four additional original IFP blocks fit the existing animation budget, and the
+incremental gameplay-file upgrade retains earlier installations. The secondary
+combo joins are guided by original data and reconstructed fighting-task headers;
+protected retail task code and direct retail execution remain unavailable.
+212 original-resource local/remote task checks cover clip selection, one local
+marker, remote marker suppression and same-weapon transitions at 15/30/60/120 Hz.
+712 client/adapter lifecycle checks include both legacy profiles. Authored input,
+control and remote-clock regressions also pass. Device upgrade/rendering, live
+style input, exact task dispatch, root-motion extraction, guard fallback for
+seven-slot groups and matched retail timings remain open. This is partial
+fighting compatibility, not verified retail fighting parity.
+
 Parked vehicle impact classification now separates free-flight applied forces
 from subsequent rigid-body contacts. Previously, an original Dodo definition
 lost 129 health at 90 m/s in an empty Rapier world, with zero solver velocity

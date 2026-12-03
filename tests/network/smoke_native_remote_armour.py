@@ -14,11 +14,13 @@ def main():
     paths=[ROOT/'ios/App'/(n+'.swift')for n in names]+[ROOT/'tests/network/smoke_native_remote_motion.swift',ROOT/'tests/movement/smoke_native_remote_struck.swift',Path(__file__),Path(__file__).with_suffix('.swift')]
     paths.append(ROOT/'ios/App/NativeWeaponAttachment.swift')
     if args.reference:paths.append(args.reference.resolve())
+    paths += [ROOT/'ios/App'/(n+'.swift') for n in ['NativeMelee','NativeMeleeInput']]
     sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest();frozen={str(p):sha(p)for p in paths}
     actor=paths[0].read_text();common=actor[:actor.index('struct NativeSkinVertex')].replace('import Metal','')
     common+='\nfinal class NativeSkeletalActor {\n'+actor[actor.index('    struct OriginalAim {'):actor.index('    struct Pose {')]+'}\n'
     common+='\n'+'\n'.join(p.read_text()for p in paths[1:11])
     common+='\n'+(ROOT/'ios/App/NativeWeaponAttachment.swift').read_text()
+    common+='\n'+'\n'.join((ROOT/'ios/App'/(n+'.swift')).read_text() for n in ['NativeMelee','NativeMeleeInput'])
     network=paths[11].read_text();common+='\n'+'\n'.join(block(network,n)for n in ['struct NativeVehicleSeatSession {','struct RemotePlayer {','struct RemoteVehicle {','struct NativeHealthPrediction {'])
     common+='\n'+block(paths[12].read_text(),'struct NativePedestrianMotion {')+'\n'+paths[13].read_text()
     owner=block(paths[15].read_text(),'private final class PacketOwner {').replace('// ACTUAL_PACKET',block(network,'    private func updateRows(').replace('ProcessInfo.processInfo.systemUptime','receiptTime'))

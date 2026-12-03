@@ -14,6 +14,8 @@ struct NativeFootWeaponAnimation: Decodable {
     struct Swing: Decodable { var clip: String; var loop: Loop }
     var id: Int
     var skill: Int?
+    /// Player fighting-style variant; inventory weapon identity remains unchanged.
+    var meleeStyle: Int?
     var style: [String: String]?
     var loop: Loop?
     var crouched: Loop?

@@ -32,12 +32,17 @@ final class NativeRemoteFootAnimation {
         var script: String?
         var legacyAirClip: String?
         var nearFlooredTarget = false
+        var meleeKeys:UInt16?
+        var meleeStyle:UInt8=4
         var struck:Strike?
     }
     private struct Flight { var at: Double;var jumped: Bool;var fell = false;var fastest: Double = 0 }
     let animator: NativeFootAnimation
     private(set) var minigunBarrel = NativeMinigunBarrel()
     private let weapons: [Int:NativeFootWeaponAnimation]
+    private let meleeDefinitions:NativeMeleeDefinitions?
+    private let meleeStyles=NativeMeleeStyleController(),meleeInput=NativeMeleeInput()
+    private var meleeKeys:UInt16=0,meleeWeapon:Int?
     private var previousAction = 0
     private var previousDown = 0
     private var life: Double?
@@ -52,9 +57,10 @@ final class NativeRemoteFootAnimation {
     private var displayFrame: NativeFootAnimation.Frame?
     var hasUnsupportedFlight: Bool = false
 
-    init(library: NativeSkeletalAnimationLibrary,style: NativeFootAnimationStyle,weapons: [Int:NativeFootWeaponAnimation],random: ()->Double = {Double.random(in:0..<1)}) {
+    init(library: NativeSkeletalAnimationLibrary,style: NativeFootAnimationStyle,weapons: [Int:NativeFootWeaponAnimation],meleeDefinitions:NativeMeleeDefinitions?=nil,fightingStyles:NativeMeleeDefinitions.OriginalFightingStyles?=nil,random: ()->Double = {Double.random(in:0..<1)}) {
         animator = NativeFootAnimation(library:library,style:style,random:random)
-        self.weapons = weapons
+        self.weapons = weapons;self.meleeDefinitions=meleeDefinitions
+        meleeStyles.install(fightingStyles,duration:library.duration(of:))
     }
 
     /// A pose owner starts when it is first sampled, rather than inheriting
@@ -123,7 +129,9 @@ final class NativeRemoteFootAnimation {
         let action = state.action & 63
         let feature = !state.riding && ((20...35).contains(action) || action == 36) ? action : 0
         if feature != previousAction { changeAction(from:previousAction,to:feature);previousAction = feature }
-        let weapon = state.weaponAnimation ?? weapons[state.weapon]
+        let ordinary = state.weaponAnimation ?? weapons[state.weapon]
+        if meleeWeapon != state.weapon {meleeWeapon=state.weapon;meleeStyles.resetSelection();meleeInput.cancel();meleeKeys=0}
+        let weapon = meleeStyles.profile(ordinary)
         animator.arm(weapon)
         let sum = state.life+state.armour
         let downKinds = ["koSkidBack","koSpinR","koSkidFront","koSpinL","floorHit","floorHitF"]
@@ -179,6 +187,25 @@ final class NativeRemoteFootAnimation {
             let share = state.movement > 0.05 && speed > 0.001 ? min(1,state.movement)/speed : 0
             input.strafe = SIMD2(side*share,forward*share)
         }
+        // Legacy sync carries keys, not browser melee-hit counters. Reconstruct
+        // only visual tasks; these inputs never authorize damage or scoring.
+        if let keys=state.meleeKeys,let ordinary,ordinary.use=="melee",let definition=meleeDefinitions?[state.weapon] {
+            let canAct=state.life>0 && !state.paused && !state.riding && !state.airborne && !animator.busy && !animator.stunned && !animator.rolling && action==0
+            let primary=keys&4 != 0,secondary=keys&144==144
+            meleeStyles.setStyle(state.meleeStyle)
+            if !canAct {meleeInput.cancel()}
+            else if !(primary && meleeKeys&4==0),secondary,meleeKeys&144 != 144 {meleeInput.press(weapon:state.weapon,alternate:true)}
+            let flags=meleeInput.update(delta:delta,weapon:state.weapon,held:primary,ready:true,canAct:canAct,
+                guardHeld:keys&128 != 0,blockHeld:keys&32 != 0,canGuard:meleeStyles.definition(definition)?.blocks==true && weapon?.clip("guardIdle") != nil,firing:animator.firing)
+            if flags.attack,!animator.firing,let choice=meleeStyles.candidate(definition:definition,profile:ordinary,alternate:flags.alternate) {
+                animator.arm(choice.animation)
+                if animator.fire(held:true,aside:state.movement>1 ? "run":state.nearFlooredTarget ? "ground":nil) {
+                    meleeStyles.accept(choice);meleeInput.accepted()
+                }
+            }
+            input.guarding=flags.guarding;input.block=flags.blocking
+            meleeKeys=keys
+        }else {meleeInput.cancel();meleeKeys=0}
         let latest = state.latestShots ?? state.shots
         if fired == nil || latest < fired! { fired = min(state.shots,latest) }
         if state.shots > fired!+3 { fired = state.shots-3 }
@@ -204,7 +231,7 @@ final class NativeRemoteFootAnimation {
             }
         }
         input.gun = aiming ? .init(pitch:state.aim ?? 0,yaw:state.aimYaw) : nil
-        input.guarding = feature == 28 || feature == 36;input.block = feature == 28
+        input.guarding = input.guarding || feature == 28 || feature == 36;input.block = input.block || feature == 28
         if (10...16).contains(action),!state.riding {
             input.swim = .init(state:action-9,rate:state.movement,pitch:state.pitch)
             input.swimming = true

@@ -412,6 +412,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
     private var meleeDefinitions:NativeMeleeDefinitions?
     private let meleeInput=NativeMeleeInput()
+    private let meleeStyles=NativeMeleeStyleController()
     private var meleeClock:Double=0
     var meleeGuardHeld=false
     var meleeBlockHeld=false
@@ -1166,7 +1167,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     var onParachuteUsed: (() -> Void)?
     private var actionTimeRemaining: Float = 0
     private var actionClip = ""
-    var equippedWeapon = 0 {didSet{weaponFlashes.select(identity:"own",weapon:equippedWeapon)}}
+    var equippedWeapon = 0 {didSet{
+        if oldValue != equippedWeapon {meleeStyles.resetSelection();meleeInput.cancel()}
+        weaponFlashes.select(identity:"own",weapon:equippedWeapon)
+    }}
     /// Native utility-gear policy auto-selects the granted bag during a fall.
     /// The visual model and wire must agree. The full browser utility slot and
     /// mid-chute selection are still separate from the server's ammo inventory.
@@ -1265,6 +1269,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 presented.shotCount = player.shotCount
             }
             presented.weaponSkills = player.weaponSkills
+            presented.legacyFightingStyle=player.legacyFightingStyle
+            presented.legacyMeleeKeys=player.legacyMeleeKeys
             return presented
         }
     }
@@ -1981,6 +1987,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         meleeDefinitions = admitted[0] == nil ? .init(unarmed: melee) : .init(original: admitted)
         footWeaponDefinitions[0] = profile
+        meleeStyles.install(installedSection?.installedFightingStyles,duration:library.duration(of:))
     }
 
     func hasInstalledMeleeAnimation(_ id: Int) -> Bool {
@@ -3290,24 +3297,32 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
     var canEmitFootCombatMarker:Bool {combatEligibility().canEmitShot}
     var canEmitFootWeaponShot:Bool {hasNativeFootWeaponTiming && canEmitFootCombatMarker}
+    private var activeFootWeaponProfile:NativeFootWeaponAnimation? {
+        meleeStyles.profile(footWeaponDefinitions[equippedWeapon])
+    }
     private var activeMeleeDefinition:NativeMeleeDefinitions.Definition? {
-        guard let value=meleeDefinitions?[equippedWeapon],let profile=footWeaponDefinitions[equippedWeapon],let library=skeletalLibrary,
+        guard let value=meleeStyles.definition(meleeDefinitions?[equippedWeapon]),let profile=activeFootWeaponProfile,let library=skeletalLibrary,
               value.compatible(profile,duration:{library.duration(of:$0)}) else{return nil}
         return value
     }
+    func setNativeFightingStyle(_ style:UInt8) {meleeStyles.setStyle(style)}
     var hasNativeFootMeleeTiming:Bool {
         footAnimator != nil && activeMeleeDefinition != nil && health>0 && !driving && !swimming && climb==nil && !personalFlight.on
     }
+    var canNativeFootMeleeTarget:Bool {hasNativeFootMeleeTiming}
     var canNativeFootMeleeGuard:Bool {
         guard hasNativeFootMeleeTiming,activeMeleeDefinition?.blocks==true,
-              let clip=footWeaponDefinitions[equippedWeapon]?.clip("guardIdle") else{return false}
+              let clip=activeFootWeaponProfile?.clip("guardIdle") else{return false}
         return skeletalLibrary?.contains(clip)==true
+    }
+    var canNativeFootMeleeAlternate:Bool {
+        guard hasNativeFootMeleeTiming,let definition=meleeDefinitions?[equippedWeapon],let profile=footWeaponDefinitions[equippedWeapon]else{return false}
+        return meleeStyles.candidate(definition:definition,profile:profile,alternate:true) != nil
     }
     @discardableResult func requestFootMeleeAttack(alternate:Bool=false)->Bool {
         prepareFootAnimation()
-        // The retail special-input tutorial does not establish a clip mapping.
-        guard !alternate,hasNativeFootMeleeTiming,weaponReady,!weaponReloading else{return false}
-        meleeInput.press(weapon:equippedWeapon);return true
+        guard hasNativeFootMeleeTiming,weaponReady,!weaponReloading,(!alternate || canNativeFootMeleeAlternate) else{return false}
+        meleeInput.press(weapon:equippedWeapon,alternate:alternate);return true
     }
     private func meleeControls(delta:Double,grounded:Bool)->NativeMeleeInput.Frame {
         guard activeMeleeDefinition != nil,let animator=footAnimator else{meleeInput.cancel();return .init()}
@@ -3317,17 +3332,20 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
     private func advanceMelee(_ frame:NativeMeleeInput.Frame,feet:SIMD3<Float>,ratio:Double,delta:Double) {
         meleeClock += delta
-        guard frame.attack,let melee=activeMeleeDefinition,let animator=footAnimator else{return}
+        guard frame.attack,let animator=footAnimator,!animator.firing,
+              let ordinary=meleeDefinitions?[equippedWeapon],let profile=footWeaponDefinitions[equippedWeapon],
+              let choice=meleeStyles.candidate(definition:ordinary,profile:profile,alternate:frame.alternate) else{return}
+        let melee=choice.definition
         var aside:String?
         if footLocomotion.requestedMovementRatio>1 && ratio>1 {aside="run"}
         else if let ground=melee.ground,footLocomotion.requestedMovementRatio<=1 {
             let probe=NativeMeleeProbe(weapon:equippedWeapon,feet:feet,heading:actorHeading,range:melee.range,radius:ground.radius)
             if onMeleeGroundTarget?(probe)==true {aside="ground"}
         }
+        animator.arm(choice.animation)
         if animator.fire(held:true,aside:aside) {
+            meleeStyles.accept(choice)
             meleeInput.accepted();manualAnimation=false;onMeleeSwing?(equippedWeapon)
-            // The source starts a strike before checking launch eligibility;
-            // a newly accepted melee task owns this same-frame jump request.
             if footLaunchRemaining != nil {animator.cancelQueuedLaunch();footLaunchRemaining=nil}
         }
     }
@@ -3351,7 +3369,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         prepareFootAnimation()
         guard hasNativeFootWeaponTiming,canRequestFootWeaponFire,
               let animator=footAnimator else{return false}
-        animator.arm(footWeaponDefinitions[equippedWeapon])
+        animator.arm(activeFootWeaponProfile)
         return animator.fire(held:true)
     }
     func zoomCameraSight(_ delta: Float) { gameCamera.zoomSight(delta) }
@@ -4076,7 +4094,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         guard let animator = footAnimator else { pendingSprintTap = false;return intended }
         if health>0 {footDeathKind=nil;pendingFootHit=nil}
         headingContinuity.resumeFoot(facing:Double(actorHeading),locomotion:footLocomotion)
-        let definition = footWeaponDefinitions[equippedWeapon]
+        let definition = activeFootWeaponProfile
         animator.arm(definition)
         if health <= 0 && !animator.dead { animator.die(footDeathKind ?? "koFront") }
         else if health > 0 && animator.dead { animator.revive() }
@@ -4400,7 +4418,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         actionTimeRemaining = duration
         pedestrian.perform(clip, duration: Double(duration))
         if let animator = footAnimator {
-            animator.arm(footWeaponDefinitions[equippedWeapon])
+            animator.arm(activeFootWeaponProfile)
             if clip.lowercased().contains("load") { _ = animator.beginReload();footReloadRequested = true }
             else { _ = animator.fire(held:false) }
         }
@@ -8287,7 +8305,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     let animator:NativeRemoteFootAnimation
                     if let cached=remoteFootAnimations[player.id],cached.0==name {animator=cached.1}
                     else {
-                        animator=NativeRemoteFootAnimation(library:library,style:style,weapons:standardFootWeaponDefinitions)
+                        animator=NativeRemoteFootAnimation(library:library,style:style,weapons:standardFootWeaponDefinitions,meleeDefinitions:meleeDefinitions,fightingStyles:installedSection?.installedFightingStyles)
                         humanShots.clearStrike(player.id)
                         remoteFootAnimations[player.id]=(name,animator)
                     }
@@ -8302,7 +8320,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         velocity:SIMD3<Double>(player.velocity),movement:Double(player.movementRatio),airborne:player.airborne,crouching:player.crouching,
                         weapon:player.weapon,weaponAnimation:skill.flatMap { installedWeaponAnimations[player.weapon]?[$0] },aim:player.aim.map(Double.init),aimYaw:Double(player.legacyAimYaw ?? 0),action:player.action,shots:player.shotCount,life:Double(player.life),
                         armour:Double(player.armour),down:player.down,paused:player.paused,pitch:Double(player.pitch),roll:Double(player.roll),script:player.scriptAnimation,legacyAirClip:player.legacyAirClip,
-                        nearFlooredTarget:groundContext,struck:humanShots.recentStrike(player.id,at:riderTime).map{
+                        nearFlooredTarget:groundContext,meleeKeys:player.legacyMeleeKeys,meleeStyle:player.legacyFightingStyle,struck:humanShots.recentStrike(player.id,at:riderTime).map{
                             .init(weapon:$0.weapon,origin:$0.origin,piece:$0.piece,atMilliseconds:$0.atMilliseconds)
                         })
                     sampledRemoteFootIDs.insert(player.id)

@@ -28,6 +28,7 @@ def main():
     paths = [ROOT/'ios/App'/(n+'.swift') for n in names]
     paths += [Path(__file__).resolve(), ROOT/'tests/movement/smoke_native_remote_foot_clock.swift']
     paths.append(ROOT/'ios/App/NativeWeaponAttachment.swift')
+    paths += [ROOT/'ios/App'/(n+'.swift') for n in ['NativeMelee','NativeMeleeInput']]
     if args.owned_library: paths.append(args.owned_library.resolve())
     if args.owned_definitions:
         assert args.owned_library, '--owned-definitions requires --owned-library'
@@ -38,6 +39,7 @@ def main():
     common = actor[:actor.index('struct NativeSkinVertex')].replace('import Metal','')
     common += '\nfinal class NativeSkeletalActor {\n'+actor[actor.index('    struct OriginalAim {'):actor.index('    struct Pose {')]+'}\n'
     for path in paths[1:6]: common += '\n'+path.read_text()
+    for name in ['NativeMelee','NativeMeleeInput']: common += '\n'+(ROOT/'ios/App'/(name+'.swift')).read_text()
     common += '\n'+(ROOT/'ios/App/NativeWeaponAttachment.swift').read_text()
     renderer = paths[7].read_text()
     assert 'animator.update(delta:riderDelta,nowMilliseconds:riderTime*1000,snapshot:state)' not in renderer

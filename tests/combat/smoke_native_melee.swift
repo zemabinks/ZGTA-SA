@@ -12,6 +12,7 @@ final class RendererHarness {
  var equippedWeapon=0,health=100,driving=false,swimming=false,climb:Int?,personalFlight=Flight()
  var originalCoughing=false
  var weaponReady=true,weaponReloading=false,weaponTriggerHeld=false,meleeGuardHeld=false,meleeBlockHeld=false
+ let meleeStyles=NativeMeleeStyleController()
  let meleeInput=NativeMeleeInput(),footLocomotion=NativeFootLocomotion()
  var meleeClock:Double=0,manualAnimation=false,footLaunchRemaining:Double?,actorHeading:Float=0
  var onMeleeGroundTarget:((NativeMeleeProbe)->Bool)?,onMeleeSwing:((Int)->Void)?,onFootMeleeHit:((NativeMeleeEvent)->Bool)?
@@ -72,7 +73,7 @@ for (candidate,expected) in [(target(0,3),false),(target(1.7,0.7),false),(target
 check(NativeMeleeTargeting.select(event:event,candidates:[target(0,1)],visible:{_,_ in false})==nil,"Wall/missing world fails closed")
 let near=NativeMeleeTargeting.Candidate(id:"near",feet:SIMD3(0,1,0)),far=NativeMeleeTargeting.Candidate(id:"far",feet:SIMD3(0.4,1.5,0))
 check(NativeMeleeTargeting.select(event:event,candidates:[near,far],visible:{$1.x != 0})==nil,"Occluded chosen victim is not replaced around a wall")
-let r=RendererHarness();r.footAnimator!.arm(profiles[0]);check(!r.requestFootMeleeAttack(alternate:true),"Do not counterfeit unknown retail special")
+let r=RendererHarness();r.footAnimator!.arm(profiles[0]);r.meleeStyles.setStyle(255);check(!r.requestFootMeleeAttack(alternate:true),"Unsupported style must not create an alternate task");r.meleeStyles.reset()
 check(r.requestFootMeleeAttack(),"Queue primary")
 _ = r.footAnimator!.launch();r.footLaunchRemaining=0.2
 let flags=r.controlsForTest();r.advanceForTest(flags)

@@ -774,6 +774,49 @@ for version in [NativeSAMPProtocol.Version.v037,.dl]{
     check(client.roster.isEmpty && client.players.isEmpty,"Transport reset retained roster/entities")
     check(client.localWeaponSkills.isEmpty && localSkills().last == [], "Transport reset retained local skill state")
 }
+// RPC89 and the stream tail retain style separately from inventory/skills.
+for version in [NativeSAMPProtocol.Version.v037,.dl] {
+    let client=NativeSAMPClient(address:"127.0.0.1:1",nickname:"Style_Lifecycle",version:version,installationID:"A")
+    let adapter=NativeSAMPWorldConnection(client:client,skinCatalog:try NativeSAMPSkinCatalog(installedModels:[7:"authored_ped"]))
+    var events=[[String:Any]](),people=[RemotePlayer]()
+    adapter.onEvent={events.append($0)};adapter.onPlayers={people=$0}
+    client.setState(.accepted) // isolated decoder fixture, no live handshake claim
+    try rpc(client,89){$0.integer(7,size:2);$0.integer(6,size:1)}
+    try introduce(client,manual:false)
+    check(client.localFightingStyle==6 && events.contains{$0["t"]as?String=="fightingStyle" && $0["style"]as?UInt8==6},"Pre-InitGame local style was lost")
+    for style:UInt32 in [4,5,6,7,15,16] {
+        try rpc(client,89){$0.integer(7,size:2);$0.integer(style,size:1)}
+        check(client.localFightingStyle==UInt8(style),"RPC89 lost valid local style")
+    }
+    let before=events.count
+    try rpc(client,89){$0.integer(7,size:2);$0.integer(16,size:1)}
+    check(events.count==before,"Duplicate local style generated an event")
+    let valid=payload{$0.integer(7,size:2);$0.integer(5,size:1)}
+    for bits in Array(0..<24)+[25,32] {
+        var malformed=NativeSAMPProtocol.Writer();malformed.bytes(valid.data,bits:min(bits,24));if bits>24{malformed.integer(0,size:1)}
+        do {try client.receive(NativeSAMPProtocol.rpc(89,malformed));preconditionFailure("Malformed style RPC accepted")}catch NativeSAMPProtocol.Error.invalid {}
+        check(client.localFightingStyle==16 && events.count==before,"Malformed style mutated accepted state")
+    }
+    for style:UInt32 in [0,3,8,14,17,255] {
+        do {try rpc(client,89){$0.integer(7,size:2);$0.integer(style,size:1)};preconditionFailure("Unknown style accepted")}catch NativeSAMPProtocol.Error.invalid {}
+    }
+    try rpc(client,32){w in
+        w.integer(17,size:2);w.integer(0,size:1);w.integer(7,size:4)
+        if version == .dl{w.integer(0,size:4)}
+        w.vector(.zero);w.float(0);w.integer(0,size:4);w.integer(5,size:1)
+        for _ in 0..<11{w.integer(999,size:2)}
+    }
+    check(people.first?.legacyFightingStyle==5,"Original stream style did not reach render snapshot")
+    try rpc(client,89){$0.integer(17,size:2);$0.integer(15,size:1)}
+    check(people.first?.legacyFightingStyle==15 && client.localFightingStyle==16,"Remote style changed local player")
+    try client.receive(remoteFoot(17,.zero,keys:144))
+    check(people.first?.legacyMeleeKeys==144 && people.first?.legacyFightingStyle==15,"Aim+secondary keys or style were lost")
+    try rpc(client,163){$0.integer(17,size:2)}
+    try rpc(client,89){$0.integer(17,size:2);$0.integer(6,size:1)}
+    check(people.isEmpty && client.players[17]==nil,"Style update recreated a streamed-out actor")
+    client.disconnect()
+    check(client.localFightingStyle==4 && events.last(where:{$0["t"]as?String=="fightingStyle"})?["style"]as?UInt8==4,"Disconnect retained local style")
+}
 for z:Float in [-100,0,9.8203125,1006.171875,1051.53125]{
     let feet=SIMD3<Float>(12,34,z),root=NativeSAMPPedCoordinates.root(feet)
     check(root.z==z+1 && NativeSAMPPedCoordinates.feet(root)==feet,"Ped coordinate boundary failed exact roundtrip")

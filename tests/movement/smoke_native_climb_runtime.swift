@@ -35,6 +35,7 @@ final class ClimbRuntimeHarness {
     var footReloadWasActive=false,footReloadRequested=false,weaponReloading=false,weaponReady=true
     var footWeaponDefinitions:[Int:NativeFootWeaponAnimation]=[:],equippedWeapon=22,weaponTriggerHeld=false
     var meleeDefinitions:NativeMeleeDefinitions?
+    let meleeStyles=NativeMeleeStyleController()
     let meleeInput=NativeMeleeInput()
     var meleeClock:Double=0,meleeGuardHeld=false,meleeBlockHeld=false
     var swimming:Bool {swimController.on}

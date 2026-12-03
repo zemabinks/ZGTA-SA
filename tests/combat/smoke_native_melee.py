@@ -19,10 +19,10 @@ def main():
  for name in ['NativeCombatEligibility','NativeGunAnimation','NativeSwimAnimation','NativeFlightAnimation','NativeFootAnimation','NativeFootLocomotion','NativeMelee','NativeMeleeInput']:
   source+='\n'+(ROOT/'ios/App'/f'{name}.swift').read_text()
  renderer=(ROOT/'ios/App/NativeWorldRenderer.swift').read_text()
- markers=['    private func combatEligibility(','    var canEmitFootWeaponShot:','    var canEmitFootCombatMarker:','    var hasNativeFootWeaponTiming:','    private var activeMeleeDefinition:','    var hasNativeFootMeleeTiming:','    var canNativeFootMeleeGuard:','    @discardableResult func requestFootMeleeAttack(','    private func meleeControls(','    private func advanceMelee(','    private func emitFootWeaponEvents(','    func cancelWeaponInput()']
+ markers=['    private func combatEligibility(','    var canEmitFootWeaponShot:','    var canEmitFootCombatMarker:','    var hasNativeFootWeaponTiming:','    private var activeFootWeaponProfile:','    private var activeMeleeDefinition:','    var hasNativeFootMeleeTiming:','    var canNativeFootMeleeAlternate:','    var canNativeFootMeleeGuard:','    @discardableResult func requestFootMeleeAttack(','    private func meleeControls(','    private func advanceMelee(','    private func emitFootWeaponEvents(','    func cancelWeaponInput()']
  methods='\n'.join(function(renderer,x) for x in markers)
  source+='\n'+(ROOT/'tests/combat/smoke_native_melee.swift').read_text().replace('// ACTUAL_RENDERER_METHODS',methods)
  with tempfile.TemporaryDirectory(prefix='run-',dir=out) as temp:
   work=Path(temp);(work/'main.swift').write_text(source)
-  subprocess.run(['swift','-module-cache-path','/private/tmp/zgta-macos-swift-modules',str(work/'main.swift'),str(ROOT),str(out/'reference.json')],check=True)
+  subprocess.run(['swift','-module-cache-path',str(out/'modules'),str(work/'main.swift'),str(ROOT),str(out/'reference.json')],check=True)
 if __name__=='__main__':main()

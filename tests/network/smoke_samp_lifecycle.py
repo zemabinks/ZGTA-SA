@@ -22,6 +22,7 @@ def main():
    if n=='NativeSAMPClient':
     marker='    private func receive(_ data:Data)throws{';assert data.count(marker)==1
     data=data.replace(marker,'    func receive(_ data:Data)throws{',1)
+    data=data.replace('    private func setState(_ next:State)','    func setState(_ next:State)',1)
    p=work/(n+'.swift');p.write_text(data);sources.append(str(p))
   actor=before['ios/App/NativeActorAnimation.swift'].decode();motion=actor[actor.index('struct NativePedestrianMotion {'):actor.index('struct NativeWeaponAnimation {')]
   (work/'PedestrianMotion.swift').write_text('import Foundation\nimport simd\n'+motion);sources.append(str(work/'PedestrianMotion.swift'))
@@ -30,6 +31,6 @@ def main():
   (out/'compile.log').write_text(result.stdout+result.stderr)
   if result.returncode:print(result.stdout+result.stderr);result.check_returncode()
   result=subprocess.run([str(work/'verify')],capture_output=True,text=True);same=all((ROOT/p).read_bytes()==b for p,b in before.items())
-  report={'status':'PASS'if result.returncode==0 and same else'FAIL','sourceUnchanged':same,'sourceHashes':{p:hashlib.sha256(b).hexdigest()for p,b in before.items()},'output':result.stdout+result.stderr,'testVisibilityChange':'One private receive method becomes internal only in the isolated compiled snapshot; no behavior, state or assertions replaced','limits':['Real client/protocol/adapter/NMP implementations with explicit decoder packets and spawn callback models','No socket or fake transport acceptance; separate actual owned-server controls gate proves live137/32/163/138 and driver transitions','Custom model metadata propagation only; verified RenderWare import/rendering is a separate gate']}
+  report={'status':'PASS'if result.returncode==0 and same else'FAIL','sourceUnchanged':same,'sourceHashes':{p:hashlib.sha256(b).hexdigest()for p,b in before.items()},'output':result.stdout+result.stderr,'testVisibilityChange':'Only receive/setState visibility becomes internal in the isolated snapshot; the style fixture explicitly sets accepted state without fabricating a transport join; no behavior or assertions replaced','limits':['Real client/protocol/adapter/NMP implementations with explicit decoder packets and spawn callback models','No socket or fake transport acceptance; separate actual owned-server controls gate proves live137/32/163/138 and driver transitions','Custom model metadata propagation only; verified RenderWare import/rendering is a separate gate']}
   (out/'report.json').write_text(json.dumps(report,indent=2)+'\n');print(result.stdout+result.stderr,end='');result.check_returncode();assert same
 if __name__=='__main__':main()

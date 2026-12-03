@@ -92,3 +92,65 @@ precondition(Set(inventory.items.map(\.id)) == [1,5,14] && inventory.selectedID 
 inventory.restoreOfflineRounds([(id:5,clip:0,reserve:999)],selected:5)
 precondition(inventory.items.isEmpty,"Invalid melee ownership amount was restored")
 print("PASS PC-format melee rows, model admission, combos, flags/fallbacks, clip/marker bounds, malformed input and persistent ammo-free inventory and original chainsaw held-combo profile admission")
+
+// Distinct invented damage/markers catch accidental use of the previous strike.
+let styleTables=tables+combo("UNARMED_2","melee_2","0x60f").replacingOccurrences(of:"H 13",with:"H 31") +
+    combo("UNARMED_3","melee_3","0x60f")+combo("UNARMED_4","melee_4","0x60f") +
+    combo("KICK_STD","kick_std","0x00")+combo("PISTOL_WHIP","pistlwhp","0x00")
+let styles=try NativeMeleeDefinitions.OriginalFightingStyles(meleeData:latin(styleTables))
+precondition(Set(styles.styles.keys)==[4,5,6,7,15,16])
+let selection=NativeMeleeStyleController()
+selection.install(styles,duration:{_ in 1.5})
+let ordinary=original.weapons[0]!,ordinaryAnimation=ordinary.animation{_ in 1.5}!
+for id:UInt8 in [4,5,6,7,15,16] {
+    selection.setStyle(id)
+    let candidate=selection.candidate(definition:ordinary.definition,profile:ordinaryAnimation,alternate:true)!
+    precondition(candidate.animation.id==0 && candidate.animation.meleeStyle==Int(id))
+    if id==15 || id==16 {precondition(candidate.animation.clip("guardIdle")==nil && !candidate.definition.blocks)}
+    if (5...7).contains(id) {precondition(candidate.animation.moving!.clip.hasSuffix("_m"))}
+    selection.accept(candidate)
+    selection.setStyle(4)
+    let base=selection.candidate(definition:ordinary.definition,profile:ordinaryAnimation,alternate:false)!
+    precondition(base.animation.meleeStyle==nil && selection.profile(ordinaryAnimation)?.meleeStyle==Int(id),"Preview replaced an accepted task")
+    precondition(selection.definition(ordinary.definition)?.combo.group==candidate.definition.combo.group)
+    selection.accept(base)
+    precondition(selection.profile(ordinaryAnimation)?.meleeStyle==nil)
+}
+selection.setStyle(5)
+let boxing=selection.candidate(definition:ordinary.definition,profile:ordinaryAnimation,alternate:true)!
+selection.accept(boxing);selection.setStyle(6)
+precondition(selection.definition(ordinary.definition)?.combo.attacks[0].damage==31,"Server style mutation changed an accepted strike")
+selection.resetSelection();precondition(selection.profile(ordinaryAnimation)?.meleeStyle==nil && selection.requestedStyle==6)
+selection.setStyle(255)
+precondition(selection.candidate(definition:ordinary.definition,profile:ordinaryAnimation,alternate:true)==nil)
+let bat=original.weapons[5]!
+precondition(selection.candidate(definition:bat.definition,profile:bat.animation{_ in 1.5}!,alternate:true)==nil)
+selection.reset();precondition(selection.requestedStyle==4)
+selection.install(styles,duration:{$0.hasPrefix("fight_b/") ? nil:1.5});selection.setStyle(5)
+precondition(selection.candidate(definition:ordinary.definition,profile:ordinaryAnimation,alternate:true)==nil,"Missing style clips became playable")
+for hz in [15,30,60,120] {
+    let input=NativeMeleeInput()
+    func frame(weapon:Int=0,held:Bool=false,ready:Bool=false)->NativeMeleeInput.Frame {
+        input.update(delta:1/Double(hz),weapon:weapon,held:held,ready:ready,canAct:true,guardHeld:false,blockHeld:false,canGuard:false,firing:true)
+    }
+    input.press(weapon:0,alternate:true)
+    precondition(frame().alternate)
+    for _ in 0..<max(1,hz/5) {precondition(frame().alternate)}
+    let ready=frame(ready:true);precondition(ready.attack && ready.alternate)
+    input.accepted();precondition(!frame(ready:true).attack)
+    input.press(weapon:0,alternate:true);_ = frame()
+    for _ in 0..<hz { _ = frame() }
+    precondition(!frame(ready:true).attack && !frame().alternate,"Expired input retained a special attack")
+    input.press(weapon:0,alternate:true);_ = frame();input.cancel()
+    precondition(!frame(held:true,ready:true).attack)
+    input.press(weapon:0,alternate:true);_ = frame();precondition(!frame(weapon:1,ready:true).attack)
+    input.press(weapon:0,alternate:true);_ = frame();input.press(weapon:0)
+    precondition(!frame(ready:true).alternate,"New ordinary edge inherited a buffered special attack")
+}
+for reverse in [false,true] {
+    let input=NativeMeleeInput()
+    input.press(weapon:0,alternate:!reverse);input.press(weapon:0,alternate:reverse)
+    let frame=input.update(delta:1/60,weapon:0,held:false,ready:true,canAct:true,guardHeld:false,blockHeld:false,canGuard:false,firing:false)
+    precondition(frame.attack && !frame.alternate,"Primary/secondary callback ordering changed priority")
+}
+print("PASS six resource-backed styles, accepted-task ownership, unsupported/missing clips, primary/secondary separation and input expiry/cancellation at15/30/60/120Hz")

@@ -8,7 +8,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--reference',type=Path);parser.add_argument('--prepare-only',action='store_true');args=parser.parse_args()
     os.setpriority(os.PRIO_PROCESS,0,15)
     out=ROOT/'local-only/research/remote-struck-171'/str(time.time_ns());out.mkdir(parents=True)
-    names=['NativeSkeletalActor','NativeGunAnimation','NativeSwimAnimation','NativeFlightAnimation','NativeFootAnimation','NativePedestrianReaction','NativeRemoteFootAnimation','NativeAmbientPedestrianProtocol','NativeAmbientTrafficProtocol','NativeOrdinaryShot','NativeHumanShots','NativeShotTracers','NativeParticleEffects','NativeOrdinaryShotEffects','NativeWeaponAttachment']
+    names=['NativeSkeletalActor','NativeGunAnimation','NativeSwimAnimation','NativeFlightAnimation','NativeFootAnimation','NativePedestrianReaction','NativeMelee','NativeMeleeInput','NativeRemoteFootAnimation','NativeAmbientPedestrianProtocol','NativeAmbientTrafficProtocol','NativeOrdinaryShot','NativeHumanShots','NativeShotTracers','NativeParticleEffects','NativeOrdinaryShotEffects','NativeWeaponAttachment']
     paths=[ROOT/'ios/App'/(n+'.swift')for n in names]+[Path(__file__).resolve(),Path(__file__).with_suffix('.swift')]
     if args.reference:paths.append(args.reference.resolve())
     frozen={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in paths}

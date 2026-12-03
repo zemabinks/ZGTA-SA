@@ -92,7 +92,7 @@ class FakeRenderer {
     var originalCoughing=false
     var vehicleKind="car",isClimbing=false,swimming=false,isChuting=false,wearingJetpack=false,hasLandingGear=false,hasJetNozzle=false,vehicleLights=false
     var cancels=0,cameras=0,jumps=0,alternates=0
-    var canNativeFootMeleeGuard=false
+    var canNativeFootMeleeTarget=false,alternateAvailable=false
     var hasNativeFootWeaponTiming=false,hasNativeFootMeleeTiming=false,weaponTriggerHeld=false
     var hasVehicleWorkingControls=false,vehicleWorkingIsTow=false,canUnhitchVehicle=false,unhitches=0
     func releaseVehicleCoupling(secondOnly:Bool=false){unhitches+=1}
@@ -100,7 +100,7 @@ class FakeRenderer {
     func cancelWeaponInput(){cancels += 1}
     func cycleCameraView(){cameras += 1}
     func jump(){jumps += 1}
-    func requestFootMeleeAttack(alternate:Bool=false)->Bool {if alternate{alternates += 1};return false}
+    func requestFootMeleeAttack(alternate:Bool=false)->Bool {if alternate{alternates += 1};return alternateAvailable}
 }
 enum State {case normal}
 class FakeButton {var isHidden=false;var accessibilityLabel:String?,accessibilityValue:String?,accessibilityIdentifier:String?;func setTitle(_ text:String,for state:State){}}
@@ -108,6 +108,7 @@ class FakeRadio {var canSelectStation=true;var stationName="radio",previousCount
 class FakeStatus {var text=""}
 class FakeView {var window:Int?=1}
 class Harness:FakeResponder {
+ var legacyMeleeAlternateUntil:Double=0
     enum InstalledWorld { case offline, multiplayer }
     var installedWorld:InstalledWorld?, installedWorldReady=false, waitingForInstalledPlay=false, installedServerPlaced=false
     let worldLoading=FakeButton()
@@ -203,13 +204,19 @@ for k in [NativeGameBindings.Key.control,.keypadZero] {
     check(!actualBicycle(.init(),context:bike,acceptsInput:false,keyCodes:[k.rawValue]).0,"overlay suppresses held PC hop")
 }
 print("PASS: actual extracted A-hop/X-brake/touch/overlay adapter; total \(checks) checks")
-let guardedInput=Harness();guardedInput.renderer?.canNativeFootMeleeGuard=true
+let guardedInput=Harness();guardedInput.renderer?.canNativeFootMeleeTarget=true
 guardedInput.pressesBegan([UIPress(57),UIPress(225)],with:nil)
 check(guardedInput.renderer?.jumps==0,"actual simultaneous aim+Shift batch blocks rather than jumps")
 guardedInput.heldKeys=[]
 guardedInput.pressesBegan([UIPress(9),UIPress(57)],with:nil)
 check(guardedInput.renderer?.alternates==1 && guardedInput.events.isEmpty,"actual aim+F cannot enter a vehicle or silently fire normally")
 check(guardedInput.status.text.contains("NOT AVAILABLE"),"unsupported special profile is explicit")
+guardedInput.renderer?.alternateAvailable=true
+let pulseStart=ProcessInfo.processInfo.systemUptime
+guardedInput.performBinding(.meleeAlternate)
+let pulseEnd=ProcessInfo.processInfo.systemUptime
+check(guardedInput.legacyMeleeAlternateUntil>=pulseStart+0.12 && guardedInput.legacyMeleeAlternateUntil<=pulseEnd+0.12,"Accepted secondary input did not own its bounded network key pulse")
+
 let unsupported=Harness()
 unsupported.pressesBegan([UIPress(57),UIPress(225)],with:nil)
 check(unsupported.renderer?.jumps==1,"unsupported guard profile retains normal jump")

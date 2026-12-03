@@ -10,12 +10,13 @@ enum NativeISOAvatarInstallation {
     static let activityGroups = ["swim", "car", "biked", "bikeh", "bikes", "bikev", "bmx", "choppa", "mtb", "wayfarer", "quad",
                                  "buddy", "colt45", "flame", "python", "rifle", "shotgun", "silenced", "sniper", "tec", "uzi", "wuzi",
                                  "parachute", "skate", "truck", "bus", "coach", "dozer", "bf_injection", "kart", "tank", "van",
-                                 "baseball", "knife", "sword", "dildo", "flowers", "chainsaw", "beach", "sunbathe"]
+                                 "baseball", "knife", "sword", "dildo", "flowers", "chainsaw", "beach", "sunbathe",
+                                 "fight_b", "fight_c", "fight_d", "fight_e"]
     static let parkSittingClips: [String: Set<String>] = [
         "sunbathe": ["parksit_m_in", "parksit_m_out", "parksit_w_in", "parksit_w_out"],
         "beach": ["parksit_m_loop", "parksit_w_loop"]
     ]
-    static let currentActivityRevision = 1
+    static let currentActivityRevision = 2
     struct Locomotion: Codable, Equatable {
         let walk: String
         let run: String
@@ -573,6 +574,9 @@ enum NativeISOAvatarInstallation {
         clips.map { group + "/" + $0 }
     } + ["baseball/bat_1", "knife/knife_1", "sword/sword_1",
                                                      "dildo/dildo_1", "flowers/flower_attack", "chainsaw/csaw_1"]
+        + ["b","c","d"].flatMap { family in
+            ["1","2","3","g","m","block","idle"].map { "fight_"+family+"/fight"+family+"_"+$0 }
+        } + ["fight_e/fightkick","fight_e/fightkick_b","ped/gun_butt","ped/gun_butt_crouch"]
 
     /// Refresh only the shared animation payload. Existing character models,
     /// textures, player assembly and locomotion selection remain unchanged.
