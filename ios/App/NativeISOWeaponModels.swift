@@ -9,7 +9,8 @@ enum NativeISOWeaponModels {
     private static let names = NativeMeleeDefinitions.OriginalWeapons.modelNames.merging([
         22: "colt45", 23: "silenced", 24: "desert_eagle", 25: "chromegun",
         26: "sawnoff", 27: "shotgspa", 28: "micro_uzi", 29: "mp5lng", 30: "ak47",
-        31: "m4", 32: "tec9", 33: "cuntgun", 34: "sniper", 38: "minigun", 46: "gun_para",
+        31: "m4", 32: "tec9", 33: "cuntgun", 34: "sniper", 37: "flame", 38: "minigun",
+        41: "spraycan", 42: "fire_ex", 46: "gun_para",
         jetpackModelID: "jetpack", 1240: "health", 1242: "bodyarmour"
     ]) { _, firearm in firearm }
     private static let jetpackModelID = 370
@@ -19,7 +20,7 @@ enum NativeISOWeaponModels {
     static var requiredModelIDs: Set<Int> {
         Set(NativeMeleeDefinitions.OriginalWeapons.modelNames.keys)
             .union(NativeOriginalZoneInitialization.Goodie.allCases.map(\.model))
-            .union([38])
+            .union([37, 38, 41, 42])
     }
     private static let payloadLimit = 12 << 20
     static let filename = "original-held-models-v1"
@@ -27,7 +28,8 @@ enum NativeISOWeaponModels {
     private static let meleePath = "data/melee.dat"
     private static let tableLimit = 64 << 10
     private static let weaponByModel = [346: 22, 347: 23, 348: 24, 349: 25, 350: 26, 351: 27, 352: 28,
-                                        353: 29, 355: 30, 356: 31, 372: 32, 357: 33, 358: 34, 362: 38]
+                                        353: 29, 355: 30, 356: 31, 372: 32, 357: 33, 358: 34,
+                                        361: 37, 362: 38, 365: 41, 366: 42]
 
     static func firearmID(sourceModel: Int) -> Int? { weaponByModel[sourceModel] }
     static func heldWeaponID(sourceModel: Int) -> Int? {
@@ -68,6 +70,9 @@ enum NativeISOWeaponModels {
         let breakoutFrame: Int32
         let moveSpeed: Double
         let flags: UInt32
+        var fireKind: String = "INSTANT_HIT"
+        var use: String { fireKind == "AREA_EFFECT" ? "stream" : "gun" }
+        var continuous: Bool { flags & 0x0400 != 0 }
         var interval: Double { Double(loopFrames.y - loopFrames.x) / 30 }
         var twin: Bool { flags & 0x0800 != 0 }
         var firstPerson: Bool { flags & 0x0004 != 0 }
@@ -97,6 +102,14 @@ enum NativeISOWeaponModels {
                 // This association has one original pose, shared by its
                 // standing/secondary loop. It has no separate reload clip.
                 clips = ["flame/flame_fire", "flame/flame_fire"]
+            case "flame" where fireKind == "AREA_EFFECT" && (id == 37 || id == 42):
+                guard flags & 0x1000 == 0,
+                      (duration("flame/flame_fire") ?? 0) >= Double(loopFrames.y) / 30 else { return nil }
+                return ["fire": "flame/flame_fire"]
+            case "spraycan" where fireKind == "AREA_EFFECT" && id == 41:
+                guard flags & 0x1000 == 0,
+                      (duration("spraycan/spraycan_fire") ?? 0) >= Double(loopFrames.y) / 30 else { return nil }
+                return ["fire": "spraycan/spraycan_fire"]
             case "python", "pythonbad", "buddy", "buddybad", "uzi", "uzibad":
                 let poor = animationGroup.hasSuffix("bad")
                 let block = poor ? String(animationGroup.dropLast(3)) : animationGroup
@@ -348,8 +361,10 @@ enum NativeISOWeaponModels {
         for line in text.split(whereSeparator: \.isNewline) {
             let fields = line.prefix(while: { $0 != "#" }).split(whereSeparator: \.isWhitespace)
             guard fields.count >= 6, fields[0] == "$", let modelID = Int(fields[5]),
-                  let id = weaponByModel[modelID], installed.contains(id), fields[2] == "INSTANT_HIT",
+                  let id = weaponByModel[modelID], installed.contains(id),
                   let model = names[id] else { continue }
+            let expectedKind = [37, 41, 42].contains(id) ? "AREA_EFFECT" : "INSTANT_HIT"
+            guard fields[2] == Substring(expectedKind) else { throw invalid }
             guard fields.count >= 26, let skill = Int(fields[14]), (0...3).contains(skill),
                   let requiredStat = Int(fields[15]), (0...Int(UInt16.max)).contains(requiredStat),
                   let slot = Int(fields[7]), (1..<13).contains(slot),
@@ -373,7 +388,8 @@ enum NativeISOWeaponModels {
             rows[id, default: []].append(.init(id: id, name: name, model: model, animationGroup: String(fields[8]), slot: slot, skill: skill, requiredStat: requiredStat, range: range,
                                                offset: SIMD3(x, y, z), capacity: capacity, damage: damage, accuracy: accuracy,
                                                loopFrames: SIMD3(start, end, fire), crouchFrames: SIMD3(crouchStart, crouchEnd, crouchFire),
-                                               breakoutFrame: breakout, moveSpeed: moveSpeed, flags: flags))
+                                               breakoutFrame: breakout, moveSpeed: moveSpeed, flags: flags,
+                                               fireKind: expectedKind))
         }
         guard Set(rows.keys) == installed.intersection(weaponByModel.values),
               rows.values.allSatisfy({ $0.contains(where: { $0.skill == 1 }) }) else { throw invalid }

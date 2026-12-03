@@ -1,5 +1,20 @@
 ## Standalone acceptance and retail comparison
 
+The next original-resource compatibility batch admits the actual flamethrower,
+spray-can and extinguisher DFF/TXD pairs, original table fire types and animation
+associations. The existing on-device update transaction adds these held models
+and the spray-can IFP block without rebuilding the world. The native converter
+and runtime sampler accept all 49 activity groups: 741 clips, with every prior
+739 clip record unchanged. Original-table/animation and legacy inventory host
+tests pass for all 17 firearm/stream families. Continuous firing follows the
+original weapon flag; flame/foam use their original animation markers, and the
+spray-can retains its crouch exception without an invented crouch/reload clip.
+This is resource/profile compatibility, not complete retail stream simulation:
+native app update/reopen acceptance, moving area-effect contacts, burning,
+extinguishing, tagging and rendered-peer stream effects remain to be verified
+or implemented. The [original weapon flags and animation task](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimpleUseGun.cpp)
+are the source-level reference; no original code or assets are bundled.
+
 Build 423 on iPhone 12 Pro passes focused heavy-weapon jump, crouch, weapon-change
 and secondary-strike controls against both owned protocol profiles. The positive
 unarmed jump is confirmed by native airborne frames and the separate headless

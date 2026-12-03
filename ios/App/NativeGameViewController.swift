@@ -954,7 +954,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                                       capacity:0,interval:0,animation:weapon.definition.combo.group,fireKind:"MELEE")
                             })
                             var definitions: [NativeOriginalWorldArsenal.Definition] = originalFirearms.map { row in
-                                .init(id:row.id,slot:row.slot,capacity:row.capacity,kind:"INSTANT_HIT",
+                                .init(id:row.id,slot:row.slot,capacity:row.capacity,kind:row.fireKind,
                                       wait:0,reload:renderer.installedReloadDuration(row.id) ?? row.interval)
                             }
                             definitions += melee.map { .init(id:$0.id,slot:$0.slot,capacity:0,kind:"MELEE",wait:0,reload:0) }
@@ -1007,7 +1007,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                                 .init(id: $0.id, slot: $0.slot, capacity: 0, kind: "MELEE", wait: 0, reload: 0)
                             }
                             self.weapons.configureOfflineArsenal(originalFirearms.map { row in
-                                .init(id: row.id, slot: row.slot, capacity: row.capacity, kind: "INSTANT_HIT",
+                                .init(id: row.id, slot: row.slot, capacity: row.capacity, kind: row.fireKind,
                                       wait: 0, reload: renderer.installedReloadDuration(row.id) ?? row.interval)
                             } + meleeInventory)
                             if let inventory = saved?.inventory {
@@ -2166,7 +2166,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             : (weapons.definition(for: row.id)?.pellets ?? 1)
         return .init(id: row.id, name: row.name, model: row.model, range: row.range,
                      capacity: row.capacity, interval: row.interval, animation: row.animationGroup,
-                     fireKind: "INSTANT_HIT", damage: row.damage, pellets: pellets, accuracy: row.accuracy)
+                     fireKind: row.fireKind, damage: row.damage, pellets: pellets, accuracy: row.accuracy)
     }
 
     private func applyLegacyWeaponSkills(_ levels: [UInt16]) {

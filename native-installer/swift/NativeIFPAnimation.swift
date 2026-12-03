@@ -71,7 +71,7 @@ enum NativeIFPAnimation {
                         cancellation: NativeISOExtraction.Cancellation?) throws -> Data {
         let base = try convert(ped, selecting: nil, additionalAliases: aliases, maximumConvertedBytes: maximumBytes, cancellation: cancellation)
         if activityBlocks.isEmpty { return base.clp1 }
-        guard activityBlocks.count <= 48 else { throw Failure.invalid("Too many activity animation blocks.") }
+        guard activityBlocks.count <= 64 else { throw Failure.invalid("Too many activity animation blocks.") }
         var count = base.clips.count, keys = base.keyCount
         var result = Data(base.clp1.prefix(base.aliasesStart))
         let aliasBytes = base.clp1.count - base.aliasesStart

@@ -2286,7 +2286,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let firearmDefinitions = section.installedFirearms.values.flatMap { variants in
             variants.map { row in
                 NativeWeaponMuzzle.Definition(weapon: row.id, skill: row.skill, offset: row.offset,
-                                              twin: row.twin, kind: "INSTANT_HIT", range: row.range)
+                                              twin: row.twin, kind: row.fireKind, range: row.range)
             }
         }
         if !firearmDefinitions.isEmpty {
@@ -3234,7 +3234,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     var canRequestFootWeaponFire:Bool {combatEligibility().canRequestFire}
     var supportsFootWeaponAim:Bool {footWeaponDefinitions[equippedWeapon]?.aims == true}
     func hasInstalledFirearmAnimation(_ id: Int) -> Bool {
-        usesInstalledGameplay && footWeaponDefinitions[id]?.use == "gun"
+        usesInstalledGameplay && ["gun", "stream"].contains(footWeaponDefinitions[id]?.use ?? "")
     }
 
     private func advanceMinigunBarrel(delta: Double) {
@@ -3254,12 +3254,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 installedWeaponAnimations[id, default: [:]][row.skill] = .init(
                     id: id, skill: row.skill, loop: loop(row.loopFrames), crouched: loop(row.crouchFrames),
                     twin: row.twin, arm: row.flags & 2 != 0, reloads: row.flags & 0x1000 != 0, through: false,
-                    moveSpeed: row.moveSpeed, breakout: Double(row.breakoutFrame) / 30,
+                    moveSpeed: row.moveSpeed, breakout: Double(row.breakoutFrame) / 30, continuous: row.continuous,
                     clips: clips.mapValues(Optional.some), flags: ["firstPerson": row.firstPerson,
                         "arm": row.flags & 0x0002 != 0, "heavy": row.flags & 0x0200 != 0,
                         "crouchFire": row.flags & 0x2000 != 0,
                         "moveAim": row.flags & 0x0010 != 0, "moveFire": row.flags & 0x0020 != 0],
-                    use: "gun", aims: row.supportsAim)
+                    use: row.use, aims: row.supportsAim)
             }
             footWeaponDefinitions[id] = installedWeaponAnimations[id]?[1]
         }

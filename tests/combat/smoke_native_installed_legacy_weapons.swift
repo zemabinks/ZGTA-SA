@@ -32,11 +32,12 @@ final class FixtureTask:NativeResourceTask {func resume(){};func cancel(){}}
  static func main()throws{
     var checks=0
     func check(_ value:Bool,_ reason:String){checks+=1;if !value{print("FAIL",reason);exit(2)}}
-    let authored="$ INVENTED INSTANT_HIT 30 35 346 -1 2 colt45 17 25 0.1 0.2 0.3 1 123 0.75 1 1 10 2 1 10 2 15 1003\n"
-    let ids:Set<Int>=[22,23,24,25,26,27,28,29,30,31,32,33,34,38]
+    let authored="$ INVENTED INSTANT_HIT 30 35 346 -1 2 colt45 17 25 0.1 0.2 0.3 1 123 0.75 1 1 10 2 1 10 2 15 1003\n" +
+        "$ INVENTED_STREAM AREA_EFFECT 20 25 365 -1 9 spraycan 23 2 0.1 0.2 0.3 1 0 0.8 1 3 12 4 3 12 4 15 431\n"
+    let ids:Set<Int>=[22,23,24,25,26,27,28,29,30,31,32,33,34,37,38,41,42]
     let owned=CommandLine.arguments.count>1
     let source=owned ? try Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[1])):Data(authored.utf8)
-    let rows=try NativeISOWeaponModels.decodeFirearms(source,installed:owned ? ids:[22])
+    let rows=try NativeISOWeaponModels.decodeFirearms(source,installed:owned ? ids:[22,41])
     let section=FixtureSection(installedFirearms:rows),renderer=FixtureRenderer(Set(rows.keys))
     let game=FixtureGame(.legacySAMP);game.weapons.setClientWeaponReady(true)
     check(game.weapons.giveClientWeapon(22,amount:17),"Server grant not queued before metadata")
@@ -52,6 +53,11 @@ final class FixtureTask:NativeResourceTask {func resume(){};func cancel(){}}
     for id in rows.keys.sorted(){
         check(game.weapons.definition(for:id)?.capacity==rows[id]!.first{$0.skill==1}!.capacity,"Original capacity not installed")
     }
+    check(game.weapons.giveClientWeapon(41,amount:7),"Actual installed source stream grant rejected")
+    check(game.weapons.current.fireKind == "AREA_EFFECT" && game.weapons.current.isGun && game.weapons.rounds == 7,
+          "Controller binding relabelled source stream or lost its ammo")
+    check(game.weapons.consumeAnimationShot(weapon:41,ticket:nil) && game.weapons.rounds == 6,
+          "Legacy stream must pay one round per accepted animation marker")
     let fifo=FixtureGame(.legacySAMP);fifo.weapons.setClientWeaponReady(true)
     _=fifo.weapons.giveClientWeapon(22,amount:17);_=fifo.weapons.giveClientWeapon(4,amount:1)
     _=fifo.weapons.resetClientWeapons();_=fifo.weapons.giveClientWeapon(22,amount:2);_=fifo.weapons.setClientAmmo(22,amount:1)
