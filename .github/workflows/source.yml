@@ -116,6 +116,7 @@ jobs:
       - run: python3 tests/vehicles/smoke_offline_parking_areas.py
       - run: python3 tests/combat/smoke_native_offline_action_time.py
       - run: python3 tests/combat/smoke_native_original_melee.py
+      - run: python3 tests/movement/smoke_native_fighter_control.py
       - run: python3 tests/combat/smoke_native_installed_firearms.py
       - run: python3 tests/combat/smoke_native_installed_legacy_weapons.py
       - run: python3 tests/network/smoke_native_samp_weapon_slots.py

@@ -216,7 +216,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             guard legacyLocalPlayerID != oldValue else{return}
             // A new connection identity retires the previous fighting task;
             // ordinary in-session style RPCs still preserve an accepted hit.
-            meleeStyles.reset();meleeInput.cancel();footAnimator?.cancelMeleeInput()
+            meleeStyles.reset();meleeInput.cancel();footAnimator?.cancelMeleeInput();footLocomotion.cancelFightingMovement()
         }
     }
     private var legacyModelPipelines:NativeRenderWareModel.Pipelines?
@@ -1175,7 +1175,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var actionTimeRemaining: Float = 0
     private var actionClip = ""
     var equippedWeapon = 0 {didSet{
-        if oldValue != equippedWeapon {meleeStyles.resetSelection();meleeInput.cancel()}
+        if oldValue != equippedWeapon {meleeStyles.resetSelection();meleeInput.cancel();footLocomotion.cancelFightingMovement()}
         weaponFlashes.select(identity:"own",weapon:equippedWeapon)
     }}
     /// Native utility-gear policy auto-selects the granted bag during a fall.
@@ -3139,7 +3139,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     func cancelCameraInput() { gameCamera.cancelLookInput();cameraLookDirection=nil }
     func cancelWeaponInput() {
         weaponTriggerHeld=false;acceptedStreamRay=nil;footAnimator?.cancelInput()
-        meleeGuardHeld=false;meleeBlockHeld=false;meleeInput.cancel();footAnimator?.cancelMeleeInput()
+        meleeGuardHeld=false;meleeBlockHeld=false;meleeInput.cancel();footAnimator?.cancelMeleeInput();footLocomotion.cancelFightingMovement()
     }
     func cancelReloadAnimation() {footAnimator?.cancelReload();footReloadRequested=false;footReloadWasActive=false}
     func receiveHit(_ hit:NativeIncomingHit) {
@@ -3194,7 +3194,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     func beginGameplayFrame() {
         acceptedStreamShot=false
         if health<=0 || driving || swimming || climb != nil || personalFlight.on {
-            meleeInput.cancel();footAnimator?.cancelMeleeInput()
+            meleeInput.cancel();footAnimator?.cancelMeleeInput();footLocomotion.cancelFightingMovement()
         }
         if acceptedStreamRay?.weapon != equippedWeapon || !weaponTriggerHeld || !weaponReady || weaponReloading ||
             health<=0 || driving || swimming || climb != nil {acceptedStreamRay=nil}
@@ -4120,6 +4120,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         control.stick = SIMD2(Double(sideways),Double(forward));control.cameraHeading = Double(heading)
         control.walking = walkHeld
         control.guardStance=meleeFrame.guarding
+        control.originalFightingMovement=usesClassicPlayerMovement
         control.aiming = effectiveAim;control.crouching = crouching;control.gunUp = animator.gunUp
         control.armAim = definition?.arm ?? false;control.hipFire = effectiveAim && !aiming
         control.movingAim = definition?.flags?["moveAim"] ?? true

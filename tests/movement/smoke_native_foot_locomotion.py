@@ -50,10 +50,11 @@ print("PASS: \(cases.count) actual 9737 acceleration/facing/strafe/walk-modifier
 '''
 def main():
  source=next(p for p in (ROOT/'local-only/site/_next/static/chunks').glob('*.js') if 'let tv=Math.min(1,tm?' in p.read_text())
- with tempfile.TemporaryDirectory(prefix='zgta-foot-locomotion-')as tmp:
+ out=ROOT/'local-only/research/foot-locomotion';out.mkdir(parents=True,exist_ok=True)
+ with tempfile.TemporaryDirectory(prefix='zgta-foot-locomotion-',dir=out)as tmp:
   work=Path(tmp);(work/'reference.js').write_text(JS)
   subprocess.run(['node',str(work/'reference.js'),str(source),str(work/'reference.json')],check=True)
   helper=FOOT_SWIFT[:FOOT_SWIFT.index('let root=')]
   (work/'verify.swift').write_text((ROOT/'ios/App/NativeFootLocomotion.swift').read_text()+helper+SWIFT)
-  subprocess.run(['swift','-module-cache-path','/private/tmp/zgta-macos-swift-modules',str(work/'verify.swift'),str(work/'reference.json')],check=True)
+  subprocess.run(['swift','-module-cache-path',str(out/'modules'),str(work/'verify.swift'),str(work/'reference.json')],check=True)
 if __name__=='__main__':main()

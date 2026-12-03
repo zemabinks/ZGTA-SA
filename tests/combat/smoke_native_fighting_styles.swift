@@ -110,4 +110,29 @@ for hz in [15,30,60,120] {
     check(owner.requestFootMeleeAttack(alternate:true),"Replacement connection could not use its new style")
     _ = owner.step(1/Double(hz));check(owner.activeStyle==6,"Replacement connection retained the previous style")
 }
-print("PASS \(checks) real-original-resource local/remote style, marker, identity and input checks at15/30/60/120Hz")
+// Reuse the installed original guard clips through the real locomotion and
+// animation owners. Compare the PC eased input with the unchanged browser
+// direction path; no synthetic root displacement substitutes for these clips.
+for hz in [15,30,60,120] {
+    func travel(original:Bool)->Double {
+        let motor=NativeFootLocomotion(),animator=NativeFootAnimation(library:library,random:{0.25})
+        animator.arm(profiles[0]);var firstTravel=0.0,guardSeen=false
+        for tick in 0..<hz*3 {
+            var control=NativeFootLocomotion.Input()
+            control.originalFightingMovement=original;control.guardStance=true;control.isGun=false
+            control.stick=tick<hz ? SIMD2(1,0):tick<2*hz ? SIMD2(-1,0):.zero
+            let motion=motor.update(delta:1/Double(hz),input:control)
+            var pose=NativeFootAnimation.Input();pose.guarding=true;pose.ratio=motion.ratio;pose.strafe=motion.strafe
+            let frame=animator.update(delta:1/Double(hz),input:pose)
+            check(frame.travel.x.isFinite && frame.travel.y.isFinite,"Original guard clips produced non-finite root travel")
+            check(frame.shots.isEmpty,"Guard locomotion manufactured a combat marker")
+            guardSeen = guardSeen || frame.blends.contains{$0.clip.hasPrefix("ped/fightsh_") && $0.weight>0.5}
+            if tick < hz/5 {firstTravel+=simd_length(frame.travel)}
+        }
+        check(guardSeen,"Original guard step clips did not reach the native pose")
+        return firstTravel
+    }
+    let original=travel(original:true),browser=travel(original:false)
+    check(original>0 && original<browser,"PC fighter easing did not affect original-clip root movement")
+}
+print("PASS \(checks) real-original-resource local/remote style, guard movement, marker, identity and input checks at15/30/60/120Hz")

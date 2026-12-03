@@ -228,7 +228,25 @@ phone before a guard assertion exposed a stale clip-name report. The displayed
 block pose was present; the legacy label could be overwritten between fixed
 updates. The follow-up diagnostic reads the same cached pose as Metal. Original
 resource checks now cover that cached guard pose and display-only reads. The
-remaining physical style/guard acceptance is still pending.
+remaining physical style/guard acceptance subsequently passed on build 421.
+Both owned 0.3.7 and 0.3.DL rooms verified all six accepted secondary profiles,
+ordinary-primary restoration, and the actual cached original block pose for
+kick/elbow styles through normal iPhone touch input. The world and 333-sample
+pack were reused without an asset server or ISO import. The in-place update
+preserved 542 original/save metadata entries and four preference hashes. The
+other client was headless; exact retail combat timing and two rendered clients
+remain unverified.
+
+The next fighter-control correction adds the PC reference's per-axis approach
+of .07 per 50 Hz tick to original-resource guarded movement. It has a separate
+state owner from whole-body gun aiming and resets when guard ends or foot
+placement resets. The archived browser direction path retains its existing
+behavior. Analytic 15–240 Hz checks cover acceleration, reversal, partial input,
+release and task ownership; original guard-clip root travel is checked separately.
+This establishes a source-guided movement correction, not complete retail fighter
+targeting, task transitions or root-motion parity. The supplementary fixed
+[PC fighter reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimplePlayerOnFoot.cpp)
+supplies the axis rate. Live hardware acceptance of this correction is pending.
 
 
 
