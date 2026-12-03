@@ -138,6 +138,11 @@ def serve(args):
     if network and not args.host:
         raise ValueError('Network hosting needs --host for each address players use, including its port.')
     environment = dict(os.environ)
+    if args.water_data:
+        water = Path(args.water_data).expanduser().resolve()
+        if not water.is_file() or not water.stat().st_size:
+            raise ValueError('--water-data needs an original PC water.dat or a native installed world receipt.')
+        environment['ZGTA_WATER_DATA'] = str(water)
     # This entry point always runs our independent server, even in a shell
     # previously used for the publisher-connected mirror.
     for key in ('ZGTA_CONNECTED', 'ZGTA_JOIN_CODE', 'ZGTA_JOIN_CODE_FILE',
@@ -183,6 +188,7 @@ def main():
     server.add_argument('--bind', default='127.0.0.1', help='Use 0.0.0.0 for LAN, or 127.0.0.1 behind a reverse proxy.')
     server.add_argument('--host', type=authority, action='append', default=[], help='Allowed Host header; repeat for multiple addresses.')
     server.add_argument('--code-file', help='Private join-code file; generated if absent. Network hosting enables one automatically.')
+    server.add_argument('--water-data', help='Original PC data/water.dat or native installed world receipt for shoreline swim reconnects.')
     server.set_defaults(handler=serve)
     args = parser.parse_args()
     try:

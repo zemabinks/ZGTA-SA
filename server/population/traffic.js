@@ -5,6 +5,8 @@ const finitePoint=p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite)&&p
 const separation=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 const cloneState=s=>({...s,first:{...s.first},second:{...s.second},next:s.next?{...s.next}:null,ahead:s.ahead.map(l=>({...l}))});
 const observationRadius=125;
+const brakingRate=6;
+const stepSeconds=0.05;
 function dimensions(value){
  const centre=value.centre??[0,0];
  if(!Number.isInteger(value.id)||value.id<400||value.id>611||![value.length,value.width].every(n=>Number.isFinite(n)&&n>=.05&&n<=200)||
@@ -38,12 +40,21 @@ function overlaps(a,b){
  */
 class Traffic {
  #dimensions=new Map();
- constructor({graph,models,ground,clear,maximum=32,perObserver=6,random=Math.random,reserved=()=>new Set(),speeds=[8,12,18,10],vehicleDimensions=[]}){
+ constructor({graph,models,ground,clear,maximum=32,perObserver=6,random=Math.random,reserved=()=>new Set(),speeds=[8,12,18,10],vehicleDimensions=[],occupants=null}){
   if(!graph||!Array.isArray(models)||!models.length||models.length>212||typeof ground!=='function'||typeof clear!=='function'||typeof random!=='function'||typeof reserved!=='function'||
    !Number.isInteger(maximum)||maximum<0||maximum>64||!Number.isInteger(perObserver)||perObserver<0||perObserver>16||
    !Array.isArray(speeds)||speeds.length!==4||!speeds.every(s=>Number.isFinite(s)&&s>=1&&s<=40))throw Error('Traffic configuration');
   if(!Array.isArray(vehicleDimensions)||vehicleDimensions.length>212)throw Error('Traffic vehicle bounds budget');
   for(const value of vehicleDimensions){const shape=dimensions(value);if(this.#dimensions.has(shape.id))throw Error('Duplicate traffic vehicle bounds');this.#dimensions.set(shape.id,shape);}
+  if(occupants!==null){
+   const skin=n=>Number.isSafeInteger(n)&&n>=0&&n<=65535;
+   if(occupants.schema!==1||!Array.isArray(occupants.fallback)||!occupants.fallback.length||occupants.fallback.length>512||
+      !occupants.fallback.every(skin)||!occupants.overrides||typeof occupants.overrides!=='object'||Array.isArray(occupants.overrides)||
+      Object.keys(occupants.overrides).length>512||!Object.entries(occupants.overrides).every(([key,n])=>skin(+key)&&String(+key)===key&&skin(n))||
+      !Array.isArray(occupants.hiddenModels)||occupants.hiddenModels.length>512||!occupants.hiddenModels.every(skin))throw Error('Traffic occupant catalog');
+  }
+  this.occupants=occupants && Object.freeze({schema:1,fallback:Object.freeze([...occupants.fallback]),
+   overrides:Object.freeze({...occupants.overrides}),hiddenModels:Object.freeze([...occupants.hiddenModels])});
   const seen=new Set();
   this.models=models.map(m=>{
    if(!Number.isInteger(m.id)||m.id<400||m.id>611||seen.has(m.id)||!Number.isFinite(m.length)||m.length<1||m.length>25||
@@ -56,6 +67,7 @@ class Traffic {
   Object.assign(this,{graph,ground,clear,maximum,perObserver,random,reserved,speeds:speeds.slice()});
   this.actors=new Map();this.interest=new Map();this.nextID=0;this.serial=0;this.previousTime=null;this.remainder=0;this.faults=0;this.lastFault=null;
  }
+ stoppingDistance(speed){return speed*speed/(2*brakingRate);}
  dimensionsFor(id){return this.#dimensions.get(id)||null;}
  #allowed(link){return this.graph.laneCount(link)>0&&[this.graph.from(link),this.graph.to(link)].every(id=>!this.graph.water(id)&&!this.graph.closed(id));}
  #random(){const value=this.random();if(!Number.isFinite(value)||value<0||value>=1)throw Error('Traffic random source');return value;}
@@ -102,6 +114,12 @@ class Traffic {
    this.actors.set(id,{id,generation:++this.serial,model,colors,state,pose,health:1000,flags:0,crew:1,deadSeats:0,lastObserved:now,blockedSince:null});return true;
   }return false;
  }
+ registeredDriver(actor){
+  const catalog=this.occupants;
+  if(!catalog||actor.flags&32||catalog.hiddenModels.includes(actor.model.id))return null;
+  const skin=catalog.overrides[actor.model.id]??catalog.fallback[actor.id%catalog.fallback.length];
+  return [skin,actor.deadSeats&1?50:0];
+ }
  #clearSpawn(body){
   // Check the occupied body before publishing its first lifetime. A future
   // movement ray cannot reject a car which already appeared inside a wall.
@@ -132,22 +150,30 @@ class Traffic {
    const distance=ahead-body.length/2-along-2;
    gap=Math.min(gap,distance);
   }
-  if(Number.isFinite(gap))wanted=Math.min(wanted,Math.sqrt(Math.max(0,2*6*gap)));
+  if(Number.isFinite(gap))wanted=Math.min(wanted,Math.sqrt(Math.max(0,2*brakingRate*gap)));
   return Math.max(0,wanted);
  }
  #clearMotion(actor,pose){
   const side=[actor.pose.direction[1]*actor.model.width*0.4,-actor.pose.direction[0]*actor.model.width*0.4];
   return [0,-1,1].every(offset=>this.clear(actor.pose.position.map((v,i)=>v+(i<2?side[i]*offset:0.8)),pose.position.map((v,i)=>v+(i<2?side[i]*offset:0.8))));
  }
- #step(now,obstacles){
+ #step(now,obstacles,brakingForEntry){
   const actors=[...this.actors.values()];
   // Plan from one shared snapshot; iteration order must not let a trailing
   // car see another car's future position in the same simulation tick.
-  const targets=new Map(actors.map(a=>[a.id,this.#target(a,actors,obstacles)]));
+  const targets=new Map();
+  const stepStart=now-stepSeconds*1000;
   for(const actor of actors){
-   const state=actor.state,previous=cloneState(state);state.wanted=targets.get(actor.id);state.rate=state.wanted<state.speed?6:4;
+   const requestedAt=brakingForEntry?.get(actor);
+   // A slow publication can catch up several old steps after a new door request.
+   // Apply it at the first subsequent step, never before input was received.
+   const braking=requestedAt!==undefined && stepStart+1e-6>=requestedAt;
+   targets.set(actor.id,braking?0:this.#target(actor,actors,obstacles));
+  }
+  for(const actor of actors){
+   const state=actor.state,previous=cloneState(state);state.wanted=targets.get(actor.id);state.rate=state.wanted<state.speed?brakingRate:4;
    try{
-    motion.advance(state,0.05,this.graph,previous=>state.ahead.shift()||this.#choose(previous));this.#refill(state);
+    motion.advance(state,stepSeconds,this.graph,previous=>state.ahead.shift()||this.#choose(previous));this.#refill(state);
     const pose=motion.position(state,this.graph),height=this.ground(pose.position);
     let clear=Number.isFinite(height)&&Math.abs(height-pose.position[2])<=4;
     if(clear){
@@ -156,7 +182,7 @@ class Traffic {
      // not a replacement for dynamic Rapier collision or crash simulation.
      clear=this.#clearMotion(actor,pose);
     }
-    if(!clear){actor.state=previous;actor.state.speed=0;actor.state.wanted=0;actor.state.rate=6;actor.blockedSince??=now;}
+    if(!clear){actor.state=previous;actor.state.speed=0;actor.state.wanted=0;actor.state.rate=brakingRate;actor.blockedSince??=now;}
     else{actor.pose=pose;actor.blockedSince=state.speed<0.1&&state.wanted===0?(actor.blockedSince??now):null;}
    }catch(error){
     // Bad/degenerate paths quarantine this lifetime; they cannot take down
@@ -165,7 +191,7 @@ class Traffic {
    }
   }
  }
- tick(now,observers,obstacles=[]){
+ tick(now,observers,obstacles=[],brakingForEntry){
   if(!Number.isSafeInteger(now)||now<0||!Array.isArray(observers)||observers.length>256||!Array.isArray(obstacles)||obstacles.length>4096)throw Error('Traffic clock/observer budget');
   observers=observers.filter(finitePoint);obstacles=obstacles.filter(o=>finitePoint(o.position)&&
    [o.length??1,o.width??1].every(n=>Number.isFinite(n)&&n>0&&n<=200)&&
@@ -175,7 +201,7 @@ class Traffic {
   // its unconsumed fraction. The rebound would otherwise integrate it again.
   now=Math.max(now,this.previousTime??now);
   if(this.previousTime!==null)this.remainder+=Math.min(0.5,(now-this.previousTime)/1000);this.previousTime=now;
-  while(this.remainder+1e-10>=0.05){this.remainder=Math.max(0,this.remainder-0.05);this.#step(now-this.remainder*1000,obstacles);}
+  while(this.remainder+1e-10>=stepSeconds){this.remainder=Math.max(0,this.remainder-stepSeconds);this.#step(now-this.remainder*1000,obstacles,brakingForEntry);}
   for(const actor of this.actors.values()){
    // Only observable lifetimes refresh retention. Keeping a stopped car in
    // a larger invisible ring forever can exhaust the shared spawn budget.
@@ -213,13 +239,14 @@ class Traffic {
    return {...pose,speed:state.speed};
   }catch{return null;}
  }
- promotable(peer,id,position,now=this.previousTime){
+ nearbyDoor(peer,id,position,now=this.previousTime){
   if(!Number.isInteger(id)||!finitePoint(position)||!this.interest.get(peer)?.has(id))return null;
   const actor=this.actors.get(id),pose=actor&&this.poseAt(actor,now);
-  // Registered parked rows have no autonomous velocity owner. Until a full
-  // moving-car jacking handoff exists, never discard a moving driver's
-  // momentum merely because someone requested its door.
-  return pose&&pose.speed<=0.5&&separation(pose.position,position)<=8?actor:null;
+  return pose&&separation(pose.position,position)<=8?{actor,pose}:null;
+ }
+ promotable(peer,id,position,now=this.previousTime){
+  const door=this.nearbyDoor(peer,id,position,now);
+  return door&&door.pose.speed<=0.5?door.actor:null;
  }
  retire(id,generation){const actor=this.actors.get(id);if(!actor||actor.generation!==generation)return false;this.actors.delete(id);return true;}
  forget(peer){this.interest.delete(peer);}

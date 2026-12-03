@@ -8,11 +8,34 @@ func check(_ value:@autoclosure()throws->Bool,_ message:String){checks+=1;do{if 
 func near(_ a:SIMD3<Float>,_ b:SIMD3<Float>,_ eps:Float=0.0001)->Bool{simd_length(a-b)<=eps}
 func rejects(_ reason:String,_ body:()throws->Void){do{try body();fatalError("expected camera failure: \(reason)")}catch is Camera.Failure{checks+=1}catch{fatalError("unexpected \(reason): \(error)")}}
 let normal=Camera.Pose(eye:SIMD3(0,-6,3),target:SIMD3(0,0,1))
+func horizonRollDegrees(_ pose: Camera.Pose) -> Float {
+    let direction = simd_normalize(pose.target - pose.eye)
+    let levelRight = simd_normalize(simd_cross(direction, SIMD3(0,0,1)))
+    return asin(max(-1, min(1, simd_dot(pose.up, levelRight)))) * 180 / .pi
+}
 func event(_ n:UInt64,_ command:Commands.Command,_ generation:UInt64=1)->Commands.Event{Commands.Event(generation:generation,sequence:n,command:command)}
 func camera()->Camera{var owner=Camera();check(try! owner.apply(event(0,.reset),at:0),"initial reset");return owner}
 var owner=camera()
 var sample=try owner.sample(at:0,normal:normal)
 check(!sample.active && sample.pose.eye==normal.eye && sample.pose.target==normal.target,"normal follow has no invented override")
+// The renderer supplies its last orthonormal view as the next command's seed.
+// Pitch gives that particular view's screen-up vector a horizontal component.
+let pitchedView = Camera.Pose(eye: SIMD3(0,-5,4), target: .zero)
+var commandRolls = [Float]()
+for interpolated in [false,true] {
+    var client = camera()
+    let seed = try client.sample(at: 0, normal: pitchedView).pose
+    check(abs(seed.up.y) > 0.6, "fixture did not begin with a pitched view")
+    let newTarget = seed.eye + SIMD3(10,0,0)
+    let command: Commands.Command = interpolated
+        ? .cameraInterpolation(position:false,from:seed.target,to:newTarget,milliseconds:1000,cut:.cut)
+        : .cameraLookAt(newTarget,.cut)
+    try client.apply(event(1,command), at: 0, seed: seed)
+    let finalPose = try client.sample(at: 1, normal: pitchedView).pose
+    let roll = horizonRollDegrees(finalPose)
+    check(abs(roll) < 0.01, "scripted look direction inherited \(roll) degrees of camera roll")
+    commandRolls.append(roll)
+}
 var seeded=camera();_ = try seeded.sample(at:0,normal:normal)
 let fresh=Camera.Pose(eye:SIMD3(40,50,60),target:SIMD3(41,52,63))
 try seeded.apply(event(1,.cameraLookAt(SIMD3(42,53,64),.cut)),at:1,seed:fresh)
@@ -73,6 +96,11 @@ sample=try spectator.sample(at:1,normal:normal,subjectProvider:{subject,mode in
  return Camera.SubjectFrame(focus:actual.target,normal:actual,normalProvenance:.nativeGameCameraAdapter)
 })
 check(sample.pose.eye==actual.eye && sample.pose.target==actual.target && sample.spectating && calls==1,"normal spectator uses exact native provider view")
+let banked = Camera.Pose(eye: .zero, target: SIMD3(0,1,0), up: simd_normalize(SIMD3<Float>(1,0,2)))
+let followed = try spectator.sample(at:1,normal:normal) { _,_ in
+    Camera.SubjectFrame(focus:banked.target,normal:banked,normalProvenance:.nativeGameCameraAdapter)
+}
+check(near(followed.pose.up,banked.up),"native spectator view lost its provider's camera bank")
 try spectator.apply(event(3,.cameraPosition(SIMD3(1,2,3))),at:1)
 sample=try spectator.sample(at:1,normal:normal,subjectProvider:{_,_ in Camera.SubjectFrame(focus:actual.target,normal:actual,normalProvenance:.nativeGameCameraAdapter)})
 check(sample.pose.eye==actual.eye && sample.diagnostics.contains(.cameraBlockedBySpectateMode),"normal spectator camera lock")
@@ -146,5 +174,15 @@ rejects("invalid gravity"){_ = try gravityCamera.apply(event(3,.gravity(.infinit
 check(gravityCamera.sequence==2,"invalid gravity consumed camera sequence")
 try gravityCamera.apply(event(3,.gravity(0)),at:0.75)
 check(near(try gravityCamera.sample(at:0.75,normal:normal).pose.eye,normal.eye+SIMD3(7.5,0,0)),"zero gravity changed camera timing")
-let report:[String:Any]=["status":"PASS","checks":checks,"rates":[15,30,60,120],"scope":"pure camera command/state/interpolation/provider and gravity codec/lifetime tests; retail timings, untimed lookAt policy and spectator offset parity unverified"]
+try gravityCamera.apply(event(4,.vehiclePosition(1,SIMD3(100,200,30))),at:1)
+try gravityCamera.apply(event(5,.vehicleHeading(1,-.pi/2)),at:1)
+check(near(try gravityCamera.sample(at:1,normal:normal).pose.eye,normal.eye+SIMD3(10,0,0)),"vehicle transform interrupted the server's explicit camera track")
+check(gravityCamera.active && gravityCamera.followRevision==revisionBeforeGravity,"vehicle transform took camera follow ownership")
+try gravityCamera.apply(event(6,.vehicleVelocity(angular:false,SIMD3(0.2,-0.4,0.6))),at:1)
+try gravityCamera.apply(event(7,.vehicleVelocity(angular:true,SIMD3(0.01,-0.02,0.03))),at:1)
+let movingCamera=try gravityCamera.sample(at:1,normal:normal)
+check(gravityCamera.active && gravityCamera.followRevision==revisionBeforeGravity && near(movingCamera.pose.eye,normal.eye+SIMD3(10,0,0)),"vehicle velocity interrupted the explicit camera track")
+rejects("invalid vehicle position"){_ = try gravityCamera.apply(event(8,.vehiclePosition(0,.zero)),at:1)}
+check(gravityCamera.sequence==7,"invalid vehicle transform consumed camera sequence")
+let report:[String:Any]=["status":"PASS","checks":checks,"scriptedHorizonRollDegrees":commandRolls,"rates":[15,30,60,120],"scope":"pure camera command/state/interpolation/provider and gravity codec/lifetime tests; retail timings, untimed lookAt policy and spectator offset parity unverified"]
 print(String(decoding:try JSONSerialization.data(withJSONObject:report,options:[.sortedKeys]),as:UTF8.self))

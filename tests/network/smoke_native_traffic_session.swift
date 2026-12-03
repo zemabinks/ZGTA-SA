@@ -37,6 +37,7 @@ import simd
     final class Renderer {
         let ambientTraffic=NativeAmbientTrafficScene()
         var ambientRoadToken=UUID(),ambientRoadTask:Task?,ambientRoadRetryAfter=99.0
+        var ambientRoadPreparing=true,nearbyHostedCars:[(UInt16,SIMD3<Float>)]=[(411,.zero)]
         var presentedAmbientTraffic:[NativeAmbientTrafficScene.Frame]=[]
         var ambientTrafficBodies:Bodies?=Bodies()
         // Explicit occupant ownership spies; actual request/source lifetime
@@ -81,6 +82,7 @@ import simd
         task.onCancel={retiredBeforeCancellation=renderer.ambientRoadToken != token}
         renderer.resetWorld()
         try check(task.cancelled==1 && retiredBeforeCancellation && renderer.ambientRoadTask==nil,"Traffic request token not retired before cancellation")
+        try check(!renderer.ambientRoadPreparing && renderer.nearbyHostedCars.isEmpty,"Retired connection retained installed traffic demand")
         try check(scene.pendingCount==0 && renderer.ambientRoadRetryAfter==0,"Pending records or retry clock survived connection replacement")
         renderer.configureAmbientTraffic(level:1,roads:graph.crc32);_=scene.install(graph);receive(scene)
         let fresh=frames(scene,100).first!

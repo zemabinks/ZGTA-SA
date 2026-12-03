@@ -121,7 +121,7 @@ def main():
  parser.add_argument('--melee-only',action='store_true');args=parser.parse_args()
  OUT.mkdir(parents=True,exist_ok=True);inputs={n:(ROOT/n).read_bytes() for n in FILES};renderer=inputs['ios/App/NativeWorldRenderer.swift'].decode()
  markers=['private func combatEligibility(','var canRequestFootWeaponFire:','var canEmitFootWeaponShot:','var canEmitFootCombatMarker:','var hasNativeFootWeaponTiming:','var nativeWeaponStreamActive:',
-  'private var activeMeleeDefinition:','var hasNativeFootMeleeTiming:','var canNativeFootMeleeGuard:',
+  'private var activeFootWeaponProfile:','private var activeMeleeDefinition:','var hasNativeFootMeleeTiming:','var canNativeFootMeleeAlternate:','var canNativeFootMeleeGuard:',
   '@discardableResult func requestFootMeleeAttack(','private func meleeControls(','private func advanceMelee(','private func emitFootWeaponEvents(','func cancelWeaponInput()','@discardableResult func requestFootWeaponFire(']
  methods=[]
  for marker in markers:

@@ -28,6 +28,7 @@ NAME=re.compile(r'[a-z0-9_#()+.\-]{1,128}\Z')
 MAX_ENTRIES=100_000
 MAX_FILE=64*1024*1024
 MAX_ARCHIVE=8*1024*1024*1024
+MAX_ZERO_TAIL=64*1024
 
 def exact(handle,at,count):
     if at<0 or count<0:raise ValueError('negative source range')
@@ -67,8 +68,13 @@ def logical(handle,record,maximum_file_bytes=MAX_FILE):
     if not 12<=allocated<=maximum_file_bytes:raise ValueError('allocated file size limit')
     kind,length,_=struct.unpack('<III',exact(handle,offset,12))
     expected=16 if record['name'].endswith('.dff') else 22
+    root=0
+    if expected==16 and kind==43:  # Optional RenderWare UV animation dictionary.
+        root=12+length
+        if root>allocated-12:raise ValueError('UV animation dictionary exceeds allocated range')
+        kind,length,_=struct.unpack('<III',exact(handle,offset+root,12))
     if kind!=expected:raise ValueError('unsupported RW top-level container')
-    end=12+length
+    end=root+12+length
     if end>allocated:raise ValueError('RW root exceeds allocated range')
     if expected==16 and allocated-end>=12:
         extra=exact(handle,offset+end,12)
@@ -77,7 +83,9 @@ def logical(handle,record,maximum_file_bytes=MAX_FILE):
             if extra_kind!=3 or extra_length>allocated-end-12:raise ValueError('invalid DFF top-level extension')
             end+=12+extra_length
     tail=allocated-end
-    if not 0<=tail<SECTOR:raise ValueError('non-minimal IMG allocation padding')
+    # Some SA-MP entries reserve extra whole sectors after the declared DFF.
+    # Keep the extra read bounded and still validate every excluded byte.
+    if not 0<=tail<=MAX_ZERO_TAIL:raise ValueError('IMG allocation padding exceeds budget')
     padding=exact(handle,offset+end,tail)
     if any(padding):raise ValueError('nonzero IMG allocation tail')
     digest=hashlib.sha256();allocated_digest=hashlib.sha256();crc=0
@@ -106,14 +114,22 @@ def generate(paths,manifest,prefix='game/native/stock-img',maximum_file_bytes=MA
     for record in records:
         if record['name'].endswith(('.dff','.txd')):by_name[record['name']].append(record)
     available=[];ambiguous=[];unavailable=[]
+    unique=collections.defaultdict(list)
     for name,candidates in sorted(by_name.items()):
         if len(candidates)!=1:
             ambiguous.append({'name':name,'candidates':candidates});continue
         record=candidates[0]
-        try:
-            with sources[record['archive']].open('rb') as handle:value=logical(handle,record,maximum_file_bytes)
-            available.append({**record,**value,'path':prefix+'/'+value['sha256']+Path(name).suffix})
-        except ValueError as error:unavailable.append({**record,'reason':str(error)})
+        unique[record['archive']].append(record)
+    for archive, entries in unique.items():
+        with sources[archive].open('rb') as handle:
+            for record in sorted(entries,key=lambda item:item['offset']):
+                try:
+                    value=logical(handle,record,maximum_file_bytes)
+                    available.append({**record,**value,'path':prefix+'/'+value['sha256']+Path(record['name']).suffix})
+                except ValueError as error:
+                    unavailable.append({**record,'reason':str(error)})
+    available.sort(key=lambda item:item['name'])
+    unavailable.sort(key=lambda item:item['name'])
     for name,path in sources.items():
         stat=path.stat()
         if (stat.st_dev,stat.st_ino,stat.st_size,stat.st_mtime_ns)!=fingerprints[name]:

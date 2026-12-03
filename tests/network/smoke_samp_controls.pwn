@@ -28,6 +28,7 @@ public OnGameModeInit()
     SetGameModeText("ZGTA owned control QA");
     AddPlayerClass(287, 1510.0, -1720.0, 13.5, 90.0, WEAPON_DEAGLE, 500, WEAPON_UZI, 500, WEAPON_FIST, 0);
     QA_Vehicle = AddStaticVehicle(411, 1515.0, -1720.0, 13.5, 90.0, 1, 1);
+    AddStaticVehicle(530, 1521.0, -1720.0, 13.5, 0.0, 1, 1);
     printf("ZGTA_QA_VEHICLE %d", QA_Vehicle);
     return 1;
 }

@@ -14,7 +14,7 @@ ROOT=Path(__file__).resolve().parents[2]
 OUT=ROOT/'local-only/native-physics/tests/support-runtime'
 def main():
     OUT.mkdir(parents=True,exist_ok=True)
-    names=NAMES+['NativeRenderWareCollision','NativeRenderWareCollisionWorld','NativeSAMPObjectSimulationClock','NativeVehicleTread','NativeMovingSupport','NativeVehicleSupportScene','NativeFootLocomotion','NativeHeadingContinuity','NativeCharacterMotor','NativeRapierCharacterQueries','NativeCharacterController']
+    names=[n for n in NAMES if not n.startswith('NativeAmbient')]+['NativeAmbientTrafficBodies','NativeRenderWareCollision','NativeRenderWareCollisionWorld','NativeSAMPObjectSimulationClock','NativeVehicleTread','NativeMovingSupport','NativeVehicleSupportScene','NativeFootLocomotion','NativeHeadingContinuity','NativeCharacterMotor','NativeRapierCharacterQueries','NativeCharacterController']
     subprocess.run(['python3',str(ROOT/'native-physics/source_stamp.py'),'check',str(ROOT/('local-only/native-physics/macos-'+platform.machine()))],check=True)
     paths=[f'ios/App/{name}.swift' for name in names]+['ios/App/NativeWorldRenderer.swift','tests/vehicles/smoke_native_support_runtime.swift','tests/vehicles/smoke_native_support_runtime.py','tests/vehicles/smoke_native_parked_phase.py']
     snapshot={p:(ROOT/p).read_bytes() for p in paths}

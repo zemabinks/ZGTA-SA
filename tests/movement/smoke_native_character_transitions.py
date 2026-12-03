@@ -18,7 +18,7 @@ report = OUT / os.environ.get('CHARACTER_REPORT_NAME','report.json')
 with tempfile.TemporaryDirectory(prefix='source-', dir=OUT) as directory:
     snapshot = pathlib.Path(directory)
     files = ['SwiftRapierWorld.swift','NativeCharacterMotor.swift',
-             'NativeRapierCharacterQueries.swift','NativeCharacterController.swift']
+             'NativeRapierCharacterQueries.swift','NativeCharacterController.swift','NativeAmbientTrafficBodies.swift']
     sources=[]
     for name in files:
         target=snapshot/name

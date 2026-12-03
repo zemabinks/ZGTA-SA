@@ -65,9 +65,9 @@ function storage(){
   return m;
 }
 let nextPID=10000;
-function backend(memory=storage(),clock={now:1_700_000_000_000},sourceRoot=ROOT){
+function backend(memory=storage(),clock={now:1_700_000_000_000},sourceRoot=ROOT,env={}){
   const cache=new Map(),timers=new Set(),errors=[],handlers=new Map();
-  const processFake={pid:nextPID++,env:{},on(name,fn){const list=handlers.get(name)||[];list.push(fn);handlers.set(name,list);},
+  const processFake={pid:nextPID++,env,on(name,fn){const list=handlers.get(name)||[];list.push(fn);handlers.set(name,list);},
     kill(){throw Object.assign(Error('Virtual process is gone'),{code:'ESRCH'});},
     exit(){for(const f of handlers.get('exit')||[])f();}};
   class ClockDate extends Date{constructor(...args){super(...(args.length?args:[clock.now]));}static now(){return clock.now;}}
@@ -140,6 +140,39 @@ const foot=(actor,x=100,y=100,extra={})=>({t:'me',walking:true,skin:7,x,y,z:20,h
   ...(actor.peer.positionAckEnabled?{placement:actor.envelope()}:{}),...extra});
 
 async function main(){
+  await scenario('a four-decimal browser foot sample matches its exact floor and rejects the next lower wire value',async()=>{
+    const m=storage();
+    m.writeFileSync('/fixture/local-only/site/game/world/c136.col.bin',floor(12.3828125));
+    const h=backend(m),account=await h.auth();
+    const valid=z=>h.game.validPlacementFoot(account.player,{spot:[125,140,z,0],home:null});
+    check(valid(12.3828),'Rejected the browser representation of the exact SCL2 floor');
+    check(valid(12.3828125),'Rejected the unrounded original floor');
+    check(!valid(12.3827),'Accepted the next four-decimal step below original floor');
+    check(!valid(12.38279),'Accepted an unquantized point under the floor');
+    h.stop();
+  });
+  await scenario('host chooses East Los Santos for native and browser arrivals while preserving saved foot positions',async()=>{
+    const env={ZGTA_SPAWN_REGION:'east-los-santos'};
+    const h=backend(undefined,undefined,ROOT,env),spot=[2046,-1613,12.3828125,0];
+    const account=await h.auth(),native=h.connect(account);
+    const browser=h.connect(await h.auth(),{hi:{t:'hi',browserRecovery:1}});
+    const legacyBrowser=h.connect(await h.auth(),{hi:{t:'hi'}});
+    for(const peer of [native,browser,legacyBrowser]){
+      same(peer.hello().spot,spot,'Guest placement must match the host region');
+      same(peer.hello().out,spot.slice(0,2),'Recovery point must match the host region');
+    }
+    native.send(foot(native,125,140));
+    native.close();
+    const resumed=h.connect(account);
+    same(resumed.hello().spot,[125,140,20,.75],'Host preset overwrote a verified existing foot position');
+    resumed.player.health=0;resumed.player.lastDeath=h.clock.now-3000;
+    resumed.send({t:'selfHealth',c:resumed.peer.inventoryConnection,s:1,kind:'respawn',damage:0});
+    const tp=resumed.packets.findLast(p=>p.t==='tp');
+    same([tp.x,tp.y,tp.z,tp.h],spot,'Respawn did not use current host region');
+    check(h.game.validPlacementTarget(resumed.player,resumed.player.reconnectPlacement.intent),'Host rejected its own respawn');
+    browser.close();legacyBrowser.close();resumed.close();h.stop();
+    assert.throws(()=>backend(undefined,undefined,ROOT,{ZGTA_SPAWN_REGION:'unknown'}),/ZGTA_SPAWN_REGION/);
+  });
   await scenario('actual new guest negotiates, admits grounded foot and reconnects with fresh baseline',async()=>{
     const h=backend(),account=await h.auth(),a=h.connect(account);
     same(a.hello().spot,[1480,-1738,13,0],'New guest spawn changed');

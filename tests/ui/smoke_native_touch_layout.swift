@@ -28,13 +28,16 @@ final class ProbeHUD:UIView {
     func updateWeapon(id:Int,name:String,magazine:Int,reserve:Int){}
     func loadWeaponIcon(server:ProbeServer,weapon:Int){}
 }
+enum ProbeDestination {case offline}
+struct ProbeRadio {var canSelectStation=true}
 struct ProbeServer{}
 struct ProbeVehicle {var id="fixture"}
 struct ProbeWeapon {var name="Fixture",capacity=17,supportsAttack=true}
 final class ProbeWeapons {var current=ProbeWeapon(),selected=22,reloading=false}
 final class ProbeNetwork {var health=100}
 final class ProbeRenderer {
-    var isPassenger=false
+    var canDeployParachute:Bool {isChuting}
+    var isPassenger=false,wearingJetpack=false
     var vehicleKind="car",hasVehicleWorkingControls=false,hasJetNozzle=false,vehicleWorkingIsTow=false
     var canUnhitchVehicle=false,hasLandingGear=false,hasVehicleHorn=false,isChuting=false
     var canNativeFootMeleeGuard=false,supportsFootWeaponAim=true
@@ -42,13 +45,13 @@ final class ProbeRenderer {
 }
 struct ProbeMode {
     var name:String,kind:String?=nil,working=false,tow=false,nozzle=false,unhitch=false,gear=false,horn=false
-    var pistol=true,melee=false,guarding=false,attack=true,deploy=false,dead=false,passenger=false
+    var pistol=true,melee=false,guarding=false,attack=true,deploy=false,dead=false,passenger=false,flight=false
 }
 struct ProbeGeometry {let name:String,size:CGSize,insets:UIEdgeInsets}
 let probeModes:[ProbeMode]=[
     .init(name:"foot-pistol"),.init(name:"foot-melee",pistol:false,melee:true,guarding:true),
     .init(name:"foot-utility",pistol:false,attack:false),.init(name:"foot-dead",dead:true),
-    .init(name:"foot-parachute",deploy:true),.init(name:"car",kind:"car",horn:true),
+    .init(name:"foot-parachute",deploy:true),.init(name:"jetpack",flight:true),.init(name:"car",kind:"car",horn:true),
     .init(name:"car-unhitch",kind:"car",unhitch:true,horn:true),.init(name:"motorcycle",kind:"bike",horn:true),
     .init(name:"bicycle",kind:"bicycle"),.init(name:"boat",kind:"boat",horn:true),
     .init(name:"plane",kind:"plane",gear:true),.init(name:"helicopter",kind:"helicopter",gear:true),
@@ -72,6 +75,7 @@ protocol ProbeController:AnyObject {
     var recordedActions:[String]{get set}
     var acceptsHeldInput:Bool{get set}
     var handbrakeIsHeld:Bool{get}
+    var gasIsHeld:Bool{get}
     var brakeIsHeld:Bool{get}
     func prepare(_ mode:ProbeMode,_ geometry:ProbeGeometry)
 }
@@ -111,8 +115,8 @@ func runMatrix(make:()->ProbeController)->[String:Any]{
         let byName=Dictionary(uniqueKeysWithValues:named)
         let aboard=mode.kind != nil,driving=aboard && !mode.passenger,road=driving && !["plane","helicopter","boat","train"].contains(mode.kind!)
         if let handbrake=byName["handbrakeButton"] {
-            check(handbrake.isHidden == !road,"Handbrake visibility disagrees with road context",mode.name,geometry.name)
-            if road {
+            check(handbrake.isHidden == !(road || mode.flight),"Handbrake visibility disagrees with road context",mode.name,geometry.name)
+            if road || mode.flight {
                 check(handbrake.bounds.width>=44 && handbrake.bounds.height>=44,"Handbrake lost 44pt touch area",mode.name,geometry.name)
                 for release:UIControl.Event in [.touchUpInside,.touchUpOutside,.touchCancel] {
                     handbrake.sendActions(for:.touchDown)
@@ -127,9 +131,23 @@ func runMatrix(make:()->ProbeController)->[String:Any]{
                 }
             }
         }
-        check(byName["jumpButton"]!.isHidden==aboard,"Driving reused visible Jump control",mode.name,geometry.name)
-        check(byName["brakeButton"]!.isHidden == !driving,"Brake visibility disagrees with driving",mode.name,geometry.name)
-        if driving {
+        check(byName["jumpButton"]!.isHidden==(aboard || mode.flight),"Driving reused visible Jump control",mode.name,geometry.name)
+        check(byName["brakeButton"]!.isHidden == !(driving || mode.flight),"Brake visibility disagrees with driving",mode.name,geometry.name)
+        if mode.flight {
+            let gas=byName["gasButton"]!, brake=byName["brakeButton"]!, hold=byName["handbrakeButton"]!
+            check(gas.accessibilityLabel=="Hold to rise" && brake.accessibilityLabel=="Hold to descend" && hold.accessibilityLabel=="Hold to brake jetpack","Flight control labels",mode.name,geometry.name)
+            for (flight,foot) in [(gas,"runButton"),(brake,"jumpButton"),(hold,"crouchButton")] {
+                let normal=byName[foot]!
+                check(normal.isHidden && flight.center==normal.center,"Flight touch target no longer owns its original position",mode.name,geometry.name)
+            }
+            for release:UIControl.Event in [.touchUpInside,.touchUpOutside,.touchCancel] {
+                gas.sendActions(for:.touchDown)
+                check(controller.gasIsHeld,"Jetpack failed to hold ascent",mode.name,geometry.name)
+                gas.sendActions(for:release)
+                check(!controller.gasIsHeld,"Jetpack retained ascent",mode.name,geometry.name)
+            }
+        }
+        if driving || mode.flight {
             for release:UIControl.Event in [.touchUpInside,.touchUpOutside,.touchCancel] {
                 byName["brakeButton"]!.sendActions(for:.touchDown)
                 check(controller.brakeIsHeld,"Brake touch-down did not hold",mode.name,geometry.name)

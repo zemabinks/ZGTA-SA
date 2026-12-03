@@ -28,6 +28,18 @@ import simd
             let expected = vector(raw)
             for axis in 0..<3 { check(actual[axis], expected[axis], "\(label)[\(axis)]") }
         }
+        let handling = config["table"] as! [String: Any]
+        let table = NativeVehicleDynamics.Table(model: config["model"] as! Int, values: handling)
+        for kind in ["car", "bike", "plane"] {
+            let config = NativeVehicleDynamics.Configuration(table: table, origin: 0, wheels: [], kind: kind)
+            for speed: Float in [-5, 0, 25, 100] {
+                for axis: Float in [-1, -0.5, 0, 0.5, 1] {
+                    let scale = kind == "plane" ? max(0.1, 1 - Double(speed) / 50) : abs(Double(axis))
+                    let expected = table.lock * .pi / 180 * Double(axis) * scale
+                    check(config.stockSteeringPose(axis: axis, forwardSpeed: speed), expected, "stock driver steering radians")
+                }
+            }
+        }
         for scenario in fixture["cases"] as! [[String: Any]] {
             let settings = scenario["settings"] as? [String: Any] ?? [:]
             let table = NativeVehicleDynamics.Table(model: config["model"] as! Int, values: settings["table"] as? [String: Any] ?? config["table"] as! [String: Any])

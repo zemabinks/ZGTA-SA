@@ -72,6 +72,7 @@ final class NativeAmbientTrafficScene {
     /// Model readiness supplies original dimensions. Missing models are not
     /// replaced with decorative geometry. State is staged until a draw occurs.
     func frames(at time:Double,near:SIMD3<Double>,active:Bool,promoted:Set<UInt16>,
+                nearbyModel: ((UInt16, SIMD3<Double>) -> Void)? = nil,
                 length:(UInt16)->Double?,ray:NativeAmbientTrafficPresentation.DownRay?)->[Frame] {
         staged=[:]
         guard active,time.isFinite,near.x.isFinite,near.y.isFinite,near.z.isFinite,
@@ -90,7 +91,9 @@ final class NativeAmbientTrafficScene {
             let delta=work.time.map{min(0.25,max(0,time-$0))} ?? 0
             guard let sample=try? NativeAmbientTrafficMotion.present(&actor,history:&work.motion,
                 serverNow:now,renderDelta:delta,geometry:graph),
-                simd_distance(sample.pose.position,near)<130,let length=length(actor.identity.model),length.isFinite,length>0 else{continue}
+                simd_distance(sample.pose.position,near)<130 else{continue}
+            nearbyModel?(actor.identity.model, sample.pose.position)
+            guard let length=length(actor.identity.model),length.isFinite,length>0 else{continue}
             let point=sample.sample.pose.position,direction=sample.sample.pose.direction
             let input=NativeAmbientTrafficPresentation.Input(id:id,frame:counter,position:SIMD2(point.x,point.y),
                 direction:direction,baseline:point.z,length:length,distance:simd_distance(point,near),delta:delta,
@@ -115,5 +118,154 @@ final class NativeAmbientTrafficScene {
         guard var work=staged[id],work.generation==generation,
               traffic.actors[id]?.generation==generation else{return}
         work.motion.shown=true;states[id]=work;staged[id]=nil;traffic.markPresented([id])
+    }
+}
+
+/// Local drivers use the installed road graph and population tables. The
+/// existing presentation and chassis owners consume the resulting poses.
+final class NativeInstalledTrafficPopulation {
+    struct Car {
+        let id: UInt16
+        let generation: UInt64
+        let model: UInt16
+        var link: NativeOriginalPathGraph.VehicleLink
+        var distance: Double
+        var position: SIMD3<Double>
+        var direction: SIMD2<Double>
+        var speed = 0.0
+        var stoppedFor = 0.0
+        var presentation = NativeAmbientTrafficPresentation()
+    }
+
+    private let graph: NativeOriginalPathGraph
+    private let tables: NativeOriginalPopulationTables
+    private let models: [String: UInt16]
+    private var serial: UInt64 = 0
+    private var lastTime: Double?
+    private var nextAdmission = 0.0
+    private var frame = 0
+    private(set) var cars: [Car] = []
+
+    init(graph: NativeOriginalPathGraph, tables: NativeOriginalPopulationTables, models: [String: UInt16]) {
+        self.graph = graph
+        self.tables = tables
+        self.models = models
+    }
+
+    func advance(at time: Double, near viewer: SIMD3<Double>, hour: Double, weekend: Bool,
+                 active: Bool, obstacles: [SIMD3<Double>], length: (UInt16) -> Double?,
+                 ground: (SIMD3<Double>) -> SIMD3<Double>?,
+                 ray: @escaping NativeAmbientTrafficPresentation.DownRay) -> [NativeAmbientTrafficScene.Frame] {
+        defer { lastTime = active ? time : nil }
+        guard active, time.isFinite else { return [] }
+        let delta = min(0.075, max(0, time - (lastTime ?? time)))
+        frame = frame == Int.max ? 0 : frame + 1
+        cars.removeAll { simd_distance_squared($0.position, viewer) > 100 * 100 || $0.stoppedFor > 12 }
+        if time >= nextAdmission {
+            nextAdmission = time + 1.8
+            admit(near: viewer, hour: hour, weekend: weekend, ground: ground)
+        }
+        let traffic = cars.map { ($0.id, $0.position) }
+        var visible: [NativeAmbientTrafficScene.Frame] = []
+        for index in cars.indices {
+            var car = cars[index]
+            guard let length = length(car.model), length.isFinite, length > 0 else {
+                cars[index].stoppedFor += delta
+                continue
+            }
+            let forward = car.link.direction
+            let remaining = car.link.length - car.distance
+            let next = remaining < 14 ? continuation(after: car.link, ground: ground) : nil
+            var available = remaining + (next?.length ?? 0)
+            let redDistance = car.link.distanceToRedLight(at: time, travelled: car.distance, vehicleLength: length)
+                ?? next?.distanceToRedLight(at: time, travelled: 0, vehicleLength: length).map { remaining + $0 }
+            if let redDistance { available = min(available, redDistance) }
+            let nearby = obstacles + traffic.filter { $0.0 != car.id }.map(\.1)
+            for point in nearby {
+                let offset = point - car.position
+                let ahead = offset.x * forward.x + offset.y * forward.y
+                let side = abs(offset.x * forward.y - offset.y * forward.x)
+                if ahead > 0, side < 2.3, abs(offset.z) < 1.6 { available = min(available, max(0, ahead - length)) }
+            }
+            let limit = car.link.highway ? 17.0 : 9.0
+            let wanted = min(limit, sqrt(max(0, available - 0.25) * 7))
+            let braking = wanted + 0.2 < car.speed || redDistance.map { $0 <= 0.35 } == true
+            car.speed += min(2.1 * delta, max(-3.5 * delta, wanted - car.speed))
+            let advance = min(available, car.speed * delta)
+            // The body's speed, wheel motion and contact velocity have to
+            // agree when a stop line or an occupied lane clips this step.
+            if delta > 0 { car.speed = advance / delta }
+            let segment: NativeOriginalPathGraph.VehicleLink
+            let ending: Double
+            if let next, advance > remaining {
+                segment = next
+                ending = advance - remaining
+            } else {
+                segment = car.link
+                ending = min(car.link.length, car.distance + advance)
+            }
+            let raw = segment.start + (segment.end - segment.start) * (ending / segment.length)
+            if let floor = ground(raw) {
+                car.link = segment
+                car.distance = ending
+                car.position = floor
+            } else { car.speed = 0 }
+            let steer = 1 - exp(-5 * delta)
+            let direction = car.direction + (car.link.direction - car.direction) * steer
+            if simd_length_squared(direction) > 0.25 { car.direction = simd_normalize(direction) }
+            car.stoppedFor = car.speed < 0.08 && redDistance == nil ? car.stoppedFor + delta : 0
+            let input = NativeAmbientTrafficPresentation.Input(id: car.id, frame: frame,
+                position: SIMD2(car.position.x, car.position.y), direction: car.direction, baseline: car.position.z,
+                length: length, distance: simd_distance(car.position, viewer), delta: delta, free: false,
+                freePosition: nil, freeStamp: nil, speed: car.speed, side: 0, aim: 0, flags: 0, residual: .zero, yawResidual: 0)
+            if let body = try? car.presentation.update(input, ray: ray) {
+                visible.append(.init(identity: .init(id: car.id, model: car.model, first: 0, second: 0),
+                    generation: car.generation, body: body, speed: car.speed, health: 1000,
+                    flags: 0, crewCount: nil, deadSeats: 0, plate: nil, braking: braking,
+                    velocity: SIMD3(car.direction.x * car.speed, car.direction.y * car.speed, 0)))
+            }
+            cars[index] = car
+        }
+        return visible
+    }
+
+    private func continuation(after link: NativeOriginalPathGraph.VehicleLink,
+                              ground: (SIMD3<Double>) -> SIMD3<Double>?) -> NativeOriginalPathGraph.VehicleLink? {
+        let forward = link.direction
+        let next = graph.vehicleLinks(from: link.to).filter {
+            $0.to != link.from && simd_dot($0.direction, forward) > 0.5 &&
+                simd_distance($0.start, link.end) <= 1.25
+        }.max { simd_dot($0.direction, forward) < simd_dot($1.direction, forward) }
+        guard let next, ground(next.start) != nil else { return nil }
+        // Connect the two lane centres continuously at the shared junction.
+        return .init(from: next.from, to: next.to, start: link.end, end: next.end,
+                     signal: next.signal, highway: next.highway)
+    }
+
+    private func admit(near viewer: SIMD3<Double>, hour: Double, weekend: Bool,
+                       ground: (SIMD3<Double>) -> SIMD3<Double>?) {
+        let focus = SIMD3<Float>(viewer)
+        guard let cycle = tables.cycle(at: focus, hour: hour, weekend: weekend),
+              cars.count < min(4, Int(cycle[1]) * Int(cycle[5]) / 100) else { return }
+        let rows = tables.civilianVehicleGroups(at: focus, hour: hour, weekend: weekend).compactMap { group -> ([UInt16], Int)? in
+            let available = group.models.compactMap { models[$0] }
+            return available.isEmpty ? nil : (available, Int(group.weight))
+        }
+        let total = rows.reduce(0) { $0 + $1.1 }
+        guard total > 0 else { return }
+        var pick = Int.random(in: 0..<total)
+        guard let group = rows.first(where: { row in defer { pick -= row.1 }; return pick < row.1 }),
+              let model = group.0.randomElement() else { return }
+        for link in graph.vehicleLinks(near: viewer).shuffled().prefix(12) where link.signal == nil {
+            let middle = (link.start + link.end) * 0.5
+            guard cars.allSatisfy({ simd_distance_squared($0.position, middle) >= 9 * 9 }),
+                  let feet = ground(middle), ground(link.end) != nil else { continue }
+            serial &+= 1
+            let id = UInt16(truncatingIfNeeded: serial)
+            guard !cars.contains(where: { $0.id == id }) else { return }
+            cars.append(.init(id: id, generation: serial, model: model, link: link, distance: link.length * 0.5,
+                              position: feet, direction: link.direction))
+            return
+        }
     }
 }

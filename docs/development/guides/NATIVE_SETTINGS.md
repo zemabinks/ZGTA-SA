@@ -6,7 +6,7 @@
 |---|---|---|
 | Resolution scale | 100% | 50–100%; Renderer recalculates actual MTK drawable pixels from point bounds and display scale on layout. |
 | Frame-rate cap | 60 | 30–120, limited to the current screen maximum; both MTKView and CADisplayLink request the same cap. OS/power/thermal limits may lower actual rate. |
-| Camera sensitivity / invert Y | 1× / off | 0.25–3×; both native on-foot and vehicle camera look calls. One global setting covers touch and controller camera input; vehicle steering/pitch controls retain their bindings. |
+| Camera sensitivity / invert Y | 1× / off | 0.25–3×; both native on-foot and vehicle camera look calls. Touch and controller use this setting. An attached mouse also uses it for installed on-foot gameplay. Move the mouse with the system pointer locked, or hold the secondary mouse button and drag if the cursor stays visible. |
 | Foot / vehicle camera | Middle / middle | Three foot views, six vehicle views; existing camera-cycle controls save the same values. |
 | Radar | Shown, circular, 400m, markers on | Range200–1200m; applies to the minimap. Full map, navigation targets and waypoints remain available. |
 | Master / effects / radio levels | 100% each | 0–100%; normalized multipliers preserve the existing effects0.7 and radio0.6 mix at defaults. |

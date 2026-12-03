@@ -56,7 +56,7 @@ final class NativeSkeletalAnimationLibrary {
     var aliasCount: Int { aliases.count }
     var clipNames: [String] { clips.keys.sorted() }
 
-    init?(data: Data) {
+    init?(data: Data, requiresPedestrianRoot: Bool = true) {
         var reader = SkeletonReader(bytes: [UInt8](data))
         do {
             guard try reader.u32() == 0x31504c43 else { return nil } // CLP1
@@ -96,7 +96,8 @@ final class NativeSkeletalAnimationLibrary {
                       base.isEmpty || decoded[base] != nil else { return nil }
                 mapped[alias] = (source, base)
             }
-            guard reader.offset == reader.bytes.count, decoded["ped/idle_stance"]?.tracks[0] != nil else { return nil }
+            guard reader.offset == reader.bytes.count,
+                  !requiresPedestrianRoot || decoded["ped/idle_stance"]?.tracks[0] != nil else { return nil }
             clips = decoded
             aliases = mapped
         } catch { return nil }
@@ -172,6 +173,12 @@ final class NativeSkeletalAnimationLibrary {
             let value = Self.originalSample(keys, time: time)
             return OriginalSample(bone: bone, turn: SIMD4(value.0), place: value.1.map { SIMD3<Float>($0) })
         }
+    }
+
+    func maximumTrackTranslations(_ name: String) -> [Int:Float] {
+        clip(name)?.tracks.mapValues { keys in
+            keys.compactMap(\.place).map(simd_length).max() ?? 0
+        } ?? [:]
     }
 
     func rootPosition(_ name:String,at time:Double)->SIMD3<Double> {

@@ -38,6 +38,20 @@ final class CameraGroundStorage {
     func otherVehicle(_ id:String)->Other?{others[id]}
     func otherVehicleColliders(id:String)->Set<UInt64>{colliders[id] ?? []}
 }
+struct CameraInstalledSection {
+    struct RoadCar {
+        struct Physics {
+            struct Bounds {
+                let maxX:Float,minY:Float,maxZ:Float
+                let minimum:SIMD3<Float>,maximum:SIMD3<Float>
+            }
+            struct Configuration {let origin:Double; var kind = "car"}
+            let bounds:Bounds,configuration:Configuration
+        }
+        let physics:Physics
+    }
+    let roadCars:[String:RoadCar]
+}
 final class CameraAdapterHarness {
     // ACTUAL_CAMERA_DEFINITION
     // ACTUAL_SHARED_FRAME_TYPE
@@ -46,6 +60,7 @@ final class CameraAdapterHarness {
     var currentVehicleID:String?,passengerFrame:SharedVehicleFrame?
     var activeVehicleModel="900",vehicleKind="car",driving=true
     var groundVehicle:CameraGroundStorage?=CameraGroundStorage()
+    var installedSection:CameraInstalledSection?
     var cameraVehicleDefinitions:[String:CameraVehicleDefinition]=[:]
     var riderDefinitions:NativeRiderDefinitions?
     var camera=SIMD3<Float>.zero,heading:Float=0,vehiclePitch:Float=0,vehicleFallbackRoll:Float=0
@@ -161,6 +176,23 @@ final class CameraAdapterHarness {
             try check(h.nativeCameraVehicle()!.eye==nil,"missing selected seat invented driver eye")
             h.passengerSeat=2
             try near(h.nativeCameraVehicle()!.eye!,h.riderDefinitions!.models["900"]!.seats[2].position!,"rear seat camera uses front seat")
+            let installedBounds=CameraInstalledSection.RoadCar.Physics.Bounds(maxX:1.2,minY:-2.3,maxZ:1.6,
+                minimum:SIMD3(-1.2,-2.3,-0.4),maximum:SIMD3(1.2,2.3,1.6))
+            h.installedSection = .init(roadCars:["900":.init(physics:.init(bounds:installedBounds,configuration:.init(origin:0.55)))])
+            let installed=h.nativeCameraVehicle()!
+            try check(installed.kind=="car" && installed.bounds.maxX==installedBounds.maxX && installed.heightAboveRoad==0.55,
+                      "Installed passenger camera must use its verified vehicle bounds and origin")
+            try near(installed.position,column(m,3),"Installed camera applied the model origin to its shared root again")
+            for kind in ["car", "bike", "boat", "plane", "heli"] {
+                h.installedSection = .init(roadCars: ["900": .init(physics: .init(bounds: installedBounds,
+                    configuration: .init(origin: 0.55, kind: kind)))])
+                let passenger = h.nativeCameraVehicle()!
+                try check(passenger.kind == kind, "Passenger lost its installed vehicle class")
+                if NativeGameCamera.isAirOrWater(kind) { try installedBodyViews(passenger, passenger: true) }
+                try check(!["plane","bike"].contains(kind) || passenger.wheels == 0, "Shared vehicle invented wheel contact")
+                try installedFollowViews(passenger)
+            }
+            h.installedSection=nil
 
             // Preserve the owned-driver fast path despite stale passenger data.
             h.passengerSeat=nil;h.vehicleKind="helicopter"
@@ -171,6 +203,13 @@ final class CameraAdapterHarness {
             let driver=h.nativeCameraVehicle()!;try check(driver.kind=="heli" && driver.wheels==0,"owned driver path changed")
             try near(driver.position,stored.position,"driver position changed");try near(driver.moveSpeed,stored.moveSpeed,"driver velocity changed")
             try near(driver.turnSpeed,stored.turnSpeed,"driver angular velocity changed");try near(driver.eye!,stored.eye!,"driver eye changed")
+            for kind in ["car", "bicycle", "boat", "plane", "helicopter"] {
+                h.vehicleKind = kind
+                let actual = h.nativeCameraVehicle()!
+                if NativeGameCamera.isAirOrWater(actual.kind) { try installedBodyViews(actual, passenger: false) }
+                try installedFollowViews(actual)
+            }
+
 
             // Actual shared-frame parked-body query with explicit physics storage.
             h.groundVehicle!.owned=nil;h.driving=false;h.remotePlayers=[]
@@ -192,6 +231,107 @@ final class CameraAdapterHarness {
         }catch{
             let result:[String:Any]=["status":"FAIL","checks":checks,"failure":(error as? Failure)?.message ?? String(describing:error)]
             print(String(data:try! JSONSerialization.data(withJSONObject:result,options:[.sortedKeys]),encoding:.utf8)!);exit(1)
+        }
+    }
+    static func installedFollowViews(_ input: NativeGameCamera.Vehicle) throws {
+        let offsets: [Float], lift: Float
+        switch input.kind {
+        case "boat": offsets = [-2.41, 6.49, 15]; lift = max(0, input.bounds.maxZ * 1.3 - 0.4)
+        case "car": offsets = [-1, 1, 6]; lift = max(0, input.bounds.maxZ * 1.3 - 0.4)
+        case "bike": offsets = [-0.2, 1.4, 6]; lift = max(0, input.bounds.maxZ * 1.1 - 0.1)
+        case "plane": offsets = [0.05, 1.9, 15.9]; lift = max(0, input.bounds.maxZ * 1.1 - 0.2)
+        case "heli": offsets = [-3.2, 0.65, 15.9]; lift = 0
+        default: throw Failure(message: "Unexpected camera class")
+        }
+        let airborne = input.kind == "plane" || input.kind == "heli"
+        let target = input.position + (input.kind == "heli" ? input.up! * (0.6 * input.bounds.maxZ) : SIMD3(0, 0, lift))
+        let base = 2 * abs(input.bounds.minY) + (input.kind == "plane" ? 3.5 : 1) + lift
+        for hz in [15, 30, 60, 120] {
+            let camera = NativeGameCamera(persistViews: false)
+            camera.setInstalledWorldProfile(true)
+            let step = 1 / Float(hz)
+            for view in 1...3 {
+                camera.setVehicleView(view)
+                var settled: NativeGameCamera.Frame?
+                for _ in 0..<(4 * hz) { settled = camera.followVehicle(input, delta: step) }
+                guard let frame = settled else { throw Failure(message: "Missing installed \(input.kind) chase view \(view)") }
+                try near(frame.target, target, "Follow target must use installed bounds and body axes")
+                try check(abs(simd_distance(frame.source, target) - base - offsets[view - 1]) < 0.001,
+                          "Wrong \(input.kind) chase distance for view \(view) at \(hz) Hz")
+                try near(frame.up, SIMD3(0, 0, 1), "Exterior camera must retain its horizon")
+            }
+            camera.trace = { _, _, _ in 2.3 }
+            let wall = camera.followVehicle(input, delta: step)!
+            try check(abs(simd_distance(wall.source, target) - 2) < 0.001, "Aircraft camera passed through a wall")
+            camera.unavailableDistance = { _, _, _ in 1.3 }
+            let edge = camera.followVehicle(input, delta: step)!
+            try check(abs(simd_distance(edge.source, target) - 1) < 0.001, "Aircraft camera crossed the loaded terrain")
+            camera.trace = nil
+            camera.unavailableDistance = nil
+            camera.setVehicleView(6)
+            guard let flyby = camera.followVehicle(input, delta: step) else { throw Failure(message: "Fly-by has no camera") }
+            try near(flyby.target,input.position,"Fly-by lost its vehicle")
+            let offset = flyby.source - input.position
+            try check(abs(offset.z - (airborne ? 12 : 1.6)) < 0.0001, "Fly-by height lost the vehicle class")
+            try check(abs(simd_length(SIMD2(offset.x,offset.y)) - hypot(airborne ? 90 : 24, airborne ? 30 : 7)) < 0.001,
+                      "Fly-by placement lost travel direction or sideline")
+            var passing = input
+            passing.position += SIMD3(5,1,0)
+            let passingView = camera.followVehicle(passing,delta:step)!
+            try near(passingView.source,flyby.source,"Fly-by position moved before the vehicle passed")
+            try near(passingView.target,passing.position,"Fly-by stopped tracking the vehicle")
+            if airborne {
+                var vertical = input
+                vertical.forward = SIMD3(0,0,1)
+                vertical.right = SIMD3(1,0,0)
+                vertical.up = SIMD3(0,-1,0)
+                vertical.moveSpeed = SIMD3(0,0,0.6)
+                camera.beginVehicle()
+                let overhead = camera.followVehicle(vertical,delta:step)!
+                let separation = overhead.source - vertical.position
+                try check(abs(simd_length(SIMD2(separation.x,separation.y)) - hypot(90,30)) < 0.001,
+                          "Vertical flight collapsed the camera onto the flight path")
+            }
+            guard NativeGameCamera.isAirOrWater(input.kind) else { continue }
+            var moved = input
+            moved.position += SIMD3(240, -95, 30)
+            moved.forward = -input.forward
+            moved.right = -input.right
+            camera.setVehicleView(4)
+            _ = camera.followVehicle(moved, delta: step)
+            camera.setVehicleView(3)
+            let resumed = camera.followVehicle(moved, delta: step)!
+            let fresh = NativeGameCamera(persistViews: false)
+            fresh.setInstalledWorldProfile(true)
+            fresh.setVehicleView(3)
+            let expected = fresh.followVehicle(moved, delta: step)!
+            try near(resumed.source, expected.source, "Exterior camera resumed from a stale cockpit position")
+        }
+    }
+    static func installedBodyViews(_ input: NativeGameCamera.Vehicle, passenger: Bool) throws {
+        let camera = NativeGameCamera(persistViews: false)
+        camera.setInstalledWorldProfile(true)
+        let seat = input.eye!, up = input.up!
+        for view in [4, 5] {
+            camera.setVehicleView(view)
+            guard let frame = camera.followVehicle(input, delta: 1/60) else {
+                throw Failure(message: "Installed cockpit/bumper returned no render frame")
+            }
+            var expected = input.position
+            if view == 4 {
+                expected += input.right * (passenger ? seat.x : 0) + input.forward * (seat.y + 0.08) + up * (seat.z + 0.62)
+                if input.kind == "boat" { expected.z += 0.5 }
+                let lens = Float(2 * atan(0.75 * tan(Double.pi / 6)) * 180 / Double.pi)
+                try check(abs(frame.verticalFov - lens) < 0.0001, "Installed cockpit lens")
+            } else {
+                expected += input.forward * (input.bounds.max!.y - 0.15) + up * (0.45 * input.bounds.maxZ)
+            }
+            try near(frame.source, expected, "Installed eye did not follow vehicle model")
+            try near(simd_normalize(frame.target - frame.source), input.forward, "Installed body pitch")
+            try near(frame.up, up, "Installed body roll")
+            let looked = camera.followVehicle(input, delta: 1/60, look: "left")!
+            try near(simd_normalize(looked.target - looked.source), -input.right, "Body-relative left look")
+            try near(looked.source, expected, "A glance moved the body anchor")
         }
     }
 }

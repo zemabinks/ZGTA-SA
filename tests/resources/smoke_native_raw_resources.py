@@ -9,13 +9,16 @@ if str(_ZGTA_ROOT) not in _zgta_sys.path: _zgta_sys.path.insert(0, str(_ZGTA_ROO
 from pathlib import Path
 import hashlib,json,subprocess,tempfile,os
 from tests.resources.native_raw_test_support import pinned_host_archive
+from tests.resources.smoke_native_game_files import SOURCES, WRAPPERS
 ROOT=Path(__file__).resolve().parents[2]
 OUT=ROOT/'local-only/research/raw-resource-compat'
-NAMES=['NativeResourceManifest','NativeResourceStore','NativeRawResourceLease','NativeRawResourceStore','NativeGameSourceInspector','NativeOriginalPathQuery','NativeOriginalNavigationLoader','NativeGameFilesCoordinator']
 def main():
  OUT.mkdir(parents=True,exist_ok=True)
  library=pinned_host_archive(os.environ.get('ZGTA_RAW_TEST_ARCHIVE'))
- paths=[ROOT/'ios/App'/str(n+'.swift') for n in NAMES]+[ROOT/'native-installer/swift/NativeISOExtraction.swift',ROOT/'native-installer/swift/NativeRawResourceSelection.swift',ROOT/'tests/resources/smoke_native_raw_resources.swift',Path(__file__),ROOT/'tests/resources/native_raw_test_support.py']
+ paths=[ROOT/'ios/App'/f'{name}.swift' for name in SOURCES]
+ paths += [ROOT/'native-installer/swift'/f'{name}.swift' for name in WRAPPERS]
+ paths += [ROOT/'tests/resources/smoke_native_raw_resources.swift',Path(__file__),
+           ROOT/'tests/resources/native_raw_test_support.py',ROOT/'tests/resources/smoke_native_game_files.py']
  captured={str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
  with tempfile.TemporaryDirectory(prefix='run-',dir=OUT) as folder:
   work=Path(folder);sources=[]

@@ -19,6 +19,7 @@ func verifySettingsStore() throws {
     let memory = SettingsMemory(), center = NotificationCenter()
     let store = NativeAppSettings(storage: memory, notifications: center)
     settingsCheck(store.snapshot == NativeAppSettings.defaults, "fresh installation defaults")
+    settingsCheck(store.snapshot.radarSpan == 360, "original on-foot radar diameter")
     settingsClose(Double(store.snapshot.effectiveEffectsGain), 0.7, "old effects default preserved")
     settingsClose(Double(store.snapshot.effectiveRadioGain), 0.6, "old radio default preserved")
     var changes = 0
@@ -61,6 +62,10 @@ func verifySettingsStore() throws {
     partial.values[NativeAppSettings.storageKey] = Data("{\"frameRate\":120,\"invertY\":true,\"renderScale\":\"bad\",\"radioVolume\":0.3,\"unknownFutureField\":1}".utf8)
     let recovered = NativeAppSettings(storage: partial).snapshot
     settingsCheck(recovered.frameRate == 120 && recovered.invertY, "valid independent fields recovered")
+    settingsCheck(recovered.radarSpan == 360, "defaults for a missing saved radar width")
+    let previousRadar = SettingsMemory()
+    previousRadar.values[NativeAppSettings.storageKey] = Data("{\"radarSpan\":400}".utf8)
+    settingsCheck(NativeAppSettings(storage: previousRadar).snapshot.radarSpan == 400, "preserve saved pre-change radar width")
     settingsCheck(recovered.renderScale == 1 && recovered.footView == 2, "wrong types and missing fields use defaults")
     settingsClose(recovered.radioVolume, 0.3, "partial audio document retained")
     partial.values[NativeAppSettings.storageKey] = Data("corrupted".utf8)

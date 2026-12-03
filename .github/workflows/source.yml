@@ -1,5 +1,9 @@
 name: Source and hosting checks
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -88,4 +92,45 @@ jobs:
         with:
           node-version: '22'
       - run: python3 -m pip install Pillow==11.3.0
-      - run: python3 tests/core/smoke_core_209.py
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: native-samp/go.mod
+          cache: false
+      - name: Test legacy multiplayer packet and player lifecycle
+        run: |
+          python3 build_samp_transport.py --platform host --test
+          python3 tests/network/smoke_samp_lifecycle.py
+          python3 tests/network/smoke_samp_vehicle_condition.py
+      - name: Test offline gameplay saves
+        run: |
+          swiftc ios/App/NativeInstalledWalkResume.swift ios/App/NativeGameInput.swift tests/ui/smoke_native_installed_walk_resume.swift -o "$RUNNER_TEMP/walk-resume"
+          "$RUNNER_TEMP/walk-resume" "$RUNNER_TEMP"
+      - run: python3 tests/vehicles/smoke_native_vehicle_power.py
+      - run: python3 tests/vehicles/smoke_native_driveby_selection.py
+      - run: python3 tests/vehicles/smoke_native_driveby_clock.py
+      - run: python3 tests/vehicles/smoke_native_driveby_presentation.py
+      - run: python3 tests/vehicles/smoke_native_passenger_controls.py
+      - run: python3 tests/vehicles/smoke_native_siren.py
+      - run: python3 tests/audio/smoke_native_traffic_audio.py
+      - run: python3 tests/resources/smoke_native_indoor_population.py
+      - run: python3 tests/resources/smoke_native_packed_model_headers.py
+      - run: python3 tests/ui/smoke_native_installed_play_gate.py
+      - run: python3 tests/ui/smoke_native_controller_navigation.py
+      - run: python3 tests/ui/smoke_native_mouse_camera.py
+      - run: python3 tests/vehicles/smoke_offline_parking_areas.py
+      - run: python3 tests/combat/smoke_native_offline_action_time.py
+      - run: python3 tests/combat/smoke_native_original_melee.py
+      - run: python3 tests/movement/smoke_native_fighter_control.py
+      - run: python3 tests/combat/smoke_native_installed_firearms.py
+      - run: python3 tests/combat/smoke_native_installed_legacy_weapons.py
+      - run: python3 tests/network/smoke_native_samp_weapon_slots.py
+      - run: python3 tests/resources/smoke_native_world_placement.py
+      - run: python3 tests/movement/smoke_native_remote_foot_clock.py
+      - run: python3 tests/audio/smoke_native_installed_melee_audio.py
+      - run: python3 tests/audio/smoke_original_audio_routing.py
+      - run: python3 tests/resources/smoke_native_original_pickups.py
+      - run: python3 tests/resources/smoke_native_pickup_clock.py
+      - run: python3 tests/movement/smoke_installed_jetpack.py
+      - run: python3 tests/combat/smoke_native_weapon_slot_zero.py
+      - run: python3 tests/resources/smoke_native_installed_weapon_flash.py
+      - run: python3 tests/core/smoke_core_222.py

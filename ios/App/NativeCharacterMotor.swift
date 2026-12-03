@@ -43,6 +43,13 @@ struct NativeCharacterHit {
 struct NativeCharacterMovement {
     var translation: SIMD3<Double>
     var normals: [SIMD3<Double>]
+    var contacts: [NativeCharacterSurface] = []
+}
+
+struct NativeCharacterSurface {
+    var normal: SIMD3<Double>
+    var body: UInt64? = nil
+    var point = SIMD3<Double>.zero
 }
 
 /// Literal state/force translation of archived module 39943.jE. The separate
@@ -58,6 +65,9 @@ final class NativeCharacterMotor {
     }
     private let world: any NativeCharacterQueries
     var otherColliders = Set<UInt64>()
+    var usesClassicJumpCollision = false
+    /// Only the locally simulated original traffic fleet owns these shapes.
+    var installedTrafficColliders = Set<UInt64>()
     var gravityAcceleration:Double=20
     private var ignoredBodies = Set<UInt64>()
     private var avoidedColliders = Set<UInt64>()
@@ -70,6 +80,13 @@ final class NativeCharacterMotor {
     private var current: V = .zero
     private var desired: V = .zero
     private var lastNormals: [V] = []
+    /// Contact normals from the resolved motor movement, in Rapier axes.
+    /// External velocity-owning tasks consume these on their next fixed tick,
+    /// including when resource streaming pauses between physical ticks.
+    var collisionNormals: [V] { lastNormals }
+    /// Physical contacts survive an input/streaming pause. The separate
+    /// `pressed` event list can be cleared without losing their response.
+    private(set) var collisionContacts: [NativeCharacterSurface] = []
     private var contactDirection = V.zero
     private var delta: Double = 0
     private(set) var grounded = false
@@ -99,6 +116,7 @@ final class NativeCharacterMotor {
         normal = V(0,1,0); barrier = .zero; carryingBody = nil
         ignoredBodies.removeAll(); avoidedColliders.removeAll()
         current = .zero; desired = .zero; lastNormals.removeAll()
+        collisionContacts.removeAll()
         contactDirection = .zero; delta = 0
     }
     /// These results belong to the most recent actual movement tick. They
@@ -112,21 +130,31 @@ final class NativeCharacterMotor {
     private func length(_ v: V) -> Double { simd_length(v) }
     private func resized(_ v: V, _ size: Double) -> V { v / (length(v) == 0 ? 1 : length(v)) * size }
 
-    private func contacts(at point: V, carrying: UInt64?) {
+    private func contacts(at point: V, carrying: UInt64?) -> [NativeCharacterSurface] {
+        var trafficSurfaces: [NativeCharacterSurface] = []
         ignoredBodies.removeAll()
         var correction = V.zero
+        var trafficNormal = V.zero, trafficDepth = 0.0
         for collider in world.intersections(center: point, halfHeight: 0.55, radius: 0.35,
                                              excludingCollider: world.walker, excludingBody: nil) {
             guard let body = collider.body, otherColliders.contains(collider.id) else { continue }
             ignoredBodies.insert(body)
             guard body != carrying,
                   let contact = world.contact(world.walker,collider.id,prediction: 0),
-                  contact.distance < 0, contact.distance >= -0.15 else { continue }
+                  contact.distance < 0 else { continue }
+            let originalTraffic = installedTrafficColliders.contains(collider.id)
+            guard originalTraffic || contact.distance >= -0.15 else { continue }
             var direction = contact.normal2
             if simd_dot(direction,point-collider.translation) < 0 { direction = -direction }
             let inward = simd_dot(desired,direction)
             if inward < 0 { desired += direction * -inward }
-            correction += direction * (0.03-contact.distance)
+            if originalTraffic {
+                trafficSurfaces.append(.init(normal: direction, body: body, point: contact.point2))
+                trafficNormal += direction
+                trafficDepth = max(trafficDepth, -contact.distance)
+            } else {
+                correction += direction * (0.03-contact.distance)
+            }
         }
         let smallCenter = point + V(0,0.225,0)
         for collider in world.intersections(center: smallCenter,halfHeight: 0.32500000000000007,radius: 0.31,
@@ -135,6 +163,16 @@ final class NativeCharacterMotor {
         }
         if length(correction) > 0.2 { correction = resized(correction,0.2) }
         desired += correction
+        if trafficDepth > 0 {
+            // Original pedestrian separation combines real contact normals and
+            // uses the deepest contact once, including overlapping hull parts.
+            let normal = trafficNormal / max(1, length(trafficNormal))
+            var distance = 1.5 * trafficDepth
+            if normal.y < -0.5 { distance = 0.75 * trafficDepth }
+            else if distance > 0.3 { distance += 0.3 * trafficDepth }
+            else if distance < 0.005 { distance += 0.005 * trafficDepth }
+            desired += normal * distance
+        }
         avoidedColliders.removeAll(); pressed.removeAll()
         var constraints: [(V,Double,UInt64,V)] = []
         for collider in world.intersections(center: point,halfHeight: 0.55,radius: 0.6,
@@ -168,13 +206,16 @@ final class NativeCharacterMotor {
                 if amount > 0 { desired += direction*amount }
             }
         }
+        return trafficSurfaces
     }
     @discardableResult
     private func move(_ value: V) -> V {
         let result = world.movement(center: current+V(0,0.225,0),desired: value,
                                    excludingColliders: avoidedColliders.union([world.walker]),
                                    excludingBodies: ignoredBodies)
-        lastNormals = result.normals; current += result.translation
+        lastNormals = result.normals
+        collisionContacts = result.contacts.isEmpty ? result.normals.map { .init(normal: $0) } : result.contacts
+        current += result.translation
         return result.translation
     }
     private func collidedHorizontally() -> Bool {
@@ -215,7 +256,8 @@ final class NativeCharacterMotor {
         else { rising = held ? 0 : Self.gravity(rising,dt,acceleration:gravityAcceleration) }
         let standing = !overridden && grounded && rising <= 0
         desired = V(displacement.x,standing ? 0 : rising*dt,displacement.z)
-        delta = dt; contacts(at: current,carrying: carrying)
+        delta = dt
+        let trafficSurfaces = contacts(at: current, carrying: carrying)
         if let carrying { ignoredBodies.insert(carrying) }
         carryingBody = carrying; barrier = .zero; propped = false
         if standing {
@@ -244,6 +286,26 @@ final class NativeCharacterMotor {
         }
         let before = current
         var moved = move(desired)
+        // A combined sweep can stall at the rounded edge of a low obstacle.
+        // Spend only the remaining ascent, from the position actually reached.
+        // The second sweep uses the same capsule, ceilings and exclusions.
+        if usesClassicJumpCollision, !overridden, !held, rising > 0,
+           moved.y < desired.y * 0.5,
+           lastNormals.contains(where: { $0.y >= 0 && $0.x * desired.x + $0.z * desired.z < -1e-6 }) {
+            let contactPosition = current
+            let sideContacts = collisionContacts
+            let sideNormals = lastNormals
+            let ascent = move(V(0, desired.y - moved.y, 0))
+            if ascent.y > 0 {
+                moved += ascent
+                collisionContacts.insert(contentsOf: sideContacts, at: 0)
+                lastNormals.insert(contentsOf: sideNormals, at: 0)
+            } else {
+                current = contactPosition
+                collisionContacts = sideContacts
+                lastNormals = sideNormals
+            }
+        }
         if standing && abs(moved.y) > 0.001 { current = before; moved = .zero }
         var wall = !standing && rising < 0 && collidedHorizontally()
         if !overridden && rising > 0 && moved.y < rising*dt*0.5 { rising = 0 }
@@ -326,6 +388,10 @@ final class NativeCharacterMotor {
             wedgedFrames = wedged ? wedgedFrames+1 : 0
             if wedgedFrames > 12 { landed = true; rising = 0; normal = V(0,1,0) }
         } else { wedgedFrames = 0 }
+        // The overlap pass skips these bodies in subsequent movement casts.
+        // Apply their surface velocities before the constraints from the final
+        // movement, so a static wall still limits a pedestrian pushed into it.
+        if !trafficSurfaces.isEmpty { collisionContacts.insert(contentsOf: trafficSurfaces, at: 0) }
         grounded = landed; world.setTranslation(world.walker,current)
         position = current+V(0,0.8,0)
     }

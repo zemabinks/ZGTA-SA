@@ -22,6 +22,7 @@ final class NativeBikeDynamics {
     private final class Wheel {
         let index: Int, radius: Double, spring: Double, length: Double, top: V, start: V
         var compression = 1.0, counts = 0.0, state = 0, tyre = 0
+        var groundVelocity = V.zero
         var point = V.zero, normal = V(0,1,0), surface = 2, material = -1
         var spin = 0.0, road = 0.0
         var front: Bool { index < 2 }
@@ -41,6 +42,10 @@ final class NativeBikeDynamics {
     private var gas = 0.0, brake = 0.0, leanAngle = 0.0, reserve = 1.0
     private var heardAccel=0.0,heardBrake=0.0,heardGrounded=0.0,heardClimb=0.0,heardLean=0.0
     private var heardHandbrake=false
+    func resetSuspensionContacts() {
+        for wheel in wheels {wheel.compression=1;wheel.counts=0;wheel.spin=0;wheel.state=0}
+        heardGrounded=0
+    }
     var heard:NativeVehicleDynamics.HeardSnapshot {.init(box:transmission.transmissionSnapshot,gear:transmission.transmissionGear,
         accel:heardAccel,brake:heardBrake,handbrake:heardHandbrake,grounded:heardGrounded,spin:0,climb:heardClimb,bike:true,lean:heardLean)}
     private var states = [0,0], drops = [0.0,0.0], slipping = false, burnout = false
@@ -56,10 +61,26 @@ final class NativeBikeDynamics {
     var rearSpin: Double { wheels[2].spin * 50 }
     private(set) var pedal = 0
     private(set) var crank = 0.0
-    var hop:Double {hopTime>0 ? -1:min(1,hopCharge/25)}
+    var hop:Double {usesClipHopTiming ? (clipHop?.signal ?? 0):hopTime>0 ? -1:min(1,hopCharge/25)}
+    var hopClipTime:Double? {clipHop?.time}
+    var hopClipWeight:Double? {clipHop?.weight}
+    private var usesClipHopTiming=false
+    private var hopAnimationDuration:Double?
+    private var clipHop:NativeBicycleHopClock?
+    /// The native owner supplies its selected original clip. Until it is
+    /// available, a configured native task cannot invent a launch callback.
+    /// Unconfigured force-only browser replays retain their existing contract.
+    func configureHopAnimation(duration:Double?) {
+        guard configuration.pedalled else{return}
+        let valid=duration.flatMap{$0.isFinite && $0>0.2 && $0<3600 ? $0:nil}
+        guard !usesClipHopTiming || valid != hopAnimationDuration else{return}
+        usesClipHopTiming=true;hopAnimationDuration=valid
+        clipHop=valid.map{NativeBicycleHopClock(duration:$0)}
+        hopCharge=0;hopTime=0
+    }
     /// Losing input ownership cancels a pending gesture, rather than releasing
     /// it as a new jump. An already launched hop keeps its timer and momentum.
-    func cancelPendingHop() {hopCharge=0}
+    func cancelPendingHop() {hopCharge=0;clipHop?.cancel()}
     private var bicycleLean = 0.0, hopCharge = 0.0, hopTime = 0.0, previouslyPedalling = false, sprintPedal = false
     private var pedalCounter = 0.0, pedalCooldown = 0.0, pedalHeld = -1.0
     var breathLeft = 1.0
@@ -152,10 +173,16 @@ final class NativeBikeDynamics {
             let effort = pedalControl(step:step,pressed:pedalling && !previouslyPedalling,held:pedalling)
             previouslyPedalling = pedalling; sprintPedal = effort>1.2 || sprintPedal && effort>1
             if !sprintPedal { restBreath(step*(1-max(0,throttle)/2)/2) }
-            if input.hop && hopTime<=0 { hopCharge = min(25,hopCharge+step) }
-            else if hopCharge>0 { hopImpulse = min(hopCharge/25,1)+1; hopCharge = 0; hopTime = 0.3 }
-            hopTime = max(0,hopTime-delta)
-            let hopping = hopCharge>0 || hopTime>0
+            let hopping:Bool
+            if usesClipHopTiming {
+                hopImpulse=clipHop?.advance(delta:delta,held:input.hop) ?? 0
+                hopping=clipHop?.suppressesPedal ?? false
+            } else {
+                if input.hop && hopTime<=0 { hopCharge = min(25,hopCharge+step) }
+                else if hopCharge>0 { hopImpulse = min(hopCharge/25,1)+1; hopCharge = 0; hopTime = 0.3 }
+                hopTime = max(0,hopTime-delta)
+                hopping = hopCharge>0 || hopTime>0
+            }
             let power = hopping || throttle < -0.05 ? 0 : pedalling || effort>0 ? 0.5+0.5*max(0,effort-1) : 0
             pedal = power>0 ? (sprintPedal ? 2 : 1) : 0
             if pedal>0 { crank += (pedal==1 ? 1.1 : 2.2)*delta }
@@ -183,7 +210,9 @@ final class NativeBikeDynamics {
         for wheel in wheels {
             if wheel.index==0 || wheel.index==2 { bump = wheel.tyre==1 && 100>floor(random()*probability) }
             let start = orientation.act(wheel.start-V(0,configuration.origin,0))+place
+            wheel.groundVelocity = .zero
             if let hit = raycast(start,-up,wheel.length) {
+                wheel.groundVelocity = hit.surfaceVelocity/50
                 wheel.point = start-up*hit.distance-place; wheel.normal = hit.normal; wheel.surface = hit.surface; wheel.material = hit.material
                 let radiusShare = 1-wheel.spring/wheel.length
                 let fraction = hit.distance/wheel.length+(bump ? 0.2*wheel.radius/wheel.length : 0)
@@ -237,7 +266,7 @@ final class NativeBikeDynamics {
             impulses[wheel.index] = force; push(normal*force,at:wheel.point)
         }
         for wheel in wheels where wheel.compression<1 {
-            oldPointSpeed[wheel.index] = speed(at:wheel.point)
+            oldPointSpeed[wheel.index] = speed(at:wheel.point)-wheel.groundVelocity
             if wheel.normal.y>0.35 { directions[wheel.index] = -wheel.normal }
         }
         for wheel in wheels where wheel.compression<1 {
@@ -257,7 +286,9 @@ final class NativeBikeDynamics {
         else { averageNormal = V(0,1,0) }
         let frontTouch = touching(0), rearTouch = touching(2), frontPoint = contactPoint(0), rearPoint = contactPoint(2)
         let forwardSpeed = simd_dot(move,forward)
-        let engine = transmission.stepTransmission(delta:delta,throttle:gas,speed:forwardSpeed,contacts:rearContact,smoothing:false)
+        if !input.engineRunning && !configuration.pedalled { gas = 0; burnout = false }
+        let requestedEngine = transmission.stepTransmission(delta:delta,throttle:gas,speed:forwardSpeed,contacts:rearContact,smoothing:false)
+        let engine = input.engineRunning || configuration.pedalled ? requestedEngine : 0
         if frontTouch && !rearTouch && nose<parameter("stoppieAng") { brake *= max(0,1-(parameter("stoppieAng")-nose)/0.15) }
         let brakeForce = transmission.transmissionBrake*brake*stepSize, frontBrake = 2*table.brakeBias, rearBrake = 2*(1-table.brakeBias)
         let frontGrip = 2*table.bias, traction = table.traction/250*0.25
@@ -285,7 +316,7 @@ final class NativeBikeDynamics {
             let wheel = lowest(0), along = Self.projected(forward*cos(steer)-right*sin(steer),on:wheel.normal)
             let across = Self.normalized(simd_cross(along,wheel.normal))
             tyre(point:frontPoint,drive:0,braking:brakeForce*frontBrake,traction:grip(wheel)*traction*frontGrip*(wheel.tyre==1 ? 0.4 : 1),
-                rear:false,onlyAxle:!rearTouch,burst:wheel.tyre==1,along:along,across:across,velocity:speed(at:frontPoint))
+                rear:false,onlyAxle:!rearTouch,burst:wheel.tyre==1,along:along,across:across,velocity:speed(at:frontPoint)-wheel.groundVelocity)
         }
         let frontLast = table.flags&8388608 != 0
         if !frontLast { frontTyre() }
@@ -297,7 +328,7 @@ final class NativeBikeDynamics {
             else if reserve<1 && gas>0.75 { share = reserve; burnoutShare = 1-reserve }
             if burnoutShare != 0 { pushTurn(rearPoint*stepSize,at:right*(-0.0007*burnoutShare*turnMass*desiredSteer)) }
             tyre(point:rearPoint,drive:engine,braking:braking*rearBrake,traction:grip(wheel)*traction*(2-frontGrip)*(wheel.tyre==1 ? 0.4 : 1)*share,
-                rear:true,onlyAxle:false,burst:wheel.tyre==1,along:along,across:across,velocity:speed(at:rearPoint))
+                rear:true,onlyAxle:false,burst:wheel.tyre==1,along:along,across:across,velocity:speed(at:rearPoint)-wheel.groundVelocity)
         }
         if burnout && states[1]==1 { reserve = max(0,reserve-0.002*stepSize) }
         else if reserve<1 { reserve = min(1,reserve+0.005*stepSize) }
@@ -346,5 +377,72 @@ final class NativeBikeDynamics {
         return Output(linearVelocity:move*50,angularVelocity:turn*50,steering:steer,rearSteering:0,gear:transmission.transmissionGear,
             gas:gas,brake:brake,burnout:burnout,wheelSpeed:abs(wheels[2].spin)*50,
             wheels:wheels.map { .init(index:$0.index,compression:$0.compression,offset:table.lower,counts:$0.counts,state:$0.state,spin:$0.spin*50,point:$0.point,normal:$0.normal,tyre:$0.tyre,surface:$0.surface) })
+    }
+}
+
+/// Fixed-step BMX association clock. Preparation seeks within the first .2s;
+/// release remaps the remaining clip and launches once at its finish callback.
+/// Physics admission still belongs to the current two axle contact counts.
+struct NativeBicycleHopClock {
+    private enum Phase {case idle,charging,releasing,fading}
+    let duration:Double
+    private var phase=Phase.idle
+    private var charge=0.0
+    private var wasHeld=false
+    private var cancelled=false
+    private(set) var time=0.0
+    private(set) var weight=0.0
+    init(duration:Double) {self.duration=duration}
+    var signal:Double {
+        switch phase {
+        case .charging:return charge/25
+        case .releasing,.fading:return cancelled ? 0:-1
+        case .idle:return 0
+        }
+    }
+    var suppressesPedal:Bool {weight>0.5}
+    mutating func cancel() {
+        wasHeld=true;charge=0;cancelled=true
+        phase=weight>0 ? .fading:.idle
+    }
+    mutating func advance(delta:Double,held:Bool)->Double {
+        guard delta.isFinite,delta>0 else{return 0}
+        let pressed=held && !wasHeld
+        defer{wasHeld=held}
+        switch phase {
+        case .idle:
+            guard pressed else{return 0}
+            beginCharge(delta:delta)
+        case .charging:
+            weight=min(1,weight+8*delta)
+            if held {charge=min(25,charge+50*delta);time=0.2*charge/25}
+            else {
+                time=0.2+(1-charge/25)*(duration-0.2)
+                phase = .releasing
+                return play(delta:delta)
+            }
+        case .releasing:
+            weight=min(1,weight+8*delta)
+            return play(delta:delta)
+        case .fading:
+            time=min(duration,time+1.5*delta)
+            weight=max(0,weight-(cancelled ? 8:4)*delta)
+            if weight<1e-10 {
+                phase = .idle;charge=0;time=0;weight=0
+                if pressed {beginCharge(delta:delta)}
+            }
+        }
+        return 0
+    }
+    private mutating func beginCharge(delta:Double) {
+        phase = .charging;cancelled=false
+        // Pressed admission and held preparation both spend the first tick.
+        charge=min(25,100*delta);time=0.2*charge/25;weight=min(1,8*delta)
+    }
+    private mutating func play(delta:Double)->Double {
+        time=min(duration,time+1.5*delta)
+        guard time>=duration else{return 0}
+        phase = .fading
+        return 1+charge/25
     }
 }

@@ -14,6 +14,7 @@ def main():
     out=ROOT/'local-only/research/traffic-session-165'/str(time.time_ns());out.mkdir(parents=True)
     names=['NativeAmbientPedestrianProtocol','NativeAmbientPedestrianPaths','NativeAmbientTrafficProtocol','NativeAmbientTrafficRoads','NativeAmbientTraffic','NativeAmbientTrafficMotion','NativeAmbientTrafficPresentation','NativeAmbientTrafficScene','NativeTrafficRiderRetention']
     files=[ROOT/'ios/App'/(n+'.swift')for n in names]
+    files.extend([ROOT/'ios/App/NativeOriginalPathQuery.swift', ROOT/'native-installer/swift/NativeOriginalZoneInitialization.swift'])
     renderer=ROOT/'ios/App/NativeWorldRenderer.swift';test=Path(__file__).with_suffix('.swift')
     inputs=[*files,renderer,test,Path(__file__).resolve()]+([args.historical_renderer.resolve()]if args.historical_renderer else[])
     frozen={str(f):hashlib.sha256(f.read_bytes()).hexdigest()for f in inputs}

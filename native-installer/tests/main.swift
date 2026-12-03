@@ -24,6 +24,40 @@ private func hash(_ url:URL)throws->String{SHA256.hash(data:try Data(contentsOf:
                 for name in malformed {
                     do{_ = try NativeISOExtraction(source:root.appendingPathComponent(name+".iso"));preconditionFailure("Malformed header accepted: \(name)")}catch{checks+=1}
                 }
+                for label in ["valid", "changed"] {
+                    let reader = try NativeISOExtraction(source: root.appendingPathComponent("stream-" + label + ".iso"))
+                    let member = reader.entries.first { $0.path.lowercased() == "models/gta3.img" }!
+                    if label == "valid" {
+                        enum Stopped: Error { case receiver }
+                        do {
+                            try reader.streamCabinetMember(member) { _ in throw Stopped.receiver }
+                            preconditionFailure("A receiver error was ignored")
+                        } catch Stopped.receiver { checks += 1 }
+                        let cancelled = try NativeISOExtraction(source: root.appendingPathComponent("stream-valid.iso"))
+                        var callbacks = 0
+                        do {
+                            try cancelled.streamCabinetMember(member) { _ in
+                                callbacks += 1
+                                cancelled.cancellation.cancel()
+                            }
+                            preconditionFailure("Cancellation from the stream receiver was ignored")
+                        } catch NativeISOExtraction.Failure.cancelled {
+                            check(callbacks == 1, "The cancelled member continued delivering chunks")
+                        }
+                    }
+                    var received = 0, firstByte: UInt8?
+                    do {
+                        try reader.streamCabinetMember(member) { bytes in
+                            if firstByte == nil { firstByte = bytes.first }
+                            received += bytes.count
+                        }
+                        check(label == "valid", "A changed tail passed the original cabinet checksum")
+                    } catch NativeISOExtraction.Failure.invalid(let message) {
+                        check(label == "changed" && message.contains("checksum"), "Unexpected stream failure")
+                    }
+                    check(firstByte == 0 && received == 128 * 1024, "The complete decompressed member was not observed")
+                    check(reader.statistics.outputBytesWritten == 0, "The verified stream wrote a staging file")
+                }
                 let missing=try NativeISOExtraction(source:root.appendingPathComponent("truncated-cabinets.iso"))
                 let entry=missing.entries.first{$0.path=="data/weapon.dat"}!,stage=root.appendingPathComponent("malformed-cabinet-stage")
                 do{try missing.extract(indices:[entry.index],to:stage);preconditionFailure("Truncated cabinet data accepted")}catch{checks+=1}

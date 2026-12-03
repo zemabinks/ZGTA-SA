@@ -142,6 +142,24 @@ private func cBoundaryTests() throws -> Int {
         try check(abs(ray(world,SIMD3(0,0,1),SIMD3(1,0,0),6)!.distance-3.85) < 0.001,"attached box follows body")
         try check(owner.motion(entityID: 2)!.linearVelocity.x > 59,"actual kinematic velocity exposed")
 
+        let sheetBox = COL.Box(minimum: SIMD3(0,-1,0), maximum: SIMD3(0,1,2), surface: surface(34,piece: 5))
+        let sheet = try owner.insert(.init(id: 3, model: authored(boxes: [sheetBox]),
+            transform: .init(position: SIMD3(11,0,0))))
+        try check(world.step(), "planar box step")
+        let sheetID = owner.colliderIDs(for: sheet)![0]
+        let nearSheet = ray(world, SIMD3(8,0,1), SIMD3(1,0,0), 6)!
+        let farSheet = ray(world, SIMD3(15,0,1), SIMD3(-1,0,0), 6)!
+        try check(nearSheet.collider == sheetID && farSheet.collider == sheetID &&
+                  abs(nearSheet.distance-3) < 0.0001 && abs(farSheet.distance-4) < 0.0001, "planar box surface on both sides")
+        try check(nearSheet.material == 34 && nearSheet.surface == 134 &&
+                  owner.metadata(collider: sheetID, triangle: nearSheet.triangle)?.primitive == .box(0) &&
+                  owner.metadata(collider: sheetID)?.piece == 5, "planar box retains authored material, ordinal and piece")
+        try check(ray(world, SIMD3(8,1.1,1), SIMD3(1,0,0), 6) == nil, "planar box has no out-of-bounds extension")
+        try check(owner.meshFaceCount == 4 && owner.meshVertexCount == 8, "planar box resources counted")
+        try check(owner.remove(sheet) && owner.meshFaceCount == 2, "planar box resources restored")
+        let line = COL.Box(minimum: .zero, maximum: SIMD3(0,0,2), surface: surface(34))
+        try rejects("line box has no surface") { _ = try owner.insert(.init(id: 3, model: authored(boxes: [line]))) }
+
         guard let movingWorld = SwiftRapierWorld() else { throw WorldTestFailure.check("moving world") }
         let moving = try CW(world: movingWorld)
         let platform = try moving.insert(.init(id: 50,model: authored(floorMesh())))

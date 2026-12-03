@@ -16,6 +16,55 @@ enum NativeSAMPCombatSync {
         var cameraFOV:Float{Float(zoom)/63*35+35}
         var aspect:Float{Float(aspectRatio)/255+1}
     }
+    /// The renderer stores vertical degrees derived from the original 4:3
+    /// camera FOV. The wire stores that original zoom in six bits and the
+    /// actual viewport aspect in a separate byte.
+    static func captureAim(mode: UInt8, eye: SIMD3<Float>, target: SIMD3<Float>,
+                           lookPitch: Float, verticalFOV: Float, aspect: Double,
+                           clip: Int, reloading: Bool) -> Aim? {
+        guard finite(eye), finite(target), lookPitch.isFinite, (-Float.pi...Float.pi).contains(lookPitch),
+              verticalFOV.isFinite, verticalFOV > 0, verticalFOV < 180,
+              aspect.isFinite, aspect > 0, clip >= 0 else { return nil }
+        let view = target - eye
+        let length = sqrt(lengthSquared(view))
+        guard length.isFinite, length > 0.000001 else { return nil }
+        let originalFOV = 2 * atan(tan(Double(verticalFOV) * .pi / 360) / 0.75) * 180 / .pi
+        let zoom = UInt8((max(0, min(1, (originalFOV - 35) / 35)) * 63).rounded())
+        let ratio = UInt8((max(0, min(1, aspect - 1)) * 255).rounded())
+        return Aim(cameraMode: mode, front: SIMD3<Float>(SIMD3<Double>(view) / length), position: eye,
+                   aimZ: lookPitch, zoom: zoom, weaponState: reloading ? 3 : UInt8(min(2, clip)),
+                   aspectRatio: ratio)
+    }
+
+    /// Resend unchanged aim periodically so a newly streamed peer can see a
+    /// stationary player. Transport sequencing handles stale aim packets.
+    final class AimSender {
+        private var generation: UInt64?
+        private var previous: Aim?
+        private var nextSample = -Double.infinity
+        private var lastSent = -Double.infinity
+
+        func reset() {
+            generation = nil
+            previous = nil
+            nextSample = -.infinity
+            lastSent = -.infinity
+        }
+
+        func update(now: Double, session: UInt64, milliseconds: Int,
+                    sample: () -> Aim?, send: (Data) -> Bool) {
+            guard now.isFinite else { return }
+            if generation != session { reset(); generation = session }
+            guard now >= nextSample else { return }
+            nextSample = now + Double(max(10, min(1000, milliseconds))) / 1000
+            guard let value = sample(), value != previous || now - lastSent >= 1,
+                  let packet = try? NativeSAMPCombatSync.aim(value),
+                  send(packet), generation == session else { return }
+            previous = value
+            lastSent = now
+        }
+    }
+
     enum HitType:UInt8 {case none=0,player=1,vehicle=2,object=3,playerObject=4}
     struct Bullet:Equatable {
         var hitType:HitType

@@ -47,7 +47,11 @@ def main():
     stream=block(emit[start:],'let candidates=')
     instant=block(emit[emit.index('let candidates=renderer.livingRemotePlayers.map',start+len(stream)):],'let candidates=')
     legacy=paths[7].read_text();adapter=paths[8].read_text()
-    assert 'player.receivedAt=ProcessInfo.processInfo.systemUptime;players[id]=player;publishedPlayers()' in legacy
+    legacy_foot = block(legacy, '    private func remoteFoot(')
+    receipt = legacy_foot.index('player.receivedAt=ProcessInfo.processInfo.systemUptime')
+    stored = legacy_foot.index('players.updateValue(player, forKey: id)')
+    published = legacy_foot.index('publishAfterLeavingCab(formerCab)')
+    assert receipt < stored < published
     assert 'packetReceivedAt:p.receivedAt' in adapter
     harness=Path(__file__).with_suffix('.swift').read_text()
     for key,value in {'COMMON':common,'ACTUAL_PACKET':packet,'ACTUAL_SCENE':scene,'ACTUAL_DRAW':draw,'ACTUAL_HOOKUP':hookup,'ACTUAL_MELEE':candidate,'ACTUAL_STREAM':stream,'ACTUAL_INSTANT':instant}.items():

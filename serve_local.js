@@ -282,6 +282,9 @@ function serve(req, res) {
   }
   // Prepared resource manifests/blobs retain the normal Host/Origin/join gate.
   if (preparedResources.matches(pathname)) {preparedResources.handle(req,res,pathname);return;}
+  if (SELFHOST && pathname==='/game/native/traffic-occupants.json' && localGame.traffic?.occupants) {
+    return localGame.trafficOccupantCatalog(req,res);
+  }
   // Reserved native stock routes always resolve locally, after access checks.
   // An unprepared checkout must never fetch these resources from the live site.
   if (stockNative.matches(pathname, req.url)) {

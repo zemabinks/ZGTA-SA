@@ -71,6 +71,53 @@ enum NativeSAMPProtocol {
             if value&0xf0==0{bit(true);bytes(Data([UInt8(truncatingIfNeeded:value)]),bits:4,right:true)}else{bit(false);integer(value,size:1)}
         }
     }
+    // The server initializes every player with eleven maxed weapon skill stats.
+    // open.mp player_impl.hpp (2b4a69dd), SDK values.hpp (08cc69a3).
+    static let defaultWeaponSkills = [UInt16](repeating: 999, count: 11)
+
+    struct WeaponSkillUpdate {
+        let player: UInt16
+        let index: Int
+        let level: UInt16
+
+        init(reading reader: inout Reader) throws {
+            guard reader.remaining == 64 else { throw Error.invalid }
+            let id = UInt16(try reader.integer(2))
+            let index = Int(try reader.integer(4))
+            let level = UInt16(try reader.integer(2))
+            guard id != .max, defaultWeaponSkills.indices.contains(index) else { throw Error.invalid }
+            self.player = id
+            self.index = index
+            self.level = min(999, level)
+        }
+    }
+
+    // open.mp Shared/NetCode/core.hpp: RPC89 = uint16 player + uint8 style.
+    static func validFightingStyle(_ style:UInt8)->Bool {[4,5,6,7,15,16].contains(style)}
+    struct FightingStyleUpdate {
+        let player:UInt16,style:UInt8
+        init(reading reader:inout Reader)throws {
+            guard reader.remaining==24 else{throw Error.invalid}
+            let player=UInt16(try reader.integer(2)),style=UInt8(try reader.integer(1))
+            guard player != .max,validFightingStyle(style)else{throw Error.invalid}
+            self.player=player;self.style=style
+        }
+    }
+    struct StreamCombat {
+        let style:UInt8,skills:[UInt16]
+        init(reading reader:inout Reader)throws {
+            if reader.remaining==0 {style=4;skills=defaultWeaponSkills;return}
+            guard reader.remaining==8+16*defaultWeaponSkills.count else{throw Error.invalid}
+            let style=UInt8(try reader.integer(1))
+            guard validFightingStyle(style)else{throw Error.invalid}
+            let skills=try defaultWeaponSkills.indices.map{_ in min(999,UInt16(try reader.integer(2)))}
+            self.style=style;self.skills=skills
+        }
+    }
+    static func streamWeaponSkills(_ reader:inout Reader)throws->[UInt16] {
+        try StreamCombat(reading:&reader).skills
+    }
+
     struct RPC {let id: UInt8;let data:Data;let bits:Int}
     static func rpc(_ id: UInt8, _ payload: Writer = Writer()) -> Data {
         var w=Writer();w.integer(20,size:1);w.integer(UInt32(id),size:1);w.compressed(UInt32(payload.bits));w.bytes(payload.data,bits:payload.bits);return w.data
@@ -104,6 +151,79 @@ enum NativeSAMPProtocol {
               (1...64).contains(identity.count),identity.allSatisfy({(48...57).contains($0)||(65...70).contains($0)})else{throw Error.invalid}
         var w=Writer();w.integer(version.number,size:4);w.integer(1,size:1);w.text8(name);w.integer(challenge^version.number,size:4);w.text8(identity);w.text8(Data(version.rawValue.utf8));return rpc(25,w)
     }
+    struct WeaponSlot: Equatable {
+        let id: Int
+        let ammo: Int
+    }
+
+    /// Packet 204 has two target IDs followed by slot records until EOF.
+    /// open.mp Shared/NetCode/core.hpp, PlayerWeaponsUpdate.
+    static func weaponUpdate(_ slots: [Int: WeaponSlot], targetPlayer: UInt16?, targetActor: UInt16?) throws -> Data {
+        guard slots.count <= 13 else { throw Error.invalid }
+        var writer = Writer()
+        writer.integer(204, size: 1)
+        writer.integer(UInt32(targetPlayer ?? .max), size: 2)
+        writer.integer(UInt32(targetActor ?? .max), size: 2)
+        for (index, item) in slots.sorted(by: { $0.key < $1.key }) {
+            guard (0..<13).contains(index), (0...46).contains(item.id),
+                  let ammo = UInt16(exactly: item.ammo), item.id != 0 || ammo == 0 else { throw Error.invalid }
+            writer.integer(UInt32(index), size: 1)
+            writer.integer(UInt32(item.id), size: 1)
+            writer.integer(UInt32(ammo), size: 2)
+        }
+        return writer.data
+    }
+
+    /// On-foot animation indices from open.mp's animation list. These three
+    /// associations identify airborne ped movement even at the apex of a jump.
+    enum AirAnimation: UInt16 {
+        case fall = 1130, glide = 1132, jump = 1195
+
+        var clip: String {
+            switch self {
+            case .fall: return "ped/fall_fall/h/0"
+            case .glide: return "ped/fall_glide/l/1"
+            case .jump: return "ped/jump_glide/l/1"
+            }
+        }
+
+        init?(clip: String?) {
+            switch clip {
+            case Self.fall.clip: self = .fall
+            case Self.glide.clip: self = .glide
+            case Self.jump.clip: self = .jump
+            default: return nil
+            }
+        }
+    }
+
+    /// Legacy offsets are world-axis differences from the vehicle model root.
+    /// open.mp core.hpp foot sync and NPC/npc.cpp both use vehicle position + offset.
+    struct FootSupport: Equatable {
+        let id: UInt16
+        let offset: SIMD3<Float>
+        var vehicleID: UInt16? { (1..<2000).contains(id) ? id : nil }
+
+        func root(vehicleRoot: SIMD3<Float>) -> SIMD3<Float>? {
+            let result = vehicleRoot + offset
+            return result.x.isFinite && result.y.isFinite && result.z.isFinite ? result : nil
+        }
+    }
+
+    /// Parse the entire optional tail before committing a new live player pose.
+    static func footExtras(from reader: inout Reader) throws -> (animation: (id: UInt16, flags: UInt16), support: FootSupport?) {
+        let support: FootSupport?
+        if try reader.bit() {
+            support = FootSupport(id: UInt16(try reader.integer(2)), offset: try reader.vector())
+        } else {
+            support = nil
+        }
+        let animation: (UInt16, UInt16)
+        if try reader.bit() { animation = (UInt16(try reader.integer(2)), UInt16(try reader.integer(2))) }
+        else { animation = (0, 0) }
+        return (animation, support)
+    }
+
     struct Foot {
         var position: SIMD3<Float>;var heading: Float;var velocity=SIMD3<Float>.zero
         var health:UInt8=100,armour:UInt8=0,weapon:UInt8=0,action:UInt8=0
@@ -111,12 +231,12 @@ enum NativeSAMPProtocol {
         var keys:UInt16=0,lr:Int16=0,ud:Int16=0,animation:UInt16=0,animationFlags:UInt16=0
         var support:UInt16=0,supportOffset=SIMD3<Float>.zero
     }
-    /// GTA/native heading grows clockwise from north; SA-MP's Z quaternion
-    /// grows counter-clockwise. Convert once at this transport boundary.
+    /// Native heading grows clockwise from north. The GTA wire quaternion is
+    /// the inverse physical rotation, so its Z component has this same sign.
     static func onFoot(_ frame:Foot)throws->Data {
         guard [frame.position,frame.velocity,frame.supportOffset].allSatisfy({$0.x.isFinite && $0.y.isFinite && $0.z.isFinite}),frame.heading.isFinite,frame.weapon<=46,frame.specialKeys<=3 else{throw Error.invalid}
         var w=Writer();w.integer(207,size:1);w.integer(UInt32(UInt16(bitPattern:frame.lr)),size:2);w.integer(UInt32(UInt16(bitPattern:frame.ud)),size:2);w.integer(UInt32(frame.keys),size:2);w.vector(frame.position)
-        w.float(cos(frame.heading/2));w.float(0);w.float(0);w.float(-sin(frame.heading/2))
+        w.float(cos(frame.heading/2));w.float(0);w.float(0);w.float(sin(frame.heading/2))
         for value in [frame.health,frame.armour,frame.weapon | (frame.specialKeys << 6),frame.action]{w.integer(UInt32(value),size:1)}
         w.vector(frame.velocity);w.vector(frame.supportOffset);w.integer(UInt32(frame.support),size:2);w.integer(UInt32(frame.animation),size:2);w.integer(UInt32(frame.animationFlags),size:2);return w.data
     }
@@ -136,14 +256,17 @@ enum NativeSAMPProtocol {
     struct Introduction {
         let id:UInt16;let classes:Int;let hour:Int;let weather:Int;let gravity:Float
         var footMilliseconds=30,carMilliseconds=30,weaponMilliseconds=30
+        var manualVehicleEngineAndLights = false
     }
     static func introduction(_ r:inout Reader)throws->Introduction {
         for _ in 0..<4{_=try r.bit()};_=try r.float();_=try r.bit();_=try r.float()
-        for _ in 0..<3{_=try r.bit()};let classes=Int(try r.integer(4)),id=UInt16(try r.integer(2))
+        for _ in 0..<2{_=try r.bit()};let manual=try r.bit()
+        let classes=Int(try r.integer(4)),id=UInt16(try r.integer(2))
         guard classes<=10000 else{throw Error.invalid};_=try r.bit();_=try r.integer(4)
         let hour=Int(try r.integer(1)),weather=Int(try r.integer(1)),gravity=try r.float()
         guard hour<24 else{throw Error.invalid}
         var result=Introduction(id:id,classes:classes,hour:hour,weather:weather,gravity:gravity)
+        result.manualVehicleEngineAndLights = manual
         if r.remaining>7 {
             _=try r.bit();_=try r.integer(4);_=try r.bit()
             func interval(_ value:UInt32)->Int{value==0 ? 30:max(10,min(1000,Int(value)))}
@@ -155,22 +278,177 @@ enum NativeSAMPProtocol {
         for _ in 0..<4{_=try r.bit()};_=try r.float();_=try r.bit();_=try r.float()
         for _ in 0..<3{_=try r.bit()};_=try r.integer(4);return UInt16(try r.integer(2))
     }
-    /// Convert a GTA Z-up quaternion (w,x,y,z) into the native renderer's
-    /// YXZ presentation angles. Preserve full vehicle pitch/roll over the wire.
+    /// GTA stores the inverse physical quaternion (open.mp-sdk gtaquat.hpp).
+    /// Conjugate before the Z-up -> Y-up basis change and YXZ decomposition.
     static func nativeAngles(_ gta:SIMD4<Float>)->(heading:Float,pitch:Float,roll:Float){
-        let w=Double(gta.x),x=Double(gta.y),y=Double(gta.w),z = -Double(gta.z)
+        let w=Double(gta.x),x = -Double(gta.y),y = -Double(gta.w),z=Double(gta.z)
         let m23=2*(y*z-w*x),pitch=asin(-min(1,max(-1,m23)))
         if abs(m23)<0.9999999 {
             return(-Float(atan2(2*(x*z+w*y),1-2*(x*x+y*y))),Float(pitch),-Float(atan2(2*(x*y+w*z),1-2*(x*x+z*z))))
         }
         return(-Float(atan2(-2*(x*z-w*y),1-2*(y*y+z*z))),Float(pitch),0)
     }
+    /// The final four bytes of driver sync are a vehicle-specific union.
+    /// On aircraft with retractable gear the separate landing gear byte is 1 when raised.
+    static let retractableAircraft: Set<Int> = [476, 519, 520, 553, 577, 592]
+
+    static func flightKit(model: Int, gearRaised: Bool, thrust: UInt32, previous: [Float]?) -> [Float]? {
+        guard retractableAircraft.contains(model) else { return nil }
+        var kit = [Float](repeating: 0, count: 7)
+        if model == 520 {
+            // Preserve the last displayable angle when a third-party peer sends
+            // a packed value outside the supported open.mp reactor range.
+            kit[5] = thrust <= 5000 ? Float(thrust) / 5000 : previous.flatMap { $0.indices.contains(5) ? $0[5] : nil } ?? 1
+        }
+        kit[6] = gearRaised ? 1 : 0
+        return kit
+    }
+
+    struct SteeringSample {
+        let start: Float
+        let target: Float
+        let changedAt: Double
+
+        func value(at time: Double) -> Float {
+            // The local solver closes one fifth of the remaining gap per 20 ms tick.
+            let remaining = Float(pow(0.8, max(0, time - changedAt) * 50))
+            return target + (start - target) * remaining
+        }
+
+        func updating(to input: Float, at time: Double) -> Self {
+            if target == input { return self }
+            return Self(start: value(at: time), target: input, changedAt: time)
+        }
+    }
+
+    /// Legacy vehicle damage masks from open.mp Shared/NetCode/vehicle.hpp.
+    /// RPC24 uses signed byte states: -1 leaves a parameter unspecified.
+    /// The field order is documented by open.mp Shared/NetCode/vehicle.hpp.
+    struct VehicleParameters: Equatable {
+        var engine: Bool?, lights: Bool?, alarm: Bool?, locked: Bool?
+        var bonnet: Bool?, boot: Bool?, objective: Bool?, siren: Bool?
+        private(set) var doors: [Bool?] = Array(repeating: nil, count: 4)
+        private(set) var windows: [Bool?] = Array(repeating: nil, count: 4)
+        var nativeDoors: [Bool?] { [bonnet, boot] + doors }
+
+        func applying(_ update: Self) -> Self {
+            // Unspecified bytes do not issue an actuator change. A new
+            // vehicle stream creates a fresh parameter owner instead.
+            var value = self
+            value.engine = update.engine ?? engine; value.lights = update.lights ?? lights
+            value.alarm = update.alarm ?? alarm; value.locked = update.locked ?? locked
+            value.bonnet = update.bonnet ?? bonnet; value.boot = update.boot ?? boot
+            value.objective = update.objective ?? objective; value.siren = update.siren ?? siren
+            for index in 0..<4 {
+                value.doors[index] = update.doors[index] ?? doors[index]
+                value.windows[index] = update.windows[index] ?? windows[index]
+            }
+            return value
+        }
+
+        static func read(from reader: inout Reader) throws -> Self {
+            var flags: [Bool?] = []
+            for _ in 0..<16 {
+                switch try reader.integer(1) {
+                case 0: flags.append(false)
+                case 1: flags.append(true)
+                case 255: flags.append(nil)
+                default: throw Error.invalid
+                }
+            }
+            var value = Self()
+            value.engine = flags[0]; value.lights = flags[1]
+            value.alarm = flags[2]; value.locked = flags[3]
+            value.bonnet = flags[4]; value.boot = flags[5]
+            value.objective = flags[6]; value.siren = flags[7]
+            value.doors = Array(flags[8..<12]); value.windows = Array(flags[12..<16])
+            return value
+        }
+    }
+
+    struct VehicleDamage: Equatable {
+        var panels: UInt32 = 0
+        var doors: UInt32 = 0
+        var lights: UInt8 = 0
+        var tyres: UInt8 = 0
+
+        static func read(from reader: inout Reader) throws -> Self {
+            let panels = try reader.integer(4), doors = try reader.integer(4)
+            let lights = UInt8(try reader.integer(1)), tyres = UInt8(try reader.integer(1))
+            return Self(panels: panels, doors: doors, lights: lights, tyres: tyres)
+        }
+
+        init(panels: UInt32 = 0, doors: UInt32 = 0, lights: UInt8 = 0, tyres: UInt8 = 0) {
+            self.panels = panels
+            self.doors = doors
+            self.lights = lights
+            self.tyres = tyres
+        }
+
+        init?(nativeAppearance: String, previous: Self) {
+            let bytes = Array(nativeAppearance.utf8)
+            guard bytes.count == 19, bytes.allSatisfy({ (48...52).contains($0) }) else { return nil }
+            self = previous
+            let values = bytes.map { UInt32($0 - 48) }
+            let oldValues = previous.nativeAppearance.utf8.map { UInt32($0 - 48) }
+            // Unchanged native slots retain precise stock states and unsupported mask bits.
+            for index in 0..<4 where values[index] != oldValues[index] {
+                let value = values[index], look = value >= 3 ? value - 3 : value
+                let damaged: UInt32 = look == 1 ? 2 : 0
+                let state: UInt32 = look == 2 ? 4 : damaged | (value >= 3 ? 1 : 0)
+                let shift = index * 8
+                doors = (doors & ~(UInt32(7) << shift)) | (state << shift)
+            }
+            for (panel, part) in [(0,6),(1,7),(4,8),(5,9),(6,10)] where values[part] != oldValues[part] {
+                let look = values[part]
+                let damaged: UInt32 = look == 1 || look == 4 ? 1 : 0
+                let state: UInt32 = look == 2 ? 3 : damaged
+                let shift = panel * 4
+                panels = (panels & ~(UInt32(15) << shift)) | (state << shift)
+            }
+            lights &= ~UInt8(69)
+            if values[11] == 1 { lights |= 1 }
+            if values[12] == 1 { lights |= 4 }
+            if values[13] == 1 || values[14] == 1 { lights |= 64 }
+            tyres &= ~UInt8(15)
+            for (index, bit) in [3,2,1,0].enumerated() where values[15 + index] > 0 { tyres |= 1 << bit }
+        }
+
+        var nativeAppearance: String {
+            var parts = [Int](repeating: 0, count: 11)
+            for door in 0..<4 {
+                let state = Int((doors >> (door * 8)) & 7)
+                let look = state & 4 != 0 ? 2 : state & 2 != 0 ? 1 : 0
+                parts[door] = look == 2 ? 2 : look + (state & 1 != 0 ? 3 : 0)
+            }
+            // Native draw slots cover front wings, windscreen and both bumpers.
+            for (panel, part) in [(0,6),(1,7),(4,8),(5,9),(6,10)] {
+                let state = (panels >> (panel * 4)) & 15
+                parts[part] = state == 3 ? 2 : state > 0 ? 1 : 0
+            }
+            let lamps = [lights & 1, (lights >> 2) & 1, (lights >> 6) & 1, (lights >> 6) & 1].map(Int.init)
+            let wheels = [3,2,1,0].map { Int((tyres >> $0) & 1) }
+            return (parts + lamps + wheels).map(String.init).joined()
+        }
+    }
+
     struct Car {
         var id:UInt16;var position:SIMD3<Float>;var quaternion:SIMD4<Float>
         var velocity=SIMD3<Float>.zero;var health:Float=1000
         var playerHealth:UInt8=100,armour:UInt8=0,weapon:UInt8=0,siren:UInt8=0,gear:UInt8=0
         var specialKeys:UInt8=0
         var lr:Int16=0,ud:Int16=0,keys:UInt16=0,trailer:UInt16=0;var trainSpeed:Float=0
+        var hydraThrust: UInt32?
+
+        mutating func applyFlightKit(_ kit: [NSNumber]?, model: Int) {
+            gear = 0
+            hydraThrust = nil
+            guard NativeSAMPProtocol.retractableAircraft.contains(model) else { return }
+            gear = kit.flatMap { $0.indices.contains(6) ? $0[6].doubleValue : nil } == 1 ? 1 : 0
+            guard model == 520 else { return }
+            let tilt = kit.flatMap { $0.indices.contains(5) ? $0[5].doubleValue : nil } ?? 1
+            hydraThrust = tilt.isFinite ? UInt32((min(1, max(0, tilt)) * 5000).rounded()) : 5000
+        }
     }
     static func car(_ frame:Car)throws->Data {
         guard frame.id>0,frame.health.isFinite,frame.trainSpeed.isFinite,frame.weapon<=46,frame.specialKeys<=3,
@@ -181,8 +459,108 @@ enum NativeSAMPProtocol {
         for v in [frame.quaternion.x,frame.quaternion.y,frame.quaternion.z,frame.quaternion.w]{w.float(v)}
         w.vector(frame.position);w.vector(frame.velocity);w.float(frame.health)
         for v in [frame.playerHealth,frame.armour,frame.weapon | (frame.specialKeys << 6),frame.siren,frame.gear]{w.integer(UInt32(v),size:1)}
-        w.integer(UInt32(frame.trailer),size:2);w.float(frame.trainSpeed);return w.data
+        w.integer(UInt32(frame.trailer),size:2)
+        w.integer(frame.hydraThrust ?? frame.trainSpeed.bitPattern,size:4)
+        return w.data
     }
+    /// Packet 210 carries an uncompressed GTA quaternion in w,x,y,z order.
+    /// Only a server broadcast includes the sending player's ID.
+    struct Trailer {
+        let id: UInt16
+        var position: SIMD3<Float>
+        let rotation: SIMD4<Float>
+        let velocity: SIMD3<Float>
+        let angularVelocity: SIMD3<Float>
+
+        var valid: Bool {
+            let norm = rotation.x*rotation.x + rotation.y*rotation.y + rotation.z*rotation.z + rotation.w*rotation.w
+            return id > 0 && id != UInt16.max && norm.isFinite && abs(norm - 1) < 0.01 &&
+                [position, velocity, angularVelocity].allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite }
+        }
+    }
+
+    static func trailer(_ frame: Trailer) throws -> Data {
+        guard frame.valid else { throw Error.invalid }
+        var w = Writer()
+        w.integer(210, size: 1)
+        w.integer(UInt32(frame.id), size: 2)
+        w.vector(frame.position)
+        for component in [frame.rotation.x, frame.rotation.y, frame.rotation.z, frame.rotation.w] { w.float(component) }
+        w.vector(frame.velocity)
+        w.vector(frame.angularVelocity)
+        return w.data
+    }
+
+    static func remoteTrailer(_ data: Data) throws -> (player: UInt16, frame: Trailer) {
+        var r = try Reader(data)
+        guard try r.integer(1) == 210 else { throw Error.invalid }
+        let player = UInt16(try r.integer(2)), id = UInt16(try r.integer(2))
+        let position = try r.vector(), rotation = try SIMD4(r.float(), r.float(), r.float(), r.float())
+        let frame = try Trailer(id: id, position: position, rotation: rotation, velocity: r.vector(), angularVelocity: r.vector())
+        guard frame.valid, r.remaining == 0 else { throw Error.invalid }
+        return (player, frame)
+    }
+
+    struct RemotePassenger {
+        let playerID: UInt16
+        let vehicleID: UInt16
+        let seat: Int
+        let health: Int
+        let armour: Int
+        let weapon: Int
+        let position: SIMD3<Float>
+        var driveBy = false
+        var cuffed = false
+        var keys: UInt16 = 0
+        var axes = SIMD2<Int16>.zero
+        var specialKeys: UInt8 = 0
+    }
+
+    static func passenger(vehicleID: UInt16, seat: Int, position: SIMD3<Float>,
+                          health: UInt8, armour: UInt8, weapon: Int = 0, driveBy: Bool = false,
+                          cuffed: Bool = false, keys: UInt16 = 0, lr: Int16 = 0, ud: Int16 = 0,
+                          specialKeys: UInt8 = 0) throws -> Data {
+        guard vehicleID > 0, (1...63).contains(seat),
+              (0...46).contains(weapon), specialKeys <= 3,
+              (-128...128).contains(lr), (-128...128).contains(ud),
+              [position.x, position.y, position.z].allSatisfy(\.isFinite) else { throw Error.invalid }
+        var writer = Writer()
+        writer.integer(211, size: 1)
+        writer.integer(UInt32(vehicleID), size: 2)
+        let flags = UInt32(seat) | (driveBy ? 0x40 : 0) | (cuffed ? 0x80 : 0) |
+            UInt32(weapon) << 8 | UInt32(specialKeys) << 14
+        writer.integer(flags, size: 2)
+        writer.integer(UInt32(health), size: 1)
+        writer.integer(UInt32(armour), size: 1)
+        writer.integer(UInt32(UInt16(bitPattern: lr)), size: 2)
+        writer.integer(UInt32(UInt16(bitPattern: ud)), size: 2)
+        writer.integer(UInt32(keys), size: 2)
+        writer.vector(position)
+        return writer.data
+    }
+
+    /// Server broadcast layout from open.mp v1.6.7.3218 Shared/NetCode/vehicle.hpp.
+    static func remotePassenger(_ data: Data) throws -> RemotePassenger {
+        var reader = try Reader(data)
+        guard try reader.integer(1) == 211 else { throw Error.unsupported }
+        let playerID = UInt16(try reader.integer(2))
+        let vehicleID = UInt16(try reader.integer(2))
+        let flags = try reader.integer(2)
+        let seat = Int(flags & 0x3f)
+        guard vehicleID > 0, seat > 0 else { throw Error.invalid }
+        let health = Int(try reader.integer(1))
+        let armour = Int(try reader.integer(1))
+        let lr = Int16(bitPattern: UInt16(try reader.integer(2)))
+        let ud = Int16(bitPattern: UInt16(try reader.integer(2)))
+        let keys = UInt16(try reader.integer(2))
+        let position = try reader.vector()
+        guard reader.remaining == 0 else { throw Error.invalid }
+        return RemotePassenger(playerID: playerID, vehicleID: vehicleID, seat: seat,
+                               health: health, armour: armour, weapon: Int((flags >> 8) & 0x3f),
+                               position: position, driveBy: flags & 0x40 != 0, cuffed: flags & 0x80 != 0,
+                               keys: keys, axes: SIMD2(lr, ud), specialKeys: UInt8(flags >> 14))
+    }
+
     static func bullet(weapon:Int,origin:SIMD3<Float>,hit:SIMD3<Float>,target:UInt16?,offset:SIMD3<Float> = .zero)throws->Data{
         guard (0...46).contains(weapon),[origin,hit,offset].allSatisfy({$0.x.isFinite && $0.y.isFinite && $0.z.isFinite})else{throw Error.invalid}
         var w=Writer();w.integer(206,size:1);w.integer(target == nil ? 0:1,size:1);w.integer(UInt32(target ?? 65535),size:2)

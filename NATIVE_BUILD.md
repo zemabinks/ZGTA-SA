@@ -104,6 +104,31 @@ links the real C ABI against their SDKs. Cached libraries alone do not establish
 server interoperability. See [server compatibility](docs/development/SERVER_COMPATIBILITY.md)
 for the separately verified join/gameplay boundaries.
 
+### Install original resources from Files
+
+Open **Game → Game Files → Install from Original ISO** in the native app.
+Choose the playable installation action and select a compatible original
+San Andreas PC installer ISO in Files. The app extracts and validates the
+cabinet and game archives on the device. Allow space for the temporary archives
+and the verified installation. Then open **Play Offline** from Game
+Files. Once installation succeeds, the saved world can reopen without the ISO
+or a Mac asset server.
+
+For SA-MP resources, import a locally supplied folder containing
+`SAMP.ide`, `SAMP.img` and `SAMPCOL.img`. **Add SA-MP Retail Textures From ISO**
+installs dictionaries the add-on references from the original disc. Use
+**Join SA-MP / open.mp** for compatible servers. Multiplayer requires a
+reachable server.
+
+The placement regression can run with generated fixtures. The regional
+import regression can also use a compatible disc and its matching local world
+archive. Keep game inputs and generated resources outside the tracked sources.
+
+```sh
+python3 tests/resources/smoke_native_world_placement.py
+python3 tests/resources/smoke_native_iso_region.py /path/to/disc.iso /path/to/models/gta3.img
+```
+
 Mac server launchers prepare runtime data separately with
 `prepare_native_runtime.sh`; game assets remain under local-only.
 

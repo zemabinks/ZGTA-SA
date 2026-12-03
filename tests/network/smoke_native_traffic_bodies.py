@@ -2,14 +2,29 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Actual Rapier traffic chassis ownership, model lifetime and rendering basis."""
 from pathlib import Path
+import sys
+
 import hashlib,json,os,platform,subprocess,time
 ROOT=Path(__file__).resolve().parents[2]
 def main():
-    os.setpriority(os.PRIO_PROCESS,0,15)
+    try:
+        os.setpriority(os.PRIO_PROCESS,0,15)
+    except PermissionError:
+        pass
     out=ROOT/'local-only/research/traffic-bodies-164'/str(time.time_ns());out.mkdir(parents=True)
-    files=[ROOT/'ios/App'/f'{name}.swift'for name in ['SwiftRapierWorld','NativeAmbientTrafficBodies']]+[Path(__file__).with_suffix('.swift')]
+    sys.path.insert(0,str(ROOT))
+    from tests.movement.smoke_native_climb_runtime import function
+    renderer=(ROOT/'ios/App/NativeWorldRenderer.swift').read_text()
+    source=Path(__file__).with_suffix('.swift').read_text()
+    placement=function(renderer,'private func placeInstalledPlayer(')
+    transition=function(placement,'if installedOffline, room != nil { retireInstalledStreetTraffic()')
+    assert placement.index('section.activateInterior(room,') < placement.index(transition)
+    assert 'if installedOffline && installedGameplayArea != 0 { return }' in function(renderer,'func advanceAmbientTraffic(')
+    probe=out/'main.swift'
+    probe.write_text(source.replace('// RETIRE_STREET',function(renderer,'private func retireInstalledStreetTraffic(')).replace('// ACCEPTED_ROOM',transition))
+    files=[ROOT/'ios/App'/f'{name}.swift'for name in ['SwiftRapierWorld','NativeAmbientTrafficBodies']]+[probe]
     library=ROOT/'local-only/native-physics'/('macos-'+platform.machine())/'libzgtasa_native_physics.a'
-    inputs=[*files,library,Path(__file__).resolve()];frozen={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in inputs}
+    inputs=[*files,ROOT/'ios/App/NativeWorldRenderer.swift',Path(__file__).with_suffix('.swift'),library,Path(__file__).resolve()];frozen={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in inputs}
     report=dict(status='RUNNING',sourceHashes=frozen,scope=__doc__)
     def save():
         (out/'report.json').write_text(json.dumps(report,indent=2)+'\n')

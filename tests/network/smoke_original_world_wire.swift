@@ -33,23 +33,16 @@ func strictDefault(){
 func negotiatedDefault(){
  print("WIRE negotiated default population phase");fflush(stdout)
  let client=NativeMultiplayerClient(server:server);clients.append(client)
- var kinds:[Int]=[],levels:[Double]=[],crews=0
- client.onAmbientTrafficConfiguration={level,hash in
-  if level>0{levels.append(level);check(hash=="1234abcd","Negotiated default traffic graph identity")}
- }
- client.onAmbientTrafficEvent={event,_,_ in
-  switch event {
-  case .base:kinds.append(4)
-  case .more:kinds.append(9)
-  case .crew:kinds.append(33)
-  case .free:kinds.append(36)
-  case .ahead:kinds.append(34)
-  case .fast:kinds.append(37)
-  case .plates:kinds.append(6)
-  case .shots:kinds.append(31)
-  case .gone:kinds.append(5)
+ var pedestrianConfigurations=0,pedestrianEvents=0,crews=0
+ client.onAmbientTrafficConfiguration={level,_ in check(level==0,"Population-only hello enabled traffic")}
+ client.onAmbientTrafficEvent={_,_,_ in fatalError("Population-only hello admitted a traffic event")}
+ client.onAmbientPedestrianConfiguration={level,hash in
+  if level>0{
+   pedestrianConfigurations+=1
+   check(level==1 && hash=="1234abcd","Negotiated population graph identity")
   }
  }
+ client.onAmbientPedestrianEvent={_,_,_ in pedestrianEvents+=1}
  client.onOriginalCommand={packet in
   if packet["t"]as?String=="gangs"{crews+=1;check((packet["g"]as?[[Any]])?.count==1,"Negotiated default crew rows")}
  }
@@ -57,7 +50,7 @@ func negotiatedDefault(){
  client.onConnectionState={state in
   guard state == .ready else{return}
   check(client.inventoryConnection=="traffic-peer-000000000000" && !client.usesClientOwnedWeapons,"Negotiated default lost strict inventory ownership")
-  check(levels==[1] && kinds==[4,9,33,36,34,37,6,31,5] && crews==1,"Negotiated default traffic/crew dispatch")
+  check(pedestrianConfigurations==1 && pedestrianEvents==1 && crews==1,"Negotiated default population/crew dispatch")
   check(!client.canRequestTrafficVehicle,"Population-only negotiation granted interactive traffic")
   client.disconnect();trafficOnly()
  }
@@ -120,6 +113,13 @@ func reentrantTrafficConfiguration(){
 func connected(){
  print("WIRE original join phase");fflush(stdout)
  let client=NativeMultiplayerClient(server:server,flavor:flavor);clients.append(client)
+ check(!client.needsOriginalArrivalPose,"Disconnected client cannot publish an arrival")
+ client.onTeleport={point,heading in
+  guard readyCount==0 else{return}
+  check(client.needsOriginalArrivalPose && !client.isReady && point==SIMD3(1,2,3),"Validated hello exposes only the arrival path")
+  client.sendPosition(SIMD3(99,99,99),heading:0,moving:true,running:false)
+  client.sendPosition(point,heading:heading ?? 0,moving:false,running:false,originalArrival:true)
+ }
  client.onOriginalCommand={packet in
   guard packet["t"]as?String=="gangs"else{return}
   trafficCrews+=1
@@ -180,7 +180,7 @@ func connected(){
  }
  client.onConnectionState={state in
   guard state == .ready else{return};readyCount+=1
-  check(client.usesClientOwnedWeapons&&client.inventoryConnection==nil&&client.reserveShot()==nil,"Original explicit owner without ACK")
+  check(!client.needsOriginalArrivalPose && client.usesClientOwnedWeapons&&client.inventoryConnection==nil&&client.reserveShot()==nil,"Original explicit owner without ACK")
   if readyCount==1 {
    check(trafficKinds==[4,9,33,36,34,37,6,31,5]&&trafficLevels==[1,3,2],"Typed traffic delivery/configuration order")
    check(trafficCrews==1,"Original traffic crew configuration was swallowed")
@@ -212,7 +212,7 @@ func badVersion(){
  client.connect()
 }
 let guest=NativeMultiplayerClient(server:server,flavor:flavor);clients.append(guest)
-guest.onAuthenticationRequired={auth+=1;check(auth==1 && !guest.isReady&&guest.state == .stopped,"Guest login cannot bypass service");guest.onAuthenticationRequired=nil;badVersion()}
+guest.onAuthenticationRequired={auth+=1;check(auth==1 && !guest.isReady && !guest.needsOriginalArrivalPose && guest.state == .stopped,"Guest login cannot bypass service");guest.onAuthenticationRequired=nil;badVersion()}
 print("WIRE guest phase");fflush(stdout)
 guest.connect()
 DispatchQueue.main.asyncAfter(deadline:.now()+20){fatalError("Native original fixture timeout")}

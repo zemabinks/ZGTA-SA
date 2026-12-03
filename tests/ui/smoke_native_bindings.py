@@ -21,7 +21,7 @@ def extract(marker,source=vc):
     while depth:
         depth += (source[end]=='{')-(source[end]=='}');end += 1
     return source[start:end].replace('private ','').replace('@objc ','')
-methods='\n'.join(extract(x) for x in ['private var canNavigateMenus:','private var acceptsHeldInput:','private var bindingContext:','private func performBinding(','private func updateRadioControl(','private func cycleWeapon(','private func sendWeaponSelection(','@objc private func jump()','override func pressesBegan(','override func pressesEnded('])
+methods='\n'.join(extract(x) for x in ['private var sessionPlayable:', 'private var canNavigateMenus:','private var acceptsHeldInput:','private var bindingContext:','private func performBinding(','private func updateRadioControl(','private func cycleWeapon(','private func sendWeaponSelection(','@objc private func jump()','override func pressesBegan(','override func pressesEnded('])
 attack_start=vc.index('        if NativeGameBindings.shouldRequestAttack(')
 attack_end=vc.index('\n',vc.index('        lastAttackButton = gamepadAttacking',attack_start))
 attack_block=vc[attack_start:attack_end]
@@ -80,18 +80,19 @@ class FakeResponder {
     func pressesBegan(_ presses:Set<UIPress>,with event:UIPressesEvent?) {}
     func pressesEnded(_ presses:Set<UIPress>,with event:UIPressesEvent?) {}
 }
-class FakeWeapons {var synchronized=true;var selected=0;var weapons=[Row(id:0),Row(id:22),Row(id:25)];func cycleOriginalWeapon(_ direction:Int)->Int?{preconditionFailure("Original branch in strict self-host binding carrier")}}
-class FakeNetwork {var usesClientOwnedWeapons=false;var isReady=true,originalInputBlocked=false;var originalFatal:Int?;var inventoryConnection:String?="one";var resyncs=0,health=100;var passive=false;func requestInventoryResync(){resyncs += 1}}
+class FakeWeapons {let usesClientOwnedInventory=false;var synchronized=true;var selected=0;var weapons=[Row(id:0),Row(id:22),Row(id:25)];func cycleOriginalWeapon(_ direction:Int)->Int?{preconditionFailure("Original branch in strict self-host binding carrier")}}
+class FakeNetwork {var isReady=true,originalInputBlocked=false;var originalFatal:Int?;var inventoryConnection:String?="one";var resyncs=0,health=100;var passive=false;func requestInventoryResync(){resyncs += 1}}
 class FakeGameplay {
     var state:[String:Any]=[:]
     var requests:[(String,[String:Any],(Bool?)->Void)]=[]
     func perform(_ action:String,payload:[String:Any],completion:@escaping(Bool?)->Void){requests.append((action,payload,completion))}
 }
 class FakeRenderer {
+    var installedGameplayFrameCompleted=true
     var originalCoughing=false
     var vehicleKind="car",isClimbing=false,swimming=false,isChuting=false,wearingJetpack=false,hasLandingGear=false,hasJetNozzle=false,vehicleLights=false
     var cancels=0,cameras=0,jumps=0,alternates=0
-    var canNativeFootMeleeGuard=false
+    var canNativeFootMeleeTarget=false,alternateAvailable=false
     var hasNativeFootWeaponTiming=false,hasNativeFootMeleeTiming=false,weaponTriggerHeld=false
     var hasVehicleWorkingControls=false,vehicleWorkingIsTow=false,canUnhitchVehicle=false,unhitches=0
     func releaseVehicleCoupling(secondOnly:Bool=false){unhitches+=1}
@@ -99,14 +100,18 @@ class FakeRenderer {
     func cancelWeaponInput(){cancels += 1}
     func cycleCameraView(){cameras += 1}
     func jump(){jumps += 1}
-    func requestFootMeleeAttack(alternate:Bool=false)->Bool {if alternate{alternates += 1};return false}
+    func requestFootMeleeAttack(alternate:Bool=false)->Bool {if alternate{alternates += 1};return alternateAvailable}
 }
 enum State {case normal}
-class FakeButton {var accessibilityLabel:String?,accessibilityValue:String?,accessibilityIdentifier:String?;func setTitle(_ text:String,for state:State){}}
-class FakeRadio {var stationName="radio",previousCount=0;func previous(){previousCount += 1}}
+class FakeButton {var isHidden=false;var accessibilityLabel:String?,accessibilityValue:String?,accessibilityIdentifier:String?;func setTitle(_ text:String,for state:State){}}
+class FakeRadio {var canSelectStation=true;var stationName="radio",previousCount=0;func previous(){previousCount += 1}}
 class FakeStatus {var text=""}
 class FakeView {var window:Int?=1}
 class Harness:FakeResponder {
+ var legacyMeleeAlternateUntil:Double=0
+    enum InstalledWorld { case offline, multiplayer }
+    var installedWorld:InstalledWorld?, installedWorldReady=false, waitingForInstalledPlay=false, installedServerPlaced=false
+    let worldLoading=FakeButton()
     var legacySelection=false
     func updateWeaponHUD(){}
     let viewIfLoaded:FakeView?=FakeView()
@@ -133,6 +138,16 @@ for coughing in [false,true] {
     blocked.pressesBegan([UIPress(26)],with:nil)
     check(blocked.heldKeys.isEmpty,"server-frozen/coughing actor cannot latch gameplay input")
 }
+let loading=Harness()
+loading.installedWorld = .offline;loading.installedWorldReady = true
+check(!loading.acceptsHeldInput, "Visible world loading screen accepts held input")
+loading.worldLoading.isHidden = true
+check(loading.acceptsHeldInput, "Completed offline world with a hidden loading screen rejected input")
+let station=Harness()
+station.currentVehicle=1;station.radio.canSelectStation=false;station.updateRadioControl()
+check(station.radioButton.isHidden, "Vehicle without selectable radio exposed a station action")
+station.radio.canSelectStation=true;station.updateRadioControl()
+check(!station.radioButton.isHidden && station.radioButton.accessibilityValue == station.radio.stationName, "Selectable station was hidden or lost its accessibility value")
 let offline=Harness()
 offline.network.isReady=false
 offline.performBinding(.attack);offline.performBinding(.jump)
@@ -189,13 +204,19 @@ for k in [NativeGameBindings.Key.control,.keypadZero] {
     check(!actualBicycle(.init(),context:bike,acceptsInput:false,keyCodes:[k.rawValue]).0,"overlay suppresses held PC hop")
 }
 print("PASS: actual extracted A-hop/X-brake/touch/overlay adapter; total \(checks) checks")
-let guardedInput=Harness();guardedInput.renderer?.canNativeFootMeleeGuard=true
+let guardedInput=Harness();guardedInput.renderer?.canNativeFootMeleeTarget=true
 guardedInput.pressesBegan([UIPress(57),UIPress(225)],with:nil)
 check(guardedInput.renderer?.jumps==0,"actual simultaneous aim+Shift batch blocks rather than jumps")
 guardedInput.heldKeys=[]
 guardedInput.pressesBegan([UIPress(9),UIPress(57)],with:nil)
 check(guardedInput.renderer?.alternates==1 && guardedInput.events.isEmpty,"actual aim+F cannot enter a vehicle or silently fire normally")
 check(guardedInput.status.text.contains("NOT AVAILABLE"),"unsupported special profile is explicit")
+guardedInput.renderer?.alternateAvailable=true
+let pulseStart=ProcessInfo.processInfo.systemUptime
+guardedInput.performBinding(.meleeAlternate)
+let pulseEnd=ProcessInfo.processInfo.systemUptime
+check(guardedInput.legacyMeleeAlternateUntil>=pulseStart+0.12 && guardedInput.legacyMeleeAlternateUntil<=pulseEnd+0.12,"Accepted secondary input did not own its bounded network key pulse")
+
 let unsupported=Harness()
 unsupported.pressesBegan([UIPress(57),UIPress(225)],with:nil)
 check(unsupported.renderer?.jumps==1,"unsupported guard profile retains normal jump")

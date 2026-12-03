@@ -134,13 +134,110 @@ final class NativeRawResourceLease {
 }
 
 /// Nanosecond identity excludes atime because ordinary reads may update it.
-struct NativeRawResourceFileStamp:Equatable {
+struct NativeRawResourceFileStamp:Equatable, Codable {
     let device:UInt32,inode:UInt64,mode:UInt32,owner:UInt32,links:UInt64,size:Int64
     let modifiedSeconds:Int64,modifiedNanoseconds:Int64,changedSeconds:Int64,changedNanoseconds:Int64
     static func read(_ fd:Int32)throws->Self {
         var value=stat();guard fstat(fd,&value)==0 else{throw NativeRawResourceLease.Failure.io(errno)}
         guard UInt32(value.st_mode)&UInt32(S_IFMT)==UInt32(S_IFREG),value.st_uid==geteuid(),value.st_nlink==1,value.st_size>=0 else{throw NativeRawResourceLease.Failure.invalid("Raw reads require a regular file owned by this app, with one hard link.")}
-        return Self(device:UInt32(bitPattern:value.st_dev),inode:UInt64(value.st_ino),mode:UInt32(value.st_mode),owner:value.st_uid,links:UInt64(value.st_nlink),size:Int64(value.st_size),modifiedSeconds:Int64(value.st_mtimespec.tv_sec),modifiedNanoseconds:Int64(value.st_mtimespec.tv_nsec),changedSeconds:Int64(value.st_ctimespec.tv_sec),changedNanoseconds:Int64(value.st_ctimespec.tv_nsec))
+        return Self(value)
+    }
+    init(_ value: stat) {
+        device = UInt32(bitPattern: value.st_dev)
+        inode = UInt64(value.st_ino)
+        mode = UInt32(value.st_mode)
+        owner = value.st_uid
+        links = UInt64(value.st_nlink)
+        size = Int64(value.st_size)
+        modifiedSeconds = Int64(value.st_mtimespec.tv_sec)
+        modifiedNanoseconds = Int64(value.st_mtimespec.tv_nsec)
+        changedSeconds = Int64(value.st_ctimespec.tv_sec)
+        changedNanoseconds = Int64(value.st_ctimespec.tv_nsec)
+    }
+}
+
+/// Identity of a selected disc during coordinated reads. Files providers may
+/// update metadata on a materialized disc while serving the same data fork.
+struct NativeISOSourceFileStamp {
+    struct DataVersion: Equatable {
+        let generation: UInt32
+        let birthSeconds: Int
+        let birthNanoseconds: Int
+    }
+
+    let file: NativeRawResourceFileStamp
+    let version: DataVersion?
+    var size: Int64 { file.size }
+
+    static func read(at url: URL) throws -> Self {
+        let fd = Darwin.open(url.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+        defer { Darwin.close(fd) }
+        return try read(fd)
+    }
+
+    static func read(_ fd: Int32) throws -> Self {
+        var request = attrlist()
+        request.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
+        request.commonattr = ATTR_CMN_RETURNED_ATTRS | attrgroup_t(ATTR_CMN_GEN_COUNT)
+        // Darwin packs the byte length, five returned attribute masks, then the UInt32 generation.
+        var words = [UInt32](repeating: 0, count: 7)
+        let status = words.withUnsafeMutableBytes {
+            fgetattrlist(fd, &request, $0.baseAddress!, $0.count, UInt32(FSOPT_ATTR_CMN_EXTENDED))
+        }
+        if status != 0 && errno != ENOTSUP && errno != EINVAL && errno != ENOSYS {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        // Read the raw identity last. A write between these calls cannot associate
+        // an earlier resume record's stat with a later generation.
+        var info = stat()
+        guard fstat(fd, &info) == 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+        guard info.st_mode & S_IFMT == S_IFREG, info.st_size > 0 else {
+            throw NativeRawResourceLease.Failure.invalid("A readable regular original ISO file is required.")
+        }
+        let version: DataVersion?
+        if status == 0, words[0] == 28, words[1] & UInt32(ATTR_CMN_GEN_COUNT) != 0 {
+            version = DataVersion(generation: words[6], birthSeconds: info.st_birthtimespec.tv_sec,
+                                  birthNanoseconds: info.st_birthtimespec.tv_nsec)
+        } else {
+            version = nil
+        }
+        return Self(file: NativeRawResourceFileStamp(info), version: version)
+    }
+
+    func hasSameContents(as other: Self) -> Bool {
+        if let version, let current = other.version {
+            // Zero is invalid, including while a writable mapping is outstanding.
+            return version.generation != 0 && version == current && file.device == other.file.device &&
+                file.inode == other.file.inode && size == other.size
+        }
+        return version == nil && other.version == nil && file == other.file
+    }
+
+    func changedFields(comparedTo other: Self) -> [String] {
+        var fields = [String]()
+        if file.device != other.file.device { fields.append("volume") }
+        if file.inode != other.file.inode { fields.append("inode") }
+        if size != other.size { fields.append("byte count") }
+        if file.modifiedSeconds != other.file.modifiedSeconds || file.modifiedNanoseconds != other.file.modifiedNanoseconds {
+            fields.append("modification time")
+        }
+        if file.changedSeconds != other.file.changedSeconds || file.changedNanoseconds != other.file.changedNanoseconds {
+            fields.append("metadata change time")
+        }
+        if file.mode != other.file.mode || file.owner != other.file.owner || file.links != other.file.links {
+            fields.append("file attributes")
+        }
+        if let version, let current = other.version {
+            if version.generation == 0 || current.generation == 0 { fields.append("invalid write generation") }
+            else if version.generation != current.generation { fields.append("write generation") }
+            if version.birthSeconds != current.birthSeconds || version.birthNanoseconds != current.birthNanoseconds {
+                fields.append("creation time")
+            }
+        } else if version != nil || other.version != nil {
+            fields.append("write generation availability")
+        }
+        return fields
     }
 }
 

@@ -15,9 +15,11 @@ from pathlib import Path
 import argparse,hashlib,json,os,platform,subprocess
 
 ROOT=Path(__file__).resolve().parents[2]
-HELPERS=['NativeVehicleThermalEffects.swift','NativeParticleEffects.swift','NativeVehicleRig.swift','NativeVehiclePaint.swift','NativeVehicleDamage.swift',
+HELPERS=['NativeSAMPProtocol.swift','NativeVehicleThermalEffects.swift','NativeParticleEffects.swift','NativeVehicleRig.swift','NativeVehiclePaint.swift','NativeVehicleDamage.swift',
          'NativeRemoteSuspension.swift','NativeRemoteBikeAnimation.swift']
 HELPERS += ['NativeAmbientPedestrianProtocol.swift', 'NativeAmbientPedestrianPaths.swift', 'NativeAmbientTrafficProtocol.swift', 'NativeAmbientTrafficRoads.swift', 'NativeAmbientTraffic.swift', 'NativeAmbientTrafficMotion.swift', 'NativeAmbientTrafficPresentation.swift', 'NativeAmbientTrafficScene.swift']
+HELPER_SOURCES = {name: ROOT/'ios/App'/name for name in HELPERS + ['NativeOriginalPathQuery.swift']}
+HELPER_SOURCES['NativeOriginalZoneInitialization.swift'] = ROOT/'native-installer/swift/NativeOriginalZoneInitialization.swift'
 METHOD='    private func vehicleRigFrame('
 STRUCTS=['OwnVehicleDrawSnapshot','ParkedVehicleDrawSnapshot','VehicleDrawContext']
 
@@ -94,12 +96,15 @@ def harness(renderer):
     # local ProcessInfo alias supplies an authored deterministic monotonic clock.
     public_structures=[s.replace('private struct ','struct ',1)for s in structures]
     callable_method=method.replace('private func ','func ',1)
+    steering=declaration(renderer,'    private func remoteSteeringPose(') if '    private func remoteSteeringPose(' in renderer else ''
     source='''import Foundation
 import simd
 final class VehiclePresentationHarness {
     typealias ProcessInfo=PresentationClock
     struct RemotePlayer {
         var id:String
+        var code="400.0.0.0."
+        var legacySteering:(start:Float,target:Float,changedAt:Double)?
         var speed:Float=0,steer:Float=0
         var velocity=SIMD3<Float>.zero
         var kit:[Float]?=nil
@@ -109,8 +114,11 @@ final class VehiclePresentationHarness {
     }
     struct RemoteVehicle {
         var id="authored-parked"
+        var legacyLights:Bool?
+        var legacyDoors:[Bool?]?
         var damage=String(repeating:"0",count:19)
         var health=1000
+        var flightKit:[Float]?=nil
     }
     final class GroundCarrier {
         var active=true,nativeLinearVelocity=SIMD3<Float>.zero
@@ -121,9 +129,11 @@ final class VehiclePresentationHarness {
         func electric(_ model:String)->Bool{false}
         func handlingFlags(_ model:String)->Int{0}
         func modelFlags(_ model:String)->Int{0}
+        func stockSteeringPose(model:String,axis:Float,forwardSpeed:Float)->Double{0}
     }
     var groundVehicle:GroundCarrier?=GroundCarrier()
     var camera=SIMD3<Float>.zero
+    var remoteVehicles=[RemoteVehicle]()
     var gameHour:Float=12,roadWetness:Float=0
     var particleEffects:NativeParticleEffects?
     var vehicleThermalStates=[String:NativeVehicleThermalEffects.State]()
@@ -139,7 +149,7 @@ final class VehiclePresentationHarness {
     func remoteSuspensionContact(_ ray:NativeRemoteSuspension.Ray)->NativeRemoteSuspension.Contact{
         queryCount+=1;return query(ray)
     }
-'''+ '\n'.join(public_structures)+'\n'+callable_method+'\n'+thermal+'\n}\n'
+'''+ '\n'.join(public_structures)+'\n'+callable_method+'\n'+steering+'\n'+thermal+'\n}\n'
     return source,dict(methodSHA256=digest(method.encode()),thermalMethodSHA256=digest(thermal.encode()) if thermal else None,
                        structureSHA256={name:digest(s.encode())for name,s in zip(STRUCTS,structures)},
                        bodyPreserved=callable_method[callable_method.index('{'):]==method[method.index('{'):])
@@ -158,7 +168,7 @@ def execute(destination):
     executable=destination/'verify'
     command=['xcrun','--sdk','macosx','swiftc','-parse-as-library','-j','1','-whole-module-optimization','-num-threads','1',
              '-target',platform.machine()+'-apple-macosx13.0','-module-cache-path',str(destination/'modules')]
-    command += [str(destination/name)for name in HELPERS]
+    command += [str(destination/name)for name in HELPER_SOURCES]
     command += [str(destination/'RendererHarness.swift'),str(destination/'PresentationGate.swift'),'-o',str(executable)]
     compiled=subprocess.run(command,env=environment,capture_output=True,text=True,timeout=240)
     (destination/'compile.log').write_text(compiled.stdout+compiled.stderr)
@@ -175,11 +185,11 @@ def main():
     parser.add_argument('--historical-root',type=Path)
     parser.add_argument('--historical-witness',choices=['remote-aircraft','compact-health','compact-rotor','compact-lamps'],default='remote-aircraft')
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    paths=[ROOT/'ios/App'/name for name in HELPERS]+[ROOT/'ios/App/NativeWorldRenderer.swift',
+    paths=list(HELPER_SOURCES.values())+[ROOT/'ios/App/NativeWorldRenderer.swift',
              ROOT/'tests/vehicles/smoke_native_vehicle_presentation.swift',Path(__file__).resolve()]
     if args.historical_root:paths.append(args.historical_root.resolve()/'ios/App/NativeWorldRenderer.swift')
     snapshot={str(path):path.read_bytes()for path in paths}
-    helpers={name:snapshot[str(ROOT/'ios/App'/name)]for name in HELPERS}
+    helpers={name:snapshot[str(path)]for name,path in HELPER_SOURCES.items()}
     renderer=snapshot[str(ROOT/'ios/App/NativeWorldRenderer.swift')].decode()
     test=snapshot[str(ROOT/'tests/vehicles/smoke_native_vehicle_presentation.swift')]
     fixtures=fixture();validate_fixture(fixtures)

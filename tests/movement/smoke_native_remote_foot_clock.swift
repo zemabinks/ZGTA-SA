@@ -16,7 +16,7 @@ func number(_ n:Float,_ data:inout Data){word(n.bitPattern,&data)}
 func string(_ s:String,_ data:inout Data){var n=UInt16(s.utf8.count).littleEndian;withUnsafeBytes(of:&n){data.append(contentsOf:$0)};data.append(contentsOf:s.utf8)}
 func fixture()throws->NativeSkeletalAnimationLibrary {
     var names=["ped/idle_stance","ped/walk_player","ped/run_player","ped/sprint_civi",
-        "ped/jump_launch","ped/jump_glide","ped/fall_fall","ped/fall_land","ped/jump_land",
+        "ped/jump_launch","ped/jump_glide","ped/fall_glide","ped/fall_fall","ped/fall_land","ped/jump_land",
         "ped/climb_jump","ped/climb_idle","ped/climb_pull","ped/climb_stand","ped/climb_jump_b",
         "ped/climb_stand_finish","ped/climb_jump2fall","ped/swim_tread","ped/ko_shot_front",
         "ped/idle_armed","ped/handsup","invented/fire","invented/reload",
@@ -51,12 +51,21 @@ final class CanopySpy {
 struct CanopyDispatch {
     var flightCanopyMesh:Int?=1
     var flightCanopyActor:CanopySpy?=CanopySpy()
+    var canopyActor:CanopySpy? { flightCanopyActor }
     var skeletalLibrary:NativeSkeletalAnimationLibrary?
     var flightCanopyPoses:[String:Double]=["remote":3.75]
     var flightCanopyLanded:[String:Double]=[:]
     mutating func sample(_ flight:NativeFlightAnimation.Frame,_ canopySamples:[NativeFlightAnimation.Canopy?],transform:Double=7) {
         let identity="remote"
         // ACTUAL_CANOPY_DISPATCH
+    }
+}
+struct BarrelSnapshot { var ownFoot:Bool;var identity:String? }
+struct BarrelRead {
+    var minigunBarrel:NativeMinigunBarrel
+    var remoteFootAnimations:[String:(String,NativeRemoteFootAnimation)]
+    func sample(_ queued:BarrelSnapshot?)->NativeMinigunBarrel? {
+        return // ACTUAL_BARREL_READ
     }
 }
 func advance(_ owner:DrawOwner,_ state:NativeRemoteFootAnimation.Snapshot,_ schedule:[Double],_ total:Double=2)throws->(SIMD2<Double>,[String],NativeFootAnimation.Frame) {
@@ -69,8 +78,32 @@ func advance(_ owner:DrawOwner,_ state:NativeRemoteFootAnimation.Snapshot,_ sche
     }
     return(travel,steps,final)
 }
+#if LEGACY_AIR_ANIMATION
+func checkStockAirPoses(_ library: NativeSkeletalAnimationLibrary) throws {
+    // At the apex, velocity alone cannot identify the original air association.
+    for (wire, clip) in [("ped/jump_glide/l/1", "ped/jump_glide"), ("ped/fall_glide/l/1", "ped/fall_glide"), ("ped/fall_fall/h/0", "ped/fall_fall")] {
+        let actor = engine(library)
+        var sample = NativeRemoteFootAnimation.Snapshot()
+        sample.airborne = true
+        sample.legacyAirClip = wire
+        let pose = actor.update(delta: 1.0/60, nowMilliseconds: 10_000, snapshot: sample)
+        try check(pose.blends.contains { $0.clip == clip && $0.weight > 0 }, "Missing first airborne pose " + clip)
+        try check(actor.animator.tagged == nil, "Air pose became a scripted task")
+        sample.airborne = false
+        sample.legacyAirClip = nil
+        var settled = pose
+        for tick in 1...60 {
+            settled = actor.update(delta: 1.0/60, nowMilliseconds: 10_000 + Double(tick)*1000/60, snapshot: sample)
+        }
+        try check(!settled.blends.contains { $0.clip == clip && $0.weight > 0 }, "Air pose survived landing")
+    }
+}
+#endif
 do {
     let library=try fixture()
+    #if LEGACY_AIR_ANIMATION
+    try checkStockAirPoses(library)
+    #endif
     let historical=CommandLine.arguments[1]=="historical"
     var steady=NativeRemoteFootAnimation.Snapshot();steady.movement=1;steady.velocity=SIMD3(0,1,0)
     // Independent canonical one-sixtieth updates, without the display adapter.
@@ -164,6 +197,25 @@ do {
     var twin=weapons[501]!;twin.id=502;twin.twin=true;twin.reloads=true;twin.clips?["reload"]="invented/reload";weapons[502]=twin
     var stream=weapons[501]!;stream.id=503;stream.continuous=true;weapons[503]=stream
     var armed=steady;armed.weapon=501;armed.aim=0;armed.shots=100;armed.movement=0
+    let leftOwner = engine(library,NativeFootAnimationStyle(),weapons)
+    let rightOwner = engine(library,NativeFootAnimationStyle(),weapons)
+    var standard = weapons[501]!
+    standard.skill = 1
+    var advanced = standard
+    advanced.skill = 2
+    advanced.loop!.end = 0.19
+    advanced.twin = true
+    var remote = armed
+    remote.weaponAnimation = standard
+    _ = leftOwner.update(delta:0.02,nowMilliseconds:0,snapshot:remote)
+    _ = rightOwner.update(delta:0.02,nowMilliseconds:0,snapshot:remote)
+    remote.weaponAnimation = advanced
+    _ = leftOwner.update(delta:0.02,nowMilliseconds:20,snapshot:remote)
+    try check(leftOwner.animator.gunLoop?.end == advanced.loop?.end && rightOwner.animator.gunLoop?.end == standard.loop?.end,
+              "A skill change on the same gun updates only the receiving player")
+    remote.weaponAnimation = nil
+    _ = leftOwner.update(delta:0.02,nowMilliseconds:40,snapshot:remote)
+    try check(leftOwner.animator.gunLoop?.end == weapons[501]?.loop?.end, "An unskilled snapshot restores its default animation")
     let shooter=DrawOwner(engine(library,NativeFootAnimationStyle(),weapons))
     let initial=shooter.sample(10,true,armed)!
     try check(!initial.shot && initial.shots.isEmpty,"new owner replayed old shot counter")
@@ -214,9 +266,53 @@ do {
             try check(display.engine.animator.reloading==direct.animator.reloading,"reload/switch state")
         }
     }
+    // Each remote owns the existing fixed barrel task. A draw reads this
+    // value; repeated timestamps, suspension and rebasing admit no time.
+    var minigun=weapons[503]!;minigun.id=38;weapons[38]=minigun
+    var aimOnly=steady;aimOnly.weapon=38;aimOnly.aim=0;aimOnly.movement=0
+    func barrelAt(_ fps:Int)throws->NativeMinigunBarrel {
+        let owner=DrawOwner(engine(library,NativeFootAnimationStyle(),weapons))
+        _=owner.sample(30,true,aimOnly)
+        for i in 1...fps {_=owner.sample(30+Double(i)/Double(fps),true,aimOnly)}
+        let saved=owner.engine.minigunBarrel
+        try check(saved.speed>0.44 && saved.angle>0,"Remote aim association never spun original barrel")
+        _=owner.sample(31,true,aimOnly);_=owner.sample(35,false,aimOnly);_=owner.sample(40,true,aimOnly)
+        try near(owner.engine.minigunBarrel.angle,saved.angle,"Repeated/suspended/rebased remote barrel advanced")
+        owner.reset();_=owner.sample(100,true,aimOnly)
+        try near(owner.engine.minigunBarrel.angle,saved.angle,"Visibility reset caught up remote barrel")
+        let other=engine(library,NativeFootAnimationStyle(),weapons)
+        try near(other.minigunBarrel.speed,0,"New remote inherited another barrel")
+        try near(other.minigunBarrel.angle,0,"New remote inherited another phase")
+        var quiet=aimOnly;quiet.aim=nil
+        for i in 1...(fps*8){_=owner.sample(100+Double(i)/Double(fps),true,quiet)}
+        try near(owner.engine.minigunBarrel.speed,0,"Released remote association never coasted to rest")
+        let rested=owner.engine.minigunBarrel.angle
+        for i in 1...fps{_=owner.sample(108+Double(i)/Double(fps),true,quiet)}
+        try near(owner.engine.minigunBarrel.angle,rested,"Rested remote barrel kept moving")
+        return saved
+    }
+    let referenceBarrel=try barrelAt(60)
+    for fps in [15,30,120] {
+        let current=try barrelAt(fps)
+        try near(current.speed,referenceBarrel.speed,"Remote barrel speed depends on display rate")
+        try near(current.angle,referenceBarrel.angle,"Remote barrel phase depends on display rate",2e-6)
+    }
+    let remoteBarrelOwner=engine(library,NativeFootAnimationStyle(),weapons)
+    _=remoteBarrelOwner.update(delta:0.2,nowMilliseconds:1000,snapshot:aimOnly)
+    let read=BarrelRead(minigunBarrel:referenceBarrel,remoteFootAnimations:["r":("same-model",remoteBarrelOwner)])
+    for _ in 0..<4 {
+        try near(read.sample(.init(ownFoot:true,identity:"r"))!.angle,referenceBarrel.angle,"Local draw selected another owner")
+        try near(read.sample(.init(ownFoot:false,identity:"r"))!.angle,remoteBarrelOwner.minigunBarrel.angle,"Remote draw selected local barrel")
+    }
+    try check(abs(referenceBarrel.angle-remoteBarrelOwner.minigunBarrel.angle)>0.01,"Dispatch control phases were identical")
+    try check(read.sample(nil)==nil && read.sample(.init(ownFoot:false,identity:nil))==nil && read.sample(.init(ownFoot:false,identity:"missing"))==nil,"Unowned draw borrowed another actor barrel")
+    try near(remoteBarrelOwner.minigunBarrel.angle,read.sample(.init(ownFoot:false,identity:"r"))!.angle,"Reading draw state advanced barrel")
     if CommandLine.arguments.count>2 {
         let data=try Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[2]))
         guard let owned=NativeSkeletalAnimationLibrary(data:data)else{throw ClockFailure.failed("owned CLP decode")}
+        #if LEGACY_AIR_ANIMATION
+        try checkStockAirPoses(owned)
+        #endif
         let result=try advance(DrawOwner(engine(owned)),steady,[0.2])
         let control=try advance(DrawOwner(engine(owned)),steady,[1.0/60])
         try near(result.0.y,control.0.y,"owned gait elapsed",1e-5)

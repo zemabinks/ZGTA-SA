@@ -87,6 +87,23 @@ async function main(){
    check(h.takes.length===1&&!h.context.mC&&h.disposed.length===0,'Existing unnegotiated behavior preserved explicitly');
   });
  }
+ await scenario('water effects wait for an original character or a foot position',()=>{
+  const call='n.person(tp,g??T.group.position)';
+  const testSource='globalThis.step=(g,T)=>{'+call+';return ++finished}';
+  const id={kind:'wetCharacterPosition',marker:'n.person(tp,',length:call.length,sha256:sha(call)};
+  const calls=[],ctx={finished:0,tp:1,n:{person:(_actor,position)=>calls.push(position)}};
+  vm.runInNewContext(testSource,ctx);
+  assert.throws(()=>ctx.step(null,null));checks++;
+  vm.runInNewContext(hook.instrument(testSource,[id]),ctx);
+  const foot={x:1,y:2,z:3},rig={x:4,y:5,z:6};
+  for(const partial of [null,{}, {group:null},{group:{}}])ctx.step(null,partial);
+  same(calls.length,0,'Missing actor position skips only the water visual');
+  same(ctx.finished,4,'The rest of every unplaced game tick runs');
+  ctx.step(foot,null);ctx.step(null,{group:{position:rig}});ctx.step(foot,{group:{position:rig}});
+  same(calls,[foot,rig,foot],'Explicit and rig fallback positions both resume, with original precedence');
+  same(ctx.finished,7,'Ready ticks continue normally');
+  assert.throws(()=>hook.instrument(testSource.replace('T.group.position','T.other.position'),[id]));checks++;
+ });
  await scenario('all-source fingerprint atomicity and independent guard preservation',()=>{
   for(const identity of identities){
    const start=fixtureSource.indexOf(identity.marker),end=start+identity.length;

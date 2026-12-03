@@ -13,6 +13,9 @@ struct NativeFootWeaponAnimation: Decodable {
     }
     struct Swing: Decodable { var clip: String; var loop: Loop }
     var id: Int
+    var skill: Int?
+    /// Player fighting-style variant; inventory weapon identity remains unchanged.
+    var meleeStyle: Int?
     var style: [String: String]?
     var loop: Loop?
     var crouched: Loop?
@@ -36,6 +39,9 @@ struct NativeFootWeaponAnimation: Decodable {
     /// input task requires an aimed sight before starting a shot; this is not
     /// a replacement for the separate camera/sight renderer.
     var requiresAim: Bool { flags?["firstPerson"] == true }
+    /// Only a known original firearm flag can deny crouching here. Melee,
+    /// utility and the spray-can exception retain their own eligibility.
+    var forbidsOriginalCrouch: Bool { use == "gun" && id != 41 && flags?["crouchFire"] == false }
     func clip(_ name: String) -> String? { clips?[name] ?? nil }
     static func load(data: Data) throws -> [Int: NativeFootWeaponAnimation] {
         struct Document: Decodable { let weapons: [NativeFootWeaponAnimation] }

@@ -1,0 +1,460 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import Foundation
+import Metal
+import simd
+
+/// Owns the resident original IPL geometry, its Metal allocations and draw ordering.
+final class NativeInstalledWorldGeometry {
+    struct SignalLamp {
+        let center: SIMD3<Float>
+        let right: SIMD3<Float>
+        let up: SIMD3<Float>
+        let color: SIMD3<Float>
+    }
+    private struct TrafficSignal {
+        typealias Cycle = NativeOriginalPathGraph.VehicleLink.Signal
+        // Original dynamic traffic-light models, identified by their IDE names.
+        static let models: Set<String> = [
+            "trafficlight1", "mtraffic1", "mtraffic2", "mtraffic4", "vgsstriptlights1",
+            "cj_traffic_light3", "cj_traffic_light4", "cj_traffic_light5", "gay_traffic_light"
+        ]
+        static let smallModels: Set<String> = [
+            "mtraffic1", "cj_traffic_light3", "cj_traffic_light4", "cj_traffic_light5", "gay_traffic_light"
+        ]
+
+        let placement: Int
+        let forward: SIMD3<Float>
+        let axis: Int
+        let lamps: [(positiveSide: Bool, aspect: Cycle.Aspect, lamp: SignalLamp)]
+
+        init?(placement: Int, row: Placement, plan: NativeRenderWareModel.Plan) {
+            guard let name = row.signalModel, row.transform.columns.2.z >= 0.96 else { return nil }
+            let matrix = row.transform
+            let facing = SIMD3(matrix.columns.1.x, matrix.columns.1.y, matrix.columns.1.z)
+            forward = facing
+            axis = Cycle.axis(facing: facing)
+            let radius: Float = Self.smallModels.contains(name) ? 0.11 : 0.17
+            let right = SIMD3(matrix.columns.0.x, matrix.columns.0.y, matrix.columns.0.z) * radius
+            let up = SIMD3(matrix.columns.2.x, matrix.columns.2.y, matrix.columns.2.z) * radius
+            self.placement = placement
+            lamps = plan.instances.flatMap { instance in
+                plan.geometries[instance.geometry].lights.compactMap { light in
+                    let local = instance.frameTransform * SIMD4(light.position, 1)
+                    // Skip auxiliary lights such as the pedestrian housing's white light.
+                    guard light.color.z < 100, light.color.x > 200 || light.color.y > 200 else { return nil }
+                    let world = matrix * local
+                    let side: Float = local.y > 0 ? 1 : -1
+                    let center = SIMD3(world.x, world.y, world.z) + facing * (0.018 * side)
+                    let color = SIMD3(Float(light.color.x), Float(light.color.y), Float(light.color.z)) / 255
+                    return (side > 0, Cycle.Aspect(color: light.color), SignalLamp(center: center, right: right, up: up, color: color))
+                }
+            }
+            if lamps.isEmpty { return nil }
+        }
+    }
+
+    private struct Draw {
+        let model: NativeRenderWareModel.Uploaded
+        let index: Int
+        let transform: simd_float4x4
+        let center: SIMD3<Float>
+        let placement: Int
+    }
+    private struct NearDetail {
+        let placement: Int
+        let origin: SIMD3<Float>
+        let distance: Float
+        let hours: NativeISORegionInstallation.Hours?
+    }
+    private enum Detail {
+        case ordinary
+        case near(distance: Float, proxy: Int)
+        case proxy(children: [NearDetail], origin: SIMD3<Float>, far: Float)
+    }
+    private struct Placement {
+        let model: Int
+        let transform: simd_float4x4
+        let center: SIMD3<Float>
+        let halfExtent: SIMD3<Float>
+        let signalModel: String?
+        let hours: NativeISORegionInstallation.Hours?
+        var detail: Detail = .ordinary
+        var admissionRadius: Float {
+            switch detail {
+            case .ordinary: return 160
+            case .near(let limit, _): return max(160, limit + 32)
+            case .proxy(_, _, let limit): return limit + 32
+            }
+        }
+        var footprint: NativeInstalledFootprint {
+            .init(low: SIMD2(center.x - halfExtent.x, center.y - halfExtent.y),
+                  high: SIMD2(center.x + halfExtent.x, center.y + halfExtent.y))
+        }
+    }
+    private struct Scene {
+        var indices: Set<Int> = []
+        var models: [Int: NativeRenderWareModel.Uploaded] = [:]
+        var distantAnimations: [Int: NativeISORegionInstallation.RigidAnimation] = [:]
+        var solid: [Draw] = []
+        var transparent: [Draw] = []
+        var trafficSignals: [TrafficSignal] = []
+    }
+    private let placements: [Placement]
+    private let sectors: NativeInstalledSectorIndex
+    private let lodPages: [Int: NativeISOLODInstallation.MeshPage]
+    private let textureIDs: [Int: String]
+    let lodPlacementCount: Int
+    private let streaming: Bool
+    private let device: MTLDevice
+    private static let uploadQueue = DispatchQueue(label: "org.zgtasa.installed-world.upload", qos: .userInitiated)
+    private var scene: Scene
+    var preparing: Bool { upload != nil }
+    private var upload: NativeISOExtraction.Cancellation?
+    private var lastFocus: SIMD3<Float>?
+    private var sceneFocus: SIMD3<Float>?
+    private var queuedFocus: SIMD3<Float>?
+    private var retryAfter: TimeInterval = 0
+    private(set) var streamIssue: String?
+    var residentModelCount: Int { scene.models.count }
+    var residentPlacementCount: Int { scene.indices.count }
+    var residentIndices: Set<Int> { scene.indices }
+
+    func hasScene(near point: SIMD3<Float>, waterDrawnAtFocus: Bool) -> Bool {
+        guard !scene.indices.isEmpty || waterDrawnAtFocus else { return false }
+        guard streaming else { return true }
+        guard let sceneFocus else { return false }
+        return simd_length_squared(sceneFocus - point) < 16 * 16
+    }
+
+    /// Observe existing GPU owners without prolonging the previous scene's lifetime.
+    func visitResidentModels(_ observe: (Int, NativeRenderWareModel.Uploaded) -> Void) {
+        for (id, model) in scene.models { observe(id, model) }
+    }
+
+
+    let center: SIMD3<Float>
+    let radius: Float
+    let totalModelCount: Int
+    private let region: NativeISORegionInstallation.Region
+    let pipelines: NativeRenderWareModel.Pipelines
+
+    init(region: NativeISORegionInstallation.Region, device: MTLDevice, pipelines: NativeRenderWareModel.Pipelines,
+         streaming: Bool, deferInitialUpload: Bool = false, cancellation: NativeISOExtraction.Cancellation? = nil) throws {
+        try cancellation?.check()
+        self.region = region
+        self.device = device
+        self.pipelines = pipelines
+        self.streaming = streaming
+        var localBounds: [Int: NativeRenderWareModel.Bounds] = [:]
+        var box = NativeRenderWareModel.Bounds()
+        var placements: [Placement] = []
+        var lodPages: [Int: NativeISOLODInstallation.MeshPage] = [:]
+        var textureIDs = region.textureDictionaryIDs
+        func append(_ row: NativeWorldPlacement.Instance, detail: Detail = .ordinary,
+                    hours: NativeISORegionInstallation.Hours? = nil) throws {
+            try cancellation?.check()
+            let transform = try row.worldTransform()
+            if localBounds[row.modelID] == nil {
+                if let page = region.modelPages[row.modelID] {
+                    localBounds[row.modelID] = page.bounds
+                } else if let page = lodPages[row.modelID] {
+                    localBounds[row.modelID] = page.bounds
+                } else {
+                    guard let plan = region.models[row.modelID], !plan.draws.isEmpty else {
+                        throw NativeRenderWareModel.Failure.malformed("missing installed geometry for IPL model " + String(row.modelID))
+                    }
+                    localBounds[row.modelID] = try .init(plan: plan)
+                }
+            }
+            guard var bounds = localBounds[row.modelID] else { throw NativeRenderWareModel.Failure.malformed("missing model bounds") }
+            if let sweep = region.rigidAnimations[row.modelID]?.sweepRadius ?? lodPages[row.modelID]?.animation?.sweepRadius {
+                bounds.includeRotationSweep(radius: sweep)
+            }
+            var transformed = NativeRenderWareModel.Bounds()
+            transformed.extend(to: bounds, transformedBy: transform)
+            box.extend(to: transformed)
+            let name = row.modelName?.lowercased()
+            let signalModel = name.flatMap { TrafficSignal.models.contains($0) ? $0 : nil }
+            placements.append(.init(model: row.modelID, transform: transform,
+                                    center: transformed.center, halfExtent: (transformed.high - transformed.low) * 0.5,
+                                    signalModel: signalModel, hours: hours, detail: detail))
+        }
+        for row in region.instances { try append(row) }
+        totalModelCount = localBounds.count
+        if streaming {
+            var geometryIDs = region.geometryIDs
+            func appendDistant(_ asset: NativeISOLODInstallation.Asset, children: [NearDetail]) throws -> Int {
+                // The same original model can be a separate occurrence or the far
+                // representation of a nearby placement with its own transform.
+                if region.models[asset.modelID] != nil || region.modelPages[asset.modelID] != nil || lodPages[asset.modelID] != nil {
+                    let sweep = region.rigidAnimations[asset.modelID]?.sweepRadius ?? lodPages[asset.modelID]?.animation?.sweepRadius
+                    guard geometryIDs[asset.modelID] == asset.geometryID, textureIDs[asset.modelID] == asset.textureCacheKey,
+                          sweep == asset.mesh.animation?.sweepRadius else {
+                        throw NativeRenderWareModel.Failure.malformed("conflicting source geometry or texture for installed LOD model " + String(asset.modelID))
+                    }
+                } else {
+                    lodPages[asset.modelID] = asset.mesh
+                    geometryIDs[asset.modelID] = asset.geometryID
+                    textureIDs[asset.modelID] = asset.textureCacheKey
+                }
+                let index = placements.count
+                try append(asset.instance, detail: .proxy(children: children, origin: asset.instance.position, far: asset.farDistance),
+                           hours: asset.hours)
+                return index
+            }
+            var groups: [NativeISORegionInstallation.Source: [(NearDetail, NativeISOLODInstallation.Asset)]] = [:]
+            var parentOrder: [NativeISORegionInstallation.Source] = []
+            for (child, source) in region.sources.enumerated() {
+                guard let asset = region.lodBySource[source] else { continue }
+                let row = region.instances[child]
+                guard let nearModel = asset.nearModelID, row.modelID == nearModel, asset.modelID == asset.instance.modelID else {
+                    throw NativeRenderWareModel.Failure.malformed("conflicting installed LOD placement")
+                }
+                if groups[asset.source] == nil { parentOrder.append(asset.source) }
+                groups[asset.source, default: []].append((.init(placement: child, origin: row.position, distance: asset.nearDistance,
+                                                                hours: region.visibilityHours[row.modelID]), asset))
+            }
+            for parent in parentOrder {
+                guard let group = groups[parent], let asset = group.first?.1,
+                      group.allSatisfy({ $0.1.instance == asset.instance && $0.1.farDistance == asset.farDistance && $0.1.hours == asset.hours &&
+                          $0.1.geometryID == asset.geometryID && $0.1.textureCacheKey == asset.textureCacheKey }) else {
+                    throw NativeRenderWareModel.Failure.malformed("conflicting source data for an installed LOD group")
+                }
+                let children = group.map(\.0)
+                let proxy = try appendDistant(asset, children: children)
+                for child in children {
+                    placements[child.placement].detail = .near(distance: child.distance, proxy: proxy)
+                }
+            }
+            let standalone = region.lodBySource.values.filter { $0.nearModelID == nil }.sorted {
+                ($0.source.sourcePath, $0.source.originalSlot) < ($1.source.sourcePath, $1.source.originalSlot)
+            }
+            for asset in standalone {
+                _ = try appendDistant(asset, children: [])
+            }
+        }
+        self.lodPages = lodPages
+        self.textureIDs = textureIDs
+        lodPlacementCount = placements.count - region.instances.count
+        self.placements = placements
+        var sectors = NativeInstalledSectorIndex()
+        if streaming {
+            for (index, placement) in placements.enumerated() {
+                try cancellation?.check()
+                sectors.add(index, footprint: placement.footprint, radius: placement.admissionRadius)
+            }
+        }
+        self.sectors = sectors
+        radius = box.radius
+        guard radius.isFinite, radius > 0 else { throw NativeRenderWareModel.Failure.malformed("empty or invalid IPL bounds") }
+        center = box.center
+        if streaming && deferInitialUpload {
+            scene = Scene()
+        } else {
+            let focus = streaming ? region.cells.first?.center : nil
+            let initial = focus.map { Self.select(placements, sectors: sectors, near: $0, resident: []) } ?? Set(placements.indices)
+            scene = try Self.prepare(initial, reusing: Scene(), placements: placements, region: region,
+                                     lodPages: lodPages, textureIDs: textureIDs, device: device, cancellation: cancellation)
+            lastFocus = focus
+            sceneFocus = focus
+        }
+    }
+
+    private static func select(_ placements: [Placement], sectors: NativeInstalledSectorIndex,
+                               near point: SIMD3<Float>, resident: Set<Int>) -> Set<Int> {
+        sectors.candidates(near: point).union(resident).filter { index in
+            let placement = placements[index]
+            let radius = placement.admissionRadius + (resident.contains(index) ? 32 : 0)
+            return placement.footprint.distanceSquared(to: point) <= radius * radius
+        }
+    }
+
+    private static func prepare(_ indices: Set<Int>, reusing previous: Scene,
+                                placements: [Placement], region: NativeISORegionInstallation.Region, lodPages: [Int: NativeISOLODInstallation.MeshPage],
+                                textureIDs: [Int: String], device: MTLDevice, cancellation: NativeISOExtraction.Cancellation? = nil) throws -> Scene {
+        try cancellation?.check()
+        var next = Scene(indices: indices)
+        let required = Set(indices.map { placements[$0].model })
+        next.models = previous.models.filter { required.contains($0.key) }
+        next.distantAnimations = previous.distantAnimations.filter { required.contains($0.key) }
+        var dictionaries: [String: [String: MTLTexture]] = [:]
+        func remember(_ model: NativeRenderWareModel.Uploaded, id: Int) {
+            guard let digest = textureIDs[id] else { return }
+            for (source, texture) in zip(model.plan.textures, model.textures) {
+                dictionaries[digest, default: [:]][source.lookupName] = texture
+            }
+        }
+        for (id, model) in previous.models { remember(model, id: id) }
+        var dictionaryCache = NativeISOModelInstallation.DictionaryCache()
+        for index in indices.sorted() {
+            try cancellation?.check()
+            let row = placements[index]
+            let model: NativeRenderWareModel.Uploaded
+            if let reused = next.models[row.model] { model = reused }
+            else {
+                let plan: NativeRenderWareModel.Plan
+                if let page = region.modelPages[row.model] {
+                    plan = try page.plan { try dictionaryCache.resolve(page.dictionary) }
+                } else if let page = lodPages[row.model] {
+                    let prepared = try page.renderData(using: &dictionaryCache)
+                    plan = prepared.plan
+                    next.distantAnimations[row.model] = prepared.rig
+                } else {
+                    guard let installed = region.models[row.model] else {
+                        throw NativeRenderWareModel.Failure.malformed("missing verified model during streaming")
+                    }
+                    plan = installed
+                }
+                try cancellation?.check()
+                model = try .init(plan: plan, device: device, reusingTextures: textureIDs[row.model].flatMap { dictionaries[$0] } ?? [:])
+                next.models[row.model] = model
+                remember(model, id: row.model)
+            }
+            let plan = model.plan
+            if let signal = TrafficSignal(placement: index, row: row, plan: plan) {
+                next.trafficSignals.append(signal)
+            }
+            for (partIndex, part) in plan.draws.enumerated() {
+                let geometry = plan.geometries[plan.instances[part.instance].geometry]
+                let material = geometry.parts[part.part].material
+                guard region.showsInitialMaterial(material, of: row.model) else { continue }
+                let draw = Draw(model: model, index: partIndex, transform: row.transform, center: row.center, placement: index)
+                if geometry.materials[material].usesBlending { next.transparent.append(draw) }
+                else { next.solid.append(draw) }
+            }
+        }
+        return next
+    }
+
+    /// Keep the current scene drawable while the next neighborhood uploads.
+    /// Coalesce rapid moves into one pending position. Old GPU objects are
+    /// released after a successful swap and Metal retains in-flight resources.
+    func stream(near point: SIMD3<Float>) {
+        guard streaming, point.x.isFinite, point.y.isFinite, point.z.isFinite else { return }
+        if let upload {
+            let distance = lastFocus.map { simd_length_squared($0 - point) } ?? .infinity
+            if distance >= 96 * 96 { upload.cancel() }
+            queuedFocus = distance < 16 * 16 && !upload.isCancelled ? nil : point
+            return
+        }
+        if let lastFocus, simd_length_squared(lastFocus - point) < 16 * 16 { return }
+        guard ProcessInfo.processInfo.systemUptime >= retryAfter else { return }
+        lastFocus = point
+        let wanted = Self.select(placements, sectors: sectors, near: point, resident: scene.indices)
+        guard wanted != scene.indices else {
+            sceneFocus = point
+            streamIssue = nil
+            return
+        }
+        let operation = NativeISOExtraction.Cancellation()
+        upload = operation
+        Self.uploadQueue.async { [weak self, placements, region, lodPages, textureIDs, device, previous = scene] in
+            let result = Result {
+                try Self.prepare(wanted, reusing: previous, placements: placements, region: region,
+                                 lodPages: lodPages, textureIDs: textureIDs, device: device, cancellation: operation)
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.upload === operation else { return }
+                self.upload = nil
+                let pending = self.queuedFocus
+                self.queuedFocus = nil
+                if operation.isCancelled {
+                    self.lastFocus = nil
+                } else {
+                    switch result {
+                    case .success(let loaded):
+                        self.scene = loaded
+                        self.sceneFocus = point
+                        self.streamIssue = nil
+                    case .failure(let error):
+                        self.streamIssue = String(describing: error)
+                        self.lastFocus = nil
+                        self.retryAfter = ProcessInfo.processInfo.systemUptime + 2
+                    }
+                }
+                if let pending { self.stream(near: pending) }
+            }
+        }
+    }
+
+    /// Retire an inactive room and prevent a queued upload from restoring it.
+    func evictScene() {
+        upload?.cancel()
+        upload = nil
+        scene = Scene()
+        lastFocus = nil
+        sceneFocus = nil
+        queuedFocus = nil
+        retryAfter = 0
+        streamIssue = nil
+    }
+
+    deinit { upload?.cancel() }
+
+    func trafficSignalLamps(eye: SIMD3<Float>, forward: SIMD3<Float>, matrix: simd_float4x4,
+                            hour: Float, time: TimeInterval) -> [SignalLamp] {
+        guard !scene.trafficSignals.isEmpty else { return [] }
+        let frustum = NativeRenderWareModel.Frustum(matrix)
+        return scene.trafficSignals.flatMap { signal -> [SignalLamp] in
+            let row = placements[signal.placement]
+            guard row.footprint.distanceSquared(to: eye) <= 50 * 50,
+                  region.isVisible(modelID: row.model, atHour: hour),
+                  frustum.intersects(center: row.center, halfExtent: row.halfExtent) else { return [] }
+            let facingPositive = simd_dot(forward, signal.forward) <= 0
+            let aspect = TrafficSignal.Cycle.aspect(axis: signal.axis, at: time)
+            return signal.lamps.compactMap { side, color, lamp in
+                guard side == facingPositive, color == aspect,
+                      simd_distance_squared(lamp.center, eye) <= 50 * 50 else { return nil }
+                return lamp
+            }
+        }
+    }
+
+    func encode(encoder: MTLRenderCommandEncoder, matrix: simd_float4x4, eye: SIMD3<Float>, hour: Float,
+                textureAnimationSeconds: Float = 0,
+                environment: NativeRenderWareModel.Environment = .init(),
+                submitted: ((Int) -> Void)? = nil) throws {
+        var poses: [Int:[simd_float4x4]] = [:]
+        let nightShare = NativeWorldEnvironment.nightShare(hour: hour)
+        func encode(_ draw: Draw) throws {
+            let id = placements[draw.placement].model
+            var overrides = NativeRenderWareModel.DrawOverrides(writesOpaqueDepth: true, textureAnimationSeconds: textureAnimationSeconds,
+                                                                nightShare: nightShare)
+            if let rig = region.rigidAnimations[id] ?? scene.distantAnimations[id] {
+                if poses[id] == nil { poses[id] = rig.localOverrides(at: textureAnimationSeconds) }
+                let instance = draw.model.plan.draws[draw.index].instance
+                guard let transforms = poses[id], transforms.indices.contains(instance) else {
+                    throw NativeRenderWareModel.Failure.malformed("installed original object animation draw binding")
+                }
+                overrides.transform = transforms[instance]
+            }
+            try draw.model.encode(drawIndex: draw.index, encoder: encoder, pipelines: pipelines,
+                                  viewProjection: matrix, modelTransform: draw.transform, overrides: overrides, environment: environment)
+            submitted?(draw.placement)
+        }
+        let frustum = NativeRenderWareModel.Frustum(matrix)
+        var visible = [Bool](repeating: false, count: placements.count)
+        let distant = Set(scene.indices.filter { index in
+            guard case .proxy(let children, _, _) = placements[index].detail else { return false }
+            return children.allSatisfy { child in
+                child.hours?.contains(hour) == false || !scene.indices.contains(child.placement) ||
+                    simd_distance_squared(eye, child.origin) >= child.distance * child.distance
+            }
+        })
+        for i in scene.indices {
+            let placement = placements[i]
+            guard placement.hours?.contains(hour) ?? true, region.isVisible(modelID: placement.model, atHour: hour),
+                  frustum.intersects(center: placement.center, halfExtent: placement.halfExtent) else { continue }
+            switch placement.detail {
+            case .ordinary: visible[i] = true
+            case .near(_, let proxy): visible[i] = !distant.contains(proxy)
+            case .proxy(_, let origin, let far):
+                visible[i] = distant.contains(i) && simd_distance_squared(eye, origin) <= far * far
+            }
+        }
+        for draw in scene.solid where visible[draw.placement] { try encode(draw) }
+        for draw in scene.transparent.filter({ visible[$0.placement] }).sorted(by: { simd_distance_squared(eye, $0.center) > simd_distance_squared(eye, $1.center) }) {
+            try encode(draw)
+        }
+    }
+}

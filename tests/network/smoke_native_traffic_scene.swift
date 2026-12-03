@@ -47,6 +47,14 @@ import simd
         try check(simd_distance(first.body.position,SIMD3(10,20,3))<1e-8,"GTA XYZ/origin ownership changed")
         try check(abs(first.body.heading-Double.pi/2)<1e-8,"Free wire +X did not face native +X")
         try check(frames(scene,100.1,ready:false).isEmpty,"Missing original model received substitute geometry")
+        var demand: [UInt16] = []
+        let waiting = scene.frames(at:100.1,near:SIMD3(10,20,3),active:true,promoted:[],
+            nearbyModel:{ model,_ in demand.append(model) },length:{ _ in nil },ray:nil)
+        try check(waiting.isEmpty && demand == [420],"Nearby traffic failed to request its unloaded original model")
+        demand.removeAll()
+        _ = scene.frames(at:100.1,near:SIMD3(900,900,3),active:true,promoted:[],
+            nearbyModel:{ model,_ in demand.append(model) },length:{ _ in nil },ray:nil)
+        try check(demand.isEmpty,"Out-of-range traffic requested an original model")
         try check(scene.traffic.actors[17]!.fresh,"Unencoded candidates were marked presented")
         let still=frames(scene,100.2).first!;try check(still.body.wheelPhase==0,"Undrawn frame accumulated wheel history")
         presented(scene,still);try check(!scene.traffic.actors[17]!.fresh,"Actual draw did not consume fresh sample")

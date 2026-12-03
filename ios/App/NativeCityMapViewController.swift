@@ -20,7 +20,7 @@ final class NativeCityMapViewController: UIViewController {
     private var pinchStart: CGFloat = 6000
     private let onWaypoint: ((SIMD2<Float>?) -> Void)?
 
-    init(image: UIImage?, position: SIMD2<Float>, players: [SIMD2<Float>],
+    init(image: UIImage?, installedTiles:[Int:Data]? = nil, installedSprites: [String: UIImage] = [:], position: SIMD2<Float>, players: [SIMD2<Float>],
          vehicles: [SIMD2<Float>], target: SIMD2<Float>?,
          markers: [NativeRadarMarker] = [], heading: Float = 0,
          waypoint: SIMD2<Float>? = nil, onWaypoint: ((SIMD2<Float>?) -> Void)? = nil) {
@@ -29,6 +29,7 @@ final class NativeCityMapViewController: UIViewController {
         self.onWaypoint = onWaypoint
         super.init(nibName: nil, bundle: nil)
         map.mapImage = image
+        if let installedTiles { map.useInstalledTiles(installedTiles, sprites: installedSprites) }
         map.position = .zero
         map.playerPosition = position
         map.players = players; map.vehicles = vehicles; map.target = target

@@ -1,4 +1,4 @@
-// ZGTA SA modification:10ms read poll avoids100ms uplink stalls for native input.
+// ZGTA SA modification: socket reads must not pace outgoing native input.
 package raknet
 
 import (
@@ -61,6 +61,10 @@ var (
 	ErrEncryption      = errors.New("raknet: failed to initialize encryption")
 	ErrBanned          = errors.New("raknet: connection banned")
 	ErrInvalidPassword = errors.New("raknet: invalid password")
+
+	ErrReliableAcknowledgement = fmt.Errorf("%w: reliable message unacknowledged after %d attempts", ErrClosed, maxResendAttempts)
+	ErrReliableResend          = fmt.Errorf("%w: failed to retransmit reliable message", ErrClosed)
+	ErrSocketRead              = fmt.Errorf("%w: UDP socket read failed", ErrClosed)
 )
 
 type outbound struct {
@@ -99,7 +103,6 @@ type Conn struct {
 	disconnect chan struct{}
 	send       chan outbound
 	recv       chan []byte
-	ready      chan error
 	done       chan struct{}
 	accepted   []byte
 	remotePort uint16
@@ -135,7 +138,7 @@ func Dial(ctx context.Context, address, password string) (*Conn, error) {
 		return nil, e
 	}
 	runCtx, cancel := context.WithCancel(context.Background())
-	c := &Conn{udp: udp, ctx: runCtx, cancel: cancel, disconnect: make(chan struct{}), send: make(chan outbound, outboundQueueSize), recv: make(chan []byte, inboundQueueSize), ready: make(chan error, 1), done: make(chan struct{}), remotePort: uint16(remote.Port)}
+	c := &Conn{udp: udp, ctx: runCtx, cancel: cancel, disconnect: make(chan struct{}), send: make(chan outbound, outboundQueueSize), recv: make(chan []byte, inboundQueueSize), done: make(chan struct{}), remotePort: uint16(remote.Port)}
 	copy(c.remoteIPv4[:], remote.IP.To4())
 	go c.run(password)
 	return c, nil
@@ -190,9 +193,9 @@ func (c *Conn) WriteChannel(ctx context.Context, payload []byte, reliability Rel
 	select {
 	case c.send <- request:
 	case <-c.disconnect:
-		return ErrClosed
+		return c.writeCloseReason()
 	case <-c.done:
-		return ErrClosed
+		return c.writeCloseReason()
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -200,9 +203,9 @@ func (c *Conn) WriteChannel(ctx context.Context, payload []byte, reliability Rel
 	case e := <-r:
 		return e
 	case <-c.disconnect:
-		return ErrClosed
+		return c.writeCloseReason()
 	case <-c.done:
-		return ErrClosed
+		return c.writeCloseReason()
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -233,33 +236,98 @@ func (c *Conn) Close() error {
 	})
 	return nil
 }
+
+type socketDatagram struct {
+	data []byte
+	err  error
+}
+
+// Only this worker reads the socket during normal service. Keep its handoff
+// bounded, and join it before the graceful-disconnect reader takes ownership.
+func (c *Conn) readDatagrams() (<-chan socketDatagram, func()) {
+	packets := make(chan socketDatagram, 1)
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		buffer := make([]byte, maxDatagramSize)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			_ = c.udp.SetReadDeadline(time.Now().Add(readPollInterval))
+			n, err := c.udp.Read(buffer)
+			if timeout, ok := err.(net.Error); ok && timeout.Timeout() {
+				continue
+			}
+			packet := socketDatagram{data: append([]byte(nil), buffer[:n]...), err: err}
+			select {
+			case packets <- packet:
+			case <-stop:
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	var once sync.Once
+	return packets, func() {
+		once.Do(func() {
+			close(stop)
+			_ = c.udp.SetReadDeadline(time.Now())
+			<-done
+		})
+	}
+}
+
 func (c *Conn) run(password string) {
 	defer close(c.done)
 	defer close(c.recv)
 	defer c.udp.Close()
+	datagrams, stopReader := c.readDatagrams()
+	defer stopReader()
 	pending := map[uint16]*pendingFrame{}
 	received := map[uint16]struct{}{}
 	receiver := newReceiverState()
 	var nextMessage uint16
-	readySent := false
+	admitted := false
 	gracefulDisconnect := func() {
-		if !readySent {
+		stopReader()
+		if !admitted {
 			return
 		}
 		c.drainGracefulDisconnect(&nextMessage, pending, received, receiver)
 	}
-	connectionPayload := append([]byte{packetConnectionRequest}, []byte(password)...)
-	_ = c.queueFrame(connectionPayload, Reliable, 0, &nextMessage, pending)
+	connectionPayload := []byte{packetConnectionRequest}
+	if password != "" {
+		// Stock RakNet includes the terminating NUL for a supplied server password.
+		connectionPayload = append(connectionPayload, password...)
+		connectionPayload = append(connectionPayload, 0)
+	}
+	if err := c.queueFrame(connectionPayload, Reliable, 0, &nextMessage, pending); err != nil {
+		c.setTerminalError(err)
+		return
+	}
 	ticker := time.NewTicker(readPollInterval)
 	defer ticker.Stop()
-	buffer := make([]byte, maxDatagramSize)
 	for {
-		_ = c.udp.SetReadDeadline(time.Now().Add(readPollInterval))
-		n, e := c.udp.Read(buffer)
-		if e == nil && n > 0 {
-			acks, frames, decodeErr := DecodeDatagram(buffer[:n])
-			if decodeErr != nil && !readySent {
-				c.ready <- fmt.Errorf("%w: invalid connected response: %v", ErrHandshake, decodeErr)
+		select {
+		case <-c.disconnect:
+			gracefulDisconnect()
+			return
+		case <-c.ctx.Done():
+			gracefulDisconnect()
+			return
+		case packet := <-datagrams:
+			if packet.err != nil {
+				c.setTerminalError(ErrSocketRead)
+				return
+			}
+			acks, frames, decodeErr := DecodeDatagram(packet.data)
+			if decodeErr != nil && !admitted {
+				c.setTerminalError(fmt.Errorf("%w: invalid connected response: %v", ErrHandshake, decodeErr))
 				return
 			}
 			if decodeErr == nil {
@@ -287,18 +355,17 @@ func (c *Conn) run(password string) {
 						if len(payload) > 0 {
 							switch payload[0] {
 							case PacketConnectionAccepted:
-								if !readySent {
+								if !admitted {
 									c.accepted = append([]byte(nil), payload...)
 									confirmation := make([]byte, 1+len(c.remoteIPv4)+2)
 									confirmation[0] = packetNewIncomingConnection
 									copy(confirmation[1:], c.remoteIPv4[:])
 									binary.LittleEndian.PutUint16(confirmation[1+len(c.remoteIPv4):], c.remotePort)
 									if confirmErr := c.queueFrame(confirmation, Reliable, 0, &nextMessage, pending); confirmErr != nil {
-										c.ready <- confirmErr
+										c.setTerminalError(confirmErr)
 										return
 									}
-									c.ready <- nil
-									readySent = true
+									admitted = true
 								}
 								if !c.deliver(payload) {
 									if c.ctx.Err() != nil || c.disconnectRequested() {
@@ -307,22 +374,13 @@ func (c *Conn) run(password string) {
 									return
 								}
 							case packetDisconnection:
-								if !readySent {
-									c.ready <- ErrServerClosed
-								}
 								c.setTerminalError(ErrServerClosed)
 								return
 							case packetConnectionLost:
-								if !readySent {
-									c.ready <- ErrConnectionLost
-								}
 								c.setTerminalError(ErrConnectionLost)
 								return
 							case packetFailedEncryption, packetConnectionBanned, packetInvalidPassword:
 								reason := connectionRejection(payload[0])
-								if !readySent {
-									c.ready <- reason
-								}
 								c.setTerminalError(reason)
 								return
 							case packetInternalPing:
@@ -344,14 +402,6 @@ func (c *Conn) run(password string) {
 					}
 				}
 			}
-		}
-		select {
-		case <-c.disconnect:
-			gracefulDisconnect()
-			return
-		case <-c.ctx.Done():
-			gracefulDisconnect()
-			return
 		case req := <-c.send:
 			if len(pending) >= maxPendingReliable && req.reliability.reliable() {
 				req.result <- ErrQueueFull
@@ -363,8 +413,10 @@ func (c *Conn) run(password string) {
 			for _, p := range pending {
 				if now.Sub(p.sent) >= resendInterval {
 					if p.attempts >= maxResendAttempts {
-						if !readySent {
-							c.ready <- fmt.Errorf("%w: reliable packet retry limit", ErrHandshake)
+						if !admitted {
+							c.setTerminalError(fmt.Errorf("%w: reliable packet retry limit", ErrHandshake))
+						} else {
+							c.setTerminalError(ErrReliableAcknowledgement)
 						}
 						return
 					}
@@ -373,8 +425,10 @@ func (c *Conn) run(password string) {
 						_, err = c.writeDatagram(data)
 					}
 					if err != nil {
-						if !readySent {
-							c.ready <- err
+						if !admitted {
+							c.setTerminalError(err)
+						} else {
+							c.setTerminalError(ErrReliableResend)
 						}
 						return
 					}
@@ -382,7 +436,6 @@ func (c *Conn) run(password string) {
 					p.attempts++
 				}
 			}
-		default:
 		}
 	}
 }
@@ -518,6 +571,24 @@ func (c *Conn) closeReason() error {
 	}
 	return ErrClosed
 }
+
+// A write on a finished connection has historically matched ErrClosed.
+// Keep that contract and expose the same terminal reason to the read and write
+// loops, either of which can reach the bridge's terminal event first.
+type closedWriteError struct{ error }
+
+func (e closedWriteError) Is(target error) bool {
+	return target == ErrClosed || errors.Is(e.error, target)
+}
+
+func (c *Conn) writeCloseReason() error {
+	reason := c.closeReason()
+	if errors.Is(reason, ErrClosed) {
+		return reason
+	}
+	return closedWriteError{reason}
+}
+
 func (c *Conn) deliver(payload []byte) bool {
 	select {
 	case c.recv <- append([]byte(nil), payload...):

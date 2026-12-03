@@ -7,9 +7,23 @@ import WebKit
 final class NativeOriginalWorldSignInController:UIViewController,WKNavigationDelegate,WKUIDelegate,UITextFieldDelegate {
     typealias Connection=NativeOriginalWorldAuthentication.Connection
     var onConnection:((Connection)->Void)?
-    private let store=WKWebsiteDataStore.default()
+    static let preferences: UserDefaults? = NativeResourceProfile.current.isolated
+        ? UserDefaults(suiteName: "com.zema.zgtasa.discqa.original") : .standard
+    private let store: WKWebsiteDataStore = {
+        guard NativeResourceProfile.current.isolated else { return .default() }
+        #if targetEnvironment(simulator)
+        let arguments = ProcessInfo.processInfo.arguments
+        // One explicitly selected QA profile can reuse this app's own guest
+        // session across test runs without touching the normal cookie store.
+        if #available(iOS 17, *), let flag = arguments.firstIndex(of: "--qa-original-signin-profile"),
+           arguments.indices.contains(flag + 1), let id = UUID(uuidString: arguments[flag + 1]) {
+            return WKWebsiteDataStore(forIdentifier: id)
+        }
+        #endif
+        return .nonPersistent()
+    }()
     private var web:WKWebView?
-    private let body=UIView(),nativePanel=UIStackView(),message=UILabel()
+    private let body=UIView(),nativeForm=UIScrollView(),nativePanel=UIStackView(),message=UILabel()
     private let proceed=UIButton(type:.system),cancel=UIButton(type:.system),retry=UIButton(type:.system)
     private let guestName=UITextField(),guest=UIButton(type:.system),discord=UIButton(type:.system)
     private let loading=UIActivityIndicatorView(style:.medium)
@@ -32,21 +46,61 @@ final class NativeOriginalWorldSignInController:UIViewController,WKNavigationDel
         NSLayoutConstraint.activate([row.leadingAnchor.constraint(equalTo:view.safeAreaLayoutGuide.leadingAnchor,constant:12),row.trailingAnchor.constraint(equalTo:view.safeAreaLayoutGuide.trailingAnchor,constant:-12),row.topAnchor.constraint(equalTo:view.safeAreaLayoutGuide.topAnchor),row.heightAnchor.constraint(greaterThanOrEqualToConstant:48),body.topAnchor.constraint(equalTo:row.bottomAnchor,constant:8),body.leadingAnchor.constraint(equalTo:view.leadingAnchor),body.trailingAnchor.constraint(equalTo:view.trailingAnchor),body.bottomAnchor.constraint(equalTo:view.bottomAnchor)])
         let title=UILabel();title.text="JOIN THE ORIGINAL BROWSER WORLD";title.font = .systemFont(ofSize:23,weight:.bold);title.textColor = .white;title.textAlignment = .center;title.numberOfLines=2
         let hint=UILabel();hint.text="Play with people using play.samp.directory. Your game stays native.";hint.textColor = .lightGray;hint.font = .systemFont(ofSize:15);hint.textAlignment = .center;hint.numberOfLines=2
-        guestName.placeholder="Player name";guestName.text=UserDefaults.standard.string(forKey:"playerName") ?? "Player";guestName.borderStyle = .roundedRect;guestName.backgroundColor = .white;guestName.textColor = .black;guestName.autocapitalizationType = .none;guestName.autocorrectionType = .no;guestName.keyboardType = .asciiCapable;guestName.returnKeyType = .go;guestName.delegate=self;guestName.accessibilityLabel="Original server guest name"
+        guestName.placeholder="Player name";guestName.text=Self.preferences?.string(forKey:"playerName") ?? "Player";guestName.borderStyle = .roundedRect;guestName.backgroundColor = .white;guestName.textColor = .black;guestName.autocapitalizationType = .none;guestName.autocorrectionType = .no;guestName.keyboardType = .asciiCapable;guestName.returnKeyType = .go;guestName.delegate=self;guestName.accessibilityLabel="Original server guest name"
         guest.setTitle("PLAY AS GUEST",for:.normal);guest.addTarget(self,action:#selector(joinGuest),for:.touchUpInside);guest.accessibilityIdentifier="originalWorld.guest"
         discord.setTitle("SIGN IN WITH DISCORD",for:.normal);discord.addTarget(self,action:#selector(startDiscord),for:.touchUpInside);discord.accessibilityIdentifier="originalWorld.discord"
         nativePanel.axis = .vertical;nativePanel.spacing=18;nativePanel.translatesAutoresizingMaskIntoConstraints=false
         for item in [title,hint,guestName,guest,discord]{nativePanel.addArrangedSubview(item)}
-        body.addSubview(nativePanel);NSLayoutConstraint.activate([nativePanel.centerXAnchor.constraint(equalTo:body.centerXAnchor),nativePanel.centerYAnchor.constraint(equalTo:body.centerYAnchor),nativePanel.widthAnchor.constraint(lessThanOrEqualToConstant:500),nativePanel.widthAnchor.constraint(equalTo:body.safeAreaLayoutGuide.widthAnchor,multiplier:0.75),guestName.heightAnchor.constraint(equalToConstant:42)])
+        installNativeForm()
         prepareSession()
     }
+    private func installNativeForm() {
+        nativeForm.translatesAutoresizingMaskIntoConstraints = false
+        nativeForm.accessibilityIdentifier = "originalWorld.form"
+        nativeForm.keyboardDismissMode = .interactive
+        nativeForm.contentInsetAdjustmentBehavior = .never
+        body.addSubview(nativeForm)
+        nativeForm.addSubview(nativePanel)
+        let frame = nativeForm.frameLayoutGuide, content = nativeForm.contentLayoutGuide
+        let bottom = nativeForm.bottomAnchor.constraint(equalTo: body.bottomAnchor)
+        bottom.priority = .defaultHigh
+        let fitHeight = content.heightAnchor.constraint(equalTo: frame.heightAnchor)
+        fitHeight.priority = .defaultLow
+        let idealWidth = nativePanel.widthAnchor.constraint(equalTo: frame.widthAnchor, multiplier: 0.75)
+        idealWidth.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            nativeForm.leadingAnchor.constraint(equalTo: body.safeAreaLayoutGuide.leadingAnchor),
+            nativeForm.trailingAnchor.constraint(equalTo: body.safeAreaLayoutGuide.trailingAnchor),
+            nativeForm.topAnchor.constraint(equalTo: body.topAnchor),
+            nativeForm.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor),
+            bottom,
+            content.widthAnchor.constraint(equalTo: frame.widthAnchor),
+            content.heightAnchor.constraint(greaterThanOrEqualTo: frame.heightAnchor),
+            fitHeight,
+            nativePanel.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+            nativePanel.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+            nativePanel.topAnchor.constraint(greaterThanOrEqualTo: content.topAnchor, constant: 12),
+            nativePanel.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor, constant: -12),
+            nativePanel.widthAnchor.constraint(lessThanOrEqualToConstant: 500),
+            idealWidth,
+            guestName.heightAnchor.constraint(equalToConstant: 42)
+        ])
+    }
+
     override var supportedInterfaceOrientations:UIInterfaceOrientationMask{.allButUpsideDown}
     override func viewDidDisappear(_ animated:Bool){super.viewDidDisappear(animated);epoch &+= 1;auth?.cancel();checking=false}
     deinit{auth?.cancel()}
     private func busy(_ value:Bool,_ text:String?=nil){checking=value;proceed.isEnabled = !value;discord.isEnabled = !value;guest.isEnabled = !value && guestAvailable;value ? loading.startAnimating():loading.stopAnimating();if let text{message.text=text}}
     @objc private func back(){epoch &+= 1;auth?.cancel();web?.stopLoading();dismiss(animated:true)}
+    private func showGuestEntry(_ available: Bool) {
+        guestAvailable = available
+        guest.isHidden = !available
+        guestName.isHidden = !available
+    }
     private func prepareSession(){
-        epoch &+= 1;let current=epoch;auth?.cancel();busy(true,"CHECKING THE ORIGINAL SERVER…")
+        epoch &+= 1;let current=epoch;auth?.cancel()
+        showGuestEntry(false)
+        busy(true,"CHECKING THE ORIGINAL SERVER…")
         store.httpCookieStore.getAllCookies{[weak self] cookies in
             DispatchQueue.main.async {
                 guard let self,self.epoch==current,self.isViewLoaded,!self.isBeingDismissed else{return}
@@ -61,9 +115,11 @@ final class NativeOriginalWorldSignInController:UIViewController,WKNavigationDel
                 self.auth?.account{[weak self] result in
                     guard let self,self.epoch==current else{return}
                     switch result {
+                    case .failure(.httpStatus(403)):
+                        self.busy(false, "THE ORIGINAL SERVER DECLINED THE ACCOUNT CHECK (HTTP 403). SIGN IN WITH DISCORD OR TAP RETRY.")
                     case .failure(let error):self.busy(false,error.message)
                     case .success(let account):
-                        self.guestAvailable=account.available && account.guests;self.guest.isHidden = !account.guests;self.guestName.isHidden = !account.guests
+                        self.showGuestEntry(account.available && account.guests)
                         self.busy(false,!account.available ? "THE ORIGINAL SERVER IS CURRENTLY UNAVAILABLE. TAP RETRY LATER.":account.guests ? "ENTER A NAME TO PLAY AS A GUEST, OR SIGN IN WITH DISCORD.":"THIS SERVER CURRENTLY REQUIRES SIGN-IN.")
                         if account.loggedIn{self.finishExisting()}
                     }
@@ -91,14 +147,19 @@ final class NativeOriginalWorldSignInController:UIViewController,WKNavigationDel
         for cookie in cookies{group.enter();store.httpCookieStore.setCookie(cookie){group.leave()}}
         group.notify(queue:.main){[weak self]in
             guard let self,self.epoch==current else{return}
-            switch result{case .failure(let error):self.busy(false,error.message)
-            case .success(let connection):self.busy(false,"CONNECTED");self.web?.stopLoading();self.onConnection?(connection)}
+            switch result {
+            case .failure(let error):
+                if error.guestBlock == .closed { self.showGuestEntry(false) }
+                self.busy(false,error.message)
+            case .success(let connection):
+                self.busy(false,"CONNECTED");self.web?.stopLoading();self.onConnection?(connection)
+            }
         }
     }
     @objc private func verify(){if web != nil{prepareSession()}else{finishExisting()}}
     @objc private func reloadLogin(){if web != nil{startDiscord()}else{prepareSession()}}
     @objc private func startDiscord(){
-        guard !checking else{return};guestName.resignFirstResponder();nativePanel.isHidden=true;proceed.isHidden=false
+        guard !checking else{return};guestName.resignFirstResponder();nativeForm.isHidden=true;proceed.isHidden=false
         if web==nil {
             let config=WKWebViewConfiguration();config.websiteDataStore=store
             let browser=WKWebView(frame:.zero,configuration:config);browser.navigationDelegate=self;browser.uiDelegate=self;browser.translatesAutoresizingMaskIntoConstraints=false

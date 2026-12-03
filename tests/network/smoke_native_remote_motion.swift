@@ -155,9 +155,12 @@ private struct KernelReference:Decodable {
             scene.advanceRemoteFootPresentation(at:1000.25,active:true)
             var flag=row(99,1000.3,clock:1050200);flag += [Any](repeating:NSNull(),count:49-flag.count);flag[48]=1
             protected.network.receive([flag],at:1000.3)
+            let skillLevels = [UInt16(999)] + Array(repeating:UInt16(200),count:10)
+            scene.remotePlayers[0].weaponSkills = skillLevels
             for frame in 0..<hz/10 {
                 scene.advanceRemoteFootPresentation(at:1000.3+Double(frame)/Double(hz),active:true)
                 try check(scene.presentedRemotePlayers.count==1 && scene.presentedRemotePlayers[0].passive,"Protected actor disappeared or inherited stale visual protection")
+                try check(scene.presentedRemotePlayers[0].weaponSkills == skillLevels,"Skill update waited for the next movement packet")
                 try check(scene.presentedRemotePlayers[0].position.x<11,"Metadata-only duplicate clock warped displayed feet")
                 try check(scene.nonPassiveRemotePlayers.isEmpty && protected.instant().isEmpty && protected.stream().isEmpty && protected.melee().isEmpty,"Protected buffered actor remained an interaction candidate")
             }

@@ -21,6 +21,7 @@ enum NativeVehicleAudioSpatial {
         let gtaPosition:SIMD3<Float>
         let heading:Double,pitch:Double,roll:Double,speed:Double,health:Double
         let horn:Bool,siren:Bool
+        var engineRunning = true
         var id:String{identity.token}
     }
     struct Traffic {

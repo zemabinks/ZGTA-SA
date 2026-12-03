@@ -32,8 +32,8 @@ common+='\nfinal class NativeSkeletalActor {\n'+actor[actor.index('    struct Or
 for source in paths[1:len(names)]:common+='\n'+source.read_text()
 controller=(root/'ios/App/NativeCharacterController.swift').read_text()
 common+='\nstruct NativeCharacterMotor {struct Press{}}\nfinal class NativeCharacterController {\n'
-common+='\n'.join(function(controller,marker) for marker in ['struct Output {','struct Motion {'])
-common+='\nvar supportAfloat=false\n}\n'
+common+='\n'.join(function(controller,marker) for marker in ['struct Output {','struct Motion {','struct SurfaceMotion {'])
+common+='\nvar supportAfloat=false\nvar collisionSurfaces:[SurfaceMotion]{fatalError("Retired water task must not query collisions")}\n}\n'
 world=(root/'ios/App/SwiftRapierWorld.swift').read_text()
 common+='\nenum SwiftRapierWorld {\n'+'\n'.join(function(world,marker) for marker in ['static func gtaToRapier(','static func rapierToGTA('])+'\n}\n'
 common+='\n'+(root/'tests/movement/smoke_native_landing_gait.swift').read_text().split('let kinds=')[0]

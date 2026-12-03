@@ -10,6 +10,7 @@ enum NativeVehicleAudioDynamics {
         let gain: Double
         var restart = false
         var startFraction = 0.0
+        var requiresEngine = false
     }
     struct Gear: Codable { var max = 0.0, up = 0.0, down = 0.0 }
     struct Box: Codable {
@@ -59,7 +60,20 @@ enum NativeVehicleAudioDynamics {
         return points.last![1]
     }
     static func decibels(_ value: Double) -> Double { pow(10, value/20) }
-    struct Plan { let layers: [Layer]; var retain: Set<String> = [] }
+    struct Plan {
+        let layers: [Layer]
+        var retain: Set<String> = []
+        func engine(running: Bool) -> Self {
+            running ? self : Self(layers: layers.filter { !$0.requiresEngine })
+        }
+    }
+    static func engineLayers(_ layers: [Layer], named: Set<String>? = nil) -> [Layer] {
+        layers.map { layer in
+            var value = layer
+            value.requiresEngine = named?.contains(layer.name) ?? true
+            return value
+        }
+    }
     static func roadPlan(_ output: RoadMix, runUpBank: Int, idleBank: Int,
                          pitch: Double = 1, gainDB: Double = 0) -> Plan {
         var layers: [Layer] = []
@@ -265,7 +279,7 @@ enum NativeVehicleAudioDynamics {
             }
             return []
         }
-        func train(delta: Double, brakeBank: Int, engineBank: Int, input: SpecialInput) -> [Layer] {
+        func train(delta: Double, brakeBank: Int, engineBank: Int, input: SpecialInput, frontCarriage: Bool = true) -> [Layer] {
             let tram = engineBank == 133, speed = input.speed/50, share = clamp(abs(speed))
             let gas = input.mine ? abs(speed) >= 0.001 ? (speed < 0 ? -input.brake:input.accel) : input.accel-input.brake : 0
             let slope = clamp(input.nose,-0.3,0.3)*(tram ? -0.35:-0.6)
@@ -276,9 +290,12 @@ enum NativeVehicleAudioDynamics {
             if brakeShare > 0 { turned += delta; if turned >= 3 { turned = 0; twin = 1-twin } }
             else { turned = 0 }
             let brakeDB = brakeShare > 0 ? 9+20*logarithm(brakeShare)+1.5-9 : -.infinity
-            return [Layer(name:"engine",sound:"\(engineBank)_0",rate:mix(tram ? 0.9:0.8,tram ? 1.1:1.2,share)*(1+slope),gain:decibels(engineDB+1.5-9)),
+            let layers = [Layer(name:"engine",sound:"\(engineBank)_0",rate:mix(tram ? 0.9:0.8,tram ? 1.1:1.2,share)*(1+slope),gain:decibels(engineDB+1.5-9)),
                     Layer(name:"track",sound:"\(engineBank)_2",rate:mix(0.8,1.2,share)*0.96,gain:decibels(trackDB)),
                     Layer(name:"brakes",sound:"\(brakeBank)_\(twin)",rate:mix(0.68,1,share),gain:decibels(brakeDB))]
+            // Original carriages retain wheel/track noise. They do not gain
+            // their own locomotive engine or player brake loop.
+            return frontCarriage ? layers : layers.filter { $0.name == "track" }
         }
     }
 

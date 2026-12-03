@@ -24,6 +24,9 @@ uint32_t zgtaphys_joint_remove(ZGTAPhysicsWorld*,uint64_t joint,uint32_t wake_up
 uint32_t zgtaphys_joint_info(ZGTAPhysicsWorld*,uint64_t joint,uint64_t *bodies,float *anchors,uint32_t *contacts_enabled);
 /* state[13]: position xyz, quaternion xyzw, linear xyz, angular xyz. */
 uint32_t zgtaphys_body_state(ZGTAPhysicsWorld*,uint64_t body,float *state);
+/* Read-only velocity at a WORLD point, including rotation about world COM.
+ * point[3] and velocity[3] are required; nonfinite inputs/results fail. */
+uint32_t zgtaphys_body_velocity_at_point(ZGTAPhysicsWorld*,uint64_t body,const float *point,float *velocity);
 uint32_t zgtaphys_body_set_state(ZGTAPhysicsWorld*,uint64_t body,const float *state);
 uint32_t zgtaphys_body_set_velocities(ZGTAPhysicsWorld*,uint64_t body,const float *linear_angular_xyz);
 uint32_t zgtaphys_body_set_mass(ZGTAPhysicsWorld*,uint64_t body,const float *mass);
@@ -70,6 +73,8 @@ uint32_t zgtaphys_intersections_sphere(ZGTAPhysicsWorld*,const float *position,f
 uint32_t zgtaphys_contact(ZGTAPhysicsWorld*,uint64_t first,uint64_t second,float prediction,float *contact);
 uint32_t zgtaphys_project_point(ZGTAPhysicsWorld*,uint64_t collider,const float *point,uint32_t solid,float *projected);
 uint64_t zgtaphys_query_ray(ZGTAPhysicsWorld*,const float *origin,const float *direction,float distance,uint32_t groups,uint32_t flags,uint32_t options,const uint64_t *excluded_colliders,uint32_t collider_count,const uint64_t *excluded_bodies,uint32_t body_count,float *geometry);
+/* As above; on a hit, face_material receives the contacted mesh triangle material or -1. */
+uint64_t zgtaphys_query_ray_with_material(ZGTAPhysicsWorld*,const float *origin,const float *direction,float distance,uint32_t groups,uint32_t flags,uint32_t options,const uint64_t *excluded_colliders,uint32_t collider_count,const uint64_t *excluded_bodies,uint32_t body_count,float *geometry,int32_t *face_material);
 uint64_t zgtaphys_cast_ball(ZGTAPhysicsWorld*,const float *origin,const float *direction,float radius,float distance,uint32_t groups,uint32_t flags,uint32_t options,const uint64_t *excluded_colliders,uint32_t collider_count,const uint64_t *excluded_bodies,uint32_t body_count,float *geometry);
 /* Same movement ABI, with explicit exclusion sets and options bit16 for an optional groups filter. */
 uint32_t zgtaphys_character_move_filtered(ZGTAPhysicsWorld*,uint64_t collider,const float *desired,const float *parameters,uint32_t options,uint32_t query_groups,uint32_t query_flags,const uint64_t *excluded_colliders,uint32_t collider_count,const uint64_t *excluded_bodies,uint32_t body_count,float *movement,uint64_t *colliderIDs,float *collisions,uint32_t capacity,uint32_t *collision_count);

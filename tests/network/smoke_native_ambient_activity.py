@@ -31,7 +31,9 @@ def main():
     for p in paths[1:6]:common+='\n'+p.read_text()
     (out/'Common.swift').write_text(common)
     source=paths[7].read_text();renderer=paths[9].read_text()
-    assert 'id:npc.id,seed:npc.seed,femaleActivity:sampSkinCatalog?.femaleActivity(forModel:legacyPedStyles[name] ?? name,sourceIdentity:fixedCJSourceIdentity()) ?? false,'in renderer
+    assert 'femaleActivity(forInstalledSkin: Int(npc.skin), model: name)' in renderer
+    assert 'femaleActivity(forModel: legacyPedStyles[name] ?? name, sourceIdentity: fixedCJSourceIdentity())' in renderer
+    assert 'id:npc.id,seed:npc.seed,femaleActivity:femaleActivity ?? false,' in renderer
     assert 'waitingLinkKind:npc.waitingLinkKind)'in renderer
     assert source.index('animator.revive()')<source.index('activity.update(now:now'),'Authoritative revive must precede new live scripts'
     planner='import Foundation\n'+source[source.index('struct NativeAmbientPedestrianActivity {'):]

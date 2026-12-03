@@ -12,6 +12,17 @@ enum NativeInputMath {
     }
 }
 
+/// Offline action deadlines consume admitted gameplay time, not wall time.
+/// Connection freshness and server-owned clocks remain separate.
+final class NativeGameplayElapsedClock {
+    private(set) var seconds: Double = 0
+    func advance(by delta: Double) {
+        guard delta.isFinite, delta >= 0, delta <= 0.5,
+              (seconds + delta).isFinite else { return }
+        seconds += delta
+    }
+}
+
 struct NativeControllerInputGate {
     private(set) var needsNeutral = true
     mutating func reset() { needsNeutral = true }

@@ -15,16 +15,17 @@ import hashlib,json,subprocess,tempfile
 from tests.movement.smoke_native_climb_runtime import function
 ROOT=Path(__file__).resolve().parents[2]
 OUT=ROOT/'local-only/research/coupling-integration';OUT.mkdir(parents=True,exist_ok=True)
-FILES=['ios/App/NativeGameViewController.swift','ios/App/NativeGameBindings.swift','ios/App/NativeVehicleCoupling.swift','ios/App/NativeMultiplayerClient.swift','ios/App/ServerAddress.swift','ios/App/NativeInventoryPrediction.swift','ios/App/NativeOriginalWorldArsenal.swift','ios/App/NativeWeaponState.swift','tests/vehicles/smoke_native_coupling_controls.py','tests/vehicles/smoke_native_coupling_controls.swift','ios/App/NativeVehicleDamageController.swift']
+FILES=['ios/App/NativeGameViewController.swift','ios/App/NativeGameBindings.swift','ios/App/NativeVehicleCoupling.swift','ios/App/NativeMultiplayerClient.swift','ios/App/ServerAddress.swift','ios/App/NativeInventoryPrediction.swift','ios/App/NativeOriginalWorldArsenal.swift','ios/App/NativeWeaponState.swift','tests/vehicles/smoke_native_coupling_controls.py','tests/vehicles/smoke_native_coupling_controls.swift','ios/App/NativeVehicleDamageController.swift','ios/App/NativePersonalFlightController.swift']
 def main():
  inputs={n:(ROOT/n).read_bytes() for n in FILES};vc=inputs[FILES[0]].decode();mp=inputs[FILES[3]].decode();coupling=inputs[FILES[2]].decode()
  markers=['private func requestVehicleCoupling(','private func sendCurrentPosition(','private func completeVehicleExit(',
-  'private func updateAuxiliaryControls(','private func setDrivingControls(','@objc private func toggleCrouch()',
+  'private func updateAuxiliaryControls(','private func setDrivingControls(','private func updateMovementTouchControls(','@objc private func toggleCrouch()',
   '@objc private func pressNozzleUp()','@objc private func pressNozzleDown()','@objc private func releaseNozzleUp()','@objc private func releaseNozzleDown()',
   'private var usingPistol:','private var usingMelee:','private var magazine:','private var reserve:']
+ markers += ['@objc private func '+name+'()' for name in ('pressGas','releaseGas','pressBrake','releaseBrake','pressHandbrake','releaseHandbrake')]
  methods='\n'.join(function(vc,m).replace('@objc ','').replace('private ','') for m in markers)
  callbacks='\n'.join(function(vc,m) for m in ['        network.onInventoryConnection =','        network.onCouplings =','        renderer?.onCouplingRequest ='])
- reset=next(line.strip() for line in vc.splitlines() if line.strip().startswith('flightBrakePressed = false; hornPressed = false;'))+'\n'+next(line.strip() for line in vc.splitlines() if line.strip().startswith('renderer?.vehicleWorkingControl=0;vehicleTuck=0'))
+ reset=next(line.strip() for line in vc.splitlines() if line.strip().startswith('hornPressed = false; bunnyHopPressed=false;'))+'\n'+next(line.strip() for line in vc.splitlines() if line.strip().startswith('renderer?.vehicleWorkingControl=0;vehicleTuck=0'))
  axis=next(line.strip() for line in vc.splitlines() if line.strip().startswith('renderer?.vehicleWorkingControl = acceptsInput'))
  position=function(mp,'    func sendPosition(');position=position[:position.index('{')]
  exit_method=function(mp,'    func sendExit(');exit_method=exit_method[:exit_method.index('{')]
@@ -33,8 +34,20 @@ def main():
  event=function(inputs['ios/App/NativeVehicleDamageController.swift'].decode(),'    struct Event {')
  types+='\nenum NativeBikeEjection {typealias V=SIMD3<Double>;'+event+'}\n'
  source='import Foundation\nimport simd\n'+types
+ # The runtime below dispatches the actual handlers. Check the release events
+ # installed by UIKit as well, including cancellation and release off-button.
+ hud=function(vc,'private func installHUD()')
+ for button,press,release in [('gasButton','pressGas','releaseGas'),('brakeButton','pressBrake','releaseBrake'),('handbrakeButton','pressHandbrake','releaseHandbrake')]:
+  events=''.join(hud.split())
+  assert button+'.addTarget(self,action:#selector('+press+'),for:.touchDown)' in events
+  assert button+'.addTarget(self,action:#selector('+release+'),for:[.touchUpInside,.touchUpOutside,.touchCancel])' in events
+ assert 'pressFlightBrake' not in hud
+ frame_markers=['let touchRun =','let touchJump =','let running = acceptsInput','renderer?.personalFlightDown=acceptsInput','renderer?.personalFlightBrake=acceptsInput']
+ frame='\n'.join(next(line.strip() for line in vc.splitlines() if line.strip().startswith(marker)) for marker in frame_markers)
+ source +='\n'+inputs['ios/App/NativePersonalFlightController.swift'].decode()
  source+='\n'+'\n'.join(inputs[n].decode() for n in ['ios/App/NativeGameBindings.swift','ios/App/ServerAddress.swift','ios/App/NativeInventoryPrediction.swift','ios/App/NativeOriginalWorldArsenal.swift','ios/App/NativeWeaponState.swift'])
  source+='\n'+inputs['tests/vehicles/smoke_native_coupling_controls.swift'].decode().replace('// ACTUAL_METHODS',methods).replace('// ACTUAL_CALLBACKS',callbacks).replace('// ACTUAL_RESET_AUX',reset).replace('// ACTUAL_AXIS',axis)
+ source=source.replace('// ACTUAL_FLIGHT_FRAME',frame)
  source=source.replace('// ACTUAL_POSITION_SIGNATURE',position).replace('// ACTUAL_EXIT_SIGNATURE',exit_method)
  source=source.replace('// ACTUAL_SPECTATOR_SIGNATURE',spectator)
  with tempfile.TemporaryDirectory(prefix='run-',dir=OUT) as temp:

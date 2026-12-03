@@ -7,8 +7,9 @@ import simd
 /// This is a render resource, not a replacement animation controller. Callers
 /// supply a real actor pose; failed rig/texture imports never become a T-pose.
 enum NativeRenderWarePedModel {
-    enum Failure: Error, CustomStringConvertible {
+    enum Failure: LocalizedError, CustomStringConvertible {
         case incompatible(String), gpu(String), malformed(String)
+        var errorDescription: String? { description }
         var description: String {
             switch self {
             case .incompatible(let value): return "Incompatible RW pedestrian: \(value)"
@@ -33,8 +34,9 @@ enum NativeRenderWarePedModel {
 
     static func prepare(dff: NativeRenderWareDFF, txd: NativeRenderWareTXD.TextureDictionary?,
                         rigLimits: NativeRenderWareSkeleton.Limits = .init(),
-                        modelLimits: NativeRenderWareModel.Limits = .init()) throws -> Plan {
-        let skeleton = try NativeRenderWareSkeleton.prepare(dff, limits: rigLimits)
+                        modelLimits: NativeRenderWareModel.Limits = .init(),
+                        allowAccessory: Bool = false) throws -> Plan {
+        let skeleton = try NativeRenderWareSkeleton.prepare(dff, limits: rigLimits, allowAccessory: allowAccessory)
         guard dff.atomics[0].flags & 4 != 0 else { throw Failure.incompatible("non-render atomic") }
         let source = dff.geometries[skeleton.geometryIndex]
         guard source.textureCoordinates.allSatisfy({ $0.count == source.vertexCount }) else {
@@ -112,9 +114,10 @@ enum NativeRenderWarePedModel {
         let plan: Plan
         let actor: NativeSkeletalActor
         let resources: NativeRenderWareModel.Uploaded
-        init(plan: Plan, device: MTLDevice,validateActor:((NativeSkeletalActor)throws->Void)?=nil) throws {
+        init(plan: Plan, device: MTLDevice, allowAccessory: Bool = false,
+             validateActor: ((NativeSkeletalActor) throws -> Void)? = nil) throws {
             guard let actor = NativeSkeletalActor(data: plan.skeleton.encodedSKN1(),
-                vertexCount: plan.skeleton.vertices.count, device: device) else {
+                vertexCount: plan.skeleton.vertices.count, device: device, allowAccessory: allowAccessory) else {
                 throw Failure.incompatible("NativeSkeletalActor rejected SKN1")
             }
             // Reject a foreign rig before allocating the material mesh/images.

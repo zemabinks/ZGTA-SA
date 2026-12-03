@@ -10,6 +10,7 @@ def main():
     out=ROOT/'local-only/research/traffic-scene-native-163'/str(time.time_ns());out.mkdir(parents=True)
     names=['NativeAmbientPedestrianProtocol','NativeAmbientPedestrianPaths','NativeAmbientTrafficProtocol','NativeAmbientTrafficRoads','NativeAmbientTraffic','NativeAmbientTrafficMotion','NativeAmbientTrafficPresentation','NativeAmbientTrafficScene']
     sources=[ROOT/'ios/App'/(n+'.swift')for n in names]+[Path(__file__).with_suffix('.swift')]
+    sources.extend([ROOT/'ios/App/NativeOriginalPathQuery.swift', ROOT/'native-installer/swift/NativeOriginalZoneInitialization.swift'])
     inputs=[*sources,Path(__file__).resolve()]
     frozen={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in inputs}
     report=dict(status='RUNNING',sourceHashes=frozen,scope='Actual native traffic scene owner with authored roads/records, controlled model and ground boundaries; no native GPU, server AI, physical collision, occupants or retail claim')

@@ -7,18 +7,28 @@ import simd
 enum NativeAmbientTrafficScene {
     struct Frame {let id:Int;let body:Body;struct Body {let position:SIMD3<Double>}}
 }
-struct Vehicle {let position:SIMD3<Float>}
-final class Network {var canRequestTrafficVehicle=false;var orderedVehicles:[Vehicle]=[]}
-final class Renderer {
+struct RemoteVehicle { var id = "registered"; let position: SIMD3<Float>; var eligible = true; var code = "400.0.0." }
+enum NativeOriginalCarPhysics {
+    // ACTUAL_REMOTE_CONTROL_CLASSIFIER
+}
+final class Network {var canRequestTrafficVehicle=false;var orderedVehicles:[RemoteVehicle]=[]}
+final class NativeWorldRenderer {
+    var wearingJetpack=false
     var position=SIMD3<Float>.zero
     var presentedAmbientTraffic:[NativeAmbientTrafficScene.Frame]=[]
-    func predictedVehicle(_ v:Vehicle)->Vehicle{v}
+    func predictedVehicle(_ vehicle: RemoteVehicle) -> RemoteVehicle { vehicle }
+    func registeredVehicleReadyForEntry(_ vehicle: RemoteVehicle) -> Bool { vehicle.eligible }
 }
 final class Button {var isHidden=false}
 final class Harness {
-    let network=Network();var renderer:Renderer?=Renderer();let vehicleButton=Button()
+    let network=Network();var renderer:NativeWorldRenderer?=NativeWorldRenderer();let vehicleButton=Button()
+    var offlineCar: RemoteVehicle?
+    enum Destination { case offline, multiplayer }
+    var installedWorld: Destination?
+    var registeredCars: [RemoteVehicle] { offlineCar.map { [$0] } ?? network.orderedVehicles }
     // ACTUAL_TRAFFIC_CANDIDATE
-    func update(climbing:Bool=false,dropping:Bool=false){
+    // ACTUAL_REGISTERED_CANDIDATE
+    func update(climbing:Bool=false,dropping:Bool=false,special:Bool=false){
         let renderer=renderer!
         // ACTUAL_VISIBILITY
     }
@@ -29,6 +39,10 @@ final class Harness {
     static func frame(_ id:Int,_ position:SIMD3<Double>)->NativeAmbientTrafficScene.Frame{.init(id:id,body:.init(position:position))}
     static func main(){
         let h=Harness();h.update();check(h.vehicleButton.isHidden,"Empty foot context exposes a vehicle")
+        if VERIFY_MELEE_CONTEXT {
+            h.update(special:true);check(!h.vehicleButton.isHidden,"Available targeted melee action lost the shared touch control")
+            h.update();check(h.vehicleButton.isHidden,"Released melee target left an unavailable vehicle action")
+        }
         h.network.orderedVehicles=[.init(position:SIMD3(2,0,0))];h.update();check(!h.vehicleButton.isHidden,"Existing registered entry disappeared")
         h.network.orderedVehicles=[];h.network.canRequestTrafficVehicle=true
         h.renderer!.presentedAmbientTraffic=[frame(17,SIMD3(2,0,0))];h.update()
@@ -51,6 +65,33 @@ final class Harness {
             h.update(dropping:true);check(!h.vehicleButton.isHidden,"Jetpack removal lost its existing control")
         }
         h.network.canRequestTrafficVehicle=false;h.network.orderedVehicles=[.init(position:SIMD3(100,200,7))];h.update();check(!h.vehicleButton.isHidden,"Traffic capability broke ordinary registered entry")
+        if VERIFY_REMOTE_CONTROL_FILTER {
+            h.network.orderedVehicles=[.init(position:SIMD3(100,200,7),code:"441.0.0.")]
+            h.update()
+            check(h.vehicleButton.isHidden,"Remote-controlled model exposed a normal vehicle entry")
+        }
+        if VERIFY_INSTALLED_FILTER {
+            h.installedWorld = .offline
+            h.renderer!.wearingJetpack = true
+            h.network.orderedVehicles = [.init(position:h.renderer!.position)]
+            h.update();check(h.vehicleButton.isHidden,"Nearby vehicle exposed an unavailable enter action while wearing the pack")
+            h.update(dropping:true);check(!h.vehicleButton.isHidden,"Grounded offline drop control is hidden")
+            h.renderer!.wearingJetpack = false
+            h.installedWorld = .multiplayer
+            h.network.orderedVehicles = [.init(position: SIMD3(100,200,7), eligible: false)]
+            h.update()
+            check(h.vehicleButton.isHidden, "An unsupported installed car exposed entry")
+            h.network.orderedVehicles.append(.init(position: SIMD3(100,200,9)))
+            h.update()
+            check(!h.vehicleButton.isHidden, "The nearer unsupported car hid a usable one")
+        }
+        h.network.orderedVehicles=[]
+        h.offlineCar = .init(position:SIMD3(100,200,7))
+        h.update()
+        check(!h.vehicleButton.isHidden,"An installed offline car did not expose its entry control")
+        h.offlineCar = .init(position:SIMD3(120,200,7))
+        h.update()
+        check(h.vehicleButton.isHidden,"Distant offline car exposed the entry control")
         h.renderer=nil;check(h.nearbyTrafficVehicleForEntry==nil,"Missing scene retained a traffic action")
         print("PASS native traffic touch visibility \(checks) checks; literal controller source and authored boundaries, not UIKit, server entry or retail acceptance")
     }

@@ -3,10 +3,15 @@ import Security
 import GameController
 
 final class HomeViewController: NativeDEPanelViewController, UITextFieldDelegate {
+    private let serverPreferences: UserDefaults? = NativeResourceProfile.current.isolated
+        ? UserDefaults(suiteName: "com.zema.zgtasa.discqa.discovery") : .standard
     private let address = UITextField()
     private let code = UITextField()
     private let status = UILabel()
     private let play = UIButton(type: .system)
+    private let alternateHost = UIButton(type: .system)
+    private let alternateLegacy = UIButton(type: .system)
+    private var useISOForPrimary = false
     private var checking = false
     private var connection:NativeMenuProfileClient?
     private var active=false
@@ -18,7 +23,7 @@ final class HomeViewController: NativeDEPanelViewController, UITextFieldDelegate
         super.viewDidLoad()
         view.backgroundColor = .black
         buildLayout()
-        address.text = UserDefaults.standard.string(forKey: "serverAddress") ?? ""
+        address.text = serverPreferences?.string(forKey: "serverAddress") ?? ""
         address.delegate = self
         code.delegate = self
         play.addTarget(self, action: #selector(connect), for: .touchUpInside)
@@ -46,6 +51,9 @@ final class HomeViewController: NativeDEPanelViewController, UITextFieldDelegate
         play.titleLabel?.font=menuFont(size:27);play.backgroundColor = .white
         play.heightAnchor.constraint(greaterThanOrEqualToConstant:48).isActive=true
         registerMenuControl(play);content.addArrangedSubview(play)
+        alternateHost.titleLabel?.font = bodyFont(size: 17)
+        alternateHost.addTarget(self, action: #selector(connectAlternateHost), for: .touchUpInside)
+        registerMenuControl(alternateHost); content.addArrangedSubview(alternateHost)
         let original=UIButton(type:.system)
         original.setTitle("JOIN ORIGINAL BROWSER WORLD",for:.normal);original.titleLabel?.font=bodyFont(size:17)
         original.addTarget(self,action:#selector(connectOriginalWorld),for:.touchUpInside)
@@ -53,6 +61,9 @@ final class HomeViewController: NativeDEPanelViewController, UITextFieldDelegate
         let legacy=UIButton(type:.system);legacy.setTitle("JOIN SA-MP / OPEN.MP",for:.normal);legacy.titleLabel?.font=bodyFont(size:17)
         legacy.addTarget(self,action:#selector(connectLegacyWorld),for:.touchUpInside)
         registerMenuControl(legacy);content.addArrangedSubview(legacy)
+        alternateLegacy.titleLabel?.font = bodyFont(size: 17)
+        alternateLegacy.addTarget(self, action: #selector(connectAlternateLegacy), for: .touchUpInside)
+        registerMenuControl(alternateLegacy); content.addArrangedSubview(alternateLegacy)
         status.text="ENTER THE ADDRESS SHOWN BY ZGTA:SA SHARE ON YOUR MAC."
         status.textColor=UIColor.white.withAlphaComponent(0.8);status.font=bodyFont(size:15);status.numberOfLines=0
         status.accessibilityTraits.insert(.updatesFrequently);content.addArrangedSubview(status)
@@ -99,16 +110,55 @@ final class HomeViewController: NativeDEPanelViewController, UITextFieldDelegate
         return true
     }
 
-    override func viewWillAppear(_ animated:Bool) {super.viewWillAppear(animated);active=true}
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        active = true
+        let store = NativeResourceStore.shared
+        let resources = store.snapshot
+        let receipt = store.root.appendingPathComponent(NativeISORegionInstallation.receiptName)
+        let hasISO = FileManager.default.fileExists(atPath: receipt.path)
+        useISOForPrimary = hasISO && !(resources.mode == .installed && resources.hasPlayableInstallation)
+        let alternate = useISOForPrimary ? "GAME FILES SERVER" : "INSTALLED ISO"
+        alternateHost.setTitle("PLAY USING " + alternate, for: .normal)
+        alternateLegacy.setTitle("SA-MP / OPEN.MP · " + alternate, for: .normal)
+        let showAlternate = hasISO && (!useISOForPrimary || resources.mode == .development)
+        alternateHost.isHidden = !showAlternate
+        alternateLegacy.isHidden = !showAlternate
+    }
     override func viewWillDisappear(_ animated:Bool) {
         active=false;connection?.cancelPendingRequests();checking=false;play.isEnabled=true
         view.endEditing(true);super.viewWillDisappear(animated)
     }
-    @objc private func connectLegacyWorld() {
+    @objc private func connectLegacyWorld() { presentLegacyWorld(usingISO: useISOForPrimary) }
+    @objc private func connectAlternateLegacy() { presentLegacyWorld(usingISO: !useISOForPrimary) }
+
+    private func presentLegacyWorld(usingISO: Bool) {
+        if !usingISO { presentLegacyAssetServerForm(); return }
+        guard active, !checking, presentedViewController == nil else { return }
+        let form = NativeSAMPConnectViewController(assets: .installedResources, joinCode: "", installed: true, isoSection: true)
+        form.modalPresentationStyle = .fullScreen
+        form.onISOConnection = { [weak self, weak form] client in
+            guard let self, let form, self.presentedViewController === form else { return }
+            form.dismiss(animated: false) { [weak self] in
+                guard let self, self.active, self.presentedViewController == nil else { return }
+                let session = NativeSAMPWorldConnection(client: client, requiresInstalledResources: true)
+                let game = NativeGameViewController(server: .installedResources, legacy: session, installedWorld: .multiplayer)
+                game.modalPresentationStyle = .fullScreen
+                self.present(game, animated: !self.menuMotionReduced)
+            }
+        }
+        present(form, animated: !menuMotionReduced)
+    }
+    private func presentLegacyAssetServerForm() {
         guard active,!checking,presentedViewController==nil else{return}
         guard requireInstalledResources() else{return}
-        guard let assets=ServerAddress(address.text ?? "")else{status.text="ENTER YOUR MAC'S GAME FILES SERVER ABOVE FIRST.";return}
-        let form=NativeSAMPConnectViewController(assets:assets,joinCode:code.text ?? "");form.modalPresentationStyle = .fullScreen
+        let installed = NativeResourceStore.shared.snapshot.mode == .installed
+        guard let assets = installed ? ServerAddress.installedResources : ServerAddress(address.text ?? "") else {
+            status.text = "ENTER YOUR MAC'S GAME FILES SERVER ABOVE FIRST."
+            return
+        }
+        let form = NativeSAMPConnectViewController(assets: assets, joinCode: code.text ?? "", installed: installed)
+        form.modalPresentationStyle = .fullScreen
         form.onConnection = { [weak self,weak form] connection in
             guard let self,let form,self.presentedViewController === form else{return}
             form.dismiss(animated:false){[weak self]in
@@ -121,6 +171,32 @@ final class HomeViewController: NativeDEPanelViewController, UITextFieldDelegate
     }
     @objc private func connectOriginalWorld() {
         guard active,!checking,presentedViewController==nil else{return}
+        let store = NativeResourceStore.shared
+        let resources = store.snapshot
+        if resources.mode == .installed, resources.hasPlayableInstallation {
+            presentOriginalWorld(assets: .installedResources)
+            return
+        }
+        if FileManager.default.fileExists(atPath: store.root.appendingPathComponent(NativeISORegionInstallation.receiptName).path) {
+            if resources.mode == .development, let origin = ServerAddress(address.text ?? ""), origin.url.host?.lowercased() != "play.samp.directory" {
+                let choice = UIAlertController(title: "Game files", message: "Choose which streets to use for the original browser world.", preferredStyle: .alert)
+                choice.addAction(UIAlertAction(title: "Installed original map", style: .default) { [weak self, weak choice] _ in
+                    choice?.dismiss(animated: false) { self?.presentOriginalWorld(assets: .installedResources, installedWorld: .multiplayer) }
+                })
+                choice.addAction(UIAlertAction(title: "Game files server", style: .default) { [weak self, weak choice] _ in
+                    choice?.dismiss(animated: false) { self?.connectOriginalDevelopmentFiles() }
+                })
+                choice.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                present(choice, animated: !menuMotionReduced)
+            } else {
+                presentOriginalWorld(assets: .installedResources, installedWorld: .multiplayer)
+            }
+            return
+        }
+        connectOriginalDevelopmentFiles()
+    }
+
+    private func connectOriginalDevelopmentFiles() {
         guard requireInstalledResources() else{return}
         guard let assets=ServerAddress(address.text ?? ""),assets.url.host?.lowercased() != "play.samp.directory" else{
             status.text="ENTER YOUR MAC'S GAME FILES SERVER ABOVE. THE ORIGINAL WORLD USES ITS OWN SIGN IN.";return
@@ -134,40 +210,49 @@ final class HomeViewController: NativeDEPanelViewController, UITextFieldDelegate
             case .success:self.presentOriginalWorld(assets:assets)}
         }
     }
-    private func presentOriginalWorld(assets:ServerAddress){
+    private func presentOriginalWorld(assets: ServerAddress, installedWorld: NativeGameViewController.InstalledWorld? = nil) {
         let login=NativeOriginalWorldSignInController();login.modalPresentationStyle = .fullScreen
         login.onConnection = { [weak self,weak login] connection in
             guard let self,let login,self.presentedViewController === login else{return}
             let deviceKey="originalWorld.device"
-            let device=UserDefaults.standard.string(forKey:deviceKey) ?? UUID().uuidString.replacingOccurrences(of:"-",with:"").lowercased()
-            UserDefaults.standard.set(device,forKey:deviceKey)
+            let device=NativeOriginalWorldSignInController.preferences?.string(forKey:deviceKey) ?? UUID().uuidString.replacingOccurrences(of:"-",with:"").lowercased()
+            NativeOriginalWorldSignInController.preferences?.set(device,forKey:deviceKey)
             login.dismiss(animated:false){[weak self] in
                 guard let self,self.active,self.presentedViewController==nil,let origin=ServerAddress("https://play.samp.directory")else{return}
                 let game=NativeGameViewController(server:assets,networkServer:origin,networkSession:connection.session,
-                    flavor:.originalWorld(build:connection.build,deviceID:device))
+                    flavor:.originalWorld(build:connection.build,deviceID:device), installedWorld: installedWorld)
                 game.modalPresentationStyle = .fullScreen;self.present(game,animated:!self.menuMotionReduced)
             }
         }
         present(login,animated:!menuMotionReduced)
     }
-    @objc private func connect() {
+    @objc private func connect() { connectToHost(installedSection: useISOForPrimary) }
+    @objc private func connectAlternateHost() { connectToHost(installedSection: !useISOForPrimary) }
+
+    private func connectToHost(installedSection: Bool) {
         guard active,!checking else{return}
-        guard requireInstalledResources() else{return}
+        guard installedSection || requireInstalledResources() else{return}
         guard let server=ServerAddress(address.text ?? "") else{
             status.text="ENTER A VALID SERVER ADDRESS.";status.textColor = .systemOrange;return
         }
         checking=true;play.isEnabled=false;status.text="CONNECTING…";status.textColor = .white
         view.endEditing(true)
-        let client=NativeMenuProfileClient(server:server);connection=client
+        let isolatedSession = installedSection && NativeResourceProfile.current.isolated
+            ? URLSession(configuration: .ephemeral) : nil
+        let client=NativeMenuProfileClient(server:server, isolatedSession: isolatedSession);connection=client
         client.connect(joinCode:code.text ?? "") { [weak self,weak client] result in
             guard let self,self.active,self.connection === client,self.presentedViewController==nil else{return}
             self.checking=false;self.play.isEnabled=true
             switch result {
             case .failure(let error):self.status.text=error.message;self.status.textColor = .systemOrange
             case .success:
-                UserDefaults.standard.set(server.url.absoluteString,forKey:"serverAddress")
+                self.serverPreferences?.set(server.url.absoluteString,forKey:"serverAddress")
                 self.status.text="CONNECTED. LOADING NATIVE GAME…"
-                let game=NativeGameViewController(server:server);game.modalPresentationStyle = .fullScreen
+                let game = installedSection
+                    ? NativeGameViewController(server: .installedResources, networkServer: server,
+                                               networkSession: isolatedSession ?? .shared, installedWorld: .multiplayer)
+                    : NativeGameViewController(server: server)
+                game.modalPresentationStyle = .fullScreen
                 NativeMenuKeyState.reset()
                 self.present(game,animated:!self.menuMotionReduced)
             }

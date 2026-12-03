@@ -121,6 +121,7 @@ final class NativeGroundVehicle {
             let solverGroups: UInt32
             let piece: Int
         }
+        let installedCoupling: CouplingDefinition?
         let exitGeometry:NativeVehicleExitPlanner.Geometry?
         let configuration: NativeVehicleDynamics.Configuration
         let bikeConfiguration: NativeBikeDynamics.Configuration?
@@ -196,6 +197,7 @@ final class NativeGroundVehicle {
                     front: .init(at: frontAt, radius: frontRadius), rear: .init(at: rearAt, radius: rearRadius),
                     parameters: parameters, pedalled: row["pedalled"] as? Bool ?? false)
             } else { bikeConfiguration = nil }
+            installedCoupling = (row["coupling"] as? [String: Any]).flatMap(CouplingDefinition.init)
             exitGeometry=NativeVehicleExitPlanner.Geometry(row)
             chassis = shapes
         }
@@ -238,9 +240,10 @@ final class NativeGroundVehicle {
         let pose=NativeUnattendedVehicle.Pose(position:SIMD3<Double>(current.position),rotation:NativeUnattendedVehicle.quaternion(current.rotation))
         let angle=NativeUnattendedVehicle.euler(pose.rotation),rotor=dynamics?.flight?.turning ?? 0,gear=landingGearUp
         let spin=SIMD2(wheelClocks[0],wheelClocks[1])
+        let railPosition=trainDynamics?.railPosition
         let source=NativeOtherVehicles.Pose(id:id,code:code,position:position,heading:Float(-angle.heading),pitch:Float(angle.pitch),roll:Float(-angle.roll),health:health,damage:damage,work:work)
         exit()
-        others.park(source,physicalPose:pose,linear:SIMD3<Double>(current.linearVelocity),angular:SIMD3<Double>(current.angularVelocity),rotor:rotor,gearUp:gear,wheelSpin:spin)
+        others.park(source,physicalPose:pose,linear:SIMD3<Double>(current.linearVelocity),angular:SIMD3<Double>(current.angularVelocity),rotor:rotor,gearUp:gear,wheelSpin:spin,railPosition:railPosition)
     }
     private var definitions: [String: Definition] = [:]
     private var couplingDefinitions:[String:CouplingDefinition] = [:]
@@ -271,7 +274,7 @@ final class NativeGroundVehicle {
     }
     func otherCouplingVehicle(id:String)->CouplingVehicle? {others.couplingVehicle(id,definitions:couplingDefinitions)}
     func drawnCouplingVehicles()->[CouplingVehicle] {others.couplingVehicles(definitions:couplingDefinitions)}
-    func haulOtherVehicle(id:String)->CouplingVehicle? {guard others.haul(id) else{return nil};return otherCouplingVehicle(id:id)}
+    func haulOtherVehicle(id:String,towingBody:SwiftRapierWorld.BodyID?=nil)->CouplingVehicle? {guard others.haul(id,towingBody:towingBody) else{return nil};return otherCouplingVehicle(id:id)}
     func unhaulOtherVehicle(id:String) {others.unhaul(id)}
     func otherVehicleMovePacket(_ id:String)->[String:Any]? {others.movePacket(id)}
     private func updateWorkingPlateColliders() {
@@ -365,6 +368,7 @@ final class NativeGroundVehicle {
     private(set) var pitch: Float = 0
     private(set) var roll: Float = 0
     private(set) var speed: Float = 0
+    private(set) var speedMagnitude: Float = 0
     private(set) var model = ""
     var active: Bool { rigid != nil }
     var nativeLinearVelocity:SIMD3<Float> {
@@ -380,6 +384,9 @@ final class NativeGroundVehicle {
     var bicyclePedal: Int { bikeDynamics?.pedal ?? 0 }
     var bicycleCrank: Float { Float(bikeDynamics?.crank ?? 0) }
     var bicycleHop: Float { Float(bikeDynamics?.hop ?? 0) }
+    var bicycleHopClipTime:Double? {bikeDynamics?.hopClipTime}
+    var bicycleHopClipWeight:Double? {bikeDynamics?.hopClipWeight}
+    func configureBicycleHopAnimation(duration:Double?) {bikeDynamics?.configureHopAnimation(duration:duration)}
     func cancelPendingInput() {bikeDynamics?.cancelPendingHop();workingControl=0}
     var bikeFullLean: Float { Float(definitions[model]?.bikeConfiguration?.parameters["fullAnimLean"] ?? 0) }
     var rotorTurning: Float { Float(dynamics?.flight?.turning ?? 0) }
@@ -429,7 +436,7 @@ final class NativeGroundVehicle {
     var aloft:Bool {dynamics?.flight != nil && (output?.wheels.allSatisfy({$0.counts<=0}) ?? true)}
     /// Original19737.uw base vehicle kit. Special working-vehicle attachment
     /// controllers can supply their original override before this value.
-    func wireKit(tuck:Double)->[Double]? {
+    func wireKit(tuck:Double, preciseAircraftNozzle:Bool = false)->[Double]? {
         guard let definition=definitions[model] else{return nil}
         func round3(_ value:Double)->Double {floor(value*1000+0.5)/1000}
         var kit:[Double]?
@@ -442,11 +449,22 @@ final class NativeGroundVehicle {
             }
         }
         func put(_ index:Int,_ value:Double) {if kit==nil{kit=[]};while kit!.count<=index{kit!.append(0)};kit![index]=value}
-        if let flight=dynamics?.flight,flight.jets {put(5,floor(flight.nozzle/5000*100+0.5)/100)}
+        if let flight=dynamics?.flight,flight.jets {
+            let tilt = flight.nozzle / 5000
+            put(5, preciseAircraftNozzle ? tilt : floor(tilt * 100 + 0.5) / 100)
+        }
         else if definition.configuration.table.flags&64 != 0 {put(5,round3(-(output?.rearSteering ?? 0)))}
         if landingGearUp && [476,519,577,520,553,592].contains(definition.configuration.table.model) {put(6,1)}
         if aloft {put(7,1)}
         return kit
+    }
+    /// Apply the streamed equipment state when this client takes over the aircraft.
+    func restoreStreamedFlightKit(_ kit: [Float]?) {
+        guard let kit, kit.count >= 7, let flight = dynamics?.flight,
+              let definition = definitions[model],
+              [476, 519, 520, 553, 577, 592].contains(definition.configuration.table.model) else { return }
+        if kit[6] == 0 || kit[6] == 1 { flight.setGear(kit[6] == 1) }
+        flight.restoreNozzle(Double(kit[5]) * 5000)
     }
     func setLandingGear(_ raised: Bool) {
         guard let definition=definitions[model],[476,519,577,520,553,592].contains(definition.configuration.table.model),!raised || aloft else{return}
@@ -473,6 +491,39 @@ final class NativeGroundVehicle {
         others.onCollidersChanged = {[weak self] in self?.onOtherCollidersChanged?()}
         world.beforeStep = {[weak self] delta in self?.onKinematicStep?(delta);self?.onCouplingStep?(delta);self?.others.beforeStep(delta:delta)}
         world.afterStep = {[weak self] in self?.others.afterStep(delta:$0)}
+    }
+
+    /// For the local Game Files renderer, which does not load a server catalogue.
+    private var installedRoadModels = Set<String>()
+    func setInstalledRoadVehicles(_ installed: [String: Definition]) {
+        let changed = installedRoadModels.union(installed.keys)
+        if changed.contains(model) && active { exit() }
+        for key in changed {
+            definitions[key] = installed[key]
+            couplingDefinitions[key] = installed[key]?.installedCoupling
+            others.setInstalledDefinition(installed[key], model: key)
+            audioTopCache.removeValue(forKey: key)
+        }
+        installedRoadModels = Set(installed.keys)
+        others.setCouplingDefinitions(couplingDefinitions)
+    }
+
+    func updateInstalledRoadVehicle(_ definition: Definition?, model key: String) {
+        guard !active || model != key else { return }
+        guard definition != nil || installedRoadModels.contains(key) else { return }
+        definitions[key] = definition
+        if couplingDefinitions[key] != nil || definition?.installedCoupling != nil {
+            couplingDefinitions[key] = definition?.installedCoupling
+            others.setCouplingDefinitions(couplingDefinitions)
+        }
+        others.setInstalledDefinition(definition, model: key)
+        audioTopCache.removeValue(forKey: key)
+        if definition != nil { installedRoadModels.insert(key) }
+        else { installedRoadModels.remove(key) }
+    }
+
+    func setInstalledRoadVehicle(_ definition: Definition?) {
+        setInstalledRoadVehicles(definition.map { ["411": $0] } ?? [:])
     }
 
     @discardableResult func loadDefinitions(_ data: Data) -> Int {
@@ -502,7 +553,16 @@ final class NativeGroundVehicle {
         }
         return definitions.count
     }
-    @discardableResult func loadTracks(_ data:Data)->Bool {guard let tracks=NativeTrainTracks(data:data) else{return false};self.tracks=tracks;trainLayouts.removeAll();return true}
+    @discardableResult func loadTracks(_ data:Data)->Bool {
+        guard let tracks = NativeTrainTracks(data: data) else { return false }
+        useInstalledTracks(tracks)
+        return true
+    }
+    func useInstalledTracks(_ tracks: NativeTrainTracks) {
+        self.tracks = tracks
+        others.useTracks(tracks)
+        trainLayouts.removeAll()
+    }
     /// Original91584.wY is a model-layout operation for every locomotive,
     /// independent of whether this player currently owns its physical motor.
     func trainCarriages(id:String,model:String,bodyPosition:SIMD3<Float>,heading:Float,pitch:Float=0,roll:Float=0,
@@ -531,7 +591,11 @@ final class NativeGroundVehicle {
             return Carriage(model:String(configuration.model),transform:transform,position:SIMD3(transform[3].x,transform[3].y,transform[3].z))
         }
     }
-    func supports(_ model: String) -> Bool { guard let definition=definitions[model] else{return false};return definition.trainConfiguration == nil || tracks != nil }
+    func supports(_ model: String) -> Bool {
+        guard let definition=definitions[model] else { return false }
+        guard let train = definition.trainConfiguration else { return true }
+        return tracks != nil && train.carriages.allSatisfy { definitions[String($0)]?.trainConfiguration != nil }
+    }
     func exitPosition(wanted:SIMD3<Float>?,seat:SIMD3<Double>?,side:Int,
                       below:(SIMD3<Double>,Double)throws->Double?,
                       along:(SIMD3<Double>,SIMD3<Double>,Double)throws->Double?,
@@ -545,6 +609,9 @@ final class NativeGroundVehicle {
         return SwiftRapierWorld.rapierToGTA(SIMD3<Float>(feet))
     }
     func modelOrigin(_ model: String) -> Float? { definitions[model].map { Float($0.configuration.origin) } }
+    func stockSteeringPose(model: String, axis: Float, forwardSpeed: Float) -> Double {
+        definitions[model]?.configuration.stockSteeringPose(axis: axis, forwardSpeed: forwardSpeed) ?? 0
+    }
     func modelLength(_ model:String)->Double? {definitions[model]?.length}
     func chassisShapes(_ model:UInt16)->[Definition.Shape]? {definitions[String(model)]?.chassis}
     /// Query another peer's existing chassis without acquiring or parking it.
@@ -568,6 +635,12 @@ final class NativeGroundVehicle {
         guard let definition=definitions[model] else{return nil}
         let value=NativeVehicleDynamics.transmissionSnapshot(table:definition.configuration.table).max*50
         audioTopCache[model]=value;return value
+    }
+    /// Game Files registers original placed collision directly in this Rapier world.
+    /// A hosted catalogue instead supplies the existing asynchronous tile ledger.
+    var installedDrivingCoverage: ((SIMD3<Float>) -> Bool)?
+    func drivingGeometryReady(at position: SIMD3<Float>, currentCell: String) -> Bool {
+        installedDrivingCoverage?(position) ?? loadedCells.contains(currentCell)
     }
     func isCellLoaded(_ name: String) -> Bool { loadedCells.contains(name) }
     /// Immutable material/fallback snapshot. CPU preparation may use this on
@@ -667,8 +740,8 @@ final class NativeGroundVehicle {
         SwiftRapierWorld.rapierToGTA(rotation(heading:heading,pitch:pitch,roll:roll).act(SIMD3(0,origin,0)))
     }
     @discardableResult func enter(model: String, modelPosition: SIMD3<Float>, heading: Float, pitch: Float = 0, roll: Float = 0,
-                                  bodyPose:NativeUnattendedVehicle.Pose?=nil) -> Bool {
-        guard let definition = definitions[model],
+                                  bodyPose:NativeUnattendedVehicle.Pose?=nil,railPosition:NativeTrainDynamics.RailPosition?=nil) -> Bool {
+        guard let definition = definitions[model], definition.configuration.kind != "trailer",
               modelPosition.x.isFinite,modelPosition.y.isFinite,modelPosition.z.isFinite,
               heading.isFinite,pitch.isFinite,roll.isFinite else { return false }
         let rotation = bodyPose.map{simd_quatf(vector:SIMD4<Float>($0.rotation.vector))} ?? Self.rotation(heading:heading,pitch:pitch,roll:roll)
@@ -677,7 +750,14 @@ final class NativeGroundVehicle {
         guard position.x.isFinite,position.y.isFinite,position.z.isFinite,
               quaternion.x.isFinite,quaternion.y.isFinite,quaternion.z.isFinite,quaternion.w.isFinite,
               norm.isFinite,norm>=0.000001 else {return false}
-        let train:NativeTrainDynamics? = definition.trainConfiguration.flatMap { configuration in tracks.flatMap { NativeTrainDynamics(configuration:configuration,tracks:$0,position:SIMD3<Double>(position),heading:-Double(heading)) } }
+        let train: NativeTrainDynamics? = definition.trainConfiguration.flatMap { configuration in
+            guard let tracks else { return nil }
+            let following = configuration.carriages.compactMap { definitions[String($0)]?.trainConfiguration }
+            guard following.count == configuration.carriages.count else { return nil }
+            return NativeTrainDynamics(configuration: configuration, tracks: tracks, position: SIMD3<Double>(position),
+                                       heading: -Double(heading), following: following,railPosition:railPosition)
+        }
+        guard definition.trainConfiguration == nil || train != nil else { return false }
         let bike = definition.bikeConfiguration.flatMap { NativeBikeDynamics(configuration: $0) }
         let dynamics = bike == nil && train == nil ? NativeVehicleDynamics(configuration: definition.configuration) : nil
         guard train != nil || bike != nil || dynamics != nil else { return false }
@@ -741,6 +821,7 @@ final class NativeGroundVehicle {
     func exit() {
         if let rigid { world.removeBody(rigid) }
         rigid = nil; dynamics = nil; bikeDynamics = nil; trainDynamics = nil; carriages = []; output = nil; accumulator = 0; model = ""; speed = 0
+        speedMagnitude = 0
         wheelClocks = [Double](repeating:0,count:4)
         visualWheelSpeed = 0
         forwardSpeed = 0
@@ -770,6 +851,46 @@ final class NativeGroundVehicle {
     }
     func setDamageHinges(_ gta:[Int:SIMD3<Double>]) {
         damageController?.hinges=gta.mapValues{SIMD3($0.x,$0.z,-$0.y)}
+    }
+    /// Original automobile/bike teleport clears velocity and suspension while
+    /// retaining the engine, flight, component damage and existing body owner.
+    @discardableResult func setServerPosition(_ root:SIMD3<Float>)->Bool {
+        guard [root.x,root.y,root.z].allSatisfy(\.isFinite),let rigid,let definition=definitions[model],
+              let current=world.bodyState(rigid)else{return false}
+        let body=SwiftRapierWorld.gtaToRapier(root)-current.rotation.act(SIMD3(0,Float(definition.configuration.origin),0))
+        if trainDynamics != nil {
+            teleport(modelPosition:root,heading:heading,
+                bodyPose:.init(position:SIMD3<Double>(body),rotation:simd_quatd(vector:SIMD4<Double>(current.rotation.vector))))
+            return active
+        }
+        world.setBodyState(.init(position:body,rotation:current.rotation,linearVelocity:.zero,angularVelocity:.zero),for:rigid)
+        dynamics?.resetSuspensionContacts();bikeDynamics?.resetSuspensionContacts()
+        wheelClocks=[Double](repeating:0,count:4);output=nil;forwardSpeed=0;accumulator=0
+        updatePose();return true
+    }
+    /// Server yaw/flip rotates around the GTA model root. Keep the existing
+    /// motor, damage and momentum owners; this is not a teleport/rebuild.
+    @discardableResult func setServerHeading(_ heading:Float)->Bool {
+        guard heading.isFinite,trainDynamics==nil,let rigid,let definition=definitions[model],
+              let current=world.bodyState(rigid)else{return false}
+        let root=modelPosition,rotation=Self.rotation(heading:heading)
+        let body=SwiftRapierWorld.gtaToRapier(root)-rotation.act(SIMD3(0,Float(definition.configuration.origin),0))
+        world.setBodyState(.init(position:body,rotation:rotation,linearVelocity:current.linearVelocity,angularVelocity:current.angularVelocity),for:rigid)
+        world.setBrowserRotation(rigid,rotation:rotation)
+        forwardSpeed = -Double(rotation.conjugate.act(current.linearVelocity).z)
+        updatePose()
+        return true
+    }
+    /// RPC91 changes one world-axis velocity, not orientation, engine state or
+    /// the other velocity. Rail vehicles require their own speed policy.
+    @discardableResult func setServerVelocity(_ normalized:SIMD3<Float>,angular:Bool)->Bool {
+        let value=SwiftRapierWorld.gtaToRapier(normalized*50)
+        guard [value.x,value.y,value.z].allSatisfy(\.isFinite),trainDynamics==nil,
+              let rigid,let current=world.bodyState(rigid)else{return false}
+        let linear=angular ? current.linearVelocity:value
+        guard world.setVelocities(rigid,linear:linear,angular:angular ? value:current.angularVelocity)else{return false}
+        forwardSpeed = -Double(current.rotation.conjugate.act(linear).z)
+        updatePose();return true
     }
     /// Original62540.tt: source damage/shape intersection plus the original
     /// centre-of-mass angular impulse. Rhino432 alone reduces blast damage.
@@ -807,14 +928,15 @@ final class NativeGroundVehicle {
     func update(delta: Double, input: NativeVehicleDynamics.Input, currentCell: String) {
         guard delta.isFinite, delta > 0, let rigid,
               dynamics != nil || bikeDynamics != nil || trainDynamics != nil,
-              loadedCells.contains(currentCell) else { return }
+              drivingGeometryReady(at: modelPosition, currentCell: currentCell) else { return }
         accumulator += min(max(0,delta),0.2)
         let fixed = 1.0 / 60
         while accumulator + 1e-12 >= fixed {
             guard let body = world.bodyState(rigid) else { exit(); return }
             if let trainDynamics {
                 let wrecked=damageController.map{$0.state.wrecked || $0.state.health<=0} ?? false
-                let result=trainDynamics.step(delta:fixed,throttle:wrecked ? 0:input.throttle,handbrake:input.handbrake || wrecked)
+                let result=trainDynamics.step(delta:fixed,throttle:wrecked ? 0:input.throttle,handbrake:input.handbrake || wrecked,
+                                              engineRunning:input.engineRunning && !wrecked)
                 world.setBodyState(.init(position:SIMD3<Float>(result.pose.position),rotation:simd_quatf(vector:SIMD4<Float>(result.pose.rotation.vector)),
                     linearVelocity:SIMD3<Float>(result.linearVelocity),angularVelocity:SIMD3<Float>(result.angularVelocity)),for:rigid)
                 world.setBrowserRotation(rigid,rotation:simd_quatf(vector:SIMD4<Float>(result.pose.rotation.vector)))
@@ -832,13 +954,14 @@ final class NativeGroundVehicle {
                 linearVelocity: SIMD3<Double>(body.linearVelocity), angularVelocity: SIMD3<Double>(body.angularVelocity))
             let cast: (SIMD3<Double>,SIMD3<Double>,Double)->NativeVehicleDynamics.RayHit? = { [world] origin,direction,distance in
                 guard let hit = world.raycast(origin: SIMD3<Float>(origin), direction: SIMD3<Float>(direction), distance: Float(distance), excludingBody: rigid) else { return nil }
-                return .init(distance: Double(hit.distance), normal: SIMD3<Double>(hit.normal), surface: hit.coarseSurface, material: hit.coarseMaterial)
+                let velocity=hit.body.flatMap { world.velocity(at:hit.point,of:$0) }.map { SIMD3<Double>($0) } ?? .zero
+                return .init(distance: Double(hit.distance), normal: SIMD3<Double>(hit.normal), surface: hit.coarseSurface, material: hit.coarseMaterial, surfaceVelocity:velocity)
             }
             let result: NativeVehicleDynamics.Output
             var controls = input
             if let work=couplingDefinitions[model]?.working {
                 let alive=damageController.map{!$0.state.wrecked && $0.state.health>0} ?? true
-                workingState.update(delta:fixed,pad:alive ? workingControl:0,towed:workingTowed,configuration:work)
+                workingState.update(delta:fixed,pad:alive && input.engineRunning ? workingControl:0,towed:workingTowed,configuration:work)
                 updateWorkingPlateColliders()
                 updateWorkingShapeColliders()
             }
@@ -848,6 +971,7 @@ final class NativeGroundVehicle {
                 if damage.wrecked || damage.health<=0 {
                     cancelPendingInput()
                     controls = .init();controls.handbrake=true
+                    controls.engineRunning = false
                     controls.nobody=input.nobody || damage.health<=0
                 }
             }
@@ -888,6 +1012,21 @@ final class NativeGroundVehicle {
             world.step()
             let contacts = world.drainContactForceEvents()
             if let current=world.bodyState(rigid) {
+                if let covered = installedDrivingCoverage, let definition = definitions[model] {
+                    let offset = current.rotation.act(SIMD3(0, Float(definition.configuration.origin), 0))
+                    let point = SwiftRapierWorld.rapierToGTA(current.position + offset)
+                    if !covered(point) {
+                        // A finite installation can end midway through a step. Keep the
+                        // last physical pose so reverse/steering can take the car back in.
+                        var stopped = body
+                        stopped.linearVelocity = .zero
+                        stopped.angularVelocity = .zero
+                        world.setBodyState(stopped, for: rigid)
+                        forwardSpeed = 0
+                        accumulator = 0
+                        break
+                    }
+                }
                 damageController?.step(previous:body,current:current,contacts:contacts,chassis:chassisColliders,delta:fixed,drowning:dynamics?.buoyancy?.drowning ?? false)
                 bikeContact=damageController?.contactSeen ?? false
             }
@@ -909,6 +1048,7 @@ final class NativeGroundVehicle {
         heading = atan2(y.x,y.y); pitch = asin(max(-1,min(1,y.z)))
         roll = atan2(-x.z,z.z)
         speed = simd_dot(state.linearVelocity,state.rotation.act(SIMD3(0,0,-1)))
+        speedMagnitude = simd_length(state.linearVelocity)
         if let trainDynamics {
             let configurations=trainDynamics.configuration.carriages.compactMap{definitions[String($0)]?.trainConfiguration}
             let poses=trainDynamics.carriages(body:.init(position:SIMD3<Double>(state.position),rotation:rotation),configurations:configurations)

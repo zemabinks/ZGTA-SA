@@ -27,6 +27,7 @@ private struct GroundFixture {
     var others=[String:Other](),origins=[String:Float]()
     func handlingFlags(_ value:String)->Int{0}
     func modelFlags(_ value:String)->Int{0}
+    func stockSteeringPose(model:String,axis:Float,forwardSpeed:Float)->Double{0}
     func modelOrigin(_ value:String)->Float{origins[value] ?? 0}
     func otherVehicle(_ value:String)->Other?{others[value]}
 }
@@ -38,6 +39,16 @@ private final class Carrier {
     var localSkin=7,health=100,swimming=false,actionTimeRemaining=1.0,locomotionClip="AUTHORED_OWN_ACTION"
     var gameHour:Float=12,roadWetness:Float=0
     var camera=SIMD3<Float>(999,999,999),drivingSpeed:Float=0,heading:Float=0.3,vehiclePitch:Float=0.1,steeringInput:Float=0.5
+    struct InstalledFixture {
+        struct Car {struct Source {let bodyOrigin:Float};let source:Source}
+        struct Page {let bodyOrigin:Float}
+        struct Region {var vehiclePages: [Int:Page] = [:]}
+        var roadCars: [String:Car]
+        var verifiedVehicleOrigins: [Int:Float] = [:]
+        var region = Region()
+        // ACTUAL_INSTALLED_VEHICLE_ORIGIN
+    }
+    var installedSection:InstalledFixture?
     var groundVehicle:GroundFixture?,nativeVehicleTransform:simd_float4x4?
     struct Wheel {var index:Int,offset:Double}
     var nativeVehicleWheels=[Wheel](),nativeVehicleWheelAngles=[Float](),nativeBikeDrop=[Float]()
@@ -65,7 +76,7 @@ private final class Carrier {
         let pose:NativeSkeletalActor.Pose?=nil,arrival:NPCArrival?=nil
         // ACTUAL_NPC_APPEND
     }
-    private func appendFoot(_ player:RemotePlayer,at footPosition:SIMD3<Float>) {
+    private func appendFoot(_ player:RemotePlayer,at footPosition:SIMD3<Float>,skill:Int? = nil) {
         guard Self.remoteAppearanceIsFoot(code:player.code,ridingVehicleID:player.ridingVehicleID) else{return}
         let name="authored-ped",riderTime=1.0,handWeapon=0
         let pose:NativeSkeletalActor.Pose?=nil,flight:NativeFlightAnimation.Frame?=nil
@@ -124,6 +135,15 @@ private final class Carrier {
         func check(_ value:Bool,_ note:String){checks+=1;precondition(value,note)}
         func close(_ a:simd_float4x4,_ b:simd_float4x4)->Bool{(0..<4).allSatisfy{simd_length(a[$0]-b[$0])<0.00001}}
         func changed(_ a:simd_double4x4,_ b:simd_double4x4)->Bool{(0..<4).contains{simd_length(a[$0]-b[$0])>0.01}}
+        let origins=Self()
+        origins.groundVehicle=GroundFixture(origins:["411":0.5,"420":0.4])
+        origins.installedSection=InstalledFixture(roadCars:["411":.init(source:.init(bodyOrigin:0.75))])
+        check(origins.vehicleModelOrigin("411.8.2")==0.75,"Exact installed DFF body origin must override the prepared fallback")
+        check(origins.vehicleModelOrigin("420.1.3")==0.4,"Prepared origin remains available when the installed catalog does not own the vehicle")
+        origins.installedSection?.region.vehiclePages[420] = .init(bodyOrigin:0.6)
+        check(origins.vehicleModelOrigin("420.1.3")==0.6,"An installed streaming page supplies its authored origin")
+        origins.installedSection?.verifiedVehicleOrigins[420] = 0.7
+        check(origins.vehicleModelOrigin("420.1.3")==0.7,"The decoded origin takes precedence over the streaming page")
         let rig=authoredRig()
         let a=player("driver-a","car-a"),b=player("driver-b","car-b",code:"420.1.1",roll:-0.45,steer:-0.6,health:0,missingWheel:false,lights:false,work:2)
         remotePlayers=[a,b];appendRemote(a);appendRemote(b)
@@ -321,10 +341,11 @@ private final class Carrier {
             p.action=64;p.life=life;return p
         }
         let displayed=SIMD3<Float>(12,-23,34)
-        fire.appendFoot(burningFoot("own",0.5),at:displayed)
-        fire.appendFoot(burningFoot("other",0),at:displayed)
+        fire.appendFoot(burningFoot("own",0.5),at:displayed,skill:2)
+        fire.appendFoot(burningFoot("other",0),at:displayed,skill:0)
         fire.appendPed("authored-ped",displayed,0,0,"",0,0,identity:"own",ownFoot:true)
         check(fire.modelInstances.count==3,"Two remote occurrences and one explicit own occurrence remain separate")
+        check(fire.actorOverrides.map(\.weaponSkill) == [2, 0, nil],"Coincident actors retain their individual weapon skills")
         fire.submitPed(0,submitted:false)
         check(fire.particleEffects!.shown.isEmpty,"No geometry submission means no remote flame burst")
         fire.submitPed(0,submitted:true)

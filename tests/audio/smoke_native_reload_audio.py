@@ -65,7 +65,7 @@ final class AVAudioPlayer {
  var duration:Double{1}
  weak var delegate:AnyObject?
  init(data:Data)throws{name=String(data:data,encoding:.utf8)!}
- func play(){Sink.played.append(name)}
+ @discardableResult func play()->Bool{Sink.played.append(name);return true}
  func stop(){Sink.stopped.append(name)}
 }
 final class Graph {
@@ -95,6 +95,8 @@ final class Audio {
  func startFadeTimer(){}
  func clearFades(){}
  func configureSession(){}
+ // The independent minigun task is covered by the installed-audio suite.
+ func cancelMinigunAudio(){}
  func committed(_ name:String,rate:Float=1){once(name,rate:rate)}
 '''
 
@@ -176,12 +178,14 @@ final class Scene {
  var onReloadTaskCancelled:(()->Void)?
  var isClimbing=false,swimming=false,isChuting=false,crouching=false,passengerOK=true
  var cancels=0,entries=0,teleports=0
+ var installedReloads=0,installedReloadAvailable=false
  var breathConnections:[String?]=[]
  func setSelfhostBreathConnection(_ nonce:String?){breathConnections.append(nonce)}
  func setFlightGear(parachute:Bool,jetpack:Bool){}
  func setVehicleCouplingConnection(_ nonce:String?){}
  func cancelWeaponInput(){}
  func cancelReloadAnimation(){cancels+=1}
+ func playInstalledReload()->Bool{installedReloads+=1;return installedReloadAvailable}
  func enter(_ source:Vehicle,kind:String){entries+=1}
  func enterPassenger(_ source:Vehicle,seat:Int,kind:String)->Bool{passengerOK}
  func revokePassenger(at point:SIMD3<Float>?=nil){}
@@ -195,14 +199,17 @@ final class Scene {
 final class OwnedWeapons {
  struct Item {let id:Int;var name="Fixture";var capacity=17}
  var selected=22,reloading=false,weapons:[Item]=[],current=Item(id:22),onChange:(()->Void)?
+ var usesClientOwnedInventory=false
  func setConnection(_ nonce:String?){}
  func reloadOriginal()->Bool{true}
  func beginReloadRequest()->String{reloading=true;return "request"}
  func finishReloadRequest(id:String,succeeded:Bool?){if succeeded != nil{reloading=false}}
  func reviveOriginalWeapons(){}
 }
+final class NativeSAMPClient {}
+final class NativeSAMPWorldConnection { let client = NativeSAMPClient() }
 final class Peer {
- var legacy:Int?
+ var legacy:AnyObject?
  var vehicles=["car":Vehicle(id:"car")],usesClientOwnedWeapons=false,positionAcknowledgements=false
  var usesOriginalWorldProtocol=false,originalRespawnWasDead=false,inventoryConnection:String?="peer"
  var onEnter:((String,Bool)->Void)?,onPassengerEnter:((String,Int,Bool)->Void)?
@@ -210,6 +217,7 @@ final class Peer {
  var onInventoryConnection:((String?)->Void)?
  func sendPassengerExit(_ point:SIMD3<Float>,heading:Float){}
  func cancelOriginalFatal(){}
+ func cancelTrafficVehicleRequest(_ id:UInt16){}
  func detonateSatchels(){}
 }
 final class Actions {
@@ -221,11 +229,29 @@ final class Actions {
 final class WeaponCycle {func disconnected(){}}
 final class Effects {func reset(){}}
 enum NativeMultiplayerClient {enum ConnectionState {case ready,reconnecting,stopped}}
+enum NativeOriginalWorldProtocol {
+ static let defaultArrival = (point: SIMD3<Float>.zero, heading: Float.zero)
+}
 struct NativeWeaponAnimation {
  var reload="fixture/reload",crouchReload="fixture/crouchReload"
  static func forWeapon(_ id:Int)->Self{Self()}
 }
+typealias RemoteVehicle=Vehicle
+enum InstalledWorld {case offline,multiplayer}
 final class Controller {
+ var installedWorld:InstalledWorld?,installedServerPlaced=false
+ var pendingLegacySpawn:(id:UUID,point:SIMD3<Float>,heading:Float?)?
+ enum ClassScenery { case waiting, placed }
+ var legacyClassScenery = ClassScenery.waiting
+ var legacyPlacements = 0
+ func placeLegacyServerPlayer(at point:SIMD3<Float>,heading:Float?,client:NativeSAMPClient){legacyPlacements+=1}
+ var offlineDamageRemainder:Double=0.25
+ var offlineSaveCount=0
+ func saveOfflinePosition(){offlineSaveCount+=1}
+ func admitInstalledSeat(_ vehicle:Vehicle,seat:Int)->Bool{true}
+ @discardableResult func placeServerPlayer(at point:SIMD3<Float>,heading:Float?)->Bool{
+     renderer?.teleport(x:point.x,y:point.y,z:point.z,direction:heading);return true
+ }
  let audio=Audio(),weapons=OwnedWeapons(),network=Peer(),gameplay=Actions(),weaponCycle=WeaponCycle()
  var renderer:Scene?=Scene(),currentVehicle:Vehicle?,guardWeapon=22,touchMeleeGuard=false
  let status=Label(),vitals=Label(),gameHUD=HUD(),radio=Radio(),vehicleButton=Button(),attackButton=Button()
@@ -255,8 +281,15 @@ let selected=controller();begin(selected);selected.weapons.selected=25;selected.
 check(Sink.played==["143_11"],"actual selected-ID callback retained old phase")
 let unchanged=controller();begin(unchanged);unchanged.weapons.onChange?();unchanged.resetControls();drain()
 check(Sink.played==["143_11","143_12"],"same-selection snapshot or input/menu reset canceled legitimate reload")
-for hp in [100,0]{let c=controller();begin(c);c.network.onVitals?(hp,0);drain()
- check(Sink.played.count==(hp>0 ? 2:1),"actual vitals callback canceled living reload or retained dead reload")}
+for world in [InstalledWorld.offline,.multiplayer] {
+ for hp in [100,0] {
+  let c=controller();c.installedWorld=world;begin(c);c.network.onVitals?(hp,0);drain()
+  check(Sink.played.count==(hp>0 ? 2:1),"actual vitals callback canceled living reload or retained dead reload")
+  let savesDeath=world == .offline && hp == 0
+  check(c.offlineSaveCount==(savesDeath ? 1:0) && c.offlineDamageRemainder==(savesDeath ? 0:0.25),
+        "only offline death resets and checkpoints fractional damage")
+ }
+}
 for accepted in [false,true]{let c=controller();_=c.trafficVehicleEntry.request(17,at:100);begin(c);c.network.onEnter?("car",accepted);drain()
  check(Sink.played.count==(accepted ? 1:2),"driver denial/acceptance owner boundary")
  check(accepted ? c.trafficVehicleEntry.pending==nil:c.trafficVehicleEntry.pending?.trafficID==17,"accepted/denied entry materialization lifetime")}
@@ -267,6 +300,9 @@ let deniedPassenger=controller();begin(deniedPassenger);deniedPassenger.network.
 check(Sink.played.count==2,"denied passenger request canceled a continuing foot reload")
 let teleported=controller();begin(teleported);teleported.network.onTeleport?(.zero,nil);drain()
 check(Sink.played.count==1 && teleported.renderer!.teleports==1,"actual teleport callback retained reload phase")
+let legacyTP=controller();legacyTP.installedWorld = .multiplayer;legacyTP.network.legacy=NativeSAMPWorldConnection()
+begin(legacyTP);legacyTP.network.onTeleport?(.zero,nil);drain()
+check(Sink.played.count==1 && legacyTP.legacyPlacements==1,"stock-server placement retained the pending reload sound")
 let originalTP=controller();begin(originalTP);originalTP.leaveForOriginalTeleport();drain()
 check(Sink.played.count==1,"actual original teleport helper retained phase")
 let replacedTask=controller();begin(replacedTask);replacedTask.renderer!.onReloadTaskCancelled?();drain()
@@ -283,6 +319,10 @@ let rejected=controller();rejected.reload();rejected.gameplay.pending.removeFirs
 check(Sink.played==["143_11"] && rejected.renderer!.cancels==1,"actual HTTP rejection retained delayed phase")
 let acceptedReload=controller();acceptedReload.reload();acceptedReload.gameplay.pending.removeFirst()(true);drain()
 check(Sink.played==["143_11","143_12"],"actual accepted HTTP reload canceled its phase")
+let offline=controller();offline.weapons.usesClientOwnedInventory=true;offline.renderer!.installedReloadAvailable=true
+offline.reload();drain()
+check(Sink.played==["143_11","143_12"] && offline.renderer!.installedReloads==1 && offline.gameplay.pending.isEmpty,
+      "offline reload must use the installed animation and audio without issuing a request")
 let oldPeer=controller();oldPeer.reload();oldPeer.network.inventoryConnection="replacement"
 oldPeer.network.onInventoryConnection?("replacement");oldPeer.audio.reload(weapon:25)
 oldPeer.gameplay.pending.removeFirst()(false);drain()
@@ -310,9 +350,12 @@ def gvc_carrier(vc):
                  '        network.onTeleport =', '        network.onVitals =',
                  '        renderer?.onReloadTaskCancelled =']
     observers = '\n'.join(declaration(vc, item) for item in callbacks)
-    methods = '\n'.join(declaration(vc, item).replace('@objc ', '').replace('private ', '') for item in [
-        '    @objc private func reload()', '    private func leaveForOriginalTeleport()',
-        '    private func finishRespawn()'])
+    markers = [
+        '    private func enterAsDriver(', '    @objc private func reload()', '    private func leaveForOriginalTeleport()',
+        '    private func finishRespawn()']
+    if '    private func cancelTrafficApproach()' in vc:
+        markers.append('    private func cancelTrafficApproach()')
+    methods = '\n'.join(declaration(vc, item).replace('@objc ', '').replace('private ', '') for item in markers)
     # Preserve the exact ready/nonready control-flow prefix, omitting only the
     # unrelated UI/world cleanup tail after cancellation was already admitted.
     connection = declaration(vc, '    private func connectionChanged(')
@@ -372,9 +415,11 @@ def main():
             entry.write_text(carrier(text, envelope, vc=vc, historical=historical))
             binary = work / 'verify'
             build = subprocess.run(['xcrun', 'swiftc', '-j', '1', '-whole-module-optimization', '-Onone',
-                '-num-threads', '1', '-module-cache-path', str(OUT / 'modules'),
+                '-num-threads', '1', '-module-cache-path', str(Path(folder) / 'modules'),
                 str(ROOT/'ios/App/NativeTrafficVehicleEntry.swift'),str(entry), '-o', str(binary)], text=True, capture_output=True, timeout=900)
             (OUT / (mode + '-build.log')).write_text(build.stdout + build.stderr)
+            if build.returncode:
+                print(build.stdout + build.stderr, end='')
             build.check_returncode()
             run = subprocess.run([str(binary)], text=True, capture_output=True, timeout=30)
             (OUT / (mode + '-run.log')).write_text(run.stdout + run.stderr)

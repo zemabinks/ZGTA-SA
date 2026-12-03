@@ -12,16 +12,20 @@ def main():
     os.setpriority(os.PRIO_PROCESS,0,15)
     names=['NativeSkeletalActor','NativeGunAnimation','NativeSwimAnimation','NativeFlightAnimation','NativeFootAnimation','NativePedestrianReaction','NativeRemoteFootAnimation','NativeAmbientPedestrianProtocol','NativeAmbientTrafficProtocol','NativeOrdinaryShot','NativeHumanShots','NativeMultiplayerClient','NativeActorAnimation','NativeOriginalWorldCommands','NativeWorldRenderer']
     paths=[ROOT/'ios/App'/(n+'.swift')for n in names]+[ROOT/'tests/network/smoke_native_remote_motion.swift',ROOT/'tests/movement/smoke_native_remote_struck.swift',Path(__file__),Path(__file__).with_suffix('.swift')]
+    paths.append(ROOT/'ios/App/NativeWeaponAttachment.swift')
     if args.reference:paths.append(args.reference.resolve())
+    paths += [ROOT/'ios/App'/(n+'.swift') for n in ['NativeMelee','NativeMeleeInput']]
     sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest();frozen={str(p):sha(p)for p in paths}
     actor=paths[0].read_text();common=actor[:actor.index('struct NativeSkinVertex')].replace('import Metal','')
     common+='\nfinal class NativeSkeletalActor {\n'+actor[actor.index('    struct OriginalAim {'):actor.index('    struct Pose {')]+'}\n'
     common+='\n'+'\n'.join(p.read_text()for p in paths[1:11])
+    common+='\n'+(ROOT/'ios/App/NativeWeaponAttachment.swift').read_text()
+    common+='\n'+'\n'.join((ROOT/'ios/App'/(n+'.swift')).read_text() for n in ['NativeMelee','NativeMeleeInput'])
     network=paths[11].read_text();common+='\n'+'\n'.join(block(network,n)for n in ['struct NativeVehicleSeatSession {','struct RemotePlayer {','struct RemoteVehicle {','struct NativeHealthPrediction {'])
     common+='\n'+block(paths[12].read_text(),'struct NativePedestrianMotion {')+'\n'+paths[13].read_text()
     owner=block(paths[15].read_text(),'private final class PacketOwner {').replace('// ACTUAL_PACKET',block(network,'    private func updateRows(').replace('ProcessInfo.processInfo.systemUptime','receiptTime'))
     renderer=paths[14].read_text();a=renderer.index('                    let state=NativeRemoteFootAnimation.Snapshot(');b=renderer.index('                    sampledRemoteFootIDs.insert',a)
-    snapshot='private func snapshot(_ player:RemotePlayer)->NativeRemoteFootAnimation.Snapshot {\nlet footPosition=player.position,groundContext=false,riderTime=1.0\nlet humanShots=NativeHumanShots()\n'+renderer[a:b]+'\nreturn state\n}\n'
+    snapshot='private func snapshot(_ player:RemotePlayer)->NativeRemoteFootAnimation.Snapshot {\nlet footPosition=player.position,groundContext=false,riderTime=1.0\nlet humanShots=NativeHumanShots()\nlet skill:Int?=nil,installedWeaponAnimations:[Int:[Int:NativeFootWeaponAnimation]]=[:]\n'+renderer[a:b]+'\nreturn state\n}\n'
     source=paths[18].read_text()
     for marker,value in [('COMMON',common),('PACKET_OWNER',owner),('RENDER_SNAPSHOT',snapshot),('FIXTURE_LIBRARY',block(paths[16].read_text(),'func fixture()'))]:
         assert '// ACTUAL_'+marker in source;source=source.replace('// ACTUAL_'+marker,value)

@@ -12,7 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 JS = r'''
-const fs=require('node:fs'),{archivedModules}=require(process.argv[2]+'/smoke_vehicle_dynamics'),load=archivedModules();
+const fs=require('node:fs'),{archivedModules}=require(process.argv[2]+'/tests/vehicles/smoke_vehicle_dynamics'),load=archivedModules();
 const originalSprint=load(34719),originalSwim=load(19863),T=load(85339);
 const sprint=[];
 for(const mode of ['foot','bike','water','under']){
@@ -43,6 +43,7 @@ const swim=[],scenarios=[
  {name:'ledge_haul',steps:180,depth:2,jumpAt:40,ledge:true},
  {name:'shallow_ground',steps:180,depth:2,groundAt:30},
  {name:'leave_water',steps:180,depth:2,exitAt:60},
+ {name:'surface_release',steps:70,depth:2,push:1,releaseAt:35},
  {name:'clip_speeds',steps:300,depth:2,push:1,speeds:{breast:1.97,crawl:3.14,under:2.1}},
 ];
 const v=x=>new T.Pq0(...x),a=x=>[x.x,x.y,x.z];
@@ -52,7 +53,7 @@ for(const scenario of scenarios){
  const frames=[];
  for(let i=0;i<scenario.steps;i++){
   const delta=[1/60,1/30,1/120][i%3],depth=i>=scenario.exitAt?null:i>=scenario.surfaceAt?1.2:i>=scenario.groundAt?1.5:scenario.depth;
-  const input={delta,depth,push:scenario.push??0,sprint:scenario.sprint??0,pitch:scenario.pitch??0,dive:i===scenario.diveAt,
+  const input={delta,depth,push:i>=scenario.releaseAt?0:scenario.push??0,sprint:scenario.sprint??0,pitch:scenario.pitch??0,dive:i===scenario.diveAt,
    grounded:i>=scenario.groundAt,heading:(i*.003)%6.28,feet:[1,2,3],jump:i===scenario.jumpAt,ledge:!!scenario.ledge,dead:!!scenario.dead};
   controller.steer(input);
   const result=controller.on?controller.step(delta,{depth,grounded:input.grounded,heading:input.heading,feet:v(input.feet),jump:input.jump,
@@ -116,6 +117,56 @@ for scenario in fixture["swim"] as! [[String:Any]]{
 print("PASS: \(sprintFrames) sprint/stamina + \(swimFrames) swimming/oxygen frames, \(comparisons) actual-JS comparisons; max error \(maximum)")
 '''
 
+def installed_controls():
+    """Replay the same touch/extended-gamepad input and the renderer's stroke dispatch on the host."""
+    app = ROOT/'ios/App'
+    view = (app/'NativeGameViewController.swift').read_text()
+    world = (app/'NativeWorldRenderer.swift').read_text()
+    def line(source, prefix):
+        found = [row.strip() for row in source.splitlines() if row.lstrip().startswith(prefix)]
+        if len(found) != 1:
+            raise ValueError(f'Expected one {prefix} source line, found {len(found)}')
+        return found[0]
+    def between(source, first, following):
+        start = source.index(first)
+        return source[start:source.index(following, start)]
+    # Keep integration boundaries under test even though a host cannot produce UIKit/GC events.
+    assert 'runButton.addTarget(self, action: #selector(toggleRun), for: .touchUpInside)' in view
+    assert 'if controllerAllowed, let pad = controller {' in view
+    assert 'delta: Float(step), running: running,' in view
+    assert 'intended:intended,push:Double(inputLength),running:running)' in world
+    assert 'NativeInstalledPlayerMode(offline: self.installedWorld == .offline,' in view
+    assert 'legacySAMP: self.network.legacy is NativeSAMPWorldConnection)' in view
+    assert 'playerMode: playerMode)' in view and 'installedPlayerMode = playerMode' in world
+    assert 'strokeEffort:previousStrokeEffort)' in world
+    assert 'diveDuration:library.duration(of:"swim/swim_dive_under")' in world
+    assert 'surfaceSwimStick: surfaceSwimStick)' in view
+    assert 'guard self.mouseOwnsFootLook else' in view
+    assert 'pointerLockState?.isLocked == true || input.rightButton?.isPressed == true' in view
+    fragments = {
+        'SURFACE_TOUCH': line(view, 'if stick.value != .zero { footMovementFromStick = true }'),
+        'SURFACE_KEY': between(view, 'if keyboard.moving {', '        if context.aircraft'),
+        'SURFACE_PAD': between(view, 'if currentVehicle == nil, left != .zero {', '            let right = NativeInputMath.stick'),
+        'SURFACE_OWNER': between(view, 'if !acceptsInput || currentVehicle != nil { footMovementFromStick = false }', '        renderer?.beginGameplayFrame()'),
+        'SURFACE_POLICY': line(world, 'swimController.usesSurfaceStickRelease = installedOffline && surfaceSwimStick'),
+        'MODE': between(world,'enum NativeInstalledPlayerMode {','\n}').strip()+'\n}',
+        'POLICY': between(world,'private var installedPlayerMode:','private var usesClassicPlayerMovement:')+line(world,'private var usesClassicPlayerMovement:'),
+        'TOUCH': between(view[view.index('@objc private func toggleRun()'):],'guard acceptsHeldInput','runButton.layer.borderColor'),
+        'PAD': line(view,'gamepadRunning = pad.buttonA.'),
+        'TOUCH_RUN': line(view,'let touchRun = '),
+        'RUNNING': line(view,'let running = acceptsInput'),
+        'EDGE': between(world,'if running && !sprintWasHeld','        if manualAnimation'),
+        'EFFORT': between(world,'let pace:Double\n        if health>0','        pendingDive = false'),
+    }
+    source = (Path(__file__).with_name('smoke_native_swim_controls.swift')).read_text()
+    for marker, code in fragments.items():
+        marker = '// '+marker+'\n'
+        if source.count(marker) != 1:
+            raise ValueError('Missing source insertion '+marker)
+        source = source.replace(marker, code+'\n')
+    return source
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix='zgta-swim-sprint-') as temporary:
         work=Path(temporary)
@@ -123,8 +174,11 @@ def main():
         fixture=work/'reference.json'
         subprocess.run(['node',str(js),str(ROOT),str(fixture)],check=True)
         source=work/'verify.swift'
-        source.write_text(''.join((ROOT/'ios/App'/name).read_text() for name in
-                                 ['NativeSprintController.swift','NativeSwimController.swift'])+SWIFT)
+        style = (ROOT/'ios/App/NativeFootAnimation.swift').read_text()
+        blends = style[style.index('struct NativeSkeletalBlend {'):style.index('struct NativeFootAnimationStyle {')]
+        source.write_text(blends+'\n'+''.join((ROOT/'ios/App'/name).read_text() for name in
+                                 ['NativeGameInput.swift','NativeGameBindings.swift','NativeSprintController.swift',
+                                  'NativeSwimController.swift','NativeSwimAnimation.swift'])+SWIFT+'\n'+installed_controls())
         subprocess.run(['swift','-module-cache-path',str(work/'modules'),str(source),str(fixture)],check=True)
 
 if __name__=='__main__': main()

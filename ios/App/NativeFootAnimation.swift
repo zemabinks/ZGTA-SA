@@ -21,8 +21,18 @@ struct NativeFootAnimationStyle {
     var run = "ped/run_player"
     var sprint = "ped/sprint_civi"
     var idle = "ped/idle_stance"
-    var turn = 50 * 9 * Double.pi / 180
+    // Original data expresses heading change in degrees per 50 Hz gameplay tick.
+    static func radiansPerSecond(headingChange: Double) -> Double { headingChange * (50 * Double.pi / 180) }
+    var turn = NativeFootAnimationStyle.radiansPerSecond(headingChange: 9)
     var skates: SIMD2<Double>?
+
+    mutating func setMovementClips(walk: String, run: String, sprint: String, idle: String, block: String?) {
+        self.walk = walk
+        self.run = run
+        self.sprint = sprint
+        self.idle = idle
+        skates = block == "skate" ? SIMD2(5.0 / 15, 8.0 / 15) : nil
+    }
 }
 
 /// Reads the original archived /game/world/peds.json and applies 66799.r's
@@ -59,10 +69,9 @@ final class NativeFootAnimationDefinitions {
             if library.contains("ped/" + name) { return "ped/" + name }
             return library.contains(block + "/" + name) ? block + "/" + name : fallback
         }
-        result.walk = named("walk", result.walk); result.run = named("run", result.run)
-        result.sprint = named("sprint", result.sprint); result.idle = named("idle", result.idle)
-        result.turn = 50 * ped.turn * Double.pi / 180
-        if block == "skate" { result.skates = SIMD2(5.0 / 15, 8.0 / 15) }
+        result.setMovementClips(walk: named("walk", result.walk), run: named("run", result.run),
+                                sprint: named("sprint", result.sprint), idle: named("idle", result.idle), block: block)
+        result.turn = NativeFootAnimationStyle.radiansPerSecond(headingChange: ped.turn)
         return result
     }
 }
@@ -71,6 +80,11 @@ final class NativeFootAnimationDefinitions {
 /// flinch, scripted actions and death. Distances come from ANP3 bone-zero
 /// tracks, including cycle wrap, rather than a native metres/second stride.
 final class NativeFootAnimation {
+    /// Existing four-part animation wire format. This marker describes the
+    /// airborne association; it must not become rooted ledge action 20.
+    static let obstacleJumpWireAnimation = "ped/climb_jump/o/0"
+    /// Hold the non-looping fall association until the foot task releases it.
+    static let fallingWireAnimation = "ped/fall_fall/h/0"
     struct GunAim { var pitch: Double = 0; var yaw: Double = 0 }
     struct GunControl { var fire = false; var aim = false; var held = false; var pushed = false; var ready = true }
     struct Input {
@@ -79,6 +93,9 @@ final class NativeFootAnimation {
         var pace: Double = 1
         var air: String?
         var land: String?
+        /// Sampled on contact by the installed offline on-foot task. Other
+        /// destinations and special activities keep their own landing timing.
+        var originalLandingSprintHeld: Bool?
         var crouch = false
         var strafe: SIMD2<Double>?
         var look: Double = 0
@@ -119,6 +136,7 @@ final class NativeFootAnimation {
         /// ordinary single-sample draw; nil entries retire a landed canopy.
         var canopySamples:[NativeFlightAnimation.Canopy?] = []
     }
+    private enum GaitRestart { case afterBlend, atClipEnd }
     private struct Action {
         var kind: String
         var clip: String
@@ -129,7 +147,7 @@ final class NativeFootAnimation {
         var speed: Double = 1
         // Ordinary landing owns a gait restart; unrelated actions using the
         // same animation clip do not acquire that completion side effect.
-        var restartsGait = false
+        var gaitRestart: GaitRestart?
     }
     private struct Script {
         var clip: String
@@ -163,8 +181,11 @@ final class NativeFootAnimation {
     private var directionWeights = SIMD4<Double>.zero
     private var directionTargets = SIMD4<Double>.zero
     private var strafePhase: Double = 0
-    private var airWeights = SIMD3<Double>.zero
-    private var airTimes = SIMD3<Double>.zero
+    private var airWeights = SIMD4<Double>.zero
+    private var airTimes = SIMD4<Double>.zero
+    /// Only the admitted obstacle-jump air association owns this interval.
+    /// A rooted climbing script is a separate movement task.
+    var climbJumpActive: Bool { airWeights.w > 0 && airTimes.w < duration("ped/climb_jump") }
     private var airTime: Double = 0
     private var fell = false
     private var stoppedRatio: Double = 0
@@ -226,7 +247,7 @@ final class NativeFootAnimation {
     var onStep: ((String) -> Void)?
 
     static let actions: [String: String] = [
-        "jump":"jump_glide", "glide":"fall_glide", "fall":"fall_fall",
+        "jump":"jump_glide", "glide":"fall_glide", "fall":"fall_fall", "climbJump":"climb_jump",
         "launch":"jump_launch", "launchR":"jump_launch_r", "getUp":"getup", "getUpFront":"getup_front",
         "land":"jump_land", "fallLand":"fall_land", "collapse":"fall_collapse", "fallFront":"fall_front",
         "stop":"run_stop", "stopR":"run_stopr", "crouch":"weapon_crouch", "crouchFwd":"guncrouchfwd", "crouchBwd":"guncrouchbwd",
@@ -254,8 +275,19 @@ final class NativeFootAnimation {
     var sprintSpeed: Double { speed(style.sprint) }
     var sprints: Bool { style.run != style.sprint }
     var sprintShare: Double { sprint }
+    /// Original unmodified player takeoff in world units per second.
+    /// The last evaluated sprint association takes precedence over the run.
+    var originalJumpHorizontalSpeed: Double {
+        if gaitAssociationWeights.z > 0 { return 8.5 + 2.5 * Double(gaitAssociationWeights.z) }
+        return 5 + 3.5 * Double(gaitAssociationWeights.y)
+    }
     var side: Double { lastTravel.x }
-    var busy: Bool { death != nil || action.map { Self.busyKinds.contains($0.kind) || ($0.kind == "fallLand" && $0.time < 0.6 * duration($0.clip)) } == true }
+    var busy: Bool {
+        if death != nil { return true }
+        guard let action else { return false }
+        if action.gaitRestart == .atClipEnd && action.time >= duration(action.clip) { return false }
+        return Self.busyKinds.contains(action.kind) || (action.kind == "fallLand" && action.time < 0.6 * duration(action.clip))
+    }
     var rolling: Bool { action.map { !$0.ending && ["rollL","rollR"].contains($0.kind) } == true }
     var floored: Bool { action.map { Self.floorKinds.contains($0.kind) || ["getUp","getUpFront"].contains($0.kind) } == true }
     var reportedDown:Int {floored ? lastKnockCode:0}
@@ -269,6 +301,7 @@ final class NativeFootAnimation {
     var reloading: Bool { gunState == .reload }
     var firing: Bool { usesGunCycle ? gunState == .reload || gunCycle.firing : gunState != .aim }
     var gunUp: Bool { usesGunCycle && gunCycle.on }
+    var gunAssociationTime: Double? { usesGunCycle && gunCycle.on && gunState != .reload ? gunCycle.time : nil }
     var gunShooting: Bool { usesGunCycle && gunCycle.shooting }
     var gunEnded: Bool { gunCycle.ended }
     var fired: Bool { usesGunCycle ? gunCycle.firing && gunCycle.fired : gunState == .fire && gunFired }
@@ -303,7 +336,7 @@ final class NativeFootAnimation {
         weapon?.swings != nil && weapon != nil && death == nil && (gunState == .fire || gunTime < (fireClip.map(duration) ?? 0))
     }
     func arm(_ definition: NativeFootWeaponAnimation?) {
-        guard weapon?.id != definition?.id else { return }
+        guard weapon?.id != definition?.id || weapon?.skill != definition?.skill || weapon?.meleeStyle != definition?.meleeStyle else { return }
         let most = max(gunBlend, guardBlend, poiseBlend)
         if let weapon, most > (priorWeapon.map { $0.most * $0.fade } ?? 0) {
             priorWeapon = PriorWeapon(definition: weapon, clip: gunBlend > 0 ? lastGunClip : nil, time: lastGunTime,
@@ -433,6 +466,7 @@ final class NativeFootAnimation {
         return duration(clip)
     }
     @discardableResult func launch() -> Double {
+        airWeights.w=0;airTimes.w=0
         // Use the last evaluated gait associations. Idle/random initialization
         // alone is not an active association and cannot select the launch foot.
         var weight = gaitAssociationWeights.z
@@ -530,8 +564,8 @@ final class NativeFootAnimation {
         if var prior = priorWeapon { prior.fade -= 8 * dt; priorWeapon = prior.fade <= 0 ? nil : prior }
         let priorHeld = priorWeapon.map { $0.held * $0.fade } ?? 0
         let priorGuard = priorWeapon.flatMap { $0.definition.clip("guardIdle") == nil ? nil : $0.guarding * $0.fade } ?? 0
-        let airKinds = ["jump","glide","fall"], airRates = [8.0,4,4]
-        for index in 0..<3 {
+        let airKinds = ["jump","glide","fall","climbJump"], airRates = [8.0,4,4,8]
+        for index in 0..<4 {
             airWeights[index] = fade(airWeights[index], input.air == airKinds[index], airRates[index], 6)
             airTimes[index] = airWeights[index] > 0 ? airTimes[index] + dt : 0
         }
@@ -543,10 +577,15 @@ final class NativeFootAnimation {
         } else if airTime > 0 || input.land != nil {
             let landing: String? = input.land ?? (airTime <= 0.2 ? nil : airTime > 1.5 ? "collapse" : fell || airTime > 0.9 ? "fallLand" : ratio > 1.5 ? "land" : "fallLand")
             if let landing, death == nil, !Self.floorKinds.contains(action?.kind ?? ""), start(landing) > 0 {
-                action?.weight = 1
-                action?.restartsGait = ["land","fallLand","collapse"].contains(landing)
+                action?.weight = input.originalLandingSprintHeld == nil ? 1 : 0
+                let simpleLanding = ["land","fallLand","collapse"].contains(landing)
+                if simpleLanding { action?.gaitRestart = input.originalLandingSprintHeld == nil ? .afterBlend : .atClipEnd }
                 if ["fallLand","collapse"].contains(landing) { step(landing) }
-                if input.sprint && ratio >= 1.5 { action?.speed = 2 }
+                else if landing == "koSkidBack", input.originalLandingSprintHeld != nil { step("collapse") }
+                // A held sprint can accelerate the original land task. The
+                // separate hard-fall/get-up sequence always runs at its own speed.
+                let canAccelerate = input.originalLandingSprintHeld.map { $0 && simpleLanding } ?? true
+                if canAccelerate && input.sprint && ratio >= 1.5 { action?.speed = 2 }
                 if ["koSkidBack","fallFront"].contains(landing) { action?.down = 0.7 }
             }
             airTime = 0; fell = false
@@ -634,7 +673,7 @@ final class NativeFootAnimation {
                 travel += displacement(clip, previous * length, crouchPhase * length, wrapped) * (crouch * crouchMoving)
             }
         } else { crouchVelocity = 0; crouchMoving = 0; crouchClip = nil }
-        for index in 0..<3 {
+        for index in 0..<4 {
             if let clip = named(airKinds[index]), airWeights[index] > 0 { add(clip, min(airTimes[index], duration(clip)), airWeights[index], replace: true) }
         }
         if let current = action, let down = current.down, current.time >= duration(current.clip) {
@@ -648,15 +687,23 @@ final class NativeFootAnimation {
             current.time = min(length, current.time + dt * current.speed)
             let rolling = ["rollL","rollR"].contains(current.kind)
             if ["stop","stopR"].contains(current.kind) && ratio > 0.3 { current.ending = true }
-            if current.down == nil && current.time >= length - 0.15 { current.ending = true }
-            current.weight = fade(current.weight, !current.ending, 8, 5)
+            if current.gaitRestart == .atClipEnd {
+                // Original land associations finish before auto-removal.
+                // JUMP_LAND's task callback overrides the normal fade rate.
+                if previous >= length { current.ending = true }
+                current.weight = fade(current.weight, !current.ending, 100, current.kind == "land" ? 100 : 4)
+            } else {
+                if current.down == nil && current.time >= length - 0.15 { current.ending = true }
+                current.weight = fade(current.weight, !current.ending, 8, 5)
+            }
             add(current.clip, current.time, current.weight, replace: true, zeroSide: rolling)
             travel += displacement(current.clip, previous, current.time, false, side: rolling) * current.weight
             let completed = current.ending && current.weight <= 0
             // Complete this step's root displacement before changing the
             // gait clock. Resetting between its before/after samples would
             // fabricate backwards travel or an entire extra cycle.
-            if completed && current.restartsGait { phase = 0 }
+            if (current.gaitRestart == .atClipEnd && previous < length && current.time == length) ||
+               (current.gaitRestart == .afterBlend && completed) { phase = 0 }
             action = completed ? nil : current
         }
         if gunState != .fire { gunSpare = 0 }

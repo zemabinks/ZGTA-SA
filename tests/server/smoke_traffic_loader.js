@@ -15,6 +15,35 @@ try{
  const folder=path.join(temporary,'local-only/selfhost');fs.mkdirSync(folder);const file=path.join(folder,'traffic.json');
  const write=value=>fs.writeFileSync(file,JSON.stringify(value)),dependencies={ground:()=>13,clear:()=>true,random:()=>.1};
  write(config);const traffic=load(temporary,dependencies);traffic.tick(0,[[0,0,13]]);assert.equal(traffic.actors.size,1);checks++;
+ const actor=[...traffic.actors.values()][0];
+ assert.equal(traffic.registeredDriver(actor),null);checks++;
+ const catalog=path.join(site,'game/native/traffic-occupants.json');
+ const appearance={schema:1,fallback:[3,7],overrides:{410:0},hiddenModels:[]};
+ fs.writeFileSync(catalog,JSON.stringify(appearance));
+ const crew=load(temporary,dependencies);
+ assert.deepEqual(crew.registeredDriver(actor),[0,0]);checks++;
+ assert.deepEqual(crew.registeredDriver({...actor,deadSeats:1}),[0,50]);checks++;
+ assert.equal(crew.registeredDriver({...actor,flags:32}),null);checks++;
+ assert.deepEqual(crew.registeredDriver({...actor,id:3,model:{id:411}}),[7,0]);checks++;
+ const overlay=path.join(temporary,'local-only/traffic/game/native/traffic-occupants.json');
+ fs.mkdirSync(path.dirname(overlay),{recursive:true});
+ fs.writeFileSync(overlay,JSON.stringify({...appearance,overrides:{410:24},extra:'private source note'}));
+ const preferred=load(temporary,dependencies);
+ assert.deepEqual(preferred.registeredDriver(actor),[24,0]);checks++;
+ assert.equal(preferred.occupants.extra,undefined);checks++;fs.unlinkSync(overlay);
+ fs.writeFileSync(catalog,JSON.stringify({...appearance,hiddenModels:[410]}));
+ assert.equal(load(temporary,dependencies).registeredDriver(actor),null);checks++;
+ fs.writeFileSync(catalog,JSON.stringify({...appearance,fallback:[true]}));
+ assert.throws(()=>load(temporary,dependencies),/occupant catalog/);checks++;fs.unlinkSync(catalog);
+ const ridersPath='game/native/riders.json',riders=Buffer.from('{}');
+ fs.writeFileSync(path.join(site,ridersPath),riders);
+ const exit={offset:[-1,.2],opening:.5,duration:.8,recovery:1};
+ const withExit=right=>({...config,driverIFPSHA256:dff,sourceHashes:{...config.sourceHashes,[ridersPath]:crypto.createHash('sha256').update(riders).digest('hex')},
+  models:[{...config.models[0],driverExit:{...exit,right}}]});
+ write(withExit({...exit,offset:[1,.1]}));assert.doesNotThrow(()=>load(temporary,dependencies));checks++;
+ for(const right of [null,{...exit,offset:[13,0]},{...exit,duration:0},{...exit,opening:6},{...exit,recovery:9}]){
+  write(withExit(right));assert.throws(()=>load(temporary,dependencies),/trajectory/);checks++;
+ }
  assert.deepEqual(traffic.dimensionsFor(414),{id:414,width:4,length:16,centre:[0,-4]});checks++;
  assert(Object.isFrozen(traffic.dimensionsFor(414))&&Object.isFrozen(traffic.dimensionsFor(414).centre));checks++;
  write({...config,models:[{...config.models[0],length:5}]});assert.throws(()=>load(temporary,dependencies),/bounds do not match/);checks++;

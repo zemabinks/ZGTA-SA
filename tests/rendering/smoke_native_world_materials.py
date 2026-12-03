@@ -22,7 +22,8 @@ def main():
     output = ROOT/'local-only/research/world-materials-143'
     output.mkdir(parents=True, exist_ok=True)
     harness = Path(__file__).with_suffix('.swift')
-    sources = [args.shader_source, args.renderer_source, harness, Path(__file__)]
+    lod = ROOT/'ios/App/NativeWorldLOD.swift'
+    sources = [args.shader_source, args.renderer_source, harness, lod, Path(__file__)]
     captured = {p.resolve(): p.read_bytes() for p in sources}
     renderer = captured[args.renderer_source.resolve()].decode()
     begin = renderer.index('        guard let device = preferredDevice,', renderer.index('    init?(preferredDevice:'))
@@ -41,7 +42,7 @@ def main():
     source = template.replace('    // PRODUCTION_CONSTRUCTOR', constructor).replace('    // PRODUCTION_WORLD_BATCH', batch)
     with tempfile.TemporaryDirectory(prefix='run-', dir=output) as folder:
         work = Path(folder); (work/'world.metal').write_bytes(captured[args.shader_source.resolve()])
-        (work/'main.swift').write_text(source)
+        (work/'main.swift').write_text(captured[lod.resolve()].decode()+'\n'+source)
         records = []
         for stage, command, timeout in [
             ('compile', ['xcrun', 'swiftc', '-parse-as-library', '-swift-version', '5', '-j', '1', '-num-threads', '1',

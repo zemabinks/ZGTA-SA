@@ -14,8 +14,11 @@ def method(source,marker):
     return source[start:end].replace('private ','').replace('ProcessInfo.processInfo.systemUptime','TestClock.now')
 def renderer_methods(source):
     advance=method(source,'    func advanceAmbientPedestrians(')
-    prefix=advance[:advance.index('        var rates:')]+ '\n    }\n'
-    return '\n'.join([method(source,'    private func reloadAmbientPedestrianSourceIfChanged('),method(source,'    func configureAmbientPedestrians('),prefix])
+    # Only path retry belongs in this transport test. Offline foot placement and GPU animation run in separate tests.
+    retry=advance[advance.index('        if active,server != nil'):advance.index('        var rates:')]
+    parts=[method(source,'    private func reloadAmbientPedestrianSourceIfChanged('),method(source,'    func configureAmbientPedestrians(')]
+    if '    private func requestHostedPaths(' in source:parts.append(method(source,'    private func requestHostedPaths('))
+    return '\n'.join([*parts,advance.splitlines()[0]+'\n'+retry+'    }'])
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--previous-root',type=Path);args=parser.parse_args()
     os.setpriority(os.PRIO_PROCESS,0,15)
@@ -26,7 +29,7 @@ def main():
     old=args.previous_root/'ios/App/NativeWorldRenderer.swift'if args.previous_root else None
     if old:inputs.append(old)
     frozen={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in inputs}
-    report=dict(status='RUNNING',sourceHashes=frozen,scope='Literal renderer resource methods; only HTTP and monotonic clock substituted. Actual graph/store; no normal UI, GPU, live-server or retail claim')
+    report=dict(status='RUNNING',sourceHashes=frozen,scope='Literal renderer resource methods; controlled HTTP, installed-path completion and monotonic clock. Production graph/store; no normal UI, GPU, live-server or retail claim')
     def save():
         (out/'report.json').write_text(json.dumps(report,indent=2)+'\n')
         (out.parent/'latest.json').write_text(json.dumps(dict(path=str(out),status=report['status']),indent=2)+'\n')

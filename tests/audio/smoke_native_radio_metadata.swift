@@ -45,6 +45,8 @@ final class Radio {
     var index=0,wantsPlayback=false,interrupted=false,remembered:(station:Int,at:Double)?
     var dial:QueuedWork?,dialOwner:UUID?,programRequest:NativeResourceTask?,indexRequest:NativeResourceTask?
     var generation=0,tuned:[Int]=[],released=0
+    var installedPacksOnly=false,installedStations:[Int]?
+    func readInstalledStations(token:Int,ready:@escaping()->Void){ installedStations=[1,2]; ready() }
     var onStatus:((String)->Void)?
     var preferenceKey:String{"ZGTA.fixture.radio.metadata"}
     // ACTUAL_STATION_ID
@@ -147,5 +149,16 @@ do {
     latest.alreadyDequeued();check(r.tuned.last==3 && r.dialOwner==nil,"current dial tunes current station exactly once")
     let m=r.tuned.count;latest.alreadyDequeued();check(r.tuned.count==m,"completed dial cannot replay")
     r.stop()
+}
+do {
+    let r=radio();r.installedPacksOnly=true;r.installedStations=[1,2,3];r.index=1
+    for model in [441,464,465,501,564,594,596,481,449] {
+        cases+=1;r.enter(model:model,followedStation:3)
+        check(r.stationID==13 && r.stationName=="RADIO OFF" && !r.wantsPlayback,"no music receiver for "+String(model))
+        let tuned=r.tuned.count;r.cycle(1);r.resume()
+        check(r.stationID==13 && r.dialOwner==nil && r.tuned.count==tuned,"cannot tune unavailable receiver")
+    }
+    r.enter(model:411)
+    check(r.stationID==2 && r.wantsPlayback,"return to the remembered music selection")
 }
 print("Radio metadata PASS \(checks) checks / \(cases) cases; no audio engine or network")

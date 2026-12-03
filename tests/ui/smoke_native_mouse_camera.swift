@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import Foundation
+#if CHECK_IPHONE_SDK
+import UIKit
+import GameController
+typealias FakeController = UIViewController
+#else
+extension Notification.Name {
+    static let GCMouseDidConnect = Self("TestMouseConnected")
+    static let GCMouseDidDisconnect = Self("TestMouseDisconnected")
+    static let GCMouseDidBecomeCurrent = Self("TestMouseCurrent")
+    static let GCMouseDidStopBeingCurrent = Self("TestMouseInactive")
+}
+class FakeController: NSObject {
+    var prefersPointerLocked: Bool { false }
+    let viewIfLoaded: View? = View()
+    func setNeedsUpdateOfPrefersPointerLocked() {}
+}
+final class Lock { var isLocked = true }
+final class Scene { let pointerLockState: Lock? = Lock() }
+final class Window { let windowScene: Scene? = Scene() }
+final class View { let window: Window? = Window() }
+final class Button { var isPressed = false }
+final class GCMouseInput {
+    var mouseMovedHandler: ((GCMouseInput, Float, Float) -> Void)?
+    let rightButton: Button? = Button()
+    func move(_ x: Float, _ y: Float) { mouseMovedHandler?(self,x,y) }
+}
+final class GCMouse {
+    static var preferred: GCMouse?
+    static var reads = 0, enumerations = 0
+    static var current: GCMouse? { reads += 1; return preferred }
+    static var attached: [GCMouse] = []
+    static func mice() -> [GCMouse] { enumerations += 1; return attached }
+    let mouseInput: GCMouseInput? = GCMouseInput()
+}
+#endif
+
+struct Settings { var cameraSensitivity = 1.0; var invertY = false }
+struct Sample { var active = false }
+final class Renderer {
+    var driving = false, isPassenger = false, legacySpectating = false
+    var legacyCameraSample: Sample?, appPreferences = Settings()
+    let gameCamera = NativeGameCamera(persistViews: false)
+    var heading:Float = 0, cameraPitch:Float = 0
+    init() { gameCamera.setInstalledWorldProfile(true); gameCamera.resetFoot(heading:0,pitch:0) }
+    // RENDERER
+}
+final class Controller: FakeController {
+    weak var availableMouseInput: GCMouseInput?
+    var mouseObservers: [NSObjectProtocol] = []
+    var mouseLookInput: GCMouseInput?, mouseLookGeneration:UInt=0
+    var installedWorld:Int? = 1,currentVehicle:Int?
+    var gameStopped = false,acceptsHeldInput = true
+    let renderer:Renderer?=Renderer()
+    // OWNER
+}
+#if !CHECK_IPHONE_SDK
+func check(_ value:Bool,_ message:String) { if !value {fatalError(message)} }
+func close(_ a:Float,_ b:Float)->Bool {abs(a-b)<0.00001}
+let c=Controller(),r=c.renderer!,m=GCMouse(),input=m.mouseInput!
+// Headerless old app and new app each get the system's identical relative input.
+c.startMouseDiscovery()
+let baseline = (GCMouse.reads, GCMouse.enumerations)
+for _ in 0..<120 { c.updateMouseLook(enabled: true) }
+check((GCMouse.reads, GCMouse.enumerations) == baseline, "120 ordinary frames enumerated mice while none was attached")
+GCMouse.attached=[m];NotificationCenter.default.post(name:.GCMouseDidConnect,object:m);c.updateMouseLook(enabled:true);input.move(10,20)
+check(close(r.cameraPitch, 0.044) && close(r.heading,0.022),"Connected mouse moved but the normal on-foot camera did not look up/right")
+let stale=input.mouseMovedHandler; c.updateMouseLook(enabled:false);input.move(0,10);check(close(r.cameraPitch,0.044),"menu saw mouse motion")
+c.updateMouseLook(enabled:true);stale?(input,0,50);check(close(r.cameraPitch,0.044),"stale same-mouse callback survived reacquisition")
+r.appPreferences.invertY=true;r.appPreferences.cameraSensitivity=2;input.move(0,10);check(close(r.cameraPitch,0),"invert and sensitivity")
+r.appPreferences.invertY=false;r.appPreferences.cameraSensitivity=1
+c.viewIfLoaded!.window!.windowScene!.pointerLockState!.isLocked=false;input.move(0,50);check(close(r.cameraPitch,0),"unlocked HUD hover controls gameplay")
+input.rightButton!.isPressed=true;input.move(0,10);check(close(r.cameraPitch,0.022),"intentional locked-out drag ignored")
+input.rightButton!.isPressed=false;c.viewIfLoaded!.window!.windowScene!.pointerLockState!.isLocked=true
+for test in 0..<7 {
+    c.acceptsHeldInput = test != 0;c.gameStopped=test==1;c.currentVehicle=test==2 ? 1:nil;r.driving=test==3;r.isPassenger=test==4;r.legacySpectating=test==5;r.legacyCameraSample=Sample(active:test==6)
+    input.move(0,100);check(close(r.cameraPitch,0.022),"blocked owner accepted motion at index \(test)")
+}
+c.acceptsHeldInput=true;c.gameStopped=false;c.currentVehicle=nil;r.driving=false;r.isPassenger=false;r.legacySpectating=false;r.legacyCameraSample=nil
+let second=GCMouse();GCMouse.preferred=second;NotificationCenter.default.post(name:.GCMouseDidBecomeCurrent,object:second);c.updateMouseLook(enabled:true);input.move(0,100);second.mouseInput!.move(0,-10);check(close(r.cameraPitch,0),"stale device ownership or wrong downward sign")
+GCMouse.preferred=nil;GCMouse.attached=[];NotificationCenter.default.post(name:.GCMouseDidDisconnect,object:second);c.updateMouseLook(enabled:true);check(!c.prefersPointerLocked && second.mouseInput!.mouseMovedHandler==nil,"disconnect retained lock")
+var other=0;input.mouseMovedHandler={_,_,_ in other+=1};GCMouse.attached=[m];NotificationCenter.default.post(name:.GCMouseDidConnect,object:m);c.updateMouseLook(enabled:true);input.move(0,100);check(other==1 && !c.prefersPointerLocked,"replaced another view’s handler")
+input.mouseMovedHandler=nil;c.updateMouseLook(enabled:true)
+let foot=NativeGameCamera.Foot(position:.zero,actorHeading:0,weapon:0,aiming:false,crouching:false,holdingLedge:false,parachuting:false,sight:nil,planarSpeed:0)
+let connectedReads = (GCMouse.reads,GCMouse.enumerations)
+for _ in 0..<120 { c.updateMouseLook(enabled:true) }
+check((GCMouse.reads,GCMouse.enumerations) == connectedReads, "Connected gameplay polled mouse discovery")
+for hz in [30,60,120] {
+    r.gameCamera.resetFoot(heading:0,pitch:0);var pose:NativeGameCamera.Frame?
+    for _ in 0..<hz {input.move(72/Float(hz),144/Float(hz));pose=r.gameCamera.followFoot(foot,delta:1/Float(hz))}
+    check(close(pose!.pitch, 0.3168) && close(pose!.heading,0.1584),"split mouse displacement differs at \(hz) Hz")
+    for _ in 0..<hz {_=r.gameCamera.followFoot(foot,delta:1/Float(hz))};check(close(r.gameCamera.pitch,0.3168),"stationary mouse repeats a delta")
+}
+var stick = NativeVirtualStickState()
+stick.begin(at: CGPoint(x: 70, y: 70), bounds: CGRect(x: 0, y: 0, width: 140, height: 140))
+stick.move(to: CGPoint(x: 70, y: 70 - NativeVirtualStickState.travel / 2))
+let touchUp = Float(-stick.value.y)
+let padUp = NativeInputMath.stick(x: 0, y: 0.5).y
+check(touchUp == padUp && padUp == 0.5, "Opposite touch/pad vertical sign")
+for hz in [30,60,120] {
+    for inverted in [false,true] {
+        for up in [touchUp, padUp] {
+            r.gameCamera.resetFoot(heading: 0, pitch: 0)
+            var clock = NativeGameFrameClock()
+            _ = clock.advance(timestamp: 0, active: true)
+            var pose: NativeGameCamera.Frame?
+            for tick in 1...hz {
+                let timing = clock.advance(timestamp: Double(tick)/Double(hz), active: true)
+                for step in timing.steps {
+                    r.gameCamera.lookAnalog(x: 0, y: -up, delta: Float(step), inverted: inverted)
+                    pose = r.gameCamera.followFoot(foot, delta: Float(step))
+                }
+            }
+            check(close(pose!.pitch, inverted ? -0.624 : 0.624), "Half-stick look differs across display cadence")
+        }
+    }
+}
+print("PASS event-driven mouse discovery (zero queries across 120 no-mouse and 120 mouse frames), pointer ownership, and rendered touch, pad and mouse pitch at 30/60/120 Hz")
+#endif

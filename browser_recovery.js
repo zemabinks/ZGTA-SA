@@ -12,7 +12,7 @@
   const same=(a,b)=>valid(a)&&valid(b)&&a.connection===b.connection&&a.revision===b.revision;
   const finite=v=>typeof v==='number'&&Number.isFinite(v);
   function coordinator({send,status=()=>{},isCurrent=()=>true,clock=()=>Date.now(),onReady=()=>{}}={}){
-    let phase='legacy',scope=null,baseline=false,delivery=null,applied=null,lastRequest=-Infinity;
+    let phase='legacy',scope=null,baseline=false,delivery=null,applied=null,lastRequest=-Infinity,waterArrival=false;
     const current=()=>isCurrent()&&phase!=='closed';
     const note=text=>status(text);
     const fail=text=>{phase='failed';delivery=null;applied=null;note(text);};
@@ -20,19 +20,21 @@
       if(!current())return null;
       if(value?.t==='hi'){
         if(phase==='legacy'&&hookReady){phase='negotiating';note('Reconnecting: waiting for the server placement.');
-          return{...value,browserRecovery:1};}
+          return{...value,browserRecovery:1,surfaceSwim:1};}
         return value;
       }
       if(phase==='legacy')return value;
       if(value?.t==='ping')return value;
       if(phase==='ready')return value?.t==='me'?{...value,browserPlacement:{...scope}}:value;
-      if(value?.t!=='me'||phase==='failed')return null;
+      if(value?.t!=='me'||phase==='failed'||phase==='admitting')return null;
       // A real gameplay report is the only trigger for retrying an ignored TP.
       // No timer, synthetic report, old-role replay or replacement socket exists.
       if(!baseline||!scope)return null;
       if(applied&&same(applied,scope)&&value.walking===true&&value.driving!==true&&
         !value.passenger&&!value.riding&&!value.on&&!value.vehicle&&value.air!==true&&finite(value.health)&&value.health>0&&
         [value.x,value.y,value.z,value.heading].every(finite)){
+        // Let the ordinary character controller settle into swimming first.
+        if(waterArrival && value.act!==10 && value.act!==11 && value.act!==12)return null;
         phase='admitting';return{...value,browserPlacement:{...scope}};
       }
       if(!applied&&clock()-lastRequest>=500){lastRequest=clock();
@@ -72,7 +74,7 @@
         if(!valid(next)||!scope||next.connection!==scope.connection||next.revision<scope.revision||
           ![value.x,value.y,value.z,value.h].every(finite))return;
         if(next.revision===scope.revision&&applied)return;
-        scope={...next};applied=null;phase='applying';
+        scope={...next};applied=null;waterArrival=value.surfaceSwim===1 && value.g===0;phase='applying';
         const witness={value,seen:false};delivery=witness;
         try{deliver();}catch(error){fail('Recovery stopped: the normal teleport callback failed.');throw error;}
         finally{if(delivery===witness)delivery=null;}
@@ -84,6 +86,10 @@
       }
       if(value?.t==='browserPlacement'){
         if(!same(scope,value.browserPlacement)||!applied||!baseline)return;
+        if(value.accepted===false&&value.retry===true&&phase==='admitting'){
+          applied=null;phase='pending';lastRequest=clock();
+          note('Waiting for the ground to finish loading before rejoining.');return;
+        }
         if(value.accepted!==true)return fail('Recovery stopped: the server refused the foot placement.');
         phase='ready';note('');if(current())onReady();return;
       }

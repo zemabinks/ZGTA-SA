@@ -116,6 +116,15 @@ import simd
             let owned=try NativeSAMPSkinCatalog(data:data(rows),sourceIdentity:"source-a")
             check(owned.femaleActivity(forModel:"sample_a",sourceIdentity:"source-a"),"Current resource category rejected")
             check(!owned.femaleActivity(forModel:"sample_a",sourceIdentity:"source-b"),"Old resource category survived source replacement")
+            let original = try NativeSAMPSkinCatalog(installedModels: [0:"null",90:"jogger",92:"skater",190:"specialized"],
+                femaleActivity: [0:"null",90:"jogger",92:"other",311:"unavailable"], hasCompositePlayer: true)
+            check(original.femaleActivity(forInstalledSkin:90,model:"jogger"), "Installed original profile missing")
+            check(!original.femaleActivity(forInstalledSkin:90,model:"skater") && !original.femaleActivity(forInstalledSkin:92,model:"skater"), "Different original model admitted")
+            check(!original.femaleActivity(forInstalledSkin:0,model:"null") && !original.femaleActivity(forInstalledSkin:311,model:"unavailable"), "Zero or uninstalled actor admitted")
+            check(!original.femaleActivity(forInstalledSkin:190,model:"specialized"), "Missing voice profile guessed")
+            check(!original.femaleActivity(forModel:"jogger",sourceIdentity:"source-a") && !owned.femaleActivity(forInstalledSkin:10,model:"sample_a"), "Hosted and installed identities crossed")
+            let older = try NativeSAMPSkinCatalog(installedModels: [90:"jogger"])
+            check(!older.femaleActivity(forInstalledSkin:90,model:"jogger") && older.nativeSkin(forLegacy:90)==90, "Older installed model or default changed")
             let invalidValues:[Any]=[1,"true",NSNull()]
             for invalid in invalidValues {
                 var broken=rows;broken[0]["femaleActivity"]=invalid

@@ -1,4 +1,5 @@
 import Foundation
+import simd
 // Authored platform spies around actual extracted GVC polling/dispatch owners.
 // No UIKit, real controller, network, engine or audio output is used.
 final class FakeView {var window:Int?=1}
@@ -6,7 +7,7 @@ class UIViewController {
     let view=FakeView();var viewIfLoaded:FakeView? {view};var presentedViewController:UIViewController?
     func present(_ vc:UIViewController,animated:Bool,completion:(()->Void)?=nil){presentedViewController=vc;completion?()}
 }
-final class ButtonInput {var isPressed=false;var value:Float {isPressed ? 1:0}}
+final class ButtonInput {var isPressed=false; var travel:Float=0; var value:Float {isPressed ? 1:travel}}
 final class Axis {var value:Float=0}
 final class StickInput {let xAxis=Axis(),yAxis=Axis()}
 final class DPad {let up=ButtonInput(),down=ButtonInput(),left=ButtonInput(),right=ButtonInput()}
@@ -31,9 +32,56 @@ final class Layer {var borderWidth:Double=0,borderColor:Int=0}
 final class Button {let layer=Layer()}
 final class Text {var text=""}
 final class Weapons {var selected=22}
-struct Vehicle {let id:String,code:String}
-final class Network {var isReady=true,originalInputBlocked=false,health=100,passive=false}
+struct Vehicle {
+    let id:String,code:String
+    var legacyEngine:Bool?
+    var legacySirenInstalled=false
+    var legacySiren:(value:Bool,revision:UInt64)?
+}
+final class Network {
+    var legacy:Bool?
+    var vehicles=[String:Vehicle]()
+    var usesOriginalWorldProtocol=false
+    var isReady=true,originalInputBlocked=false,health=100,passive=false
+    func cancelTrafficVehicleRequest(_ id: UInt16) {}
+}
+enum NativeVehicleDynamics {
+    // DYNAMICS_INPUT
+    typealias Vector=SIMD3<Double>
+    static func clamp(_ value:Double,_ low:Double,_ high:Double)->Double {max(low,min(high,value))}
+    static func carResponse(_ input:Input)->(steering:Double,air:SIMD2<Double>) {
+        struct Configuration { let kind="car" }
+        let configuration=Configuration(),table=(model:400,lock:30.0),stepSize=1.0,velocity=0.0
+        let flight:Int?=nil,grounded=0,turnMass=1200.0,turn=Vector.zero,bodyCentre=Vector.zero
+        let right=Vector(1,0,0),up=Vector(0,1,0),forward=Vector(0,0,1)
+        var steeringInput=0.0,steering=0.0,impulse=Vector.zero
+        func pushTurn(_ value:Vector,at point:Vector) {impulse+=value}
+        // ACTUAL_CAR_RESPONSE
+        return (steering,SIMD2(impulse.x,impulse.y))
+    }
+}
 final class Renderer {
+    var flightInputs = [[Bool]]()
+    var surfaceStick = false
+    func updateJetpackSteering(gamepadActive: Bool, cameraActive: Bool, targeting: Bool) {
+        flightInputs.append([gamepadActive, cameraActive, targeting])
+    }
+    // RENDER_PAD_OWNER
+    var installedGameplayFrameCompleted=true,health=100
+    var isPassenger=false
+    var vehicleInput=NativeVehicleDynamics.Input()
+    var airborneAxes:SIMD2<Double> { let input=vehicleInput; // AIRBORNE_AXES
+    }
+    func move(forward:Float,sideways:Float,turn:Float,delta:Float,running:Bool,lookVertical:Float,lift:Float,roadPedals:SIMD2<UInt8>?=nil,surfaceSwimStick:Bool=false) {
+        surfaceStick = surfaceSwimStick
+        let throttle=forward,steeringInput=max(-1,min(1,turn)),controlsEnabled=true,roadWetness:Float=0
+        var input=NativeVehicleDynamics.Input()
+        // RENDER_VEHICLE_INPUT
+        vehicleInput=input
+    }
+    var offlinePresentationActive=true
+    var vehicleEngineRunning=true
+    func setOfflinePresentationActive(_ active:Bool){offlinePresentationActive=active}
     var originalCoughing=false,vehicleLights=false,isClimbing=false,swimming=false,isChuting=false,wearingJetpack=false
     var hasLandingGear=false,hasJetNozzle=false,hasVehicleWorkingControls=false,vehicleWorkingIsTow=false,canUnhitchVehicle=false
     var hasNativeFootWeaponTiming=true,hasNativeFootMeleeTiming=false,hasVehicleHorn=true,vehicleKind="car"
@@ -47,6 +95,8 @@ final class Renderer {
     func streamWeapon(_ weapon:Int?,delta:Float){}
 }
 final class Audio {
+    var minigunActive=false
+    func cancelMinigunAudio(){minigunActive=false}
     let hornController=NativeVehicleHornController();let sirenModels:Set<Int>=[596]
     // ACTUAL_AUDIO_METHODS
     func stream(weapon:Int,active:Bool){}
@@ -55,6 +105,13 @@ final class Radio {func previous(){}}
 struct Link {let timestamp:Double}
 struct PollFrame {let allowed:Bool,forward:Float,sideways:Float,running:Bool,firing:Bool,horn:Bool,siren:Bool}
 final class Harness:UIViewController {
+    enum InstalledWorld {case offline, multiplayer}
+    var footMovementFromStick = false, mouseOwnsFootLook = false
+    var sampledKeys=NativeSAMPInput.Frame()
+    var installedWorld:InstalledWorld?
+    var installedWorldReady=false,installedServerPlaced=false,waitingForInstalledPlay=false
+    let worldLoading=Visibility()
+    final class Visibility {var isHidden=true}
     var applicationActive=true,legacySelection=false;let network=Network();var renderer:Renderer?=Renderer()
     let stick=TouchStick(),lookStick=TouchStick(),audio=Audio(),radio=Radio(),weapons=Weapons(),status=Text(),runButton=Button()
     var currentVehicle:Vehicle?,context=NativeGameBindings.Context(),usingMelee=false
@@ -63,8 +120,8 @@ final class Harness:UIViewController {
     weak var menuControllerPad:GCExtendedGamepad?;var controllerMenuEdge=NativeReleaseEdge(pressed:true)
     let weaponCycle=NativeWeaponCycleQueue();var inputWasAvailable=false
     var trafficVehicleEntry=NativeTrafficVehicleEntry()
-    var heldKeys:Set<HID>=[],legacyKeys=0,legacyAxes=SIMD2<Float>.zero,legacySpecialKeys=0,legacyCrouchUntil:Double=0
-    var touchMeleeGuard=false,run=false,gasPressed=false,brakePressed=false,handbrakePressed=false,flightBrakePressed=false
+    var heldKeys:Set<HID>=[],legacyKeys=0,legacyAxes=SIMD2<Float>.zero,legacySpecialKeys=0,legacyCrouchUntil:Double=0,legacyMeleeAlternateUntil:Double=0
+    var touchMeleeGuard=false,run=false,gasPressed=false,brakePressed=false,handbrakePressed=false,flightBrakePressed=false,jetpackTouchControls=false
     var hornPressed=false,bunnyHopPressed=false,nozzleUpPressed=false,nozzleDownPressed=false,firePressed=false,autoReloadWeapon:Int?
     var lastVehicleButton=false,lastJobsButton=false,lastGearButton=false,lastLightsButton=false,lastJumpButton=false,lastAttackButton=false
     var lastWeaponButton=false,lastReloadButton=false,lastCrouchButton=false,lastGamepadAim=false,lastCameraButton=false
@@ -77,11 +134,15 @@ final class Harness:UIViewController {
     func cycleCameraPreference(){events.append(.camera)};func toggleGear(){events.append(.gear)}
     func cycleWeapon(_ direction:Int){events.append(direction>0 ? .weaponNext:.weaponPrevious)}
     func updateRadioControl(){events.append(.radioPrevious)};func nextRadioStation(){events.append(.radioNext)}
+    func updateMouseLook(enabled: Bool) { precondition(!enabled, "Controller reset must release the mouse") }
     // ACTUAL_OWNER_METHODS
     // ACTUAL_POLL_OWNER
 }
 var checks=0
-func check(_ value:Bool,_ label:String){checks+=1;precondition(value,label)}
+func check(_ value:Bool,_ label:String) {
+    checks+=1
+    if !value { FileHandle.standardError.write(Data((label + "\n").utf8)); exit(1) }
+}
 // EXPECTED_HISTORICAL
 func setup()->(Harness,GCExtendedGamepad){let p=GCExtendedGamepad();GCController.attached=[GCController(p)];let h=Harness();h.resetControls();_ = h.poll();return(h,p)}
 func close(_ h:Harness){h.presentedViewController=nil}
@@ -91,11 +152,199 @@ if expectedHistorical {
     h.performBinding(.pause);check(h.events==[.pause],"historical direct-dispatch test hides the polling defect")
     print("Historical controller navigation negative PASS \(checks)")
 }else{
+    do {
+        let (h, _) = setup()
+        h.currentVehicle=Vehicle(id:"signal",code:"411.0",legacySiren:(false,1))
+        h.context=NativeGameBindings.Context(mode:.vehicle("car"))
+        h.network.vehicles["signal"]=Vehicle(id:"signal",code:"411.0",legacySirenInstalled:true,legacySiren:(true,2))
+        check(h.poll().siren,"Controller polling ignored the fresh network signal in favor of its stale boarding snapshot")
+        h.network.vehicles["signal"]?.legacySiren=(false,3)
+        check(!h.poll().siren,"Explicit server OFF did not reach actual controller polling")
+        h.hornPressed=true;_ = h.poll(milliseconds:10)
+        h.hornPressed=false
+        check(h.poll(milliseconds:70).siren,"Added-siren civilian vehicle did not receive normal horn input")
+        h.network.vehicles["signal"]?.legacySiren=(false,4)
+        check(!h.poll(milliseconds:80).siren,"Repeated OFF was lost after a local signal toggle")
+    }
+    do {
+        let (h, pad) = setup()
+        pad.leftThumbstick.yAxis.value = 0.8
+        _ = h.poll()
+        check(h.renderer!.surfaceStick, "On-foot gamepad motion did not reach swimming")
+        pad.neutral()
+        _ = h.poll()
+        check(h.renderer!.surfaceStick, "Neutral gamepad release lost its owner")
+        h.mouseOwnsFootLook = true
+        _ = h.poll()
+        check(!h.renderer!.surfaceStick, "Active mouse inherited the analog swim release")
+        h.mouseOwnsFootLook = false
+        h.currentVehicle = Vehicle(id:"1",code:"car")
+        _ = h.poll()
+        check(!h.renderer!.surfaceStick && !h.footMovementFromStick, "Vehicle entry retained on-foot stick ownership")
+    }
+    do {
+        let (h, p) = setup()
+        let r = h.renderer!
+        h.network.isReady = true
+        _ = h.poll()
+        check(r.flightInputs.isEmpty, "Foot controls claimed jetpack steering")
+        h.jetpackTouchControls = true
+        h.gasPressed = true
+        _ = h.poll()
+        check(r.flightInputs.last == [false, true, false], "Touch lift yielded to an idle controller")
+        h.gasPressed = false
+        p.rightThumbstick.xAxis.value = 0.7
+        _ = h.poll()
+        check(r.flightInputs.last == [true, false, false], "Camera orbit missed the active controller")
+        p.neutral()
+        _ = h.poll()
+        check(r.flightInputs.last == [false, false, false], "Neutral input forced a steering surface change")
+        p.leftTrigger.isPressed = true
+        _ = h.poll()
+        check(r.flightInputs.last == [true, false, true], "Controller targeting lost its heading branch")
+        p.neutral()
+        h.heldKeys = [HID(rawValue: NativeGameBindings.Key.w.rawValue)]
+        _ = h.poll()
+        check(r.flightInputs.last == [false, true, false], "Keyboard movement did not reclaim camera steering")
+        let count = r.flightInputs.count
+        h.presentedViewController = UIViewController()
+        _ = h.poll()
+        check(r.flightInputs.count == count, "Opening a menu dispatched flight steering")
+    }
+    do {
+        let (h,p)=setup()
+        h.currentVehicle=Vehicle(id:"control",code:"520"); h.context.mode = .vehicle("plane")
+        h.context.nozzle=true; h.renderer?.vehicleKind="plane"
+        let r=h.renderer!
+        var failures=[String]()
+        func expect(_ matches:Bool,_ message:String) { checks+=1; if !matches {failures.append(message)} }
+        func near(_ observed:Double,_ expected:Double)->Bool {abs(observed-expected)<0.00001}
+        func key(_ v:NativeGameBindings.Key)->HID {HID(rawValue:v.rawValue)}
+        h.network.legacy=true
+        for power in [true,false,true] {
+            h.network.vehicles["control"]=Vehicle(id:"control",code:"520",legacyEngine:power)
+            _=h.poll()
+            expect(r.vehicleEngineRunning==power && r.vehicleInput.engineRunning==power,"Literal owner/renderer handoff used the stale entry vehicle for power")
+        }
+        h.network.vehicles.removeAll();_=h.poll()
+        expect(!r.vehicleInput.engineRunning,"Removed authoritative vehicle retained engine power")
+        h.network.legacy=nil;_=h.poll()
+        expect(r.vehicleInput.engineRunning,"An independent destination inherited legacy engine authority")
+        h.stick.value=CGPoint(x:0.6,y:-0.4);h.nozzleUpPressed=true;h.heldKeys=[key(.w)]
+        _=h.poll()
+        expect(near(r.vehicleInput.steer,0.6) && near(r.vehicleInput.pitch,0.4),"idle pad stole touch steering/pitch")
+        expect(r.vehicleInput.jets==1,"idle D-pad stole touch nozzle")
+        expect(r.airborneAxes == .zero,"touch axes were attributed to a connected pad")
+        let touchCar=NativeVehicleDynamics.carResponse(r.vehicleInput)
+        expect(touchCar.steering<0 && touchCar.air == .zero,"a connected pad changed the physical wheel/air response to touch")
+        p.leftThumbstick.xAxis.value = -0.7;_=h.poll()
+        expect(near(r.vehicleInput.steer,-0.7) && near(r.vehicleInput.pitch,0.4),"pad steering stole independent touch pitch")
+        expect(r.vehicleInput.throttle==1,"steering stick stole keyboard throttle")
+        expect(near(r.airborneAxes.x,-0.7) && r.airborneAxes.y==0,"touch pitch leaked into pad-only airborne controls")
+        let steerCar=NativeVehicleDynamics.carResponse(r.vehicleInput)
+        expect(steerCar.steering>0 && steerCar.air.x != 0 && steerCar.air.y == 0,"mixed pad steering applied an airborne pitch impulse")
+        p.leftThumbstick.xAxis.value=0;p.leftThumbstick.yAxis.value=0.8;p.dpad.down.isPressed=true;_=h.poll()
+        expect(near(r.vehicleInput.steer,0.6) && near(r.vehicleInput.pitch,0.8),"pad pitch stole independent touch steering")
+        expect(r.airborneAxes.x==0 && near(r.airborneAxes.y,0.8),"touch steering leaked into pad-only airborne controls")
+        let pitchCar=NativeVehicleDynamics.carResponse(r.vehicleInput)
+        expect(near(pitchCar.steering,touchCar.steering) && pitchCar.air.x == 0 && pitchCar.air.y != 0,"mixed pad pitch changed touch wheel steering or applied airborne roll")
+        expect(r.vehicleInput.throttle==1 && r.vehicleInput.jets == -1,"keyboard pedal or active D-pad nozzle lost")
+        p.neutral();h.stick.reset();h.nozzleUpPressed=false;h.heldKeys=[key(.keypadTwo),key(.a),key(.s)]
+        _=h.poll()
+        expect(r.vehicleInput.jets == -1 && r.vehicleInput.yaw == -1 && r.vehicleInput.throttle == -1,"neutral pad stole keyboard aircraft axes")
+        p.rightShoulder.isPressed=true;p.rightTrigger.isPressed=true;_=h.poll()
+        expect(r.vehicleInput.yaw == 1 && r.vehicleInput.throttle == 1,"active shoulder or trigger priority changed")
+        p.neutral();h.heldKeys=[];h.context.mode = .vehicle("car");r.vehicleKind="car";h.context.nozzle=false
+        p.leftThumbstick.xAxis.value=0.03;p.leftThumbstick.yAxis.value=0.5;p.leftTrigger.isPressed=true;_=h.poll()
+        expect(near(r.vehicleInput.steer,0.03) && near(r.vehicleInput.lean,0.5) && r.vehicleInput.throttle == -1,"pure pad diagonal or trigger changed")
+        expect(near(r.airborneAxes.x,0.03) && near(r.airborneAxes.y,0.5),"pure pad lost its airborne controls")
+        let pure=NativeVehicleDynamics.carResponse(r.vehicleInput)
+        expect(pure.air.x != 0 && pure.air.y != 0,"pure pad lost airborne car torque")
+        h.network.originalInputBlocked=true;_=h.poll()
+        expect(r.vehicleInput.steer==0 && r.vehicleInput.pitch==0 && r.vehicleInput.throttle==0 && r.airborneAxes == .zero,"disabled gameplay passed vehicle input")
+        h.network.originalInputBlocked=false;p.neutral();_=h.poll()
+        h.context.mode = .vehicle("helicopter");r.vehicleKind="helicopter";h.heldKeys=[key(.w)];p.leftThumbstick.xAxis.value=0.75;_=h.poll()
+        expect(r.vehicleInput.throttle==1 && near(r.vehicleInput.roll,0.75),"helicopter keyboard lift was overwritten by cyclic")
+        GCController.attached=[];h.resetControls();h.stick.value=CGPoint(x:-0.4,y:0.2);h.gasPressed=true;_=h.poll()
+        expect(r.vehicleInput.throttle==1 && near(r.vehicleInput.pitch,-0.2) && near(r.vehicleInput.roll,-0.4) && r.airborneAxes == .zero,"touch controls failed after disconnect")
+        if !failures.isEmpty {
+            FileHandle.standardError.write(Data((failures.joined(separator:"\n")+"\n").utf8))
+            exit(1)
+        }
+    }
+    do {
+        let (h,p)=setup()
+        h.installedWorld = .offline; h.installedWorldReady=true; h.network.isReady=false
+        h.currentVehicle = Vehicle(id:"parked",code:"411"); h.context.mode = .vehicle("car")
+        let r=h.renderer!
+        func sample(_ gas:Int,_ brake:Int,_ label:String) {
+            _=h.poll()
+            let input=r.vehicleInput
+            let matches = input.accelerate == Double(gas)/255 && input.brake == Double(brake)/255 &&
+                abs(input.throttle - Double(gas-brake)/255) < 0.000001
+            check(matches, label)
+        }
+        let w=HID(rawValue:NativeGameBindings.Key.w.rawValue),s=HID(rawValue:NativeGameBindings.Key.s.rawValue)
+        h.gasPressed=true; h.brakePressed=true; sample(255,255,"Both touch pedals must reach the parked car")
+        h.gasPressed=false; h.brakePressed=false; h.heldKeys=[w,s]; sample(255,255,"W and S lost simultaneous pressure")
+        h.heldKeys=[w]; p.leftTrigger.travel=Float(150)/255; sample(255,150,"Mixed digital and analog threshold input")
+        h.heldKeys=[]; p.rightTrigger.travel=Float(151)/255; sample(151,150,"Unequal pad trigger travel lost")
+        p.leftTrigger.travel=Float(151)/255; sample(151,151,"Both triggers above original threshold")
+        h.brakePressed=true; sample(151,255,"Touch brake must retain independent controller gas")
+        h.brakePressed=false; p.rightTrigger.travel=0.01; p.leftTrigger.travel=0.02; sample(0,0,"Resting trigger noise")
+        p.rightTrigger.travel=1; GCController.attached=[]; sample(0,0,"Detached controller retained accelerator")
+        h.heldKeys=[s]; sample(0,255,"Keyboard reverse after disconnect")
+        h.gasPressed=true; h.presentedViewController=UIViewController(); _=h.poll()
+        check(r.vehicleInput.accelerate==nil && r.vehicleInput.brake==nil && r.vehicleInput.throttle==0,"Modal leaked held road pedals")
+        close(h); h.installedWorld=nil; h.network.isReady=true; _=h.poll()
+        check(r.vehicleInput.accelerate==nil && r.vehicleInput.brake==nil,"Non-installed destination acquired original pedals")
+        h.installedWorld = .multiplayer; h.installedServerPlaced=true
+        h.heldKeys=[]; h.brakePressed=true; h.gasPressed=true
+        sample(255,255,"Installed network driver lost simultaneous car pedals")
+        check(h.sampledKeys.keys == (8|32),"Legacy drive input lost an independently held pedal key")
+        h.gasPressed=false; sample(0,255,"Network driver's release stuck on accelerator")
+        check(h.sampledKeys.keys == 32,"Releasing accelerator cleared the wrong legacy key")
+        h.gasPressed=true; h.network.originalInputBlocked=true; _=h.poll()
+        check(r.vehicleInput.accelerate==nil && r.vehicleInput.brake==nil && h.sampledKeys.keys==0,"Frozen network driver sent pedals")
+        h.network.originalInputBlocked=false; h.installedServerPlaced=false; _=h.poll()
+        check(r.vehicleInput.accelerate==nil && h.sampledKeys.keys==0,"Unplaced multiplayer driver sent pedals")
+        h.installedServerPlaced=true; r.isPassenger=true; h.brakePressed=true; h.gasPressed=true; _=h.poll()
+        check(r.vehicleInput.accelerate==nil && r.vehicleInput.brake==nil,"Car passenger acquired the local driver's original pedals")
+        r.isPassenger=false; h.network.usesOriginalWorldProtocol=true; _=h.poll()
+        check(r.vehicleInput.accelerate==nil && r.vehicleInput.brake==nil && r.vehicleInput.throttle == -1,"Original browser protocol changed pedal semantics")
+        h.network.usesOriginalWorldProtocol=false; h.brakePressed=false; h.gasPressed=false
+        var mobileStick=NativeVirtualStickState()
+        let origin=CGPoint(x:60,y:60)
+        mobileStick.begin(at:origin,bounds:CGRect(x:0,y:0,width:120,height:120))
+        for axis:CGFloat in [0.049,0.05,0.051,-0.049,-0.05,-0.051] {
+            mobileStick.move(to:CGPoint(x:origin.x+axis*NativeVirtualStickState.travel,y:origin.y))
+            h.stick.value=mobileStick.value; _=h.poll()
+            check(abs(r.vehicleInput.steer-Double(axis))<0.000001 && NativeVehicleDynamics.carResponse(r.vehicleInput).steering != 0,
+                  "Held touch steering was lost at the controller deadzone")
+            h.gasPressed.toggle(); _=h.poll()
+            check(abs(r.vehicleInput.steer-Double(axis))<0.000001 && h.sampledKeys.leftRight == NativeSAMPInput.axis(Float(axis)),
+                  "Polling pedals erased a held mobile steering sample before the next touch move")
+        }
+    }
+    do {
+        let (h,p)=setup();h.audio.minigunActive=true;h.resetControls()
+        check(!h.audio.minigunActive,"Control cancellation left independent minigun voices active")
+        h.audio.minigunActive=true;p.buttonMenu.isPressed=true;_=h.poll()
+        check(!h.audio.minigunActive,"Opening the normal menu left minigun voices active")
+    }
+    do {
+        let (h,p)=setup()
+        h.network.isReady=false;h.installedWorld = .offline;h.installedWorldReady=true
+        p.leftThumbstick.yAxis.value=0.8
+        let frame=h.poll()
+        check(frame.allowed && frame.forward>0,"controller movement works in the installed world without a connection")
+    }
     for state in ["ready","connecting","reconnecting","stopped","freeze","selection"] {
         let (h,p)=setup();h.network.isReady = !["connecting","reconnecting","stopped"].contains(state)
         h.network.originalInputBlocked=state=="freeze";h.legacySelection=state=="selection";_ = h.poll()
         p.buttonMenu.isPressed=true;let frame=h.poll()
         check(h.events==[.pause],"fresh Menu navigates independent of gameplay state: \(state)")
+        check(h.renderer?.offlinePresentationActive == false,"presenting a normal menu closes offline render-time admission")
         check(!frame.allowed && !frame.firing && !frame.horn,"same-frame normal modal suppresses gameplay")
         _ = h.poll();check(h.events.count==1,"held Menu never repeats")
         close(h);_ = h.poll();check(h.events.count==1,"held closing Menu never reopens")

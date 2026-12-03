@@ -19,7 +19,7 @@ provenance does not independently establish a pristine US executable identity.
 | Vehicle handling catalog |212 model mappings,5,723/5,724 fields match; one decimal rounding difference | Same checked raw handling inputs |
 | Pedestrian heading/style/type |276 rows,828 fields match | Same checked pedestrian style inputs |
 | Tyre adhesion | Rubber-versus-ground values match | Same checked tyre surface inputs |
-| Original PC executable gameplay | Not executed or observed | No classic-retail runtime parity established |
+| Original PC executable gameplay | The installed retail executable opened in CrossOver with the supplied ISO mounted as an optical drive. It stopped at the disc prompt before gameplay. | Direct PC gameplay timings still need a running retail session. |
 | Supplied iOS Definitive Edition1.86 IPA | Menu resources inspected statically | Menu asset/layout evidence; an iPhoneOS binary cannot run in Simulator |
 | User-installed DE1.86.44544238 on iPhone12Pro/iOS27.2 | Actual menu, opening CJ scene/HUD, joystick/release, orbit/pitch and bicycle entry captured through paired screen/HID services | A bounded edition-specific runtime baseline; no completed native side-by-side parity or engine-FPS measurement |
 

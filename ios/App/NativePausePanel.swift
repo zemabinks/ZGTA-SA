@@ -90,7 +90,7 @@ final class NativePausePanel: UIViewController {
             stack.addArrangedSubview(result);return result
         }
         _ = button("RESUME") { [weak self] in self?.dismiss(animated:true) }
-        _ = button("JOBS / GARAGE") { [weak self] in self?.dismiss(animated:true,completion:self?.onJobs) }
+        if onJobs != nil { _ = button("JOBS / GARAGE") { [weak self] in self?.dismiss(animated:true,completion:self?.onJobs) } }
         if onMap != nil { _ = button("MAP") { [weak self] in self?.dismiss(animated:true,completion:self?.onMap) } }
         if onOptions != nil { _ = button("OPTIONS") { [weak self] in self?.dismiss(animated:true,completion:self?.onOptions) } }
         _ = button("PROJECT SOURCE · AGPL") {
@@ -104,7 +104,7 @@ final class NativePausePanel: UIViewController {
         }
         if driving { _ = button("NEXT RADIO STATION") { [weak self] in self?.onRadio?() } }
         else { _ = button("ANIMATIONS") { [weak self] in self?.dismiss(animated:true,completion:self?.onAnimations) } }
-        if !driving {_ = button("FLIGHT EQUIPMENT") { [weak self] in self?.dismiss(animated:true,completion:self?.onFlightGear) }}
+        if !driving, onFlightGear != nil {_ = button("FLIGHT EQUIPMENT") { [weak self] in self?.dismiss(animated:true,completion:self?.onFlightGear) }}
         weatherButton = button("WEATHER: \(weatherName?().uppercased() ?? "SERVER")") { [weak self] in
             guard let self else { return };self.onWeather?()
             self.weatherButton?.setTitle("WEATHER: \(self.weatherName?().uppercased() ?? "SERVER")",for:.normal)

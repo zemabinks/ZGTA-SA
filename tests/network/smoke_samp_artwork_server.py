@@ -12,12 +12,12 @@ ROOT=Path(__file__).resolve().parents[2]
 def run(args,**kwargs):return subprocess.run(args,check=True,**kwargs)
 def main():
  out=ROOT/'local-only/research/samp-artwork/server';out.mkdir(parents=True,exist_ok=True)
- paths=['ios/App/NativeSAMPArtwork.swift','ios/App/NativeSAMPClient.swift','ios/App/NativeSAMPProtocol.swift','ios/App/NativeSAMPGameplayCommands.swift','tests/network/smoke_samp_artwork_server.py','tests/network/smoke_samp_artwork_server.swift']
+ paths=['ios/App/NativeSAMPArtwork.swift','ios/App/NativeSAMPClient.swift','ios/App/NativeSAMPProtocol.swift','ios/App/NativeSAMPGameplayCommands.swift','ios/App/NativeSAMPCombatSync.swift','tests/network/smoke_samp_artwork_server.py','tests/network/smoke_samp_artwork_server.swift']
  before={p:(ROOT/p).read_bytes()for p in paths}
  name='zgtasa-artwork-qa-'+uuid.uuid4().hex[:10];image='zgta-artwork-qa:'+uuid.uuid4().hex[:10]
  with tempfile.TemporaryDirectory(dir=out,prefix='snapshot-')as temp:
   work=Path(temp);(work/'main.swift').write_bytes(before['tests/network/smoke_samp_artwork_server.swift'])
-  result=subprocess.run(['xcrun','swiftc','-Onone','-module-cache-path',str(out/'modules'),'-I',str(ROOT/'native-samp/include'),*[str(ROOT/p)for p in paths[:4]],str(work/'main.swift'),'-L',str(ROOT/('local-only/native-samp/macos-'+platform.machine())),'-lzgtasa_samp','-lresolv','-framework','CoreFoundation','-framework','Security','-o',str(work/'verify')],capture_output=True,text=True)
+  result=subprocess.run(['xcrun','swiftc','-Onone','-module-cache-path',str(out/'modules'),'-I',str(ROOT/'native-samp/include'),*[str(ROOT/p)for p in paths[:5]],str(work/'main.swift'),'-L',str(ROOT/('local-only/native-samp/macos-'+platform.machine())),'-lzgtasa_samp','-lresolv','-framework','CoreFoundation','-framework','Security','-o',str(work/'verify')],capture_output=True,text=True)
   (out/'compile.log').write_text(result.stdout+result.stderr)
   if result.returncode:print(result.stdout+result.stderr);result.check_returncode()
   config=json.loads((ROOT/'local-only/interop-openmp/release/Server/config.json').read_text())

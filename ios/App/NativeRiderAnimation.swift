@@ -1,5 +1,46 @@
 import Foundation
 
+/// Original passenger drive-by association names. Selection uses camera
+/// direction in vehicle space; it does not change seat or vehicle ownership.
+enum NativeDriveByResources {
+    enum Family:String,CaseIterable {case car="drivebys",bike="bike_dbz",policeBike="cop_dvbyz",quad="quad_dbz"}
+    static let clips:[String:[String]] = [
+        "drivebys":["gang_drivebylhs","gang_drivebytop_lhs","gang_drivebylhs_fwd","gang_drivebylhs_bwd",
+                    "gang_drivebyrhs","gang_drivebytop_rhs","gang_drivebyrhs_fwd","gang_drivebyrhs_bwd"],
+        "bike_dbz":["pass_driveby_lhs","pass_driveby_rhs","pass_driveby_fwd","pass_driveby_bwd"],
+        "cop_dvbyz":["cop_dvby_l","cop_dvby_r","cop_dvby_ft","cop_dvby_b"],
+        "quad_dbz":["pass_driveby_lhs","pass_driveby_rhs","pass_driveby_fwd","pass_driveby_bwd"]
+    ]
+    static var requiredClips:[String] {
+        clips.keys.sorted().flatMap { group in clips[group]!.map { group+"/"+$0 } }
+    }
+    static func clip(family:Family,seatSide:Int,vehicleHeading:Double,cameraFront:SIMD3<Double>)->String? {
+        guard (-1...1).contains(seatSide),(family != .car || seatSide != 0),vehicleHeading.isFinite,
+              cameraFront.x.isFinite,cameraFront.y.isFinite,cameraFront.z.isFinite,
+              hypot(cameraFront.x,cameraFront.y)>0.00001 else{return nil}
+        // Native headings are positive toward +X; the PC heading is opposite.
+        let relative=vehicleHeading-atan2(cameraFront.x,cameraFront.y)
+        let angle=atan2(sin(relative),cos(relative))+Double.pi/4
+        let wrapped=angle<0 ? angle+2*Double.pi:angle
+        let direction=Int(floor(wrapped/(Double.pi/2)))%4 // front,left,back,right
+        let index:Int
+        if family == .car {
+            index = seatSide>0 ? [6,5,7,4][direction]:[2,0,3,1][direction]
+        } else {index=[2,0,3,1][direction]}
+        return family.rawValue+"/"+clips[family.rawValue]![index]
+    }
+    /// PC CanPedLeanOut checks handling's vehicle animation number before
+    /// subtype. These numbers share names with unrelated weapon groups in
+    /// the original enum; they are vehicle handling values here.
+    static func permitsLeanOut(kind:String,animationGroup:Int?,seat:Int)->Bool {
+        guard (0...63).contains(seat) else{return false}
+        if animationGroup == 13 {return seat<2}
+        if let animationGroup,(14...18).contains(animationGroup){return false}
+        return ["car","bike","bicycle"].contains(kind)
+    }
+}
+
+
 struct NativeRiderDefinitions: Decodable {
     struct Group:Decodable {
         var open:[String],openRear:[String],getIn:[String],getInRear:[String],pullOut:[String]
@@ -9,6 +50,42 @@ struct NativeRiderDefinitions: Decodable {
         var special:Int
         var shuffle:String
         var fallOff:[String?]?=nil
+        var jacked:[String?]?=nil
+    }
+    struct DriverEjection {
+        let clip:String,opening:Double,length:Double
+        let start:SIMD3<Double>,ground:Double
+
+        init?(definition:NativeRiderDefinitions.Definition,side:Int,doorOpen:Bool,
+              duration:(String)->Double?,root:(String,Double)->SIMD3<Double>) {
+            guard !definition.astride,definition.afloat != true,
+                  let seat=definition.seats.first,let at=seat.position,
+                  let group=definition.group,let choices=group.jacked else{return nil}
+            let index=(seat.side==0 ? side:seat.side)<0 ? 0:1
+            func available(_ paths:[String?])->(String,Double)? {
+                for i in [index,1-index] where paths.indices.contains(i) {
+                    guard let name=paths[i]?.replacingOccurrences(of:":",with:"/"),
+                          let value=duration(name),value.isFinite,value>0 else{continue}
+                    return (name,value)
+                }
+                return nil
+            }
+            guard let pulled=available(choices) else{return nil}
+            clip=pulled.0;length=pulled.1
+            opening=seat.opens && !doorOpen && group.special&64==0 ? available(group.open)?.1 ?? 0:0
+            start=SIMD3<Double>(at)-root(clip,0)
+            ground=1-definition.origin
+        }
+        func sample(at elapsed:Double)->(time:Double,anchor:SIMD3<Float>,blend:Double)? {
+            guard elapsed.isFinite,elapsed>=opening else{return nil}
+            let time=min(length,elapsed-opening),end=min(length,1.7),begin=max(0,end-0.5)
+            func smooth(_ x:Double)->Double {
+                let t=min(1,max(0,x));return t*t*(3-2*t)
+            }
+            var at=start
+            at.z+=(ground-start.z)*smooth((time-begin)/(end-begin))
+            return (time,SIMD3<Float>(at),smooth(time/0.25))
+        }
     }
     struct Seat: Decodable {
         var at: [Float]
@@ -36,6 +113,7 @@ struct NativeRiderDefinitions: Decodable {
         var afloat:Bool?
         var group:Group?
         var astrideKind:String?=nil
+        var originalVehicleAnimationGroup:Int?=nil
         func configuration(seat: Int = 0) -> NativeRiderAnimation.Configuration {
             NativeRiderAnimation.Configuration(astride:astride,clips:clips,passenger:seat>0,side:seats.indices.contains(seat) ? seats[seat].side:-1)
         }
@@ -71,7 +149,7 @@ struct NativeRiderDefinitions: Decodable {
 /// supplied independently by the raw rider poser, never by the foot motor.
 final class NativeRiderAnimation {
     struct Configuration { var astride: Bool;var clips: [String:String];var passenger = false;var side: Int = -1 }
-    struct Input { var speed: Double = 0;var steer: Double = 0;var lean: Double = 0;var tuck: Double = 0;var pedal: Int?;var crank: Double?;var hop: Double = 0;var dead = false }
+    struct Input { var speed: Double = 0;var steer: Double = 0;var lean: Double = 0;var tuck: Double = 0;var pedal: Int?;var crank: Double?;var hop: Double = 0;var dead = false;var hopClipTime:Double?;var hopClipWeight:Double? }
     struct Sample { var clip: String;var time: Double;var weight: Double }
     struct Frame { var base: String?;var time: Double = 0;var mixes: [Sample] = [] }
     private let duration:(String)->Double?
@@ -118,8 +196,13 @@ final class NativeRiderAnimation {
                 mix("pedal",phase*length,pedal)
                 if let clip=clip("sprint"),let duration=duration(clip){mix("sprint",phase*duration,sprint)}
                 if let clip=clip("bunnyhop"),let length=duration(clip){
-                    hopTime=t.hop<0 ? hopTime+1.5*dt:0;hop += ((t.hop != 0 ? 1.0:0)-hop)*min(1,8*dt)
-                    mix("bunnyhop",t.hop<0 ? min(length,0.2+hopTime):0.2*t.hop,hop)
+                    if let time=t.hopClipTime,let weight=t.hopClipWeight,time.isFinite,weight.isFinite {
+                        hopTime=max(0,time-0.2);hop=min(1,max(0,weight))
+                        mix("bunnyhop",min(length,max(0,time)),hop)
+                    } else {
+                        hopTime=t.hop<0 ? hopTime+1.5*dt:0;hop += ((t.hop != 0 ? 1.0:0)-hop)*min(1,8*dt)
+                        mix("bunnyhop",t.hop<0 ? min(length,0.2+hopTime):0.2*t.hop,hop)
+                    }
                 }
             }
             return result

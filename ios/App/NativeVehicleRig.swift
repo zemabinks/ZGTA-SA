@@ -16,6 +16,22 @@ final class NativeVehicleRig {
         var lights=false,braking=false,scorched=false
         var extras:Set<Int>?
         var appearanceCode:String?
+        mutating func applyServerControls(lights: Bool?, doors: [Bool?],
+                                          limits: [(closed: Double, open: Double, axis: Int)]) {
+            if let lights { self.lights = lights && !scorched }
+            guard doors.count == 6, limits.count == 6, doors.contains(where: { $0 != nil }),
+                  limits.allSatisfy({ $0.closed.isFinite && $0.open.isFinite && (0...2).contains($0.axis) }) else { return }
+            guard doorAngles.isEmpty || doorAngles.count == 6,
+                  doorAxes.isEmpty || doorAxes.count == 6 else { return }
+            if doorAngles.isEmpty { doorAngles = limits.map(\.closed) }
+            if doorAxes.isEmpty { doorAxes = limits.map(\.axis) }
+            for index in doors.indices {
+                if let open = doors[index] {
+                    doorAngles[index] = open ? limits[index].open : limits[index].closed
+                    doorAxes[index] = limits[index].axis
+                }
+            }
+        }
     }
     struct State { var gearShare=0.0;var rotorSpin=0.0 }
     struct Draw {
@@ -35,7 +51,8 @@ final class NativeVehicleRig {
     }
     struct Frame {
         let matrices:[simd_double4x4];let visible:[Bool];let draws:[Draw]
-        var opaque:Frame{Frame(matrices:matrices,visible:visible,draws:draws.filter{!$0.transparent})}
+        var litLenses: UInt8 = 0
+        var opaque:Frame{Frame(matrices:matrices,visible:visible,draws:draws.filter{!$0.transparent},litLenses:litLenses)}
         var transparent:[Draw]{draws.filter(\.transparent)}
     }
     struct Node:Decodable {
@@ -98,10 +115,27 @@ final class NativeVehicleRig {
         return V(frame.matrix[12],frame.matrix[13],frame.matrix[14])
     }
     private let vehiclePaint:NativeVehiclePaint?
+    private let installedTrainWheels: Bool
     private var nodeSortCenters:[Int:SIMD3<Float>]=[:]
     var hasDynamicPaint:Bool{vehiclePaint != nil}
     var damageHinges:[Int:SIMD3<Double>] {Dictionary(uniqueKeysWithValues:document.joints.damage.map{($0.part,Self.v($0.hinge))})}
+    /// Joint playback for source-native Metal models. Their materials, meshes
+    /// and textures stay in their validated RenderWare plan.
+    init(originalCarID: Int, nodes: [Node], wheels: [WheelJoint], doors: [DamageJoint], frames: [AttachmentFrame],
+         bike: Bike? = nil, aircraft: Bool = false, helicopter: Bool = false, rotors: [RotorJoint] = [], train: Bool = false, rearSteerOnly: Bool = false,
+         working: Working? = nil, gear: [GearJoint] = [], nozzles: [NozzleJoint] = []) {
+        let joints = Joints(damage: doors, wheels: wheels, rotors: rotors, gear: gear, nozzles: nozzles,
+                            rearSteerOnly: rearSteerOnly, bike: bike, working: working)
+        let kind = train ? "train" : helicopter ? "heli" : aircraft ? "plane" : bike == nil ? "car" : "bike"
+        document = Document(version: 1, id: originalCarID, kind: kind, nodes: nodes, frames: frames, draws: [], joints: joints,
+                            waterMasks: nil, paint: nil, binarySHA256: nil, atlasSHA256: nil, normalsSHA256: nil,
+                            binaryEncoding: nil, nativeTextures: nil)
+        vehiclePaint = nil
+        installedTrainWheels = train
+    }
+
     init?(data:Data) {
+        installedTrainWheels = false
         guard data.count<=32_000_000,let document=try? JSONDecoder().decode(Document.self,from:data),[1,2,3].contains(document.version),!document.nodes.isEmpty,
               document.nodes.count<4096,document.nodes.enumerated().allSatisfy({index,node in
                   node.parent<index && node.parent>=(-1) && node.position.count==3 && node.rotation.count==4 && node.scale.count==3 && node.matrix.count==16 &&
@@ -217,6 +251,10 @@ final class NativeVehicleRig {
         func tyre(_ index:Int)->Int {input.tyres.indices.contains(index) ? input.tyres[index]:0}
         for wheel in joints.wheels {
             let spin=wheel.front ? input.frontSpin:input.rearSpin,index=2*(wheel.left ? 0:1)+(wheel.front ? 0:1)
+            if installedTrainWheels {
+                rotations[wheel.node] = Self.multiply(Self.q(wheel.rest), Self.axis(V(1,0,0), spin))
+                continue
+            }
             let front=joints.rearSteerOnly ? 0:input.steering,rear=joints.rearSteerOnly ? -input.steering:input.rearSteering
             let wobble=tyre(index)==1 ? 0.3*sin(spin):0
             rotations[wheel.node]=Self.multiply(Self.multiply(Self.multiply(Self.axis(V(0,0,1),wobble-(wheel.front ? front:rear)),Self.q(wheel.lean)),Self.q(wheel.rest)),Self.axis(V(1,0,0),wheel.bogie ? 0:spin))
@@ -294,13 +332,17 @@ final class NativeVehicleRig {
             let parent=nodes[index].parent;matrices[index]=parent<0 ? locals[index]:matrices[parent]*locals[index]
             if parent>=0 {visible[index]=visible[index] && visible[parent]}
         }
+        var litLenses: UInt8 = 0
+        // Lens material order reverses the damage-mask indices of the tail lamps.
+        for (lens, damageSlot) in [0,1,3,2].enumerated() {
+            let broken = input.brokenLights.indices.contains(damageSlot) && input.brokenLights[damageSlot] == 1
+            if !broken && (input.lights || lens >= 2 && input.braking) { litLenses |= 1 << lens }
+        }
         var draws:[Draw]=[]
         let colors=vehiclePaint?.colors(code:input.appearanceCode,model:document.id)
         for draw in document.draws {
             guard visible[draw.node],draw.materialVisible else{continue}
-            let lamp=[0,1,3,2].indices.contains(draw.lens) ? [0,1,3,2][draw.lens]:-1
-            let broken=input.brokenLights.indices.contains(lamp) && input.brokenLights[lamp]==1
-            let lit=draw.lens>=0 && draw.litTexture>0 && !broken && (draw.lens<2 ? input.lights:input.lights || input.braking)
+            let lit = (0..<4).contains(draw.lens) && draw.litTexture > 0 && litLenses & (1 << draw.lens) != 0
             let m=matrices[draw.node],transform=simd_float4x4(columns:(SIMD4<Float>(m[0]),SIMD4<Float>(m[1]),SIMD4<Float>(m[2]),SIMD4<Float>(m[3])))
             let rgb=vehiclePaint.flatMap{paint in colors.flatMap{paint.color(slot:draw.paint ?? -1,colors:$0)}}
             let paint=rgb.map{SIMD4($0,Float(1))} ?? SIMD4<Float>(1,1,1,0)
@@ -314,6 +356,6 @@ final class NativeVehicleRig {
                     layerOverride:packet.layerOverride,emissive:packet.emissive,scorched:packet.scorched,alphaTest:packet.alphaTest,paint:packet.paint,transparent:packet.transparent,sortCenter:packet.sortCenter,texture:packet.texture)
             } else {draws.append(packet)}
         }
-        return Frame(matrices:matrices,visible:visible,draws:draws)
+        return Frame(matrices:matrices,visible:visible,draws:draws,litLenses:litLenses)
     }
 }

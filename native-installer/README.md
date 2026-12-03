@@ -64,7 +64,39 @@ means selected raw files were written and cabinet consistency checks passed.
 It does not identify a game edition, establish converter coverage, activate the
 resource store or declare the game playable.
 
+## Import a texture from an ISO
+
+Game Files offers **Import ISO Texture** for an ISO9660 volume with a bitmap
+named `TEXTURE.BMP` at its root. It reads ordinary volume files, extracts the
+bitmap in a temporary directory, converts it to PNG with ImageIO, and saves a
+verified preview in the native resource store. It accepts bitmap dimensions
+up to 2048 × 2048. Reopening the preview reads the saved file locally.
+
+The texture preview has its own storage and does not activate or replace a
+playable installation. Files can supply the ISO without a resource server.
+The host regression uses a small independently authored ISO and bitmap.
+
+```sh
+python3 tests/resources/smoke_native_iso_texture.py
+```
+
+The same regression exercises geometry preparation from a root `MESH.OBJ`.
+The decoder takes UTF-8 positions, UVs and indexed triangles within fixed size
+limits. The geometry stage returns validated vertices and indices. Game Files
+currently exposes the texture preview. Run the command with `--metal` to draw
+the authored mesh with the verified texture on a Mac that supports Metal.
+
 ## Builds and checks
+
+The Swift `NativeVER2Archive` scanner reads an aligned VER2 archive directory
+through an exact range reader. It returns names and checked allocation ranges
+in directory order, including any duplicate names. It reads only the directory
+metadata. To run the standalone tests with Apple's Swift toolchain:
+
+```sh
+xcrun swiftc -parse-as-library native-installer/swift/NativeVER2Archive.swift tests/resources/smoke_native_ver2_archive.swift -o /tmp/zgta-ver2-test
+/tmp/zgta-ver2-test
+```
 
 ```sh
 python3 build_installer_bridge.py

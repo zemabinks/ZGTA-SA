@@ -15,8 +15,9 @@ python3 tools/assets/prepare_native_stock_img.py \
 
 Each unique DFF/TXD gets its exact archive range, declared logical RW size,
 CRC32, SHA-256, allocation hash and explicit zero tail size. Logical extent is
-the declared root container plus an optional complete DFF top-level extension.
-Only a verified all-zero allocation tail shorter than a sector is excluded;
+the optional UV animation dictionary, the declared root container, and an
+optional complete DFF top-level extension.
+Only a verified all-zero allocation tail of up to 64 KiB is excluded;
 legitimate zeros inside a declared payload are retained. Unknown root types,
 compressed ranges, out-of-bounds/overlapping tables and nonzero or oversized
 padding never become guessed file bytes. Limits cover archive count/size,
@@ -69,9 +70,8 @@ The verified owned two-archive inventory contains 18,800 directory entries and
 for 14,745 of 14,832 IDE definitions. The four ambiguous TXDs are `barrier`,
 `changeme`, `kbmiscfrn1` and `lawest1`. Twenty-five DFFs start with RW chunk 43,
 identified as `ID_UVANIMDICT` in [librw's primary enum reference](https://github.com/aap/librw/blob/master/src/rwbase.h).
-The current clump-only native decoder and this provider explicitly exclude
-those files. Their exclusion is a format/animation limitation, not evidence
-that the source files are corrupt. No reference implementation is copied.
+The index and provider validate that prefix and the following clump together.
+The native decoder applies its own texture-animation validation.
 
 Run `python3 tests/resources/test_stock_img_assets.py`. Generated cases cover valid declared
 payload zeros, complete extra extensions, directory corruption, allocation

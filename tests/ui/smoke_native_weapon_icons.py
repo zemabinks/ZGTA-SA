@@ -8,6 +8,14 @@ def block(source,marker):
  a=source.index(marker);b=source.index('{',a)+1;depth=1
  while depth:depth+=(source[b]=='{')-(source[b]=='}');b+=1
  return source[a:b].replace('private ','')
+
+def installed_icon_owner(source):
+ marker='    private func updateInstalledWeaponIcon('
+ if marker not in source:
+  return ''
+ declaration=next(line.strip() for line in source.splitlines() if line.strip().startswith('private var installedWeaponIcons:'))
+ return '\n'+declaration+'\n'+block(source,marker)
+
 def main():
  p=argparse.ArgumentParser(description=__doc__);p.add_argument('--source',type=Path);p.add_argument('--prepare-only',action='store_true');args=p.parse_args();os.setpriority(os.PRIO_PROCESS,0,15)
  current=ROOT/'ios/App/NativeGameHUD.swift';selected=(args.source or current).resolve();source=selected.read_text();start=source.index('final class NativeGameHUD:');end=source.index('{',start)+1;depth=1
@@ -17,6 +25,7 @@ def main():
  methods=block(hud,'    func loadWeaponIcon(')
  if '    private func weaponIconSource('in hud:methods=block(hud,'    private func weaponIconSource(')+'\n'+methods
  if '    deinit {'in hud:methods+='\n'+block(hud,'    deinit ')
+ methods+=installed_icon_owner(hud)
  fixture=Path(__file__).with_suffix('.swift');code=fixture.read_text().replace('// ACTUAL_FIELDS',declarations).replace('// ACTUAL_METHODS',methods)
  out=ROOT/'local-only/research/weapon-icons-173'/str(time.time_ns());out.mkdir(parents=True)
  paths=[current,selected,fixture,Path(__file__).resolve()];frozen={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in paths}

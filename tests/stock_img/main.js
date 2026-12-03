@@ -20,9 +20,11 @@ async function main() {
     check(provider.resolve('../panel.dff').state === 'missing', 'traversal cannot resolve');
     check(provider.resolve('bad.dff').state === 'unavailable', 'bad declared extent unavailable');
     check(provider.resolve('nonzero.txd').state === 'unavailable', 'nonzero allocation tail unavailable');
-    check(provider.resolve('wholezero.txd').state === 'unavailable', 'whole extra padding sector unavailable');
-    check(provider.resolve('uv_anim.dff').state === 'unavailable', 'unsupported RW root explicit');
-    for (const name of ['panel.dff', 'extra.dff', 'unique.txd']) {
+    check(provider.resolve('wholezero.txd').state === 'available', 'zero-only allocated sectors can extend beyond the declared payload');
+    check(provider.resolve('oversized_tail.txd').state === 'unavailable', 'excess padding cannot extend the verification budget');
+    check(provider.resolve('uv_anim.dff').state === 'unavailable', 'UV dictionary requires a clump');
+    check(provider.resolve('uv_overrun.dff').state === 'unavailable', 'UV dictionary length bounded');
+    for (const name of ['panel.dff', 'extra.dff', 'unique.txd', 'uv_clump.dff', 'wholezero.txd']) {
       const expected = await fs.readFile(config.expected[name]);
       await provider.withAsset(name, data => {
         check(data.equals(expected), 'exact logical bytes including legitimate payload zeros');

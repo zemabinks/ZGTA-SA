@@ -50,6 +50,16 @@ final class Effects {var clears=0;func clear(){clears+=1}}
 final class RemoteGunOwner {var clears=0;func clear()->[Int]{clears+=1;return []}}
 final class DamageOwner {var resets=0;func reset(){resets+=1}}
 final class Renderer {
+ var legacyNetworkCamera:UInt8?=53
+ var offlinePresentationActive=true
+ func setOfflinePresentationActive(_ active:Bool){offlinePresentationActive=active}
+ var endedInstalledGameplay=0,placedPoint:SIMD3<Float>?,rejectInstalledPlacement=false
+ func endInstalledGameplay(){endedInstalledGameplay+=1}
+ func containsInstalledRoom(_ area: Int, at point: SIMD3<Float>) -> Bool { installedInteriors.contains(area) && point.z > 900 }
+ @discardableResult func placeInstalledNetworkPlayer(at point:SIMD3<Float>,heading:Float?,interior:Int,ground:Bool=false) throws -> SIMD3<Float> {
+   if rejectInstalledPlacement { throw CocoaError(.fileReadCorruptFile) }
+   placedPoint=point;teleport(x:point.x,y:point.y,z:point.z,direction:heading);return point
+ }
  var displayResets=0
  func resetDisplayClock(){displayResets+=1}
  var actorSelectionCancels=0
@@ -57,6 +67,8 @@ final class Renderer {
  var legacyWorldClears=0
  func clearLegacyWorld(){legacyWorldClears+=1;ownerCalls.append("legacy-world-clear")}
  var networkInterior:Int?=3,actorEffectResets=0
+ var installedInteriors = Set<Int>()
+ func supportsInstalledInterior(_ area: Int) -> Bool { installedInteriors.contains(area) }
  func setOriginalActorEffects(burning:Bool,coughing:Bool){precondition(!burning && !coughing);actorEffectResets+=1}
  let localHitReaction=DamageOwner();var footDeathKind:String?="old";var pendingFootHit:SIMD3<Double>?=SIMD3(1,2,3)
  let groundVehicle:Body?=Body(),personalFlight=Flight()
@@ -66,6 +78,8 @@ final class Renderer {
  var driving=true,currentVehicleID:String?="old-car",drivingSpeed:Float=25,flightVerticalSpeed:Float=4
  var vehiclePitch:Float=0.2,vehicleFallbackRoll:Float=0.1,activeModelOrigin:Float=1
  var pendingVehicleSnapshot:Int?=1,activeVehicleModel="410",activeHandling:Int?=1,vehicleKind="car"
+ var entryFlightKit:[Float]?=[1,0,0]
+ var pendingLegacyVehicleMotion:(id:String,linear:SIMD3<Float>?,angular:SIMD3<Float>?)?
  var pendingExitPlacement:(()->Void)?={},vehicleExitSerial:UInt64=0
  var pendingVehicleExit:(()->Void)?={},ownRiderPlayback:Int?=1,ownRiderPrevious:Int?=1,ownRiderCapture:Int?=1,ownRiderFeet:Int?=1
  var ownRiderAnimation:Int?=1,vehicleHorn=true,vehicleSiren=true,vehicleHop=true
@@ -85,6 +99,7 @@ final class Renderer {
  var vehicleRigStates=["old":1],vehicleRigTimes=["old":1],vehicleRigSpins=["old":1]
  var vehicleThermalStates=["old":1],vehicleThermalHot=["old":1]
  var remoteRiderPlayback=["old":1],remoteRiderActions=["old":1],remoteRiderCapture=["old":1],remoteRiderPrevious=["old":1],remoteRiderAnimations=["old":1]
+ var remoteDriveByAnimations=["old":1]
  var remoteFootAnimations=["old":1],remoteBikeAnimations=["old":1],remoteBikeSamples=["old":1],remoteBikeFrames=["old":1]
  var flightCanopyPoses=["own":1],flightCanopyLanded=["own":1],flightAudioVoices=[1]
  var lastRiderDraw:Double=123,remoteServerTimeOffsetMilliseconds:Double?=456
@@ -104,7 +119,13 @@ enum ButtonState {case normal}
 final class Radar {var target:SIMD2<Float>?=SIMD2(1,2)}
 final class HUD {let radar=Radar();var vehicle:String?="OLD";func updateVehicle(name:String?,speed:Float){vehicle=name}}
 final class Gameplay {var ready=false,refreshes=0;func setConnectionReady(_ value:Bool){ready=value};func refresh(){precondition(ready);refreshes+=1}}
-final class Network {var positionAcknowledgements=false;var onTeleport:((SIMD3<Float>,Float?)->Void)?;var passengerExitWrites=0;func sendPassengerExit(_ point:SIMD3<Float>,heading:Float){passengerExitWrites+=1};var legacy:AnyObject?;var stops=0,activities=[Bool]();func setApplicationActive(_ value:Bool){activities.append(value)};func disconnect(){stops+=1;ownerCalls.append("network-disconnect")}}
+final class NativeSAMPClient {
+ enum State { case selecting, spawning, spawned }
+ var lastFailure:String?
+ var state = State.selecting
+}
+final class NativeSAMPWorldConnection { let client = NativeSAMPClient() }
+final class Network {var usesOriginalWorldProtocol=false;var positionAcknowledgements=false;var onTeleport:((SIMD3<Float>,Float?)->Void)?;var passengerExitWrites=0;func sendPassengerExit(_ point:SIMD3<Float>,heading:Float){passengerExitWrites+=1};var legacy:AnyObject?;var stops=0,activities=[Bool]();func setApplicationActive(_ value:Bool){activities.append(value)};func disconnect(){stops+=1;ownerCalls.append("network-disconnect")}}
 final class Audio {var stops=0,reloadCancels=0;func stop(){stops+=1};func cancelReload(){reloadCancels+=1}}
 final class Display {var invalidated=false;func invalidate(){invalidated=true;ownerCalls.append("display-invalidate")}}
 struct Clock {var resets=0;mutating func reset(){resets+=1}}
@@ -120,7 +141,23 @@ final class Artwork {
 }
 class Parent {func viewWillDisappear(_ animated:Bool){}}
 enum NativeMultiplayerClient {typealias ConnectionState=NativeConnectionRecovery.State}
+enum InstalledWorld {case offline,multiplayer}
+final class Installation { var cancelled=false;func cancel(){cancelled=true} }
+final class WorldLoading {
+ var isHidden=false,reports=0
+ func report(_ message:String){reports+=1}
+ func show(title:String,detail:String){isHidden=false}
+}
 final class Game:Parent {
+ let worldLoading=WorldLoading()
+ enum ClassScenery { case waiting, placed, unavailable }
+ var legacyClassScenery = ClassScenery.waiting
+ var pendingLegacySpawn: (id: UUID, point: SIMD3<Float>, heading: Float?)?
+ var installedWorld:InstalledWorld?,installedServerPlaced=false,networkStarted=true
+ var recordIsolatedGameplay=false,isolatedPlacementCount=0
+ var installation:Installation?,saved=0,issue:String?
+ func saveOfflinePosition(){if installedWorld == .offline {saved+=1}}
+ func showInstallationIssue(_ text:String,canImport:Bool){issue=text}
  let idleOwner=UUID();var gameStopped=false
  var applicationActive=true,pauseEscapeHandoff:Handoff?=Handoff()
  var legacyClassSkin:Int?
@@ -136,10 +173,59 @@ final class Game:Parent {
  var isBeingDismissed=false,isMovingFromParent=false,presentingViewController:Presenter?=Presenter()
  func resetControls(){heldKeys=[];controlResets+=1}
  func setDrivingControls(_ value:Bool){drivingControls=value}
-'''+ '\n func installPlacementCallback(){\n'+method(vc,'        network.onTeleport =')+'\n}\n'+method(vc,'    private func connectionChanged(')+method(vc,'    private func vehicleRemoved(')+method(vc,'    private func stopGame()')+method(vc,'    override func viewWillDisappear(')+method(vc,'    @objc private func applicationResigned()')+method(vc,'    @objc private func applicationReturned()')+r'''
+'''+ '\n func installPlacementCallback(){\n'+method(vc,'        network.onTeleport =')+'\n}\n'+method(vc,'    private func placeLegacyServerPlayer(')+method(vc,'    private func placeServerPlayer(')+method(vc,'    private func applyLegacyInterior(')+method(vc,'    private func connectionChanged(')+method(vc,'    private func vehicleRemoved(')+method(vc,'    private func stopGame()')+method(vc,'    override func viewWillDisappear(')+method(vc,'    @objc private func applicationResigned()')+method(vc,'    @objc private func applicationReturned()')+r'''
 }
 var checks=0
 func check(_ value:Bool,_ message:String){checks+=1;precondition(value,message)}
+let hosted=Game();hosted.installedWorld = .multiplayer;hosted.installPlacementCallback()
+let road=SIMD3<Float>(2000,-1500,13)
+hosted.network.onTeleport?(road,0.6)
+check(hosted.installedServerPlaced && hosted.renderer?.placedPoint==road && hosted.lastNetwork==0,"accepted installed spawn uses grounded admission")
+check(hosted.worldLoading.reports==1,"visible loading overlay did not report accepted placement")
+hosted.worldLoading.isHidden=true
+hosted.network.onTeleport?(road,0.6)
+check(hosted.worldLoading.reports==1,"accepted placement reported to a hidden overlay")
+hosted.renderer?.rejectInstalledPlacement=true
+hosted.network.onTeleport?(SIMD3(0,0,0),nil)
+check(!hosted.installedServerPlaced && hosted.network.stops==1 && hosted.issue != nil && hosted.renderer?.placedPoint==road,"rejected placement held position and closed the socket")
+let stock = Game(), transport = NativeSAMPWorldConnection()
+stock.installedWorld = .multiplayer; stock.network.legacy = transport; stock.installPlacementCallback()
+let preview = SIMD3<Float>(258,-41,1001), spawn = SIMD3<Float>(1958,1343,14)
+stock.applyLegacyInterior(14)
+check(stock.network.stops == 0, "A class selection interior cannot disconnect the player")
+stock.renderer?.rejectInstalledPlacement = true
+stock.network.onTeleport?(preview,nil)
+check(!stock.installedServerPlaced && stock.legacyClassScenery == .unavailable && stock.issue == nil, "Missing class scenery admitted or disconnected the player")
+stock.renderer?.rejectInstalledPlacement = false
+stock.renderer?.installedInteriors.insert(14)
+stock.network.onTeleport?(preview,nil)
+check(!stock.installedServerPlaced && stock.legacyClassScenery == .placed && stock.renderer?.placedPoint == preview, "A rendered preview was counted as a spawn")
+transport.client.state = .spawned
+stock.network.onTeleport?(spawn,1.25)
+check(stock.pendingLegacySpawn?.point == spawn && !stock.installedServerPlaced, "Old preview interior consumed the exterior spawn")
+stock.applyLegacyInterior(0)
+check(stock.installedServerPlaced && stock.pendingLegacySpawn == nil && stock.renderer?.placedPoint == spawn && stock.renderer?.heading == 1.25, "Server exterior did not resolve the original spawn")
+stock.installedServerPlaced = false
+stock.applyLegacyInterior(14); stock.network.onTeleport?(spawn,0)
+stock.network.onTeleport?(preview,0)
+check(stock.installedServerPlaced && stock.pendingLegacySpawn == nil && stock.renderer?.placedPoint == preview, "A newer valid server location did not supersede a pending one")
+stock.installedServerPlaced = false
+stock.network.onTeleport?(spawn,nil); stock.connectionChanged(.stopped)
+check(stock.pendingLegacySpawn == nil && stock.legacyClassScenery == .waiting, "Disconnect retained a pending spawn")
+let inside=Game();inside.installedWorld = .multiplayer;inside.installedServerPlaced=true
+inside.applyLegacyInterior(0)
+check(inside.installedServerPlaced && inside.network.stops==0 && inside.renderer?.networkInterior==0,"supported exterior interrupted the admitted session")
+inside.renderer?.installedInteriors.insert(3)
+inside.applyLegacyInterior(3)
+check(inside.installedServerPlaced && inside.network.stops==0 && inside.renderer?.networkInterior==3 && inside.issue==nil,"installed room interrupted the admitted session")
+inside.applyLegacyInterior(7)
+check(!inside.installedServerPlaced && inside.network.stops==1 && inside.issue?.contains("interior 7")==true,"standalone interior RPC left ISO exterior state eligible for sync")
+let preparedInterior=Game();preparedInterior.applyLegacyInterior(7)
+check(preparedInterior.renderer?.networkInterior==7 && preparedInterior.network.stops==0 && preparedInterior.issue==nil,"prepared legacy interior transition was rejected")
+let offline=Game();offline.installedWorld = .offline;offline.networkStarted=false
+offline.applicationResigned();offline.applicationReturned()
+check(offline.network.activities.isEmpty && offline.saved==1,"offline lifecycle contacted network or lost position")
+ownerCalls.removeAll()
 NativeMenuKeyLatch.reset()
 let game=Game(),oldPosition=game.renderer!.camera
 NativeGameplayIdleTimer.shared.claim(game.idleOwner,active:true)
@@ -152,10 +238,17 @@ check(!game.originalEffects.burning && !game.originalEffects.coughing && game.or
 check(game.renderer!.networkInterior==nil,"independent reconnect inherited legacy interior filter")
 let legacyLoss=Game();legacyLoss.network.legacy=NSObject();legacyLoss.connectionChanged(.reconnecting)
 check(legacyLoss.renderer!.networkInterior==0,"legacy reconnect did not reset interior to exterior until server state arrives")
+let failureHUD=Game(),failureConnection=NativeSAMPWorldConnection()
+failureConnection.client.lastFailure="Owned test connection failed"
+failureHUD.network.legacy=failureConnection;failureHUD.connectionChanged(.reconnecting)
+check(failureHUD.players.text.contains("Owned test connection failed"),"Automatic retry hid the specific legacy connection failure")
+failureConnection.client.lastFailure=nil;failureHUD.connectionChanged(.stopped)
+check(failureHUD.players.text=="MULTIPLAYER DISCONNECTED","Cleared failure retained a stale error in the normal disconnected HUD")
 check(game.legacyDialog==nil&&oldDialog.invalidations==1&&oldOverlay.clears==1 && !game.legacySelection,"old legacy dialog/textdraw input survives disconnect")
 check(!game.gameplay.ready && game.currentVehicle==nil && !game.drivingControls,"loss clears gameplay/driver ownership")
 check(game.renderer!.camera==oldPosition,"loss manufactured a car-exit offset")
 check(!game.renderer!.driving && game.renderer!.currentVehicleID==nil && !game.renderer!.groundVehicle!.active,"old body is discarded before welcome")
+check(game.renderer!.entryFlightKit==nil,"old aircraft equipment survives a connection change")
 check(game.renderer!.groundVehicle!.otherIDs.isEmpty && game.renderer!.groundVehicle!.clears==1,"old session retains promoted parked bodies")
 check(game.renderer!.couplingConnection==nil && game.renderer!.couplingSnapshot==nil && game.renderer!.vehicleCoupling!.connection==nil,"old session coupling namespace/topology survives")
 check(game.renderer!.vehicleCoupling!.owner==nil && !game.renderer!.groundVehicle!.workingTowed,"loss retains tow ownership or working state")
@@ -164,9 +257,11 @@ check(game.renderer!.pendingVehicleExit==nil && !delayedExit,"queued old rider e
 queuedPlacement?();check(game.renderer!.pendingExitPlacement==nil && !delayedPlacement,"queued geometry exit survives disconnect")
 check(game.renderer!.remotePlayers.isEmpty && game.renderer!.remoteVehicles.isEmpty && game.renderer!.projectileRows.isEmpty,"old remote/projectile world survives")
 let world=game.renderer!
+check(world.legacyNetworkCamera==nil,"lost connection retained the last render-camera sample")
 check(world.vehicleRigStates.isEmpty && world.vehicleRigTimes.isEmpty && world.vehicleRigSpins.isEmpty,"old vehicle presentation survives new peer")
 check(world.vehicleThermalStates.isEmpty && world.vehicleThermalHot.isEmpty,"old thermal phase/hot owner survives new peer")
 check(world.remoteRiderPlayback.isEmpty && world.remoteRiderActions.isEmpty && world.remoteRiderCapture.isEmpty && world.remoteRiderPrevious.isEmpty && world.remoteRiderAnimations.isEmpty,"same-id rider reused an old session task/pose")
+check(world.remoteDriveByAnimations.isEmpty,"new connection retained an old passenger combat pose owner")
 check(world.passengerSeat==nil && world.passengerFrame==nil && world.passengerAccumulator==0,"new peer retains old passenger authority/frame/timing")
 check(world.remoteFootAnimations.isEmpty && world.remoteBikeAnimations.isEmpty && world.remoteBikeSamples.isEmpty && world.remoteBikeFrames.isEmpty,"same-id remote ped reused old animation samples")
 check(world.flightCanopyPoses.isEmpty && world.flightCanopyLanded.isEmpty && world.flightAudioVoices.isEmpty,"own landed canopy or old flight audio survives new world")
@@ -224,6 +319,7 @@ check(gone.renderer!.camera==beforeGone && gone.renderer!.actorHeading==Float(1.
 check(gone.renderer!.pendingVehicleExit==nil && gone.renderer!.ownRiderPlayback==nil,"despawn retained delayed rider task")
 check(gone.renderer!.remotePlayers==[1] && gone.renderer!.projectileRows==[1] && gone.renderer!.hasParachute,"one despawn cleared unrelated live world")
 check(gone.renderer!.weaponEffects.clears==0 && !gone.renderer!.remoteRiderAnimations.isEmpty,"single despawn cleared unrelated effects/animations")
+check(gone.renderer!.remoteDriveByAnimations==["old":1],"single vehicle despawn cleared unrelated passenger pose owners")
 check(gone.gameplay.ready && gone.network.stops==0 && gone.radio.stops==1 && gone.gameHUD.vehicle==nil && !gone.drivingControls,"despawn failed to retain connection/reset vehicle UI")
 gone.vehicleRemoved("old-car")
 check(gone.renderer!.groundVehicle!.exits==1 && gone.radio.stops==1,"repeated despawn repeated owned exit")
@@ -238,6 +334,7 @@ let lifecycle=Game()
 NativeGameplayIdleTimer.shared.claim(lifecycle.idleOwner,active:true)
 lifecycle.applicationResigned()
 check(!systemIdleDisabled && !lifecycle.applicationActive && lifecycle.network.activities==[false],"actual resign hook did not suspend display/network activity")
+check(!lifecycle.renderer!.offlinePresentationActive,"actual resign hook retained offline render-time advancement")
 check(lifecycle.pauseEscapeHandoff!.releases==1 && lifecycle.frameClock.resets==1 && lifecycle.renderer!.displayResets==1 && lifecycle.controlResets==1,"actual resign hook retained paused input or frame history")
 lifecycle.applicationReturned()
 check(systemIdleDisabled && lifecycle.applicationActive && lifecycle.network.activities==[false,true],"actual return hook did not reacquire foreground gameplay")
@@ -270,9 +367,11 @@ let legacyPlacement=Game();legacyPlacement.installPlacementCallback();legacyPlac
 check(legacyPlacement.network.passengerExitWrites==1 && legacyPlacement.renderer!.camera==SIMD3(4,5,6),"Unnegotiated passenger correction policy changed")
 print("PASS connection owners: \(checks) actual extracted controller/renderer lifecycle checks (non-UI spies)")
 '''
-with tempfile.TemporaryDirectory(prefix='zgta-connection-owners-') as directory:
+with tempfile.TemporaryDirectory(prefix='zgta-connection-owners-', dir=OUT) as directory:
  root=Path(directory);source=root/'main.swift';binary=root/'verify'
  source.write_text(inputs[paths[2]]+'\n'+inputs[paths[3]]+'\n'+inputs[paths[4]]+'\n'+inputs[paths[5]]+'\n'+code)
- subprocess.run(['xcrun','swiftc','-whole-module-optimization','-Onone','-num-threads','1','-module-cache-path',str(OUT/'modules'),str(source),'-o',str(binary)],check=True,timeout=900)
- result=subprocess.run([str(binary)],check=True,capture_output=True,text=True);print(result.stdout,end='')
+ subprocess.run(['xcrun','swiftc','-whole-module-optimization','-Onone','-num-threads','1','-module-cache-path',str(Path(directory)/'modules'),str(source),'-o',str(binary)],check=True,timeout=900)
+ result=subprocess.run([str(binary)],capture_output=True,text=True)
+ if result.returncode: raise RuntimeError(result.stdout+result.stderr)
+ print(result.stdout,end='')
  (OUT/'report.json').write_text(json.dumps({'pass':True,'output':result.stdout,'scope':__doc__,'sources':{p:hashlib.sha256(value.encode()).hexdigest() for p,value in inputs.items()}},indent=2)+'\n')

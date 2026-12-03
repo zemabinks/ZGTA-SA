@@ -20,6 +20,7 @@ struct NativeConnectionRecovery {
     private var lastTick: Double?
     private var established = false
     private var hello = false, inventory = false, world = false
+    var baselineStatus: String { "\(hello ? 1 : 0)\(inventory ? 1 : 0)\(world ? 1 : 0)" }
 
     mutating func start(now: Double) -> Action? {
         guard now.isFinite else { return nil }

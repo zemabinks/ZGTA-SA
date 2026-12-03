@@ -5,7 +5,7 @@ import CoreFoundation
 /// Inventory and ammunition are owned by the Mac server. Local firing is
 /// predicted for immediate input response and reconciled by WebSocket replies.
 final class NativeWeaponState {
-    enum Policy { case acknowledgedSelfHost, originalWorld, legacySAMP }
+    enum Policy { case acknowledgedSelfHost, originalWorld, legacySAMP, installedOffline }
     var usesClientOwnedInventory: Bool { policy != .acknowledgedSelfHost }
     let policy: Policy
     private var originalArsenal: NativeOriginalWorldArsenal?
@@ -21,6 +21,10 @@ final class NativeWeaponState {
     private var clientQueueOverflowed = false
     private var originalLastTick: Double?
     private var originalDefinitionsReady = false
+    private var installedWeaponPresentation = false
+    // Only slots this session can honestly report are present. A depleted
+    // weapon keeps its ID at zero rounds until the server replaces or resets it.
+    private var legacySlotOwners: [Int: Int] = [:]
     private var legacySessionReady = false
     private var clientZeroAmmoWeapons = Set<Int>()
 
@@ -72,6 +76,68 @@ final class NativeWeaponState {
     var reserve: Int { usesClientOwnedInventory ? originalArsenal?.ammo?.reserve ?? 0 : prediction.connection != nil ? prediction.rounds(selected)?.reserve ?? 0 : ammunition[String(selected)]?.last ?? 0 }
     var reloading: Bool { usesClientOwnedInventory ? reloadUntil > clock() : serverReloading || reloadRequest != nil }
 
+    func useInstalledPresentation(_ weapons: [Weapon]) {
+        guard policy == .acknowledgedSelfHost || policy == .installedOffline || policy == .legacySAMP else { return }
+        let additions = weapons.filter { $0.id > 0 }.sorted { $0.id < $1.id }
+        guard !additions.isEmpty else { return }
+        installedWeaponPresentation = true
+        let ids = Set(additions.map(\.id))
+        catalog.removeAll { ids.contains($0.id) }
+        catalog.append(contentsOf: additions)
+        onChange?()
+    }
+
+    func updateLegacyFirearm(_ weapon: Weapon, slot: Int, reload: Double) {
+        guard policy == .legacySAMP, originalDefinitionsReady,
+              let arsenal = originalArsenal, let previous = arsenal.definition(for: weapon.id),
+              let index = catalog.firstIndex(where: { $0.id == weapon.id }),
+              previous.slot == slot, previous.kind == "INSTANT_HIT", weapon.fireKind == previous.kind,
+              (1...9999).contains(weapon.capacity), reload.isFinite, (0...60).contains(reload) else { return }
+        arsenal.updateFirearm(.init(id: weapon.id, slot: slot, capacity: weapon.capacity,
+                                    kind: previous.kind, wait: previous.wait, reload: reload))
+        catalog[index] = weapon
+    }
+
+    func configureOfflineArsenal(_ definitions: [NativeOriginalWorldArsenal.Definition]) {
+        guard policy == .installedOffline else { return }
+        originalArsenal = NativeOriginalWorldArsenal(definitions: definitions)
+        originalDefinitionsReady = true
+        originalLastTick = clock()
+        synchronizeOriginalPresentation()
+    }
+
+    var offlineRounds: [(id: Int, clip: Int, reserve: Int)] {
+        guard policy == .installedOffline, let arsenal = originalArsenal else { return [] }
+        return arsenal.items.map { ($0.id, $0.clip, $0.reserve) }
+    }
+
+    func restoreOfflineRounds(_ rows: [(id: Int, clip: Int, reserve: Int)], selected: Int) {
+        guard policy == .installedOffline, let arsenal = originalArsenal else { return }
+        arsenal.restoreOfflineRounds(rows, selected: selected)
+        synchronizeOriginalPresentation()
+    }
+
+    func ownsOfflineWeapon(_ id: Int) -> Bool {
+        policy == .installedOffline && originalArsenal?.has(id) == true
+    }
+
+    func offlinePickupNeedsSwap(_ id: Int) -> Bool {
+        guard policy == .installedOffline, let arsenal = originalArsenal,
+              let definition = arsenal.definition(for: id) else { return false }
+        return arsenal.items.contains { $0.slot == definition.slot && $0.id != id }
+    }
+
+    @discardableResult func collectOfflineWeapon(_ id: Int, amount: Int, swap: Bool = false) -> Bool {
+        guard policy == .installedOffline, amount > 0, let arsenal = originalArsenal,
+              swap || !offlinePickupNeedsSwap(id) else { return false }
+        tick()
+        let previous = arsenal.selectedID, previousSlot = arsenal.slot
+        guard arsenal.give(id, amount: Double(amount)) else { return false }
+        if previousSlot != 0 && previous != id { _ = arsenal.take(previous) }
+        synchronizeOriginalPresentation()
+        return true
+    }
+
     /// An injected monotonic clock also permits deterministic inventory and
     /// animation-event transition tests without fetching a server catalog.
     init(catalog: [Weapon] = [], allowLegacySnapshots: Bool = false,
@@ -107,7 +173,7 @@ final class NativeWeaponState {
                     pellets:max(1,min(100,(stat["pellets"]as?NSNumber)?.intValue ?? 1)),
                     accuracy:(stat["accuracy"]as?NSNumber).map{$0.doubleValue.isFinite && $0.doubleValue>=0 ? $0.doubleValue:1} ?? 1)
             }
-            DispatchQueue.main.async { if !entries.isEmpty { self.catalog = entries }; self.onChange?() }
+            DispatchQueue.main.async { if !entries.isEmpty && !self.installedWeaponPresentation { self.catalog = entries }; self.onChange?() }
         }.resume()
         if policy != .acknowledgedSelfHost {
             NativeResourceTransport.dataTask(with: server.path("game/native/original-weapons.json")) { [weak self] data, _, _ in
@@ -126,6 +192,24 @@ final class NativeWeaponState {
               let rows=document["definitions"] as? [[String:Any]],rows.count<=47 else{return false}
         let definitions=Self.originalDefinitions(rows)
         guard !definitions.isEmpty,definitions.count==rows.count else{return false}
+        return installClientDefinitions(definitions)
+    }
+
+    /// Original disc metadata supplies the legacy inventory directly. This
+    /// does not negotiate a self-host ACK or import browser sidecar files.
+    @discardableResult func installLegacyWeaponDefinitions(_ definitions:[NativeOriginalWorldArsenal.Definition])->Bool {
+        guard policy == .legacySAMP else { return false }
+        return installClientDefinitions(definitions)
+    }
+
+    @discardableResult private func installClientDefinitions(_ definitions:[NativeOriginalWorldArsenal.Definition])->Bool {
+        guard usesClientOwnedInventory,!originalDefinitionsReady,!definitions.isEmpty,definitions.count<=47,
+              Set(definitions.map(\.id)).count==definitions.count,
+              definitions.allSatisfy({ row in
+                  (0...46).contains(row.id) && (0..<13).contains(row.slot) && (0...9999).contains(row.capacity) &&
+                  ["MELEE","INSTANT_HIT","PROJECTILE","AREA_EFFECT","USE","CAMERA"].contains(row.kind) &&
+                  row.wait.isFinite && (0...60).contains(row.wait) && row.reload.isFinite && (0...60).contains(row.reload)
+              }) else { return false }
         originalArsenal=NativeOriginalWorldArsenal(definitions:definitions)
         originalDefinitionsReady=true;originalLastTick=clock()
         let events=pendingClientEvents,epoch=clientInventoryGeneration;pendingClientEvents.removeAll()
@@ -164,6 +248,7 @@ final class NativeWeaponState {
     /// A fresh socket must announce its own nonce before snapshots can enable
     /// firing. HTTP or delayed old-socket state cannot negotiate this boundary.
     func setConnection(_ nonce: String?) {
+        guard policy != .installedOffline else { return }
         if usesClientOwnedInventory { if nonce == nil { beginOriginalSession() }; return }
         guard nonce != prediction.connection else { return }
         if let nonce, !nonce.isEmpty { prediction.connected(nonce) } else { prediction.disconnected() }
@@ -175,6 +260,7 @@ final class NativeWeaponState {
 
     var pendingShotCount: Int { prediction.pending.count }
     var synchronized: Bool {
+        if policy == .installedOffline { return originalArsenal != nil }
         if policy == .legacySAMP {return originalDefinitionsReady && legacySessionReady && originalArsenal != nil}
         if policy == .originalWorld {return originalDefinitionsReady && originalArsenal?.synchronized == true}
         return prediction.connection != nil ? prediction.synchronized && !prediction.needsResync : allowLegacySnapshots
@@ -294,15 +380,18 @@ final class NativeWeaponState {
     private func synchronizeOriginalPresentation() {
         guard usesClientOwnedInventory else { return }
         selected=originalArsenal?.selectedID ?? 0
-        owned=Set(originalArsenal?.items.map(\.id) ?? []); owned.insert(0)
+        let items = originalArsenal?.items ?? []
+        owned = Set(items.map(\.id))
+        if !items.contains(where: { $0.slot == 0 }) { owned.insert(0) }
         onChange?()
     }
     /// Original sessions have no acknowledged nonce. Clear the distinct owner
     /// at every connection boundary rather than manufacturing a self-host ACK.
     func beginOriginalSession() {
-        guard usesClientOwnedInventory else { return }
+        guard policy == .originalWorld || policy == .legacySAMP else { return }
         originalArsenal?.disconnect();pendingClientEvents.removeAll();originalLastTick=clock()
         clientInventoryGeneration &+= 1;clientQueueOverflowed=false
+        legacySlotOwners.removeAll()
         legacySessionReady=false;clientZeroAmmoWeapons.removeAll()
         reloadUntil=0; lastShot = -.infinity; synchronizeOriginalPresentation()
     }
@@ -328,9 +417,50 @@ final class NativeWeaponState {
     @discardableResult func reloadOriginal() -> Bool {
         guard usesClientOwnedInventory, let arsenal=originalArsenal else { return false }
         tick(); guard arsenal.loadable, !reloading else { return false }
-        arsenal.reload(held:true); reloadUntil=clock()+arsenal.cooldownRemaining
+        if policy == .installedOffline {
+            guard arsenal.beginDeferredReload() else { return false }
+        } else {
+            arsenal.reload(held:true)
+        }
+        reloadUntil=clock()+arsenal.cooldownRemaining
         synchronizeOriginalPresentation(); return true
     }
+    func legacyWeaponSlotSnapshot() -> [Int: (id: Int, ammo: Int)]? {
+        guard policy == .legacySAMP, synchronized, let arsenal = originalArsenal else { return nil }
+        var slots = legacySlotOwners.mapValues { (id: $0, ammo: 0) }
+        for item in arsenal.items where legacySlotOwners[item.slot] == item.id {
+            slots[item.slot] = (item.id, item.clip + item.reserve)
+        }
+        return slots
+    }
+
+    // The server can replace a supported item with one absent from the local
+    // installation. Retire that slot without reporting empty over its new item.
+    private func retireUnsupportedLegacyGrant(_ id: Int, arsenal: NativeOriginalWorldArsenal) {
+        let slot: Int
+        switch id {
+        case 1: slot = 0
+        case 2...9: slot = 1
+        case 22...24: slot = 2
+        case 25...27: slot = 3
+        case 28, 29, 32: slot = 4
+        case 30, 31: slot = 5
+        case 33, 34: slot = 6
+        case 35...38: slot = 7
+        case 16...18, 39: slot = 8
+        case 41...43: slot = 9
+        case 10...15: slot = 10
+        case 44...46: slot = 11
+        case 40: slot = 12
+        default: return
+        }
+        if let previous = legacySlotOwners.removeValue(forKey: slot), previous != 0 {
+            clientZeroAmmoWeapons.remove(previous)
+            arsenal.drop(previous)
+            synchronizeOriginalPresentation()
+        }
+    }
+
     func outgoingOriginalGuns(flush: Bool = false) -> [[Int]]? {
         guard policy == .originalWorld else { return nil }
         tick()
@@ -372,18 +502,35 @@ final class NativeWeaponState {
         tick()
         let accepted:Bool
         switch operation {
-        case "reset":arsenal.clear();clientZeroAmmoWeapons.removeAll();accepted=true
+        case "reset":
+            arsenal.clear();clientZeroAmmoWeapons.removeAll();accepted=true
+            if policy == .legacySAMP { legacySlotOwners = legacySlotOwners.mapValues { _ in 0 } }
         case "select":accepted=arsenal.take(id)
         case "remove":
             accepted=arsenal.has(id) || clientZeroAmmoWeapons.contains(id)
             if accepted {
                 if policy == .originalWorld {_=originalDrop(id,arsenal:arsenal)}else{arsenal.drop(id)}
                 clientZeroAmmoWeapons.remove(id)
+                if policy == .legacySAMP, let slot = arsenal.definition(for: id)?.slot, legacySlotOwners[slot] == id {
+                    legacySlotOwners[slot] = 0
+                }
             }
         case "give":
+            if policy == .legacySAMP {
+                guard let slot = arsenal.definition(for: id)?.slot else {
+                    retireUnsupportedLegacyGrant(id, arsenal: arsenal)
+                    return false
+                }
+                if let previous = legacySlotOwners[slot], previous != id {
+                    clientZeroAmmoWeapons.remove(previous)
+                    if amount <= 0 { arsenal.drop(previous) }
+                }
+                legacySlotOwners[slot] = id
+            }
             if policy == .legacySAMP,amount<=0 {arsenal.drop(id);clientZeroAmmoWeapons.insert(id);accepted=true}
             else {
                 if policy == .originalWorld {accepted=originalGive(id,amount:Double(amount),arsenal:arsenal)}
+                else if policy == .legacySAMP { accepted = arsenal.giveLegacy(id, amount: amount) }
                 else {accepted=arsenal.give(id,amount:Double(max(0,min(9999,amount))))}
                 if accepted{clientZeroAmmoWeapons.remove(id)}}
         case "ammo":
@@ -391,9 +538,13 @@ final class NativeWeaponState {
                 accepted=arsenal.has(id) || clientZeroAmmoWeapons.contains(id)
                 if accepted {arsenal.drop(id);clientZeroAmmoWeapons.insert(id)}
             }
-            else if arsenal.has(id) {accepted=arsenal.setAmmo(id,total:amount)}
+            else if arsenal.has(id) {
+                accepted = arsenal.setAmmo(id, total: amount, maximum: policy == .legacySAMP ? Int(UInt16.max) : 9999)
+            }
             else if clientZeroAmmoWeapons.contains(id) {
-                let selected=arsenal.selectedID;accepted=arsenal.give(id,amount:Double(min(9999,amount)))
+                let selected=arsenal.selectedID
+                if policy == .legacySAMP { accepted = arsenal.giveLegacy(id, amount: min(amount, Int(UInt16.max))) }
+                else { accepted = arsenal.give(id, amount: Double(min(9999, amount))) }
                 _=arsenal.take(selected);if accepted{clientZeroAmmoWeapons.remove(id)}
             }else{accepted=false}
         default:accepted=false
@@ -402,6 +553,7 @@ final class NativeWeaponState {
     }
     @discardableResult func giveClientWeapon(_ id:Int,amount:Int)->Bool {
         guard (1...46).contains(id) else{return false}
+        if policy == .legacySAMP, !NativeOriginalWorldArsenal.legacyGrantAmounts.contains(amount) { return false }
         return applyClientWeaponOperation("give",id:id,amount:amount)
     }
     @discardableResult func resetClientWeapons()->Bool {applyClientWeaponOperation("reset",id:0,amount:0)}

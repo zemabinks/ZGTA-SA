@@ -59,6 +59,53 @@ struct NativeRenderWareDFF {
         let worldTransform: simd_float4x4
         let hierarchy: HAnim?
     }
+    struct UVScroll {
+        struct Key {
+            let time: Float
+            let offset: SIMD2<Float>
+            let parameters: SIMD4<Float>
+        }
+        struct Transform {
+            let basis: SIMD4<Float>
+            let offset: SIMD2<Float>
+
+            static let identity = Self(basis: SIMD4(1, 0, 0, 1), offset: .zero)
+        }
+        let duration: Float
+        let keys: [Key]
+
+        func offset(at seconds: Float) -> SIMD2<Float> { transform(at: seconds).offset }
+
+        func transform(at seconds: Float) -> Transform {
+            let time: Float = seconds.isFinite && seconds > 0 ? seconds.truncatingRemainder(dividingBy: duration) : 0
+            var lower = 0, upper = keys.count - 1
+            while upper - lower > 1 {
+                let middle = (upper + lower) / 2
+                if keys[middle].time <= time { lower = middle }
+                else { upper = middle }
+            }
+            let a = keys[lower], b = keys[upper]
+            let interval = b.time - a.time
+            // A delayed track may start with an authored step. Before that step
+            // there is no usable interval to extrapolate, so keep its left value.
+            let share = interval > 0 ? (time - a.time) / interval : 0
+            let offset = a.offset + (b.offset - a.offset) * share
+            let p = a.parameters + (b.parameters - a.parameters) * share
+            var arc = (b.parameters.x - a.parameters.x).truncatingRemainder(dividingBy: 2 * .pi)
+            if arc <= -.pi { arc += 2 * .pi }
+            else if arc > .pi { arc -= 2 * .pi }
+            let angle = a.parameters.x + arc * share
+            if angle == 0 { return .init(basis: SIMD4(p.y, p.w, 0, p.z), offset: offset) }
+            let sine = sin(angle), cosine = cos(angle)
+            let center = SIMD2<Float>(repeating: 0.5)
+            func rotated(_ point: SIMD2<Float>) -> SIMD2<Float> {
+                SIMD2(point.x * cosine - point.y * sine, point.x * sine + point.y * cosine)
+            }
+            let right = rotated(SIMD2(p.y, p.w))
+            let up = rotated(SIMD2(0, p.z))
+            return .init(basis: SIMD4(right.x, right.y, up.x, up.y), offset: center + rotated(offset - center))
+        }
+    }
     struct Material {
         let flags: UInt32
         let color: SIMD4<UInt8>
@@ -66,6 +113,7 @@ struct NativeRenderWareDFF {
         let maskName: String?
         let textureFilterAndAddressing: UInt32?
         let surface: SIMD3<Float>? // ambient, specular, diffuse, in file order.
+        var uvScroll: UVScroll? = nil
     }
     struct Triangle {
         let a: UInt16
@@ -88,6 +136,10 @@ struct NativeRenderWareDFF {
         /// matrices restore the affine row (0,0,0,1), as the project exporter does.
         let inverseBindMatrices: [simd_float4x4]
     }
+    struct Light {
+        let position: SIMD3<Float>
+        let color: SIMD4<UInt8>
+    }
     struct Geometry {
         let flags: UInt16
         let vertexCount: Int
@@ -98,6 +150,8 @@ struct NativeRenderWareDFF {
         let materials: [Material]
         let morphTargets: [MorphTarget]
         let skin: Skin?
+        var lights: [Light] = []
+        var nightColors: [SIMD4<UInt8>] = []
         var positions: [SIMD3<Float>] { morphTargets.first?.positions ?? [] }
         var normals: [SIMD3<Float>] { morphTargets.first?.normals ?? [] }
     }
@@ -112,6 +166,106 @@ struct NativeRenderWareDFF {
     let frames: [Frame]
     let geometries: [Geometry]
     let atomics: [Atomic]
+
+    static let roadWheelHubs: Set<String> = [
+        "wheel_rf_dummy", "wheel_lf_dummy", "wheel_rb_dummy", "wheel_lb_dummy", "wheel_rm_dummy", "wheel_lm_dummy"
+    ]
+
+    /// The near-detail renderer and its wheel copies must agree on which hubs already carry geometry.
+    func vehicleAtomicRole(_ atomic: Atomic, names: [String], hubs: Set<String>,
+                           includeDamageVariants: Bool) throws -> (visible: Bool, wheel: String?) {
+        var index = atomic.frame, depth = 0
+        var wheel: String?
+        while index != -1 {
+            guard frames.indices.contains(index), depth < frames.count else { throw Failure.malformed("car frame hierarchy") }
+            let name = names[index]
+            let suffix = name.suffix(3)
+            let lowerDetail = suffix.hasPrefix("_l") && ("1"..."9").contains(String(suffix.suffix(1)))
+            if (!includeDamageVariants && name.hasSuffix("_dam")) || name.hasSuffix("_vlo") || name.hasSuffix("_lo") ||
+                lowerDetail || (name.count == 6 && name.hasPrefix("extra") && ("1"..."6").contains(String(name.suffix(1)))) {
+                return (false, nil)
+            }
+            if hubs.contains(name) { wheel = name }
+            index = frames[index].parent
+            depth += 1
+        }
+        return (true, wheel)
+    }
+
+    /// A direct wheel template is centered on its hub at assembly. Preserve its
+    /// authored basis and the relative offset of any other wheel submeshes.
+    func assembledWheelRelative(_ relative: simd_float4x4, atomic: Atomic, hub: Int) -> simd_float4x4 {
+        let frame = frames[atomic.frame]
+        guard frame.parent == hub, frame.name?.lowercased() == "wheel" else { return relative }
+        var aligned = relative
+        aligned.columns.3 = SIMD4(0, 0, 0, 1)
+        return aligned
+    }
+
+    private func roadWheelPlacements() throws -> (aligned: [Int: simd_float4x4], copies: [(Atomic, simd_float4x4)]) {
+        let names = frames.map { ($0.name ?? "").lowercased() }
+        let hubs = Self.roadWheelHubs
+        var indices = [String: Int]()
+        for (index, name) in names.enumerated() where hubs.contains(name) {
+            guard indices.updateValue(index, forKey: name) == nil else { throw Failure.malformed("ambiguous wheel pivot") }
+        }
+        guard indices["wheel_rf_dummy"] != nil else { return ([:], []) }
+        var template: [(Atomic, simd_float4x4)] = [], occupied = Set<String>()
+        var aligned: [Int: simd_float4x4] = [:]
+        for (index, atomic) in atomics.enumerated() where atomic.flags & 4 != 0 {
+            let role = try vehicleAtomicRole(atomic, names: names, hubs: hubs, includeDamageVariants: false)
+            guard let wheel = role.wheel, let hub = indices[wheel] else { continue }
+            occupied.insert(wheel)
+            let matrix = frames[hub].worldTransform
+            guard abs(simd_determinant(matrix)) > 1e-8 else { throw Failure.malformed("singular wheel pivot") }
+            let relative = assembledWheelRelative(simd_inverse(matrix) * frames[atomic.frame].worldTransform, atomic: atomic, hub: hub)
+            aligned[index] = matrix * relative
+            if wheel == "wheel_rf_dummy" { template.append((atomic, relative)) }
+        }
+        var copies: [(Atomic, simd_float4x4)] = []
+        for (name, index) in indices where !occupied.contains(name) {
+            var target = frames[index].worldTransform
+            if name.hasPrefix("wheel_l") { target.columns.0 *= -1 }
+            for (atomic, relative) in template { copies.append((atomic, target * relative)) }
+        }
+        return (aligned, copies)
+    }
+
+    /// Enclose transformed local AABBs, including damaged and lower-detail atomics.
+    /// This is the unscaled source-space extent used to align the physical vehicle.
+    func visibleClumpBounds(replicatingRoadWheels: Bool = false) throws -> (minimum: SIMD3<Float>, maximum: SIMD3<Float>) {
+        typealias Point = SIMD3<Float>
+        var boxes: [Int: (Point, Point)] = [:]
+        var minimum = Point(repeating: .infinity), maximum = Point(repeating: -.infinity)
+        func enclose(_ atomic: Atomic, transform: simd_float4x4? = nil) throws {
+            guard frames.indices.contains(atomic.frame), geometries.indices.contains(atomic.geometry) else {
+                throw Failure.malformed("clump bounds reference")
+            }
+            if boxes[atomic.geometry] == nil {
+                var lo = Point(repeating: .infinity), hi = Point(repeating: -.infinity)
+                for position in geometries[atomic.geometry].positions {
+                    lo = simd_min(lo, position)
+                    hi = simd_max(hi, position)
+                }
+                guard lo.z.isFinite else { throw Failure.malformed("empty clump geometry") }
+                boxes[atomic.geometry] = (lo, hi)
+            }
+            guard let (lo, hi) = boxes[atomic.geometry] else { return }
+            let matrix = transform ?? frames[atomic.frame].worldTransform
+            for x in [lo.x, hi.x] { for y in [lo.y, hi.y] { for z in [lo.z, hi.z] {
+                let p = matrix * SIMD4(x, y, z, 1)
+                guard p.x.isFinite, p.y.isFinite, p.z.isFinite else { throw Failure.malformed("non-finite clump bounds") }
+                let v = Point(p.x, p.y, p.z)
+                minimum = simd_min(minimum, v)
+                maximum = simd_max(maximum, v)
+            } } }
+        }
+        let wheels = replicatingRoadWheels ? try roadWheelPlacements() : (aligned: [:], copies: [])
+        for (index, atomic) in atomics.enumerated() where atomic.flags & 4 != 0 { try enclose(atomic, transform: wheels.aligned[index]) }
+        for (atomic, transform) in wheels.copies { try enclose(atomic, transform: transform) }
+        guard minimum.x.isFinite else { throw Failure.malformed("empty clump bounds") }
+        return (minimum, maximum)
+    }
 
     static func decode(_ data: Data, limits: Limits = Limits()) throws -> Self {
         try DFFDecoder(data, limits: limits).decode()
@@ -176,6 +330,7 @@ private final class DFFDecoder {
     var chunksRead = 0
     var totalVertices = 0
     var totalTriangles = 0
+    private var uvScrolls: [String: DFF.UVScroll] = [:]
 
     init(_ data: Data, limits: DFF.Limits) throws {
         guard limits.fileBytes > 0, data.count <= limits.fileBytes else {
@@ -253,7 +408,10 @@ private final class DFFDecoder {
         if bytes[0...3].elementsEqual([0, 0, 0, 0x10]) {
             throw DFF.Failure.unsupported("big-endian RenderWare")
         }
-        let top = try children(start: 0, end: bytes.count, sectorPadding: true)
+        var top = try children(start: 0, end: bytes.count, sectorPadding: true)
+        if top.first?.kind == 0x2b {
+            uvScrolls = try decodeUVScrolls(top.removeFirst())
+        }
         guard top.count == 1 || top.count == 2, top.first?.kind == 0x10,
               top.count == 1 || top[1].kind == 3 else {
             throw DFF.Failure.malformed("expected clump and optional top-level extension")
@@ -298,7 +456,18 @@ private final class DFFDecoder {
                 throw DFF.Failure.malformed("unbound clump light/camera")
             } else { attachment += 1 }
         }
-        guard lights == lightCount, cameras == cameraCount else { throw DFF.Failure.malformed("light/camera count") }
+        guard cameras == cameraCount else { throw DFF.Failure.malformed("light/camera count") }
+        if lights != lightCount {
+            // Some SA-MP object exports declare zero clump lights but leave
+            // validated frame/light pairs after the atomics. The static mesh
+            // can be read without treating those pairs as active lights.
+            guard lightCount == 0, lights <= limits.frames, let lastAtomic = parts.lastIndex(where: { $0.kind == 0x14 }),
+                  parts.last?.kind == 3 else { throw DFF.Failure.malformed("light/camera count") }
+            let trailer = Array(parts.dropFirst(lastAtomic + 1).dropLast())
+            guard trailer.count == lights * 2, trailer.enumerated().allSatisfy({
+                $0.element.kind == ($0.offset.isMultiple(of: 2) ? 1 : 0x12)
+            }) else { throw DFF.Failure.malformed("light/camera count") }
+        }
         let list = try children(required(parts, 0x1a))
         var geometryList = reader(try required(list, 1))
         let geometryCount = try count(geometryList.u32(), maximum: limits.geometries, field: "geometries")
@@ -321,6 +490,78 @@ private final class DFFDecoder {
         }
         try validateSkinHierarchies(frames: frames, geometries: geometries, atomics: atomics)
         return DFF(version: root.version, frames: frames, geometries: geometries, atomics: atomics)
+    }
+
+    private func animatedName(_ data: inout DFFReader) throws -> String {
+        let start = data.offset
+        try data.skip(32)
+        let name = try string(.init(kind: 2, start: start, end: data.offset, version: 0))
+        guard !name.isEmpty else { throw DFF.Failure.malformed("empty UV animation name") }
+        return name
+    }
+
+    private func decodeUVScrolls(_ dictionary: DFFChunk) throws -> [String: DFF.UVScroll] {
+        let parts = try children(dictionary)
+        var header = reader(try required(parts, 1))
+        let expected = try count(header.u32(), maximum: 16, field: "UV animations")
+        try header.finished("UV animation dictionary")
+        let clips = parts.filter { $0.kind == 0x1b }
+        guard expected > 0, clips.count == expected, parts.count == expected + 1 else {
+            throw DFF.Failure.malformed("UV animation dictionary count")
+        }
+        var result: [String: DFF.UVScroll] = [:]
+        for clip in clips {
+            var data = reader(clip)
+            guard try data.u32() == 0x100, try data.u32() == 0x1c1 else {
+                throw DFF.Failure.unsupported("UV animation keyframe format")
+            }
+            let count = try count(data.u32(), maximum: 1024, field: "UV keyframes")
+            let flags = try data.u32(), duration = try data.f32()
+            guard count >= 2, flags == 0, duration > 0, duration <= 600, try data.u32() == 0 else {
+                throw DFF.Failure.unsupported("UV animation playback parameters")
+            }
+            let name = try animatedName(&data)
+            let channels = try (0..<8).map { _ in try data.u32() }
+            var tracks: [[DFF.UVScroll.Key]] = []
+            var lastFrame: [Int] = []
+            var owners: [Int] = []
+            owners.reserveCapacity(count)
+            for index in 0..<count {
+                let time = try data.f32(), parameters = try data.v4(), offset = try data.v2()
+                let previous = Int(try data.i32())
+                guard (0...duration).contains(time), abs(offset.x) <= 4096, abs(offset.y) <= 4096,
+                      abs(parameters.x) <= 4096, abs(parameters.y) <= 4096, abs(parameters.z) <= 4096,
+                      abs(parameters.w) <= 4096 else {
+                    throw DFF.Failure.malformed("UV animation keyframe sequence")
+                }
+                let key = DFF.UVScroll.Key(time: time, offset: offset, parameters: parameters)
+                // Some exporters place the first key on frame one. Its absent
+                // predecessor identifies the track even at a nonzero time.
+                if time == 0 || (previous == -1 && tracks.count == index) {
+                    guard tracks.count == index, tracks.count < 2, channels[index] == UInt32(index) else {
+                        throw DFF.Failure.unsupported("UV animation channel")
+                    }
+                    tracks.append([key]); lastFrame.append(index); owners.append(index)
+                } else {
+                    guard owners.indices.contains(previous) else { throw DFF.Failure.malformed("UV animation previous keyframe") }
+                    let node = owners[previous]
+                    let priorTime = tracks[node].last!.time
+                    // Equal interior times preserve both sides of an authored step.
+                    guard lastFrame[node] == previous, time > priorTime || (time == priorTime && time < duration) else {
+                        throw DFF.Failure.malformed("UV animation keyframe sequence")
+                    }
+                    tracks[node].append(key); lastFrame[node] = index; owners.append(node)
+                }
+            }
+            try data.finished("UV animation frames")
+            // The supported single UV transform effect uses channel zero.
+            // Validate the second channel when present, without applying it to that texture.
+            guard let keys = tracks.first, tracks.allSatisfy({ $0.count >= 2 && $0.last?.time == duration }),
+                  result.updateValue(.init(duration: duration, keys: keys), forKey: name) == nil else {
+                throw DFF.Failure.malformed("UV animation duration or duplicate name")
+            }
+        }
+        return result
     }
 
     func decodeFrames(_ chunk: DFFChunk) throws -> [DFF.Frame] {
@@ -412,10 +653,27 @@ private final class DFFDecoder {
             for _ in 0..<vertexCount { prelit.append(try data.rgba()) }
         }
         var uvs: [[SIMD2<Float>]] = []
-        for _ in 0..<uvCount {
+        var missingUVs: [Int: Set<Int>] = [:]
+        var missingCount = 0
+        for layerIndex in 0..<uvCount {
             try data.require(vertexCount * 8)
             var layer: [SIMD2<Float>] = []; layer.reserveCapacity(vertexCount)
-            for _ in 0..<vertexCount { layer.append(try data.v2()) }; uvs.append(layer)
+            for index in 0..<vertexCount {
+                let u = try data.u32(), v = try data.u32()
+                if u == v, u == UInt32.max || u == 0x7fff_ffff {
+                    guard missingCount < 32 else { throw DFF.Failure.limit("missing UV coordinates") }
+                    missingUVs[layerIndex, default: []].insert(index)
+                    missingCount += 1
+                    layer.append(.zero)
+                } else {
+                    let point = SIMD2(Float(bitPattern: u), Float(bitPattern: v))
+                    guard point.x.isFinite, point.y.isFinite else {
+                        throw DFF.Failure.malformed("non-finite UV at \(data.offset - 8)")
+                    }
+                    layer.append(point)
+                }
+            }
+            uvs.append(layer)
         }
         try data.require(triangleCount * 8)
         var triangles: [DFF.Triangle] = []; triangles.reserveCapacity(triangleCount)
@@ -449,15 +707,186 @@ private final class DFFDecoder {
         guard triangles.allSatisfy({ Int($0.material) < materials.count }) else {
             throw DFF.Failure.malformed("triangle material index")
         }
-        var skin: DFF.Skin?
+        for (layer, missing) in missingUVs.sorted(by: { $0.key < $1.key }) {
+            uvs[layer] = try restoreMissingUVs(uvs[layer], missing: missing, positions: morphs[0].positions, triangles: triangles)
+        }
+        var skin: DFF.Skin?, lights: [DFF.Light] = [], nightColors: [SIMD4<UInt8>] = []
         if let extensionChunk = try one(parts, 3, optional: true) {
             let plugins = try children(extensionChunk)
             if let skinChunk = try one(plugins, 0x116, optional: true) {
                 skin = try decodeSkin(skinChunk, vertexCount: vertexCount)
             }
+            if let effects = plugins.first(where: { $0.kind == 0x253f2f8 }) {
+                // Effects are optional presentation metadata. A bad effect
+                // stream must not make valid world geometry unplayable.
+                lights = (try? decodeLights(effects)) ?? []
+            }
+            if prelit.count == vertexCount,
+               let extraColors = try? one(plugins, 0x253f2f9, optional: true) {
+                nightColors = (try? decodeNightColors(extraColors, vertexCount: vertexCount)) ?? []
+            }
         }
         return DFF.Geometry(flags: flags, vertexCount: vertexCount, textureCoordinates: uvs, prelitColors: prelit,
-                            triangles: triangles, materials: materials, morphTargets: morphs, skin: skin)
+                            triangles: triangles, materials: materials, morphTargets: morphs, skin: skin, lights: lights,
+                            nightColors: nightColors)
+    }
+
+    private func decodeNightColors(_ chunk: DFFChunk, vertexCount: Int) throws -> [SIMD4<UInt8>] {
+        var data = reader(chunk)
+        guard try data.u32() != 0 else { return [] }
+        try data.require(vertexCount * 4)
+        var colors: [SIMD4<UInt8>] = []
+        colors.reserveCapacity(vertexCount)
+        for _ in 0..<vertexCount { colors.append(try data.rgba()) }
+        try data.finished("extra vertex colour plugin")
+        return colors
+    }
+
+    private func decodeLights(_ chunk: DFFChunk) throws -> [DFF.Light] {
+        var data = reader(chunk)
+        let count = try count(data.u32(), maximum: 256, field: "2DFX records")
+        var lights: [DFF.Light] = []
+        for _ in 0..<count {
+            let position = try data.v3()
+            let type = try data.u32()
+            let size = Int(try data.u32())
+            try data.require(size)
+            if type == 0, size == 76 || size == 80 {
+                lights.append(.init(position: position, color: try data.rgba()))
+                try data.skip(size - 4)
+            } else {
+                try data.skip(size)
+            }
+        }
+        try data.finished("2DFX plugin")
+        return lights
+    }
+
+    private func restoreMissingUVs(_ source: [SIMD2<Float>], missing: Set<Int>, positions: [SIMD3<Float>],
+                                   triangles: [DFF.Triangle]) throws -> [SIMD2<Float>] {
+        guard source.count == positions.count, positions.count <= 32_768 else { throw DFF.Failure.limit("repairable UV mesh size") }
+        func vertices(_ face: DFF.Triangle) -> [Int] { [Int(face.a), Int(face.b), Int(face.c)] }
+        var materials: [Int:UInt16] = [:]
+        var incident: [Int: [[Int]]] = [:]
+        for face in triangles {
+            let corners = vertices(face)
+            for vertex in corners where missing.contains(vertex) {
+                if let prior = materials[vertex], prior != face.material {
+                    throw DFF.Failure.malformed("missing UV shared by different materials")
+                }
+                materials[vertex] = face.material
+                if incident[vertex, default: []].count <= 24 {
+                    incident[vertex, default: []].append(corners)
+                }
+            }
+        }
+        guard materials.count == missing.count else { throw DFF.Failure.malformed("missing UV has no connected faces") }
+        let affected = Set(materials.values)
+        var charts: [UInt16:[Int:Set<Int>]] = [:]
+        for face in triangles where affected.contains(face.material) {
+            let corners = vertices(face)
+            for vertex in corners {
+                charts[face.material, default: [:]][vertex, default: []].formUnion(corners.filter { $0 != vertex })
+            }
+        }
+        let points = positions.map { SIMD3<Double>($0) }
+        var result = source
+        for vertex in missing.sorted() {
+            guard let material = materials[vertex], let chart = charts[material], let attached = chart[vertex] else {
+                throw DFF.Failure.malformed("missing original UV chart")
+            }
+            let target = points[vertex]
+            func nearest(_ vertices: Set<Int>) -> [Int] {
+                Array(vertices.subtracting(missing).sorted {
+                    let a = simd_distance_squared(points[$0], target), b = simd_distance_squared(points[$1], target)
+                    return a == b ? $0 < $1 : a < b
+                }.prefix(12))
+            }
+            // Preserve the surrounding authored chart. Accept a missing value
+            // only when connected coplanar samples agree on its affine mapping.
+            func solve(_ witnesses: [Int]) throws -> SIMD2<Double>? {
+                guard witnesses.count >= 3 else { return nil }
+                var found: SIMD2<Double>?
+                for i in 0..<(witnesses.count - 2) {
+                    for j in (i + 1)..<(witnesses.count - 1) {
+                        for k in (j + 1)..<witnesses.count {
+                            let a = witnesses[i], b = witnesses[j], c = witnesses[k]
+                            let u = points[b] - points[a], v = points[c] - points[a], p = target - points[a]
+                            let uu = simd_dot(u, u), vv = simd_dot(v, v), uv = simd_dot(u, v)
+                            let determinant = uu * vv - uv * uv
+                            guard determinant > 1e-10 * uu * vv else { continue }
+                            let pu = simd_dot(p, u), pv = simd_dot(p, v)
+                            let x = (pu * vv - pv * uv) / determinant, y = (pv * uu - pu * uv) / determinant
+                            guard abs(x) + abs(y) <= 8, simd_distance_squared(p, u * x + v * y) <= 0.0005 * 0.0005 else { continue }
+                            let base = SIMD2<Double>(source[a])
+                            let candidate = base + (SIMD2<Double>(source[b]) - base) * x + (SIMD2<Double>(source[c]) - base) * y
+                            if let found, simd_distance_squared(candidate, found) > 1e-6 {
+                                throw DFF.Failure.malformed("conflicting original UV chart")
+                            }
+                            found = found ?? candidate
+                        }
+                    }
+                }
+                return found
+            }
+            func collapsedBoundary() -> SIMD2<Double>? {
+                // Some source islands collapse a boundary to one atlas
+                // coordinate. Require the two boundary edges and independent
+                // support from the same three-face fan, never another material.
+                guard let faces = incident[vertex], faces.count == 3 else { return nil }
+                let counts = Dictionary(grouping: faces.flatMap { $0.filter { $0 != vertex } }, by: { $0 }).mapValues(\.count)
+                let edge = counts.keys.filter { counts[$0] == 1 }.sorted()
+                let inner = counts.keys.filter { counts[$0] == 2 }.sorted()
+                guard edge.count == 2, inner.count == 2, counts.count == 4,
+                      (edge + inner).allSatisfy({ !missing.contains($0) }),
+                      simd_distance_squared(source[edge[0]], source[edge[1]]) <= 1e-8 else { return nil }
+                let agreeing = inner.filter { simd_distance_squared(source[edge[0]], source[$0]) <= 1e-8 }
+                guard agreeing.count == 1, let witness = agreeing.first else { return nil }
+                return SIMD2<Double>(source[witness])
+            }
+            var value: SIMD2<Double>?
+            do {
+                value = try solve(nearest(attached))
+                if value == nil {
+                    let neighbors = attached.reduce(into: attached) { $0.formUnion(chart[$1] ?? []) }
+                    value = try solve(nearest(neighbors))
+                }
+            } catch DFF.Failure.malformed(let reason) where reason == "conflicting original UV chart" {
+                guard let recovered = collapsedBoundary() else { throw DFF.Failure.malformed(reason) }
+                value = recovered
+            }
+            if value == nil, let faces = incident[vertex], faces.count <= 24 {
+                // Some original interior faces are curved or sit on a UV
+                // seam. The matching opposite face can supply the missing
+                // corner if both other corners agree in position and UV.
+                for original in faces {
+                    let known = original.filter { $0 != vertex && !missing.contains($0) }
+                    guard known.count == 2, known[0] != known[1] else { continue }
+                    let mirrored = ([vertex] + known).map { i in SIMD3(-points[i].x, points[i].y, points[i].z) }
+                    guard simd_distance_squared(mirrored[0], target) > 1e-6 else { continue }
+                    for face in triangles where face.material == material {
+                        let corners = vertices(face)
+                        guard corners.allSatisfy({ !missing.contains($0) }),
+                              let copy = corners.first(where: { simd_distance_squared(points[$0], mirrored[0]) < 1e-6 }) else { continue }
+                        let counterparts = known.enumerated().map { k, i in
+                            corners.first { j in j != copy && simd_distance_squared(points[j], mirrored[k + 1]) < 1e-6 &&
+                                simd_distance_squared(source[j], source[i]) < 1e-8 }
+                        }
+                        guard let a = counterparts[0], let b = counterparts[1], a != b else { continue }
+                        let candidate = SIMD2<Double>(source[copy])
+                        if let value, simd_distance_squared(candidate, value) > 1e-6 {
+                            throw DFF.Failure.malformed("conflicting mirrored original UV faces")
+                        }
+                        value = value ?? candidate
+                    }
+                }
+            }
+            guard let value else { throw DFF.Failure.malformed("unresolved original UV chart") }
+            let coordinate = SIMD2<Float>(value)
+            guard coordinate.x.isFinite, coordinate.y.isFinite else { throw DFF.Failure.malformed("invalid restored UV coordinate") }
+            result[vertex] = coordinate
+        }
+        return result
     }
 
     func decodeMaterials(_ chunk: DFFChunk) throws -> [DFF.Material] {
@@ -503,8 +932,28 @@ private final class DFFDecoder {
             guard strings.count == 2 else { throw DFF.Failure.malformed("texture name/mask count") }
             name = try string(strings[0]); mask = try string(strings[1])
         }
+        var uvScroll: DFF.UVScroll?
+        if !uvScrolls.isEmpty, let extensionChunk = try one(parts, 3, optional: true) {
+            let plugins = try children(extensionChunk)
+            if let animation = try one(plugins, 0x135, optional: true) {
+                let owned = try children(animation)
+                var binding = reader(try required(owned, 1))
+                guard owned.count == 1, try binding.u32() == 1, let effects = try one(plugins, 0x120, optional: true), name != nil else {
+                    throw DFF.Failure.unsupported("UV animation material slots")
+                }
+                var mode = reader(effects)
+                guard try mode.u32() == 5, try mode.u32() == 5, try mode.u32() == 0 else {
+                    throw DFF.Failure.unsupported("UV animation material effects")
+                }
+                try mode.finished("UV transform effect")
+                let clipName = try animatedName(&binding)
+                try binding.finished("UV animation material binding")
+                guard let clip = uvScrolls[clipName] else { throw DFF.Failure.malformed("unbound UV animation " + clipName) }
+                uvScroll = clip
+            }
+        }
         return DFF.Material(flags: flags, color: color, textureName: name, maskName: mask,
-                            textureFilterAndAddressing: filter, surface: surface)
+                            textureFilterAndAddressing: filter, surface: surface, uvScroll: uvScroll)
     }
 
     func decodeSkin(_ chunk: DFFChunk, vertexCount: Int) throws -> DFF.Skin {

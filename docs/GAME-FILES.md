@@ -1,12 +1,12 @@
 # Game files, ISO and local installation
 
-ZGTA:SA needs game resources to display San Andreas. **Those copyrighted game files are not in this GitHub repository.** The native client can use prepared files in different ways, but **the original ISO is not currently a one-click playable installation**.
+ZGTA:SA needs game resources to display San Andreas. Supply your own compatible original PC ISO through Files. An iPhone 12 Pro has completed installation, entered the original world and reopened it for offline play with the Mac asset server unavailable. The [gameplay matrix](development/CORE_GAMEPLAY_PARITY.md) tracks which mechanics have been verified.
 
 ## Understand the three file types
 
 | File/source | What it is | Can the native game play using it today? |
 | --- | --- | --- |
-| **Original GTA SA 1.0 US ISO** | Original PC installation media you supply | **Not by itself.** The app can inspect and extract raw resources, but native conversion is unfinished. |
+| **Original GTA SA 1.0 US ISO** | Original PC installation media you supply | The dedicated ISO installer converts supported resources for native offline gameplay. See the scoped verification limits below. |
 | **Prepared ZGTA:SA package** | Converted resource files with `zgta-resources.json` and `blobs/<sha256>` | **Yes, if fully verified** by the native resource store; it provides local static resources, not a multiplayer server. |
 | **Prepared resources served by your Mac** | The existing development asset server, optionally with an iPhone cache | **Yes for development**, subject to server and asset availability. |
 
@@ -39,20 +39,39 @@ For preparing the Mac's native resources, start with [Host a development server]
 
 Installed mode reads static assets locally and **does not silently fall back to Mac streaming** if a required file is missing. It still needs a reachable **gameplay server** for online multiplayer. A prepared package is not automatically the full original game; only declared and supported resources are verified.
 
-### Option C — Inspect or extract your original ISO
+### Option C — Install from your original PC ISO
 
-1. In **GAME FILES**, choose **INSPECT ORIGINAL ISO** to examine the source, or **EXTRACT RAW RESOURCES FROM ISO** to save selected original resources.
-2. Pick your own compatible ISO using the iOS Files picker.
-3. Let the app read and extract it. The original ISO is kept unchanged.
-4. Choose **VERIFY SAVED RAW RESOURCES** to check what was extracted.
+1. In **GAME FILES**, use **IMPORT ORIGINAL ISO**, or **RESUME WITH ORIGINAL ISO** when resuming a retained conversion.
+2. Select your compatible original PC disc image in the iOS Files picker.
+3. Keep the source available while conversion runs. The installer extracts and prepares native models, textures, collision, animations and supported world/audio resources into app-owned storage.
+4. Choose **PLAY** when offered, then use **PLAY OFFLINE** in the original-disc section on later launches.
 
-**Stop here if your goal is to play from the ISO:** these are *raw* original game resources, **not yet converted into the runtime's verified native formats**. Extracting them does **not** activate installed mode. Future work must connect extraction to conversion, package verification and playable local loading. See [the technical extraction report](research/resources/CORE_NATIVE_RAW_ISO_108.md).
+Offline play reads the retained installation without a Mac resource server.
+Multiplayer still requires its selected gameplay server. The original ISO is
+kept unchanged; normal app updates can retain installed resources and saves.
 
-## Why can't I just select an ISO and press Play?
+Build 390 imported a 4.23 GB PC disc image through Files on an iPhone 12 Pro.
+The player walked in the original world before and after a cold launch. A
+separate interrupted installation on build 393 reused its first verified pack
+and recovered all 1,672 sectors across 53 packs.
 
-Selecting a file is straightforward. The hard part is making the native Metal game understand the original PC formats, their relationships, animations, collisions, game logic and the exact installer layout. The current code already supports raw extraction and some separately prepared original resources, but it has **not** demonstrated complete original-ISO-to-native conversion.
+When an installed world needs only a character animation update, the installer
+checks the complete source archive while retaining the selected animation data.
+With the tested PC disc this avoided a 940 MB temporary file and produced the
+same installed world as full extraction. A fresh world or an update that also
+requires combat models still uses full archive staging.
 
-This is a development limitation, not a request for users to find another unofficial ISO.
+### Diagnostic raw extraction is separate
+
+**INSPECT ORIGINAL ISO**, **EXTRACT RAW RESOURCES FROM ISO** and **VERIFY SAVED
+RAW RESOURCES** expose the source/diagnostic workflow. Raw extraction alone does
+not activate a playable installation; use the dedicated installer above.
+The [older raw-extraction report](research/resources/CORE_NATIVE_RAW_ISO_108.md)
+records that earlier boundary.
+
+A native ZIP Mod Manager is separate planned functionality. Prepared folders
+and raw extraction do not currently provide general PC mod installation; see
+[mod compatibility](development/MOD_COMPATIBILITY.md).
 
 ## Keep your data safe
 

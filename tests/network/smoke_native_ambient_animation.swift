@@ -99,6 +99,20 @@ import simd
             npc.acceptRider(lying:false);snapshot.flags=0
             check(has(npc.update(at:10.1,active:true,snapshot:snapshot),"ped/getup"),"Upright handoff erased existing NPC recovery transition")
         }
+        for hz in [30.0,60.0,120.0] {
+            for initiallyDown in [true,false] {
+                let npc=owner()
+                npc.beginAfterDriverEjection()
+                var snapshot=NativeAmbientPedestrianAnimation.Snapshot(flags:initiallyDown ? 1:0,state:state())
+                let arrival=npc.update(at:10,active:true,snapshot:snapshot)
+                if initiallyDown {
+                    check(arrival!.blends.contains{$0.clip=="ped/floor_hit" && $0.time>=1},"Expelled driver replayed the fall")
+                }
+                snapshot.flags=0
+                let standing=npc.update(at:10+1/hz,active:true,snapshot:snapshot)
+                check(has(standing,"ped/getup"),"Expelled driver's first standing update skipped recovery")
+            }
+        }
         let side=NativeAmbientPedestrianAnimation.incomingSide
         check(side(.pi/2,0)==0,"North front")
         check(side(0,0)==3,"East/right converted to left")

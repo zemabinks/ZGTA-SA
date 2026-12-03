@@ -41,6 +41,65 @@ struct NativeRiderPoseClock {
     }
 }
 
+/// Shared original drive-by association clock. A caller must explicitly
+/// accept each shot; remote presentation cannot grant damage or ammunition.
+final class NativeDriveByAnimation {
+    static let loopStart=Double(Float(0.2667)),loopEnd=Double(Float(0.4333)),fireTime=Double(Float(0.3))
+    struct Sample {let clip:String,time:Double,weight:Double}
+    struct Frame {var samples:[Sample]=[];var shots=0}
+    private let duration:(String)->Double?
+    private var clock=NativeRiderPoseClock()
+    private var owner:String?,clip:String?,prior:Sample?
+    private var time=0.0,weight=0.0,enabled=false,waitingForBlend=false,cycling=false
+    init(duration:@escaping(String)->Double?){self.duration=duration}
+    func reset(){clock.reset();owner=nil;clip=nil;prior=nil;time=0;weight=0;enabled=false;waitingForBlend=false;cycling=false}
+    private func frame(shots:Int=0)->Frame {
+        var result=Frame(shots:shots)
+        if let prior,prior.weight>0 {result.samples.append(prior)}
+        if let clip,weight>0 {result.samples.append(.init(clip:clip,time:time,weight:weight))}
+        return result
+    }
+    func update(at now:Double,presentationActive:Bool,identity:String,clip wanted:String?,
+                allowed:Bool,aiming:Bool,firing:Bool,ready:Bool,emitShot:()->Bool)->Frame {
+        guard now.isFinite,!identity.isEmpty,identity.utf8.count<=256,allowed else{reset();return Frame()}
+        if owner != identity {reset();owner=identity}
+        let interval=clock.interval(at:now,active:presentationActive)
+        let dt=interval.presentationDelta
+        guard presentationActive else{return frame()}
+        guard aiming else{
+            enabled=false;prior=nil;cycling=false
+            if let clip,let length=duration(clip){time=min(length,time+dt)}
+            weight=max(0,weight-4*dt)
+            if weight==0 {clip=nil;time=0}
+            return frame()
+        }
+        guard let wanted,let length=duration(wanted),length.isFinite,length>Self.loopEnd else{reset();return Frame()}
+        if !enabled || clip != wanted {
+            prior=clip.flatMap{weight>0 ? .init(clip:$0,time:time,weight:weight):nil}
+            waitingForBlend=enabled
+            cycling=false
+            time=enabled ? Self.loopStart:0;weight=0;clip=wanted
+        }
+        enabled=true;weight=min(1,weight+4*dt)
+        if let old=prior {prior=old.weight>4*dt ? .init(clip:old.clip,time:old.time,weight:old.weight-4*dt):nil}
+        if waitingForBlend {if weight>0.9 {waitingForBlend=false};return frame()}
+        if !cycling,firing,ready {cycling=true}
+        guard cycling else{time=min(Self.loopStart,time+dt);return frame()}
+        var left=dt,shots=0
+        while left>0 {
+            let next=min(Self.loopEnd,time+left),used=max(0,next-time)
+            if time<=Self.fireTime,next>Self.fireTime,weight>0.9,ready {
+                guard emitShot() else{time=Self.loopStart;cycling=false;return frame(shots:shots)}
+                shots+=1
+            }
+            time=next;left=max(0,left-used)
+            if time>=Self.loopEnd,(!firing || !ready) {time=Self.loopStart;cycling=false;left=0}
+            if left>0 {time=Self.loopStart}
+        }
+        return frame(shots:shots)
+    }
+}
+
 extension NativeRiderAnimation {
     /// Keep the existing per-step response and direct-delta reference API.
     /// Ordinary slow displays carry time in bounded slices; suspension holds.
@@ -81,6 +140,7 @@ final class NativeRiderPlayback {
     private var capture:Capture?
     private var serial=0
     private var timedCommandAt:Double?
+    private var simulatedFrame: Frame?
     private(set) var state:State = .out
     init?(definition:NativeRiderDefinitions.Definition,seat:Int=0,library:NativeSkeletalAnimationLibrary){
         guard let configuration=Self.configuration(definition,seat:seat) else{return nil}
@@ -141,6 +201,23 @@ final class NativeRiderPlayback {
             return frame
         }
     }
+    /// A locally controlled driver advances on simulation steps. Keep the
+    /// newest pose and any unpresented transition capture for the next draw.
+    @discardableResult func advanceSimulation(delta: Double, input: NativeRiderAnimation.Input) -> (Int, Double)? {
+        guard var frame = update(delta: delta, input: input) else { return nil }
+        if frame.capture == nil { frame.capture = simulatedFrame?.capture }
+        let release = frame.releasedDoor
+        frame.releasedDoor = nil
+        simulatedFrame = frame
+        return release
+    }
+
+    func consumeSimulationPose() -> Frame? {
+        let frame = simulatedFrame
+        simulatedFrame?.capture = nil
+        return frame
+    }
+
     func update(delta dt:Double,input:NativeRiderAnimation.Input)->Frame? {
         guard state != .out else{return nil}
         // Suspension/invalid samples hold the clock; they do not become old

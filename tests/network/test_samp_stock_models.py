@@ -51,11 +51,27 @@ with tempfile.TemporaryDirectory(dir=out,prefix='generated-') as temporary:
     try:generate(work,assets)
     except ValueError:pass
     else:raise AssertionError('Generator accepted parent cycle')
+    (data/'base.ide').write_text('objs\n1000, test_panel, child, 100, 0\nend\n')
+    (data/'default.dat').write_text('IDE DATA/base.ide\nIDE DATA/default.ide\n')
+    (data/'default.ide').write_text('hier\n300, cutobj01, generic\nend\n')
+    (data/'supplement.ide').write_text('peds\n300, test_skin, skin_dict\nend\n')
+    supplemental,_=generate(work,assets,extra_ides=['data/supplement.ide'])
+    assert next(row for row in supplemental['models'] if row['id']==300)=={
+        'id':300,'kind':'ped','model':'test_skin','txd':'skin_dict','source':'data/supplement.ide','line':2}
+    assert next(row for row in generate(work,assets)[0]['models'] if row['id']==300)['kind']=='hierarchy'
+    (data/'supplement.ide').write_text('objs\n300, wrong_kind, child, 100, 0\nend\n')
+    try:generate(work,assets,extra_ides=['data/supplement.ide'])
+    except ValueError as error:assert 'Duplicate model ID 300' in str(error)
+    else:raise AssertionError('Other model kinds may not replace occupied IDs')
     binary=out/'stock-tests'
     compile=subprocess.run(['xcrun','swiftc','-O','-module-cache-path','/private/tmp/zgtasa-core-swift-modules',str(ROOT/'ios/App/NativeSAMPStockModels.swift'),str(ROOT/'tests/stock_models/main.swift'),'-o',str(binary)],capture_output=True,text=True)
     (out/'build.log').write_text(compile.stdout+compile.stderr)
     if compile.returncode:raise SystemExit(compile.stdout+compile.stderr)
-    result=subprocess.run([str(binary),str(fixture),str(rejection),str(ROOT/'local-only/original-world-assets/game/native/stock-models.json'),str(ROOT/'local-only/site')],capture_output=True,text=True)
+    owner_manifest=ROOT/'local-only/original-world-assets/game/native/stock-models.json'
+    command=[str(binary),str(fixture),str(rejection)]
+    if owner_manifest.is_file():
+        command.extend([str(owner_manifest),str(ROOT/'local-only/site')])
+    result=subprocess.run(command,capture_output=True,text=True)
     (out/'stdout.log').write_text(result.stdout);(out/'stderr.log').write_text(result.stderr)
     if result.returncode:raise SystemExit(f'Stock lookup test {result.returncode}\n'+result.stdout+result.stderr)
     report=json.loads(result.stdout);(out/'report.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n');print(json.dumps(report,indent=2,sort_keys=True))

@@ -15,10 +15,10 @@ from pathlib import Path
 import argparse,hashlib,json,os,platform,subprocess,time
 
 ROOT=Path(__file__).resolve().parents[2]
-NAMES=['SwiftRapierWorld','NativeGroundVehicle','NativeOtherVehicles','NativeUnattendedVehicle',
+SOLVER_NAMES=['SwiftRapierWorld','NativeGroundVehicle','NativeOtherVehicles','NativeUnattendedVehicle',
        'NativeVehicleDamage','NativeVehicleDamageController','NativeVehicleDynamics','NativeVehicleForces',
        'NativeBikeDynamics','NativeFlightDynamics','NativeVehicleBuoyancy','NativeTrainDynamics','NativeVehicleCoupling']
-NAMES += [n for n in ['NativeAmbientPedestrianProtocol', 'NativeAmbientPedestrianPaths', 'NativeAmbientTrafficProtocol', 'NativeAmbientTrafficRoads', 'NativeAmbientTraffic', 'NativeAmbientTrafficMotion', 'NativeAmbientTrafficPresentation', 'NativeAmbientTrafficScene'] if n not in NAMES]
+NAMES = SOLVER_NAMES + ['NativeAmbientPedestrianProtocol', 'NativeAmbientPedestrianPaths', 'NativeAmbientTrafficProtocol', 'NativeAmbientTrafficRoads', 'NativeAmbientTraffic', 'NativeAmbientTrafficMotion', 'NativeAmbientTrafficPresentation', 'NativeAmbientTrafficScene']
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)

@@ -18,7 +18,8 @@ def declaration(source,marker):
  return source[start:index]
 def sha(data):return hashlib.sha256(data).hexdigest()
 def controller(source,name):
- methods='\n'.join(declaration(source,marker) for marker in METHODS)
+ extra=['private func updateMovementTouchControls(driving: Bool)','@objc private func pressGas()','@objc private func releaseGas()'] if 'private func updateMovementTouchControls(' in source else []
+ methods='\n'.join(declaration(source,marker) for marker in METHODS+extra)
  # Only the external safe-area fixture is substituted. All production
  # constraints, hierarchy insertion order and visibility assignments survive.
  methods=methods.replace('view.safeAreaLayoutGuide','view.fixtureSafeAreaLayoutGuide')
@@ -27,18 +28,24 @@ def controller(source,name):
  if 'handbrakeButton' in methods:controls.append('handbrakeButton')
  fields='\n'.join('    private let '+value+'=NativeIconButton()' for value in controls)
  pairs=','.join('("'+value+'",'+value+')' for value in controls)
- actions='\n'.join('    @objc private func '+value+'(){recordedActions.append("'+value+'")} ' for value in selectors if value not in ['pressHandbrake','releaseHandbrake','pressBrake','releaseBrake'])
+ actions='\n'.join('    @objc private func '+value+'(){recordedActions.append("'+value+'")} ' for value in selectors if '@objc private func '+value+'()' not in methods)
  return '''final class NAME:UIViewController,ProbeController {
-    private let server=ProbeServer(),network=ProbeNetwork(),weapons=ProbeWeapons()
+    private let server=ProbeServer(),network=ProbeNetwork(),weapons=ProbeWeapons(),radio=ProbeRadio()
+    private var installedWorld: ProbeDestination?, installedWorldReady=false
+    private func updateRadioControl(){radioButton.isHidden = currentVehicle == nil || renderer?.vehicleKind == "bicycle" || !radio.canSelectStation}
+
     private let status=UILabel(),players=UILabel(),objective=UILabel(),chatFeed=UILabel(),ammoLabel=UILabel()
     private let gameHUD=ProbeHUD(),mapButton=UIButton(type:.custom),stick=UIView(),lookStick=UIView()
 FIELDS
     private var renderer:ProbeRenderer?=ProbeRenderer(),currentVehicle:ProbeVehicle?
+    private var jetpackTouchControls=false,run=false,legacyCrouchUntil:Double=0
+ANCHORS
     private var auxiliaryMode="",usingPistol=true,usingMelee=false,magazine=12,reserve=80
     private var firePressed=false,gasPressed=false,brakePressed=false,handbrakePressed=false,hornPressed=false,nozzleUpPressed=false,nozzleDownPressed=false
     var recordedActions:[String]=[]
     var acceptsHeldInput=true
     var handbrakeIsHeld:Bool {handbrakePressed}
+    var gasIsHeld:Bool {gasPressed}
     var brakeIsHeld:Bool {brakePressed}
     var namedButtons:[(String,UIButton)] {
         var result:[(String,UIButton)]=[PAIRS,("mapButton",mapButton)]
@@ -51,7 +58,7 @@ FIELDS
         view=ProbeRootView(size:geometry.size,insets:geometry.insets)
         gameHUD.syntheticWindowSize=geometry.size
         currentVehicle=mode.kind == nil ? nil:ProbeVehicle()
-        renderer?.isPassenger=mode.passenger
+        renderer?.isPassenger=mode.passenger;renderer?.wearingJetpack=mode.flight
         renderer?.vehicleKind=mode.kind ?? "car";renderer?.hasVehicleWorkingControls=mode.working
         renderer?.vehicleWorkingIsTow=mode.tow;renderer?.hasJetNozzle=mode.nozzle;renderer?.canUnhitchVehicle=mode.unhitch
         renderer?.hasLandingGear=mode.gear;renderer?.hasVehicleHorn=mode.horn;renderer?.isChuting=mode.deploy
@@ -69,12 +76,12 @@ FIELDS
 ACTIONS
 METHODS
 }
-'''.replace('NAME',name).replace('FIELDS',fields).replace('PAIRS',pairs).replace('ACTIONS',actions).replace('METHODS',methods)
+'''.replace('ANCHORS','\n'.join(line for line in source.splitlines() if 'private lazy var roadHandbrakeAnchor' in line or 'private lazy var jetpackBrakeAnchor' in line)).replace('NAME',name).replace('FIELDS',fields).replace('PAIRS',pairs).replace('ACTIONS',actions).replace('METHODS',methods)
 def verify(path):
  report=json.loads(path.read_text());meta=report['metadata']
  assert report['status']=='PASS',json.dumps(report['current']['failures'],indent=2)
  assert not report['current']['failures'] and report['historicalOverlapHits']>0
- assert len(report['current']['cases'])==18*9,'Matrix coverage changed'
+ assert len(report['current']['cases'])==19*9,'Matrix coverage changed'
  assert report['current']['checks']>10000,'Insufficient ownership/overlap checks'
  assert meta['controllerSourceSHA256']==sha((ROOT/'ios/App/NativeGameViewController.swift').read_bytes()),'Runtime carrier used another App source'
  assert meta['hudSourceSHA256']==sha((ROOT/'ios/App/NativeGameHUD.swift').read_bytes()),'Runtime carrier used another HUD source'
@@ -96,7 +103,7 @@ def main():
  else:
   # Fresh public clones can still exercise the exact formerly overlapping
   # Jump/Brake frames and z-order, but this is labeled a controlled negative.
-  historical=current.replace('jumpButton.isHidden = driving','jumpButton.isHidden = driving && !roadVehicle').replace('handbrakeButton.isHidden = !roadVehicle','handbrakeButton.isHidden = true')
+  historical=current.replace('jumpButton.isHidden = driving || flight','jumpButton.isHidden = (driving && !road) || flight')
   assert historical!=current
   baselineKind='controlled negative restoring visible driving Jump at unchanged overlapping Brake frame';baselineHash=sha(historical.encode())
  assert 'brakeButton.trailingAnchor.constraint(equalTo: jumpButton.trailingAnchor)' in historical

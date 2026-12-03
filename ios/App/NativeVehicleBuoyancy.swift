@@ -127,6 +127,7 @@ final class NativeVehicleBuoyancy {
             if brakeInput>=0.05 { gas = -0.3*brakeInput }
             else { brakeInput=0;gas=NativeVehicleForces.clamp(input.accelerate ?? max(0,throttle),0,1) }
         }
+        if !input.engineRunning { gas = 0 }
         steerInput=NativeVehicleForces.clamp(steerInput+(-input.steer-steerInput)*min(1,0.2*step),-1,1)
         rudder=table.lock*Double.pi/180*steerInput*abs(steerInput)
         if onWater && body.up.y>0 && (seaplane || gas>0.05) {

@@ -99,6 +99,45 @@ async function main(){
   same(taxi.row[11],null,'Driver exit did not park');same(game.row(peer(b))[34],[taxi.id,1],'Driver exit detached an actual passenger');same(game.row(peer(b)).slice(3,6),[112,107,21],'Passenger stayed on old driven ghost');same(game.row(peer(b)).slice(13,16),[0,0,0],'Parked passenger retains driving velocity');
   await b.wire.sync(foot(114,107,21));check(!game.passengerClaim(peer(b)),'Completed foot exit retained passenger authority');same(game.row(peer(b))[34],null,'Foot exit retains riding appearance');
  });
+ await scenario('native driver hands the car to its browser passenger, whose final exit survives disconnect',async()=>{
+  const phone=await actor(true),browser=await actor(),car=vehicle('driver-handoff');
+  check(await enter(phone,car),'Native driver entry denied');
+  await phone.wire.sync(drive(car,{x:102,skin:7,vx:2}));
+  await browser.wire.sync(seated(car,1,{skin:2}));
+  same(game.row(peer(browser))[34],[car.id,1],'Browser did not board the native-driven car');
+  await parked(phone,car,{x:104});
+  same(game.row(peer(browser)).slice(3,6),[104,100,20],'Native exit left browser at previous body');
+  await browser.wire.sync(foot(105,100,20));
+  check(await enter(browser,car),'Former browser passenger could not take the driver seat');
+  await browser.wire.sync(drive(car,{x:106,skin:2,health:850,vx:2}));
+  check(await passenger(phone,car,1,51),'Former native driver could not take the passenger seat');
+  await phone.wire.sync(seated(car));
+  await browser.wire.sync({t:'exit',v:car.id,x:108,y:101,z:20,h:0.4,p:0.1,r:0,hp:810,d:'fixture-door',w:180});
+  same(car.row[11],String(browser.number),'Exit intent completed the get-out before disconnect');
+  const at=observer.wire.messages.length;
+  await browser.wire.close();
+  const parkedEvent=await observer.wire.wait(m=>m.t==='veh'&&m.v[0]===car.id&&m.v[11]===null,at);
+  same(parkedEvent.v.slice(3,11),[108,101,20,0.4,0.1,0,810,'fixture-door'],'Disconnect lost the already-received final exit pose');
+  same(parkedEvent.v[16],180,'Disconnect lost the final working-part position');
+  same(game.row(peer(phone))[34],[car.id,1],'Driver disconnect unseated the native passenger');
+  same(game.row(peer(phone)).slice(3,6),[108,101,20],'Passenger did not follow the final parked body');
+  same(game.row(peer(phone)).slice(13,16),[0,0,0],'Parked passenger retained driver velocity');
+ });
+ await scenario('driver report timeout finishes the exit once before another driver boards',async()=>{
+  const browser=await actor(),nextDriver=await actor(true),car=vehicle('timeout-handoff');
+  check(await enter(browser,car),'Timeout setup entry denied');
+  await browser.wire.sync(drive(car,{x:101,health:800}));
+  await browser.wire.sync({t:'exit',v:car.id,x:104,y:100,z:20,h:0.5,hp:850});
+  offset+=10001;
+  game.broadcastPositions();
+  same(car.row.slice(3,12),[104,100,20,0.5,0,0,800,'',null],'Timed-out exit lost parked pose or repaired the body');
+  await nextDriver.wire.sync(foot(104,100,20));
+  check(await enter(nextDriver,car),'Timed-out driver blocked native takeover');
+  await nextDriver.wire.sync(drive(car,{x:106,health:750}));
+  await browser.wire.close();
+  same(car.row[3],106,'Late close reapplied the previous exit to a new driver');
+  same(car.row[11],String(nextDriver.number),'Late close released the new driver');
+ });
  await scenario('exact seat capacity, duplicate claims, cancellation and expiry',async()=>{
   await a.wire.sync(foot());await b.wire.sync(foot());await native.wire.sync(foot());const car=vehicle('seats');
   for(const seat of [0,-1,4,100,1.5,null]){const at=native.wire.messages.length;native.wire.send({t:'enter',v:car.id,seat,passenger:true});const ack=await native.wire.wait(m=>m.t==='enter'&&m.v===car.id,at);check(!ack.ok,'Invalid exact seat accepted '+seat);}

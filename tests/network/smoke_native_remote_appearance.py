@@ -27,6 +27,11 @@ import simd
 // ACTUAL_REMOTE_PLAYER
 final class Carrier {
  var remotePlayers:[RemotePlayer]=[]
+ struct Vehicle { var position: SIMD3<Float> }
+ struct Frame { var vehicle: Vehicle }
+ var vehicles: [String: Frame] = [:]
+ func sharedVehicleFrame(id: String) -> Frame? { vehicles[id] }
+ DEMAND_POSITION
  var remoteServerTimeOffsetMilliseconds:Double?
  var remoteBikeSamples:[String:(NativeRemoteBikeAnimation.Sample,NativeRemoteBikeAnimation.Sample?)]=[:]
  HELPERS
@@ -40,6 +45,16 @@ final class Carrier {
    v.ridingVehicleID=ride;v.ridingSeat=ride==nil ? 0:1;v.packetReceivedAt=5;v.packetClockMilliseconds=1000;return v
   }
   let car=p("car","420"),bike=p("bike","522"),registered=p("registered","420","owned"),foot=p("foot","s7"),passenger=p("passenger","s7",nil,"owned")
+  var rider = passenger
+  rider.position = SIMD3(500, 20, 0)
+  check(visibleCharacterPosition(rider) == nil)
+  vehicles["owned"] = Frame(vehicle: Vehicle(position: SIMD3(2, 3, 0)))
+  check(visibleCharacterPosition(rider) == SIMD3(2, 3, 0))
+  vehicles["owned"]?.vehicle.position = SIMD3(-500, 100, 0)
+  check(visibleCharacterPosition(rider) == SIMD3(-500, 100, 0))
+  rider.ridingVehicleID = nil
+  check(visibleCharacterPosition(rider) == rider.position)
+  check(visibleCharacterPosition(registered) == registered.position)
   remotePlayers=[car,bike,registered,foot,passenger]
   check(Self.remoteAppearanceIsDriver(code:car.code,ridingVehicleID:nil))
   check(Self.remoteAppearanceIsDriver(code:bike.code,ridingVehicleID:nil))
@@ -67,6 +82,10 @@ final class Carrier {
 Carrier().run()
 '''
  source=source.replace('// ACTUAL_REMOTE_PLAYER',block(network,'struct RemotePlayer {'))
+ source=source.replace('DEMAND_POSITION',block(renderer,'    private func visibleCharacterPosition('))
+ for stage in ['    private func streamInstalledPedestrians(', '    private func synchronizeStockPedDemand(']:
+  demand=block(renderer,stage)
+  assert 'presentedRemotePlayers' in demand and 'visibleCharacterPosition(player)' in demand
  source=source.replace('HELPERS','\n'.join(block(renderer,m)for m in ['    private static func remoteAppearanceIsDriver(','    private static func remoteAppearanceIsFoot(','    private static func remoteDriverRenderKey(']))
  source=source.replace('RECORD',block(renderer,'    private func recordRemoteAnimationPackets('))
  for token,name in [('RIDERIDS','let riderIDs = '),('FOOTIDS','let footIDs = ')]:source=source.replace(token,next(line.strip()for line in renderer.splitlines()if line.strip().startswith(name)))

@@ -37,6 +37,15 @@ const server=http.createServer((req,res)=>{let body='';req.on('data',b=>{body+=b
  if(req.url==='/configure'){mode=value.mode;respond(res,{ok:true});}
  else if(req.url==='/seen'){respond(res,{packets:current?.seen||[],history,receivedCount,nonce:current?.nonce});}
  else if(req.url==='/emit'){for(const packet of value.packets)send(current,packet);marker(current);respond(res,{marker:current.marker-1});}
+ else if(req.url==='/trafficChannels'){
+  const enabled=value.enabled===true;
+  send(current,{...current.hello,npcProtocol:38,peds:1,trafficProtocol:enabled?38:0,trafficDoorBrake:enabled?1:0,traffic:enabled?1:0});
+  send(current,{t:'traffic',level:1});
+  send(current,{t:'all',you:'Authored placement peer',cash:0,cars:[],vehicles:[vehicle],chat:[],traffic:1});
+  // A valid traffic stream-out for actor 17 inside a binary WebSocket message.
+  current.socket.write(Buffer.from([0x82,4,5,2,0,17]));
+  marker(current);respond(res,{marker:current.marker-1});
+ }
  else if(req.url==='/duplicate'){send(current,current.hello);send(current,{t:'hello',inventoryAck:1,inventoryConnection:current.nonce});marker(current);respond(res,{marker:current.marker-1});}
  else if(req.url==='/holdEntry'){current.holdEntries=true;current.heldEntries=[];respond(res,{ok:true});}
  else if(req.url==='/replyEntry'){const held=current.heldEntries.find(m=>m.request===value.request);assert(held,'Requested held entry missing');send(current,{...held,ok:value.accepted});marker(current);respond(res,{marker:current.marker-1});}

@@ -20,18 +20,29 @@ private final class Bodies {
 }
 private final class Renderer {
  struct Frame {var source=SIMD3<Float>(0,-3,1.6),aimSource:SIMD3<Float>?,hidesPlayer=true}
- struct VehicleFrame {enum Owner{case player(String,String),registered(String,String),traffic(UInt16,UInt64)};let owner:Owner}
+ struct VehicleFrame {
+  enum Owner {case player(String,String),registered(String,String),traffic(UInt16,UInt64)}
+  let owner: Owner, mesh: Int?, body: simd_double4x4, low: SIMD3<Double>, high: SIMD3<Double>
+ }
+ var shotVehicles: [VehicleFrame] = []
  enum World {struct Hit{let distance:Float};case clear,hit(Hit),unavailable(Float)}
  var equippedWeapon=34,gameCameraFrame:Frame?=Frame(),shotFeet=SIMD3<Float>.zero
  var camera=SIMD3<Float>.zero,scenePosition=SIMD3<Float>.zero
  var presentedRemotePlayers:[Person]=[],presentedAmbientPedestrians:[NPC]=[]
  var skeletalActors=["authored":1],pedModels=["7":"authored"]
+ struct CivilianPopulation {
+  struct Walker { let id: UInt64, model: Int, health: Double, feet: SIMD3<Double>, heading: Double }
+  let walkers: [Walker]
+ }
+ var installedCivilianPopulation: CivilianPopulation?
+ var installedActors: [String: Int] = [:]
  var ambientBodies:Bodies?,ambientTrafficBodies:Bodies?,groundVehicle:Bodies?
  let localShots=NativeLocalShots()
  var remotePlayers:[Person]{presentedRemotePlayers}
  func actorName(code:String)->String?{code=="s7" ? "authored":nil}
+ func visibleCharacterPosition(_ person:Person)->SIMD3<Float>?{person.position}
  func remoteSupportPosition(_ person:Person)->SIMD3<Float>?{nil}
- func currentLocalShotVehicleFrames()->[VehicleFrame]{[]}
+ func currentLocalShotVehicleFrames()->[VehicleFrame]{shotVehicles}
  func localVehicleShotHits(_ ray:NativeLocalShots.Ray,frames:[VehicleFrame])->[NativeLocalShots.Hit]{[]}
  func worldRay(from:SIMD3<Float>,direction:SIMD3<Float>,distance:Float,groups:UInt32,excluding:Set<UInt64>)->World{.clear}
  // ACTUAL_FOOT_ROLE
@@ -55,6 +66,10 @@ private final class Renderer {
      muzzle:SIMD3(0,0,1.6),hipOrigin:nil,scoped:scoped,hip:false,milliseconds:1000)
   }
   let renderer=Renderer()
+  renderer.shotVehicles=[.init(owner:.registered("test","411"),mesh:nil,body:matrix_identity_double4x4,low:SIMD3(-1,5,0),high:SIMD3(1,8,2))]
+  let waiting=renderer.resolveLocalShot(input())
+  check(waiting?.collisionComplete==false && waiting?.claims.allSatisfy{$0.target==nil}==true,"An unresolved installed hull allowed a fabricated hit or miss")
+  renderer.shotVehicles.removeAll()
   for distance in [Float(150),500,799] {
    renderer.presentedRemotePlayers=[Person(id:"far",position:SIMD3(0,distance,0))]
    check(renderer.canDraw(renderer.presentedRemotePlayers[0]),"Scoped drawing retained the near-only distance gate at \(distance)")

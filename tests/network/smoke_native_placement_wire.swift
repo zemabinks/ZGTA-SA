@@ -54,6 +54,26 @@ client.onTeleport={point,heading in
 }
 client.connect();wait("strict ready"){client.isReady}
 check(client.positionAcknowledgements && !client.isPlacing && client.appliedPlacementRevision==0 && client.placementConnection==nonce,"Fresh placement not committed")
+// Pedestrian-only capability must keep the road scene disabled even if a
+// world snapshot or binary payload still carries an old traffic update.
+var trafficLevels:[Double]=[],trafficGone=0
+client.onAmbientTrafficConfiguration={ level,_ in trafficLevels.append(level) }
+client.onAmbientTrafficEvent={ event,_,_ in if case .gone(let ids)=event,ids==[17] {trafficGone+=1} }
+func trafficChannel(_ enabled:Bool){
+ let mark=request("trafficChannels",["enabled":enabled])["marker"]as!Int
+ wait("traffic channel marker"){markers.contains("MARKER-\(mark)")}
+}
+trafficChannel(false)
+check(!client.canRequestTrafficVehicle && trafficLevels==[0] && trafficGone==0,"Pedestrian-only peer forwarded traffic")
+let beforeDoor=rows().filter{$0["t"]as?String=="tcarCancel"}.count
+client.cancelTrafficVehicleRequest(17)
+trafficLevels=[];trafficChannel(true)
+check(client.canRequestTrafficVehicle && trafficLevels==[1,1,1] && trafficGone==1,"Negotiated traffic data lost")
+check(rows().filter{$0["t"]as?String=="tcarCancel"}.count==beforeDoor,"Unnegotiated cancel emitted")
+client.cancelTrafficVehicleRequest(17)
+wait("negotiated traffic cancellation"){rows().contains{$0["t"]as?String=="tcarCancel" && $0["id"]as?Int==17}}
+trafficLevels=[];trafficChannel(false)
+check(!client.canRequestTrafficVehicle && trafficLevels==[0] && trafficGone==1,"Revocation revived an old traffic stream")
 func sendAllPositions(){
  client.sendPosition(SIMD3(101,201,20),heading:0.3,moving:true,running:false)
  client.sendPosition(SIMD3(102,202,20),heading:0.4,moving:true,running:false,vehicle:cab,vehicleWork:1234)

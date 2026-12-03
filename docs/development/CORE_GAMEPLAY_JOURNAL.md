@@ -1,205 +1,270 @@
-## Core209: successful climb poses follow the completion cause
+## Core210 forward obstacle jumps — focused validation passed
 
-Build 209 is the latest verified source batch. Only successful top and vault
-completion select their corresponding finish clips. An abort during either
-phase retires the existing action. Held roots, cause-specific release velocity
-and uninterrupted phase timing remain in use.
+A separate forward head probe now selects the upward obstacle-jump variant
+when raised body clearance is free and no climb was admitted. It excludes
+pedestrian collision material and the local motor colliders. Launch preserves
+the normal vertical impulse, clears its initial horizontal push and uses the
+original local climb-jump clip. While that actual air association is active,
+a fixed-step upward force offsets part of normal gravity. Normal jump steering
+resumes afterward. Death and ordinary landing/relaunch do not retain the assist.
 
-Actual unchanged owners reproduce twenty wrong finish selections across thirty
-cases. Current first-completion snapshots pass all thirty cases, including ten
-successful controls at five display rates. The shared test carrier captures
-the actual completion clips; successful-case assertions and explicit abort
-controls replace the previous phase-only finish assumption. All six retained
-movement gates pass, and twelve static phase/root traces exactly match the
-accepted preceding build.
+The actual unchanged preceding owners reproduce forty differences across
+140 cases at five display rates and four headings. All140current cases pass,
+including original CLP selection, first launch motion, isolated physical force,
+death retirement and actual landing followed by a normal second jump. Authored
+beam removal after launch admission isolates force from later collision; it is
+an explicit test boundary. A first extended oracle omitted existing motor drag;
+its actual failure remains recorded. The corrected oracle retains that tested
+motor policy and all owner assertions, with tighter numerical tolerance.
 
-Both fresh SDK products and the uninterrupted current physics/audio/transport
-chain pass. A normal-SDK Simulator case climbs at original static geometry.
-The owned server reacts to an actual published stand-phase packet with a
-production equipment grant; normal native removal and reclimb/finish follow.
-The initial acknowledged spawn and reactive grant are explicit test boundaries.
-Saved captures are reviewed after all owned apps and services close, with
-installed resources and preferences preserved. Gear acknowledgements belong
-to the native self connection; the second protocol peer records position and
-action rows.
+The initial sixty-case unchanged-source witness separately reproduced twenty
+forward-launch differences. Pinned community classic-source task reconstruction
+supports the separate probe, clip and in-air force contracts; it is not an
+executed original-PC comparison. No force, mass/stat, exact blend or collision
+exception parity is inferred beyond the measured scope.
 
-The outgoing stand packet does not establish the native phase at grant arrival.
-The precise completion-tick pose is a separate CPU check; static app captures
-do not establish every intermediate GPU frame or a later safe landing. The
-pinned community classic-source reference separates abort association removal
-from successful finish selection. Exact original-PC fade/caller timing, grip
-and sole contact, shadows, materials, remaining resources and sandbox systems
-remain open. No rendered-browser, physical-device, campaign or1:1 claim.
-Original resources, raw evidence, reference source and private ancestry stay local.
+Six affected collision/climb/fixed-step/handoff/fall/original-launch gates pass. A separate
+actual native comparison produces identical motion, blends, states and sampled
+rig positions across12080frames in accepted209and current210. The old browser
+animation replay fails with the same launch-frame root-motion mismatch in both
+versions; those actual failures are preserved and are not counted as passes.
+The first private native-trace export also failed on a Set serialized directly
+to JSON; converting only that observer field to a sorted array allowed the
+actual comparison. Production animation and comparison assertions were retained.
 
-The old shared harness expected a successful clip from the last
-stand/vault phase even when the task aborted. Its positive check now belongs
-to known successful cases, while separate first-completion controls verify
-both success and abort behavior. Root, physical-tick and movement assertions
-remain active. The initial private witness wrapper's missing import failed
-before compilation and remains recorded separately; it is not pose evidence.
+The first full210source run stopped at an older display-timing test whose
+collision-record boundary lacked material metadata. Both actual SDK builds
+already passed with the real collision type. Only the missing test field is
+supplied; collision queries remain deliberately fatal in that presentation
+fixture, and all physical/display boundary assertions remain active. The
+actual failed run is preserved. Native inputs and SDK payloads must remain
+exact through this test-only follow-up, and a new uninterrupted source run
+remains required.
 
-## Core208: persistent equipment ownership retires climbing
+Animation-free fallback and special original collision/stat exceptions remain
+outside this gate. Both210SDKbuilds passed at the producing native checkpoint.
+The uninterrupted current full regression and normal210Appacceptance remain
+required; exact native/product checks bind reuse through this test-only follow-up. The preceding209fresh SDKs/full source and reviewed
+normal equipment interruption/removal/reclimb case pass; source-onlyPR47 is
+under CI. Grounded gear grip, sole planting, materials/shadows, remaining world
+resources, NPC/traffic/police systems, external-server coverage and retail/device
+fidelity remain open. No campaign or1:1claim. Original data and private evidence
+stay local.
 
-Build 208 is the latest verified source batch. A jetpack grant now retires
-an active climb from persistent equipment state, even when focus/input
-cancellation clears its queued drop. Ordinary cancelled Let go input keeps
-a valid hang; granting then revoking equipment before the physical tick does
-not invent a permanent drop. Normal climb release roots and velocities remain
-in use.
+## Core209 abort versus successful climb poses — focused checks passed
 
-Actual unchanged owners reproduce the missing retirement. Current selected
-native owners, original animation tracks and Rapier checks cover six actual
-climb phases and five display rates, with first-receiving-fixed-tick ownership
-observations. Separate retained release, climb, task-handoff, archived flight
-motion and flight-animation checks pass. A moved helper in the older flight
-replay is corrected without changing its numerical assertions.
+Climb exit presentation now reads the actual completion cause. Only successful
+top and vault exits select their corresponding finish clips. An abort during
+those phases retires the existing action instead of briefly selecting a
+successful finish. Held roots, release velocities and phase timing are retained.
 
-Both fresh SDK products and the uninterrupted current physics/audio/transport
-chain pass. A normal-SDK Simulator case uses ordinary touch menus to equip a
-jetpack while hanging at original static geometry, return to grounded control,
-remove the equipment and reclimb, pull up, finish and resume foot input.
-Actual equipment commands and self gear acknowledgements are observed on
-the native connection. A second protocol peer receives position publications. Saved captures are reviewed after every owned app and
-service closes, with installed resources and preferences held.
+An actual first-completion-tick gate reproduces twenty differences in unchanged
+208owners across thirty cases. All thirty current cases pass, including ten
+successful controls at five display rates. The shared harness captures the actual
+completion clip list; its old phase-only finish assumption is moved into explicit
+successful-case assertions and separate success/abort controls. Physical assertions
+remain in the shared frame path. All six retained equipment, release, climb, carrier,
+fall and handoff gates pass. Twelve uninterrupted static phase/root rows exactly
+match accepted208. New209SDKs, full current regression and normal209App checks
+remain pending.
 
-The exact grant/input-loss ordering is isolated by the CPU regression; the
-normal UI case is not a deterministic reproduction of that race. An authored
-initial acknowledged spawn remains a fixture boundary. Moving-handhold
-rendering, hand/sole placement, shadows, exact original-PC caller timing,
-remaining resources and sandbox systems remain open. No actual browser-renderer,
-physical-device, campaign or1:1 claim. Original data, raw evidence, community
-reference source and private Git ancestry stay local.
+The preceding208fresh SDKs, full1593-input chain and reviewed normal equipment/
+climb case pass. All thirteen raw captures are represented in four reviewed
+contacts, with five relevant full-resolution frames reviewed only after cleanup.
+Self gear acknowledgements are distinct from the second peer's position/action
+rows. The final foot-input image is falling off the roof, not a safe-landing
+acceptance. Source-only208publication is under PR46CI at this checkpoint.
 
-The first extended ownership fixture sampled after a whole second,
-allowing some tasks to finish naturally before the observation. That failed
-expectation remains recorded. A carrier observer now samples the first
-receiving physical tick; selected production bodies and ownership assertions
-remain unchanged. The old and current cases run independently. The initial
-moved-helper failure is also retained separately from its passing rerun.
+The pinned community classic-source reference separates abort association removal
+from successful finish selection. It is not an original-PC runtime observation.
+Exact blend/fade rates, every intermediate GPU frame, hand/sole contact, materials,
+shadows, remaining resources and sandbox systems remain open. No campaign,
+physical-device or1:1 claim. Original data, raw captures, reference source and
+private Git ancestry remain local.
 
-## Core207: climb release and fixed-tick foot handoff
+## Core208 equipment ownership — focused implementation, SDK validation pending
 
-Build 207 is the latest verified source batch. A finished climb now supplies
-its exit velocity once to the receiving foot physics tick while retaining
-the final held root on the completion tick. Ordinary abort and a missing
-owner clear horizontal motion; the timeout alone has its distinct backward
-impulse. Stand and vault exits retain their separate forward/downward motion.
-An abort no longer inherits generic carrier momentum.
+A jetpack grant is persistent physical state. Climbing now retires when that
+state is present, even if focus/input cancellation cleared the queued drop.
+Ordinary cancelled Let go input still leaves a hang intact; granting and
+revoking the gear before the physical tick does not invent a permanent drop.
 
-Actual preceding-source checks reproduce the release differences. Current
-native controller, animation, selected Renderer methods and Rapier checks
-cover five release causes, several headings and display rates, with separate
-timeout controls. Existing carrier, jump, fall and hit checks pass. Shared
-test carriers include the new optional release storage. A swim-effort replay
-now observes completion before charging the outgoing task; deliberately
-omitting that completion order is rejected by its unchanged budget checks.
+The initial actual preceding-source witness reproduces five differences at
+five display rates. The extended first-receiving-fixed-tick gate reproduces
+thirty differences across seventy cases and six actually reached animation
+phases. All seventy current cases pass. The first extended test sampled after
+one second and saw twenty differences because some tasks finished naturally;
+that actual failed expectation and its source remain preserved. An independent
+test-carrier observer now samples the receiving tick without changing selected
+production method bodies or relaxing the ownership assertion.
 
-Both fresh SDK products pass and remain byte-identical through subsequent
-test-only corrections. The complete current physics/audio/transport chain
-passes in one uninterrupted run. A normal-SDK Simulator case uses original
-static world collision and ordinary touch controls to hang, let go, land,
-reclimb, pull up and resume foot input. Saved captures are reviewed only after
-all owned apps and services close; installed resources and preferences remain
-intact. A second protocol peer observes the production position publications.
+The retained personal-flight replay first failed on a moved JavaScript helper;
+only its require path was corrected. All five retained actual climb/release/
+task-handoff and archived-flight checks pass, with all269native inputs held.
+New208SDKs, the full current chain and normal208App acceptance remain pending. The preceding
+207SDKs, full1590-input chain and scoped normal original-world climb case passed.
+All13saved captures were represented in four reviewed contacts; four relevant
+frames also received full-resolution review after every owned service closed.
 
-The initial acknowledged server spawn, CPU test inputs and protocol observer
-are explicit fixture boundaries. This is not an actual browser rendering or
-original-PC runtime comparison. Exact retail caller ordering, moving-handhold
-rendering, foot planting, remaining assets, AI and other sandbox systems remain
-open. No physical-device, campaign or 1:1 claim. Original game data, raw
-evidence, community reference source and private Git ancestry stay local.
+This does not establish actual flight dispatch in the new equipment fixture,
+retail caller timing, moving-handhold rendering, foot planting, complete resource
+or sandbox parity. No campaign, hardware or1:1 claim. Original resources, raw
+captures, reference source and private Git history remain local.
 
-Historical failures remain separate: an interrupted source run,
-missing optional storage in copied test carriers, moved helper paths and the
-outgoing-swim replay ordering. Those test corrections do not alter native
-gameplay or promote a failed run to acceptance. The successful source result
-is a new uninterrupted run of the final current tests.
+## Core207 test follow-up — current full validation pending
 
-## Core206: entity-relative native climb handholds
+Both fresh SDK products passed; native gameplay inputs remain identical to
+the producing207SDK checkpoint. The first source run was intentionally
+stopped after a focused compile confirmed missing shared harness storage.
+The next run found the same missing state in the separate swim-retirement
+fixture. Actual interrupted/failed records remain preserved. All affected
+literal Renderer-method consumers and four concrete harness definitions have
+now been reviewed; only missing test storage was supplied.
 
-Build 206 is the latest verified source batch. An admitted physical handhold
-now retains entity-local position and heading, follows the current pose and
-point velocity, and ends when its owner disappears. A vehicle's live entity
-can retain a replacement solver; a despawned/recreated vehicle ID or imported
-object generation cannot inherit its task. Heading stays continuous through
-the angle wrap. Static phase timing and the existing initial query policy
-are retained.
+Fixed motor, handoff, swim/audio, swim-retirement and aim checks pass. The
+previous effort replay assigned recovery to an outgoing swim owner after
+certain no-water completion. Its expectation now asks the actual reference
+controller to prove completion first. Numerical assertions and tolerances
+remain. The current replay passes and a controlled omission is rejected;
+that variant is neither a historical build nor retail evidence. The existing
+swim-retirement assertions independently retain the no-outgoing-recovery
+contract. The receiving foot budget is outside those isolated swim rows.
 
-Actual unchanged owners reproduce the moving/removal failures. Current native
-physics checks cover translation, rotation, point velocity, query-to-task
-resolver replacement and moving phase completion at several display rates.
-Static stand/vault phase traces exactly match the preceding controller.
-Separate real Renderer/scene checks exercise vehicle solver replacement and
-imported-object generation lifetime; retained jump admission checks pass.
+Exact native/build/dependency/menu/payload checks are required to retain the
+fresh SDK products through test-only corrections. A new uninterrupted current
+source chain and normal original-world climbing touch/capture acceptance
+remain required. No full parity claim.
 
-Both fresh SDK builds and the uninterrupted current physics/audio/transport
-chain pass. A normal-SDK Simulator case covers crouching, three jetpack cycles,
-ground handoff, an ordinary jump and subsequent walking. The exact compiled
-UI runner is reused with the actual SDK app. Captures are reviewed after every
-owned app and service closes, with installed resources and preferences held.
-This general input regression does not establish rendered moving-climb parity.
+## Core207 — climb release handoff (focused validation only)
 
-Already-admitted authored carriers are a fixture boundary. Original train,
-boat and surface eligibility, exact exit velocity/caller ordering, rendered
-foot planting and moving-handhold presentation remain open. Original-PC and
-physical-device fidelity, other resources and remaining sandbox systems are
-also incomplete. No campaign or 1:1 claim. Original resources, raw evidence,
-account data and private Git history stay local.
+The native task now supplies a cause-specific exit velocity: ordinary aborts
+clear horizontal carrier momentum, successful stand/vault finishes retain
+separate speeds, and an unsettled timeout alone pushes backward. The final
+held root remains published on the completion tick; the normal foot owner
+consumes its queued velocity on the first free fixed physics tick. Later
+physics ticks resume gravity. New climb tasks, vehicle/teleport resets,
+swimming and personal flight discard an inapplicable queued release.
 
-The initial completion oracle compared a pre-jump query and a later
-body tick; the logical-removal oracle could stop before a physical tick at
-high refresh rates. Those actual failed attempts remain recorded separately.
-The reference/tick observations were corrected without relaxing their native
-assertions. A separate classic-source review confirms that abort resets
-horizontal velocity, so generic carrier momentum must not be added to every
-release. Exit-velocity differences still require their own runtime witness.
+The unchanged previous owners reproduce nine release differences. Current
+actual Renderer/CLP/task/motor/Rapier checks pass 85 cases at five display
+rates and rotated ledges, including owner removal, death, stand/vault finish
+and timeout versus requested abort. Authored floor/finished-surface removal
+isolates velocity; it is not retail or drawn-world evidence. Existing actual
+climb/carrier/jump gates pass. The fall reference first failed before native
+compilation on an old helper location; that failure is preserved, and the
+helper path was corrected with gameplay assertions retained.
 
-## Core203–205: target admission, jump clearance and reload ownership
+Fresh SDKs, the complete current regression chain and normal Simulator
+acceptance are still required for 207. The classic source-level velocity
+contract is not an executed original-PC caller/timing comparison. Original
+eligibility, rendered moving-climb/foot contact, equipment presentation,
+hardware fidelity and remaining sandbox systems are incomplete. No 1:1 or
+campaign claim. Original data and raw/private evidence remain local.
 
-Build 205 is the latest verified source batch. Passive-player metadata stays
-independent of buffered movement. Living-target queries require positive
-current and displayed life and an on-foot role. Normal strikes exclude fallen
-bodies; ground strikes retain them. Rendering and radar keep the full roster.
+## Core206 carrier handholds — focused checks passed; app validation pending
 
-Native jump launch checks raised body clearance after testing an accepted
-climb. Blocked jumps do not enter airborne motion; both animated and fallback
-input paths use the check. Existing launch force and local animation timing
-are retained. The independent server no longer broadcasts temporary reload
-progress as a persistent status message. Inventory state and the action reply
-still report the real reload, while durable action notes and errors remain.
+Climbs bind a physical handhold in entity-local coordinates, follow its current
+pose and point velocity, and release a missing owner. Known vehicle solver
+replacement retains the exact live entity; a reused vehicle ID or imported
+object generation cannot inherit its task. Heading remains continuous across
+the angle wrap. Static phase timing and initial query policy are retained.
 
-Both fresh native SDK builds pass. A later presentation-test API correction
-changes only independent test scaffolding; exact native, build and dependency
-inputs establish that those SDK products remain current. The uninterrupted
-current physics/audio/transport chain passes. Real native physics and local
-animation fixtures cover jump clearance and climb precedence at multiple
-frame rates, with actual preceding-owner differences retained separately.
+The actual preceding owner reproduces nine moving/removal differences. Current
+physics checks pass forty scenarios, with twelve static phase traces exactly
+matching that owner, plus the real scene-lifetime and retained jump regressions.
+Two initial test-oracle failures are retained: completion compared a different
+query/tick, and a high-refresh display frame could contain no physical step.
+Their observations were corrected without weakening the native assertions.
+Fresh206SDKs, the complete current chain and normal206App checks remain pending.
+The preceding205SDKs, full chain and reviewed normal combat case pass.
 
-Retained normal-SDK actor cases cover join, reactions/fire, crouching and
-restoration. The new normal-control pistol/shotgun case covers aimed and hip
-fire, crouched hull claims, reload completion, grouped hits, actual target
-health loss and single ammunition/acknowledgement ownership. The previously
-observed persistent reload notice is checked in this run. Saved captures are
-reviewed after every owned app and service closes. The compiled UI runner is
-reused with the actual SDK app; no private menu constructor or binary state
-injection is used.
+This does not complete original climb admission, inherited drop momentum,
+rendered moving-handhold presentation or cross-client acceptance. Foot planting,
+world materials, remaining resources and sandbox systems remain open. No campaign,
+physical-device or original-PC runtime parity claim. Original data stays local.
 
-These results have explicit fixture boundaries: authored inventory, calibrated
-targets, compact vehicle hull rows and compatibility-state projections. Tracer
-submission does not prove GPU completion or audible effects. Original special
-jump exceptions, all climb surfaces, moving handholds, foot planting, ambient
-and police systems, remaining resources, external-server acceptance, device
-performance and original-PC fidelity remain open. No campaign or 1:1 claim.
-Original data, raw measurements, captures, accounts and private history stay
-local.
+## Core205 candidate: launch clearance and reload progress ownership
 
-Historical failures remain recorded separately. The preceding normal
-combat run exposed the stale reload status and stopped before its final
-checks. The first current source run then found a missing query declaration
-in a presentation-only test boundary. That boundary now rejects accidental
-geometry queries and delegates geometry acceptance to the actual-physics
-gate. Neither historical failure is relabelled as passing.
+The native launch path now checks overhead clearance after trying an accepted
+climb. The query uses the raised normal pedestrian body spheres and excludes
+the character's own colliders. It runs at the animation launch boundary; the
+existing launch speed, clip timing and motor response remain in use. The
+no-animation input branch uses the same clearance query.
+
+An actual normal-SDK combat test also found a completed shotgun reload still
+showing its earlier progress notice. The independent server now keeps reload
+progress in the inventory state and HTTP action reply instead of broadcasting
+a timeless duplicate socket note. Errors and ordinary action notices remain.
+
+The actual old/current server gate passes, and the native actual-owner matrix
+passes 39 current cases with 12 differences reproduced in unchanged old owners.
+These are focused source/physics results. New build 205 SDK builds, the full current
+regression chain and repeat normal app acceptance are pending. The failed build 204
+combat case is retained and has not been promoted to acceptance or published.
+
+Special original pedestrian collision exceptions, the forward climb-jump
+variant, complete floor/sole contact, remaining physics/AI/resources and
+original-PC runtime parity remain open. No 1:1 or complete-game claim.
+
+## Core204 living-target and fallen-body admission — focused checks passed
+
+Current living-target queries require positive current and displayed life,
+cleared passive state and an on-foot role. Ordinary targeting, instant/stream
+fallbacks and weapon effects use this query. Melee preserves fallen bodies
+for ground strikes and excludes them from normal strikes. Rendering and radar
+retain their full roster; vehicle body and seat queries retain their owners.
+
+The unchanged preceding owner reproduces127 differences across423 authored
+frames and a normal corpse strike. Its life identity already resets motion on
+death/revival. The first new harness incorrectly requires delayed health
+windows; that failure is preserved and the reset is unchanged. The corrected
+witness and all five current focused gates pass:3,325 packet/scene/query checks,
+ordinary resolution,253 shot checks,28 actual melee dispatch checks and156
+controller dispatch checks. Source-bound adapter analysis and16 controlled
+cases establish the separate living-target/fallen-body pools within that
+adapter; they do not establish retail execution.
+
+Fresh204SDK builds, the full current chain and normal204App checks remain
+pending. The preceding203fresh SDKs, full1,577-input physics/audio/transport
+chain and four normal Simulator cases pass. All30saved captures are reviewed
+after cleanup. Standing/crouched CPU minima are+0.0429821/-0.0293808m relative
+to sampled static floor. A real male01 raw/prepared rig pair and captured-blend
+replay reproduce both minima exactly and match all1,166 geometry points per
+pose using the same native pose code. Sole contact, independent original
+pose behavior, other models and retail/hardware fidelity remain unverified;
+no global height correction or1:1 claim follows from these measurements.
+
+## Core203 passive-player interaction admission — validation in progress
+
+Remote player rows now retain the protocol's strict numeric passive flag.
+The renderer reads protection from the latest row while preserving buffered
+movement and visible actor state, including duplicate motion timestamps.
+Ordinary shot resolution, instant/stream targeting and weapon-effect queries
+exclude protected living targets. Melee separately preserves fallen bodies
+for ground strikes. Rendering, radar and actor fire keep the full visible roster. The independent server publishes its authoritative flag.
+
+Actual preceding-source packet/resolver and isolated server-row witnesses
+reproduce the missing protection. Current focused server, motion, ordinary
+resolver, shot emission, melee, armour and occurrence checks pass. A real
+native HTTP/WebSocket client and browser-style second protocol peer observe
+normal server passive actions off/on/off with position and vitals preserved.
+Initial test-carrier compile and missing-placement-owner failures are retained;
+the corrected carrier supplies an explicit headless placement owner without
+weakening production admission. Native SDKs, the complete current chain and
+rendered application checks for this batch remain pending. A later review
+found that the initial shared filter also excluded protected corpses. The
+actual packet/scene/melee witness reproduces that regression, and the corrected
+query passes both rendered-state and no-renderer fallback regressions. The
+in-progress source run was intentionally stopped for this correction; new
+SDK builds and a complete current source run are required.
+
+This is passive-metadata and interaction admission, not complete protection.
+Spawn shields, timed ghost lists, race exclusions, vehicle collider/occupant
+protection and actor fire contagion remain open. The preceding build's three
+jetpack cycles return to foot jump/walk without observed published half-turns;
+stills cannot establish every rendered transition. Jetpack grip posture and
+crouched foot contact need stronger original/rig comparison before adjustment.
+No original-PC, external-server or 1:1 accuracy claim. No story campaign.
 
 # Core gameplay audit journal
 

@@ -15,10 +15,15 @@ p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--negative-root',type=Path)
 p.add_argument('--owned-library',type=Path)
 args=p.parse_args()
-os.setpriority(os.PRIO_PROCESS,0,15)
+try:
+    os.setpriority(os.PRIO_PROCESS,0,15)
+except PermissionError:
+    pass  # Some host sandboxes disallow renicing even the current process.
 out=ROOT/'local-only/research/landing-gait-124';out.mkdir(parents=True,exist_ok=True)
 names=['NativeSkeletalActor','NativeGunAnimation','NativeSwimAnimation','NativeFlightAnimation','NativeFootAnimation']
 paths=[ROOT/'ios/App'/(name+'.swift') for name in names]+[Path(__file__).resolve(),ROOT/'tests/movement/smoke_native_landing_gait.swift']
+sprint=ROOT/'ios/App/NativeSprintController.swift'
+paths.append(sprint)
 if args.owned_library:paths.append(args.owned_library.resolve())
 if args.negative_root:paths.append(args.negative_root.resolve()/'ios/App/NativeFootAnimation.swift')
 before={str(v):hashlib.sha256(v.read_bytes()).hexdigest() for v in paths}
@@ -37,10 +42,10 @@ with tempfile.TemporaryDirectory(prefix='gate-',dir=out) as directory:
         observer='\n    var gateHasMovementAction:Bool { action != nil }'
         observed=original.replace(marker,marker+observer)
         assert observed.replace(observer,'')==original
-        text=common+'\n'+observed+'\n'+harness
+        text=common+'\n'+sprint.read_text()+'\n'+observed+'\n'+harness
         generated=work/(label+'.swift');generated.write_text(text);binary=work/label
         start=time.monotonic()
-        compile=subprocess.run(['xcrun','swiftc','-O','-whole-module-optimization','-num-threads','1','-module-cache-path',str(out/'modules'),str(generated),'-o',str(binary)],capture_output=True,text=True,timeout=240)
+        compile=subprocess.run(['xcrun','swiftc',*(['-D','INSTALLED_LANDING_CONTACT'] if label=='current' else []),'-Onone','-whole-module-optimization','-num-threads','1','-module-cache-path',str(out/'modules'),str(generated),'-o',str(binary)],capture_output=True,text=True,timeout=240)
         (out/(label+'-compile.log')).write_text(compile.stdout+compile.stderr)
         if compile.returncode:print((compile.stdout+compile.stderr)[-12000:],flush=True)
         assert compile.returncode==0,'Compilation failed; retained separately, not an accepted historical negative'

@@ -30,6 +30,7 @@ final class NativeFlightDynamics {
     private(set) var nozzle=0.0
     private(set) var throttle=0.0
     private var propeller=0.0,pitchInput=0.0,rollInput=0.0,yawInput=0.0
+    private var engineRunning = true
     var turning:Double { kind=="heli" ? rotor:propeller }
     var drag:Double { kind=="plane" && gearUp ? parameters.gearUpR:1 }
     init(parameters:Parameters,kind:String,rearExtent:Double,jets:Bool=false,hover:Bool=false) {
@@ -37,6 +38,10 @@ final class NativeFlightDynamics {
         nozzle=jets ? 5000:0
     }
     func setGear(_ value:Bool) { gearUp=value }
+    func restoreNozzle(_ value: Double) {
+        guard jets, value.isFinite, (0...5000).contains(value) else { return }
+        nozzle = value
+    }
     func setTurning(_ value:Double) {
         if kind=="heli" { rotor=Self.clamp(value,0,0.22) }
         else { propeller=Self.clamp(value,0,0.34) }
@@ -133,18 +138,21 @@ final class NativeFlightDynamics {
                 power *= max(0,1-(falloff<0 ? 3*pow(speed+falloff,2):0.65*pow(speed-falloff,2)))
             }
         }
+        if !engineRunning { power = 0 }
         body.move += (direction ?? body.forward)*(0.008*power*step)
         let side = -simd_dot(body.move,body.right)
         body.move += body.right*(e.sideSlip*side*abs(side)*step)
         let rear=body.forward*rearExtent,tailSpeed=body.speed(at:rear),tailSide = -simd_dot(tailSpeed,body.right)
         let steeringSpeed=hover ? (speed>0 ? max(speed,power):min(speed,power)):speed
-        body.pushTurn(body.right*((e.yawStab*tailSide*abs(tailSide)+e.yaw*yaw*steeringSpeed)*body.turnMass*step),at:rear)
+        let yawImpulse:Double = (e.yawStab*tailSide*abs(tailSide)+e.yaw*yaw*steeringSpeed)*body.turnMass*step
+        body.pushTurn(body.right*yawImpulse,at:rear)
         body.torque(body.right,roll*e.roll*speed*step,at:body.up)
         var horizon=V(-body.forward.z,0,body.forward.x);if body.up.y<=0 { horizon = -horizon }
         let stabilization=e.rollStab*(body.right.y>0 ? -1.0:1)*(1-simd_dot(body.right,horizon))*(1-abs(body.forward.y))*(direction != nil ? 0.5:1)
         body.torque(body.right,stabilization*step,at:body.up)
         let tailVertical = -simd_dot(tailSpeed,body.up)
-        body.pushTurn(body.up*((e.pitchStab*tailVertical*abs(tailVertical)+e.pitch*pitch*speed)*body.turnMass*step),at:rear)
+        let pitchImpulse:Double = (e.pitchStab*tailVertical*abs(tailVertical)+e.pitch*pitch*speed)*body.turnMass*step
+        body.pushTurn(body.up*pitchImpulse,at:rear)
         let vertical=simd_dot(body.move,body.up)/max(0.01,simd_length(body.move))
         let form=e.formLift*(gearUp ? 1:e.gearDownL)
         let attack=direction != nil ? -asin(Self.clamp(vertical,-1,1)):-vertical
@@ -154,37 +162,48 @@ final class NativeFlightDynamics {
         var local=body.quaternion.conjugate.act(body.turn);let rollSpeed = -local.z
         local=V(local.x*resistance[0],local.y*resistance[2],local.z)
         body.turn=body.quaternion.act(local)
-        body.turn += body.forward*(rollSpeed/(e.speedRes[1]*rollSpeed*rollSpeed+1)*resistance[1]-rollSpeed)
+        let rollDamping:Double = rollSpeed/(e.speedRes[1]*rollSpeed*rollSpeed+1)*resistance[1]-rollSpeed
+        body.turn += body.forward*rollDamping
         let moveLength=simd_length(body.move),turnLength=simd_length(body.turn)
         if moveLength>1.5 { body.move *= 1.5/moveLength };if turnLength>0.2 { body.turn *= 0.2/turnLength }
     }
     func step(_ body:NativeVehicleForces,input:NativeVehicleDynamics.Input,step:Double) {
+        engineRunning = input.engineRunning
         if jets { nozzle=Self.clamp(nozzle+input.jets*25*step,0,5000) }
-        throttle=input.nobody ? 0:Self.clamp(input.throttle,-1,1)
+        throttle=input.nobody || !engineRunning ? 0:Self.clamp(input.throttle,-1,1)
         let share=min(1,0.2*step)
         pitchInput += (Self.clamp(input.pitch,-1,1)-pitchInput)*share
         rollInput += (Self.clamp(input.roll,-1,1)-rollInput)*share
         yawInput += (Self.clamp(input.yaw,-1,1)-yawInput)*share
         var controls=input;controls.pitch=pitchInput;controls.roll=rollInput;controls.yaw=yawInput
+        if !engineRunning { controls.throttle = 0 }
         if jets {
-            let target=input.nobody ? 0:0.22*(0.45+0.55*max(0,controls.throttle))
+            let target=input.nobody || !engineRunning ? 0:0.22*(0.45+0.55*max(0,controls.throttle))
             rotor += Self.clamp(target-rotor,-0.004*step,0.004*step)
             if input.nobody { propeller=stopTurning(propeller,step);return }
+            if !engineRunning {
+                propeller=stopTurning(propeller,step)
+                if nozzle<=3000 {
+                    let angle=nozzle/5000*(Double.pi/2),direction=body.up*sin(angle)+body.forward*cos(angle)
+                    plane(body,controls,step,direction:direction)
+                }
+                return
+            }
             let gas=Self.clamp(controls.throttle,-1,1)
             propeller += (0.18+gas*(gas>0 ? 0.34-0.18:0.18-0.05)-propeller)*min(1,0.01*step)
             let angle=nozzle/5000*(Double.pi/2),direction=body.up*sin(angle)+body.forward*cos(angle)
             if nozzle>3000 { helicopter(body,controls,step,direction:direction) }
             else { plane(body,controls,step,direction:direction) }
         } else if kind=="heli" {
-            if input.nobody { rotor=stopTurning(rotor,step);return }
+            if input.nobody || !engineRunning { rotor=stopTurning(rotor,step);return }
             if rotor<0.22 { rotor=min(0.22,rotor+0.001*step) }
             let moving=abs(body.move.x)>0.02 || abs(body.move.y)>0.02 || abs(body.move.z)>0.02
             if rotor>0.15 && (body.wheels<4 || controls.throttle>0 || moving) { helicopter(body,controls,step) }
         } else {
-            let target=0.22*(0.45+0.55*max(0,controls.throttle))
+            let target=engineRunning ? 0.22*(0.45+0.55*max(0,controls.throttle)):0
             rotor += Self.clamp(target-rotor,-0.004*step,0.004*step)
             let gas=Self.clamp(controls.throttle,-1,1)
-            if input.nobody { propeller=stopTurning(propeller,step) }
+            if input.nobody || !engineRunning { propeller=stopTurning(propeller,step) }
             else { propeller += (0.18+gas*(gas>0 ? 0.34-0.18:0.18-0.05)-propeller)*min(1,0.01*step) }
             plane(body,controls,step)
         }

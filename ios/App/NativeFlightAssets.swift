@@ -12,6 +12,9 @@ struct NativeFlightAssets: Decodable {
     var draws:[Draw]
     var skinned:Bool
     func jetPose(_ jet:NativeFlightAnimation.Jet)->[simd_float4x4] {
+        Self.jetPose(jet, nodes: nodes)
+    }
+    static func jetPose(_ jet: NativeFlightAnimation.Jet, nodes: [Node]) -> [simd_float4x4] {
         var result:[simd_float4x4]=[]
         for (index,node)in nodes.enumerated() {
             guard node.matrix.count==16,node.parent<index,node.parent>=(-1) else{return []}

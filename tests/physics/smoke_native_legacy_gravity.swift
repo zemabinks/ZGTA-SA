@@ -9,7 +9,7 @@ private func check(_ v:Bool,_ label:String)throws {checks+=1;if !v{throw Failed.
 private func near(_ a:Double,_ b:Double,_ tolerance:Double,_ label:String)throws {
     try check(a.isFinite && b.isFinite && abs(a-b)<=tolerance,"\(label): \(a), expected \(b)")
 }
-private struct CameraFrame {var source=SIMD3<Float>.zero,target=SIMD3<Float>(0,1,0)}
+private struct CameraFrame {var source=SIMD3<Float>.zero,target=SIMD3<Float>(0,1,0),up=SIMD3<Float>(0,0,1)}
 private struct FollowCameraBoundary {
     var resets=0
     mutating func resetFoot(heading:Float,pitch:Float){resets+=1}
@@ -18,11 +18,16 @@ private struct FollowCameraBoundary {
 private final class RendererOwner {
     let groundVehicle:NativeGroundVehicle?=NativeGroundVehicle()
     var legacyGravity:Float?,legacyCameraSample:NativeSAMPGameCamera.Sample?,gameCameraFrame:CameraFrame?
+    var pendingLegacyVehicleMotion:(id:String,linear:SIMD3<Float>?,angular:SIMD3<Float>?)?
     var legacyGameCamera=NativeSAMPGameCamera(),gameCamera=FollowCameraBoundary()
     var actorHeading:Float=0,cameraPitch:Float=0,legacyCameraSubject:NativeSAMPGameCamera.Subject?
     var legacySpectatorAccumulator=0.0,status=[String]()
     var onStatus:((String)->Void)?
     init(){onStatus={[weak self] in self?.status.append($0)}}
+    // Non-gravity vehicle commands are outside this isolated force-context carrier.
+    func receiveLegacyVehiclePosition(_ id:UInt16,root:SIMD3<Float>){}
+    func receiveLegacyVehicleHeading(_ id:UInt16,heading:Float){}
+    func receiveLegacyVehicleVelocity(_ value:SIMD3<Float>,angular:Bool){}
     // ACTUAL_RECEIVE_LEGACY_GAMEPLAY
 }
 private final class FloorQueryBoundary {

@@ -33,6 +33,11 @@ python3 host.py doctor
 python3 host.py serve
 ```
 
+For players to reconnect while swimming near shore in the native or browser client, pass
+`--water-data "/path/to/GTA San Andreas/data/water.dat"` to `python3 host.py serve`.
+You can also pass the native ISO installation’s `installed-lae-section-v1.zgta` receipt.
+The server reads its verified header locally. Swimming guests reconnect where the original water and the installed collision cells agree. The server also uses the original water heights and depth flags for underwater breathing.
+
 Open `http://127.0.0.1:8766/`. Setup resumes existing downloads. Unavailable
 source URLs are recorded under `local-only/`; an updated publisher bundle may
 require corresponding extractor updates. Setup stops if a required catalog
@@ -100,6 +105,21 @@ No domain or tunnel account is needed for LAN hosting. The original Mac's
 internet routing and a live public domain have not been configured or tested.
 
 ## Native iOS clients
+
+To host the original-ISO walking section, use the East Los Santos spawn preset:
+
+```sh
+ZGTA_SPAWN_REGION=east-los-santos python3 host.py serve --bind 0.0.0.0 --host 192.168.1.20:8766
+```
+
+Replace the address with your host's LAN address. New browser and native guests
+spawn on the same East Los Santos road. A returning player keeps their supported
+saved server position. On iOS, enter this server address under **Multiplayer**
+and choose **Join Hosted East Los Santos**. The app reads the installed terrain,
+collision and walking character from its local ISO installation. It can render
+on-foot guests using installed skin 7. Other character and vehicle artwork needs
+additional local resources. A server placement outside the installed ground
+returns the client to the section screen. The default host spawn is Pershing Square.
 
 Create a Python environment for converters and optional owner-supplied radio:
 

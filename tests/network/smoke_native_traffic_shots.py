@@ -10,6 +10,8 @@ def main():
     out=ROOT/'local-only/research/traffic-shots-169'/str(time.time_ns());out.mkdir(parents=True)
     names=['NativeAmbientPedestrianProtocol','NativeAmbientPedestrianPaths','NativeAmbientTrafficProtocol','NativeAmbientTrafficRoads','NativeAmbientTraffic','NativeAmbientTrafficMotion','NativeAmbientTrafficPresentation','NativeAmbientTrafficScene','NativeTrafficShotSource','NativeOrdinaryShot','NativeShotTracers','NativeParticleEffects','NativeOrdinaryShotEffects','NativeVehicleAudioDynamics','NativeShotAudioPlan','NativeAudioPanSweep','NativeBulletPass']
     sources=[ROOT/'ios/App'/(name+'.swift')for name in names]+[Path(__file__).with_suffix('.swift')]
+    sources += [ROOT/'ios/App/NativeOriginalPathQuery.swift',
+              ROOT/'native-installer/swift/NativeOriginalZoneInitialization.swift']
     inputs=[*sources,Path(__file__).resolve()];frozen={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in inputs}
     report=dict(status='PREPARED',sourceHashes=frozen,scope='Complete production typed traffic scene/receiver/origin helper; authored roads, cars and optional holder callback. No renderer, original poses, audio playback, damage, sockets or retail claim.')
     def save():

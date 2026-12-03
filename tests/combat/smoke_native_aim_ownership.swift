@@ -44,7 +44,7 @@ final class Renderer {
     // renderer camera call with this supplied presentation input.
     var footPresentationPosition=SIMD3<Float>.zero
     var currentFootVelocity=SIMD3<Double>.zero
-    var meleeGuardHeld=false,meleeBlockHeld=false,vehicleLights=false,canNativeFootMeleeGuard=false
+    var meleeGuardHeld=false,meleeBlockHeld=false,vehicleLights=false,canNativeFootMeleeTarget=false
     var vehicleKind="car",hasLandingGear=false,hasJetNozzle=false,hasVehicleWorkingControls=false,vehicleWorkingIsTow=false,canUnhitchVehicle=false
     var wearingJetpack:Bool {personalFlight.worn}
     var motionScenario:(()->Void)?
@@ -72,7 +72,7 @@ final class Renderer {
         // ACTUAL_CHUTE_ENTRY
     }
     func enterClimb()->Bool {beginClimb(state:.init(),extended:false)}
-    func startFlight() {
+    func startFlight(state: NativeCharacterController.Output = .init()) {
         personalFlight.wear(true);personalFlight.steer(up:true)
         // ACTUAL_TAKEOFF
         // ACTUAL_FLIGHT_AIM_GATE
@@ -90,12 +90,13 @@ final class Renderer {
         // ACTUAL_CAMERA_CALL
         return gameCameraFrame!
     }
-    func move(forward:Float,sideways:Float,turn:Float,delta:Float,running:Bool,lookVertical:Float,lift:Float){motionScenario?()}
+    func move(forward:Float,sideways:Float,turn:Float,delta:Float,running:Bool,lookVertical:Float,lift:Float,roadPedals:SIMD2<UInt8>?=nil,surfaceSwimStick:Bool=false){motionScenario?()}
 }
 final class Owner {
     var renderer:Renderer?
     var aiming=false,usingPistol=true,usingMelee=false,currentVehicle:Int?,touchMeleeGuard=false,lastGamepadAim=false
     var acceptsHeldInput=true
+    var jetpackTouchControls=false
     var heldKeys=Set<RawKey>()
     let network=Network()
     var weapons=Weapon()
@@ -105,17 +106,19 @@ final class Owner {
         // ACTUAL_GVC_BINDING
     }
     // GVC_METHODS
-    func poll(held:Bool,keyboardHeld:Bool=false,allowed:Bool=true,acceptsInput:Bool=true) {
+    func poll(held:Bool,keyboardHeld:Bool=false,allowed:Bool=true,acceptsInput:Bool=true,handbrakePressed:Bool=false) {
         let controller:Pad?=Pad(leftTrigger:Trigger(isPressed:held)),controllerAllowed=allowed
         heldKeys=keyboardHeld ? [RawKey(rawValue:NativeGameBindings.Key.caps.rawValue)]:[]
         let context=bindingContext
         let keyboard=NativeGameBindings.keyboard(Set(heldKeys.map(\.rawValue)),context:context)
-        let handbrakePressed=false,gamepadJumping=false,firePressed=false,gamepadAttacking=false
+        let gamepadJumping=false,firePressed=false,gamepadAttacking=false
         // ACTUAL_POLL
     }
     func moveSlices(_ steps:[Double]) {
         let timing=NativeGameFrameClock.Frame(delta:steps.reduce(0,+),steps:steps,discontinuity:false)
         let forward:Float=0,sideways:Float=0,steering:Float=0,lookVertical:Float=0,lift:Float=0,running=false
+        let roadPedals: SIMD2<UInt8>? = nil
+        let surfaceSwimStick = false
         // ACTUAL_MOVES
     }
 }
@@ -141,6 +144,17 @@ if historicalFlight {
     fputs("Historical source did not reproduce incompatible flight aim\n",stderr);exit(1)
 }
 let presented=try Renderer(),samePresentation=try Renderer()
+do {
+    let renderer=try Renderer(), owner=Owner(renderer)
+    owner.usingMelee=true
+    owner.touchMeleeGuard=true
+    renderer.canNativeFootMeleeTarget=true
+    owner.poll(held:false,handbrakePressed:true)
+    check(renderer.meleeBlockHeld,"On-foot guard lost its touch block")
+    owner.jetpackTouchControls=true
+    owner.poll(held:false,handbrakePressed:true)
+    check(!renderer.meleeBlockHeld,"The jetpack brake also blocked a melee attack")
+}
 presented.camera=SIMD3(700,800,50);presented.footPresentationPosition=SIMD3(10,20,3)
 samePresentation.camera=presented.footPresentationPosition;samePresentation.footPresentationPosition=presented.footPresentationPosition
 presented.aiming=true;samePresentation.aiming=true

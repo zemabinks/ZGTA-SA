@@ -39,12 +39,20 @@ final class NativeLocalRadioProvider:NativeRadioWindowSource {
     private var store:NativeRawResourceStore?
     private var catalogue:Catalogue?
     private var packs:[String:Pack]=[:],decoders:[String:Decoder]=[:]
+    private var timelineGeneration: String?
+    private var originalTimelines: [Int: NativeOriginalRadioTimeline] = [:]
     private var used:UInt64=0
     private var pending:UUID?
     private var preparations=0,windows=0
 
     init(storeFactory:@escaping()->NativeRawResourceStore={NativeRawResourceStore.shared}) {
         self.storeFactory=storeFactory
+    }
+    static func forInstalledGameplay() -> NativeLocalRadioProvider {
+        NativeLocalRadioProvider(storeFactory:{
+            let selected=NativeRawResourceStore.originalRadio, state=selected.snapshot
+            return state.sourceID != nil || !state.issues.isEmpty ? selected : .shared
+        })
     }
     deinit {
         requests.values.forEach{$0.cancel()}
@@ -112,7 +120,7 @@ final class NativeLocalRadioProvider:NativeRadioWindowSource {
         worker.async{[self] in
             guard valid(token)else{return}
             catalogue=nil;lock.lock();publicIDs=[];lock.unlock()
-            let source=store ?? storeFactory();store=source
+            let source=storeFactory();store=source
             let snapshot=source.snapshot
             if snapshot.sourceID==nil {
                 deliver(snapshot.issues.isEmpty ? .success(.absent):.failure(Failure.invalidCatalogue),token:token,completion:completion)
@@ -189,6 +197,58 @@ final class NativeLocalRadioProvider:NativeRadioWindowSource {
             }
         }
         track(request,id:id,token:token)
+    }
+    /// Prepare only the current station. The retained decoded frame counts
+    /// belong to the same immutable generation as all subsequent PCM reads.
+    func originalTimeline(station: Int, completion: @escaping (Result<NativeOriginalRadioTimeline,Error>)->Void) {
+        let token = current()
+        worker.async { [self] in
+            guard valid(token) else { return }
+            guard let catalogue, let store, catalogue.archive.stations.indices.contains(station),
+                  let packName = catalogue.archive.stations[station].first?.pack, let item = catalogue.resources[packName] else {
+                deliver(.failure(Failure.unavailable),token:token,completion:completion); return
+            }
+            if timelineGeneration != catalogue.receipt.generationID {
+                originalTimelines.removeAll()
+                timelineGeneration = catalogue.receipt.generationID
+            }
+            if let cached = originalTimelines[station] { deliver(.success(cached),token:token,completion:completion); return }
+            let requestID = UUID()
+            guard reserveRequest(requestID,token:token) else { return }
+            let request = store.acquireLocalFile(path:item.path,matching:catalogue.receipt,maximumBytes:item.bytes) { [weak self] result in
+                guard let self else { if case .success(let lease) = result { lease.close() }; return }
+                self.untrack(requestID)
+                self.worker.async { [self] in
+                    let prepared = Result { () throws -> NativeOriginalRadioTimeline in
+                        let lease = try result.get()
+                        var retained = false
+                        defer { if !retained { lease.close() } }
+                        let descriptor = try lease.duplicateFileDescriptor()
+                        defer { descriptor.close() }
+                        let timeline: NativeOriginalRadioTimeline = try descriptor.withFileDescriptor { fd in
+                            let rows = try catalogue.archive.stations[station].map { record -> (Int,Int) in
+                                guard self.valid(token) else { throw Failure.cancelled }
+                                return (record.id, try NativeOriginalRadioTimeline.frameCount(in:record,descriptor:fd))
+                            }
+                            return try .init(station:station,recordings:rows)
+                        }
+                        // Playback immediately requests this same verified pack.
+                        // Retain it when a free lease slot exists to avoid a second
+                        // hash of up to a full station before the first sound.
+                        if self.valid(token), self.packs.count < 2, self.packs[packName] == nil {
+                            self.used &+= 1
+                            self.packs[packName] = Pack(lease:lease,used:self.used)
+                            retained = true
+                        }
+                        return timeline
+                    }
+                    guard self.valid(token) else { return }
+                    if case .success(let value) = prepared { self.originalTimelines[station] = value }
+                    self.deliver(prepared,token:token,completion:completion)
+                }
+            }
+            track(request,id:requestID,token:token)
+        }
     }
     func read(id:Int,offset:Int,frames:Int,completion:@escaping(Result<NativeRadioPCMWindow,Error>)->Void) {
         let ticket=UUID()

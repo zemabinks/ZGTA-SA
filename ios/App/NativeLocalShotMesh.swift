@@ -90,7 +90,7 @@ final class NativeLocalShotMesh {
                     for entry in node.start..<node.start+node.count {
                         let triangle=order[entry]
                         guard let distance=Self.triangle(origin:origin,direction:direction,a:vertex(triangle),b:vertex(triangle+1),c:vertex(triangle+2),side:surface.side),
-                              distance<=ray.range,result == nil || distance<nearest else{continue}
+                              distance>=ray.minimum,distance<=ray.range,result == nil || distance<nearest else{continue}
                         nearest=distance;result=Hit(distance:distance,transparent:surface.transparent && surface.opacity<1,surface:index)
                     }
                 }else{stack.append(node.right);stack.append(node.left)}

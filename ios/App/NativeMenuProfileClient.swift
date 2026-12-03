@@ -51,13 +51,18 @@ final class NativeMenuProfileClient {
     }
     private let server: ServerAddress
     private let session: URLSession
+    private let cookieStorage: HTTPCookieStorage?
+    private let keepsGuestIdentity: Bool
     private var tasks: [UUID: URLSessionDataTask] = [:]
     private var generation: UInt64 = 0
     private var cookies: [HTTPCookie] = []
     private var restored = false
 
-    init(server: ServerAddress, configuration: URLSessionConfiguration = .ephemeral) {
+    init(server: ServerAddress, isolatedSession: URLSession? = nil,
+         configuration: URLSessionConfiguration = .ephemeral) {
         self.server = server
+        keepsGuestIdentity = isolatedSession == nil
+        cookieStorage = isolatedSession == nil ? .shared : isolatedSession?.configuration.httpCookieStorage
         let config = configuration.copy() as! URLSessionConfiguration
         config.httpCookieStorage = nil
         config.httpShouldSetCookies = false
@@ -105,7 +110,7 @@ final class NativeMenuProfileClient {
     func loadServerInfo(_ completion: @escaping (Result<ServerInfo, Failure>) -> Void) {
         cancelPendingRequests()
         let token = generation
-        let publicCookies = (HTTPCookieStorage.shared.cookies(for: server.url) ?? []).filter { $0.name != "zgta_local" }
+        let publicCookies = (cookieStorage?.cookies(for: server.url) ?? []).filter { $0.name != "zgta_local" }
         request(path: "api/local/status", cookies: publicCookies, generation: token) { result in
             completion(result.flatMap(Self.serverInfo))
         }
@@ -138,8 +143,8 @@ final class NativeMenuProfileClient {
 
     private func restoreCookies() {
         if !restored {
-            LocalGuestSession.restore(for:server)
-            cookies=HTTPCookieStorage.shared.cookies(for:server.url) ?? []
+            if keepsGuestIdentity { LocalGuestSession.restore(for:server) }
+            cookies=cookieStorage?.cookies(for:server.url) ?? []
             restored=true
         }
     }
@@ -200,7 +205,7 @@ final class NativeMenuProfileClient {
                     let received=HTTPCookie.cookies(withResponseHeaderFields:fields,for:self.server.url)
                     guard let access=received.first(where:{$0.name=="zgta_access"}) else{completion(.failure(.invalidResponse));return}
                     self.cookies.removeAll{$0.name=="zgta_access"};self.cookies.append(access)
-                    HTTPCookieStorage.shared.setCookie(access)
+                    self.cookieStorage?.setCookie(access)
                 }
                 if rememberIdentity {
                     guard json["local"] as? Bool == true, json["loggedIn"] as? Bool == true,
@@ -218,8 +223,8 @@ final class NativeMenuProfileClient {
                     }
                     self.cookies.removeAll { $0.name == "zgta_local" }
                     self.cookies.append(guest)
-                    HTTPCookieStorage.shared.setCookie(guest)
-                    LocalGuestSession.remember(http, for: self.server)
+                    self.cookieStorage?.setCookie(guest)
+                    if self.keepsGuestIdentity { LocalGuestSession.remember(http, for: self.server) }
                 }
                 completion(.success(json))
             }

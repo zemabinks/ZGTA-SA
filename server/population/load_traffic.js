@@ -17,7 +17,7 @@ module.exports=function loadTraffic(root,dependencies){
  if(!hashes||typeof hashes!=='object'||Array.isArray(hashes)||Object.keys(hashes).length<4||Object.keys(hashes).length>216||
     !['game/native/models/index.json','game/native/vehicles.physics.json','game/world/roads.bin'].every(name=>Object.hasOwn(hashes,name)))throw Error('Traffic source identities');
  for(const [name,hash]of Object.entries(hashes)){
-  if(!/^game\/(?:world\/roads\.bin|native\/(?:vehicles\.physics\.json|models\/(?:index\.json|[a-zA-Z0-9_]{1,32}\.rig\.json)))$/.test(name)||
+  if(!/^game\/(?:world\/roads\.bin|native\/(?:riders\.json|vehicles\.physics\.json|models\/(?:index\.json|[a-zA-Z0-9_]{1,32}\.rig\.json)))$/.test(name)||
      typeof hash!=='string'||!/^[a-f0-9]{64}$/.test(hash))throw Error('Traffic source identity path/hash');
   const bytes=read(path.join(root,'local-only/site',name),name.endsWith('vehicles.physics.json')?64*1048576:16*1048576);
   if(crypto.createHash('sha256').update(bytes).digest('hex')!==hash)throw Error('Prepared traffic source changed; prepare a new matching profile');
@@ -38,6 +38,17 @@ module.exports=function loadTraffic(root,dependencies){
  }
  if(!Array.isArray(config.models)||!config.models.length||config.models.length>212)throw Error('Traffic model selection budget');
  const models=config.models.map(model=>{
+  if(model.driverExit!==undefined){
+   const exit=model.driverExit;
+   const valid=path=>path && Array.isArray(path.offset) && path.offset.length===2 &&
+      path.offset.every(n=>Number.isFinite(n)&&Math.abs(n)<=12) &&
+      Number.isFinite(path.duration)&&path.duration>0&&path.duration<=10 &&
+      Number.isFinite(path.opening)&&path.opening>=0&&path.opening<=5 &&
+      Number.isFinite(path.recovery)&&path.recovery>0&&path.recovery<=8;
+   if(!Object.hasOwn(hashes,'game/native/riders.json') || !/^[a-f0-9]{64}$/.test(config.driverIFPSHA256??'') ||
+      !valid(exit) || (exit.right!==undefined && !valid(exit.right)))
+    throw Error('Traffic driver exit source or trajectory');
+  }
   const shape=vehicleDimensions.find(d=>d.id===model.id);
   if(!shape||Math.abs(model.width-shape.width)>1e-6||Math.abs(model.length-shape.length)>1e-6)throw Error('Traffic model bounds do not match prepared source');
   const row=physics.models[String(model.id)],name=index.vehicles[String(model.id)];
@@ -55,5 +66,7 @@ module.exports=function loadTraffic(root,dependencies){
   return {...model,centre:shape.centre};
  });
  const graph=new TrafficRoads(read(path.join(root,'local-only/site/game/world/roads.bin'),8*1048576),config.roadsCRC32);
- return new Traffic({graph,models,vehicleDimensions,maximum:config.maximum??32,perObserver:config.perObserver??6,...dependencies});
+ const occupantFile=['traffic','site'].map(directory=>path.join(root,'local-only',directory,'game/native/traffic-occupants.json')).find(file=>fs.existsSync(file));
+ const occupants=occupantFile?JSON.parse(read(occupantFile,65536)):null;
+ return new Traffic({graph,models,vehicleDimensions,occupants,maximum:config.maximum??32,perObserver:config.perObserver??6,...dependencies});
 };

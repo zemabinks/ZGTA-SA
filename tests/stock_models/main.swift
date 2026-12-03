@@ -29,21 +29,25 @@ fails("model budget"){_ = try Stock.decode(Data(contentsOf:URL(fileURLWithPath:C
 small=Stock.Limits();small.parentDepth=1
 fails("parent depth"){_ = try Stock.decode(Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[1])),limits:small)}
 
-let owned=try Stock.decode(Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[3])))
-let local=URL(fileURLWithPath:CommandLine.arguments[4],isDirectory:true)
+var retailModels=0
 var verified=0
-for id:Int32 in [331,371,400,411]{
- let value=try owned.resolve(id:id,assetBaseURL:local)
- check(value.dff != nil && value.allFilesAvailable,"actual owner raw mapping \(id)")
- for file in [value.dff!]+value.dictionaries.compactMap(\.file){
-  let data=try Data(contentsOf:file.url)
-  check(data.count==file.metadata.bytes,"actual owner file size")
-  check(SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()==file.metadata.sha256,"actual owner file SHA256")
-  verified+=1
- }
+if CommandLine.arguments.count == 5 {
+    let owned=try Stock.decode(Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[3])))
+    let local=URL(fileURLWithPath:CommandLine.arguments[4],isDirectory:true)
+    retailModels=owned.count
+    for id:Int32 in [331,371,400,411]{
+        let value=try owned.resolve(id:id,assetBaseURL:local)
+        check(value.dff != nil && value.allFilesAvailable,"actual owner raw mapping \(id)")
+        for file in [value.dff!]+value.dictionaries.compactMap(\.file){
+            let data=try Data(contentsOf:file.url)
+            check(data.count==file.metadata.bytes,"actual owner file size")
+            check(SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()==file.metadata.sha256,"actual owner file SHA256")
+            verified+=1
+        }
+    }
+    let gate=try owned.resolve(id:966,assetBaseURL:local)
+    check(gate.model.model=="bar_gatebar01" && gate.missingDFF=="bar_gatebar01.dff","actual missing retail gate named exactly")
+    check(owned.model(19379)==nil && owned.model(19353)==nil,"SA-MP supplemental IDs not fabricated from retail")
 }
-let gate=try owned.resolve(id:966,assetBaseURL:local)
-check(gate.model.model=="bar_gatebar01" && gate.missingDFF=="bar_gatebar01.dff","actual missing retail gate named exactly")
-check(owned.model(19379)==nil && owned.model(19353)==nil,"SA-MP supplemental IDs not fabricated from retail")
-let report:[String:Any]=["status":"PASS","checks":checks,"retailModels":owned.count,"actualFilesVerified":verified,"scope":"exact metadata/local file resolution only; no native import/render claim"]
+let report:[String:Any]=["status":"PASS","checks":checks,"retailModels":retailModels,"actualFilesVerified":verified,"scope":"exact metadata/local file resolution only; no native import/render claim"]
 print(String(decoding:try JSONSerialization.data(withJSONObject:report,options:[.sortedKeys]),as:UTF8.self))

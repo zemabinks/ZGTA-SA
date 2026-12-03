@@ -12,6 +12,7 @@ final class NativeFootLocomotion {
         var aiming = false
         var crouching = false
         var guardStance = false
+        var originalFightingMovement = false
         var gunUp = false
         var armAim = false
         var movingAim = true
@@ -35,6 +36,7 @@ final class NativeFootLocomotion {
     private var remainder: Double = 0
     private var smoothedRatio: Double = 0
     private var easedStrafe = SIMD2<Double>.zero
+    private var fightStrafe = SIMD2<Double>.zero
     private var wholeBodyAim = false
     private var wantedHeading: Double = 0
     private var knockMomentum:SIMD2<Double>?
@@ -44,12 +46,13 @@ final class NativeFootLocomotion {
     func reset(heading: Double) {
         self.heading = heading; requestedRatio = 0; remainder = 0; smoothedRatio = 0
         wantedHeading = heading
-        easedStrafe = .zero; wholeBodyAim = false;knockMomentum=nil
+        easedStrafe = .zero; fightStrafe = .zero; wholeBodyAim = false;knockMomentum=nil
     }
     func turn(by angle:Double) {
         guard angle.isFinite else{return}
         heading=wrap(heading+angle);wantedHeading=wrap(wantedHeading+angle)
     }
+    func cancelFightingMovement() { fightStrafe = .zero }
     func setKnockMomentum(_ velocity:SIMD3<Double>) {
         guard velocity.x.isFinite,velocity.y.isFinite,velocity.z.isFinite else{return}
         knockMomentum=SIMD2(velocity.x,-velocity.z)
@@ -97,6 +100,14 @@ final class NativeFootLocomotion {
         wantedHeading = wanted
         let denominator = target > 0 ? max(1,simd_length(input.stick)) : .infinity
         let normal = input.stick / denominator
+        // PC fighter control approaches each actor-space movement axis by
+        // .07 per 50 Hz tick. Keep this owner separate from whole-body gun
+        // aiming and the archived browser's immediate guard direction.
+        let originalGuard = input.originalFightingMovement && input.guardStance && !input.air
+        if originalGuard {
+            let step = 3.5 * dt
+            for i in 0..<2 { fightStrafe[i] += min(step,max(-step,normal[i]-fightStrafe[i])) }
+        } else { fightStrafe = .zero }
         if wholeBodyAim {
             let step = 3.5 * dt
             if input.stunned {
@@ -111,7 +122,8 @@ final class NativeFootLocomotion {
             }
         }
         smoothedRatio += min(6 * dt,max(-6 * dt,requestedRatio-smoothedRatio))
-        return Frame(ratio:smoothedRatio,strafe:input.aiming && !freeArm || input.guardStance ? (wholeBodyAim ? easedStrafe : normal) : nil,heading:heading,pushing:push > 0)
+        let strafe = originalGuard ? fightStrafe : wholeBodyAim ? easedStrafe : normal
+        return Frame(ratio:smoothedRatio,strafe:input.aiming && !freeArm || input.guardStance ? strafe : nil,heading:heading,pushing:push > 0)
     }
     static func worldTravel(_ travel: SIMD2<Double>,heading: Double) -> SIMD3<Float> {
         SIMD3(Float(cos(heading)*travel.x+sin(heading)*travel.y),Float(-sin(heading)*travel.x+cos(heading)*travel.y),0)

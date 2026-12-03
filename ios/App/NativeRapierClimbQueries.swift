@@ -24,10 +24,11 @@ final class NativeRapierClimbQueries {
         return .init(fixed:kind == .fixed,speed:simd_length(V(state.linearVelocity)),material:value.material,body:body)
     }
     private func frame(_ body:UInt64)->NativeClimbController.CarrierFrame? {
-        guard let state=world.bodyState(body)else{return nil}
+        guard let state=world.bodyState(body),
+              let originVelocity=world.velocity(at:state.position,of:body)else{return nil}
         let q=state.rotation.vector
         return .init(position:V(state.position),rotation:simd_quatd(vector:SIMD4<Double>(q)),
-                     velocity:V(state.linearVelocity),spin:V(state.angularVelocity)).validated
+                     velocity:V(originVelocity),spin:V(state.angularVelocity)).validated
     }
     func find(feet:V,heading:Double,extended:Bool=true)->NativeClimbController.Ledge? {
         let probe=NativeClimbProbe(ray:{[unowned self] origin,direction,distance,groups in

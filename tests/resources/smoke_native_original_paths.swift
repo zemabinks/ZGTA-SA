@@ -83,6 +83,15 @@ struct NativeOriginalPathQueryTests {
         precondition(route?.addresses == [start, goal])
         let links = try graph.resolvedLinks(from: start)
         precondition(links.count == 1 && links[0].target.address == goal && links[0].navi == nil)
+        var crossingData = data
+        put16(&crossingData, 20 + 28 + 8, 24)
+        let crossingGraph = try Graph(areas: [Area(data: crossingData, expectedArea: 0)])
+        precondition(crossingGraph.pedestrianLinks(from: start).first?.crossing == .uncontrolled)
+        precondition(crossingGraph.pedestrianLinks(from: goal).first?.crossing == .signalized)
+        precondition(crossingGraph.pedestrianLinks(near: .init(1, 2, -1), minimumRange: 0).isEmpty)
+        let aspect = Graph.VehicleLink.Signal.pedestrianAspect
+        precondition(aspect(23.999) == .red && aspect(24) == .green)
+        precondition(aspect(30.765) == .green && aspect(30.766) == .amber && aspect(32.768) == .red)
         expectFailure("duplicate area") { _ = try Graph(areas: [area, area]) }
         expectFailure("wrong route kind", expected: .kindMismatch) { _ = try graph.route(from: start, to: goal, kind: .vehicle) }
         expectFailure("nearest work ceiling", expected: .queryBudget) {
@@ -101,6 +110,8 @@ struct NativeOriginalPathQueryTests {
         var outside = data; put16(&outside, addressOffset, 1)
         let outsideArea = try Area(data: outside, expectedArea: 0), incomplete = try Graph(areas: [outsideArea])
         expectFailure("unloaded link is not skipped", expected: .unloadedArea(1)) { _ = try incomplete.resolvedLinks(from: start) }
+        let clipped = try incomplete.route(from: start, to: goal, kind: .ped, withinLoadedAreas: true)
+        precondition(clipped == nil)
         let otherArea = try Area(data: fixture(area: 1), expectedArea: 1)
         let complete = try Graph(areas: [outsideArea, otherArea])
         let crossArea = try complete.resolvedLinks(from: start)
@@ -108,8 +119,22 @@ struct NativeOriginalPathQueryTests {
         var badTarget = data; put16(&badTarget, addressOffset + 2, 99)
         let badArea = try Area(data: badTarget, expectedArea: 0), badGraph = try Graph(areas: [badArea])
         expectFailure("node reference bound", expected: .invalidAddress(0, 99)) { _ = try badGraph.resolvedLinks(from: start) }
+        expectFailure("clipping preserves node reference validation", expected: .invalidAddress(0, 99)) {
+            _ = try badGraph.route(from: start, to: goal, kind: .ped, withinLoadedAreas: true)
+        }
 
         let cars = try Area(data: fixture(vehicles: 2), expectedArea: 0), carGraph = try Graph(areas: [cars])
+        let curb = SIMD3<Float>(0.25, 3, -1)
+        let east = carGraph.localRoad(near: curb, facing: SIMD2(1, 0))
+        let west = carGraph.localRoad(near: curb, facing: SIMD2(-1, 0))
+        precondition(east?.point == SIMD3(0.25, 2, -1) && east?.forward == SIMD2(1, 0))
+        precondition(west?.point == east?.point && west?.forward == SIMD2(-1, 0))
+        precondition(graph.localRoad(near: curb, facing: .zero) == nil)
+        precondition(carGraph.localRoad(near: curb + SIMD3(0, 0, 5), facing: .zero) == nil)
+        var closed = fixture(vehicles: 2)
+        put32(&closed, 20 + 2*28 + 10, 0)
+        let closedGraph = try Graph(areas: [Area(data: closed, expectedArea: 0)])
+        precondition(closedGraph.localRoad(near: curb, facing: .zero) == nil)
         let carLinks = try carGraph.resolvedLinks(from: start)
         precondition(carLinks[0].navi?.leftLanes == 2 && carLinks[0].navi?.rightLanes == 1)
         precondition(carLinks[0].navi?.signalCycleRaw == 2 && carLinks[0].original.crossesRoad)

@@ -78,6 +78,18 @@ print("PASS \\(checks) total actual stock/pedestrian/city-source composition che
     if 'collisionCellLoader.reset()' in renderer:
         source=source.replace('city.collisionLoadTasks=["c1":cityTask];', 'city.collisionCellLoader.tasks=[cityTask];city.collisionLoadTasks=["c1":cityTask];')
         source=source.replace('city.collisionLoadTasks=["c1":cityCurrent];', 'city.collisionCellLoader.tasks=[cityCurrent];city.collisionLoadTasks=["c1":cityCurrent];')
+    if 'legacyInstalledStockSection' in renderer:
+        source+='''
+let sectionOwner = Carrier()
+sectionOwner.installedSection = Resource()
+sectionOwner.synchronizeLegacyStockSource()
+let installed = sectionOwner.seed()
+sectionOwner.installedSection = Resource()
+sectionOwner.synchronizeLegacyStockSource()
+require(sectionOwner.legacyModels[980] == nil && installed.2.resets == 1,
+        "replacing the installed section must retire stock resources even at the same origin and generation")
+print("PASS installed section replacement retires stock models")
+'''
     out=ROOT/'local-only/research/stock-source-149/owners' /str(time.time_ns());out.mkdir(parents=True)
     (out/'main.swift').write_text(source)
     command=['xcrun','swiftc','-j','1','-whole-module-optimization','-num-threads','1','-Onone',

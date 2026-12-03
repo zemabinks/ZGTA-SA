@@ -96,7 +96,8 @@ enum NativeRenderWareSkeleton {
         }
     }
 
-    static func prepare(_ model: NativeRenderWareDFF, limits: Limits = Limits()) throws -> Plan {
+    static func prepare(_ model: NativeRenderWareDFF, limits: Limits = Limits(),
+                        allowAccessory: Bool = false) throws -> Plan {
         guard model.atomics.count == 1, model.geometries.count == 1, let atomic = model.atomics.first,
               atomic.geometry == 0, model.frames.indices.contains(atomic.frame),
               let geometry = model.geometries.first, let skin = geometry.skin else {
@@ -142,7 +143,7 @@ enum NativeRenderWareSkeleton {
                 }
             }
         }
-        guard frameByID[0] != nil, frameByID[1] != nil, let hierarchy,
+        guard (frameByID[0] != nil || allowAccessory), frameByID[1] != nil, let hierarchy,
               hierarchy.nodes.count == skin.boneCount else { throw Failure.incompatible("root/pelvis/palette missing") }
         let nodes = hierarchy.nodes.sorted { $0.index < $1.index }
         var bones: [Bone] = []

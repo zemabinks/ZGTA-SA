@@ -7,12 +7,16 @@ import Darwin
 // This disposable host carrier is never linked into the App.
 final class OwnedWheelEntryProbe {
     let groundVehicle:NativeGroundVehicle
+    var entryFlightKit: [Float]?
     var pendingVehicleSnapshot:NativeOtherVehicles.Snapshot?
+    var pendingLegacyVehicleMotion:(id:String,linear:SIMD3<Float>?,angular:SIMD3<Float>?)?
     var activeVehicleModel="900",camera=SIMD3<Float>.zero,heading:Float=0,vehiclePitch:Float=0,vehicleFallbackRoll:Float=0
     var currentVehicleID:String?="authored-owner"
     struct Vehicle {let id:String,work:Int}
     var remoteVehicles=[Vehicle]()
     init(_ ground:NativeGroundVehicle){groundVehicle=ground}
+    // This wheel-only carrier admits no server motion; the real motion path has its own gate.
+    func applyLegacyVehicleMotion(){precondition(pendingLegacyVehicleMotion==nil)}
     // ACTUAL_COUNTER_GETTER
     func admit(){guard !groundVehicle.active else{return}
         // ACTUAL_ENTRY_HANDOFF

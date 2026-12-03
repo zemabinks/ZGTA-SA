@@ -9,6 +9,7 @@ if str(_ZGTA_ROOT) not in _zgta_sys.path: _zgta_sys.path.insert(0, str(_ZGTA_ROO
 from pathlib import Path
 import hashlib,json,math,subprocess,tempfile
 import tools.assets.prepare_native_animations as archive
+from tests.resources.smoke_native_actor_selection import extract
 ROOT=Path(__file__).resolve().parents[2]
 
 def main():
@@ -16,8 +17,14 @@ def main():
   work=Path(temporary)
   sources=['ios/App/NativePersonalFlightController.swift','ios/App/NativeFootLocomotion.swift',
            'ios/App/NativeHeadingContinuity.swift','tests/movement/smoke_native_heading_transitions.swift']
-  subprocess.run(['swiftc','-whole-module-optimization','-Onone','-module-cache-path',
-                  '/private/tmp/zgtasa-core-swift-modules',*[str(ROOT/p) for p in sources],
+  renderer=(ROOT/'ios/App/NativeWorldRenderer.swift').read_text()
+  carrier=work/'ServerFacing.swift'
+  carrier.write_text("import Foundation\nfinal class ServerFacing {\n"+
+      "var driving=false, actorHeading:Float=0; var climb:Int?\n"+
+      "let footLocomotion=NativeFootLocomotion(), personalFlight=NativePersonalFlightController()\n"+
+      extract(renderer,'func setLegacyPlayerFacing(')+"\n}\n")
+  subprocess.run(['swiftc','-whole-module-optimization','-Onone','-j','1','-num-threads','1','-module-cache-path',
+                  '/private/tmp/zgtasa-core-swift-modules',str(carrier),*[str(ROOT/p) for p in sources],
                   '-o',str(work/'verify')],check=True)
   subprocess.run([str(work/'verify'),str(ROOT)],check=True)
  path=ROOT/'local-only/research/heading-transitions.json'

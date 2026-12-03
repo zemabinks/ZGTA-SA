@@ -107,10 +107,13 @@ final class SwiftRapierWorld {
     enum MeshError: Error { case invalidHeader, invalidCounts, truncated, invalidVertex, invalidIndex }
     private let handle: OpaquePointer
     private let initialGravity:SIMD3<Float>
+    private var usesOriginalGravity = false
+    private var defaultGravity:SIMD3<Float>{usesOriginalGravity ? SIMD3(0,-20,0):initialGravity}
     /// Nil preserves the existing browser/self-host force profile. A legacy
     /// session supplies the normalized GTA gravity operand.
     private(set) var legacyGravity:Float?
     var legacyGravityAcceleration:Double?{legacyGravity.map{Double($0)*2500}}
+    var verticalGravityAcceleration:Double{legacyGravityAcceleration ?? -Double(defaultGravity.y)}
     // Native bodies are created through this owner. Preserve exact type for
     // queries that distinguish fixed parents from kinematic vehicle parents;
     // ColliderInfo.dynamic alone cannot make that distinction.
@@ -129,9 +132,20 @@ final class SwiftRapierWorld {
         if normalized==legacyGravity{return true}
         // 50 normalized velocity units/s times 50 normalized steps/s.
         // Acceleration uses Rapier Y, without a character/model offset.
-        let acceleration=normalized.map{SIMD3<Float>(0,-2500*$0,0)} ?? initialGravity
+        let acceleration=normalized.map{SIMD3<Float>(0,-2500*$0,0)} ?? defaultGravity
         guard zgtaphys_world_set_gravity(handle,acceleration.x,acceleration.y,acceleration.z) != 0 else{return false}
         legacyGravity=normalized;return true
+    }
+
+    /// Original PC gravity is 0.008 in 50 Hz velocity/time units: 20 m/s².
+    /// Keep the browser baseline separate from an explicit server operand;
+    /// changing resource/gameplay mode must never replace server authority.
+    @discardableResult func setOriginalGravityProfile(_ original:Bool)->Bool {
+        if original==usesOriginalGravity{return true}
+        let baseline=original ? SIMD3<Float>(0,-20,0):initialGravity
+        let acceleration=legacyGravity.map{SIMD3<Float>(0,-2500*$0,0)} ?? baseline
+        guard zgtaphys_world_set_gravity(handle,acceleration.x,acceleration.y,acceleration.z) != 0 else{return false}
+        usesOriginalGravity=original;return true
     }
 
     /// Original fixed-step manager ordering: parked force updates precede
@@ -218,6 +232,12 @@ final class SwiftRapierWorld {
             rotation: simd_quatf(ix: result[3], iy: result[4], iz: result[5], r: result[6]),
             linearVelocity: SIMD3(result[7], result[8], result[9]),
             angularVelocity: SIMD3(result[10], result[11], result[12]))
+    }
+    /// Actual body velocity at a world point, including its mass-centre offset.
+    func velocity(at point: SIMD3<Float>, of id: BodyID) -> SIMD3<Float>? {
+        var value = [Float](repeating: 0, count: 3)
+        guard zgtaphys_body_velocity_at_point(handle, id, [point.x, point.y, point.z], &value) != 0 else { return nil }
+        return SIMD3(value[0], value[1], value[2])
     }
     @discardableResult
     func setBodyState(_ state: BodyState, for id: BodyID) -> Bool {
@@ -421,6 +441,7 @@ final class SwiftRapierWorld {
         let distance: Float
         let normal: SIMD3<Float>
         let point: SIMD3<Float>
+        var triangleMaterial: Int? = nil
     }
     @discardableResult
     func enableArchivedStepping(_ enabled: Bool = true) -> Bool {
@@ -538,15 +559,20 @@ final class SwiftRapierWorld {
     }
     func queryRay(origin: SIMD3<Float>, direction: SIMD3<Float>, distance: Float,
                   groups: UInt32? = nil, flags: UInt32 = 0, requireBody: Bool = false,
-                  excludingColliders: Set<ColliderID> = [], excludingBodies: Set<BodyID> = []) -> QueryHit? {
+                  excludingColliders: Set<ColliderID> = [], excludingBodies: Set<BodyID> = [], resolveTriangleMaterial: Bool = false) -> QueryHit? {
         let ec = Array(excludingColliders), eb = Array(excludingBodies)
         var geometry = [Float](repeating: 0, count: 7)
         let options: UInt32 = (groups == nil ? 0 : 1) | (requireBody ? 2 : 0)
-        let id = zgtaphys_query_ray(handle, [origin.x, origin.y, origin.z], [direction.x, direction.y, direction.z],
-            distance, groups ?? 0, flags, options, ec, UInt32(ec.count), eb, UInt32(eb.count), &geometry)
+        var faceMaterial: Int32 = -1
+        let id = withUnsafeMutablePointer(to: &faceMaterial) { material in
+            zgtaphys_query_ray_with_material(handle, [origin.x, origin.y, origin.z], [direction.x, direction.y, direction.z],
+                distance, groups ?? 0, flags, options, ec, UInt32(ec.count), eb, UInt32(eb.count), &geometry,
+                resolveTriangleMaterial ? material : nil)
+        }
         guard id != 0, let collider = colliderInfo(id) else { return nil }
         return QueryHit(collider: collider, distance: geometry[0], normal: SIMD3(geometry[1], geometry[2], geometry[3]),
-                        point: SIMD3(geometry[4], geometry[5], geometry[6]))
+                        point: SIMD3(geometry[4], geometry[5], geometry[6]),
+                        triangleMaterial: faceMaterial >= 0 ? Int(faceMaterial) : nil)
     }
     func castBall(origin: SIMD3<Float>, direction: SIMD3<Float>, radius: Float, distance: Float,
                   groups: UInt32? = nil, flags: UInt32 = 0, requireBody: Bool = false,

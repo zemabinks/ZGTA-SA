@@ -65,6 +65,11 @@ def carrier(renderer, historical=None):
     remote = draw[draw.index(marker):]
     start = remote.index('                let input=NativeRiderAnimation.Input(dead:player.life<=0),playbackKey=')
     passenger_cache = remote[start:remote.index('                let pose:NativeSkeletalActor.Pose', start)]
+    # This gate executes admission/cache/boarding commands, not the adjacent
+    # combat poser. That literal helper and its real clips have their own
+    # driveby_presentation gate. Do not fabricate its app/weapon dependencies.
+    if '                func combatPose(' in passenger_cache:
+        passenger_cache=passenger_cache.replace(block(passenger_cache,'                func combatPose('),'',1)
     passenger_action = block(remote, '                    if remoteRiderActions[player.id] != action {')
     driver = remote[remote.index('            let playbackKey="\\(player.vehicleID'):]
     driver_cache = driver[:driver.index('            if let playback {')]
@@ -159,6 +164,7 @@ final class RendererCarrier {
 ''' + declarations + r'''
     let remoteGunAudio=NativeRemoteGunAudio(),weaponFlashes=NativeWeaponFlash()
     var onRemoteGunAudio:((NativeRemoteGunAudio.Event)->Void)?
+    var legacyNetworkCamera: UInt8? = 53 // A previously completed frame.
     var localShotVehicles=[42],localShotVehicleSource:String?="old-source"
     var now:Double=0
     let view=View();var renderClock=RenderClock()
@@ -169,6 +175,8 @@ final class RendererCarrier {
     var ownRiderCapture:Int?,ownRiderPrevious:Int?,ownRiderAnimation:Int?
     var passengerAccumulator:Double=0,drivingSpeed:Float=0,flightVerticalSpeed:Float=0
     var vehiclePitch:Float=0,vehicleFallbackRoll:Float=0,activeModelOrigin:Float=0,pendingVehicleSnapshot:Int?
+    var entryFlightKit:[Float]?,pullingTrafficDriver=false
+    var pendingLegacyVehicleMotion:(id:String,linear:SIMD3<Float>?,angular:SIMD3<Float>?)?
     // Opaque pre130 carrier for the optional historical control only.
     var pendingVehicleBodyPose:Int?
     var activeHandling:Int?,vehicleKind="car",vehicleHorn=false,vehicleSiren=false,steeringInput:Float=0
@@ -186,7 +194,7 @@ final class RendererCarrier {
     func resetRemoteFootPresentation(){remoteRootClockResets+=1}
     init(){riderMonotonicNow = {[unowned self] in self.now}}
     static func sharedDoorOpen(_ part:Int?,damage:String)->Bool{false}
-''' + block(renderer, '    func resetDisplayClock()') + '\n' + block(renderer, '    @discardableResult func beginVehicleExit(') + '\n' + old_begin + '\n' + block(renderer,'    private func discardOwnedVehicle()') + '\n' + revoke + r'''
+''' + block(renderer, '    var riderWireAction:Int') + '\n' + block(renderer, '    func deferVehicleExit(') + '\n' + block(renderer, '    func resetDisplayClock()') + '\n' + block(renderer, '    @discardableResult func beginVehicleExit(') + '\n' + old_begin + '\n' + block(renderer,'    private func discardOwnedVehicle()') + '\n' + revoke + r'''
     func resetOwnerForTest(){
 ''' + next(line for line in reset.splitlines() if line.strip()=='discardOwnedVehicle()') + r'''
     }

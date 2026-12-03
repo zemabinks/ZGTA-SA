@@ -51,7 +51,7 @@ func TestConnectionHandshakeAndReliableExchange(t *testing.T) {
 		}
 		packet = decodeTestDatagram(buffer[:n], uint16(server.LocalAddr().(*net.UDPAddr).Port))
 		_, frames, e := DecodeDatagram(packet)
-		if e != nil || len(frames) != 1 || string(frames[0].Payload) != string([]byte{packetConnectionRequest})+"secret" {
+		if e != nil || len(frames) != 1 || string(frames[0].Payload) != string([]byte{packetConnectionRequest})+"secret\x00" {
 			serverReady <- ErrHandshake
 			return
 		}
@@ -107,6 +107,12 @@ func TestConnectionHandshakeAndReliableExchange(t *testing.T) {
 	}
 	if e = <-serverReady; e != nil {
 		t.Fatal(e)
+	}
+	// Sending acceptance on the peer does not establish that the local loop
+	// has admitted it. Exercise graceful close after actual local admission.
+	accepted, e := conn.Read(ctx)
+	if e != nil || len(accepted) != 1 || accepted[0] != PacketConnectionAccepted {
+		t.Fatalf("missing local transport admission: %v", e)
 	}
 	if e = conn.Close(); e != nil {
 		t.Fatal(e)

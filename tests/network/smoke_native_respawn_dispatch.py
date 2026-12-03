@@ -11,8 +11,8 @@ import hashlib,json,subprocess,tempfile
 
 ROOT=Path(__file__).resolve().parents[2]
 OUT=ROOT/'local-only/native-physics/tests/respawn-dispatch';OUT.mkdir(parents=True,exist_ok=True)
-APP=['NativeOriginalWorldVitals','NativeOriginalWorldEffects','ServerAddress','NativeInventoryPrediction','NativeOriginalWorldArsenal','NativeWeaponState','NativeWeaponShotDelivery']
-FILES=[f'ios/App/{name}.swift' for name in APP]+['ios/App/NativeGameViewController.swift','ios/App/NativeMultiplayerClient.swift','ios/App/NativeActorAnimation.swift','tests/network/smoke_native_respawn_dispatch.py']
+APP=['NativeOriginalWorldVitals','NativeOriginalWorldEffects','NativeOriginalWorldProtocol','ServerAddress','NativeInventoryPrediction','NativeOriginalWorldArsenal','NativeWeaponState','NativeWeaponShotDelivery','NativeInstalledWalkResume']
+FILES=[f'ios/App/{name}.swift' for name in APP]+['ios/App/NativeGameViewController.swift','ios/App/NativeMultiplayerClient.swift','ios/App/NativeActorAnimation.swift','ios/App/NativeGameInput.swift','tests/network/smoke_native_respawn_dispatch.py']
 inputs={p:(ROOT/p).read_bytes() for p in FILES}
 def extract(source,marker):
     start=source.index(marker);at=source.index('{',start);depth=1;end=at+1
@@ -23,9 +23,14 @@ vc=inputs['ios/App/NativeGameViewController.swift'].decode()
 mp=inputs['ios/App/NativeMultiplayerClient.swift'].decode()
 prediction=extract(mp,'struct NativeHealthPrediction {')
 network_methods='\n'.join(extract(mp,marker) for marker in ['    func cancelOriginalFatal()','    func respawn()','    func syncVitals(','    private func sendHealthRequest(','    @discardableResult private func applyAcknowledgedVitals('])
-game_methods='\n'.join(extract(vc,marker) for marker in ['@objc private func attack()','    private func finishRespawn()','    private func leaveForOriginalTeleport()'])
+game_methods='\n'.join(extract(vc,marker) for marker in [
+    '@objc private func attack()','    private var canUseOfflineMelee:',
+    '    private func placeServerPlayer(','    private func finishRespawn()','    private func leaveForOriginalTeleport()',
+    '    private func respawnInInstalledWorld()','    private func applyOfflineVitals('])
 callback='\n'.join(extract(vc,marker) for marker in ['        network.onVitals =','        network.onRespawn ='])
 animation=extract(inputs['ios/App/NativeActorAnimation.swift'].decode(),'struct NativeWeaponAnimation {')
+elapsed_clock=extract(inputs['ios/App/NativeGameInput.swift'].decode(),'final class NativeGameplayElapsedClock {')
+death_tick=extract(vc,'        if offline {\n            let now = offlineActionTime.seconds')
 SWIFT=r'''
 import Foundation
 import CoreFoundation
@@ -67,11 +72,27 @@ final class Network {
 enum ControlState {case normal}
 final class Button {var title="";func setTitle(_ value:String,for state:ControlState){title=value}}
 final class Label {var text=""}
+final class Loading {
+    var isHidden=true, detail=""
+    func report(_ text:String){detail=text}
+    func show(title:String,detail:String){self.detail=detail;isHidden=false}
+}
 final class Radio {var stops=0;func stop(){stops+=1}}
 final class HUD {var samples:[Int]=[],vehicleUpdates=0;func updateVitals(health:Int,armour:Int){samples.append(health)};func updateVehicle(name:String?,speed:Float){vehicleUpdates+=1}}
 struct WeaponCycle {var busy=false}
 struct Ray {}
 final class Renderer {
+    var networkInterior:Int?,rejectInstalled=false
+    var localRespawns=0, atHospital=true
+    func respawnInInstalledWorld()throws -> Bool {
+        guard !rejectInstalled else {throw NSError(domain:"Installed coverage",code:1)}
+        localRespawns+=1
+        return atHospital
+    }
+    func placeInstalledNetworkPlayer(at point:SIMD3<Float>,heading:Float?,interior:Int,ground:Bool)throws {
+        guard !rejectInstalled && interior==0 else {throw NSError(domain:"Installed coverage",code:1)}
+        teleport(x:point.x,y:point.y,z:point.z,direction:heading)
+    }
     var isChuting=false,isClimbing=false,swimming=false,wearingJetpack=false,crouching=false
     var canRequestFootWeaponFire=true,canUseFootUtility=true
     var hasNativeFootWeaponTiming=false,hasNativeFootMeleeTiming=false
@@ -84,21 +105,41 @@ final class Renderer {
     // Renderer implementation is exercised by the original-renderer gate.
     var originalLeaves=0,effectClears=0
     func leaveVehicleForOriginalTeleport(){originalLeaves+=1}
+    func revokeVehicleForServerPlacement(){exits+=1}
     func setOriginalActorEffects(burning:Bool,coughing:Bool){check(!burning && !coughing,"Respawn re-enabled actor effects");effectClears+=1}
     func exitVehicle(){exits+=1}
     func teleport(x:Float,y:Float,z:Float,direction:Float?=nil){feet=SIMD3(x,y,z);teleports.append(feet)}
 }
 final class ReloadAudio {var cancels=0;func cancelReload(){cancels+=1}}
+enum InstalledWorld {case offline,multiplayer}
 final class Game {
+    let worldLoading=Loading()
+    let offlineActionTime=NativeGameplayElapsedClock()
+    final class Fade {var alpha=CGFloat.zero}
+    let offlineDeathFade=Fade()
+    func advanceDeath(offline: Bool = true, populationActive: Bool = true) { DEATH_TICK }
+    var offlineDeathRecovery = NativeInstalledWalkResume.DeathRecovery.alive
+    var installedWorld:InstalledWorld?,installedServerPlaced=false,lastNetwork=10.0,issue:String?
+    var recordIsolatedGameplay=false,isolatedPlacementCount=0,installedWorldReady=true
+    var previousAudioPosition:SIMD3<Float>? = .zero
+    var offlineDamageRemainder=0.25
+    var offlineSaves:[NativeInstalledWalkResume.Vitals]=[]
+    func refreshInstalledParking(_ renderer:Renderer) {}
+    func saveOfflinePosition(){
+        offlineSaves.append(.init(health:network.health,armour:network.armour,damageRemainder:offlineDamageRemainder))
+    }
+    func showInstallationIssue(_ explanation:String,canImport:Bool){issue=explanation}
     var acceptsHeldInput=true,currentVehicle:Int?=42,renderer:Renderer?=Renderer(),weaponCycle=WeaponCycle()
     let originalEffects=NativeOriginalWorldEffects()
     let audio=ReloadAudio()
     var originalExitToken:UInt64?
-    let network:Network,weapons=NativeWeaponState(allowLegacySnapshots:true)
+    let network:Network, weapons:NativeWeaponState
     let status=Label(),vitals=Label(),vehicleButton=Button(),attackButton=Button(),radio=Radio(),gameHUD=HUD()
     var lastAttackTime:Double = -.infinity,resets=0,heldFire=true,drivingChanges:[Bool]=[]
     var usingPistol:Bool{weapons.current.isGun}
-    init(_ network:Network=Network()) {self.network=network;installCallbacks()}
+    init(_ network:Network=Network(), weapons:NativeWeaponState=NativeWeaponState(allowLegacySnapshots:true)) {
+        self.network=network;self.weapons=weapons;installCallbacks()
+    }
     func installCallbacks(){
         CALLBACKS
     }
@@ -174,6 +215,74 @@ final class Game {
             check(original.renderer!.effectClears==(wasDead ? 1:0) && original.originalEffects.burning == !wasDead && original.originalEffects.coughing == !wasDead,"Original living teleport cleared effects or dead respawn retained them")
         }
 
+        let originalISO=Game();originalISO.installedWorld = .multiplayer;originalISO.network.usesOriginalWorldProtocol=true
+        originalISO.renderer!.rejectInstalled=true;originalISO.finishRespawn()
+        check(originalISO.renderer!.teleports.isEmpty && originalISO.issue != nil && !originalISO.network.isReady && !originalISO.installedServerPlaced && originalISO.status.text != "RESPAWNED","Unsupported original-service respawn reported success or published an unverified position")
+        for didPlace in [false,true] {
+            let inventory=NativeWeaponState(policy:.installedOffline)
+            inventory.configureOfflineArsenal([.init(id:22,slot:2,capacity:17,kind:"INSTANT_HIT",wait:0,reload:1)])
+            inventory.restoreOfflineRounds([(id:22,clip:5,reserve:30)],selected:22)
+            let offlineISO=Game(weapons:inventory);offlineISO.installedWorld = .offline;offlineISO.network.isReady=false
+            offlineISO.renderer!.rejectInstalled = !didPlace
+            offlineISO.attack()
+            check(offlineISO.network.requests.isEmpty && offlineISO.renderer!.teleports.isEmpty &&
+                  offlineISO.resets==1 && offlineISO.audio.cancels==1,"Offline ISO respawn must reset input and avoid a network request")
+            check(offlineISO.renderer!.localRespawns==(didPlace ? 1:0) &&
+                  offlineISO.network.health==(didPlace ? 100:0) && offlineISO.network.armour==(didPlace ? 0:25),
+                  "Offline vitals changed before accepting installed placement")
+            check(didPlace ? offlineISO.currentVehicle == nil && offlineISO.status.text == "RECOVERED AT HOSPITAL"
+                           : offlineISO.currentVehicle == 42 && offlineISO.radio.stops == 0,
+                  "Offline recovery lost the vehicle on rejection or reported the wrong destination")
+            check(offlineISO.worldLoading.isHidden != didPlace, "Recovery scenery cover did not follow the accepted spawn")
+            check(didPlace ? inventory.offlineRounds.isEmpty && inventory.selected == 0
+                           : inventory.ownsOfflineWeapon(22) && inventory.rounds == 5 && inventory.reserve == 30,
+                  "Weapon loss must happen only on accepted offline recovery")
+            check(didPlace ? offlineISO.offlineSaves == [.init(health:100,armour:0,damageRemainder:0)]
+                           : offlineISO.offlineSaves.isEmpty && offlineISO.issue != nil,
+                  "Offline respawn saved healthy progress before accepting installed placement")
+        }
+        let partial=Game();partial.installedWorld = .offline;partial.renderer!.atHospital=false
+        partial.attack()
+        check(partial.status.text=="RECOVERED IN SAN ANDREAS" && partial.network.health==100,
+              "Partial installations must identify the fallback recovery")
+        for hz in [15,30,60,120] {
+            var recovery = NativeInstalledWalkResume.DeathRecovery.alive
+            check(!recovery.isDue(health:0, at:10), "Death skipped its presentation")
+            for frame in 0..<(5*hz) {
+                let elapsed=Double(frame)/Double(hz), now=10+elapsed
+                check(!recovery.isDue(health:0, at:now), "Early hospital placement")
+                check(abs(recovery.blackOpacity(at:now)-max(0,(elapsed-3)/2))<0.000001,
+                      "The death scene did not hold and then fade smoothly to black")
+            }
+            check(recovery.blackOpacity(at:15)==1 && recovery.isDue(health:0, at:15), "Placement must wait for full black")
+            check(!recovery.isDue(health:0, at:100), "Unresolved placement retried on its own")
+            check(!recovery.isDue(health:100, at:101) && !recovery.isDue(health:0, at:102) &&
+                  recovery.isDue(health:0, at:107), "Second life did not get a fresh death timer")
+            recovery = .arriving(since: 15)
+            for frame in 0...(3*hz) {
+                let elapsed=Double(frame)/Double(hz), now=15+elapsed
+                check(!recovery.isDue(health:100,at:now) && abs(recovery.blackOpacity(at:now)-(1-elapsed/3))<0.000001,
+                      "The accepted hospital scene did not reveal over three seconds")
+            }
+        }
+        var interrupted=NativeInstalledWalkResume.DeathRecovery.arriving(since: 0)
+        check(!interrupted.isDue(health:0,at:1) && abs(interrupted.blackOpacity(at:1)-2.0/3)<0.000001,
+              "Dying during hospital arrival introduced a flash")
+        check(interrupted.blackOpacity(at:3)==0 && interrupted.blackOpacity(at:5)==0.5 &&
+              interrupted.isDue(health:0,at:6), "A subsequent death lost its own hold and fade")
+        let visual=Game();visual.installedWorld = .offline
+        visual.advanceDeath()
+        for _ in 0..<8 { visual.offlineActionTime.advance(by:0.5);visual.advanceDeath() }
+        check(visual.offlineDeathFade.alpha==0.5 && visual.renderer!.localRespawns==0, "Visual fade did not precede placement")
+        for _ in 0..<5 { visual.advanceDeath(populationActive:false) }
+        check(visual.offlineDeathFade.alpha==0.5, "A suspended game advanced the fade")
+        for _ in 0..<2 { visual.offlineActionTime.advance(by:0.5);visual.advanceDeath() }
+        check(visual.offlineDeathFade.alpha==1 && visual.renderer!.localRespawns==1, "Hospital transfer exposed a partial frame")
+        for _ in 0..<6 { visual.offlineActionTime.advance(by:0.5);visual.advanceDeath() }
+        check(visual.offlineDeathFade.alpha==0 && visual.renderer!.localRespawns==1, "Hospital never cleared the fade")
+        var overnight = NativeInstalledWalkResume.WorldClock(restored: 7*1_440_000 - 60_000 + 450, epochMilliseconds:0)
+        overnight.leaveHospital()
+        check(overnight.milliseconds == 660_000, "Hospital stay missed week rollover or retained a partial game minute")
         let offline=Game();offline.network.begin();offline.acceptsHeldInput=false;offline.attack()
         check(offline.network.requests.isEmpty && offline.renderer!.teleports.isEmpty,"Offline input requested a respawn")
         offline.acceptsHeldInput=true;offline.network.isReady=false;offline.attack()
@@ -213,7 +322,7 @@ def main():
         folder=Path(temporary);sources=[]
         for name in APP:
             p=folder/(name+'.swift');p.write_bytes(inputs[f'ios/App/{name}.swift']);sources.append(str(p))
-        main=SWIFT.replace('HEALTH_PREDICTION',prediction).replace('NETWORK_METHODS',network_methods).replace('CALLBACKS',callback).replace('GAME_METHODS',game_methods)+'\n'+animation
+        main=SWIFT.replace('HEALTH_PREDICTION',prediction).replace('NETWORK_METHODS',network_methods).replace('CALLBACKS',callback).replace('GAME_METHODS',game_methods).replace('DEATH_TICK',death_tick)+'\n'+animation+'\n'+elapsed_clock
         p=folder/'main.swift';p.write_text(main);sources.append(str(p));exe=folder/'verify'
         compile=subprocess.run(['xcrun','swiftc','-whole-module-optimization','-Onone','-num-threads','1','-parse-as-library','-module-cache-path',str(OUT/'module-cache'),*sources,'-o',str(exe)],capture_output=True,text=True,timeout=900)
         (OUT/'compile.log').write_text(compile.stdout+compile.stderr)

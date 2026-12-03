@@ -1,170 +1,1934 @@
-## Core209: successful climb poses follow the completion cause
+## Standalone acceptance and retail comparison
 
-Build 209 is the latest verified source batch. Only successful top and vault
-completion select their corresponding finish clips. An abort during either
-phase retires the existing action. Held roots, cause-specific release velocity
-and uninterrupted phase timing remain in use.
+Build 423 on iPhone 12 Pro passes focused heavy-weapon jump, crouch, weapon-change
+and secondary-strike controls against both owned protocol profiles. The positive
+unarmed jump is confirmed by native airborne frames and the separate headless
+peer's observed rise, rather than a brief accessibility sample. Existing files
+and preferences survived the same-identity update.
 
-Actual unchanged owners reproduce twenty wrong finish selections across thirty
-cases. Current first-completion snapshots pass all thirty cases, including ten
-successful controls at five display rates. The shared test carrier captures
-the actual completion clips; successful-case assertions and explicit abort
-controls replace the previous phase-only finish assumption. All six retained
-movement gates pass, and twelve static phase/root traces exactly match the
-accepted preceding build.
+The next source checkpoint retains passenger control flags, axes, weapon and
+seated aim across the legacy client/adapter. Original drive-by resources are
+converted by the existing on-device activity installer. A shared, elapsed-time
+pose controller selects the original seat/direction clips; the remote renderer
+uses it without manufacturing server bullets or damage. Focused codec, lifecycle,
+actual-original-clip and literal-renderer tests pass. On iPhone 12 Pro, build 424
+selected the original ISO through Files and updated 719 clips to 739, preserving
+all existing clips, 14 aliases, character models/textures and every other world
+resource. Native offline play and a process cold reopen passed without the asset
+server or ISO reselection. Both owned protocol profiles pass eight original car-passenger pose/held-weapon
+GPU draw states and cuffed/exit reset checks. The peer is headless; reviewed front
+views partly occlude the passenger, so unobstructed side inspection remains open.
 
-Both fresh SDK products and the uninterrupted current physics/audio/transport
-chain pass. A normal-SDK Simulator case climbs at original static geometry.
-The owned server reacts to an actual published stand-phase packet with a
-production equipment grant; normal native removal and reclimb/finish follow.
-The initial acknowledged spawn and reactive grant are explicit test boundaries.
-Saved captures are reviewed after all owned apps and services close, with
-installed resources and preferences preserved. Gear acknowledgements belong
-to the native self connection; the second protocol peer records position and
-action rows.
+The followup preserves original handling animation numbers in rider definitions,
+applies the original van-seat and restricted-vehicle lean-out rules, and admits
+centerline motorcycle/quad seats without weakening car-side validation. Passenger
+sync now carries the selected weapon and actual legacy controls; paused input
+releases those controls. Focused source regressions pass; hardware acceptance of
+these followup changes passed on iPhone 12 Pro against both owned profiles: the
+original motorcycle/quad passenger poses, van front/rear and coach restrictions,
+selected passenger weapon, held/released analog input and normal exit. Existing
+739 clips were reused; 542 resource/save entries and four preference hashes were
+preserved during the same-identity update. The separate peer remains headless.
+Local drive-by input, dedicated aim camera, shot contacts, windows/IK and matched
+retail timing remain incomplete.
 
-The outgoing stand packet does not establish the native phase at grant arrival.
-The precise completion-tick pose is a separate CPU check; static app captures
-do not establish every intermediate GPU frame or a later safe landing. The
-pinned community classic-source reference separates abort association removal
-from successful finish selection. Exact original-PC fade/caller timing, grip
-and sole contact, shadows, materials, remaining resources and sandbox systems
-remain open. No rendered-browser, physical-device, campaign or1:1 claim.
-Original resources, raw evidence, reference source and private ancestry stay local.
+A subsequent physical build-425 control trial reproduced crouching surviving a
+Sprint request. The original PlayerControlDucked task clears duck on that input,
+even when another restriction prevents sprinting. The fixed foot simulation now
+resolves that transition before locomotion and animation. Build 426 passed the
+normal iPhone offline crouch/Sprint, held-Sprint re-entry and released-Sprint
+controls with the existing original installation and asset server unavailable.
+The update preserved 542 resource/save entries and four preference hashes.
+Focused original-resource tests cover released, pressed
+and held Sprint at 15/30/50/60/120 Hz with ordinary and heavy weapons, while
+preserving the browser movement profile. Original run-state entry thresholds remain unverified
+because the referenced SetRealMoveAnim implementation still calls the original
+PC executable; no guessed threshold is labeled as original behavior.
 
-## Core208: persistent equipment ownership retires climbing
+The next gravity audit reproduced 18 m/s² on an actual native Rapier body after
+selecting original offline mode, while the foot and vehicle solvers used the
+original 20 m/s² profile. The world now selects the original default with the
+installed gameplay mode. Hosted browser mode retains its prior default; explicit
+server gravity, including zero and negative values, remains authoritative across
+mode changes and resets. Parked impact compensation reads that same world force.
+The original [PC gravity reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Entity/Physical.cpp#L823)
+uses 0.008 in the original velocity/time units. Focused Rapier mode, override and
+momentum-preservation tests pass, along with both SDK builds and both GitHub jobs
+for checkpoint 427. On iPhone 12 Pro, normal offline play rendered the original
+world and character, reported the selected 20 m/s² profile, and passed the
+crouch/Sprint transitions using the existing installation. The same-identity
+update preserved 542 resource/save entries and four preference hashes. Actual
+body acceleration was measured in the host Rapier gate; a phone body-drop
+measurement and matched retail timing remain unverified.
 
-Build 208 is the latest verified source batch. A jetpack grant now retires
-an active climb from persistent equipment state, even when focus/input
-cancellation clears its queued drop. Ordinary cancelled Let go input keeps
-a valid hang; granting then revoking equipment before the physical tick does
-not invent a permanent drop. Normal climb release roots and velocities remain
-in use.
+Build 409 on iPhone 12 Pro passes added-siren Infernus, standard police-car
+and police-motorcycle signal tests on both owned open.mp protocol profiles.
+Normal touch input, repeated server OFF, wail/yelp PCM cursor advancement,
+engine-off electrical signals and active-siren exit/re-entry were exercised.
+Driver release now republishes its final cached state to the boarding owner.
+The observer was a real headless native client. The last DL motorcycle case
+was retried alone after Apple's final screenshot request timed out. Siren
+coronas, acoustic recording and matched PC gesture timing remain unverified.
 
-Actual unchanged owners reproduce the missing retirement. Current selected
-native owners, original animation tracks and Rapier checks cover six actual
-climb phases and five display rates, with first-receiving-fixed-tick ownership
-observations. Separate retained release, climb, task-handoff, archived flight
-motion and flight-animation checks pass. A moved helper in the older flight
-replay is corrected without changing its numerical assertions.
+The expanded ISO audio converter reads a verified, locally supplied PC
+executable's data-only table without executing or modifying it. The actual
+disc's four selected files produced 212 metadata records, 146 road profiles
+and 265 PCM samples, preserving all 156 earlier samples. The native loader
+receives original banks, pitch, volume and horn settings. On iPhone 12 Pro,
+build 410 selected the actual ISO through Files and generated the same
+9,077,298-byte pack as the verified native reference. Existing scenery was
+reused. Normal offline play and a cold reopen rendered the original world
+with 265 vehicle/effect and 43 footstep samples, without reselecting the ISO
+or using the Mac asset server. On the owned 0.3.7 room, the original Landstalker
+rendered with a seated driver; its original engine PCM cursor advanced while
+idling, driving 7.745 m, braking and switching off through normal controls.
+The separate observer was headless. Fresh imports and the existing sound-update
+action use this path; unknown executable layouts retain the earlier limited
+sounds with an explanation. Other models' physical playback, acoustic capture,
+the complete original mix and matched retail timings remain open. No original
+table or audio is published.
 
-Both fresh SDK products and the uninterrupted current physics/audio/transport
-chain pass. A normal-SDK Simulator case uses ordinary touch menus to equip a
-jetpack while hanging at original static geometry, return to grounded control,
-remove the equipment and reclimb, pull up, finish and resume foot input.
-Actual equipment commands and self gear acknowledgements are observed on
-the native connection. A second protocol peer receives position publications. Saved captures are reviewed after every owned app and
-service closes, with installed resources and preferences held.
+The subsequent type audit found that VSFB registration omitted PC motorcycle
+type 1, including a previously supported Sanchez. VSFC conversion corrects that
+selection and includes 156 car/motorcycle profiles and 284 samples. The older
+265-sample pack remains readable; its preserved Sanchez is registered again.
+202 original-data checks cover every previous vehicle registration, all new
+loader rows and an upgrade preserving every old PCM sample. On iPhone 12 Pro,
+build 411 selected the actual on-phone ISO through Files and generated the same
+9,944,456-byte VSFC payload as the native reference. Normal offline play and a
+real process termination/relaunch loaded all 327 vehicle/effect/footstep samples,
+without an asset server or another ISO selection. The in-place update preserved
+542 original/save file metadata entries and four preference hashes. In the owned
+0.3.7 room, the original Sanchez passed normal touch boarding, driving, braking,
+engine-off and exit with advancing original PCM cursors and a running native
+audio graph. The interrupted PCJ-600 case was completed on build 414, both as a
+direct join and after the original Sanchez-to-PCJ replacement reused the same
+server vehicle ID. Both original motorcycles completed normal driving, braking,
+engine-off and exit with their correct PCM routes. The separate observer was
+headless; no acoustic or matched retail audio acceptance is claimed.
 
-The exact grant/input-loss ordering is isolated by the CPU regression; the
-normal UI case is not a deterministic reproduction of that race. An authored
-initial acknowledged spawn remains a fixture boundary. Moving-handhold
-rendering, hand/sole placement, shadows, exact original-PC caller timing,
-remaining resources and sandbox systems remain open. No actual browser-renderer,
-physical-device, campaign or1:1 claim. Original data, raw evidence, community
-reference source and private Git ancestry stay local.
+The next local-audio candidate reads the original train type and player/dummy
+banks from the same verified data table. VSFD adds six brake, engine and track
+samples for the six train models; VSFB and VSFC remain readable. The actual
+ISO-derived input test preserves every VSFC sample and produces a 10,117,728-byte
+pack with 290 samples. The native installed loader admits only complete train
+routes. Moving carriages retain track noise without an independent locomotive
+engine or driver brake loop. The literal remote consumer passes locomotive,
+carriage and engine-off controls. These are host conversion and consumer checks;
+locomotive playback, carriage-consist presentation and matched retail mixing remain
+open. Build 412 on iPhone 12 Pro has now selected the original ISO through Files,
+generated that exact VSFD pack, loaded all 333 vehicle/effect/footstep samples in
+normal offline Metal play, and retained them after an actual process
+termination/relaunch without selecting the ISO again. The existing world was
+reused. Build 413 exposes the train engine's existing PCM cursor and retains
+the actual legacy transport failure through reconnect attempts. On iPhone
+12 Pro, the original Freight now passes ordinary touch boarding, original
+engine PCM advancement, driving, braking/reverse, engine-off and exit on the
+owned 0.3.7 and 0.3.DL rooms. The observer remains headless. The initial pedestrian
+fixture was below the original station platform. A separate train-height
+workaround made entry available, but did not establish that the server's lower
+train spawn was invalid. The subsequent rail-placement audit below addresses
+that native discrepancy. Acoustic capture, retail mixing and consist
+presentation remain separate gates.
 
-## Core207: climb release and fixed-tick foot handoff
+That rendered drive exposed a missing outbound train-speed field: the server
+received changing positions but only zero train speeds. The adapter now
+converts signed native metres per second to the original normalized train
+speed. A focused actual NMP/adapter/UDP test reads forward, reverse, stationary
+and higher-speed values back from the owned open.mp server on both 0.3.7 and
+0.3.DL. Its 22 checks also preserve the shared Hydra thrust/landing-gear union
+and keep that union clear for road vehicles. Build 414 on iPhone 12 Pro also
+completed the original Freight touch sequence on 0.3.DL while the actual server
+recorded nonzero forward and reverse train speeds. Its in-place update retained
+542 original/save file metadata entries and four preference hashes. These tests
+do not establish retail train handling or complete consist synchronization.
 
-Build 207 is the latest verified source batch. A finished climb now supplies
-its exit velocity once to the receiving foot physics tick while retaining
-the final held root on the completion tick. Ordinary abort and a missing
-owner clear horizontal motion; the timeout alone has its distinct backward
-impulse. Stand and vault exits retain their separate forward/downward motion.
-An abort no longer inherits generic carrier momentum.
+One physical DL run exposed blocking disk writes in the private packet-capture
+relay: five-second keepalives reached it with tens of seconds of additional
+delay. A bounded asynchronous trace writer keeps disk I/O off the forwarding
+path. The unchanged 413 client then completed the same sequence, with all twelve
+observed keepalives acknowledged on their first attempt and no dropped capture
+records. The client retry limits were not changed to mask that test delay.
+Bank roles and front-carriage policy were checked against the supplementary
+[source-level audio reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Audio/Entities/AEVehicleAudioEntity.cpp).
 
-Actual preceding-source checks reproduce the release differences. Current
-native controller, animation, selected Renderer methods and Rapier checks
-cover five release causes, several headings and display rates, with separate
-timeout controls. Existing carrier, jump, fall and hit checks pass. Shared
-test carriers include the new optional release storage. A swim-effort replay
-now observes completion before charging the outgoing task; deliberately
-omitting that completion order is rejected by its unchanged budget checks.
+The subsequent aircraft audit found two different rotation clocks in the force
+owner. Local propeller audio incorrectly followed the fast auxiliary engine
+scalar rather than the physical blade speed. The consumer now uses the blade
+clock and its 0.34 normalization for propellers, retains the helicopter/jet
+engine clocks, and keeps propeller/RC/hover sound through physical coast-down.
+The existing PCM pack is reused. An actual Rapier, snapshot and complete local
+consumer test passes 46 checks with the original Dodo handling/geometry plus
+authored family controls. Its earlier consumer fails the propeller-gain control.
+Build 415 on iPhone 12 Pro has now boarded the original Dodo, observed its
+advancing original PCM cursor at idle, switched its engine off, retained and
+faded its engine sample through blade coast, reached silence at rest, and
+exited through normal touch input. The existing offline world and 333-sample
+pack were reused; 542 original/save file metadata entries and four preference
+hashes survived the update. The observer remains headless. This does not
+verify flight handling, acoustic output or matched retail sound. The same
+source-level reference describes the original propeller-speed normalization.
 
-Both fresh SDK products pass and remain byte-identical through subsequent
-test-only corrections. The complete current physics/audio/transport chain
-passes in one uninterrupted run. A normal-SDK Simulator case uses original
-static world collision and ordinary touch controls to hang, let go, land,
-reclimb, pull up and resume foot input. Saved captures are reviewed only after
-all owned apps and services close; installed resources and preferences remain
-intact. A second protocol peer observes the production position publications.
+New legacy train streams now use the installed original track and collision
+dimensions before becoming parked models and contact bodies. This follows the
+ordinary stopped, non-derailed rail-pose reconstruction described by the
+[PC train reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Entity/Vehicle/Train.cpp).
+Driver observations revoke that initial-placement marker; browser rows retain
+their supplied pose. Track and carriage pages can arrive later without
+fabricating dimensions. An opaque rail-distance handoff also prevents a
+parked train's curved chord from being reprojected when boarding or reboarding.
+It is accepted only with the same track object and exact vehicle/consist
+geometry. Original train resources pass 407 native placement, contact,
+first-tick, moving-handoff and authority checks, including the low Freight
+spawn and all six rolling-stock models. Related parked phase, health and
+condition gates pass; 10,800 cached browser train frames remain unchanged.
+634 client lifecycle checks include truncated remote-driver rejection and
+same-ID restreaming; 36 actual owned-server checks cover local driver release,
+initial-placement markers and train speeds on 0.3.7 and 0.3.DL. Build 416 on
+iPhone 12 Pro has now passed ordinary boarding, drive, braking/reverse, engine
+off, exit and re-entry at the original 13.55 low spawn on both profiles. The
+actual host received both signed train-speed directions. All 542 original/save
+metadata entries and four preference hashes survived the in-place update.
+The observer was headless. These results do not
+establish retail train creation timing, derailment, unattended coasting, speed
+retention on re-entry, schedules or complete consist synchronization.
 
-The initial acknowledged server spawn, CPU test inputs and protocol observer
-are explicit fixture boundaries. This is not an actual browser rendering or
-original-PC runtime comparison. Exact retail caller ordering, moving-handhold
-rendering, foot planting, remaining assets, AI and other sandbox systems remain
-open. No physical-device, campaign or 1:1 claim. Original game data, raw
-evidence, community reference source and private Git ancestry stay local.
+Server vehicle relocation and heading commands now reach the actual native
+body and cached driver pose. Relocation clears old velocity and suspension
+contacts without replacing the non-train engine, damage or flight state;
+heading rotates around the model root, clears bank and preserves momentum.
+Bounds and session-generation checks precede mutation. The original Infernus,
+Dodo, PCJ-600 and Sanchez are covered by the focused native physics witness.
+Rail-bound train yaw remains constrained by its installed track.
 
-## Core206: entity-relative native climb handholds
+An actual owned-server test exposed a previously hidden quaternion convention
+error: a requested 90-degree vehicle angle returned as 270 after driver sync.
+GTA's stored quaternion is the inverse physical rotation, as documented by the
+[open.mp SDK](https://github.com/openmultiplayer/open.mp-sdk/blob/master/include/gtaquat.hpp).
+Player, car and trailer boundaries now follow that convention, including the
+rotated DFF offset. Both 0.3.7 and 0.3.DL host readbacks pass vehicle 90/180 and
+player 90/270 controls through the actual native client and adapter. The live
+renderer getter is checked against real tilted Rapier bodies. Build 417 on
+iPhone 12 Pro has now joined both profiles using the installed original world,
+boarded the original Infernus, driven under normal touch input, accepted server
+relocation and west/east turns, driven west at the server's 90-degree heading,
+and exited normally. Both actual hosts retained the corresponding angles through
+driver sync. The update preserved 542 original/save metadata entries and four
+preference hashes; no asset server or ISO reimport was used. The observer remains
+headless; two rendered clients and matched retail acceptance remain pending.
+Parked native cars honor yaw commands beyond the documented
+legacy unoccupied-car limitation. Exact retail teleport timing, aircraft/boat
+side effects and full trailer/consist behavior remain unverified.
 
-Build 206 is the latest verified source batch. An admitted physical handhold
-now retains entity-local position and heading, follows the current pose and
-point velocity, and ends when its owner disappears. A vehicle's live entity
-can retain a replacement solver; a despawned/recreated vehicle ID or imported
-object generation cannot inherit its task. Heading stays continuous through
-the angle wrap. Static phase timing and the existing initial query policy
-are retained.
+Driver-only linear and angular velocity commands now update the live native
+body in world axes, converting GTA's 50 Hz units once. Each operation retains
+the other velocity, pose, engine and damage owner. Commands received while the
+vehicle geometry loads are retained for that occupied identity and cleared on
+exit, replacement, teleport or connection reset. Passenger controls do not take
+driver motion ownership. Focused native tests include the original Infernus,
+Dodo, PCJ-600, Sanchez, Dinghy and Marquis; all use unchanged verified local files.
+Both owned server profiles pass strict delivery and linear velocity readback;
+angular body application is covered separately by the native physics witness.
+The explicit camera track stays intact. Both SDKs pass. Build 418 on iPhone
+12 Pro has now passed both protocol profiles with normal touch boarding/exit,
+server-directed east/up motion and positive world-yaw rotation, followed by a
+stop command. Actual driver sync retained those effects while the engine stayed
+off. The unchanged original installation and 333-sample pack were reused;
+542 original/save metadata entries and four preference hashes survived the
+in-place update. The observer remains headless. Physical delayed-geometry,
+boat/aircraft impulses, two rendered clients and matched retail checks remain
+open. Rail-constrained velocity and original retail
+impulse timing remain unsupported or unverified; this is not complete train or
+vehicle parity.
 
-Actual unchanged owners reproduce the moving/removal failures. Current native
-physics checks cover translation, rotation, point velocity, query-to-task
-resolver replacement and moving phase completion at several display rates.
-Static stand/vault phase traces exactly match the preceding controller.
-Separate real Renderer/scene checks exercise vehicle solver replacement and
-imported-object generation lifetime; retained jump admission checks pass.
+Original fighting-style resources now have separate secondary-attack profiles;
+ordinary punches keep the unarmed profile. Same-weapon variant changes rearm the
+animation owner, while buffered previews and server style changes cannot replace
+an accepted strike's clip, marker or damage definition. Primary edges take
+priority over simultaneous secondary input. Touch melee targeting exposes the
+existing context button; keyboard/controller secondary bindings use the same
+request. Legacy aim/secondary keys and server RPC89 style updates reach the
+local owner and streamed remote snapshots, with strict payload validation and
+connection resets. Remote key-driven tasks remain visual and do not invent
+server damage events. The RPC layout and supported styles follow the
+[open.mp implementation](https://github.com/openmultiplayer/open.mp/blob/master/Shared/NetCode/core.hpp).
 
-Both fresh SDK builds and the uninterrupted current physics/audio/transport
-chain pass. A normal-SDK Simulator case covers crouching, three jetpack cycles,
-ground handoff, an ordinary jump and subsequent walking. The exact compiled
-UI runner is reused with the actual SDK app. Captures are reviewed after every
-owned app and service closes, with installed resources and preferences held.
-This general input regression does not establish rendered moving-climb parity.
+The original PC association table confirms all six selected groups and aliases.
+Four additional original IFP blocks fit the existing animation budget, and the
+incremental gameplay-file upgrade retains earlier installations. The secondary
+combo joins are guided by original data and reconstructed fighting-task headers;
+protected retail task code and direct retail execution remain unavailable.
+212 original-resource local/remote task checks cover clip selection, one local
+marker, remote marker suppression and same-weapon transitions at 15/30/60/120 Hz.
+712 client/adapter lifecycle checks include both legacy profiles. Authored input,
+control and remote-clock regressions also pass. Build 419 on iPhone 12 Pro has now selected the existing original ISO through
+Files, upgraded the shared gameplay animations, and cold-reopened the original
+offline world without another selection or asset server. Readback verifies
+181,817,856 other resource bytes plus every original avatar model/texture field
+were retained; only the animation payload/revision and previously missing female
+activity declarations changed. The actual on-phone CLP passes the same 212 task
+checks. Both owned protocol profiles pass normal touch target/secondary/primary
+inputs for all six server-selected styles with live own/remote GPU actor counters.
+The observer remains headless. Restoring unchanged private browser cache files
+also enabled all 5,040 input/R6 replay frames and 31,275 checks. Still captures
+show the original actor but do not establish frame-accurate attack presentation.
+Exact task dispatch, fighting-style acquisition, root-motion extraction, damage
+policy, two rendered clients and matched retail timings remain open. This is
+partial fighting compatibility, not verified retail fighting parity.
 
-Already-admitted authored carriers are a fixture boundary. Original train,
-boat and surface eligibility, exact exit velocity/caller ordering, rendered
-foot planting and moving-handhold presentation remain open. Original-PC and
-physical-device fidelity, other resources and remaining sandbox systems are
-also incomplete. No campaign or 1:1 claim. Original resources, raw evidence,
-account data and private Git history stay local.
+A subsequent actual browser-profile comparison found the missing ordinary guard
+fallback for the seven-slot kick/elbow groups. Native secondary selection now
+retains that admitted unarmed idle/block pair and its timing without inventing
+new group associations. Original on-phone resources pass 541 local/remote, archived guard-profile and
+connection-identity checks. A changed legacy player identity also retires the previous fighting task and buffered hit while repeated identity notifications preserve a current strike. A test-only world diagnostic exposes the accepted
+variant and sampled clip, so the next physical gate can distinguish task
+acceptance from successful key delivery. Physical verification of this follow-up
+is pending; the 419 phone results above do not establish it.
+Build 420 confirmed accepted variants 5/6/7 and ordinary-primary resets on the
+phone before a guard assertion exposed a stale clip-name report. The displayed
+block pose was present; the legacy label could be overwritten between fixed
+updates. The follow-up diagnostic reads the same cached pose as Metal. Original
+resource checks now cover that cached guard pose and display-only reads. The
+remaining physical style/guard acceptance subsequently passed on build 421.
+Both owned 0.3.7 and 0.3.DL rooms verified all six accepted secondary profiles,
+ordinary-primary restoration, and the actual cached original block pose for
+kick/elbow styles through normal iPhone touch input. The world and 333-sample
+pack were reused without an asset server or ISO import. The in-place update
+preserved 542 original/save metadata entries and four preference hashes. The
+other client was headless; exact retail combat timing and two rendered clients
+remain unverified.
 
-## Core203–205: target admission, jump clearance and reload ownership
+The next fighter-control correction adds the PC reference's per-axis approach
+of .07 per 50 Hz tick to original-resource guarded movement. It has a separate
+state owner from whole-body gun aiming and resets when guard ends or foot
+placement resets. The archived browser direction path retains its existing
+behavior. Analytic 15–240 Hz checks cover acceleration, reversal, partial input,
+release and task ownership; original guard-clip root travel is checked separately.
+This establishes a source-guided movement correction, not complete retail fighter
+targeting, task transitions or root-motion parity. The supplementary fixed
+[PC fighter reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimplePlayerOnFoot.cpp)
+supplies the axis rate. Build 422 subsequently passed normal touch guarded
+movement, direction reversal and release on iPhone 12 Pro against both owned
+protocol profiles. The server observed both targeted movement directions and
+the native actor stopped after release. Both SDKs passed; the same 542 original/
+save metadata entries and four preference hashes were preserved. No ISO import
+or asset server was used. Exact movement timing against retail remains open.
 
-Build 205 is the latest verified source batch. Passive-player metadata stays
-independent of buffered movement. Living-target queries require positive
-current and displayed life and an on-foot role. Normal strikes exclude fallen
-bodies; ground strikes retain them. Rendering and radar keep the full roster.
+The following weapon audit found that original melee weapon flags were being
+discarded. They now reach animation/gameplay admission, including the original
+chainsaw's heavy flag. Heavy weapons cannot start a classic ground jump; crouch
+stand-up and existing climb, swim and flight controls keep their own behavior.
+Heavy secondary input retains the ordinary strike, as specified by the
+[PC foot-task reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimplePlayerOnFoot.cpp).
+The original firearm crouch flag also reaches the runtime. A known unsupported
+firearm, including the minigun, cannot enter crouch and retires an existing
+crouch after weapon replacement. The
+[weapon flag reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/WeaponInfo.h)
+and [duck eligibility reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimpleDuck.cpp)
+establish those rules. The player movement-state restriction on entering crouch
+and exact retail task transitions remain separate gaps. Original resource and
+literal renderer jump/crouch/secondary checks pass; hardware acceptance is pending.
 
-Native jump launch checks raised body clearance after testing an accepted
-climb. Blocked jumps do not enter airborne motion; both animated and fallback
-input paths use the check. Existing launch force and local animation timing
-are retained. The independent server no longer broadcasts temporary reload
-progress as a persistent status message. Inventory state and the action reply
-still report the real reload, while durable action notes and errors remain.
 
-Both fresh native SDK builds pass. A later presentation-test API correction
-changes only independent test scaffolding; exact native, build and dependency
-inputs establish that those SDK products remain current. The uninterrupted
-current physics/audio/transport chain passes. Real native physics and local
-animation fixtures cover jump clearance and climb precedence at multiple
-frame rates, with actual preceding-owner differences retained separately.
 
-Retained normal-SDK actor cases cover join, reactions/fire, crouching and
-restoration. The new normal-control pistol/shotgun case covers aimed and hip
-fire, crouched hull claims, reload completion, grouped hits, actual target
-health loss and single ammunition/acknowledgement ownership. The previously
-observed persistent reload notice is checked in this run. Saved captures are
-reviewed after every owned app and service closes. The compiled UI runner is
-reused with the actual SDK app; no private menu constructor or binary state
-injection is used.
+Parked vehicle impact classification now separates free-flight applied forces
+from subsequent rigid-body contacts. Previously, an original Dodo definition
+lost 129 health at 90 m/s in an empty Rapier world, with zero solver velocity
+change. Across 21 original-model cases the revised owner preserves health and
+the exact previous final speeds. Authored wall controls retain real collision
+damage and prevent a second condition drain from replaying an impact; existing
+phase, health, door and tyre ownership checks pass. Suspension and water contacts
+retain the previous force-inclusive policy. Their damage calibration, physical
+flight acceptance and matched retail comparisons remain open. The [PC physical
+reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Entity/Physical.cpp)
+keeps applied move forces distinct from recorded contact damage.
 
-These results have explicit fixture boundaries: authored inventory, calibrated
-targets, compact vehicle hull rows and compatibility-state projections. Tracer
-submission does not prove GPU completion or audible effects. Original special
-jump exceptions, all climb surfaces, moving handholds, foot planting, ambient
-and police systems, remaining resources, external-server acceptance, device
-performance and original-PC fidelity remain open. No campaign or 1:1 claim.
-Original data, raw measurements, captures, accounts and private history stay
-local.
+Server engine authority now reaches driven car, motorcycle, boat, aircraft,
+train and powered working-part controls. Power cuts retain the existing brake,
+steering, momentum and gravity owners. Manual engine/lights mode defaults new
+streams to off. Motor audio is filtered separately from tyre, track, brake,
+horn and siren layers. 769 authored force/audio checks pass at 15–120 Hz; unchanged
+cached browser replays pass 8,160 car frames, 8,280 bike frames, 8,040 aircraft
+contexts, 6,960 buoyancy contexts and 10,800 train frames. The unpowered train
+resolves its signed service brake before suppressing drive, including its slow
+stop threshold; its ordinary powered browser profile stays unchanged. On iPhone
+12 Pro build 407, both 0.3.7 and 0.3.DL profiles on the owned open.mp server
+passed normal touch boarding, stationary engine-off throttle, powered driving,
+moving power cut, coasting, braking, restart and exit with the installed original
+Infernus. One actual headless native observer received these transitions; its
+stopped horizontal position matched the phone within 4 mm. Other vehicle
+families on hardware, grounded bicycle policy, helicopter autorotation, a second
+rendered power-toggle client and matched retail timings remain open.
+
+That test exposed a transport backlog rather than an engine-force failure:
+local physics had applied engine-off while the remote position lagged roughly
+37 m. Socket reads now run through a bounded worker independently of sends and
+retry timers, with exclusive ownership returned before graceful disconnect.
+A quiet loopback burst of 32 sequential frames fell from 758 ms to 0.3 ms.
+The bridge/transport race tests, Apple archive links and both full app SDK builds
+pass. This host burst is a scheduling regression, not an internet latency claim.
+
+The PC 1.0 US retail release is the behavior reference. Test the standalone
+Files import, persistent resources and offline gameplay before major multiplayer
+expansion. Essential movement, combat, vehicle behavior and standard character
+compatibility take priority over optional CJ activities. Design personal-mod
+and server-resource layers alongside the existing pipeline; keep the verified
+ISO base immutable. A verified result applies to the named scenario and platform.
+
+| Area | Current status | Remaining acceptance |
+| --- | --- | --- |
+| Jumping from low obstacles | At the original Las Venturas spawn, 26 of 75 launches stalled against a low collider. All 75 took off after the collision fix. At 30, 60 and 120 Hz the motor cleared the edge, landed, and reproduced the peak and final position within 2 cm. On standalone SA-MP 0.3.7 and 0.3.DL, a second native network client observed touch-initiated jumps of 0.97 m and 0.95 m, the jump and fall animation IDs, and a landing on pavement 4.55 m below the ledge. | Compare the same approaches against the running PC game and inspect both players' rendered poses on separate devices. |
+| Files import and offline reopen | On iPhone 12 Pro, build 390 accepted the original PC ISO through Files in a fresh slot, wrote 53 world files and verified 1,672 sectors. PLAY started offline Metal gameplay with 780 models, 1,163 placements and 135 collision bodies. CJ walked 5.96 m. A cold launch restored him within 0.27 m of his saved position, rendered 776 models and allowed a further 6.35 m touch walk. The Mac asset service was offline throughout. | Build 393 completed a fresh import after the earlier source-change alert. In a second isolated install the app was terminated just after sealing its first 32 sectors. Game → Play Offline resumed without reselecting the ISO. The 379,662,850-byte pack retained its full checksum and timestamps. All 53 packs and 1,672 sectors finished, and CJ rendered grounded through two advancing Metal frames. Other failure points and Files providers need separate coverage. |
+| World models, surfaces and streaming | Tested with original exterior archives, streamed sectors, marked interior doors and separate local receipts. | Compare missing or approximate materials, fades, shadows, scheduling and room coverage with a working retail runtime. |
+| Movement, camera and animation | Offline landings sample sprint at ground contact. In tests with installed animation tracks, a 3 m moving jump, 10 m fall and 15 m hard fall selected distinct landings. The hard fall blended into the skid and requested the collapse sound once. | Holding only a direction underwater used to propel the offline player 4.68–4.73 m in three seconds. The original glide clip has no forward root motion. Offline play now selects glide until the player activates the swim stroke. Host tests exercised glide, stroke and release at 15, 30, 60 and 120 Hz. The offline dive now uses the installed clip duration (1.067 s on PC 1.0 US). Air consumption follows the playing stroke’s weight and speed through its fade. Build 395 showed the original breaststroke after leaving a Dinghy. On iPhone 12 Pro build 396, direction alone produced the original underwater glide and zero horizontal travel in 1.54 s. Direction plus swim sprint played the original stroke and moved CJ 3.85 m in 1.23 s. In the offline surface controller, releasing a touch or gamepad stick now eases from breaststroke to tread. At 50 Hz, tread starts after 0.20 s and the input reaches zero after 0.40 s. Host checks cover 30, 50, 60 and 120 Hz. Matched retail measurements, lung capacity and drowning damage remain open. [PC swimming task](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Tasks/TaskTypes/TaskSimpleSwim.cpp#L175-L186) |
+| Gameplay radar and city map | The gameplay radar follows the camera, including actor, vehicle and waypoint bearings. A 90° turn reproduced all 21,036 checked original map pixels in offscreen UIKit. On-foot and vehicle rear glances retain the forward radar reference. The full map stays north-up for panning and waypoint selection. [PC radar behavior](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Radar.cpp) | On iPhone build 392 the radar rotated 140.0° during a 140.3° camera orbit while CJ stood still. For a fresh configuration, vehicle speed now expands the radar width from 360 m at 15 m/s to 700 m at 45 m/s. Custom on-foot widths scale proportionally. Verify the driving and fixed-wing range curves in a matched retail run. |
+| Jetpack and parachute | On iPhone 12 Pro, CJ rose 18.16 m and landed at the takeoff point. After touchdown, a 144.36° camera orbit left his heading unchanged in eight samples. The Rapier tests exercised lethal freefall, a late canopy opening and a safe early opening at 30, 60 and 120 Hz. The owned open.mp server received collision reason 54 once for each legacy profile, preserved armour and respawned both players. | Compare retail flight and landing frame by frame. The USB samples spanned 48 simulation steps at ground contact. |
+| Vehicle controls and interactions | The original Infernus passed the dual-pedal burnout test at 30, 60 and 120 Hz. A Grove Street random-car generator selected the original Perennial or Greenwood and retained its paint on refresh. With no suitable model loaded, the stream requested an eligible original vehicle page and placed the Bravura once its chassis, textures and seats were ready. On iPhone build 391, CJ boarded the Perennial on one launch and drove a Greenwood 18.25 m on another. A separate cold run started in the Johnson house and ended in the parked Infernus after a 34 m walk. | Compare braking, traction and wheel motion with retail. |
+| Boat and aircraft cameras | The installed game previously fell back to a fixed exterior camera in cockpit and bumper views. The native camera now uses the original model’s seat or bounds and follows body pitch and roll. Tests cover 10 original boats, six planes and four helicopters, including the passenger seat and the boat cockpit height correction. [PC camera behavior](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Cam.cpp#L642-L768) | The three exterior views now follow ten original planes and helicopters. Across 13,500 moving frames their tested eye and target positions matched the hosted camera calibration. On iPhone 12 Pro build 392 the Dodo showed its dashboard from the pilot seat and its nose view cleared the dashboard. Near, middle and far now work for ten original boats. With those boats and six original cars and bikes, 21,600 host frames followed PC 1.0 US calibration read from the owner’s executable. Motion was scripted in that host comparison. On iPhone build 395 the original Dinghy showed distinct near, middle and far views at the same dock, plus eye and bumper views. The cinematic view uses multiplayer fly-by placement. Compare on-water motion and cinematic direction with live retail gameplay. |
+| Stock vehicle component damage | Streamed vehicles and server damage/repair updates feed the existing native panel, door, lamp and tyre state. The active driver also receives server health and appearance observations. Native component changes are reported through the standard damage RPC with unchanged mask details preserved. Two native clients on the private open.mp server verified server and driver damage/repair on both protocol profiles for trucks and tow trucks. | On iPhone 12 Pro build 402, the original Infernus visibly changed its panels and doors and returned to the repaired appearance on both open.mp protocol profiles. These runs used one rendered phone and two native transport peers. Active-driver damage physics and a matched retail comparison remain open. The legacy protocol combines rear-lamp damage and tyre states, and the native component representation does not distinguish every stock panel state. Preserve those distinctions whenever the corresponding native part is unchanged. |
+| Stock server vehicle controls | RPC24 now validates all 16 signed parameter bytes before applying an update. Lights, locks and the six original door/bonnet/boot controls reach the native vehicle owner. Focused decoder and literal-renderer tests cover partial packets, invalid states, stream reuse, all three drawing owners and hinge bounds. Both profiles on the owned open.mp server delivered parameter changes and rejected player entry while locked, then allowed it after unlocking. | Both SDKs passed. On iPhone12Pro build403, both protocol profiles displayed the original Infernus door/bonnet changes, rejected a locked touch entry, then admitted normal passenger boarding and exit after unlocking. Server logs independently recorded passenger state and return to foot. Engine, alarm, objective, siren override and window actuation are not complete; retaining their protocol state does not establish those behaviors. Matched stock-client behavior for unspecified states and door dynamics remains open. |
+| Stock vehicle roof riders | Both native protocol profiles relayed roof attachment, a translated and tilted vehicle, and release into the jump animation through the private open.mp room. The original pedestrian stayed planted on the original truck roof in the native Simulator captures while the truck moved sideways. Incoming offsets use stock world axes, and outgoing updates convert native feet to the network model root. Stationary carried players keep their idle pose. Vehicle removal clears the attachment before an ID can be reused. | Physical iPhone and original PC comparisons remain open. Stock object surfing and relative movement direction while walking on a turning vehicle require further work. |
+| Stock multiplayer driving | Two native peers in the private open.mp room exercised reverse motion, steering and horn release on both 0.3.7 and 0.3.DL, with an articulated truck and a tow truck. Driver sync supplies the steering command. The native renderer estimates the wheel and rider angle from elapsed time and the installed model’s steering lock. A police car on both profiles relayed siren alone, siren with horn, horn alone, and release. Decoder tests also cover signed motion on a slope, sideways sliding, and leaving the driver seat. | Reciprocal in-game wheel and rider appearance on two rendered clients and a matched PC retail comparison remain open. |
+| Mixed-version multiplayer seats | On an owned open.mp LAN server, the physical 0.3.7 driver and the 0.3.DL Simulator passenger each rendered the other's original character in the correct seat. A touch accelerator input moved both clients' car 38.415 m to the same final position. Both players exited through the vehicle control. | Repeat for other models, network conditions and server-specific content. |
+| Independent multiplayer vehicle exit | On the independent server an iPhone passenger rode 37.14 m with a browser driver and both exited on foot. Both screens showed the original driver and passenger. The host now retains the final parked position, orientation and vehicle condition if the driver disconnects before its first on-foot frame. The seat and vehicle-presence suites passed 197 checks. | In the reverse trip the iPhone driver travelled 30.75 m with the browser guest in the front passenger seat. Both screens showed the distinct occupants and normal exits. The Infernus remained parked. Delayed ground placement and disconnect between exit and the first on-foot update still need a two-screen run. |
+| Original browser world on iPhone | Build 387 joined play.samp.directory through its official Guest flow using installed original resources. A touch-stick gesture displaced the grounded player 4.529 m while the native client remained admitted. | Verify the same movement from a browser peer and exercise live vehicle, combat and mission transitions. |
+| Ambient population, police and wanted levels | Offline traffic uses the installed vehicle collision shapes. In a physics test, an original Infernus traveling at 17 m/s pushed a stationary pedestrian clear at 15, 30, 60 and 120 Hz. Original Infernus hull tests at 15, 60 and 120 Hz found that an airborne jetpack user continued moving into the vehicle after contact. Forwarding the moving contact to the flight controller reduced the residual closing speed to 0.06–0.11 m/s. | Verify this on a rendered street, then compare injury reactions, pursuits and arrests against retail. |
+| Legacy multiplayer inventory and skills | Each Simulator profile passed the nine-stage sequence on owned open.mp with a separate network peer. Eleven touch-fired pistol shots reduced the HUD and server totals from 51 to 40. Independent local and peer skill changes selected one or two pistols per character while preserving the six loaded and 34 reserve rounds. Both runs also equipped the knife. | Verify the same skill sequence on iPhone and compare retail weapon behavior. |
+| Combat and damage | Partial. Installed original firearm and discrete melee resources, local marker delivery and saved inventory have scoped tests. Driving collisions, fall damage and recovery also have individual checks. | Verify retail weapon behavior, targeting, reactions, injury and death using matched situations; expand natural pickup coverage, chainsaw contact and special attacks. |
+| World pickups and vitals | Original weapon pickups and one original exterior armour pickup have normal Simulator acquisition/pause/cold tests; ordinary airborne armour collection also passes. Original health/armour models and bounded symbolic declarations are installed locally. | Finish original health placement sources, interior ownership, type-specific vehicle/swim rules, broader native pickup-audio acceptance and variable vitals maxima; compare retail behavior. |
+| Interiors and interactions | On iPhone 12 Pro, builds 387 and 388 restored CJ inside his house. Using the door returned him to the exterior. Original collision rejected a starter car at the porch and admitted it on nearby pavement in the host test. | The build 391 house-to-Infernus route is covered above. Shared interior interactions and progression remain open. |
+| Optional single-player: CJ activities | Purchases, exercise activities, body transformations and other optional services remain partial or missing. Existing resources are retained. | These are not blockers for essential gameplay or crossplay. |
+| Essential: standard multiplayer characters | The installed multiplayer NPC controller reads crossing and waiting variants from original model and voice metadata. With the original animation clips, the jogger and roller skater selected the 4-second crossing and separate waiting pose. Existing installations can refresh this metadata from the matching ISO without converting the models again. | The Game Files upgrade added six original sitting clips to an older world. The native NPC controller played entry, loop and exit for two skins. Verify those blends on a rendered client and extend coverage to other activities, proportions, combat, seats and collision. |
+| Native modifications and server resources | Shared decoders and selected server downloads exist. A native ZIP Mod Manager and general override profiles are missing. | See the [mod compatibility matrix](MOD_COMPATIBILITY.md); preserve original, personal, server and session ownership separately. |
+| Clothing-store resources | Six original layouts and 17 paired exterior doors passed native conversion and cold-load checks. Complete Zip coverage includes 225 streamed placements. | Compare essential interior presentation; retain purchases and CJ outfit systems as optional work. |
+| Audio, environment and presentation | Installed radio, HUD, original loading media, weather tables and native sound effects have individual checks. | Verify availability during a fresh offline run and compare source timing, mixes and day/night transitions against retail. |
+
+
+Installed offline and classic SA-MP players sample run and sprint animation
+weights at takeoff, retain fast horizontal momentum on static ground, and add
+a moving support’s horizontal speed once. Both sample held sprint at landing
+contact and glide underwater until swim sprint starts a stroke. Browser and
+independent hosted destinations use their existing local controls. SA-MP
+continues to supply position, gravity, spectator and control commands.
+
+Host tests with locally installed animation tracks and Rapier covered 24
+takeoffs, six landing contacts, 140 obstacle cases and 20 swim-wall cases.
+In a one-second underwater test, direction alone moved the classic SA-MP
+player 0 m and the hosted player 0.74 m. Activating swim sprint then moved
+the classic player 2.15 m. These measurements cover the native host fixture.
+The player body-stat multiplier and matched retail timings remain open.
+[PC jump task](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Tasks/TaskTypes/TaskSimpleJump.cpp#L117-L154)
+
+Original armour declarations use negative SCM model operands. The initializer
+reader now resolves supported names through the bounded 24-byte used-object
+table, preserving literal identities and excluding conditional declarations.
+The source disc yielded 46 unconditional armour pickups alongside the retained
+244 weapon records. Malformed table extents, names and indices have authored
+rejections. Old pickup revision 1 remains readable; a matching-disc update adds
+the new metadata and two original model/texture pairs while retaining all earlier
+payload bytes. An unchanged repeat update keeps its receipt identity.
+
+The normal Simulator Game Files update converted these original resources
+inside the app with a private source-URL hook. Subsequent normal touch controls
+collected a submitted original armour model, changed armour from 0 to 100, kept
+health at 65, paused its countdown for 45 seconds and cold-reopened the vitals
+and positive countdown without an ISO argument or Mac asset server. Position
+and initial injury were assisted; armour ownership was not seeded. The native
+receipt matched the host result. Both SDK products pass, with the regular app,
+source resources and isolated prior save preserved.
+
+Goodie collection and drawing are restricted to the exterior until original
+interior pickup-area ownership is established. Current eligibility requires an
+on-foot, living actor and a missing vital; full/dead controls, fractional injury,
+pause/cold clocks and live-server separation have focused actual-owner tests.
+Health uses the existing 100-point capacity and clears fractional injury;
+armour preserves it. The original health/armour plans have resolved textures and
+zero decoder diagnostics. INITIAL has no health declarations, so no health
+positions are invented. Health world coverage, rendered swimming collection,
+broader audio acceptance, stat-based maxima, current hardware and matched PC behavior
+remain unverified or missing. The supplementary
+[script object-name reference](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Scripts/TheScripts.cpp)
+and [pickup effect reference](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Pickups.cpp)
+help explain the source formats and refill behavior; they are not retail runtime
+acceptance.
+
+Offline pickup proximity uses the pedestrian origin, one unit above the native
+feet. A living player can collect exterior pickups while jumping, swimming,
+climbing or parachuting. Wearing a jetpack allows new weapons that support
+one-arm aim and refills for weapons the player already carries. Ordinary
+weapons and armour require the player to leave their vehicle. Pickup revival
+uses the occupied vehicle's position while driving and requires both an
+elapsed cooldown and more than ten units of separation. The retained PC weapon
+table and literal pistol and shotgun pickups were tested at 15–120 Hz.
+[Original pickup behavior reference](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Pickup.cpp)
+
+In installed offline gameplay, open **Options → World & Accessibility → Enter
+Cheat Code** and enter `ROCKETMAN` to equip the original jetpack. Hold **Rise**
+to climb, **Descend** to lose height, or **Brake** to slow down. Releasing a
+button ends its input. Stand still on the ground and use **Remove jetpack**
+to drop it. Walking back to it within 120 active seconds equips it again.
+Build 389 on iPhone 12 Pro equipped the installed original model, rose 14.87 m
+with touch input, landed, dropped the pack and collected it again. The run
+began with the camera facing about 90° away from CJ. His total turn across the
+flight does not measure his turn on the touchdown frame. The subsequent
+steering regression measures that frame separately. At 30, 60 and 120 Hz,
+moving the camera at contact previously turned a stationary pilot by 8.59°.
+The corrected frame preserved his heading at all three rates. Matching the
+retail camera, targeting and shoulder controls remains open.
+[Mobile menu demonstration](https://www.youtube.com/watch?v=29dSU_OHWu4) ·
+[PC jetpack task](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Tasks/TaskTypes/TaskSimpleJetPack.cpp) ·
+[Pickup timer reference](https://gtaundergroundmod.com/pages/ug-mp/documentation/pickup-types)
+
+An original ISO provided eight hospital locations and headings. Offline
+free roam opens every city. Recovery ranks eligible hospitals using
+three-dimensional distance and the original map zones. For interior deaths,
+it translates the player's position through the exterior door they used.
+Older neighborhood installations can recover at their verified starting
+location. Automatic recovery holds the death scene for three seconds, fades
+to black over two seconds, then reveals the hospital over three seconds of
+gameplay. The ordinary loading screen handles missing scenery. A matched
+hardware trial is still needed for the animation, rendered fade and audio.
+[Hospital selection](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Restart.cpp) ·
+[Original death sequence](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/GameLogic.cpp#L635-L695) ·
+[Camera fade](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Camera.cpp#L1463-L1510)
+
+An idle gamepad leaves touch steering, pitch and nozzle controls available.
+Keyboard throttle stays active when the player steers with a gamepad. A host
+test reproduced eight input conflicts before the fix. Physical mixed-input
+testing is still open. In offline free roam a worn jetpack also prevents fall
+injury when the regular foot motor handles landing. Tests exercised 3, 10 and
+30 metre drops at 15–120 Hz. The damage curve for an unequipped player still
+needs matched retail measurements.
+[Original fall eligibility](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Events/EventDamage.cpp#L151-L159)
+
+Actual previous-owner probes fail the coordinate/jump and exact-expiry cases;
+the correction passes at 15/30/60/120 Hz with the existing pause, cold-state,
+vitals and other task controls. Normal Simulator jump and joystick input then
+collected an original armour pickup while airborne, with a private observation
+recorded at actual acceptance and an origin inside its volume. Armour was not
+seeded; position, empty inventory and starting vitals were assisted. Original
+world resources, the regular app and prior save were preserved, with no ISO,
+Mac server, conversion or import. Both SDKs pass. Native weapon-jump coverage,
+other movement modes, original line-of-sight/interior policy, hardware and retail
+timing remain open. Ordinary weapon/health/armour vehicle exclusion must be
+distinguished from other pickup types' vehicle rules.
+
+The original held-resource family now includes the fifteen melee models and
+textures. The owned-ISO update reopened the saved world and uploaded each model
+to Metal. PC `weapon.dat` and `melee.dat` select combo markers, flags, fallback
+attacks and matching original IFP clips. All fifteen held weapons plus fists
+admit their original combo profiles. The chainsaw uses its original idle/walk/run
+clips and repeats while held. Task cancellation requires a release or fresh press
+before held attacks resume; the previous owner incorrectly restarted chainsaw
+attacks after cancellation at 15/30/60/120 Hz. Authored controls and an actual
+installed-animation replay cover that correction. Original continuous cutting
+and contact behavior remain partial.
+
+Normal Simulator HIT hold/release, walking, camera input, menu pause and cold
+reopen passed with the installed original chainsaw and animation library, no
+ISO argument and no Mac asset server. Ownership and starting position were
+seeded; this is not natural pickup acceptance. The reviewed recording shows the
+held model during attacks, with much of the blade obscured. Exact attachment,
+grip, victim reactions, chainsaw audio, hardware and matched retail behavior
+remain unverified. Both SDK products pass. The owned-data check now expects all
+16 profiles; unchanged resources were reused rather than importing the ISO again.
+
+Installed melee sound routing now retains weapon identity through the actual
+controller's swing and accepted-hit callbacks. The sound-bank update adds the
+25 missing swing/impact samples to the existing 121, preserving older receipt
+decoding, same-disc upgrade checks and all previous PCM. Installed replacement
+clears stale routes; missing samples remain silent and live routes stay separate.
+Chainsaw motor/cutting audio is not substituted with a generic melee whoosh.
+
+Authored conversion/upgrade and actual dispatch tests cover every melee ID,
+misses, inactive tasks and resource replacement. The original 146-sample pack
+matches authenticated reference WAV format/PCM and loop metadata; ancillary
+C2PA metadata is authenticated separately from audio chunks. Native Game Files
+converted the original ISO sound entries into an isolated supplement using a
+private source-URL hook. Normal knife/brass switching selected distinct original
+samples, and the bank and knife playback survived cold reopen without an ISO
+argument or Mac server. The native payload matches the PC-source conversion;
+the original world files, regular app and prior save were preserved. Inventory
+and position were seeded. Both SDK products pass. These are playback-start and
+resource checks, not retail listening, full surface-specific impact policy,
+continuous chainsaw audio, normal Files selection or hardware acceptance.
+
+The focused Game Files upgrade replaces the shared animation and held-resource
+ranges while retaining world sectors and unrelated payload bytes. Existing
+encoded held pairs remain unchanged. Older receipts without weapon metadata
+remain readable and can recover matching original configuration from the owned
+disc. Cancellation and malformed saved offsets have separate preservation tests.
+Ammunition-free inventory now survives cold restoration, including slot zero.
+
+Normal Simulator controls rendered the bat, delivered its HIT marker, selected
+flowers, delivered their marker, restored the bat and retained it after closing
+and reopening. This test used seeded inventory and no ISO URL or Mac asset
+server. It does not establish natural pickup acquisition, every weapon's pose,
+full attachment orientation, victim reactions, weapon-specific audio, physical
+iPhone acceptance or matched retail combat. The initial observer used an
+outdated chooser label; the corrected observer passed with the same app and
+resources. The original ammo-free pickup form is integrated into installation metadata; the later knife trial below verifies one natural acquisition.
+
+The original pickup initializer now admits unconditional, bounded ammo-free
+melee declarations alongside the existing ammo-bearing form. The owner-supplied
+disc yielded 244 records, including 108 melee records. Native Game Files updating
+with a private source-URL hook reproduced the host receipt and retained the whole
+188,958,557-byte body; the model/archive conversion was skipped. A repeated
+update retained the current file identity. Authored control-flow, truncation,
+count, coordinate and old-receipt checks passed.
+
+The first ordinary-input acquisition trial used an invalid approximate start
+under original building geometry and correctly fell back with saving paused.
+Original collision probing located a clear north approach; saved-position bounds
+were retained. The next normal touch trial acquired the original knife without
+seeded knife ownership, rendered it and delivered its HIT marker. A follow-up
+also switched the occupied slot-zero brass knuckles and knife through the normal
+chooser, hid unavailable fists, and cold-reopened both saved melee items.
+Brass ownership and the starting location were assisted. The Mac asset server
+and ISO were unavailable to the app; original resources and the prior save were
+preserved.
+
+Offline pickup expiry and spin now share the admitted population clock. A
+45-second menu hold retained the exact remaining countdown; cold reopen restored
+positive time. Subsequent admitted play legitimately expired that final short
+countdown. The original post-test harness incorrectly required positive time
+again after expiry; the retained native frames and saved-clock delta verify the
+expected zero. No second import or gameplay rerun was used for that accounting
+correction. Authored actual-owner clock tests cover 15/30/60/120 Hz, loading,
+pauses, active expiry/re-entry and live-world timing. Slot-zero tests cover the
+chooser, cycling restrictions, pickup selection and cold inventory restoration.
+Both SDK builds pass. These results do not verify complete attachment/grip,
+attack pose, victim response, every pickup, original area semantics, retail
+collection behavior or physical-device gameplay. The slow Simulator cold load
+also needs investigation. Creation operands follow the
+[Sanny Builder opcode reference](https://github.com/sannybuilder/library/blob/master/sa/sa.json);
+no area IDs were guessed from height or nearby object commands.
+
+Installed firearm receipts now restore embedded flash geometry and its original
+textures alongside the unchanged weapon body. All 13 original firearm flash
+models loaded from retained resources in Simulator; a normal offline M4 shot
+rendered a visible original flash in the reviewed recording. No new ISO import,
+Mac asset server, forced visibility or artificial lifetime was used. Authored
+Metal checks discriminate additive blending from the old alpha path, and actual
+readiness/clock statements preserve online timing while offline effects pause
+with gameplay. The first UI attempt used the wrong button-label case; the
+observer-only retry passed. Exact PC flash timing, every weapon's firing
+presentation and physical-device verification remain open.
+
+Original Zip exposed an occlusion defect: one material contains opaque walls
+and translucent light cones, so classifying the whole part as blended removed
+the walls' depth writes. Installed static scenery now writes fully opaque
+coverage separately from fractional transparency. The preceding renderer fails
+an authored near-wall/far-wall Metal test; the correction passes while retaining
+translucency and cutouts. Original Zip and Binco host frames and a normal-menu
+Simulator cold launch passed. The reviewed Zip capture retains 225 placements,
+32 models and 185 bodies, with no Mac asset server. This verifies the specific
+rendering correction, not complete retail material or gameplay parity.
+
+Installed scenery also receives the active native weather's fog interval,
+sky/flash colour and outdoor mask. The previous static shader omitted that
+environment. Metal checks cover distance boundaries, partial strength, material
+alpha and a disabled scene after an enabled one. Normal-menu cold launches
+verified the original outdoor scene with active weather and Zip with indoor fog
+disabled, preserving existing packs and the isolated save. The reviewed frames
+and material regressions cover this integration; retail weather presentation
+still needs a matched runtime comparison.
+
+The original-ISO importer retains pedestrian population types alongside the
+existing character catalogue. Game Files can add this metadata to an existing
+current-format installation without converting its models again. An original-disc update
+added 265 classifications to the 298-model catalogue while preserving the
+entire body, turning rates, rooms and 53 world packs; cancellation and a retry
+without the disc passed. Script-filled aliases remain unclassified rather than
+inheriting a NULL slot's type. Random indoor admission requires a known type;
+script aliases remain unclassified. Outdoor admission and separately owned actors are unchanged.
+
+Random indoor eligibility follows the selected [community population reference](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Population.cpp).
+Area activation immediately retires the prior area's random actors, including
+when simulation is paused, and keeps actor IDs distinct. Authored context tests
+cover 15/30/60/120 Hz. The normal Game Files update and cold native Zip launch
+rendered permitted civilian types. The update launch used one assisted PLAY
+click after the helper omitted its confirmation; the cold launch was automated.
+Original staff, attractors, population density and complete NPC behavior remain
+partial and need retail comparison.
+
+Offline player physics and the renderer's water/effect clock now wait for PLAY
+and hold behind modal menus. Authored controller/render timing checks cover
+15/30/60/120 Hz, focus changes, bounded resume and multiplayer timing cases.
+The normal original-character update, five-second confirmation and pause holds,
+resume and cold offline Zip launch passed in Simulator, preserving existing
+resources and save data. A test-only zero-clock-origin assumption was corrected;
+the observed clock stayed unchanged during both holds.
+
+Offline civilian idle sampling now shares the population gameplay clock; online
+presentation keeps its monotonic clock. The preceding renderer fails the PLAY
+hold regression. The corrected controller/renderer statements pass at
+15/30/60/120 Hz. A normal-menu Simulator trial with retained original Zip
+resources held the sampled original civilian bone palette unchanged through
+a five-second pause, then resumed it. Input was automated without assistance,
+and installed resources and save data were preserved. This checks pause
+ownership, not complete pedestrian animation or retail behavioral parity.
+
+Installed controllers also suspend automatic Metal drawing while resources load.
+The existing gameplay bind resumes it. The combined original-Zip Simulator
+trial recorded zero draws before binding, rendered the original scene, and
+passed the same civilian pause/resume check. Existing browser/legacy startup
+and installed multiplayer admission have focused statement tests; this is
+not a measured startup-time or physical-device performance result.
+
+Offline inventory deadlines now consume admitted gameplay time. The original
+M4 animation and inventory both held mid-reload through a five-second native
+pause, then completed and cold-reopened the resulting inventory offline.
+Rapid normal-button activation was agent-assisted because sequential XCTest
+taps missed the original 1.4-second reload window. Authored inventory/controller
+tests cover wall-time pauses, modal/focus/PLAY gates and 15/30/60/120 Hz resume.
+Offline ammunition now transfers at the reload deadline rather than immediately,
+following the selected [community weapon reference](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Weapon.cpp).
+The normal original-M4 Simulator trial retained 1 loaded and 60 reserve rounds
+through a five-second mid-reload pause, then completed to 50 loaded and 11
+reserve and cold-reopened those counts. Quick normal-button activation was
+agent-assisted. Focused actual-owner regressions cover deferred completion,
+conservation, partial reserves, pickups, replacement, removal and restore;
+the archived browser inventory keeps its immediate-transfer path. Both native
+SDK builds pass. Exact retail reload timing, skill/crouch variants and weapon
+switch/cancellation behavior remain unverified; complete firearm parity is
+not established.
+
+Game Files can resume publication after the original world has finished
+converting. The Simulator recovered 53 already verified original packs and
+rendered the native world after a cold reopen. The ISO and Mac asset server
+were unavailable to the app in both runs. The first run published the files
+and exceeded the frame test's deadline. The cold reopen confirmed the resulting
+receipt, character and world in the ordinary offline game. A fresh import,
+an interruption before the conversion finishes, and this recovery on the
+physical iPhone require separate verification.
+
+Startup now reports scenery preparation after verification and checks
+cancellation while preparing models for Metal. A focused test with the saved
+original packs refused to admit a scene after cancellation.
+
+Commit `47bb069` cold-opened 53 retained world packs through Game Files and
+Play Offline with the Mac asset server off. It rendered a grounded original
+character and nearby scenery in Metal while preserving an unreachable save
+byte for byte. A separate fresh-save touch test walked 9.62 m, observed four
+airborne samples and a landing, then cold-opened at the recorded landing
+position after the app entered the background. Both tests restored the prior
+Simulator app and isolated save. Retail comparisons and current physical
+iPhone verification are still pending.
+
+Offline games wait for a rendered world and character before writing the
+first checkpoint. A damaged or unreadable existing save is preserved while
+the world opens at a safe spawn with saving paused.
+
+An isolated Simulator reopened at the saved position with 63 health and
+24 armour using 53 installed original world packs. A test-triggered fatal
+damage callback persisted the death. Tapping Respawn moved the player to the
+world spawn and saved full health and zero armour. The ISO and Mac asset
+server were unavailable to the app.
+
+The Simulator also reopened a dead save inside the installed Los Santos
+police station. Respawn rendered the player back on verified exterior ground
+and cleared the room from the save after placement succeeded.
+
+The offline day/night clock advances with active gameplay and saves alongside
+the player's position. Focused checks passed at 20, 30, 60 and 120 FPS. The
+Simulator exercised the pause menu and Home suspension, then reopened the
+persisted clock and displayed the corresponding hour in the installed world.
+An eight-second offline pause suspended the frame-driven world simulation.
+Traffic, pedestrians and signal lamps use the same active simulation time.
+
+The importer supports the original shared barbershop layout used by five
+street entrances. A focused original-ISO conversion installed 28 placements.
+A separate host process verified all five returns, ten collision bodies,
+and matching paged and eager textured Metal frames. The normal Simulator
+app loaded this receipt alongside the retained world and accepted touch
+movement. Fresh installation of this room through Files still needs testing.
+
+That trial exposed a saved grounded point obstructed by low furniture during
+spawn clearance. Local restoration now tries the existing bounded nearby
+placement search after exact placement fails. The Simulator reopened the
+failed save in the same room, moved 1.25 metres onto verified clear ground,
+and retained the selected exterior door. The exact blocked save is preserved.
+
+Resuming an older conversion can add missing supported rooms while keeping its
+existing world sectors. An original-resource host test canceled during the
+additional room conversion and preserved the earlier checkpoint byte for byte.
+Retry added the room, preserved all prior metadata and character data, and
+skipped conversion on the next resume. The iOS Simulator SDK build passed.
+The normal Files-triggered upgrade still needs in-app verification.
+
+An interrupted conversion keeps complete sector batches preceding a damaged
+record or a missing staged model. If a near sector has to be rebuilt, its
+dependent distant geometry checkpoints are discarded before conversion
+continues. With 33 sectors reconstructed from retained original world
+receipts, each fault preserved the first 32 sectors and their staged files.
+The production installer also read the actual original ISO on the host,
+accepted those 32 sectors, and canceled before collision indexing or
+interior extraction. A full in-app Files resume still needs verification.
+
+New sector checkpoints record the identity of each staged file. An overwrite
+in the last batch with the same size and restored modification time was
+detected through the file's change time. The first 32 sectors remained
+reusable, including those saved in the earlier checkpoint format. The
+source ISO is identified by the regular file the extractor opens, so
+retargeting an alias invalidates its previous source stamp.
+
+Complete-world conversions record a SHA-256 fingerprint after validating the
+extracted exterior archive. An older checkpoint can still be reopened with
+its original file identity, then upgraded with a fingerprint. The installer
+read the actual original ISO on the host, matched a checkpoint that recorded
+a different file identity, and recovered 32 original sectors with one full
+fingerprint scan. An equal-size file with different bytes was rejected in a
+focused test. A separate regression rejected an equal-size in-place overwrite
+after the original modification date was restored. Selecting a newly
+materialized copy through iOS Files still needs an in-app test.
+
+The complete exterior archive can be retained in the installer’s staging
+directory before the first conversion batch. On retry, its saved file
+identity is checked before opening it. An unchanged archive can be reused,
+and assembly releases the staging archive when conversion is complete.
+If the first fingerprint scan is interrupted, the archive can still be
+reused with the same ISO file identity.
+
+When an active offline world and a completed update are both present, Game
+Files offers **Finish Offline Update** alongside **Play Offline**. The update
+verifies its world, sector and interior data locally. It activates the new
+receipt only if the installed receipt is still the one present when the
+player started the update. Ordinary offline play keeps opening the active
+world until the player chooses to finish the update.
+
+Assembly can rebuild a damaged pack from its retained converted files.
+A fault test used 33 original sectors in two packs. An invalid marker and a
+same-size overwrite each rebuilt the last pack without rewriting the
+first 32 sectors. The repair left an unrebuildable pack intact when its
+converted inputs had already been reclaimed.
+
+Game Files also started from an interrupted assembly plan with 53 retained
+original packs and no published primary receipt. It assembled and published
+the world, reached playable offline gameplay, and reopened it from a cold
+launch in Simulator. The original ISO and Mac asset server were unavailable
+to the app during that test.
+
+
+Game Files can finish completed room additions against an installed world
+without reconverting its existing sectors. The normal Simulator menu published
+the missing original shared barbershop, rendered its 19 models and ten collision
+bodies, then cold-reopened the room without an ISO URL or Mac asset server.
+All 53 installed pack identities, the retained conversion checkpoint and its
+32-sector batch were unchanged. Host checks also verified cancellation and
+rejected a concurrent replacement of the active installation. The new source
+build and 161 actual controller dispatch checks passed. System Files selection
+and current physical iPhone acceptance remain separate requirements.
+
+
+The owner-supplied ISO now provides Sub Urban, Prolaps, Binco, Zip, Didier Sachs
+and Victim interiors through the native converter. The Simulator resumed their
+conversion, finished publication through Game Files and cold-opened all six
+layouts with no ISO URL or Mac asset server. A separate source-ownership audit
+found 32 Zip props beyond the initial selection radius; the final recipe retains
+all 225 original occurrences. The focused native update preserved the other
+five stores and the existing world packs. Native Metal checks also verified
+Binco’s original 06:00–21:00 shadow window while retaining its solid floor.
+System Files selection and current physical iPhone acceptance remain open.
+Purchases, outfit changes and complete retail shop behavior remain unfinished.
+
+## Original-disc installation and walkable world coverage
+
+| Check | Verified result |
+| --- | --- |
+| Files → native Metal | A fresh iPhone 12 Pro Simulator selected the compatible PC disc and rendered the original plant with its matching material texture. Both installed source hashes matched the disc. |
+| Original placements | The native reader resolved all 303 East Los Santos text instances against the active IDE files. It also decoded 36,569 instances across 164 streamed IPLs in the original world archive. |
+| World rendering and storage | The normal world renderer displayed the authored East Los Santos road and bridge. Both this section and the plant reopened after process termination with the selected ISO removed, the Mac asset listener unavailable and the installed receipt hashes unchanged. |
+| Character support | The production physics bridge grounded the player capsule on both original collision models. The host motor moved 1.40 m over 60 fixed ticks on verified support. Empty-space and teardown controls passed. |
+| Physical iPhone | On build 222 the iPhone 12 Pro selected the original disc, drew the textured road and character, responded to touch movement, and reopened with the test ISO unavailable. Updating to 223 preserved all seven checked resource paths and the previous receipt. |
+| Original street coverage | The four-cell host installation contains 502 original placements, 129 models with source-matched COL records, and five road vehicles. Three floor probes agreed with original COL within 1 cm. The hospital light follows its original 20:00–06:00 window across all 1,440 minutes. A return trip retired 98 distant collision bodies and retained 37 shared bodies at the southern transition. The two-cell build 223 cold-reopened 295 placements from the isolated Simulator installation. |
+| Independent multiplayer | In separate two-client runs the archived browser drove an Infernus and observed native movement. It also observed the native player drive 86.23 m, park and return to walking. Both road-end heights agree with the original road collision. |
+
+Build 225 completed a fresh original-disc installation through the normal
+Game → Explore screen on an iPhone 12 Pro Simulator in 418 seconds. It drew the
+original civilian, Infernus, HUD and radar. At the initial road position the
+Metal scene had 81 resident models and 317 placements, with 135 active physics
+bodies. The test then detached the disc and restarted the app with the Mac asset
+server offline. Normal touch controls walked, ran, jumped, entered the car,
+accelerated 4.90 m, braked, applied the handbrake and exited onto the original
+road at foot height 12.403. The context button disappears when the player walks
+outside entry range. The grounded cold-reopen test on build 224 also reproduced
+the saved position to the displayed millimetre. Build 225 repeated the cold
+reopen with zero measured drift from its saved exit position.
+
+The physical iPhone accepted the in-place 225 update. Its prior resources and
+preferences survived. The earlier physical movement and 86.23 m multiplayer
+tests in the table used the map diagnostic controller. Through the normal
+controller, the native client joined the owned open.mp server on 0.3.7 and
+0.3.DL, drew source skins 105 and 287 and an Infernus, walked and used chat.
+The initial independent browser run admitted the native driver and recorded
+zero travel. Build 230 advanced local boarding on gameplay steps and repeated
+the normal app test. The native app drew the seated driver and both clients
+recorded 12.13 m of travel. The browser observed the exit and parked car. The
+native app used zero asset requests. Both 0.3.7 and 0.3.DL also passed ordinary
+spawn, walk, chat and main-menu return on the owned open.mp server.
+Build 231 tested the reverse roles on the independent server. The browser
+drove 47.43 m while the native view drew the player in passenger seat 1. The
+browser received the same movement and the driver's ownership survived the
+native passenger exit. The original browser service admitted the native app
+through Guest sign-in. Build 233 reached the Commerce arrival and displayed
+live presence. The rendered character remained airborne, so the walking
+test is still open. In build 233 on the independent server, the same elevated
+arrival landed on the original surface and touch walking moved 3.22 m. The
+server recorded the same move.
+
+Actual ISO host tests rendered skin 0 (composed CJ) and the four installed
+pedestrian peers. Separate Metal tests verified near/far submission changes
+at 170 and 185 game units and preserved the original scene on return. In
+the offline starter-car test the street axis came from original navigation
+area 14. The production parking query placed the car with clear original
+collision under all four wheels at 3, 6, 9 and 12 m along that axis.
+Build 229 then installed all five areas through Files in the normal Simulator
+app. Its installed receipt contains 527 unique placements and 96 near/far links.
+The four navigation attachment byte sequences match independent reads from the
+disc. After detaching the ISO, the test walked, ran, jumped, drove 4.86 m on the
+revised parking path and returned to foot controls. A new process reopened
+the same receipt and recovered the saved position to the displayed millimetre. Build
+231 then drove 51.17 m along the eastbound street with the disc detached.
+As it moved, the renderer admitted 33 additional placements and the active
+physics scene reached 178 bodies. The player exited onto original ground.
+
+On the physical iPhone 12 Pro, build 225 installed through Files, rendered the
+original street and moved 4.50 m with the normal touch controls. The cold reopen
+requires Apple USB file access while the phone is unlocked.
+
+The expanded source catalog passed a fresh ISO import and local reopen on the
+host. It verifies nine original road cars, including the Admiral, Oceanic,
+Sultan and Los Santos police cruiser. All four new cars also passed source
+handling, four-seat, wheel and door rig, and Metal upload checks. The normal
+build 234 app selected the ISO in Files, installed all nine cars and entered
+free-roam. With the disc detached and the Mac asset server unavailable, it
+walked, ran, jumped, drove and exited. Cold reopen restored the same receipt
+and saved position with zero measured drift. The prior test installation and
+regular resource directory were preserved.
+
+The native app skipped a nearer unsupported car and boarded the Sultan. It
+rendered the seated player and returned to walking after the independent
+server recorded 17.80 m of travel. The app made zero asset requests.
+The next ISO import also retains both original near-detail project buildings
+that share one distant model. The Metal test verified the switch to one
+textured proxy and preserved collision on the two near placements.
+Two additional distant models now recover their exact missing textures from
+the original dictionaries of their linked near models. The fresh host
+installation reopened 527 near placements and 99 distinct distant placements.
+One distant model still has unresolved material names.
+
+The disc installer stores 13 original held weapon models in the same verified
+receipt as the world. The host test reopened each model, matched its textures
+and sampler against the archive, and uploaded it to Metal. Idle held geometry
+excludes the separate muzzle-flash frames. The normal game uses the character
+hand transform for these locally installed models.
+Build 237 showed the equipped Colt in the normal native game on a disposable
+independent server. The player walked 3.52 m while holding it, and the server
+recorded 14 armed poses with zero native asset requests. The same build passed
+the Files install and a detached offline cold reopen at its saved position.
+Build 239 installed through Files and passed native Colt aiming, firing, and
+reloading. The independent server recorded the magazine falling from 17 to
+15, then reloading to 17 with 32 reserve, with zero native asset requests.
+The host verified 510 exact source clips, 36 source firearm profiles, and the
+13 original weapon icons from their verified texture dictionaries. The
+independent server owns ammunition and reload completion.
+
+Build 242 verified the aiming camera against the installed map's collision
+coverage. The player stayed visible in the shoulder view, the original Colt
+icon rendered, and the independent server confirmed firing and reloading.
+The original pack, nozzle bindings and skinned parachute were installed from
+the same disc. In the normal Simulator game the jetpack lifted 34 m and
+returned to the ground with no heading jump in the recorded landing samples.
+The parachute changed from dive to opening and then to controlled descent.
+Both sessions ran with the ISO detached and made zero asset requests.
+
+Build 243 installed 43 additional sound effects from the original PC disc.
+All 67 installed sound samples matched the local audio reference, including
+loop points. After a fresh Files install and source detachment, normal Colt
+aim, fire and reload started the original shot and reload samples in the
+native app. The independent server confirmed ammunition and the app made
+zero asset requests.
+
+Build 244 reopened the same detached installation and rendered the follow
+and cockpit views of the original Infernus in the normal offline game.
+Leaving the car restored the walking camera. The installed camera tests
+also covered six views, manual look, collisions, and deployment framing.
+The Simulator captured the full original parachute during a normal descent.
+The browser camera comparison passed 8,334 checks.
+
+Build 245 added a sixth original cell on the eastern road, with 656 total
+placements. The host verified its textures, collision, and interrupted-import
+recovery, and retained the established four-cell prefix. The normal iOS app
+installed the disc selected from its Files folder and reopened offline after
+the source was detached. The independent server then recorded 3.06 m of
+grounded movement on the new road with zero native asset requests.
+The same build passed browser-to-native passenger play on the independent
+server. The native player boarded from the street, rode 33.43 m in the
+passenger seat, and exited while the browser driver kept control of the
+Infernus. Both clients observed the same trip and subsequent foot state.
+
+Build 246 extended installed sound to all nine available original road cars.
+The host matched 84 WAVs and exercised the engine transitions, horns, and
+both police siren loops. The normal native app loaded the installed bank,
+entered the original Police car, and sent wail, yelp, and off to the
+independent server with the ISO detached and zero native asset requests.
+
+Build 247 added the BMX to the original-disc install. The host verified the
+authored textures, wheels, 13 collision spheres, and animated fork, crank
+and pedals. The Simulator reopened the installation offline with the source
+disc detached and rendered the parked BMX beside the existing car. A normal
+touch session on the independent server then mounted it, pedalled 3.20 m,
+hopped 0.94 m, landed and dismounted. The native app made zero asset requests.
+Original retail timing, physical-device controls and a rendered second-client
+BMX ride remain unverified.
+
+Build 248 added the original Bike and Mountain Bike, each with its own
+geometry, handling and rider clips. Both passed touch-controlled mounting,
+pedalling, hopping, landing and dismounting on the independent server.
+The original-disc installation reopened offline after detaching the ISO.
+
+Build 249 added the Sanchez with its original collision, two rider seats and
+front and rear suspension pivots. The detached install reopened normally.
+A touch-controlled independent-server ride covered 40.71 m and restored
+the foot state after braking and dismounting. The server received the ride
+while the native app made zero asset requests. A rendered passenger trip
+on the Sanchez remains unverified.
+
+Build 250 installed six original Sanchez engine and horn samples with the
+existing sound library. All six matched the independently decoded WAVs.
+After another detached cold reopen, the native audio engine started the
+original horn in a normal touch ride and the independent server received
+the horn input. The app made zero asset requests.
+A separate admitted browser guest rendered the Sanchez, tracked 29.79 m
+of travel, and received the parked location and dismounted player.
+Close-up alignment of the browser's seated rider remains unverified.
+
+The same build passed the owned open.mp server tests with both SA-MP 0.3.7
+and 0.3.DL. The installed client selected the original skin, walked, sent
+chat, drove the original Infernus, braked and exited. The server and a
+second protocol client independently observed the drive and exit.
+
+Build 251 expanded the original-disc installation to ten cells with 962
+authored placements and 255 exact collision records. It preserved the
+previous six-cell installation and reopened from its own files with the ISO
+detached. A normal touch test walked 6.83 m across the former eastern boundary
+on the local server. The player stayed grounded and the app made zero asset
+requests. A follow-up collision probe checked the original navigation graph
+against all 255 COL records in that exact installation. The probe found a
+555 m route reaching within 2.35 m of the farthest eastern cell anchor, with
+walkable floor samples at intervals of at most 2 m. Driving the whole route
+in the app and coverage beyond the installed cells remain unverified.
+
+Build 252 passed two ordinary native clients on the owned open.mp server
+with each of the 0.3.7 and 0.3.DL profiles. Both clients used locally
+installed disc resources and rendered the driver and passenger in the same
+Infernus. Their final vehicle positions matched across each ride, with
+12.73 m of travel on 0.3.7 and 6.88 m on 0.3.DL. The passenger exited
+while the driver retained control, and the driver then exited too. These
+runs used stock models on a private server. Public servers and downloadable
+custom artwork need separate verification.
+
+Build 253 added the original PCJ-600, Faggio and HPV1000, raising the
+disc-installed road vehicle roster to 16. The Faggio binds to the authored
+front fork steering frame. The HPV1000 uses its fixed original livery.
+The complete ISO regression passed with the three models' own handling,
+collision and seated animations. The normal Simulator app installed from
+Files, reopened with the ISO detached and retained its saved position.
+On the independent server, each motorcycle passed touch mounting, riding,
+braking and dismounting with zero requests to the asset server. The new
+models' individual sound banks and rear passenger play need separate checks.
+
+Build 254 derives the cross-district cells from the original road graph
+and reads the Los Santos IPL groups declared on the disc. The normal
+Files installation and offline reopen verified 19 cells, 1,492 placements
+and 386 original models. The host checked 727 road-floor samples along the
+1,215 m Commerce-to-Idlewood route, including the west lane beside the
+original Expo wall. The native touch test drove the Infernus 70.32 m past
+the former Commerce boundary, braked and exited with zero asset requests.
+The original downtown planar collision box retains its exact dimensions,
+material and source ordinal. The full route still needs a continuous
+drive in the app.
+
+Build 255 keeps verified street meshes in the installed receipts and reads them
+when the Metal renderer admits a sector. The normal Simulator app installed
+the same 19-cell receipt through Files and reopened it with the ISO detached
+and the Mac asset server unavailable. It resumed within 2 cm of the saved
+position. The Mac Metal regression drew identical frames at three test
+positions and reduced peak memory by 28 MB. Peak memory on iPhone remains
+unmeasured. Build 256 also reads shared, converted texture dictionaries from
+their staged files during import. The original-disc regression and another
+normal Files install produced the same receipt and passed cold offline reopen.
+
+Build 257 installed 32 original cells, 2,004 placements and 480 models in the
+normal Simulator app. It opened the previous 19-cell receipt offline and
+reopened the new installation at the same saved position. The original
+1,536 m airport road passed 895 floor probes in Rapier. The terminal touch
+test boarded an Infernus, moved 12.69 m and returned to foot controls with
+zero native asset requests. In a separate crossplay run, a browser guest
+rendered the same 13.30 m native drive, parked car and player back on foot.
+A continuous end-to-end airport drive and
+physical iPhone verification remain open.
+
+Build 258 restored both original timed night-window models using the matching
+source texture in an independently verified companion dictionary. The normal
+Simulator app installed 32 cells, 2,006 placements and 482 models from Files.
+With the ISO detached and the asset server unavailable, it reopened the same
+receipt within 2 cm of the saved position. Its temporary ISO clone was checked
+against the HDD original and removed.
+
+Build 260 reaches Santa Maria Pier from the original road network and installs
+35 cells, 2,260 placements and 497 models from the supplied ISO. The normal
+Simulator reopened the same receipt offline within 2 cm of the saved position.
+The original water texture rendered next to the pier. Touch controls swam
+4.46 m and returned to sand, and the local server received 17 swim updates with
+zero native asset requests. The installed sea uses its source elevation.
+Offline wave behavior and physical iPhone acceptance remain open.
+
+Build 261 derives the 18 formerly skipped western distance models from
+their original DFF and TXD files. The renderer loads verified model ranges
+during sector admission. An actual Metal test switched restored model 6082
+at its authored 200-unit distance after the test detached both receipt files.
+The installer now records 29 omissions, including unresolved materials and
+one timed solid placement.
+
+Build 262 installs the original Dinghy with its hull, seat and handling data.
+After a Files install and offline cold reopen, a local multiplayer touch test
+boarded it, travelled 41.93 m and exited into a swim with zero asset requests.
+A browser guest on the same local server rendered the moving Dinghy and driver,
+then received the parked position and swim state. Build 263 restores a separate
+southern road model using the matching texture record in two original archive
+dictionaries. The verified original-disc regression records 28 remaining
+omissions in the installed area.
+
+Build 264 installs the original west runway. The isolated normal app restored
+the same terrain and saved position after the ISO was detached. A local guest
+drove the original Infernus 128.34 m south across airport pavement and grass,
+exited on the original surface and made zero asset requests. The source mesh
+confirmed the marked runways run east-west. The installed collision survey traced
+two blocked approaches from the terminal to their original wall placements.
+The direct terminal-to-runway connection remains open work.
+
+Build 265 installs the original Dodo model, propeller, landing gear, seats and
+flight handling from the ISO. The standard Files install and cold reopen
+restored the saved position within 0.02 m with the ISO detached. The normal
+app boarded the aircraft, taxied 75.07 m across the airfield and exited on foot
+over a local guest session with zero native asset requests.
+
+Build 266 added the original marked runways and verified a takeoff and landing
+in the normal native app. The Dodo climbed about 7.7 m above the runway and
+returned to the same strip in a private local session. Build 267 verified
+offline boarding and departure from the original airport parking position.
+The original disc audio regression matched 97 WAVs, including the Dinghy and
+Dodo. Physical iPhone and side-by-side retail flight verification remain open.
+
+The PC 1.0 US exterior import committed and reopened 1,672 planned sectors on macOS,
+38,551 original placements, 6,901 model records and 5,939 distant-detail links.
+Six road surfaces and three terrain points matched the original collision.
+Metal drew Los Santos, San Fierro, Las Venturas and Mount Chiliad from the
+saved files and reproduced the returning Los Santos frame.
+Recovery reused a finished pack from 33 original sectors. A separate retry with
+the original disc reused 73 converted model records and removed interrupted
+output. On-demand loading reproduced the verified bounds of 26 original models
+and rejected changed geometry, collision and texture bytes. An original color-only
+bridge model reopened and rendered in Metal. Build 278 completed the full Files
+install in the iPhone Simulator and reopened with the test ISO detached and the
+Mac asset server off. On iPhone 12 Pro, build 284 resumed a physical Files import
+after iOS stopped build 282 during world-pack assembly. It published 53 world
+packs, installed 11 original radio streams and two configuration files, and
+opened offline after a cold launch with the source ISO unavailable. The cold
+launch exposed a 4.3-metre character position shift near a parked car.
+Build 286 classifies the imported terrain as static so the walker cannot attach
+to it as a moving platform. The Simulator started at the saved position, drove
+48 metres through streamed terrain and left the player 1.7 metres from the car.
+The iPhone 12 Pro reopened within 2 cm of the saved position and its touch
+controls moved the player 10.5 metres through the installed streets. It also
+drove the Infernus 76 metres into streamed scenery and returned the player
+to the ground 1.7 metres from the stopped car.
+Build 288 completed a fresh original ISO import through Files in Simulator.
+It rendered Play Offline with 53 installed world packs, 144 original radar
+tiles and a catalogue of 212 original vehicle models. A cold launch reopened
+the same position with the ISO detached and the Mac asset server off.
+The matching in-place iPhone update kept the existing world, radio and save.
+It reopened the installed world within 2 cm of the saved position.
+The Simulator boarded a Tampa at its original parking position, drove it
+17 metres and exited 1.7 metres from the stopped car. The Maverick at its
+original parking position climbed 34 metres, landed, and returned the player
+to the ground. Both tests used the installed world offline.
+Continuous travel between the sampled districts still needs verification.
+
+Build 297 selected the original PC 1.0 US image through Game Files in the
+normal iOS app, verified all 53 world packs and entered native free-roam.
+It reopened the same receipt at the saved position after closing the app
+and detaching the image. The Mac asset server was unavailable throughout.
+The iPhone 12 Pro accepted the in-place update, retained its earlier
+resource installation and opened the isolated offline save within 2 cm.
+
+Build 298 rendered a stock traffic car moving over three metres on its
+original road path in the offline game. A separate touch test collected,
+aimed, fired and reloaded an original pistol. That test used original pickup
+records in a disposable copy of the verified installed world.
+
+Build 299 selected the original PC image through Files, stopped during distant
+scenery conversion and reselected the same image after relaunch. It resumed at
+map group 6 of 26, verified all installed exterior sectors and entered native free-roam.
+The newly installed data includes 53 world packs, 212 original vehicle models,
+144 radar tiles, 136 source weapon pickups and 13 original radio files. The
+app cold-reopened the same receipt at the same measured position with the ISO
+detached and the Mac asset server unavailable. A separate touch test equipped
+the original pistol, fired and reloaded it and reopened with 17 rounds loaded
+and 16 in reserve without granting a second pickup.
+
+The native host importer resolved 5,098 placements across 26 streamed original
+interior files. It installed the Johnson house from the interior and world
+archives and reopened the committed room receipt without the ISO. The
+production Metal renderer drew its original materials and the physics engine
+registered 17 collision placements. The authored arrival sits within 8 mm of
+the verified floor. Build 301 entered through the original street door in the
+normal iOS Simulator app, walked 3.95 metres inside, cold-reopened at the same
+measured position and walked back outside. The ISO was detached and the Mac
+asset server was unavailable. Server-driven interior changes remain open.
+
+Build 300 displayed the original signal model changing from red to green and
+back in a normal offline intersection. The original road data tests also
+covered amber and the shared signal clock used by traffic.
+
+Build 302 resumed a Files-selected original disc installation after an
+interruption and published all 53 world packs. The same manifest binds
+the original Johnson house by checksum. A cold launch with the ISO
+detached and the Mac asset server unavailable restored the same measured
+street position, with CJ rendered and grounded.
+
+Focused gameplay tests reuse the original world packs from a verified
+full Files import. They open an isolated save and stage only the changed
+room receipts, with the source ISO detached. A fresh import is reserved
+for installer or publication milestones and final acceptance.
+
+The original Reece's barbershop receipt reopened with all 11 placements, nine
+textured models and six original collision bodies. A host Metal test drew the
+installed room and measured the arrival floor within 5 mm of the authored
+point. The parser verified the nonempty unnamed country trigger and the source
+survey found 74 named indoor declarations with matching exterior entries.
+The native environment verified all 16 original indoor colour selectors.
+Build 305 entered the barbershop from its original street door, walked
+4.02 metres inside, and cold-reopened with zero measured position drift.
+On exit it returned to the authored street position. The native room
+retained the radar ring and marker without drawing outdoor radar tiles.
+The multiplayer interior test remains open.
+
+Ganton gym installed from the original disc and reopened from its local
+receipt. The host Metal test rendered 13 original textured models, and
+Rapier loaded 14 authored collision bodies. The doorway tests in the gym
+and barbershop used the authored arrival when clear and found nearby
+walkable ground when blocked. An obstructed multiplayer spawn still
+rejected the requested position. Build 305 walked 4.07 metres after
+entering the gym through the original street door. It cold-reopened with
+zero measured position drift and returned to the authored street exit.
+
+The original police station opens from a local receipt with 45
+placements across two IPL members, 14 textured models and 37 collision
+bodies. The original floor supports the arrival within 1 mm. Build 310
+walked 4.09 metres after entering from Los Santos, cold-reopened at the
+same position and returned to the authored street. The first Dillimore
+test reached its authored return point after the frame deadline. Build
+312 prepares the return street while inside. It walked 4.23 metres,
+cold-reopened at the saved position and returned to Dillimore within
+the test deadline.
+
+Repeated interior decorations now share a single verified model payload.
+The police-station receipt shrank from 79.6 MB to 20.0 MB. All 45
+placements keep their original source coordinates and payload hashes.
+The same reader cold-rendered the previous receipt and rejected a
+self-referencing payload index.
+
+The original large 24/7 store uses text IPL placements. The host importer
+converted all 15 placements and cold-rendered eight original textured
+models with six collision bodies. Its receipt retains four authored
+street exits, including the two declared in the same exterior IPL.
+Build 310 walked 4.04 metres inside the store, reopened at the saved
+position and returned to the exact Los Santos exit offline. The small
+24/7 store also cold-rendered from its original disc receipt with nine
+textured models, seven collision bodies and eight street exits. Build
+312 loaded both rooms that share numeric area 6. It walked 4.19 metres
+in the small store, restored the same position and returned to the
+correct street. The older area-only save format remains readable.
+
+The inactive installed rooms now keep verified file windows for their
+model and texture data. Entering a room loads the data for its Metal
+scene and leaving releases it. Using the existing Las Venturas gym
+receipt, the paged and eager readers rendered identical offscreen Metal
+frames, including the original ceiling light. Both used the same 14
+authored collision bodies. Device memory measurements remain open.
+
+The San Fierro and Las Venturas tattoo shops and the shared Ammu-Nation
+with range passed focused conversion from the original archives. Their
+receipts retain 9, 9 and 38 placements respectively, their original floors
+and all four street returns. The same authored floors and paged Metal
+frames passed offline readback using those receipts. The normal native
+game entered both gyms, all three tattoo shops and both entrances to the
+shared Ammu-Nation range. Each case restored CJ's saved indoor position
+and returned to its own street. The tests reused the verified outdoor
+installation. Shop purchases, tattoos and range activities remain open.
+
+Five omitted shared props passed the native DFF, TXD and COL readers
+against their original entries in the interior archive. The exterior
+installer resolved all five in the staged on-device conversion.
+Build 306 published all five in its fresh Files install. The world,
+Johnson house, barbershop, gym, and original doorway asset reopened from
+the same installed receipts with the ISO and Mac asset server unavailable.
+
+The original doorway diamond and matching TXD passed native receipt
+readback and Metal upload. The native game showed the installed yellow
+diamond over the original Los Santos police entrance.
+
+The disc's `peds.col` fails its first legacy box count at byte 404.
+The record declares 3,724 box bytes with 336 available. Collision
+validation still rejects it. The PC executable reference builds
+pedestrian hit volumes from the animated skeleton. The native game's
+bone-driven hit volumes still need a retail accuracy comparison.
+
+The original Las Venturas waterfall produced different Metal frames during
+its 21-frame texture animation and repeated the first frame at the authored
+loop boundary. The two previous sign animations retained their authored
+steps. The original harbour crane reopened with its shared steel texture.
+The native receipt reader reopened the genuine empty terrain dictionary and
+four clumps with their authored untextured material slots. Those clumps
+accounted for 214 placements in the verified exterior omission report.
+
+Eleven more original exterior models reopened with their verified source
+geometry and collision. Each keeps its present textures and draws the
+unavailable raster slot using the authored material colour. This follows
+the PC texture lookup returning no raster and the open RenderWare reader
+retaining the material. Build 313 published all 64 formerly omitted
+placements from a fresh Files import and reached normal native gameplay.
+With the source ISO detached and the Mac asset server unavailable, the
+same installation cold-reopened at the exact saved exterior position.
+Build 317 reused that installed exterior for normal walking, sprinting,
+jumping, boarding, driving, braking and exiting.
+[PC texture lookup](https://raw.githubusercontent.com/gta-reversed/gta-reversed/master/source/game_sa/TxdStore.cpp),
+[RenderWare material reader](https://raw.githubusercontent.com/aap/librw/master/src/geometry.cpp).
+
+The next host run verified all 15 original models behind the 95 missing
+material placements in the Build 306 detail survey. Four more authored
+exterior entries have no linked child or collision record. Their source
+uses 400, 600 or 800 GTA-unit draw distances. The native far-scene receipt
+keeps each original transform and clips each model at its authored
+distance. The actual Metal test drew all four inside their thresholds and
+culled them outside. Older distant receipt indexes remain readable. The
+additional placements still need the full Files installation and game
+verification. [PC background-building setup](https://raw.githubusercontent.com/gta-reversed/gta-reversed/master/source/game_sa/FileLoader.cpp),
+[PC collision policy](https://raw.githubusercontent.com/gta-reversed/gta-reversed/master/source/game_sa/Entity/Entity.cpp).
+
+The distant model reader and Metal upload passed focused tests for 32
+verified original clump and dictionary pairs covering 61 authored
+placements. The loader leaves their 35 unavailable raster names unbound
+and keeps the available textures. The same test rejected substitute
+dictionary identities. The production writer also packed and reopened
+20 Las Venturas house placements with their 20 original near links.
+Publication of all restored distant geometry through Files and a retail
+visual comparison remain open.
+
+Focused original-resource tests recovered 29 more distant placements
+from the installed world audit. Nineteen preserve animation on the near
+model and switch to an authored static distant model. Ten preserve the
+matching near and distant time windows. Metal samples confirmed the
+original derrick motion and the documented time boundaries on four
+Las Venturas placements.
+
+The native writer and reader also verified all ten animated distant oil
+pumps, four independently timed near and distant pairs, the driving school
+with equal draw distances, and one equivalent outer scenery link. Metal
+samples showed the original pump pose changing on both sides of its
+near-to-far transition and the Luxor models following their separate clocks.
+The equivalent outer placement has the same distance, clock and transform
+as its sole inner proxy. These tests used the verified archive and installed
+world without repeating the Files import. Retail fades and fresh publication
+of the new distant receipts remain open.
+
+Offline civilians now follow the original pedestrian links across streets.
+They play the original look animation before an unmarked crossing and wait
+for the shared pedestrian phase at a signal. A civilian already crossing can
+finish during the next phase. Tests on five original crossings used verified
+collision and source animation at 30, 60 and 120 FPS. The full exterior also
+accepts the disc's outdoor water polygons beyond land coverage. All 304 visible
+original polygon centers passed the terrain-free query. The independent host
+check verified the authored wave amplitudes at those same centers. Calm
+offline water uses uniform spatial factors until the retail wind and local
+multipliers are verified. [PC pedestrian wandering](https://raw.githubusercontent.com/gta-reversed/gta-reversed/master/source/game_sa/Tasks/TaskTypes/TaskComplexWander.cpp),
+[PC signal schedule](https://raw.githubusercontent.com/gta-reversed/gta-reversed/master/source/game_sa/TrafficLights.cpp).
+
+Complete exterior installs now use authored boat generators at their original
+positions. Build 323 repeated the offline pier route with the verified existing
+installation. Touch input entered the water, moved while swimming and returned
+to the sand with no test boat in the route. The original loading artwork retained
+its proportions and the progress bar advanced with the verified sector count.
+The 64 retained boat generators all found valid original water. The importer now
+also retains the nine source generators outside the terrain grid. That change
+passed the native target type check. A rendered dock test, the in-motion swim
+pose and direct retail comparison remain open.
+
+The world renderer now reads the original secondary vertex colours from the
+installed DFF geometry. It blends them against the day colours over the
+original dawn and dusk windows. An offscreen Metal test read back the day,
+dusk and night frames for three original Los Santos roads. The midpoint
+matched interpolation between the two source layers on 7,049 changing
+pixels. The standard app build and rendered world checks remain open.
+[PC building colour pipeline](https://raw.githubusercontent.com/gta-reversed/gta-reversed/master/source/game_sa/Pipelines/CustomBuilding/CustomBuildingDNPipeline.cpp).
+
+The incremental reader reopened the existing 1,672 sectors and reproduced all
+five reference Metal frames. Named original animations now pass pose checks
+for 28 object models. The original windmill also produced distinct Metal frames
+at two times. Six timed models and two scrolling signs convert from their
+original sources. Retail behavior and remaining source materials remain open.
+
+In a separate full-world test on the independent server, the native driver
+moved the shared Infernus 50 metres and the browser received its parked pose.
+The browser driver also carried the native player 61 metres. Both clients
+rendered the shared car and the browser saw the passenger return on foot.
+The same browser-to-native case passed on build 286 over 38 metres and made
+zero native asset requests.
+
+The versioned vehicle catalogue retained all 212 source models from the actual
+PC disc. The host check prepared original geometry and textures for all 194 new
+entries, validated 131 additional physics configurations and rejected changed
+bytes before converting a requested page. The native renderer keeps the
+initial 18 vehicles ready and loads additional nearby models within a separate
+memory budget. Fresh Files installation and streamed vehicle gameplay must
+pass the normal-app test before this expanded coverage is counted on iOS.
+
+The boarding regression advances the same queue at 30, 60 and 120 Hz while
+Metal skips presentation. The local session test verifies that the same
+temporary guest reaches the gameplay API without replacing the saved account.
+The five-cell host run checked the Commerce arrival floor and two adjoining
+surfaces against their original collision records within one centimetre.
+Four linked East Los Santos cells and the separate Commerce arrival are
+verified on the host. Complete citywide free-roam, coverage across server spawns
+and classic gameplay parity
+remain open. Original game files and visual captures stay in local storage.
+
+## Current follow-up 222 — rotating handholds and roof support
+
+The roof-support and climb adapters used mass-centre linear velocity as though
+it were measured at the body origin. With rotation and an offset mass centre,
+the focused native witness reproduces eight 0.35 m/s errors. Both paths now
+capture velocity at the body origin before calculating velocity at a foot or
+handhold. Jump inheritance keeps its separate linear-speed rule.
+
+The 24 actual Rapier contexts pass, including offset and zero-centre controls,
+rotated bodies, support release and unchanged jump momentum. The existing
+40-case moving-handhold integration regression also passes, covering phase
+completion, body replacement, removal and release. Natural departure from the actual support mesh is verified. Both combined
+builds pass with inputs held: Simulator Debug (184 s) and unsigned iPhone Release
+(404 s). The normal BMX session below belongs to build 221; no 222 rendered,
+physical-device or retail acceptance is claimed. Original resources and measurements remain local.
+
+## Previous follow-up 221 — motorcycle contacts and BMX hops
+
+Motorcycle and bicycle tire contacts and initial spring damping now use the
+contacted body's point velocity. Wheel visuals and the current-speed damping
+clamp keep their separate world-speed behavior. The focused 72 driven and
+unattended contact/removal cases pass; 8,280 cached browser bike frames retain
+their existing unconfigured force contract.
+
+The native bicycle now shares its loaded original bunny-hop clip clock with the
+rider pose. Release plays the remaining preparation animation before launching,
+checks support at completion, and cancels pending launches on task retirement.
+All 37 timing, contact, cancellation and rearm cases pass. The original local
+BMX, mountain-bike and Chopper clip durations are verified; the native runtime
+uses the selected family rather than a fixed assumed duration.
+
+The combined Simulator build passes. One normal touch session verifies entry,
+pedaling, braking, full and partial hops, foot exit and a following foot jump.
+The server observes hop height ranges of 0.965 m and 0.469 m. All 12 saved images
+are reviewed after the app, Simulator and owned services close; settings and
+installed resources are retained. These are integration measurements, not retail
+hop-height or animation-accuracy claims. Unsigned device build 220 remains the
+latest device build until the next combined batch.
+
+Remote hop posing, exact association fade flags, character-stat modifiers,
+retail runtime comparison and complete 1:1 parity remain open. Original assets,
+reference extracts and raw measurements stay local.
+
+## Previous follow-up220 — vehicle contact and tow ownership
+
+Driven and unattended cars now use the contacted body's world-point velocity
+for tire contact and the initial spring-damping speed. Rotation uses the actual
+mass centre through the physics API. Lost contacts and water support clear that
+velocity. The classic transmission and current-speed damping clamp keep their
+world-speed behavior. Original low-speed stopping remains intact, with its
+missing exception restored when a confirmed physical tow parent is translating.
+Stopping, unhooking, replacing and removing that parent update the actual pooled
+force owner rather than leaving a cached movement flag.
+
+The prior owners ignored15moving/rotating deck cases. Final36driven/unattended
+contact/removal and18confirmed-tow transition cases pass. Cached static replay
+still matches8160car and8280bike frames (maximum error2.85e-14). Both SDK builds
+pass with inputs held (Simulator320s, unsigneddevice518s).
+
+Normal touch entry, reverse/park, foot exit and reentry are verified in the same
+220SDK, including22.6m of horizontal publication and restored preferences/data.
+The initial observer remains failed: it required a dedicated exit packet instead
+of the valid walking update with parked-car data. Independent closed-trace checks
+verify release and reentry from that actual carrier; all14saved frames are
+reviewed in4contacts after every owned runtime closes. No new App run or SDK
+rebuild is used to correct that observer. Moving-deck/tow normal scenes, moving
+bike/bicycle response, retail force/mass/handling and1:1parity remain open.
+
+## Previous follow-up219 — moving-body contact response
+
+Flight, swimming and ordinary airborne movement now constrain stored velocity
+relative to the contacted body's velocity at the actual world-space contact,
+including rotation about its mass centre. KCC hits and registered-body pressure
+share this response. The resolved contact is captured before callbacks or the
+next world step can remove the body; reset/root transitions clear it and
+streaming pauses retain it. An average partial-tick actor velocity is no longer
+used as the removed surface's velocity.
+
+Actual native checks pass:26point-query cases,39flight/swim registered-contact
+cases and30static/moving airborne walking/sliding cases at15–144Hz. The prior
+registered path reproduced10stored-impulse differences; an expanded removal
+probe exposed two additional snapshot errors, now corrected. Static flight28,
+static swim20, water retirement, task handoffs and95support/gravity/fall contexts
+also pass. Matching iOS libraries and both SDK builds pass with inputs held
+(Simulator234s, unsigneddevice422s). Another ordinary-App replay is deferred
+to the next combined vehicle batch;218remains the latest reviewed normal case.
+Original retail feel and complete1:1parity remain unverified. No public release
+was created for this individual change.
+
+## Previous follow-up218 — swim contact and combined movement batch verified
+
+Surface and underwater swimming now resolves inward speed against the motor's
+static contact normals before applying strokes and buoyancy. Held haul roots
+keep their separate ownership. Ten prior cases reproduced about2.3m/s of stored
+wall speed; all20current surface/underwater/sliding cases pass, with fresh release
+speed at most0.195m/s. Swimming/oxygen/sprint replay, water retirement and actual
+task handoffs pass. A stale replay-module path is repaired; retirement explicitly
+rejects collision queries after its early exit.
+
+Both218SDKs pass with inputs held (Simulator172s, unsigneddevice377s), including
+the217ordinary-airborne correction. The normal touch shoreline case passes and
+all13saved captures are reviewed in four contacts after all owned runtime closes.
+All seven swim actions reach a protocol observer, oxygen spends and recovers,
+and shore exit restores an ordinary foot jump with0.935m recorded rise.
+The initial readiness failure and older sequence's missing underwater stroke
+remain failed records. The successful UI sequence deliberately strokes underwater
+before looking up; it reuses the exact218game, with only its small UI runner rebuilt.
+Resources and preferences remain intact. Registered vehicle-body pressure uses a
+separate contact path and remains an identified next gap. No original-PC,
+physical-device, rendered-browser, full-current-chain or1:1claim.
+
+## Previous follow-up217 — ordinary airborne contact checks passed
+
+Ordinary airborne horizontal momentum now consumes the motor's collision normals
+instead of retaining blocked speed behind a wall. Normal vertical motion stays
+with the collision motor. Five natural no-jump walking departures reproduced
+about5.6m/s of hidden release speed; current release speed is zero. Ten current
+straight/sliding cases pass at15–144Hz, preserving movement along the wall.
+The95support/gravity/fall contexts and140obstacle-jump cases also pass.
+
+The diagonal fixture initially missed an intermediate contact when observing
+only display frames. Its preserved failure led to a passive fixed-tick observer
+which retains the existing harness checks. Pre-removal heights in the original
+five-case comparison differ by at most0.71mm; they are not identical trajectories.
+SDK/App217acceptance is pending a combined movement batch. Both216SDKs and the
+reviewed normal215App case remain scoped to their producing source. No retail
+or1:1claim.
+
+## Previous follow-up216 — flight collision response verified
+
+Airborne flight now consumes the collision motor's resolved normals, removing
+speed into a wall or ceiling while preserving movement along the surface.
+Grounded landing keeps its existing impact-speed owner. Contact survives a
+resource-streaming pause until the next physical tick.
+
+The prior owners reproduce15latent-momentum cases at15–144Hz. All28current
+collision, sliding and pause cases pass: wall release speed is zero, ceiling
+release starts with0.133m/s fresh thrust rather than the reproduced10m/s buildup,
+and wall-sliding travel is retained. The65force/momentum contexts, default
+archived-flight replay and actual task handoffs also pass. Both216SDK builds
+pass with inputs held (Simulator183s, unsigneddevice384s). The reviewed normal
+215three-cycle touch case remains historical; no new216normal-App, full-chain,
+physical-device, retail or1:1acceptance is claimed.
+
+## Previous follow-up215 — flight force and activation checks passed
+
+Closed parachute freefall and jetpack ambient force now use active world gravity.
+Jetpack thrust keeps its independent tuning, and canopy sink targets retain their
+existing ownership. Jetpack activation also inherits committed horizontal motion
+and current vertical speed. The prior owners reproduce45differences across65
+actual native contexts; all65current cases pass at15–144Hz. Default browser-flight
+replay and actual native task-handoff regressions pass.
+
+The incremental215Simulator build and normal three-cycle touch-flight case pass.
+All20saved captures are reviewed in five contacts after all owned runtime closes.
+Standing/crouch, takeoff, landing, pack removal and a following foot jump/walk are
+visible. Sampled landing packets contain no half-turn jumps. Changed gravity and
+airborne momentum are separate CPU evidence. Device215build is deliberately
+batched with the next coherent release; device214remains historical evidence.
+No full current regression, physical-device, retail or1:1claim.
+
+## Previous follow-up214 — focused checks and normal Simulator case passed
+
+Walking off a moving support now transfers its resolved momentum once into
+the ordinary airborne owner. Separate carry no longer bypasses air drag.
+Fifteen reproduced differences are corrected in twenty natural-departure
+cases; the combined support/gravity/fall suite passes all95contexts at15–144Hz.
+
+Actual falling now uses the existing multiplayer animation field. Five actual
+local/remote cases and35controls pass, including landing retirement and retained
+generic-script behavior. The normal Simulator case records native fall rows,
+actual server relay, an ordinary joystick walk off an original moving vehicle,
+settled ground and a following touch jump. All11saved captures are represented
+in three reviewed contacts after the App, Simulator and services close. The
+entry capture is still loading and does not visually establish a falling pose.
+Actual archived browser animation playback of that relayed marker holds for
+six seconds with matching bone positions/quaternions and retires correctly.
+This is animation-code execution, not a rendered second browser session.
+
+Both214SDK builds and four affected regression gates pass. The first UI attempt
+stopped before game launch because runner replacement compared only its launcher;
+checking the test bundle too fixes the runner, and the separate retry passes.
+Resources and preferences remain intact. Retail/device fidelity, wider systems
+and full-current-core-chain acceptance remain open; no1:1claim.
+
+## Previous follow-up213 — focused checks passed
+
+The fall selector now queries four units below the classic character root,
+one unit above our feet anchor. Ten reproduced classification differences are
+corrected; all25measured pre/post first-fall positions and velocities stay equal.
+Platform takeoff now publishes velocity from the motor's synchronized launch
+contact, avoiding a demonstrated6–12m/s extra first-update velocity. Seventy-five
+actual support/gravity/fall contexts pass; maximum first-publication error is
+below0.0002m/s, with the existing position and presentation assertions retained.
+
+Moving jump landings now emit their task-owned contact sound once when the
+landing pose actually starts. Stationary/collapse animation events keep their
+existing ownership. The actual audio dispatcher uses its landing recipe for
+both dry and water contacts. Ten physical landing cases plus two dispatch cases
+pass; preceding owners reproduce seven missing/wrong sound cases. The speaker
+boundary is recorded, so this is not audible-output verification.
+
+Both213SDK builds and seven affected regressions pass. The normal Simulator
+case passes and its saved captures are reviewed: attachment to an original
+vehicle roof, touch takeoff, ground return and a following ordinary jump.
+Actual rising/falling packets and relayed support rows are recorded. The car
+path is authored and the protocol observer is not a rendered browser client.
+Resources and preferences are restored, and all owned runtime is closed. Exact
+retail behavior, physical-device acceptance and remaining checklist gaps stay
+open; no full-current-core-chain or1:1claim is made.
+
+## Previous gameplay batches211–212
+
+Admitted platform jumps now transfer the support's linear horizontal momentum
+once into the ordinary airborne owner. Separate carry no longer bypasses drag;
+the contact position remains continuous, and obstacle jumps still clear their
+horizontal push. Obstacle-jump assistance now scales with active world gravity,
+including zero and reversed values. Fifty focused actual native contexts pass
+across15–144Hz, using original local clips and real support/physics owners with
+authored platform motion and gravity delivery.
+
+A pending jump also retires when death, knockdown or a roll replaces its task.
+Twenty-five actual transition cases pass, including unchanged/partial-flinch
+controls and genuine jumps after recovery; the preceding code reproduces fifteen
+stale-launch differences. These CPU checks do not establish normal-app moving
+vehicle, physical-device or original retail timing acceptance.
+
+Both212SDK builds pass. A separate ordinary Simulator run visibly attaches to
+an original vehicle roof, jumps from the moving support and returns to the
+original floor, then makes a normal ground jump. Its final UI assertion fails:
+it required three airborne network samples for that short second jump, while
+the actual publisher recorded two, rising and falling, followed by rest.
+The failed UI result remains failed; reviewed captures and scoped component
+observations are retained separately. This is an authored remote-car path,
+not driving-physics, exact contact or full normal-app acceptance.
+
+Obstacle jumps now publish their animation through the existing multiplayer
+field. The native receiver uses its airborne animation lane and clears it on
+landing or task changes. Five actual local/remote cases pass at15–144Hz;
+ordinary jump, script and timing controls also pass.
+
+Far world meshes now honor the original cell groups, so ready detailed buildings
+replace their distant counterparts. This fixes a reproduced wall that hid the
+character. A normal Simulator run verified the visible character, two touch
+jumps and ground returns; actual server rows carried the animation, and separate
+archived-browser playback accepted it. This is scoped evidence, not a rendered
+second browser client or retail timing comparison.
+
+World-only shaders now respect encoded day/night model flags. Actual Metal
+checks cover base/HD materials, indexed ranges and retained transparency:
+207checks across84small renders. Fragment gating assumes consistent per-model
+flags; it does not reproduce original vertex-stage work avoidance or malformed
+mixed-flag triangles. Original assets and raw evidence stay local.
+Exact retail behavior, physical-device acceptance, full sole/shadow/material
+fidelity and the remaining gameplay checklist are still open.
+
+## Core210 forward obstacle jumps — focused validation passed
+
+A separate forward head probe now selects the upward obstacle-jump variant
+when raised body clearance is free and no climb was admitted. It excludes
+pedestrian collision material and the local motor colliders. Launch preserves
+the normal vertical impulse, clears its initial horizontal push and uses the
+original local climb-jump clip. While that actual air association is active,
+a fixed-step upward force offsets part of normal gravity. Normal jump steering
+resumes afterward. Death and ordinary landing/relaunch do not retain the assist.
+
+The actual unchanged preceding owners reproduce forty differences across
+140 cases at five display rates and four headings. All140current cases pass,
+including original CLP selection, first launch motion, isolated physical force,
+death retirement and actual landing followed by a normal second jump. Authored
+beam removal after launch admission isolates force from later collision; it is
+an explicit test boundary. A first extended oracle omitted existing motor drag;
+its actual failure remains recorded. The corrected oracle retains that tested
+motor policy and all owner assertions, with tighter numerical tolerance.
+
+The initial sixty-case unchanged-source witness separately reproduced twenty
+forward-launch differences. Pinned community classic-source task reconstruction
+supports the separate probe, clip and in-air force contracts; it is not an
+executed original-PC comparison. No force, mass/stat, exact blend or collision
+exception parity is inferred beyond the measured scope.
+
+Six affected collision/climb/fixed-step/handoff/fall/original-launch gates pass. A separate
+actual native comparison produces identical motion, blends, states and sampled
+rig positions across12080frames in accepted209and current210. The old browser
+animation replay fails with the same launch-frame root-motion mismatch in both
+versions; those actual failures are preserved and are not counted as passes.
+The first private native-trace export also failed on a Set serialized directly
+to JSON; converting only that observer field to a sorted array allowed the
+actual comparison. Production animation and comparison assertions were retained.
+
+The first full210source run stopped at an older display-timing test whose
+collision-record boundary lacked material metadata. Both actual SDK builds
+already passed with the real collision type. Only the missing test field is
+supplied; collision queries remain deliberately fatal in that presentation
+fixture, and all physical/display boundary assertions remain active. The
+actual failed run is preserved. Native inputs and SDK payloads must remain
+exact through this test-only follow-up, and a new uninterrupted source run
+remains required.
+
+Animation-free fallback and special original collision/stat exceptions remain
+outside this gate. Both210SDKbuilds passed at the producing native checkpoint.
+The uninterrupted current full regression and normal210Appacceptance remain
+required; exact native/product checks bind reuse through this test-only follow-up. The preceding209fresh SDKs/full source and reviewed
+normal equipment interruption/removal/reclimb case pass; source-onlyPR47 is
+under CI. Grounded gear grip, sole planting, materials/shadows, remaining world
+resources, NPC/traffic/police systems, external-server coverage and retail/device
+fidelity remain open. No campaign or1:1claim. Original data and private evidence
+stay local.
+
+## Core209 abort versus successful climb poses — focused checks passed
+
+Climb exit presentation now reads the actual completion cause. Only successful
+top and vault exits select their corresponding finish clips. An abort during
+those phases retires the existing action instead of briefly selecting a
+successful finish. Held roots, release velocities and phase timing are retained.
+
+An actual first-completion-tick gate reproduces twenty differences in unchanged
+208owners across thirty cases. All thirty current cases pass, including ten
+successful controls at five display rates. The shared harness captures the actual
+completion clip list; its old phase-only finish assumption is moved into explicit
+successful-case assertions and separate success/abort controls. Physical assertions
+remain in the shared frame path. All six retained equipment, release, climb, carrier,
+fall and handoff gates pass. Twelve uninterrupted static phase/root rows exactly
+match accepted208. New209SDKs, full current regression and normal209App checks
+remain pending.
+
+The preceding208fresh SDKs, full1593-input chain and reviewed normal equipment/
+climb case pass. All thirteen raw captures are represented in four reviewed
+contacts, with five relevant full-resolution frames reviewed only after cleanup.
+Self gear acknowledgements are distinct from the second peer's position/action
+rows. The final foot-input image is falling off the roof, not a safe-landing
+acceptance. Source-only208publication is under PR46CI at this checkpoint.
+
+The pinned community classic-source reference separates abort association removal
+from successful finish selection. It is not an original-PC runtime observation.
+Exact blend/fade rates, every intermediate GPU frame, hand/sole contact, materials,
+shadows, remaining resources and sandbox systems remain open. No campaign,
+physical-device or1:1 claim. Original data, raw captures, reference source and
+private Git ancestry remain local.
+
+## Core208 equipment ownership — focused implementation, SDK validation pending
+
+A jetpack grant is persistent physical state. Climbing now retires when that
+state is present, even if focus/input cancellation cleared the queued drop.
+Ordinary cancelled Let go input still leaves a hang intact; granting and
+revoking the gear before the physical tick does not invent a permanent drop.
+
+The initial actual preceding-source witness reproduces five differences at
+five display rates. The extended first-receiving-fixed-tick gate reproduces
+thirty differences across seventy cases and six actually reached animation
+phases. All seventy current cases pass. The first extended test sampled after
+one second and saw twenty differences because some tasks finished naturally;
+that actual failed expectation and its source remain preserved. An independent
+test-carrier observer now samples the receiving tick without changing selected
+production method bodies or relaxing the ownership assertion.
+
+The retained personal-flight replay first failed on a moved JavaScript helper;
+only its require path was corrected. All five retained actual climb/release/
+task-handoff and archived-flight checks pass, with all269native inputs held.
+New208SDKs, the full current chain and normal208App acceptance remain pending. The preceding
+207SDKs, full1590-input chain and scoped normal original-world climb case passed.
+All13saved captures were represented in four reviewed contacts; four relevant
+frames also received full-resolution review after every owned service closed.
+
+This does not establish actual flight dispatch in the new equipment fixture,
+retail caller timing, moving-handhold rendering, foot planting, complete resource
+or sandbox parity. No campaign, hardware or1:1 claim. Original resources, raw
+captures, reference source and private Git history remain local.
+
+## Core207 test follow-up — current full validation pending
+
+Both fresh SDK products passed; native gameplay inputs remain identical to
+the producing207SDK checkpoint. The first source run was intentionally
+stopped after a focused compile confirmed missing shared harness storage.
+The next run found the same missing state in the separate swim-retirement
+fixture. Actual interrupted/failed records remain preserved. All affected
+literal Renderer-method consumers and four concrete harness definitions have
+now been reviewed; only missing test storage was supplied.
+
+Fixed motor, handoff, swim/audio, swim-retirement and aim checks pass. The
+previous effort replay assigned recovery to an outgoing swim owner after
+certain no-water completion. Its expectation now asks the actual reference
+controller to prove completion first. Numerical assertions and tolerances
+remain. The current replay passes and a controlled omission is rejected;
+that variant is neither a historical build nor retail evidence. The existing
+swim-retirement assertions independently retain the no-outgoing-recovery
+contract. The receiving foot budget is outside those isolated swim rows.
+
+Exact native/build/dependency/menu/payload checks are required to retain the
+fresh SDK products through test-only corrections. A new uninterrupted current
+source chain and normal original-world climbing touch/capture acceptance
+remain required. No full parity claim.
+
+## Core207 — climb release handoff (focused validation only)
+
+The native task now supplies a cause-specific exit velocity: ordinary aborts
+clear horizontal carrier momentum, successful stand/vault finishes retain
+separate speeds, and an unsettled timeout alone pushes backward. The final
+held root remains published on the completion tick; the normal foot owner
+consumes its queued velocity on the first free fixed physics tick. Later
+physics ticks resume gravity. New climb tasks, vehicle/teleport resets,
+swimming and personal flight discard an inapplicable queued release.
+
+The unchanged previous owners reproduce nine release differences. Current
+actual Renderer/CLP/task/motor/Rapier checks pass 85 cases at five display
+rates and rotated ledges, including owner removal, death, stand/vault finish
+and timeout versus requested abort. Authored floor/finished-surface removal
+isolates velocity; it is not retail or drawn-world evidence. Existing actual
+climb/carrier/jump gates pass. The fall reference first failed before native
+compilation on an old helper location; that failure is preserved, and the
+helper path was corrected with gameplay assertions retained.
+
+Fresh SDKs, the complete current regression chain and normal Simulator
+acceptance are still required for 207. The classic source-level velocity
+contract is not an executed original-PC caller/timing comparison. Original
+eligibility, rendered moving-climb/foot contact, equipment presentation,
+hardware fidelity and remaining sandbox systems are incomplete. No 1:1 or
+campaign claim. Original data and raw/private evidence remain local.
+
+## Core206 carrier handholds — focused checks passed; app validation pending
+
+Climbs bind a physical handhold in entity-local coordinates, follow its current
+pose and point velocity, and release a missing owner. Known vehicle solver
+replacement retains the exact live entity; a reused vehicle ID or imported
+object generation cannot inherit its task. Heading remains continuous across
+the angle wrap. Static phase timing and initial query policy are retained.
+
+The actual preceding owner reproduces nine moving/removal differences. Current
+physics checks pass forty scenarios, with twelve static phase traces exactly
+matching that owner, plus the real scene-lifetime and retained jump regressions.
+Two initial test-oracle failures are retained: completion compared a different
+query/tick, and a high-refresh display frame could contain no physical step.
+Their observations were corrected without weakening the native assertions.
+Fresh206SDKs, the complete current chain and normal206App checks remain pending.
+The preceding205SDKs, full chain and reviewed normal combat case pass.
+
+This does not complete original climb admission, inherited drop momentum,
+rendered moving-handhold presentation or cross-client acceptance. Foot planting,
+world materials, remaining resources and sandbox systems remain open. No campaign,
+physical-device or original-PC runtime parity claim. Original data stays local.
+
+## Core205 candidate: launch clearance and reload progress ownership
+
+The native launch path now checks overhead clearance after trying an accepted
+climb. The query uses the raised normal pedestrian body spheres and excludes
+the character's own colliders. It runs at the animation launch boundary; the
+existing launch speed, clip timing and motor response remain in use. The
+no-animation input branch uses the same clearance query.
+
+An actual normal-SDK combat test also found a completed shotgun reload still
+showing its earlier progress notice. The independent server now keeps reload
+progress in the inventory state and HTTP action reply instead of broadcasting
+a timeless duplicate socket note. Errors and ordinary action notices remain.
+
+The actual old/current server gate passes, and the native actual-owner matrix
+passes 39 current cases with 12 differences reproduced in unchanged old owners.
+These are focused source/physics results. New build 205 SDK builds, the full current
+regression chain and repeat normal app acceptance are pending. The failed build 204
+combat case is retained and has not been promoted to acceptance or published.
+
+Special original pedestrian collision exceptions, the forward climb-jump
+variant, complete floor/sole contact, remaining physics/AI/resources and
+original-PC runtime parity remain open. No 1:1 or complete-game claim.
+
+## Core204 living-target and fallen-body admission — focused checks passed
+
+Current living-target queries require positive current and displayed life,
+cleared passive state and an on-foot role. Ordinary targeting, instant/stream
+fallbacks and weapon effects use this query. Melee preserves fallen bodies
+for ground strikes and excludes them from normal strikes. Rendering and radar
+retain their full roster; vehicle body and seat queries retain their owners.
+
+The unchanged preceding owner reproduces127 differences across423 authored
+frames and a normal corpse strike. Its life identity already resets motion on
+death/revival. The first new harness incorrectly requires delayed health
+windows; that failure is preserved and the reset is unchanged. The corrected
+witness and all five current focused gates pass:3,325 packet/scene/query checks,
+ordinary resolution,253 shot checks,28 actual melee dispatch checks and156
+controller dispatch checks. Source-bound adapter analysis and16 controlled
+cases establish the separate living-target/fallen-body pools within that
+adapter; they do not establish retail execution.
+
+Fresh204SDK builds, the full current chain and normal204App checks remain
+pending. The preceding203fresh SDKs, full1,577-input physics/audio/transport
+chain and four normal Simulator cases pass. All30saved captures are reviewed
+after cleanup. Standing/crouched CPU minima are+0.0429821/-0.0293808m relative
+to sampled static floor. A real male01 raw/prepared rig pair and captured-blend
+replay reproduce both minima exactly and match all1,166 geometry points per
+pose using the same native pose code. Sole contact, independent original
+pose behavior, other models and retail/hardware fidelity remain unverified;
+no global height correction or1:1 claim follows from these measurements.
+
+## Core203 passive-player interaction admission — validation in progress
+
+Remote player rows now retain the protocol's strict numeric passive flag.
+The renderer reads protection from the latest row while preserving buffered
+movement and visible actor state, including duplicate motion timestamps.
+Ordinary shot resolution, instant/stream targeting and weapon-effect queries
+exclude protected living targets. Melee separately preserves fallen bodies
+for ground strikes. Rendering, radar and actor fire keep the full visible roster. The independent server publishes its authoritative flag.
+
+Actual preceding-source packet/resolver and isolated server-row witnesses
+reproduce the missing protection. Current focused server, motion, ordinary
+resolver, shot emission, melee, armour and occurrence checks pass. A real
+native HTTP/WebSocket client and browser-style second protocol peer observe
+normal server passive actions off/on/off with position and vitals preserved.
+Initial test-carrier compile and missing-placement-owner failures are retained;
+the corrected carrier supplies an explicit headless placement owner without
+weakening production admission. Native SDKs, the complete current chain and
+rendered application checks for this batch remain pending. A later review
+found that the initial shared filter also excluded protected corpses. The
+actual packet/scene/melee witness reproduces that regression, and the corrected
+query passes both rendered-state and no-renderer fallback regressions. The
+in-progress source run was intentionally stopped for this correction; new
+SDK builds and a complete current source run are required.
+
+This is passive-metadata and interaction admission, not complete protection.
+Spawn shields, timed ghost lists, race exclusions, vehicle collider/occupant
+protection and actor fire contagion remain open. The preceding build's three
+jetpack cycles return to foot jump/walk without observed published half-turns;
+stills cannot establish every rendered transition. Jetpack grip posture and
+crouched foot contact need stronger original/rig comparison before adjustment.
+No original-PC, external-server or 1:1 accuracy claim. No story campaign.
 
 # Core GTA San Andreas gameplay parity
 
@@ -1216,7 +2980,7 @@ platform, never for the entire original mechanic by inference.
 | Turning | Idle turn, moving turn, shortest arc across ±π, camera-independent facing, idle after special modes | Final flight/swim facing is handed to foot once; rotated landing wire trace has0° heading jump; retail turning feel unverified | audit |
 | Jump | Launch animation marker, speed carry, short/long jump, ceiling hit, air control, double-request prevention | Browser/motor fixtures; original-game jump height/timing not measured | audit |
 | Fall/land | Ledge fall, hard/soft landing, slope contact, repeated tiny ground contacts, damage, death | Held-root release resets obsolete fall/contact history; native frame schedules15–144Hz agree. Regular native landing now applies the checked browser damage/death policy once; original hard/soft landing thresholds and damage remain unmeasured | audit |
-| Climb/vault | Height bands, clearance, hanging, pull-up, cancel/drop, obstacle traversal | Core91 admits eligible slow vehicle ledges through the real animation/motor path;21,269 checks cover entry and complete low/high tasks. [Evidence/limits](../research/resources/CORE_CLIMB_ADMISSION_91.md). Entity-relative moving handholds, retail hand alignment and original timing remain unverified | audit |
+| Climb/vault | Height bands, clearance, hanging, pull-up, cancel/drop, obstacle traversal | Core91 admits eligible slow vehicle ledges through the real animation/motor path;21,269 checks cover entry and complete low/high tasks. [Evidence/limits](../research/resources/CORE_CLIMB_ADMISSION_91.md). Entity-relative handholds follow carrier replacement/removal; rotating offset-mass-centre point velocity is corrected in 222. Retail hand alignment and original timing remain unverified | audit |
 | Swimming | Entry from walking/falling/flight, breast/crawl/dive, underwater pitch/turn, breath/drown, shore/ledge exit | Swim steering/heading handoff, water-exit animation ownership and Core88 effort ordering are corrected; recovering breath remains visible after surfacing/shore exit. Original shore, lung-capacity curves and underwater feel remain unverified | audit |
 | Animation | Correct IFP clips, root motion, timing, blending, reverse/strafe, arm/spine aim, hit/death, motion-mode priority | Real assets and browser fixtures; full retail blend/edge coverage outstanding | audit |
 | Camera foot | Follow distance, orbit sensitivity, pitch limits, collision, recenter, scoped aiming | Fixed-step motion now owns crouch-camera stance across15–144Hz; normal camera golden remains unchanged; temporary reverse view preserves follow/aim history across2,016 reference frames. Close-camera/unknown-geometry policies are explicit; original feel unverified | audit |
@@ -1236,13 +3000,13 @@ platform, never for the entire original mechanic by inference.
 | Bikes/bicycles | Lean, steering, wheel contacts, pedaling, reverse limits, fall-off, rider root synchronization | Core94 adds original weighted chassis-crash and contact-gated rollover ejection, directional native foot handoff and parked momentum. [Evidence/limits](../research/vehicles/CORE_BIKE_EJECTION_94.md). Core99 adds shared native exit clearance and deferred cell/ownership handling; passenger fall-off, retail and physical controller comparisons remain missing | audit |
 | Boats | Water plane, buoyancy, wave pitch/roll, thrust/drag, shore collision, exit to swim | 17,339 water-surface reference queries match exactly; buoyancy/boat browser fixtures exist. Original runtime comparison remains outstanding | audit |
 | Aircraft | Fixed-wing and helicopter lift/drag, surfaces/rotors, landing gear, ground contacts, stall, cameras | Native specialized solvers exist; fallback assists are approximations, not original parity | gap |
-| Trains | Track constraints, forward/reverse, braking, locomotives and carriage transforms | Native rail solver and train consists support owned, remote and parked locomotives; original runtime derailment, switching and train behavior still need comparison | audit |
+| Trains | Track constraints, forward/reverse, braking, locomotives and carriage transforms | Build 295 verified offline Streak boarding, 37 m of rail travel, braking and exit at Cranberry Station. The ISO supplied all four routes and six rolling-stock models. Train schedules, switches, derailment and retail handling comparison remain open. | audit |
 | Trailers/towing | Compatible anchors, acquisition, two links, tow hook, release/break, ownership, contact suppression, momentum | Core88 adds confirmed two-link/truck towing, moving native joint anchors, source release conditions, hauled force selection and contextual controls. Native/server/legacy wire tests pass within their documented synthetic geometry boundary; original handling and live scene acceptance remain open | audit |
 | Working vehicles | Hydraulics, forklift plates, dumper/dozer parts, tow hook, collision/query geometry and tool-state persistence | Core90 adds201 separate support meshes, source Float32 working poses and pedestrian carry queries to the existing six configured rigs/plates/spheres. Controlled golden, native physical and protocol tests are separate; live load carrying and retail behavior remain unverified | audit |
 | Moving vehicle support | Body-local feet, platform yaw, slip, jump, momentum, boat decks, body replacement, remote attachment | Core90 implements separate support/carry ownership and integrates actual native queries, post-step presentation and browser-shaped attachment/detach. See [bounded evidence and limitations](../research/gameplay/CORE_MOVING_SUPPORT_90.md); rendered/device/retail acceptance remains open | audit |
 | Combat aim | Hip/arm/whole-body aim, camera-relative yaw/pitch, moving aim, crouch, target line/occlusion | Shortest-arc gun yaw fixed; coherent event-time muzzle/target/LOS repair passes245 checks; actual per-hand muzzle replay adds600 frames/5,415 checks. Original aim feel and skeletal victim hitboxes remain unverified | audit |
 | Combat fire/reload | Weapon cadence, reload cancel, empty clip, held trigger, weapon switch, recoil, projectile and hit events | Animation-owned emission and atomic ACK prediction integrated;3200 delayed frames and actual Swift HTTP/WS tests pass. Reload ACK duplicates no longer restart the same countdown; released pre-muzzle input is cancelled at native reload boundaries. Bounded receive-time credit now accepts 69,060 actual native animation events under the stated 15–144 Hz/20 ms jitter envelope; server reload/damage policies and precise recoil still differ/unverified | audit |
-| Melee/damage | Combo timing, hit range/line, block, knockdown, hit reaction, death/revive | Core92 connects accepted local hits to real directional flinch/stun/death responses and publishes knock/get-up tags. [Evidence/limits](../research/combat/CORE_LOCAL_HIT_92.md). Core93 makes front blocks prevent authoritative damage and delivers each unchanged-health parry through a separate hit sequence. [Evidence/limits](../research/combat/CORE_MELEE_PARRY_93.md). Animation-marker melee and source-based reach remain integrated. Special moves, fighting-style acquisition, weapons1–15 acquisition, damage policy for10–15 and full original victim/AI behavior remain gaps | gap |
+| Melee/damage | Combo timing, hit range/line, block, knockdown, hit reaction, death/revive | Core92 connects accepted local hits to real directional flinch/stun/death responses and publishes knock/get-up tags. [Evidence/limits](../research/combat/CORE_LOCAL_HIT_92.md). Core93 makes front blocks prevent authoritative damage and delivers each unchanged-health parry through a separate hit sequence. [Evidence/limits](../research/combat/CORE_MELEE_PARRY_93.md). Animation-marker melee and source-based reach remain integrated. Six original-data secondary style profiles and server style delivery are integrated with qualified host/device evidence above; exact special-task dispatch, fighting-style acquisition, weapons1–15 acquisition, damage policy for10–15 and full original victim/AI behavior remain gaps | gap |
 | Weapon attachment | Hands/spine, dual wield, parachute/jetpack, vehicle drive-by | Event-time hand24/34 muzzle transforms match600 archived rig frames;53 original weapon/skill offset rows match; weapon46 spine placement and consistent carried/wire selection are covered by real-rig tests. Core88 removes fake utility-slot attacks and retains actual detonator/deploy actions. Camera/binocular functionality and drive-by remain incomplete | gap |
 | Touch | Safe-area geometry, multitouch, release/cancel, context buttons, overlays, keyboard | Core106 separates the covered handbrake from brake/reverse. Real UIKit passes20574 checks across144 synthetic layout contexts and reproduces270 old overlap failures; actual full-game Simulator guest/taxi/touch/exit passes with distinct hittable targets and Jump restoration. [Evidence/limits](../research/ui/CORE_TOUCH_OWNERSHIP_106.md). Physical exclusive-input, simultaneous multitouch and retail response/deceleration remain open | audit |
 | Device lifecycle | Gameplay keeps the display awake; background, replacement and final exit restore the prior policy | Core104 adds a token-owned idle policy,886 pure checks and61 extracted owner/lifecycle checks. Actual warning disappearance is captured. The318.782s harness-command-free interval and later resume/state changes lacked confirmed human isolation; controlled idle/continuity acceptance remains open and input/teleport suspicions are withdrawn | audit |
@@ -1250,7 +3014,7 @@ platform, never for the entire original mechanic by inference.
 | Keyboard/mouse | Held-key focus loss, mouse look, bindings, modifier and device-switch edges | Original PC defaults and context dispatch are audited; slot-ordered cycling and Alt walk are covered. Original-PC bicycle hop and pause key handoff are covered. Full original targeting and hardware acceptance remain gaps | audit |
 | Timing |15/30/60/120Hz plus jitter, slow frame, foreground resume, fixed-step catchup | Slow frames retain elapsed time with bounded updates; suspension uses a separate policy; frame-schedule regressions pass, device performance unmeasured | audit |
 | Multiplayer | Local input immediate, remote angle shortest arc, foot/flight/vehicle packet state, enter/exit authority | Core100 separates final actor facing from parked-body/camera yaw in the first exit packet, with real native/server/legacy-observer checks. [Evidence](../research/gameplay/CORE_EXIT_FACING_100.md). Wire/independent-server tests cover despawn, fresh-world cleanup and acknowledged environmental damage/respawn. Core88 real native HTTP/WS→real backend plus legacy-protocol observer passes160 attachment checks, including lost ACK/reconnect. Rendered browser/native scene transition replay, physical inputs and original-game parity remain separate requirements | audit |
-| Existing server destinations | Join SA-MP 0.3.7 / 0.3.DL, open.mp and the original play.samp.directory world from native iOS | Owned official open.mp establishes0.3.7/DL joins, keys/axes, spawn/chat, roster, driver/observer and precise environmental damage/death/respawn. Core102 actual UIKit custom scene passes. Core103 adds exact stock resource/COL loading, vehicle origins and a verified native official Guest form. Combat wire codecs pass5,259 checks; live incoming presentation/damage remains open. Standalone legacy binaries, passengers/pickups/checkpoints, original-site live gameplay and physical native-app acceptance remain open. [Assessment](SERVER_COMPATIBILITY.md) | gap |
+| Existing server destinations | Join SA-MP 0.3.7, 0.3.DL, open.mp and the original browser world from native iOS | On owned open.mp, the native profiles support tested joins, spawn, chat, movement, streamed resources and damage/respawn messages. An iPhone driver and Simulator passenger shared one moving car and exited through normal controls. On play.samp.directory, the iPhone joined as a guest and walked 4.529 m. Standalone legacy server binaries, broader pickup/checkpoint coverage and original-service combat and missions remain open. [Compatibility evidence](SERVER_COMPATIBILITY.md) | gap |
 | Player attributes and damage | Stamina, breath, health/armour, fall/fire/drown response, weapon skill, body/stat modifiers | Core97 orders armour-absorbing crash impacts with armour-bypassing falls in the shared acknowledged health owner. [Evidence/limits](../research/validation/CORE_GAMEPLAY_FOUNDATION_97.md). Complete stat effects, fractional damage, body-part damage and original damage policies remain unverified | gap |
 | World context | Ground materials, streaming seams, interiors, doors, pickups, NPC/traffic interactions and activity interruption | Audit each interaction against the original; missing geometry must not be treated as a clear shot | audit |
 | Other fundamentals | HUD/radar/map, interactions/interiors, collision materials, radio and effects, objects/NPCs/mission context | Existing modules remain partial. Core109 adds bounded native compressed radio from verified raw leases; authored host/SDK tests and35 sampled owner windows pass. Audible runtime/hardware and complete resource coverage remain open. Ambient NPC/world systems remain incomplete; campaign missions are outside the active roadmap | gap |
@@ -1281,6 +3045,12 @@ platform, never for the entire original mechanic by inference.
   retries, while accepted pending cleanup remains deduplicated.
 
 ## Prepared-resource installation boundary
+
+The prepared-pack importer now hashes each new local file while copying it in
+bounded chunks. It verifies downloaded files directly in staging and replaces
+blobs atomically. Verification cancellation preserves a working installation
+and its receipt. Synthetic package tests cover import, repair, cancellation and
+relaunch. This work concerns the existing prepared-pack path.
 
 The current6760-file prepared profile does not include the lazy native-radio index or decoded radio tracks. Installed-mode requests fail closed for resources absent from that catalogue, so this package alone does not establish radio playback without the Mac resource service. The existing development-streamed radio path and sample-clock scheduler remain separate. Full offline audio packaging/native decoding and real installed-scene/audio acceptance are still required; a verified prepared receipt is not a claim that every original resource or game mechanic is present.
 
@@ -1352,3 +3122,109 @@ reviewed; an actual tracer draw receipt is distinct from transient-effect pixel
 or audible-output proof. Local gun hit resolution, human shot/struck integration,
 seated holders, procedural fallback effects and retail comparisons remain open.
 No checklist category is promoted to 1:1.
+
+### Original pickup audio acceptance
+
+Accepted offline weapon pickups use original frontend bank 59 samples 27/28;
+accepted vital pickups use 16/17. Failed swaps and full vitals do not trigger
+audio. The shared nominal five-frame cadence uses admitted gameplay time and
+passes authored 15/30/60/120 Hz checks. All 150 original installed samples match
+authenticated PCM/format/loop references; older packs remain readable.
+
+The normal Simulator sound update converted the owned ISO supplement, preserved
+all 146 earlier records and matched the separate PC-source conversion. Normal
+touch acquisition of original armour started both actual playback voices. Cold
+reopen retained the bank and vitals without an ISO argument, Mac server or old
+sound replay. Initial injury, position and empty inventory were seeded; armour
+was not. Both SDKs pass, with source/world files, regular app and prior save
+preserved. Current system Files, native weapon-pair playback, listening/mixing,
+retail timing and hardware remain unverified. The supplementary
+[frontend audio reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Audio/Entities/AEFrontendAudioEntity.cpp)
+and [nominal frame-limit reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/app/app.h)
+explain the selected pairs and nominal cadence; they are not retail execution.
+
+### Installed firearm data and minigun acceptance
+
+Original installed profiles retain arm/heavy and move-aim/move-fire flags, which
+feed the existing attachment and locomotion gates. The source minigun model,
+texture, icon and single-clip association extend combat updates without a fresh
+world import. Poor/pro/cop association mappings resolve the retained IFP clips;
+selection remains standard-skill at runtime. Authored mobility gates pass at
+15/30/60/120 Hz, and all 37 original skill rows across 14 firearms have compatible
+retained clips. No generic pistol fallback is admitted for missing associations.
+
+The actual owned ISO update retains all earlier held pairs, their tail, avatar
+and unrelated payloads. Both SDKs and normal Simulator conversion/render/FIRE,
+release, walk, pause and cold-inventory tests pass. Native and host receipts match.
+Position, initial vitals and minigun inventory were assisted. The native capture
+shows the original textured model and icon; the flash counter records actual
+draw submissions. This is not natural pickup, barrel-spin, precise grip/firing
+pose, victim/vehicle damage, physical-device or matched retail acceptance.
+Runtime weapon-skill selection and the broader special-weapon families remain
+open. Association identities use the supplementary
+[animation association reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Animation/AnimAssocAnimations.h);
+original tuning comes from the owner's local PC table.
+
+### Original minigun barrel and natural acquisition
+
+A fixed gameplay clock advances the actual association's spin-up/coast state.
+Metal applies rotation only to the original `minigun2` instance, preserving its
+local pivot; render calls do not advance time. Authored tests cover four display
+rates, source association removal, invalid time and repeated draw sampling.
+Both SDKs pass. In the normal Simulator, an original rendered pickup naturally
+granted 200 rounds and triggered both original stereo pickup voices. Normal FIRE
+consumed 57 rounds and actual barrel draws reached the speed cap; release/coast
+returned speed to zero while further draws retained phase/ammo. Only position
+and vitals were assisted. No ISO argument, Mac server, conversion or import was
+used, and resources/regular app/prior save were preserved.
+
+This verifies the named local case, not remote barrel motion, exact visual
+smoothness, retail phase/grip, full minigun audio or current hardware. The
+supplementary [pedestrian presentation reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Entity/Ped/Ped.cpp)
+and [player control reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Entity/Ped/PlayerPed.cpp)
+establish the named frame and spin behavior; matched retail acceptance remains
+open. The native implementation uses admitted fixed ticks for display-rate
+consistency.
+
+### Original minigun audio event ownership
+
+An accepted local minigun shot now retains its audio owner across atomic
+last-round selection changes. The task supplies original dry/sub/main/stereo-tail
+sample roles, the non-firing motor, strict inactivity and stop; suspension and
+resource replacement clear it. The revised supplement retains all 150 old records
+and authenticates six additional original samples. Older selectors are frozen.
+Focused decoder, actual controller dispatch, eligibility and four-rate lifetime
+checks pass, as do both SDK builds. Native final-round acceptance started all six
+firing voices and the stop after selection became unarmed. Cold reopen retained the new bank without an ISO argument or replayed sounds.
+Normal movement collected the original 200 rounds, and aim/release started the
+original motor/stop without ammo consumption. The native supplement exactly
+matched the PC-source result; all earlier samples, world resources, regular app
+and prior save were preserved. Starting position/vitals/one round were assisted.
+No Mac asset server was used.
+
+Existing local mixer levels are retained. Exact retail mix/fade timing, listening,
+physical-device and remote minigun audio remain unverified. The supplementary
+[audio reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Audio/Entities/AEWeaponAudioEntity.cpp)
+supplies sample roles and inactivity behavior; this is not matched retail runtime
+acceptance.
+
+### Remote minigun barrel and control-reset audio
+
+Each remote foot-animation owner advances its own existing fixed barrel state;
+the actual Metal call selects by identity. The focused clock/dispatch suite passes
+2,716 checks, and multiplayer packet/armour/reaction checks pass. Normal native
+Multiplayer connected to an isolated independent backend with a real second
+WebSocket peer. Original remote character and minigun draws were submitted;
+barrel speed reached the cap, coasted to zero after peer aim release, and retained
+phase while further actual draws continued. The local player remained unarmed.
+No asset requests, ISO access argument, conversion or import were used. Resources,
+source installation, regular app and save were preserved. Server spawn/peer aim
+were assisted; this is one rendered app and a second socket peer. Both SDKs pass.
+
+The actual control-reset/menu owner now cancels independent minigun voices;
+its negative control fails before the fix and 99 navigation checks pass after it.
+The controller audio spy is updated, with 185 dispatch checks including final
+minigun rounds across all three connection policies. SA-MP/open.mp rendering was
+not repeated because Docker returned HTTP 500 and a bounded supported-API query
+timed out. Remote minigun audio, physical-device, retail phase/mix and two-rendered-
+client acceptance remain separate.

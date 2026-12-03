@@ -50,8 +50,9 @@ function received(p,m){
   if(p.index===6){
    check(m.inventoryAck===1&&m.npcProtocol===38,'Default inventory/population capabilities');
    const nonce='traffic-peer-000000000000';p.baseline=true;
-   send(p,{t:'hello',inventoryAck:1,inventoryConnection:nonce,npcProtocol:38,traffic:1,roads:'1234abcd',life:[100,0]});
+   send(p,{t:'hello',inventoryAck:1,inventoryConnection:nonce,npcProtocol:38,peds:1,paths:'1234abcd',traffic:1,roads:'1234abcd',life:[100,0]});
    send(p,traffic(),true);send(p,{t:'gangs',g:[['authored',0,[7],[420]]]});
+   send(p,pedestrianWire.free([{id:202,skin:7,flags:0,seed:1,position:[1,2,3],goal:[4,5],speed:1,desiredSpeed:1}],Date.now()),true);
    send(p,{t:'inventory',state:{revision:0,selected:0,weapons:[],ack:{connection:nonce,processedShot:0}}});
    send(p,{t:'all',you:'Negotiated traffic peer',cash:0,cars:[],vehicles:[],chat:[]});negotiatedDefault=true;return;
   }
@@ -61,11 +62,8 @@ function received(p,m){
   if(p.index===1){send(p,{t:'login'});return}
   if(p.index===2){send(p,{t:'hello',protocol:39});return}
   send(p,{t:'hello',protocol:38,time:Date.now(),life:p.index===3?[83.25,2.45]:[100,0],spot:[1,2,3,0.7],day:{shift:1,hold:null},weather:2,traffic:p.index===3?1:0,...(p.index===3?{roads:'1234abcd'}:{})});
-  if(p.index===3){
-   send(p,full(),true);send(p,delta(),true);send(p,{t:'all',protocol:38,you:'Original fixture',cash:50,time:Date.now(),near:[['7',3,0]],vehicles:[vehicle],chat:[[1,'Browser peer','Hello']],heard:1,traffic:3});
-   send(p,traffic(),true);send(p,{t:'traffic',level:2});send(p,{t:'gangs',g:[['authored',0,[7],[420]]]});
-   send(p,{t:'guns',w:[[22,null]]});setTimeout(()=>{p.baseline=true;send(p,{t:'guns',w:[[22,20]],back:false});for(let i=0;i<10;i++)send(p,{t:'hit',d:0.1,w:22,from:'7'});send(p,{t:'hit',d:0.2,w:53});send(p,{t:'hit',d:0.3,w:54});send(p,{t:'note',text:'FRACTIONAL HITS'})},100);
-  }else{check(p.index===4,'No unexpected connection');send(p,{t:'all',you:'Original reconnected',cars:[],vehicles:[],chat:[],cash:10});setTimeout(()=>{p.baseline=true;send(p,{t:'guns',w:[]})},75)}
+  if(p.index===3)return;
+  check(p.index===4,'No unexpected connection');send(p,{t:'all',you:'Original reconnected',cars:[],vehicles:[],chat:[],cash:10});setTimeout(()=>{p.baseline=true;send(p,{t:'guns',w:[]})},75);
   return;
  }
  if(m.t==='ping'){send(p,{t:'pong',c:m.c,s:Date.now()});return}
@@ -79,6 +77,15 @@ function received(p,m){
  }
  if(p.index===8){check(m.t==='me','Unnegotiated traffic client requested authority');return;}
  if(p.index===6){check(m.t==='me','Unexpected negotiated-default gameplay request');return}
+ if(p.index===3&&!p.initialPosition){
+  check(m.t==='me'&&m.walking===true&&m.move===0&&m.x===1&&m.y===2&&m.z===3&&!m.say,'Only the admitted stationary arrival can precede the full baseline');
+  check(/^[0-9a-f]{32}$/.test(m.key)&&Number.isFinite(m.clock)&&!('inventoryAck'in m),'Initial pose uses ordinary original wire identity and clock');
+  p.initialPosition=true;
+  send(p,full(),true);send(p,delta(),true);send(p,{t:'all',protocol:38,you:'Original fixture',cash:50,time:Date.now(),near:[['7',3,0]],vehicles:[vehicle],chat:[[1,'Browser peer','Hello']],heard:1,traffic:3});
+  send(p,traffic(),true);send(p,{t:'traffic',level:2});send(p,{t:'gangs',g:[['authored',0,[7],[420]]]});
+  send(p,{t:'guns',w:[[22,null]]});setTimeout(()=>{p.baseline=true;send(p,{t:'guns',w:[[22,20]],back:false});for(let i=0;i<10;i++)send(p,{t:'hit',d:0.1,w:22,from:'7'});send(p,{t:'hit',d:0.2,w:53});send(p,{t:'hit',d:0.3,w:54});send(p,{t:'note',text:'FRACTIONAL HITS'})},100);
+  return;
+ }
  check(p.baseline,'No gameplay before hello/world/guns baseline');
  check(!('inventoryAck'in m)&&!('nativeInventory'in m),'No hidden ACK in original data');
  if(p.index===4){

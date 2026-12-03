@@ -22,11 +22,17 @@ final class NativeSwimController {
     private var push: Double = 0
     private var sprint: Double = 0
     private var diveRequested = false
+    /// The original player uses swim sprint for underwater strokes. The network
+    /// clients also allow directional input to propel the character.
+    var usesOriginalStrokeControl = false
+    /// The offline pad branch eases a neutral surface stick down to tread.
+    var usesSurfaceStickRelease = false
     private var requestedPitch: Double = 0
     private var velocity = V.zero
     private var breastSpeed = 3.01/1.3
     private var crawlSpeed = 2.5/0.9
     private var underSpeed = 2.5/1.5
+    private var originalDiveDuration: Double?
     var under: Bool { on && (state == .under || state == .glide) }
     var pitch: Double { state == .under || state == .glide ? angle : 0 }
     var pace: Double { max(1,sprint) }
@@ -44,9 +50,22 @@ final class NativeSwimController {
                  haul.from.y+(haul.to.y+0.02-haul.from.y)*(1-(1-up)*(1-up)),
                  haul.from.z+(haul.to.z-haul.from.z)*across)
     }
+    /// Strokes and buoyancy act on the same velocity that the motor collides.
+    /// A held haul keeps its own root rather than taking collision impulses.
+    func resolveCollision(normals:[V]) {
+        for normal in normals {resolveCollision(normal:normal)}
+    }
+    func resolveCollision(normal:V,surfaceVelocity:V = .zero) {
+        guard on,haul==nil else{return}
+        let size=simd_length_squared(normal)
+        guard size.isFinite,size>1e-12 else{return}
+        let inward=simd_dot(velocity-surfaceVelocity,normal)
+        if inward<0 {velocity -= normal*(inward/size)}
+    }
     private func clamp(_ value: Double,_ lo: Double,_ hi: Double) -> Double { min(hi,max(lo,value)) }
     private func offset(_ state: State) -> Double { state == .crawl ? 0.2 : state == .breast ? 0.4 : 0.55 }
-    func setSpeeds(breast: Double?,crawl: Double?,under: Double?) {
+    func setSpeeds(breast: Double?,crawl: Double?,under: Double?,diveDuration: Double? = nil) {
+        originalDiveDuration = diveDuration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         if let breast,breast > 0 { breastSpeed = breast }
         if let crawl,crawl > 0 { crawlSpeed = crawl }
         if let under,under > 0 { underSpeed = under }
@@ -74,7 +93,8 @@ final class NativeSwimController {
         requestedPitch = pitch
     }
     func step(delta: Double,depth: Double?,grounded: Bool = false,heading: Double = 0,
-              feet: V? = nil,jump: Bool = false,ledge: (() -> V?)? = nil,dead: Bool = false) -> Output? {
+              feet: V? = nil,jump: Bool = false,ledge: (() -> V?)? = nil,dead: Bool = false,
+              strokeEffort: Double = 0) -> Output? {
         guard on,delta > 0,delta.isFinite else { return nil }
         var result = Output();let dive = diveRequested;diveRequested = false
         if var hauling = haul {
@@ -102,20 +122,26 @@ final class NativeSwimController {
             var forward = V(-sin(heading),0,-cos(heading))
             if state == .tread || state == .breast || state == .crawl {
                 let amount = 0.07*50*delta
-                ratio = push-ratio > amount ? ratio+amount : push
+                if usesSurfaceStickRelease && push == 0 {
+                    ratio = max(0, ratio - 0.05*ticks)
+                } else {
+                    ratio = push-ratio > amount ? ratio+amount : push
+                }
                 state = sprint != 0 ? .crawl : ratio > 0.5 ? .breast : .tread
                 angle *= pow(0.95,ticks)
                 surfaceOffset += clamp(offset(state)-surfaceOffset,-delta,delta);desiredOffset = surfaceOffset
                 let speed = state == .crawl ? crawlSpeed*max(1,sprint) : state == .breast ? breastSpeed*min(1,ratio) : 0
                 velocity = velocity*drag+forward*(speed*(1-drag))
             } else if state == .dive {
-                velocity *= drag;velocity.y -= 5*min(1,elapsed/1.07)*(1-drag)
-                if elapsed >= 1.07 { state = .glide;angle = -35*Double.pi/180;floatTurn = 0 }
+                let duration = usesOriginalStrokeControl ? originalDiveDuration ?? 1.07 : 1.07
+                velocity *= drag;velocity.y -= 5*min(1,elapsed/duration)*(1-drag)
+                if elapsed >= duration { state = .glide;angle = -35*Double.pi/180;floatTurn = 0 }
             } else if state == .under || state == .glide {
                 let turn = clamp((requestedPitch-angle)*10,-1,1)
                 if floatTurn == 0 || turn > 0 { angle += delta*turn }
                 angle = clamp(angle+0.05*delta,-80*Double.pi/180,80*Double.pi/180)
-                state = sprint != 0 || push > 0.5 ? .under : .glide
+                let stroke = usesOriginalStrokeControl ? sprint >= 1 : (sprint != 0 || push > 0.5)
+                state = stroke ? .under : .glide
                 let speed = state == .under ? underSpeed*max(1,sprint) : 0
                 forward *= cos(angle)*speed;forward.y = sin(angle)*speed+0.5
                 velocity = velocity*drag+forward*(1-drag)
@@ -136,7 +162,10 @@ final class NativeSwimController {
                 if elapsed >= 0.65 || (velocity.y < 0 && surface >= 0.55) { state = .tread;surfaceOffset = 0.55 }
             }
             if state == .under || state == .glide {
-                oxygen = max(0,oxygen-ticks*(state == .under ? 2 : 1))
+                // The PC breath owner samples the existing swim stroke association
+                // before advancing the next animation frame, including its fade.
+                let multiplier = usesOriginalStrokeControl ? 1 + max(0, strokeEffort) : (state == .under ? 2 : 1)
+                oxygen = max(0,oxygen-ticks*multiplier)
                 if oxygen <= 0 { result.hurt = 49.5*delta }
             } else { oxygen = min(1150,oxygen+2*ticks) }
         }

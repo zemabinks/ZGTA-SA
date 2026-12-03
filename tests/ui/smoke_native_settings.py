@@ -18,7 +18,7 @@ OUT.mkdir(parents=True,exist_ok=True)
 paths = ['ios/App/NativeAppSettings.swift','ios/App/NativeGameCamera.swift','ios/App/ServerAddress.swift',
          'ios/App/NativeWorldRenderer.swift','ios/App/NativeGameViewController.swift',
          'ios/App/NativeOptionsViewController.swift','ios/App/NativePausePanel.swift',
-         'tests/ui/smoke_native_settings.swift','tests/ui/smoke_native_settings.py']
+         'ios/App/NativeRadarTileGrid.swift','tests/ui/smoke_native_settings.swift','tests/ui/smoke_native_settings.py']
 inputs = {path:(ROOT/path).read_bytes() for path in paths}
 vc = inputs['ios/App/NativeGameViewController.swift'].decode()
 renderer = inputs['ios/App/NativeWorldRenderer.swift'].decode()
@@ -32,7 +32,7 @@ def extract(source, marker):
 
 render_methods='\n'.join(extract(renderer,marker) for marker in [
     'func applySettings(', 'func updateSettingsViewport()', 'func lookCamera(', 'func cycleCameraView()',
-    'var footCameraView:', 'var vehicleCameraView:'])
+    'var footCameraView:', 'var vehicleCameraView:', 'func gameplayRadarSpan('])
 vc_methods='\n'.join(extract(vc,marker) for marker in ['private func applyAppSettings()', 'private func cycleCameraPreference()'])
 onfoot_start=renderer.index('            gameCamera.lookAnalog(x: turn,')
 onfoot_end=renderer.index('\n            heading =',onfoot_start)
@@ -57,6 +57,7 @@ assert 'self?.settings.reset()' in options
 harness=r'''
 import Foundation
 import CoreGraphics
+import simd
 struct TestScreen {var scale:CGFloat=3;var maximumFramesPerSecond=60;static var main=TestScreen()}
 typealias UIScreen=TestScreen
 struct TestWindow {var screen=TestScreen()}
@@ -74,13 +75,18 @@ final class TestCamera {
 final class RendererSettingsHarness {
     let view=TestView(),gameCamera=TestCamera()
     var appPreferences=NativeAppSettings.defaults,weatherAuto=false,driving=false
+    struct TestGround {var active=true; var speedMagnitude:Float=30}
+    var groundVehicle:TestGround?=TestGround()
+    var legacySpectating=false,controllingRCVehicle=false,isPassenger=false
+    var activeVehicleModel="411",vehicleKind="car",fallbackRadarSpeed:Float=45
+    var vehicleWirePosition=SIMD3<Float>(0,0,120),passengerVelocity=SIMD3<Float>(-9,12,0)
     var heading:Float=0,cameraPitch:Float=0
 '''+render_methods+'''
     func actualFootLook(turn:Float,lookVertical:Float,delta:Float) {
 '''+onfoot+'''
     }
 }
-final class TestRadar {var isHidden=false,circular=true,showWorldMarkers=true;var span:CGFloat=400}
+final class TestRadar {var isHidden=false,circular=true,showWorldMarkers=true;var span:CGFloat=360}
 final class TestHUD {let radar=TestRadar()}
 final class TestButton {var isHidden=false}
 struct CAFrameRateRange {var minimum:Float=0,maximum:Float=0,preferred:Float=0}
@@ -147,7 +153,23 @@ func verifyNativeSettingsOwnerIntegration() {
     store.reset()
     settingsCheck(renderer.view.drawableSize==CGSize(width:2532,height:1170),"reset changes live drawable")
     settingsCheck(renderer.gameCamera.footZoom==2 && renderer.gameCamera.vehicleView==2 && !renderer.weatherAuto,"reset camera/weather")
-    settingsCheck(!vc.gameHUD.radar.isHidden && !vc.mapButton.isHidden && vc.gameHUD.radar.circular && vc.gameHUD.radar.span==400,"reset live radar")
+    settingsCheck(!vc.gameHUD.radar.isHidden && !vc.mapButton.isHidden && vc.gameHUD.radar.circular && vc.gameHUD.radar.span==360,"reset live radar")
+    renderer.driving=true
+    settingsClose(Double(renderer.gameplayRadarSpan(onFoot:360)),530,"physical driver speed")
+    renderer.isPassenger=true
+    settingsClose(Double(renderer.gameplayRadarSpan(onFoot:360)),360,"passenger uses its own received velocity")
+    renderer.passengerVelocity=SIMD3(0,-18,24)
+    settingsClose(Double(renderer.gameplayRadarSpan(onFoot:360)),530,"passenger lateral and vertical speed")
+    renderer.vehicleKind="plane";renderer.activeVehicleModel="511"
+    settingsClose(Double(renderer.gameplayRadarSpan(onFoot:360)),680.01,"occupied plane altitude")
+    renderer.activeVehicleModel="539"
+    settingsClose(Double(renderer.gameplayRadarSpan(onFoot:360)),530,"Vortex follows speed")
+    renderer.vehicleKind="car";renderer.activeVehicleModel="411";renderer.isPassenger=false;renderer.groundVehicle=nil
+    settingsClose(Double(renderer.gameplayRadarSpan(onFoot:360)),700,"fallback movement without a rigid body")
+    renderer.controllingRCVehicle=true
+    settingsClose(Double(renderer.gameplayRadarSpan(onFoot:360)),360,"remote-controlled car")
+    renderer.controllingRCVehicle=false;renderer.driving=false
+    settingsClose(Double(renderer.gameplayRadarSpan(onFoot:400)),400,"exit restores custom on-foot width immediately")
     settingsClose(Double(vc.audio.gain),0.7,"reset effects")
     settingsClose(Double(vc.radio.gain),0.6,"reset radio")
     let other=NativeAppSettings(storage:SettingsMemory())
@@ -163,7 +185,7 @@ func verifyNativeSettingsOwnerIntegration() {
 with tempfile.TemporaryDirectory(prefix='zgtasa-settings-') as tmp_name:
     tmp=Path(tmp_name)
     sources=[]
-    for path in ['ios/App/NativeAppSettings.swift','ios/App/NativeGameCamera.swift','ios/App/ServerAddress.swift','tests/ui/smoke_native_settings.swift']:
+    for path in ['ios/App/NativeAppSettings.swift','ios/App/NativeGameCamera.swift','ios/App/NativeRadarTileGrid.swift','ios/App/ServerAddress.swift','tests/ui/smoke_native_settings.swift']:
         target=tmp/Path(path).name;target.write_bytes(inputs[path]);sources.append(str(target))
     generated=tmp/'SettingsOwnerIntegration.swift';generated.write_text(harness);sources.append(str(generated))
     command=['xcrun','swiftc','-O','-module-cache-path',str(OUT/'module-cache'),*sources,'-o',str(tmp/'verify')]

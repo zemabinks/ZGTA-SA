@@ -39,6 +39,7 @@ struct zgta_installer {
     zgta_installer_statistics stats;
     int output_fd;uint64_t current_written,current_expected,job_written,job_expected;
     uint32_t job_done,job_count;const char *current_path;
+    zgta_installer_chunk chunk;void *chunk_context;
     zgta_installer_progress progress;void *progress_context;
 };
 typedef struct VirtualFile {zgta_installer *owner;const IsoFile *source;uint64_t position;int header,output;struct VirtualFile *next;} VirtualFile;
@@ -178,7 +179,7 @@ done:for(uint32_t i=0;i<files;i++)free(groups[i]);free(groups);free(visited);ret
 }
 static void *io_open(const char *path,const char *mode,void *context){
     zgta_installer *h=context;if(stopped(h))return NULL;VirtualFile *file=calloc(1,sizeof(*file));if(!file){fail(h,"Decoder I/O allocation failed");return NULL;}file->owner=h;
-    if(!strcmp(mode,"wb")&&!strcmp(path,"/output")&&h->output_fd>=0){file->output=1;file->next=h->streams;h->streams=file;return file;}
+    if(!strcmp(mode,"wb")&&!strcmp(path,"/output")&&(h->output_fd>=0||h->chunk)){file->output=1;file->next=h->streams;h->streams=file;return file;}
     if(strcmp(mode,"rb")||strncmp(path,"/iso/",5)||strchr(path+5,'/')){free(file);return NULL;}
     file->source=cab_file(h,path+5);if(!file->source){free(file);return NULL;}file->header=!strcasecmp(path+5,"DATA1.HDR");file->next=h->streams;h->streams=file;return file;
 }
@@ -196,6 +197,10 @@ static size_t io_read(void *output,size_t size,size_t count,void *pointer,void *
 static size_t io_write(const void *input,size_t size,size_t count,void *pointer,void *context){
     zgta_installer *h=context;VirtualFile *file=pointer;if(!file||!file->output||!size||stopped(h)||count>SIZE_MAX/size)return 0;size_t bytes=size*count;
     if(bytes>h->current_expected-h->current_written||bytes>h->limits.max_output_bytes-h->job_written){fail(h,"Decoder output exceeded declared member/job bound");return 0;}
+    if(h->chunk){
+        if(!h->chunk(h->chunk_context,input,bytes)){fail(h,"Streamed resource receiver stopped");return 0;}
+        h->current_written+=bytes;h->job_written+=bytes;return count;
+    }
     size_t written=0;while(written<bytes){if(stopped(h))return written/size;ssize_t n=write(h->output_fd,(const char*)input+written,bytes-written);if(n<0&&errno==EINTR)continue;if(n<=0){fail(h,"Cannot write staged original resource");return written/size;}written+=(size_t)n;h->current_written+=(uint64_t)n;h->job_written+=(uint64_t)n;h->stats.output_bytes_written+=(uint64_t)n;}
     if(h->progress)h->progress(h->progress_context,h->current_path,h->job_written,h->job_expected,h->job_done,h->job_count);return count;
 }
@@ -220,15 +225,26 @@ static const UnshieldIoCallbacks callbacks={io_open,io_seek,io_tell,io_read,io_w
 static pthread_once_t logging_once=PTHREAD_ONCE_INIT;
 static void quiet_decoder(void){unshield_set_log_level(0);}
 zgta_installer_limits zgta_installer_default_limits(void){return (zgta_installer_limits){10000,4096,HDR_LIMIT,UINT32_MAX,32ULL*1024*1024*1024,64ULL*1024*1024*1024};}
-zgta_installer *zgta_installer_open_iso(const char *path,const zgta_installer_limits *limits,zgta_installer_cancelled cancel,void *context,char *error,size_t capacity){
+static zgta_installer *open_volume(const char *path,const zgta_installer_limits *limits,zgta_installer_cancelled cancel,void *context,char *error,size_t capacity,bool include_installer){
     zgta_installer *h=calloc(1,sizeof(*h));if(!h){if(error&&capacity)snprintf(error,capacity,"Extractor allocation failed");return NULL;}h->iso_fd=-1;h->output_fd=-1;atomic_init(&h->stop,false);h->limits=limits?*limits:zgta_installer_default_limits();h->cancelled=cancel;h->cancel_context=context;
     if(!path||!h->limits.max_entries||h->limits.max_entries>100000||!h->limits.max_directories||h->limits.max_directories>4096||!h->limits.max_metadata_bytes||h->limits.max_metadata_bytes>HDR_LIMIT||!h->limits.max_file_bytes||h->limits.max_file_bytes>UINT32_MAX||!h->limits.max_output_bytes||h->limits.max_output_bytes>256ULL*1024*1024*1024||!h->limits.max_input_bytes||h->limits.max_input_bytes>1024ULL*1024*1024*1024){fail(h,"Extractor limits invalid");goto failed;}
     h->iso_fd=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);struct stat info;if(h->iso_fd<0||fstat(h->iso_fd,&info)||!S_ISREG(info.st_mode)||info.st_size<18*SECTOR){fail(h,"Readable regular ISO file required");goto failed;}h->iso_size=(uint64_t)info.st_size;
-    if(!scan_iso(h)||!prepare_header(h))goto failed;
-    pthread_once(&logging_once,quiet_decoder);h->unshield=unshield_open2("/iso/DATA1.CAB",&callbacks,h);if(!h->unshield){fail(h,"InstallShield decoder refused the validated metadata");goto failed;}
+    if(!scan_iso(h))goto failed;
+    if(include_installer){
+        if(!prepare_header(h))goto failed;
+        pthread_once(&logging_once,quiet_decoder);
+        h->unshield=unshield_open2("/iso/DATA1.CAB",&callbacks,h);
+        if(!h->unshield){fail(h,"InstallShield decoder refused the validated metadata");goto failed;}
+    }
     for(uint32_t i=0;i<h->iso_count;i++){char *name=strdup(h->iso[i].path);if(!add_entry(h,name,"",h->iso[i].bytes,ZGTA_INSTALLER_LOOSE,(int)i))goto failed;}
     if(error&&capacity)error[0]=0;return h;
 failed:if(error&&capacity)snprintf(error,capacity,"%s",h->error[0]?h->error:"Unsupported installer source");zgta_installer_close(h);return NULL;
+}
+zgta_installer *zgta_installer_open_iso(const char *path,const zgta_installer_limits *limits,zgta_installer_cancelled cancel,void *context,char *error,size_t capacity){
+    return open_volume(path,limits,cancel,context,error,capacity,true);
+}
+zgta_installer *zgta_installer_open_volume(const char *path,const zgta_installer_limits *limits,zgta_installer_cancelled cancel,void *context,char *error,size_t capacity){
+    return open_volume(path,limits,cancel,context,error,capacity,false);
 }
 void zgta_installer_cancel(zgta_installer *h){if(h)atomic_store(&h->stop,true);}
 uint32_t zgta_installer_entry_count(const zgta_installer *h){return h?h->count:0;}
@@ -283,6 +299,24 @@ static void clear_directory(int fd){
     while((item=readdir(directory))){if(!strcmp(item->d_name,".")||!strcmp(item->d_name,".."))continue;struct stat info;if(fstatat(fd,item->d_name,&info,AT_SYMLINK_NOFOLLOW))continue;
         if(S_ISDIR(info.st_mode)){int child=openat(fd,item->d_name,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);if(child>=0){clear_directory(child);close(child);}unlinkat(fd,item->d_name,AT_REMOVEDIR);}else unlinkat(fd,item->d_name,0);
     }closedir(directory);
+}
+int zgta_installer_stream_cabinet(zgta_installer *h,uint32_t index,zgta_installer_chunk chunk,void *context){
+    if(!h)return ZGTA_INSTALLER_FAILED;
+    h->error[0]=0;
+    if(stopped(h))return ZGTA_INSTALLER_CANCELLED;
+    if(!chunk||index>=h->count||h->entries[index].source!=ZGTA_INSTALLER_CAB)
+        return fail(h,"Select one original cabinet member"),ZGTA_INSTALLER_FAILED;
+    const Entry *entry=&h->entries[index];
+    if(entry->bytes>h->limits.max_file_bytes||entry->bytes>h->limits.max_output_bytes)
+        return fail(h,"Streamed resource exceeds its byte limit"),ZGTA_INSTALLER_FAILED;
+    h->current_expected=entry->bytes;h->current_written=0;h->job_written=0;
+    h->chunk=chunk;h->chunk_context=context;
+    int verified=unshield_file_save(h->unshield,entry->index,"/output");
+    h->chunk=NULL;h->chunk_context=NULL;clear_streams(h);
+    if(stopped(h))return ZGTA_INSTALLER_CANCELLED;
+    if(!verified||h->current_written!=entry->bytes)
+        return fail(h,"Resource decompression/checksum failed: %s",entry->path),ZGTA_INSTALLER_FAILED;
+    return ZGTA_INSTALLER_OK;
 }
 int zgta_installer_extract(zgta_installer *h,const uint32_t *indices,uint32_t count,const char *destination,zgta_installer_progress progress,void *context){
     if(!h)return ZGTA_INSTALLER_FAILED;h->error[0]=0;if(stopped(h))return ZGTA_INSTALLER_CANCELLED;

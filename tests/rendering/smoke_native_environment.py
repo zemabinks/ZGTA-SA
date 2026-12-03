@@ -11,6 +11,7 @@ _ZGTA_ROOT = _zgta_Path(__file__).resolve().parents[2]
 if str(_ZGTA_ROOT) not in _zgta_sys.path: _zgta_sys.path.insert(0, str(_ZGTA_ROOT))
 
 from pathlib import Path
+import argparse
 import subprocess
 import tempfile
 
@@ -32,7 +33,26 @@ fs.writeFileSync(process.argv[3],JSON.stringify(cases));
 '''
 
 SWIFT = r'''
-let environment = try NativeWorldEnvironment(data: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))
+let prepared = try NativeWorldEnvironment(data: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))
+let environment: NativeWorldEnvironment
+if CommandLine.arguments.count == 4 {
+    let original = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[3]))
+    environment = try NativeWorldEnvironment(original: original)
+    precondition(environment.weatherNames == prepared.weatherNames)
+    for weather in environment.weatherNames.indices {
+        for hour: Float in [0, 5, 6, 7, 12, 19, 20, 22] {
+            let a = prepared.sample(weatherFrom: weather, to: weather, blend: 0, hour: hour, altitude: 0)
+            let b = environment.sample(weatherFrom: weather, to: weather, blend: 0, hour: hour, altitude: 0)
+            precondition(a.skyTop == b.skyTop && a.skyBottom == b.skyBottom && a.waterColor == b.waterColor
+                && a.farClip == b.farClip && a.fogStart == b.fogStart)
+        }
+    }
+    do {
+        _ = try NativeWorldEnvironment(original: Data(original.prefix(original.count / 2)))
+        preconditionFailure("Truncated original timecycle accepted")
+    } catch {}
+    print("All 184 original weather/time entries match the prepared reference.")
+} else { environment = prepared }
 let cases = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))) as! [[String:Any]]
 var largest: Float = 0
 for value in cases {
@@ -59,6 +79,9 @@ print("PASS: \(cases.count) native sky/water/fog samples match archived JS; maxi
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--original', type=Path, help='Locally supplied original PC data/timecyc.dat')
+    args = parser.parse_args()
     chunk = next(path for path in (ROOT / 'local-only/site/_next/static/chunks').glob('*.js')
                  if '7508:(e,t,n)' in path.read_text() and '98459:e=>' in path.read_text())
     with tempfile.TemporaryDirectory(prefix='zgta-environment-') as temporary:
@@ -71,7 +94,8 @@ def main():
         swift.write_text((ROOT / 'ios/App/ServerAddress.swift').read_text() +
                          (ROOT / 'ios/App/NativeWorldEnvironment.swift').read_text() + SWIFT)
         subprocess.run(['swift', '-module-cache-path', str(work / 'modules'), str(swift),
-                        str(ROOT / 'local-only/site/game/native/environment.json'), str(reference)], check=True)
+                        str(ROOT / 'local-only/site/game/native/environment.json'), str(reference),
+                        *([str(args.original.resolve(strict=True))] if args.original else [])], check=True)
 
 
 if __name__ == '__main__':

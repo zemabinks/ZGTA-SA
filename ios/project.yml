@@ -15,6 +15,13 @@ targets:
     sources:
       - path: App
       - path: ../native-installer/swift
+    preBuildScripts:
+      - name: Verify native physics archive
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(SRCROOT)/../native-physics
+          - $(SRCROOT)/../local-only/native-physics
+        script: python3 "$SRCROOT/../native-physics/source_stamp.py" verify-sdk "$PLATFORM_NAME"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.zema.zgtasa

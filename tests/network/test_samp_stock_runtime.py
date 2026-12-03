@@ -143,12 +143,15 @@ markers=['private enum LegacyStockMetadata','func receiveLegacyObject(','private
          'private func legacyModelApplies(','private func legacyStockObjectReady(','func legacyStockCollisionProvenance(',
          'private func removeLegacyObjectCollision(','private func synchronizeLegacyObjectPhysics(','func invalidateLegacyImports(',
          'private func resolvedLegacyMaterial(','private func loadLegacyDictionary(','private func drawLegacyObjects(']
+for marker in ['private func pumpInstalledLegacyStockObjects(', 'private func registerLegacyStockObject(', 'private func finishLegacyStockObject(']:
+    if marker in renderer:
+        markers.append(marker)
 methods='\n'.join(function(renderer,m).replace('private ','')for m in markers)
 for marker in ['private func synchronizeLegacyStockSource(', 'private func retireLegacyStockTextures(', 'private func restoreLegacyArtworkTextures(', 'private func invalidateStockPedResources(']:
     if marker in renderer:methods+='\n'+function(renderer,marker).replace('private ','')
 if args.renderer and 'private func synchronizeLegacyStockSource(' not in renderer:
     methods+='\nfunc synchronizeLegacyStockSource() {}\n'
-prefixes=['private var legacyStock','private enum LegacyStockCollisionKind','private var legacyModelPipelines:',
+prefixes=['private var legacyStock','private var legacyInstalledStock','private enum LegacyStockCollisionKind','private var legacyModelPipelines:',
           'private var legacyModels:','private var legacyModelDefinitions:','private var legacyModelCosts:',
           'private var legacyModelBytes=','private var legacyAssetEpoch:','private let legacyImportQueue=',
           'private var legacyMissingObjects=','private var legacyMaterialOwner:','private var legacyExactTextures:',

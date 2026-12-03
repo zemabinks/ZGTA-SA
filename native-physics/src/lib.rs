@@ -278,6 +278,24 @@ pub unsafe extern "C" fn zgtaphys_body_state(
     1
 }
 #[no_mangle]
+pub unsafe extern "C" fn zgtaphys_body_velocity_at_point(
+    ptr: *mut ZGTAPhysicsWorld,
+    id: Id,
+    point: *const f32,
+    out: *mut f32,
+) -> u32 {
+    let Some(w) = world(ptr) else { return 0 };
+    let Some(p) = floats(point, 3) else { return 0 };
+    if out.is_null() { return 0; }
+    let Some(handle) = w.body_ids.get(&id) else { return 0 };
+    let Some(body) = w.bodies.get(*handle) else { return 0 };
+    let velocity = body.velocity_at_point(vector(p));
+    let values = [velocity.x, velocity.y, velocity.z];
+    if !values.iter().all(|v| v.is_finite()) { return 0; }
+    slice::from_raw_parts_mut(out, 3).copy_from_slice(&values);
+    1
+}
+#[no_mangle]
 pub unsafe extern "C" fn zgtaphys_body_set_state(
     ptr: *mut ZGTAPhysicsWorld,
     id: Id,
@@ -1372,6 +1390,28 @@ pub unsafe extern "C" fn zgtaphys_query_ray(
     excluded_body_count: u32,
     out_geometry: *mut f32,
 ) -> Id {
+    zgtaphys_query_ray_with_material(
+        ptr, origin, direction, distance, query_groups, query_flags, options,
+        excluded_colliders, excluded_collider_count, excluded_bodies, excluded_body_count,
+        out_geometry, std::ptr::null_mut(),
+    )
+}
+#[no_mangle]
+pub unsafe extern "C" fn zgtaphys_query_ray_with_material(
+    ptr: *mut ZGTAPhysicsWorld,
+    origin: *const f32,
+    direction: *const f32,
+    distance: f32,
+    query_groups: u32,
+    query_flags: u32,
+    options: u32,
+    excluded_colliders: *const Id,
+    excluded_collider_count: u32,
+    excluded_bodies: *const Id,
+    excluded_body_count: u32,
+    out_geometry: *mut f32,
+    out_face_material: *mut i32,
+) -> Id {
     let Some(w) = world(ptr) else { return 0 };
     let Some(p) = floats(origin, 3) else { return 0 };
     let Some(d) = floats(direction, 3) else {
@@ -1396,7 +1436,7 @@ pub unsafe extern "C" fn zgtaphys_query_ray(
     let ray = Ray::new(vector(p), d);
     let mut closest = distance;
     let mut result = None;
-    for (_, co) in w.colliders.iter() {
+    for (handle, co) in w.colliders.iter() {
         if !accepts(w, co, query_groups, query_flags, options, ec, eb) {
             continue;
         }
@@ -1405,10 +1445,27 @@ pub unsafe extern "C" fn zgtaphys_query_ray(
             .cast_ray_and_get_normal(co.position(), &ray, closest, true)
         {
             closest = hit.time_of_impact;
-            result = Some((co.user_data as Id, hit));
+            result = Some((handle, hit));
         }
     }
-    let Some((id, hit)) = result else { return 0 };
+    let Some((handle, hit)) = result else { return 0 };
+    let collider = &w.colliders[handle];
+    if !out_face_material.is_null() {
+        // Rapier numbers back-facing triangle hits after the front faces.
+        // Never reinterpret primitive face IDs or a missing mesh entry.
+        *out_face_material = match (collider.shape().as_trimesh(), hit.feature, w.meshes.get(&handle)) {
+            (Some(mesh), FeatureId::Face(face), Some(metadata)) if mesh.num_triangles() > 0 => {
+                let count = mesh.num_triangles();
+                let face = face as usize;
+                if face < count.saturating_mul(2) {
+                    metadata.materials.get(face % count).copied().unwrap_or(-1)
+                } else {
+                    -1
+                }
+            }
+            _ => -1,
+        };
+    }
     if !out_geometry.is_null() {
         let n = hit.normal;
         let p = ray.point_at(hit.time_of_impact);
@@ -1422,7 +1479,7 @@ pub unsafe extern "C" fn zgtaphys_query_ray(
             p.z,
         ]);
     }
-    id
+    collider.user_data as Id
 }
 #[no_mangle]
 pub unsafe extern "C" fn zgtaphys_cast_ball(

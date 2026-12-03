@@ -15,8 +15,9 @@ final class NativeOriginalWorldArsenal {
         let id: Int, slot: Int
         var clip: Int, reserve: Int
         var until = 0.0, again = 0.0
+        var deferredReload = false
     }
-    private let definitions: [Int: Definition]
+    private var definitions: [Int: Definition]
     private var slots: [Item?]
     private var selectedSlot = 0
     private var time = 0.0, globalAgain = 0.0
@@ -54,11 +55,47 @@ final class NativeOriginalWorldArsenal {
         self.definitions = Dictionary(definitions.filter { (0..<count).contains($0.slot) && (0...46).contains($0.id) }.map { ($0.id,$0) }, uniquingKeysWith: { _,new in new })
         slots = Array(repeating: nil, count: count)
     }
-    func tick(_ elapsed: Double) { if elapsed.isFinite, elapsed >= 0 { time += elapsed } }
+    /// A server skill update changes subsequent loads. Rounds already carried
+    /// and active reload/cooldown clocks belong to the existing item.
+    func updateFirearm(_ definition: Definition) {
+        guard let previous = definitions[definition.id], previous.slot == definition.slot,
+              previous.kind == "INSTANT_HIT", definition.kind == previous.kind,
+              (1...9999).contains(definition.capacity), definition.reload.isFinite,
+              (0...60).contains(definition.reload) else { return }
+        definitions[definition.id] = definition
+    }
+    func tick(_ elapsed: Double) {
+        guard elapsed.isFinite, elapsed >= 0 else { return }
+        time += elapsed
+        finishDeferredReloads()
+    }
+    private func finishDeferredReloads() {
+        for slot in slots.indices {
+            guard var item = slots[slot], item.deferredReload, time >= item.until,
+                  let definition = definitions[item.id], definition.usesAmmo else { continue }
+            let fill = max(0, min(definition.capacity - item.clip, item.reserve))
+            item.clip += fill; item.reserve -= fill; item.deferredReload = false
+            slots[slot] = item
+        }
+    }
     func clear() { slots = Array(repeating: nil,count: slots.count); selectedSlot = 0; globalAgain = 0 }
     func disconnect() {
         clear(); time = 0; synchronized = false; acknowledgedSignature = ""
         lastSent = -.infinity; lastCheck = -.infinity; stagedReturn = nil; stagedAt = 0
+    }
+    func restoreOfflineRounds(_ rows: [(id: Int, clip: Int, reserve: Int)], selected: Int) {
+        var restored = Array<Item?>(repeating: nil, count: slots.count)
+        for row in rows {
+            guard row.id != 0, let definition = definitions[row.id],
+                  (0...definition.capacity).contains(row.clip), (0...9_999).contains(row.reserve),
+                  row.clip + row.reserve > 0,
+                  definition.usesAmmo || (definition.kind == "MELEE" && row.clip == 0 && row.reserve == 1) else { continue }
+            guard restored[definition.slot] == nil else { return }
+            restored[definition.slot] = Item(id: row.id, slot: definition.slot, clip: row.clip, reserve: row.reserve)
+        }
+        clear()
+        slots = restored
+        _ = take(selected)
     }
     @discardableResult func give(_ id: Int, amount: Double = 500) -> Bool {
         guard id != 0, let definition = definitions[id] else { return false }
@@ -71,10 +108,34 @@ final class NativeOriginalWorldArsenal {
         }
         selectedSlot = definition.slot; return true
     }
-    @discardableResult func setAmmo(_ id: Int, total: Int) -> Bool {
+    // open.mp transmits a UInt32, including the bit pattern of a negative Pawn cell.
+    // Only nonnegative signed cell values represent a supported ammo grant.
+    static let legacyGrantAmounts = 0...Int(Int32.max)
+
+    /// PC ped inventory caps the carried total and loads the current skill's clip on a grant.
+    @discardableResult func giveLegacy(_ id: Int, amount: Int) -> Bool {
+        guard let definition = definitions[id], id != 0, amount > 0,
+              Self.legacyGrantAmounts.contains(amount) else { return false }
+        guard definition.usesAmmo else { return give(id, amount: 1) }
+        let slot = definition.slot
+        let previous = slots[slot]
+        let retainAmmo = previous?.id == id || (3...5).contains(slot)
+        let carried = retainAmmo ? (previous?.clip ?? 0) + (previous?.reserve ?? 0) : 0
+        let total = carried + min(amount, 99_999 - carried)
+        let clip = min(total, definition.capacity)
+        var item = previous.flatMap { $0.id == id ? $0 : nil }
+            ?? Item(id: id, slot: slot, clip: 0, reserve: 0)
+        item.clip = clip
+        item.reserve = total - clip
+        slots[slot] = item
+        selectedSlot = slot
+        return true
+    }
+
+    @discardableResult func setAmmo(_ id: Int, total: Int, maximum: Int = 9999) -> Bool {
         guard let index=slots.firstIndex(where:{$0?.id==id}),var item=slots[index],
               let definition=definitions[id],definition.usesAmmo else{return false}
-        let total=max(0,min(9999,total))
+        let total=max(0,min(maximum,total))
         if total==0 {drop(id);return true}
         item.clip=min(item.clip,total);item.reserve=total-item.clip;slots[index]=item;return true
     }
@@ -95,14 +156,16 @@ final class NativeOriginalWorldArsenal {
         var target: Int?
         for step in 1..<slots.count {
             let index = ((selectedSlot+direction*step)%slots.count+slots.count)%slots.count
-            let id = index == 0 ? 0 : slots[index]?.id
+            let id: Int?
+            if let item = slots[index] { id = item.id }
+            else { id = index == 0 ? 0 : nil }
             if let id, allowed == nil || allowed!.contains(id) { target = index; break }
         }
         guard let target else { return }
         // The browser tops up a non-empty outgoing clip when cycling slots.
         // Direct selection deliberately retains its separate source behavior.
         if var outgoing = selected, let definition = selectedDefinition, definition.usesAmmo, outgoing.clip > 0 {
-            let fill = min(definition.capacity-outgoing.clip,outgoing.reserve)
+            let fill = max(0, min(definition.capacity-outgoing.clip,outgoing.reserve))
             outgoing.clip += fill; outgoing.reserve -= fill; slots[selectedSlot] = outgoing
         }
         selectedSlot = target
@@ -117,8 +180,21 @@ final class NativeOriginalWorldArsenal {
     func reload(held: Bool = false) {
         guard var item = selected, let definition = selectedDefinition, definition.usesAmmo else { return }
         if held, item.clip < definition.capacity, item.reserve > 0 { item.until = max(item.until,time+definition.reload) }
-        let fill = min(definition.capacity-item.clip,item.reserve)
-        item.clip += fill; item.reserve -= fill; slots[selectedSlot] = item
+        let fill = max(0, min(definition.capacity-item.clip,item.reserve))
+        item.clip += fill; item.reserve -= fill; item.deferredReload = false
+        slots[selectedSlot] = item
+    }
+    /// Offline reloads retain clip/reserve counts until their game-time deadline.
+    /// The browser's immediate transfer remains on the existing reload() path.
+    @discardableResult func beginDeferredReload() -> Bool {
+        guard var item = selected, let definition = selectedDefinition, definition.usesAmmo,
+              item.clip < definition.capacity, item.reserve > 0,
+              definition.reload.isFinite, definition.reload >= 0 else { return false }
+        item.until = max(item.until, time + definition.reload)
+        item.deferredReload = true
+        slots[selectedSlot] = item
+        finishDeferredReloads()
+        return true
     }
     func rearm(_ rows: [[Int]]) {
         clear(); for row in rows where row.count >= 2 { _ = give(row[0],amount:Double(row[1])) }; holster()

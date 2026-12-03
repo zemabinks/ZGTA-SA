@@ -177,12 +177,17 @@ private final class LocalRoutingSource:NativeRadioWindowSource {
     var completion:((Result<NativeLocalRadioProvider.Availability,Error>)->Void)?
     var loads=0,cancels=0
     func loadCatalogue(completion:@escaping(Result<NativeLocalRadioProvider.Availability,Error>)->Void){loads+=1;self.completion=completion}
+    func originalTimeline(station:Int,completion:@escaping(Result<NativeOriginalRadioTimeline,Error>)->Void) {
+        completion(Result { try .init(station: station, recordings:[(1,16_000)]) })
+    }
     func cancel(){cancels+=1}
     func contains(_ id:Int)->Bool{false}
     func read(id:Int,offset:Int,frames:Int,completion:@escaping(Result<NativeRadioPCMWindow,Error>)->Void){completion(.failure(NativeLocalRadioProvider.Failure.unavailable))}
 }
 private final class RoutingCarrier {
     let local=LocalRoutingSource()
+    var installedPacksOnly=false,installedStations:[Int]?,vehicleModel:Int?=411
+    // ACTUAL_INSTALLED_STATIONS
     var generation=0,stationID=1,stationName="AUTHORED",wantsPlayback=true,interrupted=false
     let program:NativeRadioProgram?
     var started:[Int]=[],fallbacks=0,status:[String]=[]
@@ -191,12 +196,17 @@ private final class RoutingCarrier {
     var dial:DispatchWorkItem?,dialOwner:UUID?
     // ACTUAL_ROUTING_CANCEL_DIAL
     func releasePlayback(){generation+=1;local.cancel()}
-    func startPCM(program:NativeRadioProgram,local:NativeRadioWindowSource?){started.append(stationID)}
+    func startPCM(program:NativeRadioTimeline,local:NativeRadioWindowSource?){started.append(stationID)}
     func tuneFallback(token:Int){if token==generation{fallbacks+=1}}
     // ACTUAL_TUNE
     static func test(_ program:NativeRadioProgram)throws {
         let missingIndex=RoutingCarrier(program);missingIndex.tune();missingIndex.local.completion?(.success(.available(stations:[1])))
         try check(missingIndex.started==[1] && missingIndex.fallbacks==0,"actual tune selects local PCM without HTTP index")
+        let isolated=RoutingCarrier(program);isolated.installedPacksOnly=true;isolated.tune()
+        isolated.local.completion?(.success(.absent))
+        try check(isolated.started.isEmpty && isolated.fallbacks==0,"absent ISO stations never request HTTP")
+        isolated.tune();isolated.local.completion?(.success(.available(stations:[1,2])))
+        try check(isolated.started==[1] && isolated.fallbacks==0,"ISO station uses original timeline with no HTTP")
         let emergency=RoutingCarrier(program);emergency.stationID=0;emergency.tune();emergency.local.completion?(.success(.available(stations:[0])))
         try check(emergency.started==[0],"actual emergency AA station0 reaches local provider")
         let off=RoutingCarrier(program);off.stationID=13;off.tune()
@@ -217,6 +227,7 @@ private final class RoutingCarrier {
 }
 
 private final class SelectionCarrier {
+    var installedPacksOnly=false
     private struct Station {let name:String,file:String}
     private let stations=(0..<12).map{Station(name:"AUTHORED",file:"TEST\($0)")}
     let program:NativeRadioProgram?

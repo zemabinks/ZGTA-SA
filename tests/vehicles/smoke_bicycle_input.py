@@ -21,14 +21,15 @@ struct RendererInputContext {
  var health=100,vehicleHealth=1000
  var forward:Float=0,turn:Float=0,sideways:Float=0,lookVertical:Float=0,lift:Float=0,jets:Float=0,wetness:Float=0
  var kind="bicycle"
+ var roadPedals: SIMD2<UInt8>?
 }
 struct RiderInputStub {let inside:Bool}
 func rendererInput(_ vehicle:NativeGroundVehicle,_ context:RendererInputContext)->NativeVehicleDynamics.Input {
- let vehicleHealth=context.vehicleHealth,health=context.health
+ let vehicleHealth=context.vehicleHealth,health=context.health,roadPedals=context.roadPedals
  let ownRiderPlayback:RiderInputStub?=RiderInputStub(inside:context.inside)
- let entryStarted=0.0
+ let entryStarted=0.0,controllingRCVehicle=false
  let forward=context.forward,turn=context.turn,sideways=context.sideways,lookVertical=context.lookVertical,lift=context.lift
- let vehicleHandbrake=context.brake,vehicleHop=context.hop,vehicleControllerInput=context.pad,vehicleJetControl=context.jets,roadWetness=context.wetness,vehicleKind=context.kind
+ let vehicleHandbrake=context.brake,vehicleHop=context.hop,vehicleControllerInput=(steering:context.pad,pitch:context.pad),vehicleJetControl=context.jets,roadWetness=context.wetness,vehicleKind=context.kind
  // This fixture drives an ordinary bicycle, without a staged working rig or
  // negotiated coupling baseline. Use the real ownership helper nonetheless.
  let currentVehicleID:String?="fixture-bike"
@@ -36,6 +37,8 @@ func rendererInput(_ vehicle:NativeGroundVehicle,_ context:RendererInputContext)
  let hasVehicleWorkingControls=false,vehicleWorkingControl:Float=0
  var steeringInput:Float=0
  var groundVehicle:NativeGroundVehicle?=vehicle
+ func advanceDriverBoarding(delta: Double) {}
+ let delta: Float = 1.0 / 60.0
  __PREFIX__
  guard let groundVehicle else{fatalError("Missing test vehicle")}
  __MAPPING__
@@ -49,7 +52,8 @@ def main():
     anchor = source.index('let start = camera')
     start = source.index('if driving {', anchor) + len('if driving {')
     prefix = source[start:source.index('let table = activeHandling', start)]
-    start = source.index('if let groundVehicle, groundVehicle.active {', start) + len('if let groundVehicle, groundVehicle.active {')
+    ground = source.index('if let groundVehicle, groundVehicle.active {', start)
+    start = source.index('var input = NativeVehicleDynamics.Input()', ground)
     finish = source.index('groundVehicle.update(', start)
     mapping = source[start:finish]
     argument = re.match(r'groundVehicle\.update\([^\n]*input:\s*(\w+),', source[finish:])

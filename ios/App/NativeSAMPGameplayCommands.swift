@@ -11,6 +11,11 @@ enum NativeSAMPGameplayCommands {
         case reset
         case controllable(Bool)
         case gravity(Float)
+        case vehiclePosition(UInt16,SIMD3<Float>)
+        /// Native clockwise heading in radians; wire operand is degrees.
+        case vehicleHeading(UInt16,Float)
+        /// RPC91 targets the recipient's driven vehicle; GTA vectors use 50 Hz units.
+        case vehicleVelocity(angular:Bool,SIMD3<Float>)
         case cameraPosition(SIMD3<Float>)
         case cameraLookAt(SIMD3<Float>,Cut)
         case cameraBehind
@@ -37,6 +42,7 @@ enum NativeSAMPGameplayCommands {
             }
             guard generation==event.generation,event.sequence>sequence else{return false}
             if case .gravity(let value)=event.command,!NativeSAMPGameplayCommands.validGravity(value){return false}
+            guard NativeSAMPGameplayCommands.validVehicleCommand(event.command)else{return false}
             sequence=event.sequence
             switch event.command {case .controllable(let value):controllable=value
             case .spectating(let value):spectating=value
@@ -48,6 +54,14 @@ enum NativeSAMPGameplayCommands {
     /// Explicit simulation policy matching the documented signed open.mp range.
     /// Reject unsupported values without silently clamping the server operand.
     static func validGravity(_ value:Float)->Bool{value.isFinite && abs(value)<=50}
+    static func validVehicleCommand(_ command:Command)->Bool {
+        switch command {
+        case .vehiclePosition(let id,let point):return id>0 && id != .max && [point.x,point.y,point.z].allSatisfy(\.isFinite)
+        case .vehicleHeading(let id,let heading):return id>0 && id != .max && heading.isFinite
+        case .vehicleVelocity(_,let value):return [value.x,value.y,value.z].allSatisfy{($0*50).isFinite}
+        default:return true
+        }
+    }
     static func decode(_ rpc:NativeSAMPProtocol.RPC)throws->Command? {
         var reader=try NativeSAMPProtocol.Reader(rpc.data,bits:rpc.bits)
         func boolean(_ bytes:Int)throws->Bool{let value=try reader.integer(bytes);guard value<=1 else{throw NativeSAMPProtocol.Error.invalid};return value==1}
@@ -61,6 +75,11 @@ enum NativeSAMPGameplayCommands {
             let value=try reader.float();guard validGravity(value)else{throw NativeSAMPProtocol.Error.invalid}
             command = .gravity(value)
         case 15:command = .controllable(try boolean(1))
+        case 91:command = .vehicleVelocity(angular:try boolean(1),try reader.vector())
+        case 159:command = .vehiclePosition(UInt16(try reader.integer(2)),try reader.vector())
+        case 160:
+            let id=UInt16(try reader.integer(2)),degrees=try reader.float()
+            command = .vehicleHeading(id,-degrees.truncatingRemainder(dividingBy:360) * .pi / 180)
         case 157:command = .cameraPosition(try reader.vector())
         case 158:let point=try reader.vector();command = .cameraLookAt(point,try cut())
         case 162:command = .cameraBehind
@@ -73,7 +92,7 @@ enum NativeSAMPGameplayCommands {
         case 127:let(id,mode)=try target(vehicle:true);command = .spectateVehicle(id,mode)
         default:return nil
         }
-        guard reader.remaining==0 else{throw NativeSAMPProtocol.Error.invalid};return command
+        guard reader.remaining==0,validVehicleCommand(command)else{throw NativeSAMPProtocol.Error.invalid};return command
     }
     static func spectator(position:SIMD3<Float>,keys:UInt16=0,axes:SIMD2<Int16> = .zero)throws->Data {
         guard [position.x,position.y,position.z].allSatisfy(\.isFinite),abs(Int(axes.x))<=128,abs(Int(axes.y))<=128 else{throw NativeSAMPProtocol.Error.invalid}

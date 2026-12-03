@@ -14,6 +14,7 @@ final class View { var window: Int? = 1 }
 final class Network { var isReady = true; var originalInputBlocked = false; var health = 100.0 }
 final class Radio { var requests = 0; func next() { requests += 1 } }
 final class Renderer {
+    var wearingJetpack = false, vehicleKind = "car"
     var originalCoughing = false, canNativeFootMeleeGuard = false
     var hasLandingGear = true, canUnhitchVehicle = false, crouching = false, vehicleLights = false
     var jumps = 0, gears = 0, crouches = 0, releases = 0
@@ -32,6 +33,8 @@ final class Harness {
     var applicationActive = true, legacySelection = false
     var viewIfLoaded: View? = View(), presentedViewController: Int?
     let network = Network(), radio = Radio()
+    var jetpackTouchControls = false
+    var sessionPlayable: Bool { network.isReady }
     var renderer: Renderer? = Renderer(), currentVehicle: Int?
     var run = false, touchMeleeGuard = false, usingMelee = false, aiming = false
     var legacyCrouchUntil = 0.0, aimRequests = 0, radioUpdates = 0
@@ -54,10 +57,15 @@ final class Harness {
     }
     /* ACTUAL_HANDLERS */
     var mutations: Int {
-        (run ? 1 : 0) + (touchMeleeGuard ? 1 : 0) + aimRequests + radio.requests + radioUpdates +
-        (renderer?.jumps ?? 0) + (renderer?.gears ?? 0) + (renderer?.crouches ?? 0) +
-        (renderer?.releases ?? 0) + ((renderer?.vehicleLights == true) ? 1 : 0) +
-        (legacyCrouchUntil > 0 ? 1 : 0)
+        var count = aimRequests + radio.requests + radioUpdates
+        if run { count += 1 }
+        if touchMeleeGuard { count += 1 }
+        if legacyCrouchUntil > 0 { count += 1 }
+        if let renderer {
+            count += renderer.jumps + renderer.gears + renderer.crouches + renderer.releases
+            if renderer.vehicleLights { count += 1 }
+        }
+        return count
     }
 }
 
@@ -107,6 +115,13 @@ for branch in 0..<4 {
 }
 let guarded = Harness(); guarded.bindingContext = .init(melee: true, guarding: true)
 guarded.jump(); expect(guarded.mutations == 0, "guarding jump exclusion remains")
+if CommandLine.arguments.last == "fixed" {
+    let equipped = Harness()
+    equipped.renderer?.wearingJetpack = true
+    equipped.jetpackTouchControls = true
+    equipped.toggleRun(); equipped.jump(); equipped.toggleCrouch()
+    expect(equipped.mutations == 0 && equipped.legacyCrouchUntil == 0, "equipped pack accepted old on-foot actions")
+}
 let absent = Harness(); absent.renderer = nil; absent.jump(); absent.toggleGear()
 expect(absent.mutations == 0, "absent renderer remains safe")
 let footRadio = Harness(); footRadio.nextRadioStation()

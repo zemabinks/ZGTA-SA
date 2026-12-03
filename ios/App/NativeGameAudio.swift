@@ -3,8 +3,7 @@ import Foundation
 import UIKit
 import simd
 
-/// Plays the archived WAV banks directly from the owner's Mac. Routing and
-/// loop points are extracted by tools/assets/prepare_native_audio.py into ignored data.
+/// Plays installed original sound banks or the streamed development resources.
 /// All public methods are called on the main thread with gameplay events.
 final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
     // Pure explosion planning is kept separate from AVFoundation playback so
@@ -38,6 +37,8 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
     }
     private struct Sample: Decodable { let rate: Int; let frames: Int; let loop: Int }
     private let server: ServerAddress
+    private let installedVehicleSFX: NativeOriginalVehicleSFX.Library?
+    private let installedOnly: Bool
     let weather = NativeWeatherAudio()
     private let rateAudio = NativeRateAudio()
     private let vehicleLoops=NativeVehicleLoopAudio()
@@ -66,6 +67,9 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
     private var reloads: [String: [NSNumber]] = [:]
     private var swings: [String: NSNumber] = [:]
     private var meleeHits: [String: [NSNumber]] = [:]
+    private var lastPickupSoundTime: TimeInterval?
+    private var minigunAudio = NativeMinigunAudioTask()
+    enum Pickup: String { case weapon, goodie }
     private var explosionSettings: ExplosionSettings?
     private var streamSounds: [String: StreamSound] = [:]
     private var sirens:[String:String]=[:]
@@ -96,6 +100,13 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
     private var vehicleModel: Int?
     private(set) var loadedSampleCount = 0
     private(set) var lastEvent = ""
+    var vehicleSignalProbe: NativeVehicleLoopAudio.Probe? {
+        vehicleLoops.probe("held:effect:vehicleSiren") ?? vehicleLoops.probe("held:effect:vehicleHorn")
+    }
+    var vehicleSignalGraphRunning: Bool { vehicleLoops.isRunning }
+    var vehicleMotorProbe: NativeVehicleLoopAudio.Probe? {
+        ["runUp", "cruise", "revs", "idle", "fall", "engine", "front", "rear", "near"].compactMap { vehicleLoops.probe("mine:" + $0) }.max { $0.gain < $1.gain }
+    }
     var volume: Float = 0.7 {
         didSet { volume = max(0, min(1, volume)) }
     }
@@ -109,12 +120,17 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         refreshOneShotVolumes(at:ProcessInfo.processInfo.systemUptime)
     }
 
-    init(server: ServerAddress) {
+    init(server: ServerAddress, installedVehicleSFX: NativeOriginalVehicleSFX.Library? = nil, installedOnly: Bool = false) {
         self.server = server
+        self.installedVehicleSFX = installedVehicleSFX
+        self.installedOnly = installedOnly || installedVehicleSFX != nil
         super.init()
         weather.onEvents = { [weak self] events in self?.playWeather(events) }
         let center = NotificationCenter.default
         notifications = [
+            center.addObserver(forName: NativeAppSettings.didChange,object: NativeAppSettings.shared,queue: .main) { [weak self] _ in
+                self?.applySettings(NativeAppSettings.shared.snapshot)
+            },
             center.addObserver(forName: AVAudioSession.interruptionNotification,
                                object: nil, queue: .main) { [weak self] note in
                 guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
@@ -140,6 +156,10 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
 
     func prepare() {
         configureSession()
+        if installedOnly {
+            if let installedVehicleSFX { useInstalledSounds(vehicle:installedVehicleSFX,foot:nil) }
+            return
+        }
         pendingContactManifest?.cancel()
         pendingContactManifest=NativeResourceTransport.dataTask(with:server.path("game/native/contact-audio.json")) { [weak self] bytes,response,_ in
             guard let bytes,(response as? HTTPURLResponse)?.statusCode==200,
@@ -192,6 +212,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
                     self.preload(config.layers.map(\.sample) + [config.stereoSample])
                 }
                 self.preload(self.streamSounds.values.map(\.sample))
+                self.preload(NativeOriginalEffectRoutes.minigunSlots.map { "143_\($0)" })
                 if let footsteps = self.footstepSettings {
                     self.preload(footsteps.banks.values.flatMap { bank in
                         (bank.first..<(bank.first + bank.count)).map { "\(bank.bank)_\($0)" }
@@ -203,6 +224,90 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         pendingManifest?.resume()
     }
 
+    func useInstalledSounds(vehicle: NativeOriginalVehicleSFX.Library?, foot: NativeOriginalFootSFX.Library?) {
+        guard installedOnly else { return }
+        cancelMinigunAudio()
+        data.removeAll();samples.removeAll();road.removeAll();footstepAudio=nil;footstepSettings=nil
+        aircraft.removeAll();boats.removeAll();special.removeAll();trains.removeAll()
+        weapons.removeAll();reloads.removeAll();streamSounds.removeAll()
+        swings.removeAll();meleeHits.removeAll()
+        lastPickupSoundTime = nil
+        sirens.removeAll();sirenModels.removeAll()
+        func add(_ entries:[String:NativeOriginalVehicleSFX.Sample]) {
+            for (name,entry) in entries {
+                samples[name]=Sample(rate:entry.rate,frames:entry.frames,loop:entry.loop)
+                data[name]=entry.wav
+            }
+        }
+        if let vehicle {
+            add(vehicle.samples)
+            for (model,route) in vehicle.roadVoices {
+                guard vehicle.samples["\(route.runUp)_0"] != nil, vehicle.samples["\(route.idle)_0"] != nil,
+                      route.horn < 0 || vehicle.samples["74_\(route.horn)"] != nil else { continue }
+                road[String(model)]=[NSNumber(value:route.runUp),NSNumber(value:route.idle),NSNumber(value:route.enginePitch),NSNumber(value:route.gainDB),NSNumber(value:route.horn),NSNumber(value:route.hornPitch)]
+            }
+            for (model, route) in vehicle.trainVoices {
+                guard route.samples.allSatisfy({ vehicle.samples[$0] != nil }) else { continue }
+                trains[String(model)] = [NSNumber(value: route.brakes), NSNumber(value: route.engine)]
+            }
+            for (model, bank) in NativeOriginalVehicleSFX.propellerBanks {
+                guard ["\(bank)_0", "\(bank)_1", "138_16", "138_17"].allSatisfy({ vehicle.samples[$0] != nil }) else { continue }
+                aircraft[String(model)] = ["prop", NSNumber(value: bank)]
+            }
+            for (model, bank) in NativeOriginalVehicleSFX.helicopterBanks {
+                guard ["\(bank)_0", "\(bank)_1", "\(bank)_3", "138_3"].allSatisfy({ vehicle.samples[$0] != nil }) else { continue }
+                aircraft[String(model)] = ["heli", NSNumber(value: bank)]
+            }
+            if NativeOriginalVehicleSFX.jetSamples.allSatisfy({ vehicle.samples["138_\($0)"] != nil }) {
+                for model in NativeOriginalVehicleSFX.jets { aircraft[String(model)] = ["jet"] }
+            }
+            for (model, voice) in NativeOriginalVehicleSFX.specialVoices {
+                guard vehicle.samples["\(voice.bank)_0"] != nil,
+                      voice.horn < 0 || vehicle.samples["74_\(voice.horn)"] != nil else { continue }
+                special[String(model)] = [voice.kind, NSNumber(value: voice.bank), NSNumber(value: voice.horn), NSNumber(value: voice.hornPitch)]
+            }
+            for (model, bank) in NativeOriginalVehicleSFX.boatBanks {
+                guard ["\(bank)_0", "39_3", "39_66"].allSatisfy({ vehicle.samples[$0] != nil }) else { continue }
+                boats[String(model)] = NSNumber(value: bank)
+            }
+            if NativeOriginalVehicleSFX.sirens.values.allSatisfy({ samples[$0] != nil }) {
+                sirens = NativeOriginalVehicleSFX.sirens
+                sirenModels = NativeOriginalVehicleSFX.sirenModels
+            }
+        }
+        if let foot {
+            add(foot.samples)
+            let originalBanks=[0,1,4,2,6,5,3,128]
+            var banks:[String:NativeFootstepAudio.Bank]=[:],fallback:[String:Footsteps.Bank]=[:]
+            for (category,bank) in originalBanks.enumerated() {
+                let first=category==0 ? 1:0,count=category==2 ? 4:5
+                banks[String(category)] = .init(bank:bank,first:first,count:count)
+                fallback[String(category)] = .init(bank:bank,first:first,count:count)
+            }
+            footstepAudio=NativeFootstepAudio(configuration:.init(materials:foot.materials,banks:banks,water:7))
+            footstepSettings=Footsteps(materials:foot.materials,banks:fallback,water:7)
+        }
+        for (id, route) in NativeOriginalEffectRoutes.weapons {
+            let shotSlots = route.prefix(5).map(Int.init).filter { $0 >= 0 }
+            if shotSlots.allSatisfy({ samples["143_\($0)"] != nil }) {
+                weapons[String(id)] = route.map { NSNumber(value: $0) }
+            }
+        }
+        for (id, route) in NativeOriginalEffectRoutes.reloads where route.allSatisfy({ samples["143_\($0)"] != nil }) {
+            reloads[String(id)] = route.map { NSNumber(value: $0) }
+        }
+        for (id, slot) in NativeOriginalEffectRoutes.meleeSwings where samples["143_\(slot)"] != nil {
+            swings[String(id)] = NSNumber(value: slot)
+        }
+        for (id, slots) in NativeOriginalEffectRoutes.meleeHits {
+            let available = slots.filter { samples["143_\($0)"] != nil }
+            if !available.isEmpty { meleeHits[String(id)] = available.map { NSNumber(value: $0) } }
+        }
+        for (name, route) in NativeOriginalEffectRoutes.streams where samples[route.sample] != nil {
+            streamSounds[name] = StreamSound(sample: route.sample, rate: route.rate, gain: route.gain)
+        }
+        loadedSampleCount=data.count
+    }
     private func configureSession() {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
@@ -210,6 +315,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
     }
 
     func suspend() {
+        cancelMinigunAudio()
         cancelReload()
         suspended = true
         weather.stop();rateAudio.stop();vehicleLoops.stopAll(immediate:true)
@@ -230,6 +336,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
     }
 
     func stop() {
+        cancelMinigunAudio()
         cancelReload()
         suspended = true
         weather.stop();rateAudio.stop();vehicleLoops.stopAll(immediate:true)
@@ -250,6 +357,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
     private func fetch(_ name: String, completion: @escaping (Data?) -> Void) {
         guard samples[name] != nil else { completion(nil); return }
         if let bytes = data[name] { completion(bytes); return }
+        guard !installedOnly else { completion(nil); return }
         completions[name, default: []].append(completion)
         guard requests[name] == nil else { return }
         let request = NativeResourceTransport.dataTask(with: server.path("game/sound/b\(name).wav")) { [weak self] bytes, response, _ in
@@ -289,9 +397,9 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
             voice.volume=envelope.level(at:now,baseVolume:self.volume,multiplier:self.settingsGain)
             voice.currentTime = max(0, min(0.99, start)) * voice.duration
             voice.delegate = self
+            guard voice.play() else { return }
             self.oneShots[ObjectIdentifier(voice)] = voice
             self.oneShotLevels[ObjectIdentifier(voice)]=envelope
-            voice.play()
             if envelope.animating(at:now) {self.startFadeTimer()}
             self.lastEvent = name
             if self.oneShots.count > 24, let oldest = self.oneShots.first {
@@ -379,6 +487,29 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         }
     }
 
+    func acceptedMinigunShot() {
+        guard !suspended else { return }
+        minigunAudio.acceptedShot()
+    }
+
+    func updateMinigunAudio(mode: NativeMinigunAudioTask.Mode, delta: Double) {
+        guard !suspended else { return }
+        let frame = minigunAudio.update(delta: delta, input: mode)
+        var active = Set<String>()
+        for layer in frame.layers {
+            let id = "effect:minigun:" + layer.id
+            active.insert(id)
+            loop(id, sample: layer.sample, rate: layer.rate, gain: layer.gain, pan: layer.pan)
+        }
+        for id in loops.filter({ $0.hasPrefix("effect:minigun:") && !active.contains($0) }) { stopLoop(id) }
+        if frame.stop { once("143_63", gain: 0.8) }
+    }
+
+    func cancelMinigunAudio() {
+        minigunAudio.reset()
+        for id in loops.filter({ $0.hasPrefix("effect:minigun:") }) { stopLoop(id) }
+    }
+
     func stream(weapon: Int, active: Bool) {
         let name = [37: "flame", 38: "minigun", 41: "spray", 42: "foam"][weapon]
         guard active, let name, let sound = streamSounds[name] else { stopLoop("effect:stream"); return }
@@ -408,7 +539,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
     func footstep(_ kind:String,material:Int?,surface:Int?,wading:Bool) {
         guard !suspended,let footstepAudio else {return}
         let plan:NativeFootstepAudio.Plan?
-        if kind == "fallLand" || kind == "collapse" {plan=footstepAudio.land(kind,water:wading)}
+        if kind == "land" || kind == "fallLand" || kind == "collapse" {plan=footstepAudio.land(kind,water:wading)}
         else {plan=footstepAudio.step(kind,material:material,surface:surface,wading:wading)}
         guard let plan else {return}
         once(plan.sample,rate:Float(plan.rate),gain:Float(plan.gain),start:plan.start)
@@ -560,12 +691,27 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    func swing(weapon id: Int = 0) {
-        once("143_\(swings[String(id)]?.intValue ?? 86)",
+    func pickup(_ kind: Pickup, at time: TimeInterval) {
+        guard !suspended, time.isFinite, time >= 0,
+              let pair = NativeOriginalEffectRoutes.pickups[kind.rawValue], pair.count == 2 else { return }
+        let sounds = pair.map { "\(NativeOriginalEffectRoutes.pickupBank)_\($0)" }
+        guard sounds.allSatisfy({ samples[$0] != nil }) else { return }
+        // The frontend reference gates five frames at its nominal 30 Hz.
+        // Admitted gameplay time keeps that cadence independent of display FPS.
+        if let last = lastPickupSoundTime, time >= last, time - last + 1e-9 < 5.0 / 30 { return }
+        lastPickupSoundTime = time
+        once(sounds[0], pan: -1)
+        once(sounds[1], pan: 1)
+    }
+
+    func swing(weapon id: Int) {
+        // Its separate motor task must not emit a generic melee whoosh.
+        guard id != 9 else { return }
+        once("143_\(swings[String(id)]?.intValue ?? NativeOriginalEffectRoutes.defaultMeleeSwing)",
              rate: Float.random(in: 0.95...1.05), gain: 0.5)
     }
 
-    func meleeHit(weapon id: Int = 0) {
+    func meleeHit(weapon id: Int) {
         guard let value = meleeHits[String(id)]?.randomElement() else { return }
         once("143_\(value.intValue)", rate: Float.random(in: 0.95...1.05), gain: 0.8)
     }
@@ -640,13 +786,16 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
 
     func cancelHornInput() { hornController.cancelPress() }
 
-    func vehicleHornInput(model:Int?,identity:String?,pressed:Bool,milliseconds:Double)->NativeVehicleHornController.Frame {
-        hornController.update(pressed:pressed,milliseconds:milliseconds,identity:identity,emergency:model.map{sirenModels.contains($0)} ?? false)
+    func vehicleHornInput(model:Int?,identity:String?,pressed:Bool,milliseconds:Double,
+                          sirenInstalled:Bool=false,serverSiren:(value:Bool,revision:UInt64)?=nil)->NativeVehicleHornController.Frame {
+        let emergency=sirenInstalled || (model.map{sirenModels.contains($0)} ?? false)
+        return hornController.update(pressed:pressed,milliseconds:milliseconds,identity:identity,
+                                     emergency:emergency,serverSiren:serverSiren)
     }
 
-    func horn(model:Int?,active:Bool,siren:Bool=false) {
+    func horn(model:Int?,active:Bool,siren:Bool=false,sirenInstalled:Bool=false) {
         let id = "effect:vehicleHorn"
-        if !suspended,siren,let model,sirenModels.contains(model),let sample=sirens[active ? "yelp":"wail"] {
+        if !suspended,siren,let model,sirenInstalled || sirenModels.contains(model),let sample=sirens[active ? "yelp":"wail"] {
             stopLoop(id);loop("effect:vehicleSiren",sample:sample,rate:1,gain:0.7);return
         }
         stopLoop("effect:vehicleSiren")
@@ -665,7 +814,8 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
     /// browser. Sample-clock playback retains the attack and archived loop tail.
     func updateVehicle(model:Int?,kind:String,speed:Float,throttle:Float,health:Int,delta:Float,
                        snapshot:NativeGroundVehicle.AudioSnapshot? = nil,
-                       hull:NativeGroundVehicle.HullAudio? = nil,ear:SIMD3<Float> = .zero) {
+                       hull:NativeGroundVehicle.HullAudio? = nil,ear:SIMD3<Float> = .zero,
+                       engineRunning:Bool = true) {
         guard !suspended else {return}
         guard let model,health>0 else {if vehicleModel != nil {clearVehicle()};return}
         if model != vehicleModel {clearVehicle();vehicleModel=model;preloadVehicle(model)}
@@ -683,15 +833,18 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         let top=snapshot?.top ?? 40
         if let row=aircraft[key],let type=row.first as? String {
             var input=D.AircraftInput()
-            input.rotor=(snapshot?.rotorScalar ?? 0)/0.22;input.throttle=gas;input.health=Double(health)
+            // Propeller audio follows the physical blade clock (0.34 at full
+            // speed), rather than the separate 0.22 engine/heli audio scalar.
+            input.rotor=type == "prop" ? (snapshot?.rotorTurning ?? 0)/0.34 : (snapshot?.rotorScalar ?? 0)/0.22
+            input.throttle=gas;input.health=Double(health)
             input.up=up;input.nose=nose;input.side=side;input.behind=behind;input.away=distance
             let output=D.aircraft(kind:type,bank:(row.count>1 ? row[1] as? NSNumber:nil)?.intValue ?? 0,
                                   input:input,previousPitch:aircraftPitch,delta:time,random:Double.random(in:0..<1))
-            aircraftPitch=output.pitch;layers=output.layers
+            aircraftPitch=output.pitch;layers=D.engineLayers(output.layers)
             layers += D.tyres(skid:snapshot?.skid ?? 0,surface:snapshot?.surface ?? 2,flat:false,speed:velocity,top:top)
         } else if let bank=boats[key] {
-            layers=boatEngine.update(delta:time,throttle:hull?.gas ?? max(-0.3,gas),afloat:hull?.afloat ?? true,
-                                     up:hull?.up ?? 1,distance:distance,speed:velocity,bank:bank.intValue)
+            layers=D.engineLayers(boatEngine.update(delta:time,throttle:hull?.gas ?? max(-0.3,gas),afloat:hull?.afloat ?? true,
+                                     up:hull?.up ?? 1,distance:distance,speed:velocity,bank:bank.intValue))
             if let hull,let slam=boatEngine.slam(magnitude:hull.slam,time:ProcessInfo.processInfo.systemUptime,distance:distance) {
                 once(slam.sound,rate:Float(slam.rate),gain:Float(slam.gain))
             }
@@ -699,12 +852,12 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
             var input=D.SpecialInput()
             input.share=abs(velocity)/max(top,1);input.speed=velocity;input.accel=max(0,gas);input.brake=max(0,-gas)
             input.up=up;input.nose=nose;input.side=side
-            if ["rcHeli","rcPlane","hover"].contains(type) {input.rotor=snapshot?.rotorScalar}
-            layers=specialEngine.update(delta:time,kind:type,bank:bank.intValue,input:input)
+            if ["rcHeli","rcPlane","hover"].contains(type) {input.rotor=snapshot?.rotorTurning}
+            layers=D.engineLayers(specialEngine.update(delta:time,kind:type,bank:bank.intValue,input:input))
             if type == "golf" {layers += D.tyres(skid:snapshot?.skid ?? 0,surface:snapshot?.surface ?? 2,flat:false,speed:velocity,top:top)}
         } else if let row=trains[key],row.count>1 {
             var input=D.SpecialInput();input.speed=velocity;input.accel=max(0,gas);input.brake=max(0,-gas);input.nose=nose
-            layers=specialEngine.train(delta:time,brakeBank:row[0].intValue,engineBank:row[1].intValue,input:input)
+            layers=D.engineLayers(specialEngine.train(delta:time,brakeBank:row[0].intValue,engineBank:row[1].intValue,input:input,frontCarriage: ![569,570,590].contains(model)),named:["engine"])
         } else if let row=road[key],row.count>=6 {
             var input=D.RoadInput();input.id=model;input.speed=velocity;input.accel=max(0,gas);input.brake=max(0,-gas)
             input.box=D.Box.fallback(top:max(top,1));input.gear=min(5,1+Int(floor(abs(velocity)/max(top,1)*5)))
@@ -721,13 +874,16 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
             let output=roadEngine.update(delta:time,input:input,runUpDuration:duration,loopStart:loopStart)
             let plan=D.roadPlan(output,runUpBank:row[0].intValue,idleBank:row[1].intValue,
                                 pitch:row[2].doubleValue == 0 ? 1:row[2].doubleValue,gainDB:row[3].doubleValue)
-            layers=plan.layers;retain=plan.retain
+            layers=D.engineLayers(plan.layers);retain=plan.retain
             if let reverse=reverseEngine.update(delta:time,gas:gas,gear:input.gear,speed:velocity,ground:input.grounded,
-                                                box:snapshot?.heard != nil && !input.bike ? input.box:nil) {layers.append(reverse)}
-            if let sputter=D.sputter(model:model,health:Double(health),speedShare:abs(velocity)/max(top,1),roadEnabled:true) {layers.append(sputter)}
+                                                box:snapshot?.heard != nil && !input.bike ? input.box:nil) {layers += D.engineLayers([reverse])}
+            if let sputter=D.sputter(model:model,health:Double(health),speedShare:abs(velocity)/max(top,1),roadEnabled:true) {layers += D.engineLayers([sputter])}
             layers += D.tyres(skid:snapshot?.skid ?? 0,surface:snapshot?.surface ?? 2,flat:snapshot?.flat ?? false,speed:velocity,top:top)
         }
-        applyVehiclePlan(D.Plan(layers:layers.filter{$0.gain>0 && $0.rate>0.01},retain:retain))
+        let isJet = (aircraft[key]?.first as? String) == "jet"
+        let turning = isJet ? snapshot?.rotorScalar : snapshot?.rotorTurning
+        let coastingRotor = (kind=="plane" || kind=="helicopter") && (turning ?? 0)>0.0001
+        applyVehiclePlan(D.Plan(layers:layers.filter{$0.gain>0 && $0.rate>0.01},retain:retain).engine(running:engineRunning || coastingRotor))
     }
 
     private func preloadVehicle(_ model:Int) {
@@ -736,7 +892,10 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         if let row=road[key],row.count>=2 {
             names += (0...2).map{"\(row[0].intValue)_\($0)"}+(0...1).map{"\(row[1].intValue)_\($0)"}
         }
-        if let row=aircraft[key],row.count>1,let bank=row[1] as? NSNumber {names += [0,1,3].map{"\(bank.intValue)_\($0)"}}
+        if let row=aircraft[key],row.count>1,let bank=row[1] as? NSNumber {
+            let slots = row[0] as? String == "prop" ? [0, 1] : [0, 1, 3]
+            names += slots.map{"\(bank.intValue)_\($0)"}
+        }
         if let bank=boats[key] {names.append("\(bank.intValue)_0")}
         if let row=special[key],row.count>1,let bank=row[1] as? NSNumber {names.append("\(bank.intValue)_0")}
         if let row=trains[key],row.count>1 {names += ["\(row[0].intValue)_0","\(row[0].intValue)_1","\(row[1].intValue)_0","\(row[1].intValue)_2"]}
@@ -749,14 +908,19 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         typealias S=NativeVehicleAudioSpatial
         let listener=SIMD3<Double>(SwiftRapierWorld.gtaToRapier(ear))
         vehicleLoops.listener(position:listener,forward:SIMD3<Double>(SwiftRapierWorld.gtaToRapier(forward)))
-        let catalogue=S.Catalogue(road:Set(road.keys.compactMap(Int.init)),aircraft:Set(aircraft.keys.compactMap(Int.init)),
-            boats:Set(boats.keys.compactMap(Int.init)),special:Set(special.keys.compactMap(Int.init)),trains:Set(trains.keys.compactMap(Int.init)))
         let sources=players.filter{!$0.code.hasPrefix("s")}.compactMap{player -> S.Source? in
             guard let model=Int(player.code.split(separator:".").first ?? "") else{return nil}
             return .init(identity:.player(player.id),model:model,gtaPosition:player.position,
                 heading:Double(player.heading),pitch:Double(player.pitch),roll:Double(player.roll),
-                speed:Double(player.speed),health:Double(player.vehicleHealth),horn:player.horn&1 != 0,siren:player.horn&2 != 0)
+                speed:Double(player.speed),health:Double(player.vehicleHealth),horn:player.horn&1 != 0,
+                siren:player.horn&2 != 0 && (player.legacySirenInstalled || sirenModels.contains(model)),
+                engineRunning:player.legacyEngine ?? true)
         }+traffic
+        // A genuine siren can sound before that model has an engine voice.
+        // Keep the motor silent rather than borrowing a different car's bank.
+        let signalModels=sirens.isEmpty ? Set<Int>():Set(sources.filter(\.siren).map(\.model))
+        let catalogue=S.Catalogue(road:Set(road.keys.compactMap(Int.init)).union(signalModels),aircraft:Set(aircraft.keys.compactMap(Int.init)),
+            boats:Set(boats.keys.compactMap(Int.init)),special:Set(special.keys.compactMap(Int.init)),trains:Set(trains.keys.compactMap(Int.init)))
         let candidates=sources.map{source in
             S.Candidate(id:source.id,model:source.model,position:SIMD3<Double>(SwiftRapierWorld.gtaToRapier(source.gtaPosition)),speed:source.speed)
         }
@@ -788,34 +952,36 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
                 input.up=vertical.y;input.nose=ahead.y;input.side=right.y;input.behind=behind;input.away=distance
                 let output=D.aircraft(kind:type,bank:(row.count>1 ? row[1] as? NSNumber:nil)?.intValue ?? 0,input:input,
                                       previousPitch:state.pitch,delta:delta,remote:true,random:Double.random(in:0..<1))
-                state.pitch=output.pitch;layers=output.layers.filter{$0.name != "far"}
+                state.pitch=output.pitch;layers=D.engineLayers(output.layers.filter{$0.name != "far"})
                 let far=output.layers.filter{$0.name=="far" && $0.gain>0 && $0.rate>0.01}
-                applyVehiclePlan(.init(layers:far),prefix:"far:"+candidate.id,position:candidate.position,panner:S.panner(kind:.aircraft,far:true))
+                applyVehiclePlan(D.Plan(layers:D.engineLayers(far)).engine(running:source.engineRunning),prefix:"far:"+candidate.id,position:candidate.position,panner:S.panner(kind:.aircraft,far:true))
             } else if let row=special[key],row.count>1,let type=row[0] as? String,let bank=row[1] as? NSNumber {
                 specialKind=type
                 var input=D.SpecialInput();input.share=abs(speed)/max(maximum,1);input.up=vertical.y;input.nose=ahead.y;input.side=right.y
-                layers=state.special.update(delta:delta,kind:type,bank:bank.intValue,input:input)
+                layers=D.engineLayers(state.special.update(delta:delta,kind:type,bank:bank.intValue,input:input))
                 if source.horn,row.count>3,let horn=row[2] as? NSNumber,horn.intValue>=0 {
                     let rate=(row[3] as? NSNumber)?.doubleValue ?? 1
                     layers.append(.init(name:"horn",sound:"74_\(horn.intValue)",rate:rate==0 ? 1:rate,gain:0.9))
                 }
             } else if let row=trains[key],row.count>1 {
                 var input=D.SpecialInput();input.speed=speed;input.mine=false;input.nose=ahead.y
-                layers=state.special.train(delta:delta,brakeBank:row[0].intValue,engineBank:row[1].intValue,input:input)
+                layers=D.engineLayers(state.special.train(delta:delta,brakeBank:row[0].intValue,engineBank:row[1].intValue,input:input,frontCarriage: ![569,570,590].contains(candidate.model)),named:["engine"])
             } else if let bank=boats[key] {
                 let gas=state.boat.remoteThrottle(speed:speed,time:now)
-                layers=state.boat.update(delta:delta,throttle:gas,afloat:true,up:vertical.y,distance:distance,speed:speed,bank:bank.intValue)
+                layers=D.engineLayers(state.boat.update(delta:delta,throttle:gas,afloat:true,up:vertical.y,distance:distance,speed:speed,bank:bank.intValue))
             } else if let row=road[key],row.count>=6 {
-                layers=state.road.update(delta:delta,model:candidate.model,share:share,bank:row[1].intValue,
-                    pitch:row[2].doubleValue==0 ? 1:row[2].doubleValue,gainDB:row[3].doubleValue)
-                if let layer=D.sputter(model:candidate.model,health:source.health,speedShare:share,roadEnabled:true) {layers.append(layer)}
-                if source.siren,let sample=sirens[source.horn ? "yelp":"wail"] {
-                    layers.append(.init(name:"siren",sound:sample,rate:1,gain:0.9))
-                } else if source.horn,row[4].intValue>=0 {
+                layers=D.engineLayers(state.road.update(delta:delta,model:candidate.model,share:share,bank:row[1].intValue,
+                    pitch:row[2].doubleValue==0 ? 1:row[2].doubleValue,gainDB:row[3].doubleValue))
+                if let layer=D.sputter(model:candidate.model,health:source.health,speedShare:share,roadEnabled:true) {layers += D.engineLayers([layer])}
+                if !source.siren,source.horn,row[4].intValue>=0 {
                     layers.append(.init(name:"horn",sound:"74_\(row[4].intValue)",rate:row[5].doubleValue==0 ? 1:row[5].doubleValue,gain:0.9))
                 }
             }
-            applyVehiclePlan(.init(layers:layers.filter{$0.gain>0 && $0.rate>0.01}),prefix:prefix,
+            if source.siren,let sample=sirens[source.horn ? "yelp":"wail"] {
+                layers.removeAll { $0.name == "horn" }
+                layers.append(.init(name:"siren",sound:sample,rate:1,gain:0.9))
+            }
+            applyVehiclePlan(D.Plan(layers:layers.filter{$0.gain>0 && $0.rate>0.01}).engine(running:source.engineRunning),prefix:prefix,
                              position:candidate.position,panner:S.panner(kind:selected.kind,special:specialKind))
         }
     }
@@ -849,7 +1015,11 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
             registeredVehicleSamples.insert(name)
         }
         let layer=NativeVehicleAudioDynamics.Layer(name:id,sound:name,rate:Double(rate),gain:Double(gain*volume))
-        if vehicleLoops.play(layer,id:"held:"+id,forceLoop:true,pan:Double(pan)) {loops.insert(id);vehicleLoops.start()}
+        if vehicleLoops.play(layer,id:"held:"+id,forceLoop:true,pan:Double(pan)) {
+            let started = loops.insert(id).inserted
+            if started && id == "effect:vehicleHorn" { lastEvent = name }
+            vehicleLoops.start()
+        }
     }
 
     /// Preserve the archived loop start in PCM frames, including WAV files

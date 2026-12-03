@@ -52,6 +52,15 @@ final class NativeAmbientPedestrianAnimation {
         if lying{wasDown=false;pendingDeathCause=false;animator.revive()}
     }
 
+    /// The car already showed the fall. At low display rates the first
+    /// pedestrian frame may already have its down flag cleared.
+    func beginAfterDriverEjection() {
+        resetDisplayClock()
+        animator.rest(cut:true)
+        animator.die("floorHit",fallen:true)
+        wasDown=true;faceDown=false;pendingDeathCause=false;arrivalLying=false
+    }
+
     func update(at time:Double,active:Bool,snapshot:Snapshot)->NativeFootAnimation.Frame? {
         guard active,time.isFinite,(time*1000).isFinite else {
             resetDisplayClock();return heldFrame()

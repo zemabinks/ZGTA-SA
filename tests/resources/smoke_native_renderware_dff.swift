@@ -12,7 +12,7 @@ import simd
     static func f3(_ a: SIMD3<Float>) -> [Double] { [Double(a.x), Double(a.y), Double(a.z)] }
     static func f4(_ a: SIMD4<Float>) -> [Double] { [Double(a.x), Double(a.y), Double(a.z), Double(a.w)] }
     static func u4(_ a: SIMD4<UInt8>) -> [Int] { [Int(a.x), Int(a.y), Int(a.z), Int(a.w)] }
-    static func describe(_ model: NativeRenderWareDFF, full: Bool) -> [String: Any] {
+    static func describe(_ model: NativeRenderWareDFF, full: Bool, inspectUV: Bool) -> [String: Any] {
         var result: [String: Any] = ["version": model.version, "frames": model.frames.count,
             "geometries": model.geometries.count, "atomics": model.atomics.count,
             "vertices": model.geometries.map(\.vertexCount),
@@ -43,6 +43,10 @@ import simd
                     if let mask = material.maskName { m["mask"] = mask }
                     if let filter = material.textureFilterAndAddressing { m["filter"] = filter }
                     if let surface = material.surface { m["surface"] = f3(surface) }
+                    if inspectUV, let scroll = material.uvScroll {
+                        m["uvScroll"] = ["duration": scroll.duration, "times": scroll.keys.map(\.time),
+                                          "offsets": [0, 0.125, 0.5, 1].map { f2(scroll.offset(at: $0)) }] as [String: Any]
+                    }
                     return m
                 }]
             if let skin = geometry.skin {
@@ -76,7 +80,8 @@ import simd
                 }
                 let model = try NativeRenderWareDFF.decode(Data(contentsOf: URL(fileURLWithPath: path)), limits: limits)
                 results.append(["path": path, "accepted": true,
-                                "model": describe(model, full: item["full"] as? Bool ?? false)])
+                                "model": describe(model, full: item["full"] as? Bool ?? false,
+                                                  inspectUV: item["inspectUV"] as? Bool ?? false)])
             } catch {
                 results.append(["path": path, "accepted": false, "error": String(describing: error)])
             }

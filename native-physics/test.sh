@@ -1,5 +1,6 @@
 #!/bin/zsh
 set -euo pipefail
+[[ $# == 0 || ( $# == 1 && "$1" == "--c-only" ) ]] || { print -u2 'Usage: zsh native-physics/test.sh [--c-only]'; exit 2; }
 PHYSICS_ROOT="${0:A:h}"
 PROJECT_ROOT="${PHYSICS_ROOT:h}"
 export RUSTUP_HOME="$PROJECT_ROOT/local-only/toolchains/rustup"
@@ -16,6 +17,7 @@ if [[ "${PHYSICS_SKIP_BUILD:-0}" != 1 ]]; then zsh "$PHYSICS_ROOT/build.sh" host
 mkdir -p "$PHYSICS_OUTPUT/tests"
 xcrun clang -target "$PHYSICS_TRIPLE" -I "$PHYSICS_ROOT/include" "$PHYSICS_ROOT/tests/smoke.c" "$PHYSICS_LIB/libzgtasa_native_physics.a" -framework Security -framework CoreFoundation -liconv -o "$PHYSICS_OUTPUT/tests/c-smoke"
 "$PHYSICS_OUTPUT/tests/c-smoke"
+[[ "${1:-}" != "--c-only" ]] || exit 0
 PHYSICS_SNAPSHOT="$PHYSICS_OUTPUT/tests/snapshots/character"
 mkdir -p "$PHYSICS_SNAPSHOT"
 cp "$PROJECT_ROOT/ios/App/SwiftRapierWorld.swift" "$PROJECT_ROOT/ios/App/NativeCharacterMotor.swift" "$PROJECT_ROOT/ios/App/NativeRapierCharacterQueries.swift" "$PROJECT_ROOT/ios/App/NativeCharacterController.swift" "$PHYSICS_ROOT/tests/swift/main.swift" "$PHYSICS_SNAPSHOT/"

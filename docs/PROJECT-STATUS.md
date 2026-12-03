@@ -1,6 +1,387 @@
+## Original weapons on legacy multiplayer servers
+
+A fresh ISO-only installation now supplies the inventory definitions needed for
+server grants. On the owned open.mp server, the native inventory and transport
+reported the pistol in slot 2 with 51 rounds, then 50 after a server-counted
+shot. Switching to a knife preserved the pistol's remaining rounds. Both 0.3.7
+and 0.3.DL passed that test.
+
+The 0.3.7 Simulator joined through the multiplayer menu and rendered the
+original pistol, a peer, and the HUD. Holding FIRE reduced the magazine from
+17 to 5 and the server counted 12 shots. This run used the earlier client
+without slot reporting. It later disconnected and rejoined. With revised slot
+reporting, the 0.3.7 Simulator and server both started at 51 rounds. The server
+counted 11 shots from the touch control and both ended at 40. The 0.3.DL
+Simulator joined and spawned with a peer and the pistol. It timed out waiting
+for the scenery at the spawn point, before the FIRE test could run.
+
+The runtime now uses player-specific skill thresholds and animation profiles
+from the installed PC table. A server skill change keeps carried rounds intact
+and sets the capacity for subsequent loads. Control, muzzle placement and
+second-hand drawing use the selected profile for each character. Focused tests
+used all 37 original firearm rows and the retained installed clip library.
+In the 0.3.7 Simulator, the local player and peer independently switched between
+one and two drawn pistols. The local pistol kept 6 loaded and 34 in reserve.
+Physical-device and direct retail comparisons remain open.
+
+The renderer now gets its local player ID directly when the server initializes
+the game. It previously expected the raw packet after the network client had
+already handled it. The corrected path retains class and downloaded-model state
+and clears the ID on disconnect. Both protocol profiles passed an initialization,
+spawn and disconnect regression.
+
+On the same owned server, a second native network client received aim changes,
+release and a shot from each protocol profile. The native app samples camera
+position, direction and projection from the same displayed frame. Tests cover
+the installed on-foot, pistol and scoped camera. Confirming touch input against
+the receiving peer and observing its return shot on screen are still open.
+
+Transport errors now distinguish running out of reliable-send attempts from a
+failed retransmission. Real local sockets exercised both paths. The earlier
+Simulator disconnect still needs a trace with the revised transport.
+
+On both open.mp profiles, the native client's ordinary-shot path reported a
+contact on a streamed Infernus as vehicle ID 1. The server received the
+offset from the vehicle's origin, the absolute position for a scenery
+impact, and zero for a shot into the air. These tests supplied the contact
+points. Hitting the same car through the touch controls and installed
+collision geometry remains a separate test.
+
+The renderer now registers the visible surfaces of an installed vehicle after
+a successful draw. A CPU test using the original Infernus matched 77 rays
+against an independent triangle walk, including six rays through empty space
+inside its bounding box. A shot starting beyond the nearest surface can hit a
+deeper one. A streamed vehicle losing its model also loses its hit target.
+
+The same server granted 20,000 rounds at spawn and an additional 45,535
+afterward. Both native profiles retained the full total. The local inventory
+can hold 99,999 rounds, while the slot report and absolute ammo RPC carry
+only 16 bits. At 65,536 local rounds the server read zero, and at 99,999
+it read 34,463. Exact stock SA-MP behavior above 65,535 remains unverified.
+
+## Saved world startup
+
+The world loader now checks each newly declared model against the installed
+model index. Reopening the observed 1,672-sector installation requires 6,945
+membership checks for overlap validation, down from 5,162,179. Shared placement
+groups are validated once and each sector's path is still checked. These counts
+measure this validation step. End-to-end startup time also includes disk I/O,
+decoding and Metal preparation.
+
+One cold Simulator reopen reached the last sector at 536 seconds and began
+connecting at 755 seconds. A subsequent sample on the DL profile found the
+loader waiting on reads of model manifest headers. Multiplayer now defers the
+initial scenery upload until the server supplies a camera or player position,
+or class selection exposes the starting view. A warm reopen can also reuse
+verified model manifest headers from the same installed pack. On five original
+headers it needed zero nested source reads, down from ten on the first pass.
+The next full reopen will measure the effect on player wait time.
+
+## Offline hospital recovery and pickups
+
+The original disc supplied eight hospital restarts in six files totaling
+3.2 MB. The updated population table reopened with all eight locations,
+244 weapon declarations and 46 armour declarations. Offline death can now trigger
+recovery after three seconds of active play. Once collision admits the new
+location, recovery clears carried weapons and advances the world clock by
+twelve game hours. A failed placement preserves the inventory and vitals.
+Hospital fees, scripted exceptions and hardware acceptance remain open.
+
+The jetpack now permits a pistol pickup and refills for a carried shotgun.
+It rejects a new shotgun while worn. The original weapon table and installed
+pickup coordinates passed that sequence at 15, 30, 60 and 120 Hz.
+Sector header reuse also eliminated 96 source reads on a warm pass through
+32 original sectors. End-to-end startup timing remains under measurement.
+
+## November 30 remote minigun presentation and control cancellation
+
+Remote characters now own barrel state advanced by their actual gun-association
+substeps. Metal selects that state by player identity. Focused checks cover four
+display rates, independent owners, suspension, coasting and the literal draw
+selection; packet/reaction regressions pass. Both SDKs pass.
+
+Through the normal native Multiplayer menu, an isolated copy of our independent
+backend and a real second WebSocket peer joined. The native app rendered the
+original remote character and minigun; actual barrel draws reached the spin cap,
+coasted after peer aim release and retained phase while further draws continued.
+Local ammo remained unarmed. No ISO argument, import, conversion or asset request
+was used; resources, source installation, regular app and save were preserved.
+Server spawn/peer aim were assisted. This is one rendered native client observing
+a second socket peer, not two rendered apps or SA-MP/open.mp acceptance. Docker
+returned HTTP 500 and a bounded compatibility query timed out; it was not reset.
+
+Control reset and normal menu presentation now cancel the independent minigun
+audio task. The actual controller-owner negative control failed before the fix;
+99 navigation cases pass after it. A missing audio-spy callback caused the
+preceding checkpoint's native CI failure; its updated dispatch fixture now
+passes 185 cases across original, legacy and independent connection policies.
+Current-head CI remains separate. Remote audio, retail comparison and current
+physical-device acceptance remain open.
+
+## November 30 original minigun audio ownership
+
+The minigun now retains an accepted firing event when consuming its last round
+selects unarmed. Its own audio task handles firing layers, stereo tails, the
+non-firing motor and stop sample, with admitted-time inactivity and cancellation.
+The sound supplement adds six original samples, preserves all 150 earlier
+records and retains frozen older receipt selectors. Native mixer levels remain
+our existing balance; matched retail mix and fade timing are unverified.
+
+Focused tests pass for all 156 authenticated original PCM/format/loop records,
+final-round dispatch, association eligibility, four display rates, pause and
+resource replacement. Both SDK builds pass. Normal Simulator FIRE consumed a
+seeded final round, selected unarmed, and actually started all six firing voices
+plus the original stop sound. The ISO update used the normal native converter
+through a private source-URL hook. Cold reopen retained the bank without an ISO argument or sound replay. Normal
+movement collected the original 200-round minigun, aiming started its motor, and
+release started the stop without spending ammunition. The supplement matched the
+PC-source gold; all prior samples, world resources, regular app and old save were
+preserved. Starting position/vitals/one round were assisted. No Mac asset server
+was available. Original assets and test evidence remain private.
+
+## November 30 natural minigun pickup and barrel rotation
+
+The original minigun barrel now rotates in its own model frame, driven by the
+actual gun association and admitted gameplay ticks. Spin-up, capped speed and
+coast use a fixed clock; drawing only samples its angle. Focused controls cover
+15/30/60/120 Hz, association removal, other weapons, invalid time and local-pivot
+math. All 37 retained original firearm skill rows remain compatible.
+
+Both SDKs pass. A read-only original-collision probe found a clear approach to
+one original 200-round pickup and confirmed resolved model textures. Starting
+with empty inventory, normal Simulator touch controls collected that rendered
+pickup and played both original weapon-pickup voices. FIRE consumed 57 rounds;
+actual Metal barrel draws reached the spin cap and recorded changing angles.
+After release they coasted to zero, then additional draws kept the same angle
+and ammunition. The existing resources were reused without ISO access arguments,
+conversion, import or a Mac server. Position/vitals were assisted; no weapon was
+granted. Source resources, the regular app and prior save were preserved.
+
+Reviewed captures show the original world pickup and carried textured model.
+Continuous visual comparison, exact retail phase/grip, current hardware, remote
+barrel motion, full minigun audio and runtime skill selection remain separate.
+Both GitHub jobs passed at the preceding `fcaf3b6` checkpoint.
+
+## November 30 original minigun and firearm movement flags
+
+The ISO combat update now installs the original minigun model, texture, HUD icon
+and source firing row. Its original single-clip `flame` association binds to the
+native gun task. Installed firearm profiles also retain arm, heavy, move-aim and
+move-fire flags. Poor/pro/cop association names now resolve their actual retained
+clips; runtime selection still uses the standard skill level.
+
+Focused authored controls and all 37 original skill rows across 14 firearms pass,
+including mobility gates at 15/30/60/120 Hz. The owner-ISO update preserves all 32
+prior held pairs, their configuration tail, avatar and unrelated world payloads,
+and adds a 192,683-byte minigun pair. Original resources reopen and upload to Metal;
+an unchanged repeat update reuses the receipt. Both SDK builds pass.
+
+Normal Simulator Game Files performed the same conversion using a private ISO-URL
+hook. The receipt matched the host result. Normal FIRE consumed 67 of 500 seeded
+rounds and submitted original muzzle flashes. Release, walking and menu pause kept
+ammo stable; cold reopen retained the rendered model and 433 rounds without an ISO
+argument or Mac server, and a fresh press consumed another round. Prior resources,
+the regular app and isolated save were preserved. The reviewed capture shows the
+textured original model and icon; precise firing pose, grip, barrel rotation,
+natural acquisition, vehicle/victim damage, hardware and matched retail behavior
+remain separate. Four original minigun declarations are retained for subsequent
+natural-pickup acceptance. Both GitHub jobs passed at the preceding `604ca58`.
+
+## November 30 original pickup stereo audio
+
+Accepted offline weapon and vital pickups now play their original stereo pairs.
+A shared five-frame reference cadence uses admitted gameplay time at a nominal
+30 Hz, independent of display rate. Rejected collections remain silent. The
+original sound supplement adds four frontend samples, retains all 146 earlier
+records and keeps older receipt formats readable.
+
+Focused authored checks and 150 authenticated original PCM/format/loop comparisons
+pass, including stereo routing, cadence at 15/30/60/120 Hz and rejected swaps or
+full vitals. Both SDK builds pass. In the isolated Simulator, Game Files converted
+the actual ISO sound supplement through a private source-URL hook. Its payload
+matched the PC-source result. Normal touch collection of original armour started
+both actual playback voices, changed armour 0→100 with health at 65, then cold
+reopened the bank and vitals without an ISO argument or sound replay. All earlier
+sound records, world resources, source installation, regular app and prior save
+were preserved. Starting injury, position and empty inventory were assisted;
+armour ownership was not seeded. No Mac asset server was used.
+
+Native weapon-pair playback, listening/mix quality, exact retail timing, current
+system Files selection and physical-device acceptance remain separate. The
+cadence and sample identities use supplementary source references, not a matched
+retail trial. Both GitHub jobs passed at the preceding `59afdca` checkpoint.
+
+## November 30 pickup origin and airborne transitions
+
+Offline weapon and goodie pickup volumes now use the pedestrian origin one unit
+above the native feet anchor. Ordinary jumping/falling no longer requires a
+grounded frame before collection. Respawn waits until strictly after its
+deadline and the required distance, while live destinations retain their prior
+anchor, grounded eligibility and deadline rules.
+
+Focused actual-owner checks reproduce the previous coordinate, airborne and
+exact-deadline discrepancies and pass at 15/30/60/120 Hz after correction,
+including existing pause/cold-state and other task gates. Both SDK products pass.
+In the isolated Simulator, normal jump and joystick controls naturally collected
+an original armour pickup while airborne. Observation at actual acceptance
+recorded the pickup origin inside its original volume; armour rose from 0 to 100.
+Only initial position, empty inventory and starting vitals were seeded. Original
+resources, the regular app and prior save stayed unchanged, with no ISO argument,
+Mac asset server, conversion or import. Weapon-specific native jump trials,
+swimming/climbing/flight pickup rules, line-of-sight policy, interior semantics,
+hardware and matched PC retail behavior remain separate requirements.
+
+## November 30 installed melee sound integration
+
+Native melee callbacks now retain the selected weapon identity for swings and
+accepted impacts. Offline installation fills these routes from the original
+sound banks, clears stale routes on resource replacement and keeps live-session
+configuration separate. The sound receipt adds 25 samples while preserving the
+previous 121, with older formats still readable and upgrades tied to the original
+table identities. The chainsaw no longer emits a generic swing whoosh; its motor
+and continuous cutting audio remain separate work.
+
+Authored conversion, old-pack upgrade, route replacement and actual controller
+dispatch tests passed. All 146 original sample formats, PCM payloads and loop
+metadata matched authenticated local reference WAVs. One WAV includes additional
+C2PA metadata: the first whole-file comparison rejected it, and the corrected
+test authenticates that complete file before separately comparing audio chunks.
+
+The isolated Simulator updated only the original sound supplement from the owned
+ISO through Game Files, using a private source-URL hook. Its payload matched the
+PC-source conversion. Normal HIT and weapon selection played distinct knife and
+brass-knuckle samples, then cold-reopened the saved bank and played the knife
+again without an ISO argument or Mac asset server. The original world files,
+regular app and prior test save were preserved; inventory and position were
+seeded. Both SDK builds pass. Victim impact listening, exact retail mixes and
+timings, system Files selection and physical-device acceptance remain separate.
+Both GitHub jobs passed at the preceding chainsaw checkpoint `a78ec70`.
+
+## November 30 original chainsaw controls
+
+The installed PC chainsaw combo and original idle/walk/run clips now bind to the
+native animation task. Held-input cancellation no longer restarts attacks without
+a release or new press. Authored controls cover 15/30/60/120 Hz; the actual source
+configuration and retained animation library also pass a focused runtime replay.
+
+Normal Simulator controls passed held/released attacks, walking, camera input,
+menu pause, cold reopen and a fresh attack afterwards. The existing original
+model and animations were reused, with no ISO argument or Mac asset server.
+Inventory and starting position were seeded. The regular app, original resources
+and prior isolated save were preserved. Both SDK products pass; this is not a
+physical-device run. Exact grip, continuous cutting/contact, original audio and
+matched retail behavior remain open. Both GitHub jobs passed for the preceding
+armour checkpoint `e612ead`.
+
+## November 30 original armour pickup integration
+
+The installed offline world now reads bounded symbolic pickup models from the
+original SCM used-object table. The owned disc supplies 46 unconditional armour
+placements in INITIAL. Their original body-armour model and texture dictionary,
+and the original health model and dictionary, extend the existing resource
+transaction. All 188,958,557 earlier payload bytes were retained; only 189,861
+model bytes and the relevant catalogue metadata were added. Older pickup
+receipts remain readable and can be upgraded without a fresh world import.
+
+A normal Simulator Game Files update performed that extraction/conversion from
+the actual ISO inside the app using a private source-URL hook. Normal touch input
+collected a rendered original armour pickup, raised armour from 0 to 100 while
+preserving 65 health, held its countdown through a 45-second menu pause, and
+cold-reopened the same vitals and positive countdown without an ISO argument or
+Mac asset server. The source position and initial injury were assisted; armour
+was not seeded. The native receipt matched the separately verified host update,
+and earlier resources, the isolated save and regular app were preserved. Both
+SDK builds and focused parser, clock, vitals, population and zone regressions pass.
+Both GitHub jobs passed at the preceding published checkpoint `2b0fcbd`.
+
+This pickup path currently operates on foot in the exterior and uses the
+runtime's existing 100-point vitals ceiling. Interior area ownership, vehicle
+and swimming collection, original pickup audio and variable stat-based maxima
+remain open. INITIAL supplies no health placements; health refill eligibility
+has authored tests, with original model compatibility checked separately.
+Current normal system Files selection, physical-device execution and matched
+PC retail behavior remain separate acceptance requirements.
+
+## November 29 essential gameplay and resource checkpoint
+
+The current development branch contains the standalone ISO conversion/runtime
+and subsequent native rendering, population and pause fixes. Original offline
+M4 gameplay now loads embedded flash resources from the retained installation;
+the normal-button recording shows its original muzzle flash. This is scoped
+Simulator evidence, not retail 1:1 or current physical-device acceptance.
+
+The macOS CI compiler exposed a type-checking limit in the legacy rail-coordinate
+loader. Splitting that conversion into typed components preserves its Float32
+rounding and axes; the focused installed-resource Swift/Metal regression passes
+locally. Both GitHub jobs passed at the published original-pickup checkpoint `9692157`.
+
+The current development batch adds original melee model/texture conversion, PC combat
+configuration, shared animations and persistent ammo-free inventory. An isolated
+owned-ISO upgrade and normal Simulator bat/flowers controls with cold reopen
+passed; inventory was seeded for that native trial. Chainsaw contact, complete combat effects and retail timing remain open. The
+upgrade retains unrelated world data and handles older optional-metadata receipts.
+
+The literal original pickup reader now includes the ammo-free melee form.
+A focused owned-disc update retained all 136 earlier records and added 108 melee
+records. The Simulator's Game Files update independently extracted and published
+the same table using a private document-URL hook, preserving all 188,958,557
+resource payload bytes. Current combat models and animations are reused; an
+unchanged update preserves the receipt's identity. Both SDK builds and focused
+parser/population regressions passed.
+
+Normal Simulator touch input now acquires the original knife, renders the held
+model, switches between knife and brass knuckles, delivers the knife HIT marker,
+and cold-reopens the saved inventory with a positive pickup countdown. Only the
+starting position and brass ownership were assisted; knife ownership was not
+seeded. The Mac asset server and ISO were unavailable to the app. The previous
+approximate start was under original building geometry; a measured clear approach
+replaced that fixture without weakening saved-position validation.
+
+Offline pickup respawn and rotation now use admitted gameplay time. A 45-second
+normal-menu hold left the countdown unchanged; cold-load time also stayed outside
+it. The last short countdown then expired during admitted play after reopening,
+consistent with the saved world clock. Slot zero now exposes brass knuckles in
+the chooser without also offering fists, cycles the occupied weapon correctly,
+and selects a new pickup from that unarmed slot. Authored actual-owner checks
+cover pause/resume, cold restoration, inventory changes and 15/30/60/120 Hz.
+Both current SDK builds pass. Normal Files selection, current physical-device
+acceptance, pickup interior behavior and matched retail timings remain separate
+requirements. The slow Simulator cold load is not a performance acceptance.
+
+Essential PC gameplay and standard multiplayer characters remain the priority.
+Native ZIP mod management and separate original/personal/server resource layers
+are required development work; optional CJ activities and campaign progression
+are not crossplay blockers. Consult the [gameplay matrix](development/CORE_GAMEPLAY_PARITY.md),
+[mod matrix](development/MOD_COMPATIBILITY.md) and [server status](development/SERVER_COMPATIBILITY.md)
+for partial support and remaining verification. Earlier sections below are
+historical checkpoints, including their then-current build labels.
+
+## November 28 native development checkpoint
+
+The native installer reads a compatible original PC disc from Files and builds
+a persistent Metal free-roam installation. Saved exterior sectors reopen
+without a Mac asset server. The source batch includes streamed interiors,
+pedestrians, vehicle physics and audio, the original-resource HUD and the
+local add-on import for SA-MP objects.
+
+The focused Simulator Files import saved 108 retail texture dictionaries for
+SA-MP. All 68 dictionaries in the independent original-archive comparison
+matched their expected hashes. After removing the test ISO, the normal native
+app rendered an object that required the saved pack in separate owned open.mp
+0.3.7 and 0.3.DL sessions. In both sessions, Metal rendered a second client,
+the player stood on the object's original collision surface and the player
+dropped back to the runway when the server removed the object.
+
+The newest exporter fixes were verified with actual add-on sources through
+the native decoder and Metal upload on the Mac. The iPhone 12 Pro ran the
+installed world through the ordinary Play Offline menu with the Mac asset
+server unavailable. The isolated save was byte-identical afterward. The
+original campaign, retail gameplay comparison, multiplayer on the physical
+iPhone and additional server compatibility remain open.
+
 ## Core209: successful climb poses follow the completion cause
 
-Build 209 is the latest verified source batch. Only successful top and vault
+At this historical checkpoint, Build 209 verified that successful top and vault
 completion select their corresponding finish clips. An abort during either
 phase retires the existing action. Held roots, cause-specific release velocity
 and uninterrupted phase timing remain in use.

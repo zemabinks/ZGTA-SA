@@ -30,6 +30,31 @@ class Pedestrians {
   }
   actor.to=selected.id;actor.crossing=selected.kind;actor.goal=this.graph.point(actor.to).slice(0,2);return true;
  }
+ #newActor(skin,node,position,now){
+  let id=this.nextID;
+  for(let n=0;this.actors.has(id)&&n<65536;n++)id=(id+1)&65535;
+  if(this.actors.has(id))return null;
+  this.nextID=(id+1)&65535;
+  return {id,skin,seed:Math.floor(this.random()*256)&255,flags:0,node,to:node,previous:null,
+   position,goal:position.slice(0,2),speed:0,desiredSpeed:1.1,health:100,mood:0,faceWire:0,
+   hitCounter:0,hitWeapon:0,hitPiece:0,hitFromWire:0,panicUntil:0,deadAt:null,blockedAt:null,lastSeen:now};
+ }
+ releaseDriver(skin,feet,now,getUpSeconds){
+  if(!Number.isInteger(skin)||skin<0||skin>311||!validPoint(feet)||!Number.isFinite(now)||
+     !Number.isFinite(getUpSeconds)||getUpSeconds<=0||getUpSeconds>8||this.actors.size>=this.maximum)return null;
+  const nearest=this.graph.nearest(feet,18,10000);
+  if(!nearest||!this.graph.neighbors(nearest.id).length)return null;
+  const pavement=this.graph.point(nearest.id),z=this.ground(feet);
+  if(!Number.isFinite(z)||Math.abs(z-feet[2])>1.5||Math.abs(pavement[2]-z)>2)return null;
+  const position=[feet[0],feet[1],z];
+  if(!this.clear(position,pavement)||[...this.actors.values()].some(a=>distance(a.position,position)<.65))return null;
+  const actor=this.#newActor(skin,nearest.id,position,now);
+  if(!actor)return null;
+  actor.flags=1;actor.desiredSpeed=0;actor.goal=pavement.slice(0,2);
+  actor.recovery={shown:false,standingAt:null,duration:getUpSeconds*1000};
+  this.actors.set(actor.id,actor);
+  return actor;
+ }
  #spawn(observer,now){
   for(let attempt=0;attempt<8;attempt++){
    const angle=this.random()*Math.PI*2,radius=35+this.random()*40;
@@ -38,17 +63,23 @@ class Pedestrians {
    const point=this.graph.point(nearest.id),height=this.ground(point);
    if(!Number.isFinite(height)||Math.abs(height-point[2])>2||
       [...this.actors.values()].some(actor=>distance(actor.position,point)<5))continue;
-   let id=this.nextID;for(let n=0;this.actors.has(id)&&n<65536;n++)id=(id+1)&65535;
-   if(this.actors.has(id))return;this.nextID=(id+1)&65535;
-   const actor={id,skin:this.#choose(this.models),seed:Math.floor(this.random()*256)&255,flags:0,
-    node:nearest.id,to:nearest.id,previous:null,position:[point[0],point[1],height],goal:point.slice(0,2),
-    speed:0,desiredSpeed:1.1,health:100,mood:0,faceWire:0,hitCounter:0,hitWeapon:0,hitPiece:0,hitFromWire:0,
-    panicUntil:0,deadAt:null,blockedAt:null,lastSeen:now};
-   if(!this.#route(actor))continue;this.actors.set(id,actor);return;
+   const actor=this.#newActor(this.#choose(this.models),nearest.id,[point[0],point[1],height],now);
+   if(!actor)return;
+   if(!this.#route(actor))continue;this.actors.set(actor.id,actor);return;
   }
  }
  #advance(actor,dt,now){
   if(actor.health<=0){actor.speed=0;actor.desiredSpeed=0;return;}
+  if(actor.recovery){
+   const recovery=actor.recovery;
+   if(!recovery.shown)return;
+   if(recovery.standingAt===null){
+    actor.flags&=~1;recovery.standingAt=now+recovery.duration;
+   }
+   if(now<=recovery.standingAt)return;
+   dt=Math.min(dt,(now-recovery.standingAt)/1000);
+   actor.recovery=null;actor.desiredSpeed=actor.flags&4?3.2:1.1;
+  }
   let remaining=dt,iterations=0;
   const expire=at=>{if(at>=actor.panicUntil&&actor.flags&4){actor.flags&=~4;actor.mood=0;actor.desiredSpeed=1.1;}};
   expire(now-dt*1000);
@@ -127,10 +158,11 @@ class Pedestrians {
   const removed=[...previous].filter(id=>!ids.has(id)),packets=[];
   if(removed.length)packets.push(wire.gone(removed));
   if(visible.length){
+   for(const actor of visible)if(actor.recovery)actor.recovery.shown=true;
    // Prediction consumes speed/wanted independently of the wait flag. Keep
    // the task's desired speed for obstacle recovery, but publish a stopped
    // goal while geometry prevents movement.
-   packets.push(wire.free(visible.map(actor=>({...actor,desiredSpeed:actor.flags&2?0:actor.desiredSpeed})),Math.floor(now)),wire.more(visible.map(actor=>({
+   packets.push(wire.free(visible.map(actor=>({...actor,desiredSpeed:actor.recovery||actor.flags&2?0:actor.desiredSpeed})),Math.floor(now)),wire.more(visible.map(actor=>({
     ...actor,weapon:0,burning:false,phone:false,crouching:false,cpr:false,foe:0,thrown:0
    }))));
   }

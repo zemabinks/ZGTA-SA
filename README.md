@@ -1,12 +1,12 @@
 # ZGTA:SA
 
-> **Latest development — 3 December 2026:** [Open the current source branch](https://github.com/zemabinks/ZGTA-SA/tree/codex/native-iso-world-crossplay-385) for the native ISO installer, installed-world gameplay and recent multiplayer fixes. [Integration PR #51](https://github.com/zemabinks/ZGTA-SA/pull/51) records the verified scope and remaining work. This `main` branch is an older code checkpoint; its limitations below do not describe the current development branch. The project is still in development and does not claim complete 1:1 gameplay parity.
+> **Verified development checkpoint — 3 December 2026:** This source includes the on-device original ISO installer, installed-world gameplay and recent multiplayer fixes. Native iPhone build 427 passed offline rendering and touch-transition checks; both SDK builds and GitHub checks passed. See the [gameplay parity matrix](docs/development/CORE_GAMEPLAY_PARITY.md) for the verified scope and remaining differences, and the [ongoing development branch](https://github.com/zemabinks/ZGTA-SA/tree/codex/native-iso-world-crossplay-385) for subsequent work. This is an experimental source release, with no claim of complete 1:1 gameplay parity.
 
 **An experimental GTA: San Andreas free-roam and multiplayer project for iPhone and iPad, built with Swift and Apple's Metal graphics API.**
 
 ZGTA:SA is a work-in-progress, independently developed native iOS client, with an optional self-hosted browser world and experimental connections to other multiplayer services. The goal is a faithful San Andreas sandbox where players can see the same characters, vehicles, customizations and interactions, whichever supported client they use.
 
-> **Development project — not a finished game download.** There is currently **no packaged public iOS release** in this repository. The original GTA: San Andreas game files are **not included**. An ISO can be inspected and its raw resources extracted, but selecting the ISO does **not yet** create a fully playable native installation.
+> **ZGTA:SA is available as source code.** Build the iOS development app and supply your own compatible original GTA: San Andreas PC ISO. On an iPhone 12 Pro, the app loaded an existing ISO installation, played offline with the Mac asset server stopped, and restored the player’s saved position after a cold launch. A fresh Files import on the current build remains to be verified. [Gameplay parity matrix](docs/development/CORE_GAMEPLAY_PARITY.md)
 
 **[Start here](docs/START-HERE.md)** · **[Game files & ISO](docs/GAME-FILES.md)** · **[Play with friends](docs/MULTIPLAYER.md)** · **[Build for iPhone](docs/development/BUILD-IOS.md)** · **[Get help](docs/TROUBLESHOOTING.md)**
 
@@ -17,7 +17,7 @@ ZGTA:SA is a work-in-progress, independently developed native iOS client, with a
 - **Other server options:** development-stage SA-MP/open.mp and original-browser-world adapters, each with different limitations.
 - **Original game resources:** tools for preparing owned San Andreas assets, verified local iOS resources and Mac-assisted development.
 
-**Focus:** free-roam gameplay, pedestrians, traffic, vehicles, interactions and faithful shared multiplayer. **Recreating the original story campaign is not the goal.**
+**Focus:** essential PC 1.0 US gameplay fidelity, standard multiplayer characters, crossplay and roleplay. Native ZIP mod management and automatic server resources are development objectives; [current mod support is partial](docs/development/MOD_COMPATIBILITY.md). Story missions and optional CJ-specific activities are not multiplayer requirements.
 
 ## What can I use today?
 
@@ -25,7 +25,7 @@ ZGTA:SA is a work-in-progress, independently developed native iOS client, with a
 | --- | --- |
 | **Mac/browser: self-hosted development world** | Source setup is available. Requires Python, Node.js, a compatible browser and the prepared game archive. |
 | **iPhone/iPad: native Metal client** | Build from source with Xcode. Target is **iOS/iPadOS 16+**; functionality varies by device and build. |
-| **Original GTA SA 1.0 US ISO import** | Raw-file extraction and verification exist. **Automatic ISO → playable native game conversion is unfinished.** |
+| **Original GTA SA 1.0 US ISO import** | On-device conversion, retained world resources and offline native gameplay have scoped original-disc tests. Fresh full Files-picker/device acceptance remains open. |
 | **Verified prepared game files on iOS** | Development caching and an installed-resource mode exist; see the actual requirements and restrictions in the [game files guide](docs/GAME-FILES.md). |
 | **SA-MP/open.mp and original browser service** | Partial, experimental compatibility. **Not guaranteed on arbitrary servers.** |
 
@@ -51,7 +51,7 @@ Keep Terminal open and open **http://127.0.0.1:8766/** in a compatible browser. 
 
 ZGTA:SA's own server, external SA-MP/open.mp servers, and the original **play.samp.directory** service are **different multiplayer worlds**. They do not automatically share players. The aim is accurate cross-platform representation **when players are actually connected to the same supported server**.
 
-Read [Host or join multiplayer](docs/MULTIPLAYER.md) before trying mixed browser/iOS or external-server sessions. Vehicle seats, custom content and complete visual parity are still active development targets.
+On our open.mp test server, an iPhone using 0.3.7 drove an Infernus with a 0.3.DL Simulator passenger. Both clients rendered the other player in the correct seat and agreed on the car’s final position. The iPhone also joined play.samp.directory as a guest using its installed original map. [Hosting and joining guide](docs/MULTIPLAYER.md) · [Tested configurations and remaining limits](docs/development/SERVER_COMPATIBILITY.md)
 
 ## Source, safety and credits
 

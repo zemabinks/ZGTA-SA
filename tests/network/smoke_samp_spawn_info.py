@@ -19,7 +19,7 @@ import time
 from tests.resources.smoke_native_actor_selection import extract
 
 ROOT=Path(__file__).resolve().parents[2]
-NAMES=['NativeSAMPProtocol','NativeSAMPGameplayCommands','NativeSAMPClient','NativeSAMPWorldConnection',
+NAMES=['NativeSAMPProtocol','NativeSAMPCombatSync','NativeSAMPGameplayCommands','NativeSAMPClient','NativeSAMPWorldConnection',
        'NativeConnectionRecovery','NativeSAMPSkinCatalog','NativeSAMPVehicleCoordinates','NativeActorSelection']
 
 
@@ -28,7 +28,7 @@ def sha(data):return hashlib.sha256(data).hexdigest()
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--negative-client',type=Path,help='Optional historical actual Client source; original RPC68 dispatch must fail the same live-ownership assertion.')
+    parser.add_argument('--negative-client',type=Path,help='Optional historical client containing the original RPC68 handler to replay in the current client.')
     parser.add_argument('--historical-gvc',type=Path,help='Optional historical showLegacyClass source; reproduce its deferred-dismissal metadata race with current helpers.')
     parser.add_argument('--compile-timeout',type=int,default=900,help='Bound the single-thread whole-module host compile (seconds, maximum900).')
     parser.add_argument('--out',type=Path,default=ROOT/'local-only/research/legacy-spawn-info-116')
@@ -40,7 +40,9 @@ def main():
             'tests/network/smoke_samp_spawn_info.py','tests/network/smoke_samp_spawn_info.swift','tests/resources/smoke_native_actor_selection.py']
     inputs={p:(ROOT/p).read_bytes()for p in paths}
     network=inputs['ios/App/NativeMultiplayerClient.swift'].decode();vc=inputs['ios/App/NativeGameViewController.swift'].decode()
-    wire='\n\n'.join(extract(network,'struct '+name+' {')for name in ['NativeVehicleSeatSession','RemotePlayer','RemoteVehicle'])
+    wire='\n\n'.join(extract(network,marker) for marker in (
+        'struct NativeVehicleSeatSession {', 'struct RemotePlayer {', 'struct RemoteVehicle {',
+        'struct NativeCouplingLink: Equatable {'))
     protocol=extract(network,'protocol NativeLegacyWorldConnection:')
     function=extract(vc,'private func receiveLegacyEvent(')
     def case(name):
@@ -48,11 +50,11 @@ def main():
         end=re.search(r'^        (?:case |default:)',function[at+len(marker):],re.M)
         assert end,name
         return function[at:at+len(marker)+end.start()]
-    cases='\n'.join(case(name)for name in ['class','spawnInfo','spawn','weapon'])
+    cases='\n'.join(case(name)for name in ['class','spawnInfo','spawn','weapon','sampLocalIdentity'])
     methods='\n\n'.join(extract(vc,marker)for marker in ['private func showLegacyClass(',
         'private func refreshLegacySpawnInfo(', 'private var legacyClassArtworkReady:', 'private func legacyClassCanSpawn(',
         'private func legacyClassMessage(', 'private func updateLegacyClassAdmission(', 'private func actorSelectionChanged(',
-        'private func requestLegacyClassSpawn('])
+        'private func requestLegacyClassSpawn(', 'private func sendLegacyClassAction(', 'private func replaceLegacyDialog(', 'private func presentLegacyDialogOrClass('])
     # The placement boundary is explicit and matches the NMP's only position
     # branch. Class and spawnInfo events are not silently treated as teleports.
     assert 'case "position":if let p=message["point"]as?SIMD3<Float>{self.onTeleport?(p,message["heading"]as?Float)}' in network
@@ -84,13 +86,6 @@ def main():
         source=client.decode().replace('import ZGTASAMPTransport\n','')
         marker='    private func receive(_ data:Data)throws{';assert source.count(marker)==1
         source=source.replace(marker,'    func receive(_ data:Data)throws{',1)
-        extra=False
-        if 'var onSpawnInfo:' not in source:
-            # Unused API compatibility only: historical RPC68 still calls its
-            # exact original onClass branch. This member is never invoked.
-            signature='    var onClass:((NativeSAMPProtocol.Spawn)->Void)?'
-            assert source.count(signature)==1
-            source=source.replace(signature,signature+'\n    var onSpawnInfo:((NativeSAMPProtocol.Spawn)->Void)?',1);extra=True
         client_file=work/(label+'-Client.swift');client_file.write_text(source)
         binary=work/label
         command=['xcrun','swiftc','-Onone','-whole-module-optimization','-num-threads','1','-swift-version','5','-module-cache-path',str(out/'modules'),
@@ -110,16 +105,30 @@ def main():
                     child.wait()
                 (out/(label+'-timeout.json')).write_text(json.dumps({'status':'COMPILE_TIMEOUT','seconds':args.compile_timeout,'command':command,'sourceHashes':{p:sha(v)for p,v in inputs.items()}},indent=2)+'\n')
                 raise
-        if code:raise RuntimeError(label+' compile failed; retained log')
+        if code:
+            print((out/(label+'-compile.log')).read_text(),file=_zgta_sys.stderr)
+            raise RuntimeError(label+' compile failed; retained log')
         ran=subprocess.run([str(binary)],capture_output=True,text=True,timeout=30)
         (out/(label+'-runtime.log')).write_text(ran.stdout+ran.stderr)
         result={'label':label,'compileExit':0,'runExit':ran.returncode,'seconds':time.monotonic()-begin,
-                'clientSHA256':sha(client),'historicalUnusedCallbackCompatibility':extra,'result':json.loads(ran.stdout)}
+                'clientSHA256':sha(client),'result':json.loads(ran.stdout)}
         results.append(result);return result
     negative_hash=None
     if args.negative_client:
         negative=args.negative_client.resolve().read_bytes();negative_hash=sha(negative)
-        old=run('historical-negative',negative)
+        # Retain today's unrelated world/transport APIs. Replay exactly the old
+        # wire handler within the same client that runs the positive control.
+        def spawn_info_case(blob):
+            match = re.search(rb'^        case 68:.*?(?=^        (?:case |default:))', blob, re.M | re.S)
+            if match is None:
+                raise ValueError('The supplied client has no RPC68 dispatch.')
+            return match.group()
+        current_client = inputs['ios/App/NativeSAMPClient.swift']
+        old_case = spawn_info_case(negative)
+        assert b'onClass?(info)' in old_case and b'onSpawnInfo?' not in old_case
+        old = run('historical-rpc68', current_client.replace(spawn_info_case(current_client), old_case, 1))
+        old['historicalFileSHA256'] = negative_hash
+        old['historicalRPC68SHA256'] = sha(old_case)
         assert old['runExit']>0 and old['result']['status']=='FAIL' and old['result']['failure']=='RPC68 reopened class selection while live',old
     current=run('current',inputs['ios/App/NativeSAMPClient.swift'])
     assert current['runExit']==0 and current['result']['status']=='PASS',current

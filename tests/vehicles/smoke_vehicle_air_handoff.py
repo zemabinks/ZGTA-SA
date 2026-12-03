@@ -13,7 +13,7 @@ from pathlib import Path
 import os,platform,shutil,subprocess,tempfile
 ROOT=Path(__file__).resolve().parents[2]
 JS=r'''
-const fs=require('node:fs'),{archivedModules}=require('./smoke_vehicle_dynamics'),stop=archivedModules()(89888).s2,rows=[];
+const fs=require('node:fs'),{archivedModules}=require('./tests/vehicles/smoke_vehicle_dynamics'),stop=archivedModules()(89888).s2,rows=[];
 for(const kind of ['heli','plane'])for(const fps of [15,30,60,120])for(const initial of [0,.04,.179,.18,.181,.22,.34,.5]){
  let value=initial,frames=[];for(let step=0;step<fps*3;step++){value=stop(kind,value,50/fps);frames.push(value)}
  rows.push({kind,fps,initial,frames});
@@ -23,30 +23,32 @@ fs.writeFileSync(process.argv[1],JSON.stringify(rows));
 def renderer_glue():
  source=(ROOT/'ios/App/NativeWorldRenderer.swift').read_text()
  start=source.index('            if let kit=player?.kit {')
- parked=source.index('            if player==nil,let parked,let frame=groundVehicle?.otherVehicle(parked.id) {',start)
- brace=source.index('{',parked);depth=1;end=brace+1
- while depth:
-  depth+=(source[end]=='{')-(source[end]=='}');end+=1
- # Compile the actual consecutive remote-kit/parked clauses, with the actual
- # production rig Input and real NativeOtherVehicles snapshots. Only the outer
- # Metal renderer/player containers are reduced to the fields these clauses use.
+ end=source.index('            let text=player?.vehicleDamage',start)
  clauses=source[start:end]
- return '''
+ frame_start=source.index('    private struct ParkedVehicleDrawSnapshot {')
+ frame_type=source[frame_start:source.index('    private struct VehicleDrawContext',frame_start)].replace('private struct','struct',1)
+ factory_start=source.index('        let physical=frame.map{ParkedVehicleDrawSnapshot(')
+ factory=source[factory_start:source.index('        let identity=',factory_start)]
+ return frame_type+'''
 import Foundation
 struct RendererAirPlayer {var kit:[Float]}
-struct RendererParkedVehicle {var id:String}
+struct RendererParkedVehicle {var flightKit:[Float]?}
+struct RendererAirContext {let parkedPhysical:ParkedVehicleDrawSnapshot?}
 struct RendererAirRig {struct Joints {var working:NativeVehicleRig.Working?=nil};struct Document {var id:Int;var joints=Joints()};var document:Document}
-func rendererAirInput(_ vehicle:NativeGroundVehicle?,id:String?,player:RendererAirPlayer?,model:Int,initial:NativeVehicleRig.Input)->NativeVehicleRig.Input {
- let groundVehicle=vehicle,parked=id.map{RendererParkedVehicle(id:$0)},rig=RendererAirRig(document:.init(id:model))
+func rendererAirInput(_ vehicle:NativeGroundVehicle?,id:String?,player:RendererAirPlayer?,model:Int,initial:NativeVehicleRig.Input,parkedKit:[Float]?=nil)->NativeVehicleRig.Input {
+ let groundVehicle=vehicle,rig=RendererAirRig(document:.init(id:model))
+ let parked = player == nil ? RendererParkedVehicle(flightKit:parkedKit) : nil
+ let frame = player == nil ? id.flatMap { vehicle?.otherVehicle($0) } : nil
+ let token=id ?? "";var vehicleRigSpins:[String:SIMD2<Double>]=[:]
  var input=initial
-'''+clauses+'''
+'''+factory+'\n let context=RendererAirContext(parkedPhysical:physical)\n'+clauses+'''
  return input
 }
 '''
 def main():
  out=ROOT/'local-only/native-physics/tests/vehicle-air-handoff';out.mkdir(parents=True,exist_ok=True)
  machine=platform.machine();assert machine in ['arm64','x86_64']
- names=['SwiftRapierWorld','NativeGroundVehicle','NativeOtherVehicles','NativeUnattendedVehicle','NativeVehicleDamage','NativeVehicleDamageController','NativeVehicleDynamics','NativeVehicleForces','NativeBikeDynamics','NativeFlightDynamics','NativeVehicleBuoyancy','NativeTrainDynamics','NativeVehiclePaint','NativeVehicleRig']
+ names=['SwiftRapierWorld','NativeGroundVehicle','NativeOtherVehicles','NativeUnattendedVehicle','NativeVehicleDamage','NativeVehicleDamageController','NativeVehicleDynamics','NativeVehicleForces','NativeBikeDynamics','NativeFlightDynamics','NativeVehicleBuoyancy','NativeTrainDynamics','NativeVehicleCoupling','NativeVehiclePaint','NativeVehicleRig']
  with tempfile.TemporaryDirectory(prefix='snapshot-',dir=out) as temporary:
   work=Path(temporary);reference=work/'reference.json'
   subprocess.run(['node','-e',JS,str(reference)],cwd=ROOT,check=True)

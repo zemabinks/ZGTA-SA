@@ -141,10 +141,11 @@ private func render(_ value: Case, capture: DeviceSpy.Capture, device: MTLDevice
     return SIMD4(bytes[2], bytes[1], bytes[0], bytes[3])
 }
 
-private struct BatchMesh { let id: Int }
+private struct BatchMesh { let id: Int; var indexCount = 6 }
 private final class BatchEncoder {
     var state = "ordinary", bias: Float = 0
     var draws: [(Int, Float, String, Float)] = []
+    var farRanges: [NativeWorldLOD.Range]?
     func setRenderPipelineState(_ value: String) { state = value }
     func setDepthBias(_ value: Float, slopeScale: Float, clamp: Float) { bias = value }
 }
@@ -153,13 +154,15 @@ private final class SharpBind {
     func bind(encoder:BatchEncoder,queue:Int)throws{binds+=1;if fail{throw Failure.check("authored unavailable upload")}}
 }
 private func productionBatch(_ encoder: BatchEncoder, meshes: [String: BatchMesh], activeDetails: Set<String>,
-    worldSharpName:String?=nil,worldSharpSource:String?=nil,worldSharpGPU:SharpBind?=nil,worldSharpPipeline:String?="sharp") {
+    worldSharpName:String?=nil,worldSharpSource:String?=nil,worldSharpGPU:SharpBind?=nil,worldSharpPipeline:String?="sharp",
+    worldLOD:NativeWorldLOD?=nil) {
     let queue=0
     var deferredWorldSurfaces:[Int]=[]
     func stageWorldSurface(name:String,mesh:BatchMesh,matrix:simd_float4x4,encoder:BatchEncoder)->Bool{false}
     func fixedCJSourceIdentity()->String{"current"}
     let worldPipeline = "world", pipeline = "ordinary", matrix = matrix_identity_float4x4
-    func draw(mesh: BatchMesh, cellSize: Float, matrix: simd_float4x4, encoder: BatchEncoder) {
+    func draw(mesh: BatchMesh, cellSize: Float, matrix: simd_float4x4, encoder: BatchEncoder, ranges:[NativeWorldLOD.Range]?=nil) {
+        if cellSize==64 {encoder.farRanges=ranges}
         encoder.draws.append((mesh.id, cellSize, encoder.state, encoder.bias))
     }
     // PRODUCTION_WORLD_BATCH
@@ -209,6 +212,9 @@ private func productionBatch(_ encoder: BatchEncoder, meshes: [String: BatchMesh
             try check(batch.draws.map { $0.0 } == [10, 20], "actual world batch selects far then active detail meshes")
             try check(batch.draws.map { $0.1 } == [64, 128] && batch.draws.allSatisfy { $0.2 == "world" }, "actual batch uses world material and native atlas sizes")
             try check(batch.state == "ordinary" && batch.bias == 0, "world pass restores generic material and depth bias")
+            let lod = try NativeWorldLOD(data:Data(#"{"tiles":[{"name":"t0","groups":[[0,0,3],[-1,3,3]]}]}"#.utf8))
+            productionBatch(batch, meshes:["t0":.init(id:10),"c0":.init(id:20)], activeDetails:["c0"], worldLOD:lod)
+            try check(batch.farRanges == [.init(start:3,count:3)], "Loaded detail suppresses its matching far range only")
             let empty = BatchEncoder(); productionBatch(empty, meshes: [:], activeDetails: [])
             try check(empty.draws.isEmpty && empty.state == "ordinary" && empty.bias == 0, "empty world pass preserves later model state")
             let images=SharpBind(),sharp=BatchEncoder()

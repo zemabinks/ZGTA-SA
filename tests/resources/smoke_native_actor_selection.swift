@@ -22,6 +22,7 @@ final class UIAlertAction {
 class Controller {
     var title: String?
     var dismissed = false
+    var isBeingDismissed = false
     var onDismiss: (() -> Void)?
     func dismiss(animated: Bool, completion: (() -> Void)? = nil) { dismissed = true; onDismiss?(); completion?() }
 }
@@ -36,7 +37,7 @@ final class UIAlertController: Controller {
 final class View { var window: Bool? = true; let bounds = CGRect(x: 0, y: 0, width: 960, height: 540) }
 enum NativeSAMPArtworkSession {
     enum Phase { case idle, catalog, downloading, importing, acknowledgement, ready, failed, cancelled }
-    struct Status { var phase: Phase }
+    struct Status { var phase: Phase; var failure: String? }
 }
 final class Artwork { var status = NativeSAMPArtworkSession.Status(phase: .idle) }
 final class Legacy {
@@ -53,7 +54,10 @@ final class ClassPanelOwner {
     let view = View(), status = Label(), network = Network()
     var renderer: AdmissionRenderer? = AdmissionRenderer()
     var legacyArtwork: Artwork?, legacyClassSkin: Int?
+    enum ClassScenery { case waiting, placed, unavailable }
+    var legacyClassScenery = ClassScenery.waiting
     var legacyClassPresentation: UUID?
+    var legacyDialog: Controller?
     var presentedViewController: Controller?
     var resets = 0
     func resetControls() { resets += 1 }
@@ -64,6 +68,9 @@ final class ClassPanelOwner {
         }
     }
     func dismiss(animated: Bool) { presentedViewController = nil }
+    func presentLegacyDialogOrClass() {
+        if legacyDialog == nil, presentedViewController == nil, let skin = legacyClassSkin { showLegacyClass(skin: skin) }
+    }
     // ACTUAL_CLASS_METHODS
 }
 

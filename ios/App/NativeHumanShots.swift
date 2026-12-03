@@ -17,6 +17,17 @@ final class NativeHumanShots {
         let target:String?
         let reportsWorldShot: Bool
 
+        init(shooter: String, observed event: NativeOrdinaryShot.Event, target: String?) {
+            self.shooter = shooter
+            weapon = event.weapon
+            origin = event.origin
+            end = event.end
+            kind = event.impact
+            piece = event.piece
+            self.target = target
+            reportsWorldShot = false
+        }
+
         init?(_ row: [String: Any]) {
             func number(_ value: Any?) -> Double? {
                 guard let value = value as? NSNumber,

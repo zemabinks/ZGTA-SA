@@ -15,8 +15,9 @@ final class NativeRenderWareCollisionWorld {
         var meshVertices = 1_000_000
         var coordinateMagnitude: Float = 1_000_000
     }
-    enum Failure: Error, CustomStringConvertible {
+    enum Failure: LocalizedError, CustomStringConvertible {
         case invalid(String), limit(String), duplicateID, staleHandle, bridge(String)
+        var errorDescription: String? { description }
         var description: String {
             switch self {
             case .invalid(let s): return "Invalid authored collision instance: \(s)"
@@ -100,16 +101,18 @@ final class NativeRenderWareCollisionWorld {
     func insert(_ instance: Instance) throws -> Handle {
         guard entries[instance.id] == nil else { throw Failure.duplicateID }
         let transform = try validated(instance.transform)
-        try validate(instance.model)
+        let flatBoxes = try validate(instance.model)
         let model = instance.model
+        let faceCount = model.mesh.faces.count + flatBoxes * 2
+        let vertexCount = model.mesh.vertices.count + flatBoxes * 4
         let shapeCount = model.spheres.count+model.boxes.count+(model.mesh.faces.isEmpty ? 0 : 1)
         guard model.hasCollisionVolumes else { throw Failure.invalid("model has no authored physical volumes") }
         guard instance.friction.isFinite, instance.friction >= 0, instance.restitution.isFinite,
               (0...1).contains(instance.restitution) else { throw Failure.invalid("contact coefficients") }
         guard entries.count < limits.instances, shapeCount <= limits.shapesPerInstance,
               shapeCount <= limits.colliders-colliderCount,
-              model.mesh.faces.count <= limits.meshFaces-meshFaceCount,
-              model.mesh.vertices.count <= limits.meshVertices-meshVertexCount else { throw Failure.limit("instance resources") }
+              faceCount <= limits.meshFaces-meshFaceCount,
+              vertexCount <= limits.meshVertices-meshVertexCount else { throw Failure.limit("instance resources") }
         guard nextGeneration < UInt64.max else { throw Failure.limit("generation counter exhausted") }
         guard let body = world.addBody(kind: .kinematicPosition,position: Self.toRapier(transform.position),
             rotation: Self.toRapier(transform.rotation)) else { throw Failure.bridge("kinematic body") }
@@ -132,9 +135,26 @@ final class NativeRenderWareCollisionWorld {
                 friction: instance.friction,restitution: instance.restitution),kind: .sphere(index),surface: sphere.surface)
         }
         for (index,box) in model.boxes.enumerated() {
-            let half = (box.maximum-box.minimum)*0.5, center = (box.maximum+box.minimum)*0.5
-            try add(world.addBox(halfExtents: SIMD3(half.x,half.z,half.y),body: body,position: Self.toRapier(center),
-                friction: instance.friction,restitution: instance.restitution),kind: .box(index),surface: box.surface)
+            let widths = box.maximum - box.minimum
+            let collider: SwiftRapierWorld.ColliderID?
+            if widths.x > 0, widths.y > 0, widths.z > 0 {
+                let half = widths * 0.5
+                let center = (box.maximum + box.minimum) * 0.5
+                collider = world.addBox(halfExtents: SIMD3(half.x, half.z, half.y), body: body,
+                    position: Self.toRapier(center), friction: instance.friction, restitution: instance.restitution)
+            } else {
+                // Preserve the original rectangle and its material metadata
+                // when an authored COL box has two nonzero dimensions.
+                let axes = (0..<3).filter { widths[$0] > 0 }
+                var a = box.minimum, b = box.minimum
+                a[axes[0]] = box.maximum[axes[0]]
+                b[axes[1]] = box.maximum[axes[1]]
+                let mesh = SwiftRapierWorld.TriangleMesh(vertices: [box.minimum, a, box.maximum, b].map(Self.toRapier),
+                    indices: [0, 1, 2, 0, 2, 3], surfaces: Array(repeating: surfaceClass(box.surface) ?? -1, count: 2),
+                    materials: Array(repeating: Int32(box.surface.material), count: 2))
+                collider = world.addTriangleMesh(mesh, body: body, friction: instance.friction, restitution: instance.restitution)
+            }
+            try add(collider, kind: .box(index), surface: box.surface)
         }
         if !model.mesh.faces.isEmpty {
             let mesh = SwiftRapierWorld.TriangleMesh(vertices: model.mesh.vertices.map(Self.toRapier),
@@ -148,10 +168,10 @@ final class NativeRenderWareCollisionWorld {
         nextGeneration += 1
         var stored = instance; stored.transform = transform
         entries[instance.id] = Entry(handle: handle,instance: stored,body: body,colliders: colliders,
-            faces: model.mesh.faces.count,vertices: model.mesh.vertices.count)
+            faces: faceCount,vertices: vertexCount)
         byBody[body] = instance.id
         for (collider,kind) in zip(colliders,kinds) { byCollider[collider] = (instance.id,kind) }
-        colliderCount += colliders.count; meshFaceCount += model.mesh.faces.count; meshVertexCount += model.mesh.vertices.count
+        colliderCount += colliders.count; meshFaceCount += faceCount; meshVertexCount += vertexCount
         committed = true
         return handle
     }
@@ -230,7 +250,7 @@ final class NativeRenderWareCollisionWorld {
               abs(norm-1) <= 0.001 else { throw Failure.invalid("non-finite/non-unit GTA pose") }
         return Transform(position: transform.position,rotation: simd_quatf(vector: simd_normalize(q)))
     }
-    private func validate(_ model: COL.Model) throws {
+    private func validate(_ model: COL.Model) throws -> Int {
         guard model.spheres.count <= limits.shapesPerInstance, model.boxes.count <= limits.shapesPerInstance,
               model.mesh.vertices.count <= limits.meshVertices, model.mesh.faces.count <= limits.meshFaces else { throw Failure.limit("model geometry") }
         guard point(model.bounds.minimum), point(model.bounds.maximum), point(model.bounds.center),
@@ -238,12 +258,19 @@ final class NativeRenderWareCollisionWorld {
         for s in model.spheres {
             guard point(s.center), s.radius.isFinite, s.radius > 0, s.radius <= limits.coordinateMagnitude else { throw Failure.invalid("sphere") }
         }
+        var flatBoxes = 0
         for b in model.boxes {
-            guard point(b.minimum), point(b.maximum), (0..<3).allSatisfy({ b.minimum[$0] < b.maximum[$0] }) else { throw Failure.invalid("box") }
+            let widths = b.maximum - b.minimum
+            let positive = (0..<3).filter { widths[$0] > 0 }.count
+            guard point(b.minimum), point(b.maximum), (0..<3).allSatisfy({ widths[$0] >= 0 }), positive >= 2 else {
+                throw Failure.invalid("box")
+            }
+            if positive == 2 { flatBoxes += 1 }
         }
         guard model.mesh.vertices.allSatisfy(point), model.mesh.faces.allSatisfy({ face in
             Int(face.a) < model.mesh.vertices.count && Int(face.b) < model.mesh.vertices.count && Int(face.c) < model.mesh.vertices.count
         }) else { throw Failure.invalid("main mesh") }
+        return flatBoxes
     }
     // Proper GTA Z-up -> Rapier Y-up basis. Quaternion vector permutation is
     // exactly C*R*C^-1 for every axis, not just yaw; no Euler reinterpretation.
