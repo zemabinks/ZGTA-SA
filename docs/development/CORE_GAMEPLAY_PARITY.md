@@ -27,6 +27,14 @@ sounds with an explanation. Other models' physical playback, acoustic capture,
 the complete original mix and matched retail timings remain open. No original
 table or audio is published.
 
+The subsequent type audit found that VSFB registration omitted PC motorcycle
+type 1, including a previously supported Sanchez. VSFC conversion corrects that
+selection and includes 156 car/motorcycle profiles and 284 samples. The older
+265-sample pack remains readable; its preserved Sanchez is registered again.
+202 original-data checks cover every previous vehicle registration, all new
+loader rows and an upgrade preserving every old PCM sample. The physical-device
+refresh of this correction remains pending.
+
 Server engine authority now reaches driven car, motorcycle, boat, aircraft,
 train and powered working-part controls. Power cuts retain the existing brake,
 steering, momentum and gravity owners. Manual engine/lights mode defaults new

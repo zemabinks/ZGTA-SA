@@ -10,9 +10,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--owned-executable', type=Path)
     parser.add_argument('--owned-audio', type=Path)
+    parser.add_argument('--previous-fleet', type=Path, help='Optional owner-local VSFB pack for compatibility/upgrade verification')
     args = parser.parse_args()
     if bool(args.owned_executable) != bool(args.owned_audio):
         parser.error('Supply both optional owner inputs.')
+    if args.previous_fleet and not args.owned_executable:
+        parser.error('--previous-fleet requires the original owner inputs.')
     out = ROOT/'local-only/research/original-audio-routing'
     out.mkdir(parents=True, exist_ok=True)
     names = ['ios/App/NativeOriginalVehicleSFX.swift', 'tests/audio/smoke_original_audio_routing.swift', 'tests/audio/smoke_original_audio_routing.py', 'ios/App/NativeGameAudio.swift']
@@ -42,6 +45,7 @@ enum InstalledRouteWitness {
         if result.returncode: print(result.stderr);result.check_returncode()
         command = [str(work/'verify')]
         if args.owned_executable: command += [str(args.owned_executable),str(args.owned_audio),str(work/'owned-fleet.bin')]
+        if args.previous_fleet: command.append(str(args.previous_fleet))
         result = subprocess.run(command, capture_output=True, text=True, env=env)
         payload = work/'owned-fleet.bin'
         payload_hash = hashlib.sha256(payload.read_bytes()).hexdigest() if payload.exists() else None

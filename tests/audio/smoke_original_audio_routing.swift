@@ -39,12 +39,15 @@ import CryptoKit
             write(Float(1).bitPattern, at+12, &image); write(Int8(1), at+16, &image)
             write(Float(1).bitPattern, at+20, &image); write(Int8(1), at+26, &image)
         }
+        image[0x200 + (468-400)*Routing.recordBytes] = 1
+        image[0x200 + (611-400)*Routing.recordBytes] = 9
         func layout(_ bytes: Data, table: Data? = nil) -> Routing.Layout {
             Routing.Layout(executableSHA256: hash(bytes), tableSHA256: hash(table ?? bytes.subdata(in: 0x200..<0x200+Routing.recordBytes*Routing.modelCount)), tableAddress: 0x401000)
         }
         let parsed = try Routing.read(executable: image, layout: layout(image))
         check(parsed.records.count == 212 && parsed.records[611]?.playerBank == 3, "Authored complete table mapping")
         check(parsed.records[400]?.dummyBank == 2 && parsed.records[400]?.hornPitch == 1, "Signed bank and float interpretation")
+        check(parsed.roadVoices[468] != nil && parsed.roadVoices[611] == nil, "Motorcycle and special audio types were confused")
         reject("Unknown fixture admitted as an original executable") { _ = try Routing.read(executable: image) }
         for (at, value) in [(0x3C, UInt32.max), (0x184, UInt32(0x2000)), (0x188, UInt32(8)), (0x18C, UInt32.max)] {
             var damaged = image; write(value, at, &damaged)
@@ -61,10 +64,11 @@ import CryptoKit
         var wrongHash = layout(image)
         wrongHash = Routing.Layout(executableSHA256: wrongHash.executableSHA256, tableSHA256: String(repeating: "0", count: 64), tableAddress: wrongHash.tableAddress)
         reject("Changed original table accepted") { _ = try Routing.read(executable: image, layout: wrongHash) }
-        for size in [0, 3, 39, 7671] {
-            reject("Truncated full fleet payload accepted") { _ = try NativeOriginalVehicleSFX.decode(Data("VSFB".utf8) + Data(repeating: 0, count: size)) }
+        for signature in ["VSFB", "VSFC"] { for size in [0, 3, 39, 7671] {
+            reject("Truncated full fleet payload accepted") { _ = try NativeOriginalVehicleSFX.decode(Data(signature.utf8) + Data(repeating: 0, count: size)) }
         }
-        if CommandLine.arguments.count == 4 {
+        }
+        if CommandLine.arguments.count == 4 || CommandLine.arguments.count == 5 {
             let executable = URL(fileURLWithPath: CommandLine.arguments[1])
             let audio = URL(fileURLWithPath: CommandLine.arguments[2])
             let output = URL(fileURLWithPath: CommandLine.arguments[3])
@@ -85,6 +89,10 @@ import CryptoKit
             check(prior.samples.allSatisfy { library.samples[$0.key] == $0.value }, "Existing original PCM changed during fleet expansion")
             let installed = InstalledRouteWitness.profiles(library)
             check(installed.count == library.roadVoices.count, "Actual audio loader discarded original fleet voices")
+            check(Set(NativeOriginalVehicleSFX.voices.keys).isSubset(of: Set(installed.keys.compactMap(Int.init))),
+                  "Fleet expansion removed a previously supported vehicle's sound registration")
+            check(routing.records[468]?.kind == 1 && installed["468"] != nil && installed["461"] != nil && installed["523"] != nil,
+                  "Original motorcycle type did not reach the native sound loader")
             for (model, voice) in library.roadVoices {
                 let profile = installed[String(model)]!
                 check(profile.map(\.doubleValue) == [Double(voice.runUp),Double(voice.idle),voice.enginePitch,voice.gainDB,Double(voice.horn),voice.hornPitch],
@@ -92,6 +100,15 @@ import CryptoKit
             }
             let upgraded = try NativeOriginalVehicleSFX.verifiedUpgrade(payload, for: prior)
             check(upgraded.receiptDigest == library.receiptDigest, "Installed audio cannot upgrade without replacing original PCM")
+            if CommandLine.arguments.count == 5 {
+                let older = try NativeOriginalVehicleSFX.decode(Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[4])))
+                check(older.format == "VSFB", "Previous full-fleet compatibility fixture was not VSFB")
+                let oldProfiles = InstalledRouteWitness.profiles(older)
+                check(oldProfiles["468"] != nil, "Compatible old fleet no longer registers its preserved Sanchez samples")
+                let replaced = try NativeOriginalVehicleSFX.verifiedUpgrade(payload, for: older)
+                check(replaced.samples.count > older.samples.count && older.samples.allSatisfy { replaced.samples[$0.key] == $0.value },
+                      "Motorcycle upgrade replaced an existing original sample")
+            }
             try payload.write(to: output, options: .withoutOverwriting)
             print("Original data verified: \(routing.records.count) records, \(library.roadVoices.count) road voices, \(library.samples.count) samples, \(payload.count) bytes; source \(hash(bytes))")
         }
