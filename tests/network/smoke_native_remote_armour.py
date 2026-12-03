@@ -25,7 +25,15 @@ def main():
     common+='\n'+block(paths[12].read_text(),'struct NativePedestrianMotion {')+'\n'+paths[13].read_text()
     owner=block(paths[15].read_text(),'private final class PacketOwner {').replace('// ACTUAL_PACKET',block(network,'    private func updateRows(').replace('ProcessInfo.processInfo.systemUptime','receiptTime'))
     renderer=paths[14].read_text();a=renderer.index('                    let state=NativeRemoteFootAnimation.Snapshot(');b=renderer.index('                    sampledRemoteFootIDs.insert',a)
-    snapshot='private func snapshot(_ player:RemotePlayer)->NativeRemoteFootAnimation.Snapshot {\nlet footPosition=player.position,groundContext=false,riderTime=1.0\nlet humanShots=NativeHumanShots()\nlet skill:Int?=nil,installedWeaponAnimations:[Int:[Int:NativeFootWeaponAnimation]]=[:]\n'+renderer[a:b]+'\nreturn state\n}\n'
+    start=renderer.index('        let latestStreamShots =')
+    counts=renderer[start:renderer.index('        var sampledRemoteFootIDs',start)]
+    snapshot = """
+private func snapshot(_ player: RemotePlayer, current: [RemotePlayer]? = nil) -> NativeRemoteFootAnimation.Snapshot {
+    let remotePlayers = current ?? [player]
+    let footPosition = player.position, groundContext = false, riderTime = 1.0
+    let humanShots = NativeHumanShots()
+    let skill: Int? = nil, installedWeaponAnimations: [Int:[Int:NativeFootWeaponAnimation]] = [:]
+""" + counts + renderer[a:b] + '\nreturn state\n}\n'
     source=paths[18].read_text()
     for marker,value in [('COMMON',common),('PACKET_OWNER',owner),('RENDER_SNAPSHOT',snapshot),('FIXTURE_LIBRARY',block(paths[16].read_text(),'func fixture()'))]:
         assert '// ACTUAL_'+marker in source;source=source.replace('// ACTUAL_'+marker,value)
