@@ -107,7 +107,7 @@ final class NativeSwimController {
     }
     func step(delta: Double,depth: Double?,grounded: Bool = false,heading: Double = 0,
               feet: V? = nil,jump: Bool = false,ledge: (() -> V?)? = nil,dead: Bool = false,
-              strokeEffort: Double = 0) -> Output? {
+              strokeEffort: Double = 0, surfaceSubmergence: Double = 0.55) -> Output? {
         guard on,delta > 0,delta.isFinite else { return nil }
         var result = Output();let dive = diveRequested;diveRequested = false
         if var hauling = haul {
@@ -145,7 +145,12 @@ final class NativeSwimController {
                 }
                 state = sprint != 0 ? .crawl : ratio > 0.5 ? .breast : .tread
                 angle *= pow(0.95,ticks)
-                surfaceOffset += clamp(offset(state)-surfaceOffset,-delta,delta);desiredOffset = surfaceOffset
+                if usesOriginalStrokeControl {
+                    desiredOffset = surfaceSubmergence
+                } else {
+                    surfaceOffset += clamp(offset(state)-surfaceOffset,-delta,delta)
+                    desiredOffset = surfaceOffset
+                }
                 let speed = state == .crawl ? crawlSpeed*max(1,sprint) : state == .breast ? breastSpeed*min(1,ratio) : 0
                 velocity = velocity*drag+forward*(speed*(1-drag))
             } else if state == .dive {
@@ -198,7 +203,9 @@ final class NativeSwimController {
             } else { oxygen = min(1150,oxygen+2*ticks) }
         }
         if desiredOffset > 0 {
-            let limit: Double = dead ? 1.2 : 5
+            // In PC units the target vertical speed is capped at 0.1 per
+            // 50 Hz time step. Our velocity is in metres per second.
+            let limit: Double = dead ? 1.2 : usesOriginalStrokeControl ? 5 * ticks : 5
             let desired = clamp((surface-desiredOffset)/delta,-limit,limit)
             velocity.y += clamp(desired-velocity.y,-50*delta,50*delta)
         }

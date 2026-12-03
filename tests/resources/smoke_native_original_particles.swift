@@ -103,13 +103,15 @@ if let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQu
     pass.colorAttachments[0].clearColor = MTLClearColorMake(0,0,0,0)
     pass.depthAttachment.texture = device.makeTexture(descriptor:d)!
     pass.depthAttachment.loadAction = .clear; pass.depthAttachment.clearDepth = 1
-    func verifyDraw(_ label: String) {
+    @discardableResult
+    func verifyDraw(_ label: String, using drawRenderer: NativeParticleRenderer = renderer,
+                    particles: [NativeParticleEffects.Particle]? = nil) -> [UInt8] {
         let command = queue.makeCommandBuffer()!, encoder = command.makeRenderCommandEncoder(descriptor:pass)!
         let view = simd_float4x4(columns:(SIMD4(1,0,0,0), SIMD4(0,0,-1,0), SIMD4(0,1,0,0), SIMD4(0,0,0,1)))
         let scale: Float = 1/tan(Float.pi/6), near: Float = 0.1, far: Float = 100
         let projection = simd_float4x4(columns:(SIMD4(scale/1.5,0,0,0), SIMD4(0,scale,0,0), SIMD4(0,0,far/(near-far),-1), SIMD4(0,0,far*near/(near-far),0)))
         encoder.setCullMode(.none)
-        renderer.draw(effects.particles, eye: SIMD3(0,-8,2), view:view, projection:projection,
+        drawRenderer.draw(particles ?? effects.particles, eye: SIMD3(0,-8,2), view:view, projection:projection,
                       fogColor:.zero, fogNear:20, fogFar:80, fogAmount:0, encoder:encoder)
         encoder.endEncoding()
         let bytes = device.makeBuffer(length:width*height*4, options:.storageModeShared)!, blit = command.makeBlitCommandEncoder()!
@@ -120,7 +122,8 @@ if let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQu
         let pixels = UnsafeBufferPointer(start:bytes.contents().assumingMemoryBound(to:UInt8.self), count:width*height*4)
         let lit = stride(from:0,to:pixels.count,by:4).filter { pixels[$0] > 0 || pixels[$0+1] > 0 || pixels[$0+2] > 0 }.count
         require(lit > 0, "Actual local texture layers reach visible Metal pixels")
-        print("PASS normal native particle Metal pipeline", label, renderer.document.sheets.count, "arrays", lit, "lit pixels")
+        print("PASS normal native particle Metal pipeline", label, drawRenderer.document.sheets.count, "arrays", lit, "lit pixels")
+        return Array(pixels)
     }
     verifyDraw("initial particle")
     if real.document.systems["water_splash_big"] != nil {
@@ -128,6 +131,44 @@ if let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQu
         effects.play("water_splash_big", at: SIMD3(0,0,2))
         for _ in 0..<6 { effects.update(delta: 1.0 / 60) }
         verifyDraw("dive splash")
+    }
+
+    // Deliberately put an opaque magenta sprite immediately before a masked
+    // green sprite. Any leaked sample is visible even on a black backdrop.
+    let maskSheet = NativeOriginalFXTextures.Sheet(width: 8, height: 8, colorSpace: "",
+        layers: 3, file: "authored.rgba", magFilter: 1003, minFilter: 1003,
+        generateMipmaps: false, anisotropy: 1)
+    let metadata = NativeOriginalFXTextures.Metadata(sheets: [maskSheet],
+        sprites: ["mask": .init(sheet: 0, layer: 2)])
+    let masked = NativeParticleRenderer(device: device, queue: queue, library: library,
+                                        metadata: try JSONEncoder().encode(metadata))!
+    var layers = Data()
+    for layer in 0..<3 {
+        for y in 0..<8 {
+            for x in 0..<8 {
+                let center = (2..<6).contains(x) && (2..<6).contains(y)
+                layers.append(contentsOf: layer == 2 ? [0, 255, 0, center ? 255 : 0] : [255, 0, 255, 255])
+            }
+        }
+    }
+    require(masked.install(sheet: 0, data: layers), "Masked array layer uploaded")
+    var sprite = runtime.shown[0]
+    sprite.emitter?.texture = "mask"
+    sprite.color = SIMD3(repeating:1)
+    sprite.shows = 1
+    sprite.flat = false
+    sprite.across = 0.5
+    sprite.up = 0.5
+    sprite.turned = 0.19
+    for distance in [1.01, 3.141, 5.955, 8.17, 11.331, 29.03, 73.41] {
+        sprite.position = SIMD3(0, distance - 8, 2)
+        sprite.wide = distance * 0.65
+        sprite.tall = distance * 0.65
+        let pixels = verifyDraw("masked layer at depth " + String(distance), using: masked, particles: [sprite])
+        let offsets = stride(from: 0, to: pixels.count, by: 4)
+        require(offsets.allSatisfy { pixels[$0] == 0 && pixels[$0 + 2] == 0 }, "A neighboring opaque layer leaked into the mask")
+        let greens = offsets.filter { pixels[$0 + 1] > 240 }.count
+        require((1100...1550).contains(greens), "The original center and transparent border must both survive projection")
     }
 } else {
     require(CommandLine.arguments[5] != "1", "Required Metal device unavailable")

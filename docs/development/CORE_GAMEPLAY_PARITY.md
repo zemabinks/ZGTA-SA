@@ -39,6 +39,14 @@ placements, 144 collision bodies and 333 audio samples. After terminating the
 app, Play Offline reopened the same world. The effects pack read back from
 the phone matched all 1,674,340 bytes of the PC-derived pack.
 
+On iPhone 12 Pro, a held flamethrower drew black rectangles in both legacy
+profiles. The smoke and an opaque boat wake occupy adjacent texture-array
+layers. The particle shader now sends the layer and sheet to the fragment
+stage as flat integers. A same-phone comparison changed only that shader.
+Four captures in the same 0.3.7 street scene showed soft smoke and flame.
+A Metal regression uses a green masked sprite alongside an opaque magenta
+sprite and checks the boundary at seven camera depths.
+
 Local flame, spray and foam particles now start at the beginning of their
 emission curve when the player presses fire. Holding the trigger advances the
 curve up to one second. A release resets it. For remote actors, the native client
@@ -58,6 +66,15 @@ browser profile retained its existing drowning rate. Character-specific lung
 capacity and matched retail health measurements remain open.
 [PC breath task](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Entity/Ped/PlayerPed.cpp#L720)
 and [player damage response](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/PedDamageResponseCalculator.cpp#L40).
+
+Classic swimming now takes surface depth from the current breaststroke and
+crawl animation weights. The target depth of the character origin is 0.55 m while treading,
+0.40 m at full breaststroke and 0.20 m at full crawl. The upward
+and downward target-speed limits scale with the simulation time step. Tests
+cover overlapping fades, a swimmer at equilibrium, and both directions at
+30, 50, 60 and 120 simulation steps per second. Matching these transitions
+to a timed retail swim remains open.
+[PC swimming resistance](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimpleSwim.cpp#L442)
 
 Starting a dive in either original-movement profile now plays the installed
 large water splash once. The effect begins at water height, 0.4 m ahead of

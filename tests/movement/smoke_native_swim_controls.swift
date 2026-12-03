@@ -179,6 +179,35 @@ for duration in [0.5, 32.0/30, 1.4] {
 }
 print("PASS installed swim controls: touch RUN toggle, held controller A, neutral and release at four frame rates; classic multiplayer glide and hosted multiplayer directional strokes")
 
+// PC surface resistance samples the breaststroke and crawl associations
+// together, even when their fading weights overlap.
+for (breast, crawl, target) in [(0.0,0.0,0.55), (1,0,0.4), (0,1,0.2),
+                                (0.25,0.5,0.3375), (1,0.5,0.5)] {
+    let blends = [NativeSkeletalBlend(clip:"swim/swim_breast",weight:breast),
+                  NativeSkeletalBlend(clip:"swim/swim_crawl",weight:crawl),
+                  NativeSkeletalBlend(clip:"swim/swim_tread",weight:1)]
+    let depth = NativeSwimAnimation.surfaceSubmergence(blends)
+    precondition(abs(depth-target) < 1e-10)
+    let motor = NativeSwimController()
+    motor.usesOriginalStrokeControl = true
+    motor.enter(velocity:.zero,rising:0,depth:2)
+    let still = motor.step(delta:1.0/60, depth:1+target, surfaceSubmergence:depth)!
+    precondition(abs(still.rise) < 1e-10, "A stationary swimmer was displaced from the posed waterline")
+}
+for hz in [30, 50, 60, 120] {
+    for sign in [-1.0, 1.0] {
+        let motor = NativeSwimController()
+        motor.usesOriginalStrokeControl = true
+        motor.enter(velocity:.zero,rising:0,depth:2)
+        var rise = 0.0
+        for _ in 0..<hz {
+            rise = motor.step(delta:1.0/Double(hz),depth:sign > 0 ? 2.95 : 0.2)!.rise
+        }
+        precondition(abs(rise - sign*250/Double(hz)) < 1e-8, "Unexpected PC vertical speed limit")
+    }
+}
+print("PASS classic waterline from stroke blends and vertical resistance at four simulation cadences")
+
 // Step the swim controller at the foot motor's fixed rate and aggregate its hits at different display rates.
 // The final positive breath tick is a separate event from the first injury.
 for classic in [true, false] {

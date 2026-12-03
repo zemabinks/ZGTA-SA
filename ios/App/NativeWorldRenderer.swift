@@ -3989,8 +3989,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         let feet = SIMD3<Double>(SwiftRapierWorld.gtaToRapier(state.feet))
         let jumping = pendingSwimJump;pendingSwimJump = false
+        let surfaceSubmergence = usesClassicPlayerMovement && !swimController.under
+            ? NativeSwimAnimation.surfaceSubmergence(footAnimationFrame?.blends ?? []) : 0.55
         let result = swimController.step(delta:delta,depth:depth,grounded:state.grounded,heading:-Double(actorHeading),
-            feet:feet,jump:jumping,ledge:{ [weak self] in self?.swimmingLedge(feet:feet,heading:-Double(self?.actorHeading ?? 0),surface:feet.y+(depth ?? 0)) },dead:health <= 0,strokeEffort:previousStrokeEffort)
+            feet:feet,jump:jumping,ledge:{ [weak self] in self?.swimmingLedge(feet:feet,heading:-Double(self?.actorHeading ?? 0),surface:feet.y+(depth ?? 0)) },dead:health <= 0,strokeEffort:previousStrokeEffort,surfaceSubmergence:surfaceSubmergence)
         if swimController.consumeSplash() { onSplash?() }
         guard let result else { return intended }
         if usesClassicPlayerMovement, result.beganDive, let depth,

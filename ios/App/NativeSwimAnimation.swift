@@ -4,6 +4,19 @@ import Foundation
 final class NativeSwimAnimation {
     struct Input { var state: Int; var rate: Double = 1; var pace: Double = 1; var pitch: Double = 0 }
     struct Frame { var blends: [NativeSkeletalBlend]; var figurePitch: Double }
+    /// PC swimming resistance uses the active stroke associations at the
+    /// waterline, including both weights during a breaststroke/crawl fade.
+    static func surfaceSubmergence(_ blends: [NativeSkeletalBlend]) -> Double {
+        var breast = 0.0, crawl = 0.0
+        for blend in blends {
+            switch blend.clip {
+            case "swim/swim_breast": breast = blend.weight
+            case "swim/swim_crawl": crawl = blend.weight
+            default: continue
+            }
+        }
+        return 0.55 * max(0, 1 - breast - crawl) + 0.4 * breast + 0.2 * crawl
+    }
     private let duration: (String) -> Double?
     private var amount: Double = 0
     private var previous = 0
