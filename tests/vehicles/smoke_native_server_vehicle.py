@@ -32,9 +32,13 @@ def main():
     # Compile the exact production getter against real owned Rapier bodies.
     # Only the surrounding Metal/UI owner is replaced; no quaternion logic is.
     getter=function(frozen['ios/App/NativeWorldRenderer.swift'].decode(),'var legacyVehicleQuaternion:')
+    motion='\n'.join(function(frozen['ios/App/NativeWorldRenderer.swift'].decode(),marker).replace('private func','func',1)
+        for marker in ['private func receiveLegacyVehicleVelocity(','private func applyLegacyVehicleMotion('])
     projection=out/'RendererWireProjection.swift'
     projection.write_text('import Foundation\nimport simd\nfinal class RendererWireProjection {\n'
-        'var driving=true\nvar groundVehicle:NativeGroundVehicle?\n'+getter+'\n}\n')
+        'var driving=true\nvar isPassenger=false\nvar currentVehicleID:String?="1"\nvar drivingSpeed:Float=0\n'
+        'var pendingLegacyVehicleMotion:(id:String,linear:SIMD3<Float>?,angular:SIMD3<Float>?)?\n'
+        'var groundVehicle:NativeGroundVehicle?\n'+getter+'\n'+motion+'\n}\n')
     sources.append(str(projection))
     archive=a.library.resolve(strict=True)
     env=dict(os.environ,TMPDIR=str(out)+'/')

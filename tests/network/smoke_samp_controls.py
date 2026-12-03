@@ -131,7 +131,11 @@ def validate_vehicle_pose_server(lines,native):
         assert case['footAngles']==[90,270]
         for expected in [90,270]:
             assert any(row[0]==case['nickname'] and abs((float(row[1])-expected+180)%360-180)<0.001 for row in feet)
-        results.append({'profile':case['profile'],'serverReadbacks':own})
+        velocity=[line.split('ZGTA_VELOCITY_READ ',1)[1].split()for line in lines.splitlines()if 'ZGTA_VELOCITY_READ 'in line]
+        assert case['angularVelocityDelivered'] and len(case['linearVelocityReadback'])==3
+        assert all(abs(a-b)<0.0001 for a,b in zip(case['linearVelocityReadback'],[.2,-.4,.6]))
+        assert any(row[0]==case['nickname'] and len(row)==4 and all(abs(float(a)-b)<0.0001 for a,b in zip(row[1:],[.2,-.4,.6]))for row in velocity)
+        results.append({'profile':case['profile'],'serverReadbacks':own,'linearVelocity':[.2,-.4,.6],'angularDelivery':True})
     return results
 
 def main():

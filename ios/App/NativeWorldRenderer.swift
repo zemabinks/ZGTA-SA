@@ -949,6 +949,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var activeModelOrigin: Float = 0
     private var entryFlightKit: [Float]?
     private var pendingVehicleSnapshot:NativeOtherVehicles.Snapshot?
+    private var pendingLegacyVehicleMotion:(id:String,linear:SIMD3<Float>?,angular:SIMD3<Float>?)?
     private var vehicleFallbackRoll: Float = 0
     private let groundVehicle = NativeGroundVehicle()
     private var couplingConnection:String?
@@ -3510,7 +3511,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                                        bodyPose:pendingVehicleSnapshot?.physicalPose,railPosition:pendingVehicleSnapshot?.railPosition){
                     groundVehicle.restoreStreamedFlightKit(entryFlightKit)
                     if let snapshot=pendingVehicleSnapshot{groundVehicle.restoreWheelSpin(front:snapshot.frontSpin,rear:snapshot.rearSpin)}
-                    pendingVehicleSnapshot=nil;entryFlightKit=nil
+                    applyLegacyVehicleMotion()
+                    pendingVehicleSnapshot=nil;entryFlightKit=nil;pendingLegacyVehicleMotion=nil
                     groundVehicle.setWorkingValue(remoteVehicles.first{$0.id==currentVehicleID}?.work ?? 0)
                 }
                 groundVehicle.damageController?.state.load(health:Double(vehicleHealth),text:activeVehicleDamage)
@@ -4738,7 +4740,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         guard seat>0,let definition=riderDefinitions?.models[model],definition.seats.indices.contains(seat),definition.seats[seat].position != nil else{return false}
         guard !driving else{return false}
         pullingTrafficDriver=false
-        pendingVehicleSnapshot=nil;entryFlightKit=nil
+        pendingVehicleSnapshot=nil;entryFlightKit=nil;pendingLegacyVehicleMotion=nil
         ownCameraVisibility.reset();personalFlight.stop();swimController.stop();swimming=false;underwater=false
         climb=nil;climbPhase=nil;pendingClimbPull=false;pendingClimbDrop=false;airGrabTicks=0;pendingClimbRelease=nil
         footAnimator?.rest(cut:true);footAnimationFrame=nil;footLaunchRemaining=nil
@@ -4759,6 +4761,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         discardOwnedVehicle();teleport(x:feet.x,y:feet.y,z:feet.z)
     }
     func enter(_ source: RemoteVehicle, kind: String) {
+        pendingLegacyVehicleMotion=nil
         fallbackRadarSpeed = 0
         pullingTrafficDriver=source.driverID==nil && (source.trafficDriver?.action==0 || source.trafficDriver?.action==50)
         passengerSeat=nil;passengerFrame=nil;passengerAccumulator=0
@@ -4962,7 +4965,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         vehiclePitch = 0
         vehicleFallbackRoll = 0
         activeModelOrigin = 0
-        pendingVehicleSnapshot=nil;entryFlightKit=nil
+        pendingVehicleSnapshot=nil;entryFlightKit=nil;pendingLegacyVehicleMotion=nil
         climb=nil;climbPhase=nil;pendingClimbPull=false;pendingClimbDrop=false;airGrabTicks=0;pendingClimbRelease=nil
         activeVehicleModel = ""
         activeHandling = nil
@@ -5025,7 +5028,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         groundVehicle?.exit()
         passengerSeat=nil;passengerFrame=nil;passengerAccumulator=0
         driving=false;currentVehicleID=nil;drivingSpeed=0;flightVerticalSpeed=0
-        vehiclePitch=0;vehicleFallbackRoll=0;activeModelOrigin=0;pendingVehicleSnapshot=nil;entryFlightKit=nil
+        vehiclePitch=0;vehicleFallbackRoll=0;activeModelOrigin=0;pendingVehicleSnapshot=nil;entryFlightKit=nil;pendingLegacyVehicleMotion=nil
         activeVehicleModel="";activeHandling=nil;vehicleKind="car"
         pendingVehicleExit=nil;pendingExitPlacement=nil;vehicleExitSerial &+= 1
         ownRiderPlayback=nil;ownRiderPrevious=nil;ownRiderCapture=nil;ownRiderFeet=nil
@@ -5096,7 +5099,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         guard x.isFinite,y.isFinite,z.isFinite,direction?.isFinite != false else{return}
         pendingFootHit=nil
         ownCameraVisibility.reset()
-        pendingVehicleSnapshot=nil;entryFlightKit=nil
+        pendingVehicleSnapshot=nil;entryFlightKit=nil;pendingLegacyVehicleMotion=nil
         climb=nil;climbPhase=nil;pendingClimbPull=false;pendingClimbDrop=false;airGrabTicks=0;pendingClimbRelease=nil
         swimController.stop();swimming = false;underwater = false;lastFootVelocity = .zero
         personalFlight.stop();pendingParachuteOpen=false;pendingDive=false;pendingSwimJump=false
@@ -6485,6 +6488,22 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     private var legacyGravity:Float?
+    private func receiveLegacyVehicleVelocity(_ value:SIMD3<Float>,angular:Bool) {
+        guard driving,!isPassenger,let id=currentVehicleID else{return}
+        if pendingLegacyVehicleMotion?.id != id {pendingLegacyVehicleMotion=(id,nil,nil)}
+        if angular {pendingLegacyVehicleMotion?.angular=value}
+        else {pendingLegacyVehicleMotion?.linear=value}
+        applyLegacyVehicleMotion()
+    }
+    private func applyLegacyVehicleMotion() {
+        guard let motion=pendingLegacyVehicleMotion else{return}
+        guard driving,!isPassenger,currentVehicleID==motion.id else {pendingLegacyVehicleMotion=nil;return}
+        guard let ground=groundVehicle,ground.active else{return}
+        pendingLegacyVehicleMotion=nil
+        if let linear=motion.linear {_=ground.setServerVelocity(linear,angular:false)}
+        if let angular=motion.angular {_=ground.setServerVelocity(angular,angular:true)}
+        drivingSpeed=ground.speed
+    }
     private func receiveLegacyVehiclePosition(_ id:UInt16,root:SIMD3<Float>) {
         let identity=String(id)
         _=groundVehicle?.removeOtherVehicle(id:identity)
@@ -6492,7 +6511,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             if isPassenger,currentVehicleID==identity {passengerFrame=sharedVehicleFrame(id:identity)}
             return
         }
-        pendingVehicleSnapshot=nil
+        pendingVehicleSnapshot=nil;pendingLegacyVehicleMotion=nil
         camera=root
         _=groundVehicle?.setServerPosition(root)
         if groundVehicle?.active==true {camera=groundVehicle!.modelPosition}
@@ -6517,12 +6536,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         do {
             guard try legacyGameCamera.apply(event,at:now,seed:seed) else{return}
             switch event.command {
-            case .reset:legacyGravity=nil;_ = groundVehicle?.world.setLegacyGravity(nil)
+            case .reset:legacyGravity=nil;pendingLegacyVehicleMotion=nil;_ = groundVehicle?.world.setLegacyGravity(nil)
             case .gravity(let value):
                 if groundVehicle?.world.setLegacyGravity(value) != false{legacyGravity=value}
                 else{onStatus?("SERVER GRAVITY COULD NOT BE APPLIED")}
             case .vehiclePosition(let id,let root):receiveLegacyVehiclePosition(id,root:root)
             case .vehicleHeading(let id,let facing):receiveLegacyVehicleHeading(id,heading:facing)
+            case .vehicleVelocity(let angular,let value):receiveLegacyVehicleVelocity(value,angular:angular)
             default:break
             }
             if revision != legacyGameCamera.followRevision {

@@ -14,6 +14,8 @@ enum NativeSAMPGameplayCommands {
         case vehiclePosition(UInt16,SIMD3<Float>)
         /// Native clockwise heading in radians; wire operand is degrees.
         case vehicleHeading(UInt16,Float)
+        /// RPC91 targets the recipient's driven vehicle; GTA vectors use 50 Hz units.
+        case vehicleVelocity(angular:Bool,SIMD3<Float>)
         case cameraPosition(SIMD3<Float>)
         case cameraLookAt(SIMD3<Float>,Cut)
         case cameraBehind
@@ -56,6 +58,7 @@ enum NativeSAMPGameplayCommands {
         switch command {
         case .vehiclePosition(let id,let point):return id>0 && id != .max && [point.x,point.y,point.z].allSatisfy(\.isFinite)
         case .vehicleHeading(let id,let heading):return id>0 && id != .max && heading.isFinite
+        case .vehicleVelocity(_,let value):return [value.x,value.y,value.z].allSatisfy{($0*50).isFinite}
         default:return true
         }
     }
@@ -72,6 +75,7 @@ enum NativeSAMPGameplayCommands {
             let value=try reader.float();guard validGravity(value)else{throw NativeSAMPProtocol.Error.invalid}
             command = .gravity(value)
         case 15:command = .controllable(try boolean(1))
+        case 91:command = .vehicleVelocity(angular:try boolean(1),try reader.vector())
         case 159:command = .vehiclePosition(UInt16(try reader.integer(2)),try reader.vector())
         case 160:
             let id=UInt16(try reader.integer(2)),degrees=try reader.float()

@@ -147,11 +147,31 @@ GTA's stored quaternion is the inverse physical rotation, as documented by the
 Player, car and trailer boundaries now follow that convention, including the
 rotated DFF offset. Both 0.3.7 and 0.3.DL host readbacks pass vehicle 90/180 and
 player 90/270 controls through the actual native client and adapter. The live
-renderer getter is checked against real tilted Rapier bodies. These are scoped
-host results; physical phone and second rendered-client acceptance of this
-change are pending. Parked native cars honor yaw commands beyond the documented
+renderer getter is checked against real tilted Rapier bodies. Build 417 on
+iPhone 12 Pro has now joined both profiles using the installed original world,
+boarded the original Infernus, driven under normal touch input, accepted server
+relocation and west/east turns, driven west at the server's 90-degree heading,
+and exited normally. Both actual hosts retained the corresponding angles through
+driver sync. The update preserved 542 original/save metadata entries and four
+preference hashes; no asset server or ISO reimport was used. The observer remains
+headless; two rendered clients and matched retail acceptance remain pending.
+Parked native cars honor yaw commands beyond the documented
 legacy unoccupied-car limitation. Exact retail teleport timing, aircraft/boat
 side effects and full trailer/consist behavior remain unverified.
+
+Driver-only linear and angular velocity commands now update the live native
+body in world axes, converting GTA's 50 Hz units once. Each operation retains
+the other velocity, pose, engine and damage owner. Commands received while the
+vehicle geometry loads are retained for that occupied identity and cleared on
+exit, replacement, teleport or connection reset. Passenger controls do not take
+driver motion ownership. Focused native tests include the original Infernus,
+Dodo, PCJ-600, Sanchez, Dinghy and Marquis; all use unchanged verified local files.
+Both owned server profiles pass strict delivery and linear velocity readback;
+angular body application is covered separately by the native physics witness.
+The explicit camera track stays intact. App SDK and physical acceptance of this
+velocity candidate are pending. Rail-constrained velocity and original retail
+impulse timing remain unsupported or unverified; this is not complete train or
+vehicle parity.
 
 Parked vehicle impact classification now separates free-flight applied forces
 from subsequent rigid-body contacts. Previously, an original Dodo definition

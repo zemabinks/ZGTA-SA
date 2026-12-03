@@ -178,7 +178,11 @@ try gravityCamera.apply(event(4,.vehiclePosition(1,SIMD3(100,200,30))),at:1)
 try gravityCamera.apply(event(5,.vehicleHeading(1,-.pi/2)),at:1)
 check(near(try gravityCamera.sample(at:1,normal:normal).pose.eye,normal.eye+SIMD3(10,0,0)),"vehicle transform interrupted the server's explicit camera track")
 check(gravityCamera.active && gravityCamera.followRevision==revisionBeforeGravity,"vehicle transform took camera follow ownership")
-rejects("invalid vehicle position"){_ = try gravityCamera.apply(event(6,.vehiclePosition(0,.zero)),at:1)}
-check(gravityCamera.sequence==5,"invalid vehicle transform consumed camera sequence")
+try gravityCamera.apply(event(6,.vehicleVelocity(angular:false,SIMD3(0.2,-0.4,0.6))),at:1)
+try gravityCamera.apply(event(7,.vehicleVelocity(angular:true,SIMD3(0.01,-0.02,0.03))),at:1)
+let movingCamera=try gravityCamera.sample(at:1,normal:normal)
+check(gravityCamera.active && gravityCamera.followRevision==revisionBeforeGravity && near(movingCamera.pose.eye,normal.eye+SIMD3(10,0,0)),"vehicle velocity interrupted the explicit camera track")
+rejects("invalid vehicle position"){_ = try gravityCamera.apply(event(8,.vehiclePosition(0,.zero)),at:1)}
+check(gravityCamera.sequence==7,"invalid vehicle transform consumed camera sequence")
 let report:[String:Any]=["status":"PASS","checks":checks,"scriptedHorizonRollDegrees":commandRolls,"rates":[15,30,60,120],"scope":"pure camera command/state/interpolation/provider and gravity codec/lifetime tests; retail timings, untimed lookAt policy and spectator offset parity unverified"]
 print(String(decoding:try JSONSerialization.data(withJSONObject:report,options:[.sortedKeys]),as:UTF8.self))

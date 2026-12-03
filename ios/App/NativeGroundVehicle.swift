@@ -881,6 +881,17 @@ final class NativeGroundVehicle {
         updatePose()
         return true
     }
+    /// RPC91 changes one world-axis velocity, not orientation, engine state or
+    /// the other velocity. Rail vehicles require their own speed policy.
+    @discardableResult func setServerVelocity(_ normalized:SIMD3<Float>,angular:Bool)->Bool {
+        let value=SwiftRapierWorld.gtaToRapier(normalized*50)
+        guard [value.x,value.y,value.z].allSatisfy(\.isFinite),trainDynamics==nil,
+              let rigid,let current=world.bodyState(rigid)else{return false}
+        let linear=angular ? current.linearVelocity:value
+        guard world.setVelocities(rigid,linear:linear,angular:angular ? value:current.angularVelocity)else{return false}
+        forwardSpeed = -Double(current.rotation.conjugate.act(linear).z)
+        updatePose();return true
+    }
     /// Original62540.tt: source damage/shape intersection plus the original
     /// centre-of-mass angular impulse. Rhino432 alone reduces blast damage.
     func applyBlast(centre:SIMD3<Float>) {

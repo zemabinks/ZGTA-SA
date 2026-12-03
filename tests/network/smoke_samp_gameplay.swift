@@ -12,6 +12,8 @@ let golden:[(UInt8,String,Int,C)]=[
  (159,"01000000803f0000004000004040",112,.vehiclePosition(1,SIMD3(1,2,3))),
  (160,"01000000b442",48,.vehicleHeading(1,-.pi/2)),
  (160,"01000000e143",48,.vehicleHeading(1,-.pi/2)),
+ (91,"000000803f0000004000004040",104,.vehicleVelocity(angular:false,SIMD3(1,2,3))),
+ (91,"010000803f0000004000004040",104,.vehicleVelocity(angular:true,SIMD3(1,2,3))),
  (157,"0000803f0000004000004040",96,.cameraPosition(SIMD3(1,2,3))),
  (158,"0000803f000000400000404002",104,.cameraLookAt(SIMD3(1,2,3),.cut)),
  (162,"",0,.cameraBehind),
@@ -30,6 +32,10 @@ for(id,bytes)in [(UInt8(15),"02"),(124,"01"),(124,"02000000"),(158,"0000803f0000
  let d=hex(bytes);check((try?NativeSAMPGameplayCommands.decode(.init(id:id,data:d,bits:d.count*8)))==nil,"Malformed typed command accepted")
 }
 check(try NativeSAMPGameplayCommands.decode(.init(id:250,data:Data(),bits:0))==nil,"Unrelated RPC swallowed")
+for bytes in ["020000803f0000004000004040","000000c07f0000004000004040","00ffff7f7f0000004000004040"] {
+ let data=hex(bytes)
+ check((try?NativeSAMPGameplayCommands.decode(.init(id:91,data:data,bits:104)))==nil,"Invalid/overflowing vehicle motion accepted")
+}
 for data in ["0000807f","000080ff","0100c07f","00004c42","00004cc2"] {
  check((try?NativeSAMPGameplayCommands.decode(.init(id:146,data:hex(data),bits:32)))==nil,"Invalid/unsupported gravity accepted or clamped")
 }
@@ -150,6 +156,9 @@ for version in [NativeSAMPProtocol.Version.v037,.dl] {
  try rpc(160){$0.integer(1,size:2);$0.float(450)}
  check(c.vehicles[1]?.heading == -.pi/2 && c.vehicles[1]?.pitch==0 && c.vehicles[1]?.roll==0,"Script heading did not wrap degrees and clear bank")
  check(commands.last == .vehicleHeading(1,-.pi/2) && n.players["17"]?.heading == -.pi/2,"Driver/vehicle heading command diverged")
+ try rpc(91){$0.integer(0,size:1);$0.vector(SIMD3(0.2,-0.4,0.6))}
+ check(commands.last == .vehicleVelocity(angular:false,SIMD3(0.2,-0.4,0.6)) && footTeleports==0,
+       "Vehicle motion was dropped, scaled early or retargeted to the pedestrian")
  let count=commands.count
  try rpc(159){$0.integer(1234,size:2);$0.vector(.zero)}
  check(commands.count==count && c.vehicles.count==1,"Unknown vehicle command fabricated an entity or event")

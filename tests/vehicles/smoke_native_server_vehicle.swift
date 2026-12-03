@@ -57,6 +57,20 @@ import simd
         let frozen=faced
         check(!owner.setServerPosition(SIMD3(.nan,0,0)) && !owner.setServerHeading(.infinity),"Nonfinite server pose was admitted")
         check(owner.world.bodyState(body)!.position==frozen.position,"Rejected server pose partly changed the physical body")
+        let move=SIMD3<Float>(0.2,-0.4,0.6),spin=SIMD3<Float>(0.01,-0.02,0.03)
+        check(owner.setServerVelocity(move,angular:false),"Valid server movement was rejected")
+        let moved=owner.world.bodyState(body)!
+        check(simd_distance(moved.linearVelocity,SIMD3(10,30,20))<0.00001 && moved.angularVelocity==frozen.angularVelocity,
+              "Server velocity lost world axes, 50-Hz units or angular momentum")
+        check(owner.setServerVelocity(spin,angular:true),"Valid server angular movement was rejected")
+        let spun=owner.world.bodyState(body)!
+        check(simd_distance(spun.angularVelocity,SIMD3(0.5,1.5,1))<0.00001 && spun.linearVelocity==moved.linearVelocity,
+              "Angular velocity used inverse quaternion signs or replaced linear motion")
+        check(spun.position==frozen.position && spun.rotation==frozen.rotation && owner.damageController === damage && damage.state.health==health && owner.rotorTurning==blade && owner.landingGearUp==gear,
+              "Velocity changed pose, damage or existing motor state")
+        check(!owner.setServerVelocity(SIMD3(.greatestFiniteMagnitude,0,0),angular:false) && !owner.setServerVelocity(SIMD3(0,.nan,0),angular:true),
+              "Nonfinite/overflowing server velocity was admitted")
+        check(owner.world.bodyState(body)!.linearVelocity==spun.linearVelocity,"Rejected velocity partly mutated a live body")
         if contactControl {
             _=owner.setServerPosition(root);input.engineRunning=false;input.throttle=0
             owner.update(delta:1/60,input:input,currentCell:"")
@@ -92,6 +106,22 @@ import simd
         }
         projection.driving=false
         check(projection.legacyVehicleQuaternion==nil,"Non-driver emitted an owned wire pose")
+        projection.driving=true;projection.isPassenger=true
+        let passengerVelocity=owner.world.bodyState(body)!.linearVelocity
+        projection.receiveLegacyVehicleVelocity(move,angular:false)
+        check(owner.world.bodyState(body)!.linearVelocity==passengerVelocity && projection.pendingLegacyVehicleMotion==nil,
+              "Passenger took server driver velocity ownership")
+        projection.isPassenger=false;owner.exit()
+        projection.receiveLegacyVehicleVelocity(move,angular:false)
+        projection.receiveLegacyVehicleVelocity(spin,angular:true)
+        check(projection.pendingLegacyVehicleMotion?.id=="1","Delayed geometry discarded server motion")
+        check(owner.enter(model:String(model),modelPosition:root,heading:0),"Delayed original geometry re-entry failed")
+        projection.applyLegacyVehicleMotion()
+        check(simd_distance(owner.nativeLinearVelocity,move*50)<0.00001 && simd_distance(owner.nativeAngularVelocity,spin*50)<0.00001 && projection.pendingLegacyVehicleMotion==nil,
+              "Ready geometry lost or double-scaled pending server motion")
+        owner.exit();projection.receiveLegacyVehicleVelocity(move,angular:false);projection.currentVehicleID="2"
+        projection.applyLegacyVehicleMotion()
+        check(projection.pendingLegacyVehicleMotion==nil,"Old vehicle motion crossed a replacement driver identity")
         owner.exit();print("PASS server physics model \(model), \(definition.configuration.kind)")
     }
     static func main()throws {
@@ -100,12 +130,17 @@ import simd
         if CommandLine.arguments.count>1 {
             let root=URL(fileURLWithPath:CommandLine.arguments[1]),table=try Data(contentsOf:root.appendingPathComponent("handling.cfg"))
             let ide=try Data(contentsOf:root.appendingPathComponent("vehicles.ide"))
-            for (id,name,key) in [(411,"infernus","INFERNUS"),(593,"dodo","DODO"),(461,"pcj600","BIKE"),(468,"sanchez","DIRTBIKE")] {
+            var models=[(411,"infernus","INFERNUS"),(593,"dodo","DODO"),(461,"pcj600","BIKE"),(468,"sanchez","DIRTBIKE")]
+            for entry in [(473,"dinghy","DINGHY"),(484,"marquis","MARQUIS")] {
+                if FileManager.default.fileExists(atPath:root.appendingPathComponent(entry.1+".dff").path){models.append(entry)}
+            }
+            for (id,name,key) in models {
                 let handling=try NativeOriginalVehicleHandling(table:table,identifier:key)
                 let bicycle=[461,468].contains(id) ? try NativeOriginalVehicleHandling.bicycleParameters(table:table,identifier:key):nil
                 let flight=id==593 ? try NativeOriginalVehicleHandling.flightParameters(table:table,identifier:key):nil
+                let boat=[473,484].contains(id) ? try NativeOriginalVehicleHandling.boatParameters(table:table,identifier:key):nil
                 let row=try NativeOriginalCarPhysics.make(ide:ide,dff:Data(contentsOf:root.appendingPathComponent(name+".dff")),handling:handling,
-                    modelID:id,bicycleParameters:bicycle,flightParameters:flight)
+                    modelID:id,bicycleParameters:bicycle,boatParameters:boat,flightParameters:flight)
                 run(NativeGroundVehicle.Definition(row)!,model:id)
             }
         }

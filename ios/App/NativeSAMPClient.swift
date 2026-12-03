@@ -449,6 +449,8 @@ final class NativeSAMPClient {
             switch command{case .controllable(let enabled):controllable=enabled
             case .spectating(let enabled):spectating=enabled
             case .gravity(let value):gravity=value
+            case .vehicleVelocity(let angular,let value):
+                if !angular,var queued=lastQueuedCar {queued.velocity=value;lastQueuedCar=queued}
             case .vehiclePosition(let id,let point):
                 guard var vehicle=vehicles[id]else{return}
                 vehicle.position=point;vehicle.hasDriverPose=false;vehicles[id]=vehicle

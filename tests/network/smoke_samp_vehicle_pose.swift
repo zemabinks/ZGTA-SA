@@ -36,9 +36,9 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
         guard let value=game.orderedVehicles.first(where:{$0.code.hasPrefix("411.")})else{throw PoseFailure.failed("Missing original-class stock vehicle")}
         return value
     }
-    func drive(_ vehicle:RemoteVehicle,_ rotation:SIMD4<Float>) {
+    func drive(_ vehicle:RemoteVehicle,_ rotation:SIMD4<Float>,velocity:SIMD3<Float> = .zero) {
         game.sendPosition(vehicle.position,heading:vehicle.heading,moving:false,running:false,vehicle:vehicle,
-            speed:0,velocity:.zero,legacyRotation:rotation)
+            speed:0,velocity:velocity,legacyRotation:rotation)
     }
     func readback(_ root:SIMD3<Float>,angle:Float)throws->[Float] {
         for _ in 0..<4 {
@@ -66,6 +66,21 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
     try require(abs(NativeSAMPProtocol.nativeAngles(rotation).heading+Float.pi/2)<0.00001,"Queued local driver retained old quaternion")
     let after=Date().addingTimeInterval(0.4);while Date()<after{drive(warped,rotation);tick()}
     let drivenRead=try readback(root,angle:90)
+    let velocity=SIMD3<Float>(0.2,-0.4,0.6),spin=SIMD3<Float>(0.01,-0.02,0.03)
+    game.sendChat("/pose_velocity")
+    try wait(6,{commands.contains(.vehicleVelocity(angular:false,velocity))})
+    try require(wire.lastQueuedCar?.velocity==velocity,"Server motion did not correct the queued driver velocity")
+    game.sendChat("/pose_spin")
+    try wait(6,{commands.contains(.vehicleVelocity(angular:true,spin))})
+    try require(wire.lastQueuedCar?.velocity==velocity,"Angular server motion replaced the queued linear velocity")
+    let movingEnd=Date().addingTimeInterval(0.4)
+    while Date()<movingEnd{drive(warped,rotation,velocity:velocity*50);tick()}
+    game.sendChat("/pose_motion")
+    try wait(6,{game.chatMessages.contains{line in
+        guard line.contains("ZGTA_VELOCITY_READ "+nickname+" ")else{return false}
+        let values=line.components(separatedBy:"ZGTA_VELOCITY_READ "+nickname+" ").last!.split(separator:" ").compactMap{Float($0)}
+        return values.count==3 && simd_distance(SIMD3(values[0],values[1],values[2]),velocity)<0.0001
+    }})
     game.sendExit(point,parked:warped.position,heading:warped.heading,pitch:0,roll:0,vehicle:warped,vehicleHealth:1000)
     try require(wire.lastQueuedCar==nil,"Actual driver exit retained the old pose owner")
     let settled=Date().addingTimeInterval(0.3);while Date()<settled{tick()}
@@ -88,7 +103,8 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
         footAngles.append(angle)
     }
     return ["profile":profile,"nickname":nickname,"driverRoot":Array(drivenRead),"parkedRoot":Array(parkedRead),
-        "driverQueueCorrected":true,"nativeOriginOnce":true,"footOwnerPreserved":true,"footAngles":footAngles]
+        "driverQueueCorrected":true,"nativeOriginOnce":true,"footOwnerPreserved":true,"footAngles":footAngles,
+        "linearVelocityReadback":[velocity.x,velocity.y,velocity.z],"angularVelocityDelivered":true]
 }
 do {
     for version in [NativeSAMPProtocol.Version.v037,.dl]{cases.append(try exercise(version))}
