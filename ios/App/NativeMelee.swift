@@ -191,6 +191,7 @@ extension NativeMeleeDefinitions {
         struct Weapon {
             let id: Int, slot: Int
             let name, model: String
+            var flags: UInt32 = 0
             let definition: Definition
             fileprivate let combo, movingCombo, groundCombo: OriginalCombo
 
@@ -221,7 +222,8 @@ extension NativeMeleeDefinitions {
                 return .init(id: id, style: id == 15 ? nil : binding.style, loop: swings[0].loop, crouched: swings[0].loop,
                     twin: false, arm: false, reloads: false, through: true, clips: clips,
                     swings: swings, moving: moving, ground: ground,
-                    guardAt: combo.guardStart / 30, guardTo: guardTo, use: "melee", aims: false)
+                    guardAt: combo.guardStart / 30, guardTo: guardTo,
+                    flags: ["canAim": flags & 1 != 0, "heavy": flags & 0x200 != 0], use: "melee", aims: false)
             }
         }
         let weapons: [Int: Weapon]
@@ -241,6 +243,8 @@ extension NativeMeleeDefinitions {
                 guard row.count == 12, let sourceModel = Int(row[5]) else { throw invalid }
                 let id = sourceModel == -1 && row[1] == "UNARMED" ? 0 : Self.modelIDs[sourceModel]
                 guard let id, id == 0 || installed.contains(id) else { continue }
+                let rawFlags = row[10].lowercased()
+                guard let flags = UInt32(rawFlags.hasPrefix("0x") ? String(rawFlags.dropFirst(2)) : rawFlags, radix: 16) else { throw invalid }
                 guard result[id] == nil, let slot = Int(row[7]), (0..<13).contains(slot),
                       let source = combos[row[8] == "UNARMED" ? "UNARMED_1" : String(row[8])] else { throw invalid }
                 let combo = try OriginalCombo(source)
@@ -250,7 +254,7 @@ extension NativeMeleeDefinitions {
                     combo: .init(group: combo.group, attacks: combo.attacks, flags: String(combo.flags, radix: 16)),
                     moving: moving.moving, ground: ground.ground)
                 result[id] = .init(id: id, slot: slot, name: row[1].split(separator: "_").map { $0.capitalized }.joined(separator: " "),
-                    model: Self.modelNames[id] ?? "", definition: definition, combo: combo, movingCombo: moving, groundCombo: ground)
+                    model: Self.modelNames[id] ?? "", flags: flags, definition: definition, combo: combo, movingCombo: moving, groundCombo: ground)
             }
             guard result[0] != nil, installed.intersection(Self.modelNames.keys).isSubset(of: result.keys) else { throw invalid }
             weapons = result
@@ -427,6 +431,9 @@ final class NativeMeleeStyleController {
     func candidate(definition ordinary:NativeMeleeDefinitions.Definition,profile:NativeFootWeaponAnimation,alternate:Bool)->Choice? {
         guard ordinary.id==profile.id,profile.use=="melee"else{return nil}
         if !alternate{return .init(definition:ordinary,animation:profile)}
+        // PC secondary input falls back to the ordinary strike for a heavy
+        // weapon. Keep inventory and accepted animation identity unchanged.
+        if profile.flags?["heavy"] == true {return .init(definition:ordinary,animation:profile)}
         guard ordinary.id==0 || ordinary.id==1 else{return nil}
         if requestedStyle==4 {
             var value=profile;value.meleeStyle=4
@@ -434,7 +441,7 @@ final class NativeMeleeStyleController {
         }
         guard let source=admitted[Int(requestedStyle)]else{return nil}
         let d=source.definition
-        var animation=source.animation;animation.id=ordinary.id
+        var animation=source.animation;animation.id=ordinary.id;animation.flags=profile.flags
         var blocks=d.blocks
         // The archived browser profile retains the ordinary unarmed guard
         // for seven-slot kick/elbow groups. Those groups have no guard slots

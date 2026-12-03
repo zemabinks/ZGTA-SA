@@ -22,7 +22,7 @@ func row(_ flags: String, group: String = "flame", end: Int = 18) -> Data {
     // All tuning and marker values in this authored row are invented.
     Data("$ TEST_HEAVY INSTANT_HIT 30 40 362 -1 7 \(group) 40 20 0.4 0 0.2 1 0 0.8 0.7 9 \(end) 10 9 \(end) 10 24 \(flags)\n".utf8)
 }
-for flags: UInt32 in [0, 2, 4, 0x10, 0x20, 0x200, 0x238, 0x1038] {
+for flags: UInt32 in [0, 2, 4, 0x10, 0x20, 0x200, 0x238, 0x1038, 0x2000, 0x2238] {
     let rows = try NativeISOWeaponModels.decodeFirearms(row(String(flags,radix:16)), installed:[38])
     let binder = Binding(["flame/flame_fire": 1])
     binder.installOriginalFirearmAnimations(rows)
@@ -36,6 +36,8 @@ for flags: UInt32 in [0, 2, 4, 0x10, 0x20, 0x200, 0x238, 0x1038] {
     require(profile.clip("reload") == nil, "No fabricated reload")
     require(profile.flags?["arm"] == (flags & 2 != 0), "Arm flag")
     require(profile.flags?["heavy"] == (flags & 0x200 != 0), "Heavy flag")
+    require(profile.flags?["crouchFire"] == (flags & 0x2000 != 0), "Crouch capability flag")
+    require(profile.forbidsOriginalCrouch == (flags & 0x2000 == 0), "Original firearm crouch admission")
     require(profile.flags?["moveAim"] == (flags & 0x10 != 0), "Move-aim gate")
     require(profile.flags?["moveFire"] == (flags & 0x20 != 0), "Move-fire gate")
     require(profile.requiresAim == (flags & 4 != 0), "Sight flag")
@@ -106,6 +108,8 @@ if CommandLine.arguments.count > 1 {
     require(gun.name == "Minigun" && gun.slot == 7 && gun.capacity == 500 && gun.damage == 140, "Owner original minigun data")
     require(gun.loopFrames == SIMD3(11,12,11) && abs(gun.interval - 1.0/30) < 1e-9, "Original minigun loop")
     require(binder.footWeaponDefinitions[38]!.flags?["heavy"] == true, "Original heavy locomotion gate")
+    require(binder.footWeaponDefinitions[38]!.forbidsOriginalCrouch, "Original minigun crouch restriction")
+    require(!binder.footWeaponDefinitions[22]!.forbidsOriginalCrouch, "Original pistol crouch capability")
     for (id, variants) in owned {
         for level in [0, 39, 40, 199, 200, 499, 500, 998, 999] {
             let row = NativeISOWeaponModels.Firearm.playerProfile(in:variants,levels:Array(repeating:UInt16(level),count:11))

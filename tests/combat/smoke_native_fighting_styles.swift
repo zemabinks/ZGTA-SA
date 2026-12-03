@@ -7,7 +7,13 @@ let rawMelee=try Data(contentsOf:owned.appendingPathComponent("melee.dat"))
 let weapons=try NativeMeleeDefinitions.OriginalWeapons(weaponData:Data(contentsOf:owned.appendingPathComponent("weapon.dat")),meleeData:rawMelee,installed:[1])
 let styles=try NativeMeleeDefinitions.OriginalFightingStyles(meleeData:rawMelee)
 let profiles=weapons.weapons.compactMapValues{$0.animation(duration:library.duration(of:))}
-struct Flight {var on=false}
+struct Flight {var on=false,worn=false,chuting=false}
+struct SwimBoundary {var on=false}
+struct CharacterBoundary {
+    struct State {var feet=SIMD3<Float>.zero}
+    var state=State()
+    func hasJumpClearance(feet:SIMD3<Float>)->Bool {false}
+}
 final class Owner {
     // ACTUAL_CONNECTION_ID
     var footWeaponDefinitions=profiles,meleeDefinitions:NativeMeleeDefinitions?=NativeMeleeDefinitions(original:weapons.weapons)
@@ -18,6 +24,10 @@ final class Owner {
     var equippedWeapon=0,health=100,driving=false,swimming=false,climb:Int?,personalFlight=Flight()
     var weaponReady=true,weaponReloading=false,weaponTriggerHeld=false,meleeGuardHeld=false,meleeBlockHeld=false
     var meleeClock=0.0,manualAnimation=false,footLaunchRemaining:Double?,actorHeading:Float=0
+    var usesClassicPlayerMovement=true,crouching=false,characterActive=false,pendingClimbPull=false,pendingSwimJump=false
+    var verticalSpeed=0.0,pendingNativeJump=0.0
+    var character:CharacterBoundary?
+    var swimController=SwimBoundary(),pendingDive=false
     var onMeleeGroundTarget:((NativeMeleeProbe)->Bool)?,onMeleeSwing:((Int)->Void)?
     init(){meleeStyles.install(styles,duration:library.duration(of:))}
     func prepareFootAnimation(){}
@@ -135,4 +145,49 @@ for hz in [15,30,60,120] {
     let original=travel(original:true),browser=travel(original:false)
     check(original>0 && original<browser,"PC fighter easing did not affect original-clip root movement")
 }
-print("PASS \(checks) real-original-resource local/remote style, guard movement, marker, identity and input checks at15/30/60/120Hz")
+let allMelee=try NativeMeleeDefinitions.OriginalWeapons(weaponData:Data(contentsOf:owned.appendingPathComponent("weapon.dat")),meleeData:rawMelee,installed:Set(1...15))
+check(allMelee.weapons.count==16,"Original melee model/weapon admission changed")
+let chainsaw=allMelee.weapons[9]!.animation(duration:library.duration(of:))!
+check(chainsaw.flags?["heavy"]==true && profiles[0]!.flags?["heavy"]==false,"Original chainsaw heavy bit was not retained")
+for original in [true,false] {
+    let owner=Owner();owner.usesClassicPlayerMovement=original
+    owner.equippedWeapon=9;owner.footWeaponDefinitions[9]=chainsaw;owner.footAnimator!.arm(chainsaw)
+    owner.jump()
+    check((owner.footLaunchRemaining==nil)==original,"Heavy ground-jump policy changed the wrong runtime")
+}
+let heavy=Owner();heavy.equippedWeapon=9;heavy.footWeaponDefinitions[9]=chainsaw;heavy.footAnimator!.arm(chainsaw)
+heavy.crouching=true;heavy.jump()
+check(!heavy.crouching && heavy.footLaunchRemaining==nil,"Heavy jump input did not stand up from crouch")
+heavy.climb=1;heavy.jump();check(heavy.pendingClimbPull,"Heavy flag stole an existing climb control")
+heavy.climb=nil;heavy.swimming=true;heavy.jump();check(heavy.pendingSwimJump,"Heavy flag stole a swimming control")
+heavy.swimming=false;heavy.personalFlight.worn=true;heavy.jump();check(heavy.footLaunchRemaining==nil,"Flight input entered the ground-jump task")
+let light=Owner();light.footAnimator!.arm(profiles[0]);light.jump()
+check(light.footLaunchRemaining != nil,"Ordinary original unarmed jump was rejected")
+let reflagged=Owner();var lightSaw=chainsaw;lightSaw.flags?["heavy"]=false
+reflagged.equippedWeapon=9;reflagged.footWeaponDefinitions[9]=lightSaw;reflagged.footAnimator!.arm(lightSaw);reflagged.jump()
+check(reflagged.footLaunchRemaining != nil,"Jump restriction followed a weapon ID instead of the admitted flag")
+for original in [true,false] {
+    let owner=Owner();owner.usesClassicPlayerMovement=original
+    var noDuck=chainsaw;noDuck.id=38;noDuck.use="gun";noDuck.flags=["heavy":true,"crouchFire":false]
+    owner.equippedWeapon=38;owner.footWeaponDefinitions[38]=noDuck;owner.footAnimator!.arm(noDuck)
+    owner.toggleCrouch()
+    check(owner.crouching == !original,"Known firearm crouch flag changed the wrong runtime")
+    owner.crouching=true;_ = owner.step(1/60)
+    check(owner.crouching == !original,"Weapon replacement retained an ineligible original crouch")
+    owner.swimController.on=true;owner.toggleCrouch();check(owner.pendingDive,"Crouch weapon gate stole the swimming dive control")
+}
+let duck=Owner();duck.toggleCrouch();check(duck.crouching,"Ordinary melee crouch was rejected")
+var spray=chainsaw;spray.id=41;spray.use="gun";spray.flags=["crouchFire":false]
+check(!spray.forbidsOriginalCrouch,"The original spray-can crouch exception was lost")
+for hz in [15,30,60,120] {
+    let saw=Owner();saw.equippedWeapon=9;saw.footWeaponDefinitions[9]=chainsaw
+    saw.meleeDefinitions=NativeMeleeDefinitions(original:allMelee.weapons);saw.setNativeFightingStyle(7)
+    check(saw.requestFootMeleeAttack(alternate:true),"Original heavy secondary input was rejected")
+    var markers=0,seen=false
+    for _ in 0..<hz*3 {
+        let frame=saw.step(1/Double(hz));markers+=frame.shots.count
+        seen = seen || frame.blends.contains{$0.clip==chainsaw.swings![0].clip}
+    }
+    check(saw.activeStyle==nil && saw.footAnimator!.armedWith==9 && seen && markers>0,"Heavy secondary selected a fighting style or lost its original strike marker")
+}
+print("PASS \(checks) real-original-resource local/remote style, guard movement, heavy jump, marker, identity and input checks at15/30/60/120Hz")

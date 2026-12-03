@@ -3251,6 +3251,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     moveSpeed: row.moveSpeed, breakout: Double(row.breakoutFrame) / 30,
                     clips: clips.mapValues(Optional.some), flags: ["firstPerson": row.firstPerson,
                         "arm": row.flags & 0x0002 != 0, "heavy": row.flags & 0x0200 != 0,
+                        "crouchFire": row.flags & 0x2000 != 0,
                         "moveAim": row.flags & 0x0010 != 0, "moveFire": row.flags & 0x0020 != 0],
                     use: "gun", aims: row.supportsAim)
             }
@@ -3880,6 +3881,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if let footAnimator {
             guard !footAnimator.busy,!footAnimator.stunned,!footAnimator.swinging,footLaunchRemaining == nil else { return }
             if crouching { crouching = false; return }
+        }
+        // The PC foot task forbids starting a jump with a heavy weapon.
+        // Jump still stands up from crouch, and existing climb/water/flight
+        // tasks above keep their own controls. Browser mode retains its rule.
+        guard !usesClassicPlayerMovement || footWeaponDefinitions[equippedWeapon]?.flags?["heavy"] != true else { return }
+        if let footAnimator {
             footLaunchRemaining = footAnimator.launch()
             return
         }
@@ -3895,7 +3902,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if climb != nil {return}
         if personalFlight.worn || personalFlight.chuting {return}
         if swimController.on { pendingDive = true }
-        else { crouching.toggle() }
+        else if !usesClassicPlayerMovement || crouching || footWeaponDefinitions[equippedWeapon]?.forbidsOriginalCrouch != true { crouching.toggle() }
     }
 
     func waterSurface(at point: SIMD3<Float>) -> (height: Float,normal: SIMD3<Float>)? {
@@ -4107,6 +4114,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if health>0 {footDeathKind=nil;pendingFootHit=nil}
         headingContinuity.resumeFoot(facing:Double(actorHeading),locomotion:footLocomotion)
         let definition = activeFootWeaponProfile
+        if usesClassicPlayerMovement,definition?.forbidsOriginalCrouch == true {crouching=false}
         animator.arm(definition)
         if health <= 0 && !animator.dead { animator.die(footDeathKind ?? "koFront") }
         else if health > 0 && animator.dead { animator.revive() }

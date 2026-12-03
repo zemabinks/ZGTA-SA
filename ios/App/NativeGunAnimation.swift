@@ -39,6 +39,9 @@ struct NativeFootWeaponAnimation: Decodable {
     /// input task requires an aimed sight before starting a shot; this is not
     /// a replacement for the separate camera/sight renderer.
     var requiresAim: Bool { flags?["firstPerson"] == true }
+    /// Only a known original firearm flag can deny crouching here. Melee,
+    /// utility and the spray-can exception retain their own eligibility.
+    var forbidsOriginalCrouch: Bool { use == "gun" && id != 41 && flags?["crouchFire"] == false }
     func clip(_ name: String) -> String? { clips?[name] ?? nil }
     static func load(data: Data) throws -> [Int: NativeFootWeaponAnimation] {
         struct Document: Decodable { let weapons: [NativeFootWeaponAnimation] }

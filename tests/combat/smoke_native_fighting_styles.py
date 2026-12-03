@@ -41,7 +41,8 @@ def main():
     required=block(avatar,'    private static let requiredActivityClips:').replace('private ','')+'()'
     source+='\nenum ActivityRequirements {\n'+park+required+'\n}\n'
     renderer=(ROOT/'ios/App/NativeWorldRenderer.swift').read_text()
-    markers=['var nativeFootPoseClip:','private var activeFootWeaponProfile:','private var activeMeleeDefinition:','var hasNativeFootMeleeTiming:','var canNativeFootMeleeTarget:','var canNativeFootMeleeGuard:','var canNativeFootMeleeAlternate:','func setNativeFightingStyle(','@discardableResult func requestFootMeleeAttack(','private func meleeControls(','private func advanceMelee(']
+    markers=['func jump(','var nativeFootPoseClip:','private var activeFootWeaponProfile:','private var activeMeleeDefinition:','var hasNativeFootMeleeTiming:','var canNativeFootMeleeTarget:','var canNativeFootMeleeGuard:','var canNativeFootMeleeAlternate:','func setNativeFightingStyle(','@discardableResult func requestFootMeleeAttack(','private func meleeControls(','private func advanceMelee(']
+    markers.append('func toggleCrouch(')
     methods='\n'.join(block(renderer,m)for m in markers)
     identity=block(renderer,'    var legacyLocalPlayerID:')
     motion=block(renderer,'private func footMotion(')

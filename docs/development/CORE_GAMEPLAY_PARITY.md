@@ -246,7 +246,27 @@ release and task ownership; original guard-clip root travel is checked separatel
 This establishes a source-guided movement correction, not complete retail fighter
 targeting, task transitions or root-motion parity. The supplementary fixed
 [PC fighter reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimplePlayerOnFoot.cpp)
-supplies the axis rate. Live hardware acceptance of this correction is pending.
+supplies the axis rate. Build 422 subsequently passed normal touch guarded
+movement, direction reversal and release on iPhone 12 Pro against both owned
+protocol profiles. The server observed both targeted movement directions and
+the native actor stopped after release. Both SDKs passed; the same 542 original/
+save metadata entries and four preference hashes were preserved. No ISO import
+or asset server was used. Exact movement timing against retail remains open.
+
+The following weapon audit found that original melee weapon flags were being
+discarded. They now reach animation/gameplay admission, including the original
+chainsaw's heavy flag. Heavy weapons cannot start a classic ground jump; crouch
+stand-up and existing climb, swim and flight controls keep their own behavior.
+Heavy secondary input retains the ordinary strike, as specified by the
+[PC foot-task reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimplePlayerOnFoot.cpp).
+The original firearm crouch flag also reaches the runtime. A known unsupported
+firearm, including the minigun, cannot enter crouch and retires an existing
+crouch after weapon replacement. The
+[weapon flag reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/WeaponInfo.h)
+and [duck eligibility reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimpleDuck.cpp)
+establish those rules. The player movement-state restriction on entering crouch
+and exact retail task transitions remain separate gaps. Original resource and
+literal renderer jump/crouch/secondary checks pass; hardware acceptance is pending.
 
 
 

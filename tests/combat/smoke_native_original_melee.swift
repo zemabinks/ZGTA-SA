@@ -21,7 +21,7 @@ let tables = combo("UNARMED_1", "melee_1", "0x60f") + combo("BBALLBAT", "bbbat_1
 let sourceRows = [("UNARMED", -1, 0, "UNARMED"), ("BRASSKNUCKLE",331,0,"UNARMED"),
                   ("BASEBALLBAT",336,1,"BBALLBAT"), ("KNIFE",335,1,"KNIFE"), ("KATANA",339,1,"SWORD"),
                   ("DILDO1",321,10,"DILDO"), ("FLOWERS",325,10,"FLOWERS"), ("CHAINSAW",341,1,"CHAINSAW")]
-let weapons = sourceRows.map { "£ \($0.0) MELEE 12 2.125 \($0.1) -1 \($0.2) \($0.3) 1 1 null" }.joined(separator:"\n")
+let weapons = sourceRows.map { "£ \($0.0) MELEE 12 2.125 \($0.1) -1 \($0.2) \($0.3) 1 \($0.0 == "CHAINSAW" ? "201" : "1") null" }.joined(separator:"\n")
 func latin(_ text: String) -> Data { text.data(using:.isoLatin1)! }
 func parse(_ weapon: String = weapons, _ melee: String = tables, _ installed: Set<Int> = [1,4,5,8,9,10,14]) throws -> NativeMeleeDefinitions.OriginalWeapons {
     try .init(weaponData:latin(weapon),meleeData:latin(melee),installed:installed)
@@ -43,6 +43,8 @@ for (id, weapon) in original.weapons {
         precondition(candidate?.moving?.clip == "chainsaw/csaw_part" && !weapon.definition.blocks)
     }
     let animation = candidate!
+    precondition(weapon.flags == (id == 9 ? 0x201 : 1))
+    precondition(animation.flags?["canAim"] == true && animation.flags?["heavy"] == (id == 9),"Original weapon flags were lost before gameplay admission")
     precondition(weapon.definition.compatible(animation,duration:{_ in 1.5}))
     precondition(animation.swings!.count == (id == 14 ? 1 : 3))
     precondition(animation.swings!.last!.loop.end <= 1.5, "Chain marker exceeded the actual source clip")
@@ -81,6 +83,11 @@ rejected(weapons,tables.replacingOccurrences(of:"ABLOCK 4.25 103.25",with:"ABLOC
 rejected(weapons,tables.replacingOccurrences(of:"END_COMBO",with:""))
 rejected(weapons,tables + String(repeating:"#",count:65536))
 rejected(weapons,tables + "\0")
+for invalid in ["nohex","-1","100000000","0x"] {
+    rejected(weapons.replacingOccurrences(of:"CHAINSAW 1 201 null",with:"CHAINSAW 1 \(invalid) null"))
+}
+let prefixedFlags=try parse(weapons.replacingOccurrences(of:"CHAINSAW 1 201 null",with:"CHAINSAW 1 0X201 null"))
+precondition(prefixedFlags.weapons[9]!.flags==0x201)
 let inventory = NativeOriginalWorldArsenal(definitions:original.weapons.values.filter{$0.id != 0}.map {
     .init(id:$0.id,slot:$0.slot,capacity:0,kind:"MELEE",wait:0,reload:0)
 })
@@ -132,6 +139,9 @@ precondition(!unavailableGuard.definition.blocks && unavailableGuard.animation.c
 
 selection.setStyle(255)
 precondition(selection.candidate(definition:ordinary.definition,profile:ordinaryAnimation,alternate:true)==nil)
+let saw=original.weapons[9]!,sawProfile=saw.animation{_ in 1.5}!
+let sawAlternate=selection.candidate(definition:saw.definition,profile:sawProfile,alternate:true)!
+precondition(sawAlternate.animation.id==9 && sawAlternate.animation.meleeStyle==nil && sawAlternate.definition.combo.group==saw.definition.combo.group,"Heavy secondary did not retain the ordinary strike")
 let bat=original.weapons[5]!
 precondition(selection.candidate(definition:bat.definition,profile:bat.animation{_ in 1.5}!,alternate:true)==nil)
 selection.reset();precondition(selection.requestedStyle==4)
