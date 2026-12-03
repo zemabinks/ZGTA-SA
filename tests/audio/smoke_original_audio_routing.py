@@ -55,7 +55,14 @@ enum InstalledRouteWitness {
             ownedInputUsed=bool(args.owned_executable),privatePayloadSHA256=payload_hash,
             limits=['Actual native parser/converter with authored malformed files and optional owned original data.',
                     'Does not execute the PC image or establish retail audio mixing, timing or physical phone acceptance.'])
-        (out/'report.json').write_text(json.dumps(report,indent=2)+'\n')
+        reports = out/'reports'
+        reports.mkdir(exist_ok=True)
+        identity = hashlib.sha256(json.dumps(report['sourceHashes'],sort_keys=True).encode()).hexdigest()
+        scope = 'owned' if args.owned_executable else 'authored'
+        record = json.dumps(report,indent=2)+'\n'
+        (reports/(scope+'-'+identity+'.json')).write_text(record)
+        (out/('report-'+scope+'.json')).write_text(record)
+        (out/'report.json').write_text(record)
         print(report['output'],end='');result.check_returncode();assert unchanged
 
 if __name__ == '__main__': main()

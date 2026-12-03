@@ -32,7 +32,12 @@ final class Layer {var borderWidth:Double=0,borderColor:Int=0}
 final class Button {let layer=Layer()}
 final class Text {var text=""}
 final class Weapons {var selected=22}
-struct Vehicle {let id:String,code:String;var legacyEngine:Bool?}
+struct Vehicle {
+    let id:String,code:String
+    var legacyEngine:Bool?
+    var legacySirenInstalled=false
+    var legacySiren:(value:Bool,revision:UInt64)?
+}
 final class Network {
     var legacy:Bool?
     var vehicles=[String:Vehicle]()
@@ -147,6 +152,20 @@ if expectedHistorical {
     h.performBinding(.pause);check(h.events==[.pause],"historical direct-dispatch test hides the polling defect")
     print("Historical controller navigation negative PASS \(checks)")
 }else{
+    do {
+        let (h, _) = setup()
+        h.currentVehicle=Vehicle(id:"signal",code:"411.0",legacySiren:(false,1))
+        h.context=NativeGameBindings.Context(mode:.vehicle("car"))
+        h.network.vehicles["signal"]=Vehicle(id:"signal",code:"411.0",legacySirenInstalled:true,legacySiren:(true,2))
+        check(h.poll().siren,"Controller polling ignored the fresh network signal in favor of its stale boarding snapshot")
+        h.network.vehicles["signal"]?.legacySiren=(false,3)
+        check(!h.poll().siren,"Explicit server OFF did not reach actual controller polling")
+        h.hornPressed=true;_ = h.poll(milliseconds:10)
+        h.hornPressed=false
+        check(h.poll(milliseconds:70).siren,"Added-siren civilian vehicle did not receive normal horn input")
+        h.network.vehicles["signal"]?.legacySiren=(false,4)
+        check(!h.poll(milliseconds:80).siren,"Repeated OFF was lost after a local signal toggle")
+    }
     do {
         let (h, pad) = setup()
         pad.leftThumbstick.yAxis.value = 0.8

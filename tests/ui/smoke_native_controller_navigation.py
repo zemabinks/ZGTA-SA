@@ -43,7 +43,8 @@ def main():
     block_start=vc.index('        // Opening a panel from a controller',gate_end)
     block_end=vc.index('        // Pad jump edges',block_start)
     blocked=vc[block_start:block_end]
-    horn_start=vc.index('        let hornState=audio.vehicleHornInput',block_end)
+    horn_start=vc.find('        let hornVehicle=',block_end)
+    if horn_start < 0:horn_start=vc.index('        let hornState=audio.vehicleHornInput',block_end)
     horn_end=vc.index('\n',vc.index('        lastAttackButton = gamepadAttacking',horn_start))
     fight_start=vc.index('        let canFight = acceptsInput',horn_end)
     fight_end=vc.index('\n',vc.index('        renderer?.weaponTriggerHeld = canFight',fight_start))
