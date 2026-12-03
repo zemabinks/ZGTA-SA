@@ -181,8 +181,11 @@ final class NativeParticleEffects {
         }
     }
     private func emit(_ emitter:Emitter,at position:V,time:Double,delta:Double,velocity:V,scale:Double,tint:V,turn:simd_quatd?,extra:Extra?) {
-        let infos=emitter.infos,count=Int(floor(emitter.value("emrate","rate",time)*scale*delta+random()))
-        guard count>0 else{return}
+        let infos = emitter.infos
+        let requested = floor(emitter.value("emrate", "rate", time) * scale * delta + random())
+        guard requested.isFinite, requested > 0 else { return }
+        // A single burst cannot display more particles than its ring holds.
+        let count = Int(min(requested, emitter.flat ? 96 : 1024))
         for _ in 0..<count {
             var at=position
             let size=infos["emsize"]

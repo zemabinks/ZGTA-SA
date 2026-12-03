@@ -86,7 +86,8 @@ def host_inputs(whole_section, verify_physics, *, platform_directory="host"):
                                                   "NativeCJProfile", "NativeCJPedModel", "NativeISOCJInstallation"]]
     files += ["ios/App/NativeRenderWareCollision.swift"]
     if whole_section:
-        files += ["ios/App/NativeRawResourceStore.swift"]
+        files += ["ios/App/NativeRawResourceStore.swift", "native-installer/swift/NativeFXP.swift",
+                  "ios/App/NativeOriginalFXTextures.swift", "ios/App/NativeOriginalParticleResources.swift"]
         files += ["native-installer/swift/NativeOriginalZoneInitialization.swift", "native-installer/swift/NativeOriginalWeatherTables.swift", "ios/App/NativeMelee.swift", "ios/App/NativeTrainDynamics.swift"]
         files += ["native-installer/swift/NativeWorldPlacement.swift", "native-installer/swift/NativeWorldStreamIPL.swift", "ios/App/NativeOriginalPathQuery.swift", "ios/App/NativeISOGeographicSection.swift", "ios/App/NativeISOLODInstallation.swift", "ios/App/NativeISORadarInstallation.swift", "ios/App/NativeOriginalVehicleSFX.swift", "ios/App/NativeOriginalFootSFX.swift", "ios/App/NativeOriginalGameplayHUD.swift", "ios/App/NativeWorldFootprint.swift", "native-installer/swift/NativeOriginalVehicleHandling.swift", "ios/App/NativeISOVehicleInstallation.swift", "ios/App/NativeVehiclePaint.swift", "ios/App/NativeRenderWareVehicle.swift", "ios/App/NativeWorldWater.swift", "ios/App/NativeWorldEnvironment.swift", "ios/App/ServerAddress.swift", "ios/App/NativeISOWeaponModels.swift", "ios/App/NativeISOModelInstallation.swift",
                   "ios/App/NativeISORegionInstallation.swift", "ios/App/NativeISOWalkingWorldInstallation.swift"]

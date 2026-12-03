@@ -72,7 +72,8 @@ private struct NativeInstalledJetpack {
     }
 
     func encode(_ jet: NativeFlightAnimation.Jet, encoder: MTLRenderCommandEncoder, pipelines: NativeRenderWareModel.Pipelines,
-                matrix: simd_float4x4, transform: simd_float4x4, opacity: Float) throws {
+                matrix: simd_float4x4, transform: simd_float4x4, opacity: Float,
+                exhaust: (simd_float4x4) -> Void) throws {
         let poses = NativeFlightAssets.jetPose(jet, nodes: nodes)
         guard poses.count == nodes.count else { throw NativeRenderWareModel.Failure.malformed("invalid original jetpack pose") }
         for (index, draw) in mesh.plan.draws.enumerated() {
@@ -82,6 +83,7 @@ private struct NativeInstalledJetpack {
             try mesh.encode(drawIndex: index, encoder: encoder, pipelines: pipelines,
                             viewProjection: matrix, modelTransform: transform, overrides: overrides)
         }
+        NativeFlightAssets.forEachNozzle(nodes: nodes, poses: poses, parent: transform, exhaust)
     }
 }
 
@@ -278,6 +280,7 @@ final class NativeInstalledWorldSection {
         }
         return cars.isEmpty ? nil : NativeInstalledTrafficPopulation(graph: graph, tables: tables, models: cars)
     }
+    var originalParticles: NativeOriginalParticleResources.Assets? { region.originalParticles }
     var originalHUD: NativeOriginalGameplayHUD.Assets? {region.originalHUD}
     var installedFootSFX: NativeOriginalFootSFX.Library? { region.installedFootSFX }
     let installedVehicleSFX: NativeOriginalVehicleSFX.Library?
@@ -392,6 +395,7 @@ final class NativeInstalledWorldSection {
         flightCanopy = try region.weaponAssets.canopy.map { try .init(plan: $0, device: device, allowAccessory: true) }
         var warnings = cars.keys.sorted().compactMap { cars[$0]?.warning }
         if let issue=region.hudIssue {warnings.append("Original HUD unavailable: " + issue)}
+        if let issue = region.particleIssue { warnings.append("Original particles unavailable: " + issue) }
         if let issue = region.footSoundIssue { warnings.append("Original footsteps unavailable: " + issue) }
         if let issue = region.vehicleSoundIssue { warnings.append("Original vehicle audio unavailable: " + issue) }
         exteriorGeometry = try NativeInstalledWorldGeometry(region: region, device: device, pipelines: pipelines,
@@ -689,10 +693,10 @@ final class NativeInstalledWorldSection {
     }
 
     func encodeJetpack(_ jet: NativeFlightAnimation.Jet, encoder: MTLRenderCommandEncoder, matrix: simd_float4x4,
-                       transform: simd_float4x4, opacity: Float) throws -> Bool {
+                       transform: simd_float4x4, opacity: Float, exhaust: (simd_float4x4) -> Void) throws -> Bool {
         guard let installedJetpack, jet.visible else { return false }
         try installedJetpack.encode(jet, encoder: encoder, pipelines: pipelines,
-                                    matrix: matrix, transform: transform, opacity: opacity)
+                                    matrix: matrix, transform: transform, opacity: opacity, exhaust: exhaust)
         return true
     }
 }

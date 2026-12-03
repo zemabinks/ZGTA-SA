@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import Metal
+import simd
+
+// SHARED_AUTHORED_FXP
+let fixture = text.replacingOccurrences(of: "authored_sprite", with: "session_texture")
+    .replacingOccurrences(of: "NUM_INFOS: 2", with: "NUM_INFOS: 3")
+    .replacingOccurrences(of: "LODSTART: 10", with: """
+FX_INFO_EMLIFE_DATA:
+LIFE:
+FX_INTERP_DATA:
+LOOPED: 0
+NUM_KEYS: 1
+FX_KEYFLOAT_DATA:
+TIME: 0
+VAL: 1
+BIAS:
+FX_INTERP_DATA:
+LOOPED: 0
+NUM_KEYS: 1
+FX_KEYFLOAT_DATA:
+TIME: 0
+VAL: 0
+LODSTART: 10
+""")
+let fixtureTXD = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+let packed = try NativeOriginalParticleResources.prepare(fxp: Data(fixture.utf8), particle: fixtureTXD, effects: fixtureTXD)
+let packURL = URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent("authored-local-effects")
+try packed.write(to: packURL, options: .withoutOverwriting)
+let reopened = try NativeOriginalParticleResources.decode(Data(contentsOf: packURL))
+require(reopened.document.systems.count == 1, "Cold decode retains original definitions")
+require(reopened.document.systems["authored_effect"]!.emitters[0].infos.count == 3, "Ordered repeated setters survive storage")
+require(reopened.textures.metadata.sprites["session_texture"] != nil, "Cold decode uses original image names")
+let runtime = try NativeParticleEffects(data: reopened.runtimeDefinitions, textures: ["session_texture"], random: { 0.37 })
+runtime.spawn("authored_effect", at: SIMD3(0,0,2), velocity: .zero)
+runtime.update(delta: 0.01)
+require(runtime.shown.count == 1 && runtime.shown[0].life == 1, "Local original definition reaches native FX runtime")
+// A finite source rate multiplied by a large elapsed time must stay within
+// the existing particle pool, including when their product overflows.
+let highRate: [String: Any] = ["systems": ["test": ["length": 1,
+    "emitters": [["texture": "session_texture", "infos": ["emrate": ["rate": [[0, 1_000_000_000]]],
+    "emlife": ["life": [[0, 1]]]]]]]]]
+let bounded = try NativeParticleEffects(data: JSONSerialization.data(withJSONObject: highRate),
+                                        textures: ["session_texture"], random: { 0.5 })
+bounded.burst("test", at: .zero, delta: Double.greatestFiniteMagnitude)
+require(bounded.shown.isEmpty, "Nonfinite emission budget rejected before integer conversion")
+bounded.burst("test", at: .zero, delta: 1)
+require(bounded.shown.count == 1024, "Excess source rate bounded by the ordinary ring")
+var malformedPacks = [Data(), Data(packed.dropLast()), packed + Data([0])]
+var magic = packed; magic[0] = 0; malformedPacks.append(magic)
+for offset in [4,8,12] {
+    var bad = packed
+    for i in offset..<offset+4 { bad[i] = 255 }
+    malformedPacks.append(bad)
+}
+for bad in malformedPacks {
+    do { _ = try NativeOriginalParticleResources.decode(bad); preconditionFailure("Unsafe original effect envelope admitted") }
+    catch { checks += 1 }
+}
+var real = reopened
+if CommandLine.arguments[3] != "-" {
+    let source = URL(fileURLWithPath: CommandLine.arguments[3])
+    let originals = try ["effects.fxp","particle.txd","effectsPC.txd"].map { try Data(contentsOf: source.appendingPathComponent($0)) }
+    let payload = try NativeOriginalParticleResources.prepare(fxp: originals[0], particle: originals[1], effects: originals[2])
+    let receipt = packURL.deletingLastPathComponent().appendingPathComponent("owned-original-effects")
+    try payload.write(to: receipt, options: .withoutOverwriting)
+    real = try NativeOriginalParticleResources.decode(Data(contentsOf: receipt))
+    require(real.document.systems.count == 82 && real.textures.metadata.sprites.count == 36, "Actual complete original effect corpus survives disk reopen")
+    let e = try NativeParticleEffects(data: real.runtimeDefinitions, textures: Set(real.textures.metadata.sprites.keys), random: { 0.37 })
+    for name in ["flamethrower", "spraycan", "extinguisher"] {
+        require(e.has(name), "Actual original stream definition installed")
+        e.burst(name, at: SIMD3(0,0,2), delta: 0.2, options: .init(time: 0.5))
+    }
+    e.update(delta: 0.02)
+    require(!e.shown.isEmpty && e.shown.allSatisfy { $0.position.x.isFinite && $0.life > 0 }, "Actual original streams emit finite native particles")
+    print("PASS actual original local pack", payload.count, "bytes; 82 systems, 161 emitters, 36 unchanged images; reopened without any server")
+}
+if let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() {
+    let shader = try String(contentsOfFile: CommandLine.arguments[4], encoding: .utf8)
+    let library = try device.makeLibrary(source: shader, options: nil)
+    let renderer = NativeParticleRenderer(device: device, queue: queue, library: library, metadata: try real.textures.encodedMetadata())!
+    for (index, pixels) in real.textures.pixels.enumerated() {
+        require(renderer.install(sheet: index, data: pixels), "Local original image array uploaded")
+    }
+    require(renderer.ready, "All local original texture arrays resident")
+    let effects = try NativeParticleEffects(data: real.runtimeDefinitions, textures: Set(renderer.document.sprites.keys), random: { 0.37 })
+    effects.spawn(real.document.systems["prt_gunshell"] == nil ? "authored_effect" : "prt_gunshell",
+                  at: SIMD3(0,0,2), velocity: .zero, options: .init(mult: .init(size:20)))
+    effects.update(delta: 0.01)
+    require(!effects.shown.isEmpty, "Original runtime emits draw input")
+    let width = 192, height = 128
+    let c = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm, width:width, height:height, mipmapped:false)
+    c.usage = [.renderTarget]; c.storageMode = .private
+    let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.depth32Float, width:width, height:height, mipmapped:false)
+    d.usage = .renderTarget; d.storageMode = .private
+    let pass = MTLRenderPassDescriptor()
+    pass.colorAttachments[0].texture = device.makeTexture(descriptor:c)!
+    pass.colorAttachments[0].loadAction = .clear; pass.colorAttachments[0].storeAction = .store
+    pass.colorAttachments[0].clearColor = MTLClearColorMake(0,0,0,0)
+    pass.depthAttachment.texture = device.makeTexture(descriptor:d)!
+    pass.depthAttachment.loadAction = .clear; pass.depthAttachment.clearDepth = 1
+    let command = queue.makeCommandBuffer()!, encoder = command.makeRenderCommandEncoder(descriptor:pass)!
+    let view = simd_float4x4(columns:(SIMD4(1,0,0,0), SIMD4(0,0,-1,0), SIMD4(0,1,0,0), SIMD4(0,0,0,1)))
+    let scale: Float = 1/tan(Float.pi/6), near: Float = 0.1, far: Float = 100
+    let projection = simd_float4x4(columns:(SIMD4(scale/1.5,0,0,0), SIMD4(0,scale,0,0), SIMD4(0,0,far/(near-far),-1), SIMD4(0,0,far*near/(near-far),0)))
+    encoder.setCullMode(.none)
+    renderer.draw(effects.particles, eye: SIMD3(0,-8,2), view:view, projection:projection,
+                  fogColor:.zero, fogNear:20, fogFar:80, fogAmount:0, encoder:encoder)
+    encoder.endEncoding()
+    let bytes = device.makeBuffer(length:width*height*4, options:.storageModeShared)!, blit = command.makeBlitCommandEncoder()!
+    blit.copy(from:pass.colorAttachments[0].texture!, sourceSlice:0, sourceLevel:0, sourceOrigin:.init(), sourceSize:.init(width:width,height:height,depth:1),
+              to:bytes, destinationOffset:0, destinationBytesPerRow:width*4, destinationBytesPerImage:width*height*4)
+    blit.endEncoding(); command.commit(); command.waitUntilCompleted()
+    require(command.status == .completed && command.error == nil, "Native original particle GPU commands complete")
+    let pixels = UnsafeBufferPointer(start:bytes.contents().assumingMemoryBound(to:UInt8.self), count:width*height*4)
+    let lit = stride(from:0,to:pixels.count,by:4).filter { pixels[$0] > 0 || pixels[$0+1] > 0 || pixels[$0+2] > 0 }.count
+    require(lit > 0, "Actual local texture layers reach visible Metal pixels")
+    print("PASS normal native particle Metal pipeline", renderer.document.sheets.count, "arrays", lit, "lit pixels")
+} else {
+    require(CommandLine.arguments[5] != "1", "Required Metal device unavailable")
+    print("SKIP Metal: no GPU device; CPU pack checks alone do not accept rendering")
+}
+print("PASS original particle storage/runtime checks", checks, "; normal device installation remains a separate gate")

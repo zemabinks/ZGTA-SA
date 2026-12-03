@@ -163,6 +163,8 @@
 		8409DBC3608F263139A2B983 /* NativeSAMPCombatSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57176437A8EFF08D827B165E /* NativeSAMPCombatSync.swift */; };
 		852349706ED3DB252DE33D79 /* NativeSAMPTextDrawOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0D2F338F30D10E920AD6A4 /* NativeSAMPTextDrawOverlay.swift */; };
 		8560D8FBB8E0A30912063E06 /* NativeWaterWaves.swift in Sources */ = {isa = PBXBuildFile; fileRef = 840F23FF20BF569772DB890A /* NativeWaterWaves.swift */; };
+		334EEBD17C56FFC8E2CC052E /* NativeOriginalParticleResources.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E4DCF9A6EAB703719C8DB05 /* NativeOriginalParticleResources.swift */; };
+		CE87D55DF1D77CB1F08AF2AB /* NativeOriginalFXTextures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F37B4C0ADF63FE31BE98CC1 /* NativeOriginalFXTextures.swift */; };
 		85B10AFEBAF55FE30E6DD7ED /* NativeOriginalGameplayHUD.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB7AD54B37E4C86B0B7ED1D6 /* NativeOriginalGameplayHUD.swift */; };
 		88FA2B804167C679593B0C0F /* NativeRenderWareSkeleton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3691761B787AB51C3173B5D4 /* NativeRenderWareSkeleton.swift */; };
 		8AA926E95386F273B868FC34 /* NativeOriginalWorldAuthentication.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCF9D504898CB0E8910633BF /* NativeOriginalWorldAuthentication.swift */; };
@@ -587,6 +589,8 @@
 		F7AB2EE2715D069B4256282D /* NativeAmbientTrafficMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeAmbientTrafficMotion.swift; sourceTree = "<group>"; };
 		F83783A396CB487011E9D69B /* NativeRenderWarePedModel.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = NativeRenderWarePedModel.metal; sourceTree = "<group>"; };
 		F9910D3BADE96802B5B7E345 /* ServerAddress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerAddress.swift; sourceTree = "<group>"; };
+		1E4DCF9A6EAB703719C8DB05 /* NativeOriginalParticleResources.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeOriginalParticleResources.swift; sourceTree = "<group>"; };
+		4F37B4C0ADF63FE31BE98CC1 /* NativeOriginalFXTextures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeOriginalFXTextures.swift; sourceTree = "<group>"; };
 		FB7AD54B37E4C86B0B7ED1D6 /* NativeOriginalGameplayHUD.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeOriginalGameplayHUD.swift; sourceTree = "<group>"; };
 		FE7334A48CDD530946D30BD0 /* NativeGameInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeGameInput.swift; sourceTree = "<group>"; };
 		FFC2396B7BFB625F6486B4A9 /* NativeISOWeaponModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeISOWeaponModels.swift; sourceTree = "<group>"; };
@@ -735,6 +739,8 @@
 				F3B4CECFF8186B78A5790FE5 /* NativeOrdinaryShotEffects.swift */,
 				99E384876C4343FBBFDD73FE /* NativeOriginalCarPhysics.swift */,
 				DE230040F059252783DDFBE3 /* NativeOriginalFootSFX.swift */,
+				1E4DCF9A6EAB703719C8DB05 /* NativeOriginalParticleResources.swift */,
+				4F37B4C0ADF63FE31BE98CC1 /* NativeOriginalFXTextures.swift */,
 				FB7AD54B37E4C86B0B7ED1D6 /* NativeOriginalGameplayHUD.swift */,
 				1298637AC99F8DA1E8AD7053 /* NativeOriginalNavigationLoader.swift */,
 				55A6E6479AC471A172927812 /* NativeOriginalPathQuery.swift */,
@@ -1153,6 +1159,8 @@
 				3874375F1A08D82DD65975E4 /* NativeOrdinaryShotEffects.swift in Sources */,
 				1F371A5567E782E67604B277 /* NativeOriginalCarPhysics.swift in Sources */,
 				4D1D1F8E24E8C88632066CB6 /* NativeOriginalFootSFX.swift in Sources */,
+				334EEBD17C56FFC8E2CC052E /* NativeOriginalParticleResources.swift in Sources */,
+				CE87D55DF1D77CB1F08AF2AB /* NativeOriginalFXTextures.swift in Sources */,
 				85B10AFEBAF55FE30E6DD7ED /* NativeOriginalGameplayHUD.swift in Sources */,
 				585ED6B5A3899D15D4CF08BD /* NativeOriginalNavigationLoader.swift in Sources */,
 				73C61A2D1172DB01AC40F635 /* NativeOriginalPathQuery.swift in Sources */,

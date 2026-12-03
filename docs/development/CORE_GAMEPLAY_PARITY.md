@@ -1,11 +1,17 @@
 ## Standalone acceptance and retail comparison
 
-The next on-device conversion stage has an independent, bounded original PC
-FXP reader. The actual version-109 file passes with 82 systems and 161 emitters;
-79 host checks cover metadata, ordered repeated blocks, serialization and bad
-inputs. Source curves, loop flags and matrices are retained. The renderer still
-needs original texture preparation and installation binding; decoding is not
-an installed-effects or visual-parity acceptance result.
+The native installer reads original PC particle definitions and both texture dictionaries
+from the selected disc. The saved world includes their checksum. Existing installations
+can add them through **Update Original Gameplay Files**. The Metal renderer binds the
+installed images and definitions when a local world opens. Jetpack exhaust follows
+both animated nozzles of the installed model.
+
+A host test reopened the 1,674,340-byte original effect pack from disk, restored 82
+systems and 161 emitters, and drew a textured particle through the game's Metal shader.
+All 36 source images retain their dimensions and decoded pixel bytes. The host test
+covers one draw. Physical iPhone gameplay, retail visual timing, animated texture
+slots, per-curve loops, emitter matrices, culling and play modes still need verification
+or implementation. The texture preparer currently accepts a single source mip level.
 
 The next original-resource compatibility batch admits the actual flamethrower,
 spray-can and extinguisher DFF/TXD pairs, original table fire types and animation

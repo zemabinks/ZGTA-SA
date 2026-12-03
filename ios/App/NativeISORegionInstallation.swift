@@ -327,6 +327,8 @@ enum NativeISORegionInstallation {
         let radarTiles: [Int: Data]
         let installedFootSFX: NativeOriginalFootSFX.Library?
         let originalHUD: NativeOriginalGameplayHUD.Assets?
+        var originalParticles: NativeOriginalParticleResources.Assets? = nil
+        var particleIssue: String? = nil
         let hudIssue: String?
         let footSoundIssue: String?
         let vehicleSoundIssue: String?

@@ -594,6 +594,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var particleEffects:NativeParticleEffects?
     private var particleRenderer:NativeParticleRenderer?
     private var particleLoading=false
+    private var particleAssetEpoch: UInt64 = 0
     private var particleDrawDelta:Double=0
     private var effectAtlas: MTLTexture?
     private var effectSprites: [String: Int] = [:]
@@ -2137,6 +2138,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedActors.removeAll()
         resetInstalledPedestrianStreaming()
         installedWalkAvatar = nil
+        particleAssetEpoch &+= 1
+        particleLoading = false; particleEffects = nil; particleRenderer = nil
         installedSection = nil
         weaponMuzzleCatalog = nil
         installedWeaponAnimations.removeAll()
@@ -2269,6 +2272,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         footAnimator = nil
         for key in installedSection?.roadCars.keys.map({ $0 }) ?? [] { vehicleModels.removeValue(forKey: key) }
         installedSection = section
+        installOriginalParticles(section.originalParticles)
         nextInstalledVehicleStream = 0
         installedVehicleGeneration &+= 1
         section.onVehicleChange = { [weak self, weak section] model, car in
@@ -9099,9 +9103,28 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
     }
 
+    private func installOriginalParticles(_ assets: NativeOriginalParticleResources.Assets?) {
+        particleAssetEpoch &+= 1
+        particleLoading = false; particleEffects = nil; particleRenderer = nil
+        guard let assets else { return }
+        do {
+            let metadata = try assets.textures.encodedMetadata()
+            guard let library = device.makeDefaultLibrary(),
+                  let renderer = NativeParticleRenderer(device: device, queue: queue, library: library, metadata: metadata),
+                  assets.textures.pixels.enumerated().allSatisfy({ renderer.install(sheet: $0.offset, data: $0.element) }),
+                  renderer.ready else { throw NativeOriginalParticleResources.Failure.invalid }
+            let effects = try NativeParticleEffects(data: assets.runtimeDefinitions, textures: Set(renderer.document.sprites.keys))
+            effects.water = { [weak self] point in
+                self?.worldWater?.height(x: Float(point.x), y: Float(point.y), z: Float(point.z)).map(Double.init)
+            }
+            particleRenderer = renderer; particleEffects = effects
+        } catch { onStatus?("Original particle installation failed: " + error.localizedDescription) }
+    }
+
     private func loadParticleEffects() {
-        guard !particleLoading,particleRenderer==nil,let server else{return}
+        guard installedSection == nil, !particleLoading,particleRenderer==nil,let server else{return}
         particleLoading=true
+        let epoch = particleAssetEpoch
         let group=DispatchGroup(),lock=NSLock();var metadata:Data?,definitions:Data?
         for (name,url) in [("metadata",server.path("game/native/effects/fx-textures.json")),("definitions",server.path("game/world/fx.json"))] {
             group.enter();NativeResourceTransport.dataTask(with:url){data,response,_ in
@@ -9109,7 +9132,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }.resume()
         }
         group.notify(queue:.main){[weak self] in
-            guard let self else{return}
+            guard let self, self.particleAssetEpoch == epoch, self.installedSection == nil else { return }
             guard let metadata,let definitions,let library=self.device.makeDefaultLibrary(),
                   let renderer=NativeParticleRenderer(device:self.device,queue:self.queue,library:library,metadata:metadata),
                   let effects=try? NativeParticleEffects(data:definitions,textures:Set(renderer.document.sprites.keys)) else{self.particleLoading=false;return}
@@ -9125,7 +9148,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 }.resume()
             }
             loaded.notify(queue:.main){[weak self] in
-                guard let self else{return};self.particleLoading=false
+                guard let self, self.particleAssetEpoch == epoch, self.installedSection == nil else { return }
+                self.particleLoading=false
                 if renderer.ready{self.particleRenderer=renderer;self.particleEffects=effects}
             }
         }
@@ -9192,9 +9216,20 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 draw(mesh:mesh,cellSize:128,matrix:matrix*parent*scale,encoder:encoder,tint:tint)
             }
         }
+        func emitExhaust(_ nozzle: simd_float4x4) {
+            guard let jet = flight.jet, jet.visible, let effects = particleEffects else { return }
+            let axis = -SIMD3<Double>(SIMD3(nozzle.columns.2.x, nozzle.columns.2.y, nozzle.columns.2.z))
+            let length = simd_length(axis)
+            guard length.isFinite, length > 0 else { return }
+            let direction = axis / length
+            let origin = SIMD3<Double>(SIMD3(nozzle.columns.3.x, nozzle.columns.3.y, nozzle.columns.3.z)) + direction * 0.15
+            effects.burst("jetpack", at: origin, delta: particleDrawDelta,
+                options: .init(time: jet.thrust, velocity: flight.velocity, scale: 0.6,
+                               turn: simd_quatd(from: SIMD3(0,0,-1), to: direction)))
+        }
         if let jet = flight.jet, let spine = actor.transform(bone: 3, in: pose), let section = installedSection {
             do {
-                if try section.encodeJetpack(jet, encoder: encoder, matrix: matrix, transform: transform * spine, opacity: opacity) {
+                if try section.encodeJetpack(jet, encoder: encoder, matrix: matrix, transform: transform * spine, opacity: opacity, exhaust: emitExhaust) {
                     flightAudioVoices.append(.init(id: identity, sound: jet.sound,
                         position: SIMD3(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z), thrust: Float(jet.thrust)))
                 }
@@ -9203,14 +9238,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             flightAudioVoices.append(.init(id:identity,sound:jet.sound,position:SIMD3(transform.columns.3.x,transform.columns.3.y,transform.columns.3.z),thrust:Float(jet.thrust)))
             let matrices=document.jetPose(jet)
             guard matrices.count==document.nodes.count else{return}
-            if let effects=particleEffects {
-                for(index,node)in document.nodes.enumerated() where node.name=="jetball1" || node.name=="jetball2" {
-                    let world=transform*spine*matrices[index],vector=world*SIMD4<Float>(0,0,-1,0)
-                    let direction=simd_normalize(SIMD3<Double>(SIMD3(vector.x,vector.y,vector.z)))
-                    let origin=SIMD3<Double>(SIMD3(world.columns.3.x,world.columns.3.y,world.columns.3.z))+direction*0.15
-                    effects.burst("jetpack",at:origin,delta:particleDrawDelta,options:.init(time:jet.thrust,velocity:flight.velocity,scale:0.6,turn:simd_quatd(from:SIMD3(0,0,-1),to:direction)))
-                }
-            }
+            NativeFlightAssets.forEachNozzle(nodes: document.nodes, poses: matrices, parent: transform * spine, emitExhaust)
             encoder.setRenderPipelineState(pipeline)
             var uniforms=Uniforms(viewProjection:matrix*transform*spine,settings:SIMD4(Float(mesh.atlas.width),Float(mesh.atlas.height),night,128));configureEnvironment(&uniforms)
             uniforms.tintColor.w *= opacity
@@ -9420,9 +9448,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             renderer.draw(effects.particles,eye:eye,view:viewMatrix,projection:projection,fogColor:SIMD3(fog.x,fog.y,fog.z),fogNear:conditions?.fogStart ?? 0,fogFar:conditions?.farClip ?? 25000,fogAmount:conditions==nil || isInterior ? 0:atmosphereAir,encoder:encoder)
             encoder.setDepthStencilState(depth)
         }
-        guard let atlas=effectAtlas else{return}
         let now = ProcessInfo.processInfo.systemUptime
         blasts.removeAll { now-$0.2 > 1.1 }
+        guard let atlas=effectAtlas else{return}
         var vertices: [NativeVertex] = [], indices: [UInt32] = []
         let right = SIMD3<Float>(cos(heading),-sin(heading),0)
         func sprite(_ name: String, at point: SIMD3<Float>, width: Float, height: Float, color: SIMD4<Float>) {

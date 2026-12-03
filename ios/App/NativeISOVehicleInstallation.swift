@@ -258,6 +258,7 @@ enum NativeISOVehicleInstallation {
     static func stageCatalog(from iso: URL, archive: NativeISOArchiveModel, into stage: URL,
                              cancellation: NativeISOExtraction.Cancellation,
                              preparingHUD: ((Data, Data, Data) throws -> Void)? = nil,
+                             preparingEffects: ((Data, Data, Data) throws -> Void)? = nil,
                              preparingFootsteps: ((Data, Data, URL, URL, Data, Data) throws -> Void)? = nil,
                              preparingSounds: ((Data, Data, URL, URL?) throws -> Void)? = nil) throws -> Catalog? {
         try check(cancellation)
@@ -318,7 +319,23 @@ enum NativeISOVehicleInstallation {
                     hud.append(entry)
                 }
             }
-            try reader.extract(indices: (entries + sounds + foot + hud + executable).map(\.index), to: directory)
+            var effects: [NativeISOExtraction.Entry] = []
+            if preparingEffects != nil {
+                for (name, limit) in NativeOriginalParticleResources.sourceFiles {
+                    let matches = reader.entries.filter { $0.path.lowercased() == name }
+                    guard matches.count <= 1 else { throw fail("Ambiguous original effect source: " + name) }
+                    guard let entry = matches.first else { effects.removeAll(); break }
+                    guard entry.source == .cabinet, (1...UInt64(limit)).contains(entry.bytes) else {
+                        throw fail("Invalid original effect source: " + name)
+                    }
+                    effects.append(entry)
+                }
+            }
+            try reader.extract(indices: (entries + sounds + foot + hud + executable + effects).map(\.index), to: directory)
+            if effects.count == 3, let preparingEffects {
+                let files = try effects.map { try Data(contentsOf: directory.appendingPathComponent($0.path)) }
+                try preparingEffects(files[0], files[1], files[2])
+            }
             if hud.count==3,let preparingHUD {
                 let files=hud.map{directory.appendingPathComponent($0.path)}
                 try preparingHUD(Data(contentsOf:files[0]),Data(contentsOf:files[1]),Data(contentsOf:files[2]))

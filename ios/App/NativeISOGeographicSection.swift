@@ -500,6 +500,8 @@ enum NativeISOGeographicSection {
         var footSoundIssue: String? = nil
         var hud: VehicleSoundIndex? = nil
         var hudIssue:String? = nil
+        var originalParticles: VehicleSoundIndex? = nil
+        var particleIssue: String? = nil
         var houseImportIssue: String? = nil
         var houseReceipt: Section.InteriorReceipt? = nil
         var barberReceipt: Section.InteriorReceipt? = nil
@@ -806,6 +808,7 @@ enum NativeISOGeographicSection {
                 let headingRates: Rates?
                 let types: NativeISOAvatarInstallation.PedestrianTypes?
             }
+            let originalParticles: VehicleSoundIndex?
             let schema: Int
             let sectorPacks: [SectorPack]?
             let pedestrianCatalog: Catalog?
@@ -821,7 +824,7 @@ enum NativeISOGeographicSection {
             let value = try JSONDecoder().decode(Index.self, from: primaryIndex(file, length: info.st_size))
             guard value.schema == 4, value.sectorPacks?.isEmpty == false, let catalog = value.pedestrianCatalog else { return false }
             let missingMelee = !NativeISOWeaponModels.requiredModelIDs.isSubset(of: Set(value.weapons?.models.map(\.id) ?? []))
-            return value.avatarActivityRevision != NativeISOAvatarInstallation.currentActivityRevision ||
+            return value.originalParticles == nil || value.avatarActivityRevision != NativeISOAvatarInstallation.currentActivityRevision ||
                 value.population?.needsFreeRoamDeclarations != false || missingMelee || value.weapons?.configuration == nil || value.weapons?.unarmedMelee == nil || catalog.sourceRevision == nil ||
                 (catalog.sourceRevision == NativeISOAvatarInstallation.PedestrianCatalog.currentRevision && (catalog.headingRates == nil || catalog.types?.femaleActivity == nil))
         } catch { return false }
@@ -931,6 +934,27 @@ enum NativeISOGeographicSection {
         guard Darwin.rename(candidate.path, target.path) == 0 else { throw posixError() }
     }
 
+    private static func prepareOriginalEffects(from iso: URL, directory: URL,
+                                               cancellation: NativeISOExtraction.Cancellation) throws -> Data {
+        let scratch = directory.appendingPathComponent("effect-cabinet-" + UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        return try NativeISOExtraction.withCoordinatedRead(of: iso) { source in
+            let reader = try NativeISOExtraction(source: source, cancellation: cancellation)
+            let entries = try NativeOriginalParticleResources.sourceFiles.map { name, maximum -> NativeISOExtraction.Entry in
+                let matches = reader.entries.filter { $0.path.lowercased() == name }
+                guard matches.count == 1, let entry = matches.first, entry.source == .cabinet,
+                      (1...UInt64(maximum)).contains(entry.bytes) else {
+                    throw fail("Missing, ambiguous or oversized original effect source: " + name)
+                }
+                return entry
+            }
+            try reader.extract(indices: entries.map(\.index), to: scratch)
+            let files = try entries.map { try Data(contentsOf: scratch.appendingPathComponent($0.path)) }
+            try check(cancellation)
+            return try NativeOriginalParticleResources.prepare(fxp: files[0], particle: files[1], effects: files[2])
+        }
+    }
+
     /// A focused base-resource upgrade: replace the avatar animation payload
     /// and held-model family, retaining every unrelated world byte and sector.
     static func updateInstalledCombat(from iso: URL, store: NativeResourceStore,
@@ -984,10 +1008,16 @@ enum NativeISOGeographicSection {
             !NativeISOWeaponModels.requiredModelIDs.isSubset(of: Set(oldWeapons.models.map(\.id)))
         let needsAnimations = try !NativeISOAvatarInstallation.hasCurrentActivityAnimations(in: oldAvatar)
         let needsDeclarations = manifest.population?.needsFreeRoamDeclarations != false
+        let needsEffects = manifest.originalParticles == nil
         let needsActivityMarker = manifest.avatarActivityRevision != NativeISOAvatarInstallation.currentActivityRevision
-        guard needsModels || needsAnimations || needsDeclarations || needsActivityMarker else {
+        guard needsModels || needsAnimations || needsDeclarations || needsActivityMarker || needsEffects else {
             progress("The installed combat resources and free-roam declarations are current.")
             return
+        }
+        var originalEffects: Data?
+        if needsEffects {
+            progress("Reading original particle definitions and textures…")
+            originalEffects = try prepareOriginalEffects(from: iso, directory: work, cancellation: cancellation)
         }
         var updatedCombat: (Data, NativeISOWeaponModels.Index)?
         var updatedAnimations: Data?
@@ -1022,6 +1052,11 @@ enum NativeISOGeographicSection {
         try sourceStamp.validateRead(Section.sourceStamp(iso), "The selected disc changed during the combat update")
         guard var document = try JSONSerialization.jsonObject(with: original) as? [String: Any] else { throw fail("Invalid saved world index.") }
         document["avatarActivityRevision"] = NativeISOAvatarInstallation.currentActivityRevision
+        if let originalEffects {
+            let index = VehicleSoundIndex(bytes: originalEffects.count, sha256: Section.digest(originalEffects))
+            document["originalParticles"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(index))
+            document.removeValue(forKey: "particleIssue")
+        }
         let avatar = updatedAnimations ?? updatedCombat?.0
         if let avatar {
             document["avatarBytes"] = avatar.count
@@ -1066,8 +1101,11 @@ enum NativeISOGeographicSection {
             // Pickup and hospital declarations live entirely in the index.
             try copy(input, from: body, count: limit - body)
         }
+        // This resource family is last in the supplemental payload. Existing
+        // geometry, audio, textures and all sector packs retain their bytes.
+        if let originalEffects { try output.write(contentsOf: originalEffects) }
         try output.synchronize()
-        progress("Verifying saved combat models, textures and animations…")
+        progress("Verifying saved combat models, textures, animations and effects…")
         _ = try readFile(candidate, expectedID: nil, primary: nil, cancellation: cancellation, pagingGeometry: true)
         let publication = try lockedDirectory(root, wait: true)
         defer { Darwin.close(publication) }
@@ -1366,6 +1404,7 @@ enum NativeISOGeographicSection {
                 progress("Preparing original vehicles and their shared textures…")
                 var sounds: VehicleSoundIndex?, soundIssue: String?, feet: VehicleSoundIndex?, footIssue: String?
                 var hud:VehicleSoundIndex?,hudIssue:String?
+                var particles: VehicleSoundIndex?, particleIssue: String? = "The selected disc lacks original particle definitions or textures."
                 primary.vehicleCatalog = try NativeISOVehicleInstallation.stageCatalog(from: iso, archive: archive, into: stage, cancellation: cancellation, preparingHUD: { table,fonts,atlas in
                     try check(cancellation)
                     let bytes:Data
@@ -1375,6 +1414,15 @@ enum NativeISOGeographicSection {
                     _ = try index.size()
                     try bytes.write(to:stage.appendingPathComponent(NativeOriginalGameplayHUD.filename),options:.withoutOverwriting)
                     hud=index
+                }, preparingEffects: { fxp, particle, effects in
+                    try check(cancellation)
+                    let bytes: Data
+                    do { bytes = try NativeOriginalParticleResources.prepare(fxp: fxp, particle: particle, effects: effects) }
+                    catch { particleIssue = "Unsupported original particle definitions or textures: " + String(error.localizedDescription.prefix(180)); return }
+                    let index = VehicleSoundIndex(bytes: bytes.count, sha256: Section.digest(bytes))
+                    _ = try index.size()
+                    try bytes.write(to: stage.appendingPathComponent(NativeOriginalParticleResources.filename), options: .withoutOverwriting)
+                    particles = index; particleIssue = nil
                 }, preparingFootsteps: { names,lookup,bank,general,surfaceAudio,surfaceInfo in
                     try check(cancellation)
                     let bytes: Data
@@ -1413,6 +1461,7 @@ enum NativeISOGeographicSection {
                 primary.footSounds=feet
                 primary.footSoundIssue=footIssue
                 primary.hud=hud;primary.hudIssue=hudIssue
+                primary.originalParticles = particles; primary.particleIssue = particleIssue
                 primary.loadingArtwork = artwork
                 progress("Converting original held weapon models and textures…")
                 primary.weapons = try NativeISOWeaponModels.stage(archive: archive, from: iso, into: stage, cancellation: cancellation)
@@ -2911,6 +2960,7 @@ enum NativeISOGeographicSection {
             parts.append((catalog.stagedFilename, try catalog.validatedSize()))
         }
         if let marker = manifest.doorMarker { parts.append((DoorMarkerRecord.filename, marker.bytes)) }
+        if let effects = manifest.originalParticles { parts.append((NativeOriginalParticleResources.filename, try effects.size())) }
         return parts
     }
 
@@ -3293,7 +3343,7 @@ enum NativeISOGeographicSection {
         }
         guard value.vehicle == nil || value.vehicleCatalog == nil,
               value.pedestrianCatalog == nil || (!secondary && value.avatarBytes > 0),
-              !secondary || (value.vehicle == nil && value.vehicleCatalog == nil && value.weapons == nil && value.radar == nil && value.vehicleSounds == nil && value.vehicleSoundIssue == nil && value.footSounds == nil && value.footSoundIssue == nil && value.hud == nil && value.hudIssue == nil) else {
+              !secondary || (value.vehicle == nil && value.vehicleCatalog == nil && value.weapons == nil && value.radar == nil && value.vehicleSounds == nil && value.vehicleSoundIssue == nil && value.footSounds == nil && value.footSoundIssue == nil && value.hud == nil && value.hudIssue == nil && value.originalParticles == nil && value.particleIssue == nil) else {
             throw fail("Misplaced or conflicting original resource catalogs.")
         }
         guard value.loadingArtwork.map({ !secondary && $0.isValid }) ?? true else {
@@ -3316,6 +3366,11 @@ enum NativeISOGeographicSection {
         let footBytes=try value.footSounds?.size() ?? 0
         if let issue=value.hudIssue {guard value.hud==nil,!issue.isEmpty,issue.utf8.count<=1024 else {throw fail("Invalid HUD compatibility record.")}}
         let hudBytes=try value.hud?.size() ?? 0
+        if let issue = value.particleIssue {
+            guard value.originalParticles == nil, !issue.isEmpty, issue.utf8.count <= 1024 else { throw fail("Invalid effect compatibility record.") }
+        }
+        let particleBytes = try value.originalParticles?.size() ?? 0
+        guard particleBytes <= NativeOriginalParticleResources.maximumBytes else { throw fail("Installed effects exceed their budget.") }
         let lodRecords = value.lodPacks ?? [value.lod].compactMap { $0 }
         guard value.lodPacks == nil || (value.lod == nil && !lodRecords.isEmpty && lodRecords.count <= sourceGroups.paths.count),
               bytes <= ordinaryHeaderLimit || value.lodPacks != nil,
@@ -3325,7 +3380,7 @@ enum NativeISOGeographicSection {
         let lodBytes = try lodRecords.reduce(0) { try $0 + $1.size() }
         let expected = magic.count + 4 + checksum.count + bytes + (value.loadingArtwork?.bytes ?? 0) +
             stored + value.avatarBytes + radarBytes + soundBytes + footBytes + hudBytes + pathBytes + lodBytes + vehicleBytes + weaponBytes +
-            pedestrianBytes + (value.doorMarker?.bytes ?? 0)
+            pedestrianBytes + (value.doorMarker?.bytes ?? 0) + particleBytes
         guard Int64(expected) == length else { throw fail("Geographic cell payload size mismatch.") }
         if let artwork = value.loadingArtwork {
             if published {
@@ -3677,6 +3732,12 @@ enum NativeISOGeographicSection {
                       car.position.z.isFinite && car.headingRadians.isFinite && car.modelID >= -1 &&
                       contains(position: car.position, cell: value.cell)
               }) else { throw fail("Invalid original parked vehicle source.") }
+        let originalParticles = try value.originalParticles.map { record in
+            try check(cancellation)
+            let bytes = try Section.exact(particleBytes, from: input)
+            guard Section.digest(bytes) == record.sha256 else { throw fail("Installed effects failed checksum verification.") }
+            return try NativeOriginalParticleResources.decode(bytes)
+        }
         let lodOmissions = lodRecords.flatMap(\.omissions)
         guard lodOmissions.allSatisfy({ sourceGroups.valid($0.source) && $0.source.sourcePath.contains("/") }) else {
             throw fail("Unknown original source for omitted distant geometry.")
@@ -3689,6 +3750,8 @@ enum NativeISOGeographicSection {
                                      walkingAvatarReceipt: avatar, sources: sources, cell: value.cell, skipped: omissions,
                                      textureDictionaryIDs: dictionaryIDs, water: water, environment: environment, roadPaths: roadPaths, tagModelIDs: tagModelIDs, visibilityHours: visibilityHours, lodBySource: lodAssets, modelSourceIDs: modelSourceIDs, geometryIDs: geometryIDs,
                                      adjacentReceiptID: value.adjacentReceiptID, additionalReceiptIDs: extra, parkedGenerators: generators, originalHUD: originalHUD, hudIssue:value.hudIssue, installedFootSFX: footSounds, footSoundIssue: value.footSoundIssue, installedVehicleSFX: vehicleSounds, vehicleSoundIssue: value.vehicleSoundIssue, installedVehicles: vehicles.resident, vehiclePages: vehicles.pages, weaponAssets: weapons, radarTiles: radar, stagedDictionaries: keepOwners ? owners : [:])
+        section.originalParticles = originalParticles
+        section.particleIssue = value.particleIssue
         section.modelPages = modelPages
         section.population = value.population
         section.houseImportIssue = value.houseImportIssue
