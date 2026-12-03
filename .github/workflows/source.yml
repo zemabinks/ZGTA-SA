@@ -122,6 +122,7 @@ jobs:
       - run: python3 tests/resources/smoke_native_world_placement.py
       - run: python3 tests/movement/smoke_native_remote_foot_clock.py
       - run: python3 tests/audio/smoke_native_installed_melee_audio.py
+      - run: python3 tests/audio/smoke_original_audio_routing.py
       - run: python3 tests/resources/smoke_native_original_pickups.py
       - run: python3 tests/resources/smoke_native_pickup_clock.py
       - run: python3 tests/movement/smoke_installed_jetpack.py

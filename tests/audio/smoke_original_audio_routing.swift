@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import Foundation
+import CryptoKit
+
+@main struct OriginalAudioRoutingCheck {
+    static var checks = 0
+    static func check(_ condition: @autoclosure () -> Bool, _ message: String) {
+        checks += 1
+        precondition(condition(), message)
+    }
+    static func hash(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+    static func write<T: FixedWidthInteger>(_ value: T, _ at: Int, _ data: inout Data) {
+        var value = value.littleEndian
+        withUnsafeBytes(of: &value) { data.replaceSubrange(at..<at+$0.count, with: $0) }
+    }
+    static func reject(_ message: String, _ body: () throws -> Void) {
+        do { try body(); preconditionFailure(message) }
+        catch is NativeOriginalVehicleSFX.Failure { checks += 1 }
+        catch { preconditionFailure("Unexpected failure: \(error)") }
+    }
+    static func main() throws {
+        typealias Routing = NativeOriginalVehicleSFX.PCRouting
+        check(Routing.isOriginalExecutablePath("GTA SA EXECUTABLE/gta_sa.exe"), "Actual original cabinet group path is supported")
+        for path in ["HOODLUM/GTA_SA.EXE", "data/gta_sa.exe", "GTA SA EXECUTABLE/../gta_sa.exe", "/gta_sa.exe"] {
+            check(!Routing.isOriginalExecutablePath(path), "Executable substitution path admitted")
+        }
+        // Independently authored PE with a repeated neutral data record.
+        var image = Data(repeating: 0, count: 0x3000)
+        write(UInt16(0x5A4D), 0, &image); write(UInt32(0x80), 0x3C, &image)
+        write(UInt32(0x4550), 0x80, &image); write(UInt16(0x14C), 0x84, &image)
+        write(UInt16(1), 0x86, &image); write(UInt16(0xE0), 0x94, &image)
+        write(UInt16(0x10B), 0x98, &image); write(UInt32(0x400000), 0xB4, &image)
+        image.replaceSubrange(0x178..<0x17E, with: Data(".rdata".utf8))
+        write(UInt32(0x1000), 0x184, &image); write(UInt32(0x2000), 0x188, &image)
+        write(UInt32(0x200), 0x18C, &image)
+        for i in 0..<Routing.modelCount {
+            let at = 0x200 + i * Routing.recordBytes
+            write(Int16(3), at+2, &image); write(Int16(2), at+4, &image)
+            write(Float(1).bitPattern, at+12, &image); write(Int8(1), at+16, &image)
+            write(Float(1).bitPattern, at+20, &image); write(Int8(1), at+26, &image)
+        }
+        func layout(_ bytes: Data, table: Data? = nil) -> Routing.Layout {
+            Routing.Layout(executableSHA256: hash(bytes), tableSHA256: hash(table ?? bytes.subdata(in: 0x200..<0x200+Routing.recordBytes*Routing.modelCount)), tableAddress: 0x401000)
+        }
+        let parsed = try Routing.read(executable: image, layout: layout(image))
+        check(parsed.records.count == 212 && parsed.records[611]?.playerBank == 3, "Authored complete table mapping")
+        check(parsed.records[400]?.dummyBank == 2 && parsed.records[400]?.hornPitch == 1, "Signed bank and float interpretation")
+        reject("Unknown fixture admitted as an original executable") { _ = try Routing.read(executable: image) }
+        for (at, value) in [(0x3C, UInt32.max), (0x184, UInt32(0x2000)), (0x188, UInt32(8)), (0x18C, UInt32.max)] {
+            var damaged = image; write(value, at, &damaged)
+            reject("Out-of-bounds PE field admitted") { _ = try Routing.read(executable: damaged, layout: layout(damaged)) }
+        }
+        var overlapping = image
+        write(UInt16(2), 0x86, &overlapping)
+        overlapping.replaceSubrange(0x1A0..<0x1C8, with: image.subdata(in: 0x178..<0x1A0))
+        reject("Overlapping table sections admitted") { _ = try Routing.read(executable: overlapping, layout: layout(overlapping)) }
+        for (offset, value) in [(8, Float.nan.bitPattern), (12, Float.infinity.bitPattern), (20, Float(-1).bitPattern), (32, Float(200).bitPattern)] {
+            var damaged = image; write(value, 0x200+offset, &damaged)
+            reject("Invalid numeric audio record admitted") { _ = try Routing.read(executable: damaged, layout: layout(damaged)) }
+        }
+        var wrongHash = layout(image)
+        wrongHash = Routing.Layout(executableSHA256: wrongHash.executableSHA256, tableSHA256: String(repeating: "0", count: 64), tableAddress: wrongHash.tableAddress)
+        reject("Changed original table accepted") { _ = try Routing.read(executable: image, layout: wrongHash) }
+        for size in [0, 3, 39, 7671] {
+            reject("Truncated full fleet payload accepted") { _ = try NativeOriginalVehicleSFX.decode(Data("VSFB".utf8) + Data(repeating: 0, count: size)) }
+        }
+        if CommandLine.arguments.count == 4 {
+            let executable = URL(fileURLWithPath: CommandLine.arguments[1])
+            let audio = URL(fileURLWithPath: CommandLine.arguments[2])
+            let output = URL(fileURLWithPath: CommandLine.arguments[3])
+            let bytes = try Data(contentsOf: executable)
+            let routing = try Routing.read(executable: bytes)
+            for (model, voice) in NativeOriginalVehicleSFX.voices {
+                let record = routing.records[model]!
+                check(record.playerBank == voice.runUp && record.dummyBank == voice.idle && record.horn == voice.horn && abs(Double(record.hornPitch) - voice.hornPitch) < 0.001,
+                      "Original routing changed for an existing verified vehicle")
+            }
+            let names = try Data(contentsOf: audio.appendingPathComponent("CONFIG/PakFiles.dat"))
+            let lookup = try Data(contentsOf: audio.appendingPathComponent("CONFIG/BankLkup.dat"))
+            let general = audio.appendingPathComponent("SFX/GENRL")
+            let payload = try NativeOriginalVehicleSFX.prepareFleet(packNames: names, bankLookup: lookup, general: general, executable: bytes)
+            let library = try NativeOriginalVehicleSFX.decode(payload)
+            let prior = try NativeOriginalVehicleSFX.decode(NativeOriginalVehicleSFX.prepare(packNames: names, bankLookup: lookup, general: general))
+            check(library.routing?.records == routing.records && library.roadVoices.count > 140, "Full original road metadata survived native conversion")
+            check(prior.samples.allSatisfy { library.samples[$0.key] == $0.value }, "Existing original PCM changed during fleet expansion")
+            let installed = InstalledRouteWitness.profiles(library)
+            check(installed.count == library.roadVoices.count, "Actual audio loader discarded original fleet voices")
+            for (model, voice) in library.roadVoices {
+                let profile = installed[String(model)]!
+                check(profile.map(\.doubleValue) == [Double(voice.runUp),Double(voice.idle),voice.enginePitch,voice.gainDB,Double(voice.horn),voice.hornPitch],
+                      "Actual loader replaced original bank, pitch, volume or horn metadata")
+            }
+            let upgraded = try NativeOriginalVehicleSFX.verifiedUpgrade(payload, for: prior)
+            check(upgraded.receiptDigest == library.receiptDigest, "Installed audio cannot upgrade without replacing original PCM")
+            try payload.write(to: output, options: .withoutOverwriting)
+            print("Original data verified: \(routing.records.count) records, \(library.roadVoices.count) road voices, \(library.samples.count) samples, \(payload.count) bytes; source \(hash(bytes))")
+        }
+        print("PASS \(checks) actual PC audio routing and bounds checks")
+    }
+}

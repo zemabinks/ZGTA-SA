@@ -104,6 +104,9 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         vehicleLoops.probe("held:effect:vehicleSiren") ?? vehicleLoops.probe("held:effect:vehicleHorn")
     }
     var vehicleSignalGraphRunning: Bool { vehicleLoops.isRunning }
+    var vehicleMotorProbe: NativeVehicleLoopAudio.Probe? {
+        ["runUp", "cruise", "revs", "idle", "fall"].compactMap { vehicleLoops.probe("mine:" + $0) }.max { $0.gain < $1.gain }
+    }
     var volume: Float = 0.7 {
         didSet { volume = max(0, min(1, volume)) }
     }
@@ -238,10 +241,10 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         }
         if let vehicle {
             add(vehicle.samples)
-            for (model,route) in NativeOriginalVehicleSFX.voices {
+            for (model,route) in vehicle.roadVoices {
                 guard vehicle.samples["\(route.runUp)_0"] != nil, vehicle.samples["\(route.idle)_0"] != nil,
-                      vehicle.samples["74_\(route.horn)"] != nil else { continue }
-                road[String(model)]=[NSNumber(value:route.runUp),NSNumber(value:route.idle),1,0,NSNumber(value:route.horn),NSNumber(value:route.hornPitch)]
+                      route.horn < 0 || vehicle.samples["74_\(route.horn)"] != nil else { continue }
+                road[String(model)]=[NSNumber(value:route.runUp),NSNumber(value:route.idle),NSNumber(value:route.enginePitch),NSNumber(value:route.gainDB),NSNumber(value:route.horn),NSNumber(value:route.hornPitch)]
             }
             for (model, bank) in NativeOriginalVehicleSFX.propellerBanks {
                 guard ["\(bank)_0", "\(bank)_1", "138_16", "138_17"].allSatisfy({ vehicle.samples[$0] != nil }) else { continue }

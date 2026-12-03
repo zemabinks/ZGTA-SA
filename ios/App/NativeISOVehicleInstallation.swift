@@ -259,7 +259,7 @@ enum NativeISOVehicleInstallation {
                              cancellation: NativeISOExtraction.Cancellation,
                              preparingHUD: ((Data, Data, Data) throws -> Void)? = nil,
                              preparingFootsteps: ((Data, Data, URL, URL, Data, Data) throws -> Void)? = nil,
-                             preparingSounds: ((Data, Data, URL) throws -> Void)? = nil) throws -> Catalog? {
+                             preparingSounds: ((Data, Data, URL, URL?) throws -> Void)? = nil) throws -> Catalog? {
         try check(cancellation)
         let directory = stage.appendingPathComponent("vehicle-cabinet", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -288,6 +288,17 @@ enum NativeISOVehicleInstallation {
                 }
             }
             var foot: [NativeISOExtraction.Entry] = []
+            var executable: [NativeISOExtraction.Entry] = []
+            if sounds.count == 3, preparingSounds != nil {
+                let matches = reader.entries.filter { NativeOriginalVehicleSFX.PCRouting.isOriginalExecutablePath($0.path) }
+                guard matches.count <= 1 else { throw fail("Ambiguous original vehicle audio executable.") }
+                if let entry = matches.first {
+                    guard entry.source == .cabinet, (1...UInt64(32 << 20)).contains(entry.bytes) else {
+                        throw fail("Invalid original vehicle audio executable.")
+                    }
+                    executable = [entry]
+                }
+            }
             if sounds.count == 3, preparingFootsteps != nil {
                 for (name,limit) in [("audio/sfx/feet",4<<20),("data/surfaud.dat",128<<10),("data/surfinfo.dat",128<<10)] {
                     let matches=reader.entries.filter{$0.path.lowercased()==name}
@@ -307,7 +318,7 @@ enum NativeISOVehicleInstallation {
                     hud.append(entry)
                 }
             }
-            try reader.extract(indices: (entries + sounds + foot + hud).map(\.index), to: directory)
+            try reader.extract(indices: (entries + sounds + foot + hud + executable).map(\.index), to: directory)
             if hud.count==3,let preparingHUD {
                 let files=hud.map{directory.appendingPathComponent($0.path)}
                 try preparingHUD(Data(contentsOf:files[0]),Data(contentsOf:files[1]),Data(contentsOf:files[2]))
@@ -315,7 +326,7 @@ enum NativeISOVehicleInstallation {
             if sounds.count == 3 {
                 let paths = sounds.map { directory.appendingPathComponent($0.path) }
                 let names=try Data(contentsOf:paths[0]),lookup=try Data(contentsOf:paths[1])
-                try preparingSounds?(names,lookup,paths[2])
+                try preparingSounds?(names,lookup,paths[2],executable.first.map { directory.appendingPathComponent($0.path) })
                 if foot.count==3,let preparingFootsteps {
                     let files=foot.map{directory.appendingPathComponent($0.path)}
                     try preparingFootsteps(names,lookup,files[0],paths[2],Data(contentsOf:files[1]),Data(contentsOf:files[2]))

@@ -6,8 +6,123 @@ import Darwin
 /// Reads the PC sound bank table and its uncompressed, signed 16-bit mono samples.
 /// Bank/slot IDs below are the supported cars' independently observed audio routing.
 enum NativeOriginalVehicleSFX {
+    /// Data-only compatibility with a locally supplied PC executable. Nothing
+    /// is executed or decrypted. Unknown executable layouts stay unsupported.
+    struct PCRouting {
+        struct Record: Equatable {
+            let kind: Int, playerBank: Int, dummyBank: Int
+            let bass: Int, bassFactor: Float, enginePitch: Float
+            let horn: Int, hornPitch: Float, door: Int, upgrade: Int
+            let radio: Int, radioType: Int, nameType: Int, volumeDB: Float
+        }
+        struct Layout {
+            let executableSHA256: String, tableSHA256: String
+            let tableAddress: UInt32
+        }
+        // Identity of the inspected, user-supplied disc installation. Its
+        // wrapping is untouched; this does not assert pristine US runtime parity.
+        static let supported = [Layout(
+            executableSHA256: "8c609f108ad737deffbd0d17c702f5974d290c4379de742277b809f80350da1c",
+            tableSHA256: "5865e9d3a0048ea30c9a83bc3e188702d30bff5353effd6960a1e1733f0e155e",
+            tableAddress: 0x860AF0)]
+        let sourceSHA256: String
+        let records: [Int: Record]
+        let originalTable: Data
+        static let recordBytes = 36, modelCount = 212
+
+        static func isOriginalExecutablePath(_ path: String) -> Bool {
+            ["gta_sa.exe", "gta sa executable/gta_sa.exe"].contains(path.lowercased())
+        }
+
+        static func read(executable data: Data) throws -> Self {
+            guard data.count <= 32 << 20 else { throw Failure("PC audio routing executable is too large") }
+            let hash = digest(data)
+            guard let layout = supported.first(where: { $0.executableSHA256 == hash }) else {
+                throw Failure("this PC executable audio layout has not been verified")
+            }
+            return try read(executable: data, layout: layout)
+        }
+
+        /// Explicit layouts are supplied by compatibility code, never by an
+        /// imported executable or its resources. Also permits authored fixtures.
+        static func read(executable data: Data, layout: Layout) throws -> Self {
+            guard (64...(32 << 20)).contains(data.count), digest(data) == layout.executableSHA256,
+                  try get(data, 0, UInt16.self) == 0x5A4D else { throw Failure("invalid PC audio executable identity") }
+            let pe = Int(try get(data, 0x3C, UInt32.self))
+            guard pe >= 64, pe <= data.count - 24,
+                  try get(data, pe, UInt32.self) == 0x4550,
+                  try get(data, pe + 4, UInt16.self) == 0x14C else { throw Failure("PC audio routing requires a PE32 x86 image") }
+            let count = Int(try get(data, pe + 6, UInt16.self))
+            let optional = Int(try get(data, pe + 20, UInt16.self)), at = pe + 24
+            guard (1...96).contains(count), optional >= 96, optional <= data.count - at,
+                  try get(data, at, UInt16.self) == 0x10B else { throw Failure("invalid PC executable headers") }
+            let imageBase = try get(data, at + 28, UInt32.self)
+            guard layout.tableAddress >= imageBase else { throw Failure("PC audio table precedes image") }
+            let rva = UInt64(layout.tableAddress - imageBase), bytes = recordBytes * modelCount
+            let sections = at + optional
+            guard count <= (data.count - sections) / 40 else { throw Failure("truncated PC section directory") }
+            var matches: [Int] = []
+            for index in 0..<count {
+                let section = sections + index * 40
+                let start = UInt64(try get(data, section + 12, UInt32.self))
+                let rawBytes = UInt64(try get(data, section + 16, UInt32.self))
+                let file = UInt64(try get(data, section + 20, UInt32.self))
+                guard file <= UInt64(data.count), rawBytes <= UInt64(data.count) - file else {
+                    throw Failure("PC section exceeds executable")
+                }
+                if rva >= start, rva - start < rawBytes {
+                    guard UInt64(bytes) <= rawBytes - (rva - start) else { throw Failure("PC audio table crosses a section") }
+                    let name = data.subdata(in: section..<section+8).prefix { $0 != 0 }
+                    guard name.elementsEqual(Data(".rdata".utf8)) else { throw Failure("PC audio table is outside verified read-only data") }
+                    matches.append(Int(file + rva - start))
+                }
+            }
+            guard matches.count == 1, let offset = matches.first else { throw Failure("missing or ambiguous PC audio table mapping") }
+            let table = data.subdata(in: offset..<offset+bytes)
+            guard digest(table) == layout.tableSHA256 else { throw Failure("PC audio table identity changed") }
+            return try decode(table: table, sourceSHA256: layout.executableSHA256)
+        }
+
+        static func decode(table: Data, sourceSHA256: String) throws -> Self {
+            guard table.count == recordBytes * modelCount,
+                  sourceSHA256.utf8.count == 64, sourceSHA256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
+                throw Failure("invalid PC audio table size or identity")
+            }
+            func real(_ at: Int) throws -> Float { Float(bitPattern: try get(table, at, UInt32.self)) }
+            var records: [Int: Record] = [:]
+            for model in 400...611 {
+                let at = (model - 400) * recordBytes
+                let row = try Record(kind: Int(table[at]), playerBank: Int(get(table, at+2, Int16.self)), dummyBank: Int(get(table, at+4, Int16.self)),
+                    bass: Int(table[at+6]), bassFactor: real(at+8), enginePitch: real(at+12),
+                    horn: Int(get(table, at+16, Int8.self)), hornPitch: real(at+20), door: Int(table[at+24]), upgrade: Int(table[at+25]),
+                    radio: Int(get(table, at+26, Int8.self)), radioType: Int(table[at+27]), nameType: Int(table[at+28]), volumeDB: real(at+32))
+                guard (0...10).contains(row.kind), (-1...4095).contains(row.playerBank), (-1...4095).contains(row.dummyBank),
+                      (0...2).contains(row.bass), row.bassFactor.isFinite, (0...4).contains(row.bassFactor),
+                      row.enginePitch.isFinite, row.enginePitch > 0, row.enginePitch <= 4,
+                      (-1...9).contains(row.horn), row.hornPitch.isFinite, row.hornPitch > 0, row.hornPitch <= 4,
+                      row.volumeDB.isFinite, (-32...32).contains(row.volumeDB), (0...2).contains(row.upgrade),
+                      (-1...13).contains(row.radio) else { throw Failure("invalid PC vehicle audio record") }
+                records[model] = row
+            }
+            return Self(sourceSHA256: sourceSHA256, records: records, originalTable: table)
+        }
+        private static func digest(_ data: Data) -> String {
+            SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        }
+        var roadVoices: [Int: Voice] {
+            var result: [Int: Voice] = [:]
+            for (model, row) in records where (row.kind == 0 || row.kind == 9) && specialVoices[model] == nil {
+                guard row.playerBank >= 0, row.dummyBank >= 0 else { continue }
+                result[model] = Voice(runUp: row.playerBank, idle: row.dummyBank, horn: row.horn, hornPitch: Double(row.hornPitch),
+                                      enginePitch: Double(row.enginePitch), gainDB: Double(row.volumeDB))
+            }
+            return result
+        }
+    }
     struct Voice {
         let runUp: Int, idle: Int, horn: Int, hornPitch: Double
+        var enginePitch: Double = 1
+        var gainDB: Double = 0
     }
     struct Sample: Equatable {
         let wav: Data, frames: Int, rate: Int, loop: Int
@@ -17,12 +132,14 @@ enum NativeOriginalVehicleSFX {
         var receiptDigest = Data()
         var sourceTables = Data()
         var format = ""
+        var routing: PCRouting?
+        var roadVoices: [Int: Voice] { routing?.roadVoices ?? voices }
     }
-    static let currentFormat = "VSFA"
+    static let currentFormat = "VSFB"
 
     static func verifiedUpgrade(_ data: Data, for base: Library) throws -> Library {
         let library = try decode(data)
-        guard library.format == currentFormat, base.receiptDigest.count == 32,
+        guard (library.format == currentFormat || library.format == "VSFA" && base.format != currentFormat), base.receiptDigest.count == 32,
               library.sourceTables == base.sourceTables,
               base.samples.allSatisfy({ library.samples[$0.key] == $0.value }) else {
             throw Failure("the selected disc does not match the installed original sounds")
@@ -66,14 +183,14 @@ enum NativeOriginalVehicleSFX {
     // Rhino is explicitly excluded by UsesSiren.
     static let sirenModels: Set<Int> = [407, 416, 427, 430, 433, 490, 523, 528, 596, 597, 598, 599, 601]
     private static let header = 4 + 400 * 12
-    static let maximumBytes = 4 * 1024 * 1024
+    static let maximumBytes = 32 * 1024 * 1024
     private static let legacyVoices = previousVoices.filter { [411, 420, 438].contains($0.key) }
     private static func selections(for vehicles: [Int: Voice]) -> [Int: [Int]] {
         var slots: [Int:Set<Int>] = [:]
         for v in vehicles.values {
             slots[v.runUp,default:[]].formUnion(0...2)
             slots[v.idle,default:[]].formUnion(0...1)
-            slots[74,default:[]].insert(v.horn)
+            if v.horn >= 0 { slots[74,default:[]].insert(v.horn) }
         }
         return slots.mapValues { $0.sorted() }
     }
@@ -143,6 +260,29 @@ enum NativeOriginalVehicleSFX {
         var slots = pickupSelections().mapValues(Set.init)
         slots[143, default: []].formUnion(NativeOriginalEffectRoutes.minigunSlots)
         return slots.mapValues { $0.sorted() }
+    }
+
+    private static func fleetSelections(using routing: PCRouting) -> [Int: [Int]] {
+        var selected = minigunSelections().mapValues(Set.init)
+        for (bank, slots) in selections(for: routing.roadVoices) {
+            selected[bank, default: []].formUnion(slots)
+        }
+        return selected.mapValues { $0.sorted() }
+    }
+
+    /// Full original road routing is derived locally, never embedded in source.
+    /// A separate payload retains all existing effect and special-fleet samples.
+    static func prepareFleet(packNames: Data, bankLookup: Data, general: URL, executable: Data) throws -> Data {
+        let routing = try PCRouting.read(executable: executable)
+        let sounds = try preparePack(packNames: packNames, bankLookup: bankLookup, url: general,
+            pack: "GENRL", signature: "VSP1", selected: fleetSelections(using: routing))
+        var result = Data("VSFB".utf8)
+        put(UInt32(routing.originalTable.count), in: &result)
+        result.append(contentsOf: SHA256.hash(data: executable))
+        result.append(routing.originalTable)
+        guard result.count + sounds.count <= maximumBytes else { throw Failure("full fleet sound installation exceeds limit") }
+        result.append(sounds)
+        return result
     }
 
     private static func get<T: FixedWidthInteger>(_ data:Data,_ offset:Int,_ type:T.Type) throws -> T {
@@ -250,6 +390,25 @@ enum NativeOriginalVehicleSFX {
         return output
     }
     static func decode(_ data: Data) throws -> Library {
+        if data.starts(with: Data("VSFB".utf8)) {
+            guard data.count <= maximumBytes, data.count >= 40,
+                  try get(data, 4, UInt32.self) == UInt32(PCRouting.recordBytes * PCRouting.modelCount) else { throw Failure("invalid full fleet audio header") }
+            let hash = data[8..<40].map { String(format: "%02x", $0) }.joined()
+            let split = 40 + PCRouting.recordBytes * PCRouting.modelCount
+            guard data.count >= split, let layout = PCRouting.supported.first(where: { $0.executableSHA256 == hash }) else {
+                throw Failure("unsupported saved PC audio routing identity")
+            }
+            let table = data.subdata(in: 40..<split)
+            guard SHA256.hash(data: table).map({ String(format: "%02x", $0) }).joined() == layout.tableSHA256 else {
+                throw Failure("saved PC audio routing changed")
+            }
+            let routing = try PCRouting.decode(table: table, sourceSHA256: hash)
+            var result = try decodePack(data.subdata(in: split..<data.count), signature: "VSP1", selected: fleetSelections(using: routing))
+            result.routing = routing
+            result.format = "VSFB"
+            result.receiptDigest = Data(SHA256.hash(data: data))
+            return result
+        }
         if data.starts(with: Data("VSFA".utf8)) {
             return try decodePack(data, signature: "VSFA", selected: minigunSelections())
         }

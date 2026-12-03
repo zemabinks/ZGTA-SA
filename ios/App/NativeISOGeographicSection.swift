@@ -766,17 +766,23 @@ enum NativeISOGeographicSection {
         let payload = try NativeISOExtraction.withCoordinatedRead(of:iso) { source -> Data in
             let disc = try NativeISOExtraction(source:source, cancellation:cancellation)
             let resources: [(String, UInt64)] = [("audio/config/pakfiles.dat",52*256), ("audio/config/banklkup.dat",12*4096), ("audio/sfx/genrl",64*1024*1024)]
-            let entries = try resources.map { path, limit -> NativeISOExtraction.Entry in
+            var entries = try resources.map { path, limit -> NativeISOExtraction.Entry in
                 let matches = disc.entries.filter { $0.path.lowercased() == path }
                 guard matches.count == 1, let entry = matches.first else { throw fail("Missing or ambiguous original sound resource: " + path) }
                 guard entry.bytes > 0, entry.bytes <= limit else { throw fail("Invalid original sound resource size: " + path) }
                 return entry
             }
+            let candidates = disc.entries.filter { NativeOriginalVehicleSFX.PCRouting.isOriginalExecutablePath($0.path) }
+            guard candidates.count == 1, let executable = candidates.first, executable.source == .cabinet,
+                  (1...UInt64(32 << 20)).contains(executable.bytes) else {
+                throw fail("This disc has no unambiguous original PC vehicle audio routing executable.")
+            }
+            entries.append(executable)
             let extracted = work.appendingPathComponent("source", isDirectory:true)
             try disc.extract(indices:entries.map(\.index), to:extracted)
             try check(cancellation)
             let urls = entries.map { extracted.appendingPathComponent($0.path) }
-            return try NativeOriginalVehicleSFX.prepare(packNames:Data(contentsOf:urls[0]),bankLookup:Data(contentsOf:urls[1]),general:urls[2])
+            return try NativeOriginalVehicleSFX.prepareFleet(packNames:Data(contentsOf:urls[0]),bankLookup:Data(contentsOf:urls[1]),general:urls[2],executable:Data(contentsOf:urls[3]))
         }
         let result = try NativeOriginalVehicleSFX.verifiedUpgrade(payload, for:base)
         let baseHash = base.receiptDigest.map { String(format:"%02x",$0) }.joined()
@@ -1378,10 +1384,21 @@ enum NativeISOGeographicSection {
                     _ = try index.size()
                     try bytes.write(to:stage.appendingPathComponent("original-foot-sounds"),options:.withoutOverwriting)
                     feet=index
-                }) { names, lookup, general in
+                }) { names, lookup, general, executable in
                     try check(cancellation)
                     let bytes: Data
-                    do { bytes = try NativeOriginalVehicleSFX.prepare(packNames: names, bankLookup: lookup, general: general) }
+                    do {
+                        if let executable {
+                            do { bytes = try NativeOriginalVehicleSFX.prepareFleet(packNames: names, bankLookup: lookup, general: general, executable: Data(contentsOf: executable)) }
+                            catch let issue as NativeOriginalVehicleSFX.Failure {
+                                soundIssue = "Limited original vehicle sounds: " + String(issue.reason.prefix(140))
+                                bytes = try NativeOriginalVehicleSFX.prepare(packNames: names, bankLookup: lookup, general: general)
+                            }
+                        } else {
+                            soundIssue = "Limited original vehicle sounds: no compatible PC audio routing executable on this disc."
+                            bytes = try NativeOriginalVehicleSFX.prepare(packNames: names, bankLookup: lookup, general: general)
+                        }
+                    }
                     catch let issue as NativeOriginalVehicleSFX.Failure {
                         soundIssue = String(issue.reason.prefix(180))
                         return

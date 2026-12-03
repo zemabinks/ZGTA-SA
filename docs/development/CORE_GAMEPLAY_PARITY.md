@@ -1,5 +1,24 @@
 ## Standalone acceptance and retail comparison
 
+Build 409 on iPhone 12 Pro passes added-siren Infernus, standard police-car
+and police-motorcycle signal tests on both owned open.mp protocol profiles.
+Normal touch input, repeated server OFF, wail/yelp PCM cursor advancement,
+engine-off electrical signals and active-siren exit/re-entry were exercised.
+Driver release now republishes its final cached state to the boarding owner.
+The observer was a real headless native client. The last DL motorcycle case
+was retried alone after Apple's final screenshot request timed out. Siren
+coronas, acoustic recording and matched PC gesture timing remain unverified.
+
+The expanded ISO audio converter reads a verified, locally supplied PC
+executable's data-only table without executing or modifying it. The actual
+disc's four selected files produced 212 metadata records, 146 road profiles
+and 265 PCM samples, preserving all 156 earlier samples. The native loader
+receives original banks, pitch, volume and horn settings. Fresh imports and
+the existing sound-update action use this path; unknown executable layouts
+retain the earlier limited sounds with an explanation. This conversion and
+loader have host coverage; on-device conversion, playback and cold reopen
+of the expanded pack remain pending. No original table or audio is published.
+
 Server engine authority now reaches driven car, motorcycle, boat, aircraft,
 train and powered working-part controls. Power cuts retain the existing brake,
 steering, momentum and gravity owners. Manual engine/lights mode defaults new
