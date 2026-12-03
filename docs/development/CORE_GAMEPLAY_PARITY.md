@@ -13,11 +13,19 @@ The expanded ISO audio converter reads a verified, locally supplied PC
 executable's data-only table without executing or modifying it. The actual
 disc's four selected files produced 212 metadata records, 146 road profiles
 and 265 PCM samples, preserving all 156 earlier samples. The native loader
-receives original banks, pitch, volume and horn settings. Fresh imports and
-the existing sound-update action use this path; unknown executable layouts
-retain the earlier limited sounds with an explanation. This conversion and
-loader have host coverage; on-device conversion, playback and cold reopen
-of the expanded pack remain pending. No original table or audio is published.
+receives original banks, pitch, volume and horn settings. On iPhone 12 Pro,
+build 410 selected the actual ISO through Files and generated the same
+9,077,298-byte pack as the verified native reference. Existing scenery was
+reused. Normal offline play and a cold reopen rendered the original world
+with 265 vehicle/effect and 43 footstep samples, without reselecting the ISO
+or using the Mac asset server. On the owned 0.3.7 room, the original Landstalker
+rendered with a seated driver; its original engine PCM cursor advanced while
+idling, driving 7.745 m, braking and switching off through normal controls.
+The separate observer was headless. Fresh imports and the existing sound-update
+action use this path; unknown executable layouts retain the earlier limited
+sounds with an explanation. Other models' physical playback, acoustic capture,
+the complete original mix and matched retail timings remain open. No original
+table or audio is published.
 
 Server engine authority now reaches driven car, motorcycle, boat, aircraft,
 train and powered working-part controls. Power cuts retain the existing brake,
