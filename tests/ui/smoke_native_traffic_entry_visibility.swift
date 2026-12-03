@@ -7,17 +7,26 @@ import simd
 enum NativeAmbientTrafficScene {
     struct Frame {let id:Int;let body:Body;struct Body {let position:SIMD3<Double>}}
 }
-struct RemoteVehicle { var id = "registered"; let position: SIMD3<Float>; var eligible = true; var code = "400.0.0." }
+struct RemoteVehicle {
+    var id = "registered"; let position: SIMD3<Float>; var eligible = true; var code = "400.0.0."
+    var freeSeat: Int? = 1, legacyLocked: Bool?, driverID: String?
+}
 enum NativeOriginalCarPhysics {
     // ACTUAL_REMOTE_CONTROL_CLASSIFIER
 }
-final class Network {var canRequestTrafficVehicle=false;var orderedVehicles:[RemoteVehicle]=[]}
+final class Network {
+    struct Player { var vehicleID: String? }
+    var canRequestTrafficVehicle=false;var orderedVehicles:[RemoteVehicle]=[]
+    var health=100, pendingVehicleEntry:Int?, orderedPlayers:[Player]=[], requests:[Int]=[]
+    func requestEnter(_ vehicle: RemoteVehicle, seat: Int = 0) -> Bool { requests.append(seat); return true }
+}
 final class NativeWorldRenderer {
     var wearingJetpack=false
     var position=SIMD3<Float>.zero
     var presentedAmbientTraffic:[NativeAmbientTrafficScene.Frame]=[]
     func predictedVehicle(_ vehicle: RemoteVehicle) -> RemoteVehicle { vehicle }
     func registeredVehicleReadyForEntry(_ vehicle: RemoteVehicle) -> Bool { vehicle.eligible }
+    func availablePassengerSeat(vehicle: RemoteVehicle) -> Int? { vehicle.freeSeat }
 }
 final class Button {var isHidden=false}
 final class Harness {
@@ -26,6 +35,12 @@ final class Harness {
     enum Destination { case offline, multiplayer }
     var installedWorld: Destination?
     var registeredCars: [RemoteVehicle] { offlineCar.map { [$0] } ?? network.orderedVehicles }
+    struct Bindings { var passengerEntry = true }
+    struct Approach { var pending: Int? }
+    struct Status { var text = "" }
+    var acceptsHeldInput=true, currentVehicle:RemoteVehicle?, bindingContext=Bindings(), trafficVehicleEntry=Approach(), status=Status()
+    func enterAsDriver(_ vehicle:RemoteVehicle) { currentVehicle=vehicle }
+    // ACTUAL_PASSENGER_REQUEST
     // ACTUAL_TRAFFIC_CANDIDATE
     // ACTUAL_REGISTERED_CANDIDATE
     func update(climbing:Bool=false,dropping:Bool=false,special:Bool=false){
@@ -44,6 +59,19 @@ final class Harness {
             h.update();check(h.vehicleButton.isHidden,"Released melee target left an unavailable vehicle action")
         }
         h.network.orderedVehicles=[.init(position:SIMD3(2,0,0))];h.update();check(!h.vehicleButton.isHidden,"Existing registered entry disappeared")
+        #if EXPLICIT_PASSENGER_ENTRY
+        h.network.orderedVehicles.append(.init(id:"full",position:SIMD3(1,0,0),freeSeat:nil))
+        check(h.nearestRegisteredVehicleForEntry(using:h.renderer!)?.id=="full","Driver entry skipped the closest valid car")
+        check(h.nearestRegisteredVehicleForEntry(using:h.renderer!,passengerOnly:true)?.id=="registered","Passenger choice selected a full car")
+        h.enterAsPassenger()
+        h.requestRegisteredVehicle(h.network.orderedVehicles.first)
+        check(h.network.requests == [1,0],"A passenger request on an empty vehicle took the driver's seat or changed ordinary entry")
+        h.network.orderedVehicles[0].legacyLocked=true
+        h.enterAsPassenger(); check(h.network.requests == [1,0] && h.status.text == "VEHICLE LOCKED","Locked vehicle accepted passenger entry")
+        h.network.orderedVehicles[0].legacyLocked=false; h.network.pendingVehicleEntry=1
+        h.enterAsPassenger(); check(h.network.requests == [1,0],"Duplicate entry while waiting")
+        h.network.pendingVehicleEntry=nil
+        #endif
         h.network.orderedVehicles=[];h.network.canRequestTrafficVehicle=true
         h.renderer!.presentedAmbientTraffic=[frame(17,SIMD3(2,0,0))];h.update()
         check(!h.vehicleButton.isHidden,"Traffic-only foot target has no touch entry control")

@@ -148,7 +148,7 @@ def installed_controls():
         'SURFACE_KEY': between(view, 'if keyboard.moving {', '        if context.aircraft'),
         'SURFACE_PAD': between(view, 'if currentVehicle == nil, left != .zero {', '            let right = NativeInputMath.stick'),
         'SURFACE_OWNER': between(view, 'if !acceptsInput || currentVehicle != nil { footMovementFromStick = false }', '        renderer?.beginGameplayFrame()'),
-        'SURFACE_POLICY': line(world, 'swimController.usesSurfaceStickRelease = installedOffline && surfaceSwimStick'),
+        'SURFACE_POLICY': line(world, 'swimController.usesSurfaceStickRelease = '),
         'MODE': between(world,'enum NativeInstalledPlayerMode {','\n}').strip()+'\n}',
         'POLICY': between(world,'private var installedPlayerMode:','private var usesClassicPlayerMovement:')+line(world,'private var usesClassicPlayerMovement:'),
         'TOUCH': between(view[view.index('@objc private func toggleRun()'):],'guard acceptsHeldInput','runButton.layer.borderColor'),

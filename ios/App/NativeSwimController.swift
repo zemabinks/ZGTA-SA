@@ -38,7 +38,7 @@ final class NativeSwimController {
     /// The original player uses swim sprint for underwater strokes. The network
     /// clients also allow directional input to propel the character.
     var usesOriginalStrokeControl = false
-    /// The offline pad branch eases a neutral surface stick down to tread.
+    /// The classic pad branch eases a released surface stick down to tread.
     var usesSurfaceStickRelease = false
     private var requestedPitch: Double = 0
     private var velocity = V.zero

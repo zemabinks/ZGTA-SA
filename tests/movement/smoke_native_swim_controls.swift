@@ -9,7 +9,7 @@ private final class SurfaceSwimDispatch {
     let swimController = NativeSwimController()
     func frame(touch: SIMD2<Float> = .zero, keyboard: Keys = .init(moving:false,forward:0,sideways:0),
                left: SIMD2<Float> = .zero, acceptsInput: Bool = true, mouseOwnsFootLook: Bool = false,
-               installedOffline: Bool = true, delta: Double = 0.02) {
+               mode: NativeInstalledPlayerMode? = .offline, delta: Double = 0.02) {
         let currentVehicle: Int? = nil, stick = Stick(value: touch)
         var forward = touch.y, sideways = touch.x
         let lx = left.x, ly = left.y
@@ -17,6 +17,7 @@ private final class SurfaceSwimDispatch {
         // SURFACE_KEY
         // SURFACE_PAD
         // SURFACE_OWNER
+        let usesClassicPlayerMovement = mode?.usesClassicMovement == true
         // SURFACE_POLICY
         swimController.steer(push: acceptsInput ? Double(hypot(forward,sideways)) : 0)
         _ = swimController.step(delta:delta,depth:2)
@@ -24,24 +25,27 @@ private final class SurfaceSwimDispatch {
 }
 for delta in [1.0/30, 1.0/50, 1.0/60, 1.0/120] {
     let key = SurfaceSwimDispatch.Keys(moving:true,forward:1,sideways:0)
-    for source in ["touch","pad","key","mouse","network"] {
-        let owner = SurfaceSwimDispatch()
-        let motor = owner.swimController
-        motor.enter(velocity:.zero,rising:0,depth:2)
-        let controller = source == "pad", keyboard = source == "key"
-        for _ in 0..<Int((1/delta).rounded()) {
-            owner.frame(touch:controller || keyboard ? .zero : [0,1],
-                        keyboard:keyboard ? key : .init(moving:false,forward:0,sideways:0),
-                        left:controller ? [0,1] : .zero,mouseOwnsFootLook:source=="mouse",
-                        installedOffline:source != "network",delta:delta)
-        }
-        precondition(motor.ratio == 1)
-        let analog = source == "touch" || source == "pad"
-        for tick in 1...Int((0.5/delta).rounded()) {
-            owner.frame(mouseOwnsFootLook:source=="mouse",installedOffline:source != "network",delta:delta)
-            let expected = analog ? max(0,1-2.5*Double(tick)*delta) : 0
-            precondition(abs(motor.ratio-expected)<1e-8, "Surface neutral ratio for "+source)
-            if abs(expected-0.5)>1e-8 { precondition(motor.state == (expected>0.5 ? .breast : .tread)) }
+    let modes: [NativeInstalledPlayerMode?] = [.offline, .classicMultiplayer, .hostedMultiplayer, nil]
+    for mode in modes {
+        for source in ["touch","pad","key","mouse"] {
+            let owner = SurfaceSwimDispatch()
+            let motor = owner.swimController
+            motor.enter(velocity:.zero,rising:0,depth:2)
+            let controller = source == "pad", keyboard = source == "key"
+            for _ in 0..<Int((1/delta).rounded()) {
+                owner.frame(touch:controller || keyboard ? .zero : [0,1],
+                            keyboard:keyboard ? key : .init(moving:false,forward:0,sideways:0),
+                            left:controller ? [0,1] : .zero,mouseOwnsFootLook:source=="mouse",
+                            mode:mode,delta:delta)
+            }
+            precondition(motor.ratio == 1)
+            let analog = mode?.usesClassicMovement == true && (source == "touch" || source == "pad")
+            for tick in 1...Int((0.5/delta).rounded()) {
+                owner.frame(mouseOwnsFootLook:source=="mouse",mode:mode,delta:delta)
+                let expected = analog ? max(0,1-2.5*Double(tick)*delta) : 0
+                precondition(abs(motor.ratio-expected)<1e-8, "Surface neutral ratio for "+source)
+                if abs(expected-0.5)>1e-8 { precondition(motor.state == (expected>0.5 ? .breast : .tread)) }
+            }
         }
     }
     // A held key takes over touch; an engaged physical stick takes over the key.

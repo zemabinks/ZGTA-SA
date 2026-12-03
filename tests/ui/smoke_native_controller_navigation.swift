@@ -129,6 +129,7 @@ final class Harness:UIViewController {
     func setAiming(_ value:Bool){aiming=value}
     func openPause(){events.append(.pause);present(UIViewController(),animated:false)}
     func attack(){events.append(.attack)};func toggleCrouch(){events.append(.crouch)};func toggleVehicle(){events.append(.enter)}
+    func enterAsPassenger(){events.append(.enterPassenger)}
     func reload(){events.append(.reload)};func performNearbyMissionAction(){events.append(.action)};func openGameplay(){events.append(.jobs)}
     func openChat(){events.append(.chat)};func openMap(){events.append(.map)};func openAnimations(){events.append(.animations)}
     func cycleCameraPreference(){events.append(.camera)};func toggleGear(){events.append(.gear)}

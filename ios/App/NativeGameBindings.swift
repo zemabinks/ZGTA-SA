@@ -13,10 +13,13 @@ enum NativeGameBindings {
         var working = false
         var workingIsTow = false
         var hasCoupling = false
+        var passenger = false
+        var passengerEntry = false
         var driving: Bool { if case .vehicle = mode { return true };return false }
+        var controlsVehicle: Bool { driving && !passenger }
         var aircraft: Bool { if case .vehicle(let kind)=mode { return kind=="plane" || kind=="helicopter" };return false }
     }
-    enum Action: Equatable { case jump, crouch, dive, enter, meleeAlternate, weaponPrevious, weaponNext, reload, action, jobs, chat, map, animations, camera, lights, gear, unhitch, radioPrevious, radioNext, pause, attack }
+    enum Action: Equatable { case jump, crouch, dive, enter, enterPassenger, meleeAlternate, weaponPrevious, weaponNext, reload, action, jobs, chat, map, animations, camera, lights, gear, unhitch, radioPrevious, radioNext, pause, attack }
     // USB HID usages, shared by UIKit and physical keyboards. No UIKit
     // dependency is needed to verify the complete mapping on a host machine.
     enum Key: Int, CaseIterable {
@@ -41,8 +44,8 @@ enum NativeGameBindings {
         case .j:return .jobs // Native server extension; F remains enter/exit.
         case .t:return .chat
         case .m:return .map
-        case .g:return .animations // No unimplemented gang command is claimed.
-        case .l:return c.driving ? .lights:nil
+        case .g:return c.passengerEntry ? .enterPassenger : .animations
+        case .l:return c.controlsVehicle ? .lights:nil
         case .two:return c.landingGear ? .gear:nil
         case .insert,.four:return c.driving ? .radioNext:nil
         case .r:return c.driving ? .radioPrevious:.reload
@@ -143,6 +146,7 @@ enum NativeGameBindings {
         var out:[Action]=[]
         if now.options && !old.options {out.append(.camera)}
         if now.y && !old.y {out.append(c.melee && c.guarding ? .meleeAlternate:.enter)}
+        if c.passengerEntry && now.down && !old.down {out.append(.enterPassenger)}
         guard !c.driving else {
             if c.landingGear && now.leftClick && !old.leftClick {out.append(.gear)}
             if !c.working,now.up && !old.up {out.append(.radioNext)}
@@ -179,13 +183,15 @@ enum NativeGameBindings {
         case .jetpack:return "SPACE / PAD A: RISE - SHIFT / PAD X: DESCEND\nC: BRAKE - CTRL / PAD B OR RT: FIRE\nF / PAD Y: REMOVE WHEN GROUNDED - MENU: PAUSE"
         case .parachute:return "WASD / STICK: STEER\nCTRL / PAD B OR RT: OPEN CANOPY\nESC / MENU: PAUSE"
         case .vehicle(let kind):
+            if c.passenger {return "Q/E OR RIGHT STICK: LOOK\nF / RETURN / PAD Y: EXIT - ESC / MENU: PAUSE"}
             if c.working {return "NUM8 / DELETE: WORKING -   NUM2 / END: WORKING +\nTOUCH / D-PAD UP/DOWN: RAISE / LOWER\nX / D-PAD RIGHT: UNHITCH WHEN COUPLED - F / Y: EXIT"}
             if kind=="bicycle" {return "W/S OR RT/LT: PEDAL / REVERSE - X: BRAKE\nHOLD / RELEASE CTRL, KEYPAD 0 OR PAD A: BUNNY HOP\nF / RETURN / PAD Y: EXIT - ESC / MENU: PAUSE"}
             if c.aircraft {return "ARROWS / LEFT STICK: PITCH / ROLL\nA/D OR LB/RB: RUDDER - W/S OR RT/LT: THRUST\nF / PAD Y: EXIT - ESC / MENU: PAUSE"}
             return "W/S OR RT/LT: GAS / BRAKE - ARROWS: STEER\nSPACE / PAD X: HANDBRAKE - Q/E OR LB/RB: LOOK\nF / RETURN / PAD Y: EXIT - ESC / MENU: PAUSE"
         case .foot:
-            if c.melee {return "CTRL / PAD B OR RT: STRIKE - AIM: GUARD\nHOLD AIM + SHIFT / PAD X: BLOCK\nQ/E OR LB/RB: WEAPON - ESC / MENU: PAUSE"}
-            return "WASD / ARROWS: MOVE - SPACE / PAD A: RUN\nSHIFT / PAD X: JUMP - F / PAD Y: ENTER\nQ/E OR LB/RB: WEAPON - ALT: WALK - B/RT: ATTACK"
+            let passengerHint = c.passengerEntry ? "\nG / D-PAD DOWN / HOLD ENTER ON TOUCH: RIDE AS PASSENGER" : ""
+            if c.melee {return "CTRL / PAD B OR RT: STRIKE - AIM: GUARD\nHOLD AIM + SHIFT / PAD X: BLOCK\nQ/E OR LB/RB: WEAPON - ESC / MENU: PAUSE" + passengerHint}
+            return "WASD / ARROWS: MOVE - SPACE / PAD A: RUN\nSHIFT / PAD X: JUMP - F / PAD Y: ENTER\nQ/E OR LB/RB: WEAPON - ALT: WALK - B/RT: ATTACK" + passengerHint
         }
     }
 }

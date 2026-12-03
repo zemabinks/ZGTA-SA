@@ -338,10 +338,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         else if renderer?.wearingJetpack == true {mode = .jetpack}
         let canGuard=usingMelee && renderer?.canNativeFootMeleeTarget == true && network.health>0 && !network.passive
         let keyboardAim=heldKeys.contains { [NativeGameBindings.Key.delete.rawValue,NativeGameBindings.Key.caps.rawValue].contains(Int($0.rawValue)) }
-        return .init(mode:mode,landingGear:renderer?.hasLandingGear == true,nozzle:renderer?.hasJetNozzle == true,
+        let passenger = renderer?.isPassenger == true
+        let driver = currentVehicle != nil && !passenger
+        return .init(mode:mode,landingGear:driver && renderer?.hasLandingGear == true,nozzle:driver && renderer?.hasJetNozzle == true,
                      melee:canGuard,guarding:canGuard && (touchMeleeGuard || keyboardAim || lastGamepadAim),
-                     working:currentVehicle != nil && renderer?.hasVehicleWorkingControls == true,
-                     workingIsTow:renderer?.vehicleWorkingIsTow == true,hasCoupling:currentVehicle != nil && renderer?.canUnhitchVehicle == true)
+                     working:driver && renderer?.hasVehicleWorkingControls == true,
+                     workingIsTow:driver && renderer?.vehicleWorkingIsTow == true,
+                     hasCoupling:driver && renderer?.canUnhitchVehicle == true,passenger:passenger,
+                     passengerEntry:mode == .foot && network.legacy != nil)
     }
     private func performBinding(_ action:NativeGameBindings.Action) {
         if action == .pause {if canNavigateMenus {openPause()};return}
@@ -350,6 +354,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         case .jump:jump()
         case .crouch,.dive:toggleCrouch()
         case .enter:toggleVehicle()
+        case .enterPassenger:enterAsPassenger()
         case .meleeAlternate:
             if renderer?.requestFootMeleeAttack(alternate:true) == true {legacyMeleeAlternateUntil=ProcessInfo.processInfo.systemUptime+0.12}
             else {status.text="SPECIAL MELEE ATTACK IS NOT AVAILABLE FOR THIS PROFILE"}
@@ -362,7 +367,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         case .map:openMap()
         case .animations:openAnimations()
         case .camera:cycleCameraPreference()
-        case .lights:renderer?.vehicleLights.toggle()
+        case .lights:if bindingContext.controlsVehicle {renderer?.vehicleLights.toggle()}
         case .gear:toggleGear()
         case .unhitch:renderer?.releaseVehicleCoupling()
         case .radioPrevious:
@@ -2473,7 +2478,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
 
     @objc private func toggleAim() {
         guard acceptsHeldInput else { return }
-        if currentVehicle != nil { renderer?.vehicleLights.toggle();return }
+        if currentVehicle != nil {
+            if renderer?.isPassenger == false { renderer?.vehicleLights.toggle() }
+            return
+        }
         if renderer?.canNativeFootMeleeTarget == true {
             touchMeleeGuard.toggle();setAiming(false)
             aimButton.backgroundColor=UIColor.black.withAlphaComponent(touchMeleeGuard ? 0.7:0.3)
@@ -2481,7 +2489,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     }
     @objc private func toggleGear() {
         guard acceptsHeldInput else { return }
-        if renderer?.hasLandingGear == true { renderer?.toggleLandingGear() }
+        if renderer?.isPassenger == false, renderer?.hasLandingGear == true { renderer?.toggleLandingGear() }
     }
     @objc private func pressNozzleUp() { if acceptsHeldInput && currentVehicle != nil && (renderer?.hasJetNozzle == true || renderer?.hasVehicleWorkingControls == true) { nozzleUpPressed = true } }
     @objc private func pressNozzleDown() { if acceptsHeldInput && currentVehicle != nil && (renderer?.hasJetNozzle == true || renderer?.hasVehicleWorkingControls == true) { nozzleDownPressed = true } }
@@ -2877,7 +2885,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         updateRadioControl()
     }
 
-    private func nearestRegisteredVehicleForEntry(using renderer: NativeWorldRenderer, matching targetID: String? = nil) -> RemoteVehicle? {
+    private func nearestRegisteredVehicleForEntry(using renderer: NativeWorldRenderer, matching targetID: String? = nil,
+                                                 passengerOnly: Bool = false) -> RemoteVehicle? {
         let withinReach = registeredCars.filter { targetID == nil || $0.id == targetID }
             .map(renderer.predictedVehicle)
             .map { (vehicle: $0, distance: simd_distance_squared($0.position, renderer.position)) }
@@ -2888,14 +2897,21 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             }
             .sorted { $0.distance < $1.distance }
         return withinReach.first {
-            installedWorld == nil || renderer.registeredVehicleReadyForEntry($0.vehicle)
+            (installedWorld == nil || renderer.registeredVehicleReadyForEntry($0.vehicle))
+                && (!passengerOnly || renderer.availablePassengerSeat(vehicle: $0.vehicle) != nil)
         }?.vehicle
     }
 
-    private func requestRegisteredVehicle(_ candidate: RemoteVehicle?) {
+    private func enterAsPassenger() {
+        guard acceptsHeldInput, bindingContext.passengerEntry, network.health > 0,
+              network.pendingVehicleEntry == nil, trafficVehicleEntry.pending == nil, let renderer else { return }
+        requestRegisteredVehicle(nearestRegisteredVehicleForEntry(using: renderer, passengerOnly: true), passengerOnly: true)
+    }
+
+    private func requestRegisteredVehicle(_ candidate: RemoteVehicle?, passengerOnly: Bool = false) {
         guard acceptsHeldInput, currentVehicle == nil, let renderer else { return }
         guard let nearest = candidate else {
-            status.text = "NO AVAILABLE VEHICLE WITHIN 8 M"
+            status.text = passengerOnly ? "NO AVAILABLE PASSENGER SEAT WITHIN 8 M" : "NO AVAILABLE VEHICLE WITHIN 8 M"
             return
         }
         if nearest.legacyLocked == true {
@@ -2907,7 +2923,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             return
         }
         let occupied=nearest.driverID != nil || network.orderedPlayers.contains{$0.vehicleID==nearest.id}
-        if occupied {
+        if passengerOnly || occupied {
             guard let seat=renderer.availablePassengerSeat(vehicle:nearest)else{status.text="NO PASSENGER SEAT AVAILABLE";return}
             _=network.requestEnter(nearest,seat:seat)
         }else{_=network.requestEnter(nearest)}
@@ -3305,9 +3321,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             identity:currentVehicle?.id,pressed:acceptsInput && horn && renderer?.hasVehicleHorn == true,milliseconds:link.timestamp*1000,
             sirenInstalled:hornVehicle?.legacySirenInstalled == true,serverSiren:hornVehicle?.legacySiren)
         renderer?.vehicleHorn=hornState.horn;renderer?.vehicleSiren=hornState.siren
-        renderer?.vehicleJetControl = acceptsInput ? jets:0
-        renderer?.vehicleWorkingControl = acceptsInput && network.health>0 ? working:0
-        renderer?.vehicleHop = acceptsInput && context.mode == .vehicle("bicycle") && (bunnyHopPressed || gamepadHop || keyboard.hop)
+        renderer?.vehicleJetControl = acceptsInput && context.controlsVehicle ? jets:0
+        renderer?.vehicleWorkingControl = acceptsInput && context.controlsVehicle && network.health>0 ? working:0
+        let hopInput = acceptsInput && context.mode == .vehicle("bicycle") && (bunnyHopPressed || gamepadHop || keyboard.hop)
+        renderer?.vehicleHop = context.controlsVehicle && hopInput
         if NativeGameBindings.shouldRequestAttack(held:gamepadAttacking,wasHeld:lastAttackButton,
             nativeGun:renderer?.hasNativeFootWeaponTiming == true,nativeMelee:renderer?.hasNativeFootMeleeTiming == true,
             edgeOnlyUtility:weapons.selected==40) {attack()}
@@ -3349,10 +3366,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         } else { renderer?.vehicleEngineRunning = true }
         if availableMouseInput != nil { updateMouseLook(enabled: acceptsInput && canUseMouseLook) }
         if currentVehicle != nil { renderer?.lookCamera(x:cameraLookX,y:cameraLookY,delta:delta) }
-        renderer?.vehicleHandbrake = acceptsInput && currentVehicle != nil &&
-            (handbrakePressed || gamepadJumping || keyboard.handbrake)
-        if network.originalFatal != nil,currentVehicle != nil{renderer?.vehicleHandbrake=true}
-        renderer?.vehicleControllerInput = acceptsInput ? vehiclePadAxes : (false, false)
+        let handbrakeInput = acceptsInput && currentVehicle != nil && (handbrakePressed || gamepadJumping || keyboard.handbrake)
+        renderer?.vehicleHandbrake = context.controlsVehicle && (handbrakeInput || network.originalFatal != nil)
+        renderer?.vehicleControllerInput = acceptsInput && context.controlsVehicle ? vehiclePadAxes : (false, false)
         renderer?.personalFlightDown=acceptsInput && (touchJump || gamepadJumping || keyboard.jump)
         renderer?.jumpHeld=acceptsInput && renderer?.originalCoughing != true && (touchJump || gamepadJumping || keyboard.jump)
         renderer?.personalFlightBrake=acceptsInput && ((jetpackTouchControls && handbrakePressed) || keyboard.flightBrake)
@@ -3378,10 +3394,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         legacyInput.sprint=running;legacyInput.jump=renderer?.jumpHeld==true
         legacyInput.aim=aiming || (canFight && guardHeld)
         legacyInput.enterExit=canFight && ProcessInfo.processInfo.systemUptime<legacyMeleeAlternateUntil
-        legacyInput.handbrake=renderer?.vehicleHandbrake==true
+        legacyInput.handbrake=handbrakeInput || (context.controlsVehicle && network.originalFatal != nil)
         legacyInput.horn=horn;legacyInput.walk=renderer?.walkHeld==true
         legacyInput.look=renderer?.cameraLookDirection
-        legacyInput.action=currentVehicle != nil ? renderer?.vehicleHop==true:heldKeys.contains(.keyboardTab)
+        legacyInput.action=currentVehicle != nil ? hopInput:heldKeys.contains(.keyboardTab)
         legacyInput.special=NativeSAMPInput.specialKey(heldHID:Set(heldKeys.map{Int($0.rawValue)}))
         let legacyFrame=NativeSAMPInput.encode(legacyInput)
         legacyKeys=legacyFrame.keys;legacyAxes=SIMD2(legacyFrame.leftRight,legacyFrame.upDown);legacySpecialKeys=legacyFrame.special
@@ -3549,6 +3565,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             gameHUD.updateClock(hour: renderer.gameHour)
             gameHUD.updateBreath(renderer.swimmingBreath)
             updateAuxiliaryControls()
+            if currentVehicle != nil, contextActionShown != nil {
+                vehicleButton.menu = nil
+                contextActionShown = nil
+            }
             if currentVehicle == nil {
                 let climbing=renderer.isClimbing
                 let dropping = installedWorld == .offline ? renderer.canDropInstalledJetpack : renderer.canDropJetpack
@@ -3556,6 +3576,13 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 let context=climbing ? "climb":dropping ? "drop":special ? "melee":"enter"
                 if context != contextActionShown {
                     contextActionShown=context
+                    if context == "enter", bindingContext.passengerEntry {
+                        vehicleButton.menu = UIMenu(children: [
+                            UIAction(title: "Ride as passenger", image: UIImage(systemName: "person.2")) { [weak self] _ in
+                                self?.enterAsPassenger()
+                            }
+                        ])
+                    } else { vehicleButton.menu = nil }
                     styleControl(vehicleButton,icon:context == "enter" ? "Touch_enter_exit":nil,
                         fallback:climbing ? "hand.raised.slash":dropping ? "arrow.down.to.line":special ? "figure.martial.arts":"car.side.fill",
                         accessibility:climbing ? "Let go":dropping ? "Remove jetpack":special ? "Special melee attack":"Enter vehicle")

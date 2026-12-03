@@ -136,6 +136,18 @@ The mixed-version iPhone and Simulator trip above also verified player-initiated
 seating on the private LAN. Standalone SA-MP binaries and arbitrary third-party
 server requirements still need separate tests.
 
+On a legacy server, press **G**, press **D-pad down**, or hold the touch
+**Enter vehicle** button and choose **Ride as passenger** to request a free
+passenger seat. The driver seat can be empty. A normal tap still uses the
+existing entry behavior. The keyboard mapping follows the
+[open.mp controls reference](https://open.mp/docs/scripting/resources/keys).
+
+On the owned open.mp server, two native clients exchanged all seven swimming
+animations on both 0.3.7 and 0.3.DL. The iPhone 12 Pro also rendered a second
+player treading, doing breaststroke and crawling on 0.3.DL. The receiving
+client independently recorded all three strokes from the phone's touch input.
+Exact retail movement timings and visual parity remain open.
+
 Known incomplete areas include drive-by, broader incoming aim and bullet presentation,
 complete combat damage and attribution, full server RPC/pickup/checkpoint coverage,
 stock and supplemental object assets, sprite/model-preview TextDraws,

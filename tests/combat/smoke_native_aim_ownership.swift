@@ -13,7 +13,7 @@ struct Weapon {var selected=34}
 struct Trigger {var isPressed=false}
 struct Pad {var leftTrigger=Trigger()}
 struct RawKey:Hashable {var rawValue:Int}
-final class Network {var health=100,passive=false}
+final class Network {var health=100,passive=false; var legacy: Bool?}
 enum NativeCharacterController {struct Output {var feet=SIMD3<Float>.zero;var rising=0.0;var grounded=true}}
 enum SwiftRapierWorld {static func gtaToRapier(_ v:SIMD3<Float>)->SIMD3<Float>{SIMD3(v.x,v.z,-v.y)}}
 final class ClipLibrary {var available=true;func duration(of:String)->Double?{available ? 1:nil}}
@@ -25,6 +25,7 @@ final class Queries {
     }
 }
 final class Renderer {
+    var isPassenger = false
     struct Definition {var aims:Bool;var arm:Bool}
     let gameCamera:NativeGameCamera
     let personalFlight=NativePersonalFlightController(),swimController=NativeSwimController()

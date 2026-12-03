@@ -14,8 +14,10 @@ final class View { var window: Int? = 1 }
 final class Network { var isReady = true; var originalInputBlocked = false; var health = 100.0 }
 final class Radio { var requests = 0; func next() { requests += 1 } }
 final class Renderer {
+    var isPassenger = false
     var wearingJetpack = false, vehicleKind = "car"
-    var originalCoughing = false, canNativeFootMeleeGuard = false
+    var originalCoughing = false, canNativeFootMeleeTarget = false
+    var canNativeFootMeleeGuard: Bool { canNativeFootMeleeTarget }
     var hasLandingGear = true, canUnhitchVehicle = false, crouching = false, vehicleLights = false
     var jumps = 0, gears = 0, crouches = 0, releases = 0
     func jump() { jumps += 1 }
@@ -105,7 +107,7 @@ for branch in 0..<4 {
     for enabled in [false, true] {
         let h = Harness(); h.network.originalInputBlocked = !enabled
         switch branch {
-        case 0: h.renderer?.canNativeFootMeleeGuard = true; h.toggleAim()
+        case 0: h.renderer?.canNativeFootMeleeTarget = true; h.toggleAim()
         case 1: h.currentVehicle = 1; h.toggleAim()
         case 2: h.currentVehicle = 1; h.renderer?.canUnhitchVehicle = true; h.toggleCrouch()
         default: h.currentVehicle = 1; h.toggleCrouch()

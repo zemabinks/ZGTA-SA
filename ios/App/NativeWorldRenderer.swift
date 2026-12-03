@@ -3460,7 +3460,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     func move(forward: Float, sideways: Float, turn: Float, delta: Float,
               running: Bool = false, lookVertical: Float = 0, lift: Float = 0, roadPedals: SIMD2<UInt8>? = nil,
               surfaceSwimStick: Bool = false) {
-        swimController.usesSurfaceStickRelease = installedOffline && surfaceSwimStick
+        swimController.usesSurfaceStickRelease = usesClassicPlayerMovement && surfaceSwimStick
         if usesInstalledGameplay, let collision = installedSectionCollision {
             let focus = driving ? vehicleWirePosition : camera
             if let scenery = installedSceneryFocus { installedSection?.stream(near: scenery) }
@@ -4802,7 +4802,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let model=String(vehicle.code.split(separator:".").first ?? "")
         guard let definition=riderDefinitions?.models[model],definition.seats.count>1 else{return nil}
         let taken=Set(remotePlayers.filter{$0.ridingVehicleID==vehicle.id}.map(\.ridingSeat))
-        return (1..<min(16,definition.seats.count)).first{!taken.contains($0)}
+        return (1..<min(16,definition.seats.count)).first{definition.seats[$0].position != nil && !taken.contains($0)}
     }
     private static func sharedDoorOpen(_ part:Int?,damage:String)->Bool {
         guard let part,let state=NativeVehicleDamage.decode(damage),state.open.indices.contains(part)else{return false}
