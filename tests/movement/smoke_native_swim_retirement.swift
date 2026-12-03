@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Authored water queries/input isolate the actual renderer's exit boundary.
 final class SwimRetirementHarness {
+    final class Effects {
+        var emitted = 0
+        func play(_ name: String, at position: SIMD3<Double>) { emitted += 1 }
+    }
+    let particleEffects: Effects? = Effects()
+    let audioEar = SIMD3<Float>(10,20,30)
+    var usesClassicPlayerMovement: Bool { swimController.usesOriginalStrokeControl }
     let swimController=NativeSwimController(),headingContinuity=NativeHeadingContinuity()
     let sprintController=NativeSprintController(),personalFlight=NativePersonalFlightController()
     var stamina=NativeStamina(),character:NativeCharacterController?=NativeCharacterController()
@@ -30,10 +37,13 @@ do {
     let library=try fixture(),state=NativeCharacterController.Output(feet:SIMD3(10,20,30),grounded:false,rising:-2,eased:0,propped:false,pressed:[])
     var intent=NativeCharacterController.Motion(displacement:SIMD3(0.02,0.03,0.04))
     intent.jump=6.07;intent.verticalOverride = -1.25
-    for dt in [1.0/15,1.0/30,1.0/60,1.0/120,0.011,0.029,0.017,0.023] {
+    let deltas: [Double] = [1.0/15,1.0/30,1.0/60,1.0/120,0.011,0.029,0.017,0.023]
+    let modes: [(afloat: Bool, classic: Bool)] = [(false,false), (true,false), (false,true), (true,true)]
+    for dt in deltas {
         for facing:Float in [0.7,3.13,-3.13] {
-            for afloat in [false,true] {
+            for (afloat, classic) in modes {
                 let h=SwimRetirementHarness();h.actorHeading=facing;h.character!.supportAfloat=afloat
+                h.swimController.usesOriginalStrokeControl = classic
                 h.depth=afloat ? 2:nil
                 h.swimController.enter(velocity:SIMD3(1,2,3),rising:-2,depth:2)
                 h.headingContinuity.external(.swimming)
@@ -42,6 +52,7 @@ do {
                 let before=h.footAnimator!.update(delta:0,input:.init())
                 let value=h.run(dt,state,intent)
                 try check(!h.swimController.on,"missing water failed to retire")
+                try check(h.particleEffects?.emitted == 0,"retired swim emitted a water effect")
                 try check(h.actorHeading==facing,"retired swim wrote facing before foot control")
                 try near(h.stamina.value,stamina,"retired swim spent/recovered stamina")
                 try check(h.sprintController.counter==0 && h.pendingSprintTap,"retired swim consumed the succeeding foot sprint tap")
