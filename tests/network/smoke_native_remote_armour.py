@@ -30,6 +30,7 @@ def main():
     snapshot = """
 private func snapshot(_ player: RemotePlayer, current: [RemotePlayer]? = nil) -> NativeRemoteFootAnimation.Snapshot {
     let remotePlayers = current ?? [player]
+    let usesClassicPlayerMovement = false  // This trace uses the hosted multiplayer packet decoder.
     let footPosition = player.position, groundContext = false, riderTime = 1.0
     let humanShots = NativeHumanShots()
     let skill: Int? = nil, installedWeaponAnimations: [Int:[Int:NativeFootWeaponAnimation]] = [:]

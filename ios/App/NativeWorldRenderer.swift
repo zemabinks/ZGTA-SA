@@ -9488,6 +9488,22 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         uniforms.fogSettings = SIMD4(conditions.fogStart,conditions.farClip,atmosphereAir,0)
     }
 
+    private func remoteSurfaceSwimmers(at time: Double) -> [NativeParticleEffects.SurfaceSwimmer] {
+        guard installedPlayerMode == .classicMultiplayer, !remotePlayers.isEmpty,
+              view.window != nil, UIApplication.shared.applicationState == .active else { return [] }
+        return presentedRemotePlayers.compactMap { player in
+            let state = player.swimState
+            guard (1...3).contains(state), player.life > 0, !player.paused,
+                  Self.remoteAppearanceIsFoot(code: player.code, ridingVehicleID: player.ridingVehicleID),
+                  player.packetReceivedAt > 0, (0..<0.5).contains(time - player.packetReceivedAt),
+                  let water = waterSurface(at: player.position) else { return nil }
+            let heading = Double(player.heading)
+            let surface = SIMD3(Double(player.position.x) + 0.4 * sin(heading),
+                                Double(player.position.y) + 0.4 * cos(heading), Double(water.height))
+            return .init(id: player.id, point: surface, heading: heading, treading: state == 1)
+        }
+    }
+
     private func drawEffects(encoder:MTLRenderCommandEncoder,matrix:simd_float4x4,eye:SIMD3<Float>,viewMatrix:simd_float4x4,projection:simd_float4x4,delta:Double) {
         ordinaryShotEffects.tracers.advance(delta:delta)
         if let renderer=shotTracerRenderer {
@@ -9499,6 +9515,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             encoder.setDepthStencilState(depth)
         }
         if let effects=particleEffects,let renderer=particleRenderer {
+            effects.remoteSwimSurfaces(remoteSurfaceSwimmers(at: ProcessInfo.processInfo.systemUptime),
+                                       eye: SIMD3<Double>(eye), delta: delta)
             if originalActorBurning,!driving{effects.burst("fire",at:SIMD3<Double>(camera)+SIMD3(0,0,health>0 ? 1:0.1),delta:delta)}
             effects.update(delta:delta,brightness:1-0.6*Double(night))
             let fog=weatherSnapshot?.flash==true ? SIMD4<Float>(1,1,1,1):conditions?.skyBottom ?? SIMD4<Float>(0,0,0,1)

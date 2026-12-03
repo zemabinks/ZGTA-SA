@@ -94,6 +94,36 @@ if CommandLine.arguments[3] != "-" {
     e.swimSurface(at: water, heading: 0, treading: true, delta: 0.4)
     e.endTreading()
     require(e.shown.count == 1 && e.shown[0].position == wake.position, "Leaving water preserves only independently shed wakes")
+    for hz in [25, 30, 50, 60, 120] {
+        e.clear()
+        e.swimSurface(at: water, heading: 0, treading: true, delta: 0.001)
+        for frame in 1...hz {
+            let point = water + SIMD3<Double>(0, Double(frame) / Double(hz), 0)
+            e.swimSurface(at: point, heading: 0, treading: false, delta: 1 / Double(hz))
+        }
+        let trail = e.shown.sorted { $0.position.y < $1.position.y }
+        require(trail.count == 30, "One second of strokes sheds 30 wakes at \(hz) Hz")
+        for (index, wake) in trail.enumerated() {
+            require(abs(wake.position.y - water.y - Double(index) / 30) < 1e-8, "Wake spacing at \(hz) Hz")
+        }
+    }
+    e.clear()
+    e.swimSurface(at: water, heading: 0, treading: true, delta: 0.4)
+    let localAnchor = e.shown.first!.anchor!
+    func swimmer(_ id: String, _ distance: Double, tread: Bool) -> NativeParticleEffects.SurfaceSwimmer {
+        .init(id: id, point: water + SIMD3(distance, 0, 0), heading: 0, treading: tread)
+    }
+    e.remoteSwimSurfaces([swimmer("a", 19, tread: true), swimmer("b", 21, tread: true),
+                          swimmer("c", 49, tread: false), swimmer("d", 51, tread: false)], eye: water, delta: 0.4)
+    let anchors = Set(e.shown.compactMap { $0.anchor.map(ObjectIdentifier.init) })
+    require(anchors.count == 2 && e.shown.filter { $0.anchor == nil }.count == 12, "Original FX draw distances and separate swimmer anchors")
+    e.remoteSwimSurfaces([swimmer("c", 3, tread: false)], eye: water, delta: 0.1)
+    require(e.shown.allSatisfy { $0.anchor == nil || $0.anchor === localAnchor }, "Stream-out retires only that swimmer's rings")
+    let strokes = e.shown.filter { $0.anchor == nil }
+    require(strokes.count == 15 && strokes.allSatisfy { abs($0.position.x-water.x-3) < 1e-8 || abs($0.position.x-water.x-49) < 1e-8 }, "A teleported swimmer leaves no trail across the gap")
+    e.remoteSwimSurfaces([], eye: water, delta: 0)
+    e.endTreading()
+    require(e.shown.count == 15, "Detached wakes survive release of all swimmers")
     print("PASS actual original local pack", payload.count, "bytes; 82 systems, 161 emitters, 36 unchanged images; reopened without any server")
 }
 if let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() {
@@ -156,6 +186,24 @@ if let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQu
         effects.swimSurface(at: SIMD3(0,0,2), heading: .pi/4, treading: false, delta: 1.0/60)
         effects.update(delta: 0.1)
         verifyDraw("swimming wake", overhead: true)
+        func wakeExposure(legacyRate: Bool) -> Int {
+            effects.clear()
+            for frame in 1...90 {
+                let point = SIMD3<Double>(0, Double(frame) / 120 - 0.375, 2)
+                if legacyRate {
+                    effects.spawn("prt_wake", at: point, velocity: .zero,
+                                  options: .init(mult: .init(size: 0.4, life: 0.5, alpha: 0.2), angle: .pi, water: 2))
+                } else {
+                    effects.swimSurface(at: point, heading: 0, treading: false, delta: 1.0 / 60)
+                }
+                effects.update(delta: 1.0 / 60)
+            }
+            let pixels = verifyDraw(legacyRate ? "60 wakes/sec baseline" : "30 wakes/sec", overhead: true)
+            return stride(from: 0, to: pixels.count, by: 4).reduce(0) { $0 + Int(pixels[$1]) }
+        }
+        let baseline = wakeExposure(legacyRate: true), revised = wakeExposure(legacyRate: false)
+        require(revised > 0 && revised < baseline, "Original rate lowers the brightness of stacked strokes in Metal")
+        print("PASS original wake rate Metal brightness", baseline, "->", revised)
     }
 
     // Deliberately put an opaque magenta sprite immediately before a masked

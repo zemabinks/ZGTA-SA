@@ -56,7 +56,7 @@ final class NativeParticleEffects {
         var flat:Bool{infos["flat"] != nil}
         func value(_ info:String,_ field:String,_ time:Double)->Double{infos[info]?.value(field,time) ?? 0}
     }
-    struct System {var length:Double;var emitters:[Emitter]}
+    struct System {var length:Double;var emitters:[Emitter];var cullDistance:Double = .infinity}
     struct Particle {
         var on=false
         var flat:Bool
@@ -82,14 +82,26 @@ final class NativeParticleEffects {
     private(set) var particles:[Particle]
     private var ordinary=0,flat=0
     private var playing:[Playing]=[]
-    private var treadAnchor: Anchor?
-    private var treadTime = 0.0
+    private final class SwimTrail {
+        var anchor: Anchor?
+        var treadTime = 0.0
+        var nextWake = 0.0
+        var previous: V?
+    }
+    struct SurfaceSwimmer {
+        var id: String
+        var point: V
+        var heading: Double
+        var treading: Bool
+    }
+    private var ownTrail = SwimTrail()
+    private var remoteTrails: [String: SwimTrail] = [:]
     var shown:[Particle]{particles.filter(\.on)}
     /// A new multiplayer world must not retain emitters or anchors from its
     /// previous peer. Keep loaded system definitions/textures reusable.
     func clear() {
         playing.removeAll();ordinary=0;flat=0
-        treadAnchor = nil; treadTime = 0
+        ownTrail = SwimTrail(); remoteTrails.removeAll()
         for index in particles.indices {
             let isFlat=particles[index].flat
             particles[index]=Particle(flat:isFlat,across:isFlat ? 0:0.5,up:isFlat ? 0:0.5)
@@ -116,38 +128,81 @@ final class NativeParticleEffects {
                 let flat=infos["flat"] != nil,rank=flat ? (index==0 ? 0:128+min(index,100)):1+min(index,100)
                 return Emitter(texture:texture,infos:infos,adds:blend.count>1 && blend[1]==1,order:index,span:span,rect:SIMD4(wide==0 ? 1:wide,tall==0 ? 1:tall,(left+right)/2,(top+bottom)/2),seen:seen,rank:rank,available:textures.contains(texture))
             }
-            systems[name]=System(length:length,emitters:emitters)
+            systems[name]=System(length:length,emitters:emitters,cullDistance:(row["cullDistance"] as? NSNumber)?.doubleValue ?? .infinity)
         }
     }
     /// One call per character physics tick. Treading rings follow their swimmer.
     /// Each stroke wake stays at the position and heading where it was shed.
     func swimSurface(at point: V, heading: Double, treading: Bool, delta: Double) {
-        guard delta.isFinite, delta > 0 else { return }
-        if treading {
-            let anchor = treadAnchor ?? Anchor(point)
-            anchor.position = point
-            treadAnchor = anchor
-            burst("water_ripples", at: point, delta: delta,
-                  options: Options(clock: treadTime, anchor: anchor, water: point.z))
-            if let length = systems["water_ripples"]?.length, length > 0 {
-                treadTime = (treadTime + delta).truncatingRemainder(dividingBy: length)
-            }
-        } else {
-            endTreading()
-            let multiplier = Multiplier(size: 0.4, life: 0.5, alpha: 0.2)
-            spawn("prt_wake", at: point, velocity: .zero,
-                  options: DirectOptions(mult: multiplier, angle: .pi - heading, water: point.z))
+        updateTrail(ownTrail, at:point, heading:heading, treading:treading, delta:delta)
+    }
+
+    func remoteSwimSurfaces(_ swimmers: [SurfaceSwimmer], eye: V, delta: Double) {
+        var visible = Set<String>()
+        for swimmer in swimmers {
+            guard let fx = systems[swimmer.treading ? "water_ripples" : "prt_wake"],
+                  simd_distance_squared(swimmer.point, eye) <= fx.cullDistance * fx.cullDistance,
+                  visible.insert(swimmer.id).inserted else { continue }
+            let trail = remoteTrails[swimmer.id] ?? SwimTrail()
+            remoteTrails[swimmer.id] = trail
+            updateTrail(trail, at:swimmer.point, heading:swimmer.heading, treading:swimmer.treading, delta:delta)
+        }
+        for id in remoteTrails.keys where !visible.contains(id) {
+            if let trail = remoteTrails.removeValue(forKey:id) { retireRings(trail) }
         }
     }
 
+    private func updateTrail(_ trail: SwimTrail, at point: V, heading: Double, treading: Bool, delta: Double) {
+        guard delta.isFinite, delta > 0, heading.isFinite,
+              point.x.isFinite, point.y.isFinite, point.z.isFinite else { return }
+        if let previous = trail.previous, simd_distance(previous, point) > max(3, 15 * delta) {
+            retireRings(trail)
+            trail.previous = nil
+            trail.nextWake = 0
+        }
+        if treading {
+            let anchor = trail.anchor ?? Anchor(point)
+            anchor.position = point
+            trail.anchor = anchor
+            trail.nextWake = 0
+            burst("water_ripples", at: point, delta: delta,
+                  options: Options(clock: trail.treadTime, anchor: anchor, water: point.z))
+            if let length = systems["water_ripples"]?.length, length > 0 {
+                trail.treadTime = (trail.treadTime + delta).truncatingRemainder(dividingBy: length)
+            }
+        } else {
+            retireRings(trail)
+            let multiplier = Multiplier(size: 0.4, life: 0.5, alpha: 0.2)
+            // The PC swim task sheds one wake per update with a configured 30 FPS
+            // limiter. Keep that density at other render and physics rates.
+            let interval = 1.0 / 30.0
+            let elapsed = min(delta, 0.5)
+            let start = delta <= 0.5 ? trail.previous ?? point : point
+            while trail.nextWake < elapsed - 1e-10 {
+                let position = start + (point - start) * (trail.nextWake / elapsed)
+                spawn("prt_wake", at: position, velocity: .zero,
+                      options: DirectOptions(mult: multiplier, angle: .pi - heading, water: position.z))
+                trail.nextWake += interval
+            }
+            trail.nextWake = max(0, trail.nextWake - elapsed)
+        }
+        trail.previous = point
+    }
+
     func endTreading() {
-        guard let anchor = treadAnchor else { return }
+        retireRings(ownTrail)
+        ownTrail.previous = nil
+        ownTrail.nextWake = 0
+    }
+
+    private func retireRings(_ trail: SwimTrail) {
+        guard let anchor = trail.anchor else { return }
         for index in particles.indices where particles[index].anchor === anchor {
             particles[index].on = false
             particles[index].anchor = nil
         }
-        treadAnchor = nil
-        treadTime = 0
+        trail.anchor = nil
+        trail.treadTime = 0
     }
 
     func has(_ name:String)->Bool{systems[name] != nil}

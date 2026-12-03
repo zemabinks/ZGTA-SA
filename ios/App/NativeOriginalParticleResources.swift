@@ -81,7 +81,7 @@ enum NativeOriginalParticleResources {
                 return ["name": emitter.name, "texture": emitter.textures[0],
                         "blend": emitter.blend, "infos": infos]
             }
-            systems[name] = ["length": system.length, "emitters": emitters]
+            systems[name] = ["length": system.length, "cullDistance": system.cullDistance, "emitters": emitters]
         }
         return try JSONSerialization.data(withJSONObject: ["systems": systems], options: [.sortedKeys])
     }
