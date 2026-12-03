@@ -323,6 +323,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 row?.legacyDoors = v.parameters.nativeDoors
                 row?.externallyTowed = externallyTowed.contains(v.id)
                 row?.flightKit = v.flightKit
+                row?.legacyRailSpawn = !v.hasDriverPose && [449,537,538,569,570,590].contains(v.model)
                 return row
             })
             if links != self.trailerLinks {

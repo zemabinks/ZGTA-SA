@@ -3506,7 +3506,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     camera=SIMD3(transform.columns.3.x,transform.columns.3.y,transform.columns.3.z)
                 }else{camera += NativeGroundVehicle.modelOffset(origin:origin-activeModelOrigin,heading:heading,pitch:vehiclePitch,roll:vehicleFallbackRoll)}
                 activeModelOrigin = origin
-                if groundVehicle.enter(model:activeVehicleModel,modelPosition:camera,heading:heading,pitch:vehiclePitch,roll:vehicleFallbackRoll,bodyPose:pendingVehicleSnapshot?.physicalPose){
+                if groundVehicle.enter(model:activeVehicleModel,modelPosition:camera,heading:heading,pitch:vehiclePitch,roll:vehicleFallbackRoll,
+                                       bodyPose:pendingVehicleSnapshot?.physicalPose,railPosition:pendingVehicleSnapshot?.railPosition){
                     groundVehicle.restoreStreamedFlightKit(entryFlightKit)
                     if let snapshot=pendingVehicleSnapshot{groundVehicle.restoreWheelSpin(front:snapshot.frontSpin,rear:snapshot.rearSpin)}
                     pendingVehicleSnapshot=nil;entryFlightKit=nil
@@ -3761,7 +3762,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         for vehicle in remoteVehicles {
             order.append(vehicle.id)
             poses[vehicle.id] = .init(id:vehicle.id,code:vehicle.code,position:vehicle.position,
-                heading:vehicle.heading,pitch:vehicle.pitch,roll:vehicle.roll,health:vehicle.health,damage:vehicle.damage,work:vehicle.work,kept:vehicle.externallyTowed)
+                heading:vehicle.heading,pitch:vehicle.pitch,roll:vehicle.roll,health:vehicle.health,damage:vehicle.damage,work:vehicle.work,kept:vehicle.externallyTowed,railSpawn:vehicle.legacyRailSpawn)
         }
         for player in remotePlayers {
             guard let id=player.vehicleID else {continue}

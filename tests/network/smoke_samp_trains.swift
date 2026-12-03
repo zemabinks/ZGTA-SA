@@ -48,18 +48,25 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
                           velocity:SIMD3(0,speed,0),kit:kit,legacyRotation:SIMD4(1,0,0,0))
     }
     let train=try vehicle(537)
+    try require(train.legacyRailSpawn,"New legacy train stream did not request original rail placement")
+    let initialHydra=try vehicle(520),initialRoad=try vehicle(411)
+    try require(!initialHydra.legacyRailSpawn && !initialRoad.legacyRailSpawn,
+                "Road/aircraft stream was mistaken for a train")
     game.requestEnter(train)
     var observed=[Float]()
     for speed in [Float(12.5),-25,0,50] {
         let end=Date().addingTimeInterval(0.4)
         while Date()<end{drive(train,speed:speed);tick()}
         try require(wire.lastQueuedCar?.trainSpeed == speed/50,"Signed native train speed was not queued")
+        try require(wire.vehicles[UInt16(train.id)!]?.hasDriverPose==true,"Queued driver pose retained initial train placement")
         let expected=String(format:"ZGTA_TRAIN_SPEED %.6f",speed/50)
         game.sendChat("/train_speed")
         try wait(5,{game.chatMessages.contains{$0.contains(expected)}})
         observed.append(speed/50)
     }
     game.sendExit(point,parked:train.position,heading:0,pitch:0,roll:0,vehicle:train,vehicleHealth:1000)
+    let releasedTrain=try vehicle(537)
+    try require(!releasedTrain.legacyRailSpawn,"Driver release requested a second initial train placement")
     // Sharing the union must not leak train state into aircraft or road sync.
     let hydra=try vehicle(520);game.requestEnter(hydra)
     drive(hydra,speed:37.5,kit:[0,0,0,0,0,0.45,1])

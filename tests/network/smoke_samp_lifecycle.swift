@@ -56,6 +56,38 @@ func remotePassenger(seat: UInt8 = 2) -> Data {
     Data([211, 22, 0, 1, 0, 0xc0 | seat, 0x9c, 93, 34, 0x80, 0xff, 0, 0, 4, 0,
           0, 0, 0x20, 0x41, 0, 0, 0xa0, 0x41, 0, 0, 0xf0, 0x41])
 }
+for version in [NativeSAMPProtocol.Version.v037,.dl] {
+    let client=NativeSAMPClient(address:"127.0.0.1:1",nickname:"Rail_Lifecycle",version:version,installationID:"A")
+    let adapter=NativeSAMPWorldConnection(client:client)
+    var rows=[RemoteVehicle]()
+    adapter.onVehicles={rows=$0}
+    func stream()throws {
+        try rpc(client,164) { w in
+            w.integer(1,size:2);w.integer(537,size:4);w.vector(SIMD3(1725,-1954,13.55));w.float(90)
+            w.integer(1,size:1);w.integer(1,size:1);w.float(1000)
+        }
+    }
+    try rpc(client,32) { w in
+        w.integer(17,size:2);w.integer(0,size:1);w.integer(7,size:4)
+        if version == .dl {w.integer(0,size:4)}
+        w.vector(SIMD3(1725,-1950,14.2));w.float(0);w.integer(0,size:4)
+    }
+    try stream()
+    check(rows.first?.legacyRailSpawn==true && client.vehicles[1]?.hasDriverPose==false,"Initial locomotive stream lost rail admission")
+    try rpc(client,147) { $0.integer(1,size:2);$0.float(900) }
+    check(rows.first?.legacyRailSpawn==true,"Condition-only train update acquired driver authority")
+    do {try client.receive(Data(remoteCar(17,SIMD3(1725,-1954,15)).dropLast()));preconditionFailure("Truncated driver accepted")}
+    catch NativeSAMPProtocol.Error.truncated {}
+    check(rows.first?.legacyRailSpawn==true && client.vehicles[1]?.hasDriverPose==false,"Truncated driver revoked the initial train placement")
+    try client.receive(remoteCar(17,SIMD3(1726,-1954,15)))
+    check(rows.first?.legacyRailSpawn==false && client.vehicles[1]?.hasDriverPose==true,"Actual remote driver retained initial train placement")
+    try client.receive(remoteFoot(17,SIMD3(1726,-1950,15)))
+    check(rows.first?.legacyRailSpawn==false,"Remote driver exit reinterpreted its final parked pose")
+    try rpc(client,165) {$0.integer(1,size:2)}
+    try stream()
+    check(rows.first?.legacyRailSpawn==true && client.vehicles[1]?.hasDriverPose==false,"Restreamed train ID inherited the old driver's pose ownership")
+    client.disconnect()
+}
 do {
     let skins = try NativeSAMPSkinCatalog(installedModels: [7: "verified_a", 105: "verified_b"])
     let fleet = try NativeSAMPVehicleCoordinates(installedOrigins: [411: 0.625])

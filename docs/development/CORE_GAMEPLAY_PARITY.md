@@ -63,11 +63,12 @@ reused. Build 413 exposes the train engine's existing PCM cursor and retains
 the actual legacy transport failure through reconnect attempts. On iPhone
 12 Pro, the original Freight now passes ordinary touch boarding, original
 engine PCM advancement, driving, braking/reverse, engine-off and exit on the
-owned 0.3.7 and 0.3.DL rooms. The observer remains headless. Initial test spawns were below
-the original station platform and then below the Freight's authored body
-offset; correcting those fixture heights made normal entry available without
-relaxing resource or collision validation. Acoustic capture, retail mixing
-and consist presentation remain separate gates.
+owned 0.3.7 and 0.3.DL rooms. The observer remains headless. The initial pedestrian
+fixture was below the original station platform. A separate train-height
+workaround made entry available, but did not establish that the server's lower
+train spawn was invalid. The subsequent rail-placement audit below addresses
+that native discrepancy. Acoustic capture, retail mixing and consist
+presentation remain separate gates.
 
 That rendered drive exposed a missing outbound train-speed field: the server
 received changing positions but only zero train speeds. The adapter now
@@ -98,9 +99,34 @@ engine clocks, and keeps propeller/RC/hover sound through physical coast-down.
 The existing PCM pack is reused. An actual Rapier, snapshot and complete local
 consumer test passes 46 checks with the original Dodo handling/geometry plus
 authored family controls. Its earlier consumer fails the propeller-gain control.
-This verifies the handoff and planned layers; physical playback and matched
-retail sound remain separate acceptance gates. The same source-level reference
-describes the original propeller-speed normalization.
+Build 415 on iPhone 12 Pro has now boarded the original Dodo, observed its
+advancing original PCM cursor at idle, switched its engine off, retained and
+faded its engine sample through blade coast, reached silence at rest, and
+exited through normal touch input. The existing offline world and 333-sample
+pack were reused; 542 original/save file metadata entries and four preference
+hashes survived the update. The observer remains headless. This does not
+verify flight handling, acoustic output or matched retail sound. The same
+source-level reference describes the original propeller-speed normalization.
+
+New legacy train streams now use the installed original track and collision
+dimensions before becoming parked models and contact bodies. This follows the
+ordinary stopped, non-derailed rail-pose reconstruction described by the
+[PC train reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Entity/Vehicle/Train.cpp).
+Driver observations revoke that initial-placement marker; browser rows retain
+their supplied pose. Track and carriage pages can arrive later without
+fabricating dimensions. An opaque rail-distance handoff also prevents a
+parked train's curved chord from being reprojected when boarding or reboarding.
+It is accepted only with the same track object and exact vehicle/consist
+geometry. Original train resources pass 407 native placement, contact,
+first-tick, moving-handoff and authority checks, including the low Freight
+spawn and all six rolling-stock models. Related parked phase, health and
+condition gates pass; 10,800 cached browser train frames remain unchanged.
+634 client lifecycle checks include truncated remote-driver rejection and
+same-ID restreaming; 36 actual owned-server checks cover local driver release,
+initial-placement markers and train speeds on 0.3.7 and 0.3.DL. Physical phone
+acceptance of this placement candidate remains pending. These results do not
+establish retail train creation timing, derailment, unattended coasting, speed
+retention on re-entry, schedules or complete consist synchronization.
 
 Parked vehicle impact classification now separates free-flight applied forces
 from subsequent rigid-body contacts. Previously, an original Dodo definition

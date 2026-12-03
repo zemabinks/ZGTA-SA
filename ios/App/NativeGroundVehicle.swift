@@ -240,9 +240,10 @@ final class NativeGroundVehicle {
         let pose=NativeUnattendedVehicle.Pose(position:SIMD3<Double>(current.position),rotation:NativeUnattendedVehicle.quaternion(current.rotation))
         let angle=NativeUnattendedVehicle.euler(pose.rotation),rotor=dynamics?.flight?.turning ?? 0,gear=landingGearUp
         let spin=SIMD2(wheelClocks[0],wheelClocks[1])
+        let railPosition=trainDynamics?.railPosition
         let source=NativeOtherVehicles.Pose(id:id,code:code,position:position,heading:Float(-angle.heading),pitch:Float(angle.pitch),roll:Float(-angle.roll),health:health,damage:damage,work:work)
         exit()
-        others.park(source,physicalPose:pose,linear:SIMD3<Double>(current.linearVelocity),angular:SIMD3<Double>(current.angularVelocity),rotor:rotor,gearUp:gear,wheelSpin:spin)
+        others.park(source,physicalPose:pose,linear:SIMD3<Double>(current.linearVelocity),angular:SIMD3<Double>(current.angularVelocity),rotor:rotor,gearUp:gear,wheelSpin:spin,railPosition:railPosition)
     }
     private var definitions: [String: Definition] = [:]
     private var couplingDefinitions:[String:CouplingDefinition] = [:]
@@ -559,6 +560,7 @@ final class NativeGroundVehicle {
     }
     func useInstalledTracks(_ tracks: NativeTrainTracks) {
         self.tracks = tracks
+        others.useTracks(tracks)
         trainLayouts.removeAll()
     }
     /// Original91584.wY is a model-layout operation for every locomotive,
@@ -738,7 +740,7 @@ final class NativeGroundVehicle {
         SwiftRapierWorld.rapierToGTA(rotation(heading:heading,pitch:pitch,roll:roll).act(SIMD3(0,origin,0)))
     }
     @discardableResult func enter(model: String, modelPosition: SIMD3<Float>, heading: Float, pitch: Float = 0, roll: Float = 0,
-                                  bodyPose:NativeUnattendedVehicle.Pose?=nil) -> Bool {
+                                  bodyPose:NativeUnattendedVehicle.Pose?=nil,railPosition:NativeTrainDynamics.RailPosition?=nil) -> Bool {
         guard let definition = definitions[model], definition.configuration.kind != "trailer",
               modelPosition.x.isFinite,modelPosition.y.isFinite,modelPosition.z.isFinite,
               heading.isFinite,pitch.isFinite,roll.isFinite else { return false }
@@ -753,7 +755,7 @@ final class NativeGroundVehicle {
             let following = configuration.carriages.compactMap { definitions[String($0)]?.trainConfiguration }
             guard following.count == configuration.carriages.count else { return nil }
             return NativeTrainDynamics(configuration: configuration, tracks: tracks, position: SIMD3<Double>(position),
-                                       heading: -Double(heading), following: following)
+                                       heading: -Double(heading), following: following,railPosition:railPosition)
         }
         guard definition.trainConfiguration == nil || train != nil else { return false }
         let bike = definition.bikeConfiguration.flatMap { NativeBikeDynamics(configuration: $0) }

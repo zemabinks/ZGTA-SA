@@ -12,6 +12,9 @@ final class NativeSAMPClient {
         var sirenInstalled = false
         var sirenRevision: UInt64 = 0
         var flightKit: [Float]?
+        /// A streamed train starts on the original rails. Once a driver owns
+        /// its pose, that wire pose must not be reinterpreted as a new spawn.
+        var hasDriverPose = false
         var trailerID: UInt16?
         mutating func moveTrailer(_ frame: NativeSAMPProtocol.Trailer) {
             let q = frame.rotation
@@ -323,6 +326,7 @@ final class NativeSAMPClient {
             if n.isFinite,n>0.000001{
                 let angles=NativeSAMPProtocol.nativeAngles(q/n)
                 vehicle.position=frame.position;vehicle.heading=angles.heading;vehicle.pitch=angles.pitch;vehicle.roll=angles.roll;vehicle.health=frame.health
+                vehicle.hasDriverPose = true
                 vehicle.parameters.siren = frame.siren != 0
                 vehicle.flightKit = NativeSAMPProtocol.flightKit(model: vehicle.model, gearRaised: frame.gear != 0,
                                                                thrust: frame.hydraThrust ?? 0, previous: vehicle.flightKit)
@@ -713,6 +717,7 @@ final class NativeSAMPClient {
         player.receivedAt=time;players[playerID]=player
         if var vehicle=vehicles[vehicleID] {
             vehicle.position=point;vehicle.heading=heading;vehicle.pitch=angles.pitch;vehicle.roll=angles.roll;vehicle.health=Float(hp)
+            vehicle.hasDriverPose = true
             vehicle.parameters.siren = siren
             vehicle.flightKit=NativeSAMPProtocol.flightKit(model:vehicle.model,gearRaised:gearRaised,thrust:thrust,previous:vehicle.flightKit)
             vehicles[vehicleID]=vehicle

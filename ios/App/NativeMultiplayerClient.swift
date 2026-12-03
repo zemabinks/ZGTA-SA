@@ -159,6 +159,9 @@ struct RemoteVehicle {
     var externallyTowed = false
     /// Last driver state for a streamed SA-MP aircraft. A new vehicle stream starts without it.
     var flightKit: [Float]?
+    /// Only a new legacy train stream requests original rail placement.
+    /// Browser rows and subsequent driver poses retain their supplied pose.
+    var legacyRailSpawn = false
     /// Original browser registered rows may originate from compact traffic.
     /// This is a numeric identity, independent of the arbitrary string ID.
     var trafficSourceID:UInt16?

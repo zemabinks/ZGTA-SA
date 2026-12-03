@@ -138,11 +138,18 @@ final class NativeTrainTracks {
 /// original acceleration/braking, reverse, chord pose and coupled carriages.
 final class NativeTrainDynamics {
     typealias V=SIMD3<Double>
-    struct Configuration {
+    struct Configuration:Equatable {
         let model:Int;let origin:Double;let lower:Double;let minimum:V;let maximum:V
         var carriages:[Int]=[]
     }
     struct Pose { let position:V;let rotation:simd_quatd }
+    /// Opaque geometric state for ownership transfer. Reprojecting a body's
+    /// chord centre onto a curve loses its original front/rear rail distance.
+    /// Speed retains the existing fresh-driver policy; this carries no input.
+    struct RailPosition {
+        fileprivate let configuration:Configuration,tracks:NativeTrainTracks
+        fileprivate let line:Int,direction:Double,distance:Double,consistLength:Double
+    }
     struct Output { let pose:Pose;let target:Pose;let linearVelocity:V;let angularVelocity:V }
     private final class PoseCache { var front:Int?;var rear:Int? }
     let configuration:Configuration
@@ -158,17 +165,25 @@ final class NativeTrainDynamics {
     private let consistLength: Double
     private(set) var initial=Pose(position:.zero,rotation:simd_quatd(ix:0,iy:0,iz:0,r:1))
     var speed:Double { 50*normalizedSpeed }
+    var railPosition:RailPosition {
+        .init(configuration:configuration,tracks:tracks,line:line,direction:direction,distance:distance,consistLength:consistLength)
+    }
     init?(configuration:Configuration,tracks:NativeTrainTracks,position:V,heading:Double,
-          following: [Configuration] = []) {
-        guard let nearest=tracks.nearestRoute(model:configuration.model,position:position) else { return nil }
-        self.configuration=configuration;self.tracks=tracks;line=nearest.line
-        back = -configuration.minimum.y;front=configuration.maximum.y
+          following: [Configuration] = [],railPosition:RailPosition?=nil) {
         let clearance = following.reduce(0) { $0 + ($1.maximum.y - $1.minimum.y) + 0.6 }
+        let length=configuration.maximum.y-configuration.minimum.y+clearance
+        let saved=railPosition.flatMap {
+            $0.configuration==configuration && $0.tracks === tracks && $0.consistLength==length ? $0:nil
+        }
+        let nearest=saved == nil ? tracks.nearestRoute(model:configuration.model,position:position):nil
+        guard saved != nil || nearest != nil else{return nil}
+        self.configuration=configuration;self.tracks=tracks;line=saved?.line ?? nearest!.line
+        back = -configuration.minimum.y;front=configuration.maximum.y
         consistLength = back + front + clearance
         guard back + front > 0, clearance.isFinite, clearance >= 0,
               tracks.lines[line].closed || tracks.lines[line].total >= consistLength else { return nil }
-        direction = -nearest.way.x*sin(heading)-nearest.way.z*cos(heading)>=0 ? 1:-1
-        distance=nearest.distance+direction*front
+        direction = saved?.direction ?? (-nearest!.way.x*sin(heading)-nearest!.way.z*cos(heading)>=0 ? 1:-1)
+        distance=saved?.distance ?? (nearest!.distance+direction*front)
         weight=3+Double(configuration.carriages.count)
         distance = railDistance(distance, length: consistLength, direction: direction)
         initial=pose(at:distance,configuration:configuration,cache:cache)
