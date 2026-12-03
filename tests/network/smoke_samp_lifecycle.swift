@@ -13,7 +13,7 @@ func introduce(_ client:NativeSAMPClient,manual:Bool)throws {
         w.integer(12,size:1);w.integer(10,size:1);w.float(0.008)
     }
 }
-func remoteFoot(_ id:UInt16,_ point:SIMD3<Float>,action:UInt32=0,keys:UInt16=0,animation:UInt16?=nil,surfing:Bool=false,supportID:UInt16=17,supportOffset:SIMD3<Float>=SIMD3(0,0,1.5),velocity:SIMD3<Float> = .zero,axes:SIMD2<Int16> = .zero)->Data{
+func remoteFoot(_ id:UInt16,_ point:SIMD3<Float>,action:UInt32=0,keys:UInt16=0,animation:UInt16?=nil,surfing:Bool=false,supportID:UInt16=17,supportOffset:SIMD3<Float>=SIMD3(0,0,1.5),velocity:SIMD3<Float> = .zero,axes:SIMD2<Int16> = .zero,weapon:UInt32=24)->Data{
     var w=NativeSAMPProtocol.Writer();w.integer(207,size:1);w.integer(UInt32(id),size:2)
     for axis in [axes.x, axes.y] {
         w.bit(axis != 0)
@@ -21,7 +21,7 @@ func remoteFoot(_ id:UInt16,_ point:SIMD3<Float>,action:UInt32=0,keys:UInt16=0,a
     }
     w.integer(UInt32(keys),size:2);w.vector(point)
     for _ in 0..<4{w.bit(false)};for _ in 0..<3{w.integer(0,size:2)}
-    w.integer(255,size:1);w.integer(24,size:1);w.integer(action,size:1)
+    w.integer(255,size:1);w.integer(weapon,size:1);w.integer(action,size:1)
     let length = sqrt(velocity.x*velocity.x + velocity.y*velocity.y + velocity.z*velocity.z)
     w.float(length)
     if length > 0.00001 {
@@ -833,6 +833,26 @@ for version in [NativeSAMPProtocol.Version.v037,.dl] {
     check(people.first?.legacyFightingStyle==15 && client.localFightingStyle==16,"Remote style changed local player")
     try client.receive(remoteFoot(17,.zero,keys:144))
     check(people.first?.legacyMeleeKeys==144 && people.first?.legacyFightingStyle==15,"Aim+secondary keys or style were lost")
+    var streamAim = NativeSAMPCombatSync.Aim(cameraMode: 53, front: SIMD3(0,1,0), position: .zero,
+                                             aimZ: 0.1, zoom: 28, weaponState: 2, aspectRatio: 77)
+    for weapon: UInt32 in [37, 41, 42] {
+        try client.receive(remoteFoot(17, .zero, keys: 4, weapon: weapon))
+        check(people.first?.legacyStream?.firing == false, "Borrowed aim data from another weapon")
+        try client.receive(NativeSAMPCombatSync.aim(streamAim, sender: 17))
+        check(people.first?.legacyStream?.firing == true && people.first?.shotCount == 0,
+              "Held stream needed a bullet packet or changed the shot count")
+        try client.receive(remoteFoot(17, .zero, keys: 128, weapon: weapon))
+        check(people.first?.legacyStream?.firing == false, "Releasing fire while aiming left the stream running")
+        try client.receive(remoteFoot(17, .zero, action: 1, keys: 4, weapon: weapon))
+        check(people.first?.legacyStream?.firing == (weapon == 41), "Incorrect crouched stream")
+        try client.receive(remoteFoot(17, .zero, keys: 4, weapon: weapon))
+        for magazine: UInt8 in [3, 0, 1, 2] {
+            streamAim.weaponState = magazine
+            try client.receive(NativeSAMPCombatSync.aim(streamAim, sender: 17))
+            check(people.first?.legacyStream?.firing == (magazine == 1 || magazine == 2),
+                  "Empty or reloading peer emitted particles")
+        }
+    }
     try rpc(client,163){$0.integer(17,size:2)}
     try rpc(client,89){$0.integer(17,size:2);$0.integer(6,size:1)}
     check(people.isEmpty && client.players[17]==nil,"Style update recreated a streamed-out actor")

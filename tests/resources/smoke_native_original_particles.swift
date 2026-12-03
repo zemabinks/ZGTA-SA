@@ -73,6 +73,10 @@ if CommandLine.arguments[3] != "-" {
     }
     e.update(delta: 0.02)
     require(!e.shown.isEmpty && e.shown.allSatisfy { $0.position.x.isFinite && $0.life > 0 }, "Actual original streams emit finite native particles")
+    e.clear()
+    e.play("water_splash_big", at: SIMD3(12,-8,4.5))
+    for _ in 0..<6 { e.update(delta: 1.0 / 60) }
+    require(e.shown.contains { $0.shows > 0 && $0.life > $0.age }, "Installed original dive effect never emitted a visible particle")
     print("PASS actual original local pack", payload.count, "bytes; 82 systems, 161 emitters, 36 unchanged images; reopened without any server")
 }
 if let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() {
@@ -99,23 +103,32 @@ if let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQu
     pass.colorAttachments[0].clearColor = MTLClearColorMake(0,0,0,0)
     pass.depthAttachment.texture = device.makeTexture(descriptor:d)!
     pass.depthAttachment.loadAction = .clear; pass.depthAttachment.clearDepth = 1
-    let command = queue.makeCommandBuffer()!, encoder = command.makeRenderCommandEncoder(descriptor:pass)!
-    let view = simd_float4x4(columns:(SIMD4(1,0,0,0), SIMD4(0,0,-1,0), SIMD4(0,1,0,0), SIMD4(0,0,0,1)))
-    let scale: Float = 1/tan(Float.pi/6), near: Float = 0.1, far: Float = 100
-    let projection = simd_float4x4(columns:(SIMD4(scale/1.5,0,0,0), SIMD4(0,scale,0,0), SIMD4(0,0,far/(near-far),-1), SIMD4(0,0,far*near/(near-far),0)))
-    encoder.setCullMode(.none)
-    renderer.draw(effects.particles, eye: SIMD3(0,-8,2), view:view, projection:projection,
-                  fogColor:.zero, fogNear:20, fogFar:80, fogAmount:0, encoder:encoder)
-    encoder.endEncoding()
-    let bytes = device.makeBuffer(length:width*height*4, options:.storageModeShared)!, blit = command.makeBlitCommandEncoder()!
-    blit.copy(from:pass.colorAttachments[0].texture!, sourceSlice:0, sourceLevel:0, sourceOrigin:.init(), sourceSize:.init(width:width,height:height,depth:1),
-              to:bytes, destinationOffset:0, destinationBytesPerRow:width*4, destinationBytesPerImage:width*height*4)
-    blit.endEncoding(); command.commit(); command.waitUntilCompleted()
-    require(command.status == .completed && command.error == nil, "Native original particle GPU commands complete")
-    let pixels = UnsafeBufferPointer(start:bytes.contents().assumingMemoryBound(to:UInt8.self), count:width*height*4)
-    let lit = stride(from:0,to:pixels.count,by:4).filter { pixels[$0] > 0 || pixels[$0+1] > 0 || pixels[$0+2] > 0 }.count
-    require(lit > 0, "Actual local texture layers reach visible Metal pixels")
-    print("PASS normal native particle Metal pipeline", renderer.document.sheets.count, "arrays", lit, "lit pixels")
+    func verifyDraw(_ label: String) {
+        let command = queue.makeCommandBuffer()!, encoder = command.makeRenderCommandEncoder(descriptor:pass)!
+        let view = simd_float4x4(columns:(SIMD4(1,0,0,0), SIMD4(0,0,-1,0), SIMD4(0,1,0,0), SIMD4(0,0,0,1)))
+        let scale: Float = 1/tan(Float.pi/6), near: Float = 0.1, far: Float = 100
+        let projection = simd_float4x4(columns:(SIMD4(scale/1.5,0,0,0), SIMD4(0,scale,0,0), SIMD4(0,0,far/(near-far),-1), SIMD4(0,0,far*near/(near-far),0)))
+        encoder.setCullMode(.none)
+        renderer.draw(effects.particles, eye: SIMD3(0,-8,2), view:view, projection:projection,
+                      fogColor:.zero, fogNear:20, fogFar:80, fogAmount:0, encoder:encoder)
+        encoder.endEncoding()
+        let bytes = device.makeBuffer(length:width*height*4, options:.storageModeShared)!, blit = command.makeBlitCommandEncoder()!
+        blit.copy(from:pass.colorAttachments[0].texture!, sourceSlice:0, sourceLevel:0, sourceOrigin:.init(), sourceSize:.init(width:width,height:height,depth:1),
+                  to:bytes, destinationOffset:0, destinationBytesPerRow:width*4, destinationBytesPerImage:width*height*4)
+        blit.endEncoding(); command.commit(); command.waitUntilCompleted()
+        require(command.status == .completed && command.error == nil, "Native original particle GPU commands complete")
+        let pixels = UnsafeBufferPointer(start:bytes.contents().assumingMemoryBound(to:UInt8.self), count:width*height*4)
+        let lit = stride(from:0,to:pixels.count,by:4).filter { pixels[$0] > 0 || pixels[$0+1] > 0 || pixels[$0+2] > 0 }.count
+        require(lit > 0, "Actual local texture layers reach visible Metal pixels")
+        print("PASS normal native particle Metal pipeline", label, renderer.document.sheets.count, "arrays", lit, "lit pixels")
+    }
+    verifyDraw("initial particle")
+    if real.document.systems["water_splash_big"] != nil {
+        effects.clear()
+        effects.play("water_splash_big", at: SIMD3(0,0,2))
+        for _ in 0..<6 { effects.update(delta: 1.0 / 60) }
+        verifyDraw("dive splash")
+    }
 } else {
     require(CommandLine.arguments[5] != "1", "Required Metal device unavailable")
     print("SKIP Metal: no GPU device; CPU pack checks alone do not accept rendering")

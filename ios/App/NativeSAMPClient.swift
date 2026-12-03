@@ -55,6 +55,14 @@ final class NativeSAMPClient {
         var footAnimation: (id: UInt16, flags: UInt16) = (0, 0)
         var cameraFront: SIMD3<Float>?
         var cameraMode:UInt8=0, cameraWeaponState:UInt8=0
+        var aimWeapon: Int?
+        var holdingStreamFire: Bool {
+            guard occupancy == .onFoot, health > 0, !serverReportedDeath,
+                  weapon == 37 || weapon == 41 || weapon == 42,
+                  action == 0 || (action == 1 && weapon == 41) else { return false }
+            return footKeys & 4 != 0 && aimWeapon == weapon && cameraFront != nil
+                && (cameraWeaponState == 1 || cameraWeaponState == 2)
+        }
         var lookPitch: Float = 0
         var shotCount = 0
         var aimPitch: Float? {
@@ -430,8 +438,9 @@ final class NativeSAMPClient {
             // AimZ is the ped's look pitch. The separate camera front supplies
             // horizontal direction, even when the camera and arm elevations differ.
             let pitch = min(Float.pi / 2, max(-Float.pi / 2, aim.value.aimZ))
-            guard player.cameraFront != aim.value.front || player.lookPitch != pitch ||
+            guard player.aimWeapon != player.weapon || player.cameraFront != aim.value.front || player.lookPitch != pitch ||
                   player.cameraMode != aim.value.cameraMode || player.cameraWeaponState != aim.value.weaponState else { return }
+            player.aimWeapon = player.weapon
             player.cameraFront = aim.value.front
             player.lookPitch = pitch
             player.cameraMode=aim.value.cameraMode;player.cameraWeaponState=aim.value.weaponState
@@ -735,6 +744,7 @@ final class NativeSAMPClient {
         let sideways = try r.bit() ? Int16(bitPattern: UInt16(r.integer(2))) : 0
         let forward = try r.bit() ? Int16(bitPattern: UInt16(r.integer(2))) : 0
         let keys=UInt16(try r.integer(2));let point=try r.vector(),q=try r.quaternion(),hp=try r.integer(1),weapon=Int(try r.integer(1))&63,action=Int(try r.integer(1)),velocity=try r.compressedVector()
+        if player.weapon != weapon || player.occupancy != .onFoot { player.aimWeapon = nil }
         if player.occupancy != .onFoot { player.cameraFront = nil; player.lookPitch = 0;player.cameraMode=0;player.cameraWeaponState=0 }
         player.passengerDriveBy=false;player.passengerCuffed=false;player.passengerKeys=0;player.passengerAxes = .zero
         let extras = try NativeSAMPProtocol.footExtras(from: &r)

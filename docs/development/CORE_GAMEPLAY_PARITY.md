@@ -2,7 +2,10 @@
 
 The Definitive Edition reference opened on an iPhone 12 Pro, responded to
 Game and Start, played the opening cinematic and reached the starting alley
-with CJ, the BMX, minimap and touch controls visible. The native title menu
+with CJ, the BMX, minimap and touch controls visible. Holding the touch stick
+moved CJ along the alley. Releasing it stopped him beside the BMX, where the
+bike control seated him and opened the steering tutorial. Matching PC walking
+distances and bicycle handling still need a timed comparison. The native title menu
 now centers its captions under the logo and places the group near the bottom
 of the canvas. Compact phones retain separate 44-point touch targets inside
 their safe areas. Eight host layout cases cover iPhone, iPad and the original
@@ -17,7 +20,7 @@ both animated nozzles of the installed model.
 A host test reopened the 1,674,340-byte original effect pack from disk, restored 82
 systems and 161 emitters, and drew a textured particle through the game's Metal shader.
 All 36 source images retain their dimensions and decoded pixel bytes. The host test
-covers one draw. Physical iPhone gameplay, retail visual timing, animated texture
+exercised the game shader. Retail visual timing, animated texture
 slots, per-curve loops, emitter matrices, culling and play modes still need verification
 or implementation. The texture preparer currently accepts a single source mip level.
 
@@ -29,6 +32,12 @@ survived the update. A disc missing the optional effect files can still update
 the other gameplay resources. Repeating that selection preserves the saved
 receipt. Supplying the complete original ISO restored the same manifest and
 resource bytes as the uninterrupted update.
+
+On iPhone 12 Pro build 431, selecting the original ISO in Files updated the
+isolated installation. Play opened an offline world with 778 models, 1,158
+placements, 144 collision bodies and 333 audio samples. After terminating the
+app, Play Offline reopened the same world. The effects pack read back from
+the phone matched all 1,674,340 bytes of the PC-derived pack.
 
 Local flame, spray and foam particles now start at the beginning of their
 emission curve when the player presses fire. Holding the trigger advances the
@@ -49,6 +58,14 @@ browser profile retained its existing drowning rate. Character-specific lung
 capacity and matched retail health measurements remain open.
 [PC breath task](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Entity/Ped/PlayerPed.cpp#L720)
 and [player damage response](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/PedDamageResponseCalculator.cpp#L40).
+
+Starting a dive in either original-movement profile now plays the installed
+large water splash once. The effect begins at water height, 0.4 m ahead of
+the swimmer, within 25 m of the camera. The swim tests cover the transition,
+direction and distance boundary. The installed effect lit 54 pixels in an
+isolated host Metal draw. A matched on-device dive remains open.
+[PC swim effects](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimpleSwim.cpp)
+and [PC splash selection](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Fx/Fx.cpp).
 
 The next original-resource compatibility batch admits the actual flamethrower,
 spray-can and extinguisher DFF/TXD pairs, original table fire types and animation

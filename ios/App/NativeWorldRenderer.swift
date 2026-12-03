@@ -1281,6 +1281,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             presented.weaponSkills = player.weaponSkills
             presented.legacyFightingStyle=player.legacyFightingStyle
             presented.legacyMeleeKeys=player.legacyMeleeKeys
+            if let stream = player.legacyStream {
+                presented.legacyStream = (stream.receivedAt, stream.firing && player.weapon == presented.weapon)
+            }
             return presented
         }
     }
@@ -3990,6 +3993,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             feet:feet,jump:jumping,ledge:{ [weak self] in self?.swimmingLedge(feet:feet,heading:-Double(self?.actorHeading ?? 0),surface:feet.y+(depth ?? 0)) },dead:health <= 0,strokeEffort:previousStrokeEffort)
         if swimController.consumeSplash() { onSplash?() }
         guard let result else { return intended }
+        if usesClassicPlayerMovement, result.beganDive, let depth,
+           let splash = result.diveSplash(feet: SIMD3<Double>(state.feet), heading: Double(actorHeading),
+                                          waterLevel: Double(state.feet.z) + depth, camera: SIMD3<Double>(audioEar)) {
+            particleEffects?.play("water_splash_big", at: splash)
+        }
         if result.hurt>0{onLocalDamage?(result.hurt,53)}
         // The outgoing swim task advances animation only when it owns this
         // tick. A nil result hands the same tick to foot/flight animation.
@@ -8171,7 +8179,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let footIDs = Set(remotePlayers.filter { Self.remoteAppearanceIsFoot(code:$0.code,ridingVehicleID:$0.ridingVehicleID) }.map(\.id))
         remoteFootAnimations = remoteFootAnimations.filter { footIDs.contains($0.key) }
         let latestStreamShots = Dictionary(remotePlayers.compactMap { player -> (String, Int)? in
-            guard NativeRemoteFootAnimation.StreamPresentation.effect(for: player.weapon) != nil else { return nil }
+            guard player.legacyStream == nil,
+                  NativeRemoteFootAnimation.StreamPresentation.effect(for: player.weapon) != nil else { return nil }
             return (player.id, player.shotCount)
         }, uniquingKeysWith: { _, latest in latest })
         var sampledRemoteFootIDs=Set<String>()
@@ -8426,7 +8435,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     let state=NativeRemoteFootAnimation.Snapshot(position:SIMD3<Double>(footPosition),heading:Double(player.heading),
                         velocity:SIMD3<Double>(player.velocity),movement:Double(player.movementRatio),airborne:player.airborne,crouching:player.crouching,
                         weapon:player.weapon,weaponAnimation:skill.flatMap { installedWeaponAnimations[player.weapon]?[$0] },aim:player.aim.map(Double.init),aimYaw:Double(player.legacyAimYaw ?? 0),action:player.action,shots:player.shotCount,latestShots:latestStreamShots[player.id],life:Double(player.life),
-                        armour:Double(player.armour),down:player.down,paused:player.paused,pitch:Double(player.pitch),roll:Double(player.roll),script:player.scriptAnimation,legacyAirClip:player.legacyAirClip,
+                        armour:Double(player.armour),down:player.down,paused:player.paused,pitch:Double(player.pitch),roll:Double(player.roll),script:player.scriptAnimation,legacyAirClip:player.legacyAirClip,legacyStream:player.legacyStream,
                         nearFlooredTarget:groundContext,meleeKeys:player.legacyMeleeKeys,meleeStyle:player.legacyFightingStyle,struck:humanShots.recentStrike(player.id,at:riderTime).map{
                             .init(weapon:$0.weapon,origin:$0.origin,piece:$0.piece,atMilliseconds:$0.atMilliseconds)
                         })

@@ -6,7 +6,20 @@ import simd
 final class NativeSwimController {
     typealias V = SIMD3<Double>
     enum State: Int { case tread = 1, breast, crawl, dive, under, glide, out }
-    struct Output { var move: V = .zero;var rise: Double = 0;var hurt: Double = 0 }
+    struct Output {
+        var move: V = .zero
+        var rise: Double = 0
+        var hurt: Double = 0
+        var beganDive = false
+
+        /// GTA world coordinates. Place the dive effect at the water surface,
+        /// ahead of the swimmer even when the camera orbits independently.
+        func diveSplash(feet: V, heading: Double, waterLevel: Double, camera: V) -> V? {
+            guard beganDive else { return nil }
+            let point = V(feet.x + 0.4 * sin(heading), feet.y + 0.4 * cos(heading), waterLevel)
+            return simd_distance_squared(camera, point) <= 625 ? point : nil
+        }
+    }
     private struct Haul { var from: V;var to: V;var time: Double }
     private(set) var on = false
     private(set) var state: State = .tread
@@ -117,7 +130,10 @@ final class NativeSwimController {
                         haul = Haul(from: feet,to: top,time: 0);velocity = .zero;return result
                     }
                     velocity.y = 8.0/70*50
-                } else if dive { state = .dive;elapsed = 0;ratio = 0;splashed = true }
+                } else if dive {
+                    state = .dive; elapsed = 0; ratio = 0; splashed = true
+                    result.beganDive = true
+                }
             }
             var forward = V(-sin(heading),0,-cos(heading))
             if state == .tread || state == .breast || state == .crawl {

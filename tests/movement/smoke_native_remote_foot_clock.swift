@@ -109,6 +109,22 @@ func checkStreamPresentation(_ library: NativeSkeletalAnimationLibrary,
         weapons[id] = profile
         let owner = DrawOwner(engine(library, NativeFootAnimationStyle(), weapons))
         let heading = Double.pi / 2 + 0.4
+        let legacyOwner = DrawOwner(engine(library, NativeFootAnimationStyle(), weapons))
+        var legacy = NativeRemoteFootAnimation.Snapshot(weapon: id, aim: 0)
+        legacy.legacyStream = (10, true)
+        _ = legacyOwner.sample(10, true, legacy)
+        let held = legacyOwner.sample(10.03, true, legacy)!
+        try check(legacyOwner.engine.streamPresentation?.effect == effect && held.shots.isEmpty,
+                  "A legacy stream without BulletSync must render without manufacturing a shot")
+        _ = legacyOwner.sample(10.351, true, legacy)
+        try check(legacyOwner.engine.streamPresentation == nil, "A stale on-foot receipt kept emitting")
+        legacy.legacyStream = (10.36, true)
+        _ = legacyOwner.sample(10.37, true, legacy)
+        try check(legacyOwner.engine.streamPresentation != nil, "Fresh on-foot receipt did not resume firing")
+        legacy.legacyStream = (10.38, false)
+        legacy.shots += 1
+        _ = legacyOwner.sample(10.39, true, legacy)
+        try check(legacyOwner.engine.streamPresentation == nil, "A bullet counter overrode released legacy fire")
         var state = NativeRemoteFootAnimation.Snapshot(heading: heading, weapon: id,
             aim: .pi / 6, aimYaw: 0.4, shots: 50)
         _ = owner.sample(10, true, state)

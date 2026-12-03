@@ -24,6 +24,16 @@ playability and retail1:1 gameplay have not been established.
 | Legacy local damage |7714 actual math/network checks across037/DL, exact fractional server seeds, environmentalRPC115, cause53/54 deaths and real respawn cache restoration | Complete incoming combat, hitboxes, weapon/skill/range and server policies |
 | Original browser world | The physical iPhone 12 Pro joined play.samp.directory through its official Guest flow, rendered the assigned world and walked 4.529 m using the touch stick. | Verify movement from a browser peer, extended sessions, vehicles, combat and live missions. |
 
+For SA-MP 0.3.7 and 0.3.DL, the native renderer reads a remote player's held
+fire key and the magazine state reported by aim sync for the current tool.
+This controls flamethrower, spray can and extinguisher effects. Release,
+reload, empty magazines, seat changes and stale movement samples stop emission.
+On an iPhone 12 Pro, build 431 rendered and fired all three installed tools on
+the owned open.mp server using both profiles. The server observed ammunition
+use during the holds and stable counts after release. Only the spray can
+allowed crouching. A separate native observer received every hold and release
+without a bullet event. Two-screen visual and audio verification remains open.
+
 The installed browser-world renderer can now load a requested character from
 disc when its model is absent from memory. The browser
 uses skin 149 for OG Loc, whose PC disc page is 293. SA-MP uses 149 for Smoke.

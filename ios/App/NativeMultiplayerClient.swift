@@ -127,6 +127,7 @@ struct RemotePlayer {
     var weaponSkills: [UInt16] = []
     var legacyFightingStyle:UInt8=4
     var legacyMeleeKeys:UInt16?
+    var legacyStream: (receivedAt: Double, firing: Bool)?
     var legacyDriveBy = false
     var legacyCuffed = false
     var legacyVehicleKeys:UInt16 = 0

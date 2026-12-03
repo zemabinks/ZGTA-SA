@@ -291,6 +291,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 row.weaponSkills = p.weaponSkills
                 row.legacyFightingStyle=p.fightingStyle
                 row.legacyMeleeKeys=p.occupancy == .onFoot ? p.footKeys:0
+                row.legacyStream = (p.receivedAt, p.holdingStreamFire)
                 row.legacyDriveBy=passengerSeat != nil && p.passengerDriveBy
                 row.legacyCuffed=passengerSeat != nil && p.passengerCuffed
                 row.legacyVehicleKeys=passengerSeat != nil ? p.passengerKeys:0

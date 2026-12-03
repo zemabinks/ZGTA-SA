@@ -160,11 +160,17 @@ for duration in [0.5, 32.0/30, 1.4] {
         motor.steer(dive:true)
         let deadline = classic ? duration : 1.07
         let dt = 1.0 / 120
-        _ = motor.step(delta:dt,depth:2.5)  // The dive edge starts the clip at time zero.
+        let entry = motor.step(delta:dt,depth:2.5)!
+        let feet = SIMD3<Double>(12, -8, 2)
+        let surface = SIMD3<Double>(12.4, -8, 4.5)
+        let splash = entry.diveSplash(feet:feet, heading:.pi/2, waterLevel:4.5, camera:surface)
+        precondition(splash == surface)
+        precondition(entry.diveSplash(feet:feet, heading:.pi/2, waterLevel:4.5, camera:surface + SIMD3(0,0,25)) != nil)
+        precondition(entry.diveSplash(feet:feet, heading:.pi/2, waterLevel:4.5, camera:surface + SIMD3(0,0,25.01)) == nil)
         precondition(motor.state == .dive)
         var elapsed = 0.0
         repeat {
-            _ = motor.step(delta:dt,depth:2.5)
+            precondition(!motor.step(delta:dt,depth:2.5)!.beganDive, "Repeated a splash within one dive")
             elapsed += dt
             precondition((elapsed < deadline) == (motor.state == .dive), "Dive ended out of step with its clip at \(elapsed) / \(deadline)")
         } while elapsed < deadline

@@ -46,6 +46,7 @@ final class NativeRemoteFootAnimation {
         var roll: Double = 0
         var script: String?
         var legacyAirClip: String?
+        var legacyStream: (receivedAt: Double, firing: Bool)?
         var nearFlooredTarget = false
         var meleeKeys:UInt16?
         var meleeStyle:UInt8=4
@@ -102,6 +103,12 @@ final class NativeRemoteFootAnimation {
     }
 
     private func observeStream(_ state: Snapshot, latest: Int, pending: Bool, at now: Double) {
+        if let legacy = state.legacyStream {
+            // Legacy peers report held controls and magazine state separately.
+            // The on-foot receipt sets the expiry even if a draw reuses the row.
+            streamFiredAt = legacy.firing ? legacy.receivedAt * 1000 : nil
+            return
+        }
         let shots = min(state.shots, latest)
         if streamWeapon != state.weapon || shots < (streamObservedShots ?? shots) {
             // A gun change must not reuse an outstanding shot from the old weapon.
@@ -282,7 +289,13 @@ final class NativeRemoteFootAnimation {
         if state.shots > fired!+3 { fired = state.shots-3 }
         let pending = state.shots > fired!
         if let streamObservationAt { observeStream(state, latest: latest, pending: pending, at: streamObservationAt) }
-        if pending { _ = animator.fire(held:false,aside:state.movement > 1 ? "run" : state.nearFlooredTarget ? "ground" : nil) }
+        if let stream = state.legacyStream, StreamPresentation.effect(for: state.weapon) != nil {
+            let age = now - stream.receivedAt * 1000
+            let held = stream.firing && age >= 0 && age < 350 && aiming && !state.paused && state.life > 0 && !state.riding
+            animator.control(.init(fire: held, aim: aiming, held: held))
+        } else if pending {
+            _ = animator.fire(held: false, aside:state.movement > 1 ? "run" : state.nearFlooredTarget ? "ground" : nil)
+        }
         if state.airborne {
             var current = flight ?? Flight(at:now,jumped:velocity.z > 0)
             current.fastest = max(current.fastest,-velocity.z)
