@@ -77,6 +77,8 @@ final class NativeSAMPClient {
     private var nextWeaponReport = -Double.infinity
     private var spawnInfo:NativeSAMPProtocol.Spawn?
     private(set) var state:State = .stopped
+    /// Retain the cause through automatic retries; a successful spawn clears it.
+    private(set) var lastFailure: String?
     private(set) var terminalJoinFailure: String?
     private(set) var localWeaponSkills: [UInt16] = []
     var onLocalWeaponSkills: (([UInt16]) -> Void)?
@@ -135,7 +137,7 @@ final class NativeSAMPClient {
         self.address=address;self.nickname=nickname;self.version=version;self.installationID=installationID;self.password=password
     }
     deinit{timer?.cancel();if handle != 0{zgtasa_samp_close(handle)}}
-    private func setState(_ next:State){guard state != next else{return};state=next;onState?(next)}
+    private func setState(_ next:State){guard state != next else{return};state=next;if next == .spawned{lastFailure=nil};onState?(next)}
     func connect(automaticPolling:Bool=true){
         let expected=gameplayGeneration &+ 1
         disconnect();guard gameplayGeneration==expected,handle==0,state == .stopped else{return}
@@ -167,6 +169,7 @@ final class NativeSAMPClient {
         let epoch = gameplayGeneration &+ 1
         disconnect()
         guard gameplayGeneration == epoch, state == .stopped else { return }
+        lastFailure = reason
         terminalJoinFailure = retry ? nil : reason
         setState(.failed)
         guard gameplayGeneration == epoch else { return }

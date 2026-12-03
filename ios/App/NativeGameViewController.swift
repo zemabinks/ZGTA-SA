@@ -648,7 +648,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         network.onPresence = { [weak self] count, names in
             guard let self else { return }
             if let legacy = self.network.legacy as? NativeSAMPWorldConnection,
-               legacy.client.state == .failed { return }
+               legacy.client.lastFailure != nil, legacy.client.state != .spawned { return }
             let countText = "\(count) PLAYER\(count == 1 ? "" : "S") ONLINE"
             let roster = names.prefix(3).joined(separator: ", ")
             self.players.text = names.count > 1 ? countText + "  ·  " + roster : countText
@@ -1346,7 +1346,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         vehicleButton.setTitle("ENTER CAR",for:.normal);gameHUD.updateVehicle(name:nil,speed:0)
         gameHUD.radar.target=nil;renderer?.objective=nil
         radio.stop()
-        players.text=state == .stopped ? "MULTIPLAYER DISCONNECTED":"RECONNECTING TO MULTIPLAYER"
+        if let failure = (network.legacy as? NativeSAMPWorldConnection)?.client.lastFailure {
+            players.text=state == .stopped ? failure : "RECONNECTING · " + failure
+        } else {
+            players.text=state == .stopped ? "MULTIPLAYER DISCONNECTED":"RECONNECTING TO MULTIPLAYER"
+        }
     }
 
     private func vehicleRemoved(_ id:String) {
@@ -3453,6 +3457,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 renderer.view.accessibilityValue? += " remoteJetpack=\(remoteJetpack)"
                 renderer.view.accessibilityValue? += " gpu=\(renderer.installedGameplayFrameCompleted) actor=\(renderer.installedAvatarEncoded) models=\(resident.models) placements=\(resident.placements) bodies=\(resident.bodies) seatedDriver=\(renderer.installedSeatedDriverEncoded) seatedPassenger=\(renderer.installedSeatedPassengerEncoded) remoteActors=\(renderer.installedRemoteAvatarsEncoded) cars=\(renderer.installedRoadVehiclesEncoded) held=\(renderer.installedHeldWeaponsEncoded.sorted().map(String.init).joined(separator: ",")) playable=\(sessionPlayable)"
                 renderer.view.accessibilityValue? += " transportReady=\(network.isReady) admitted=\(installedServerPlaced) serverPlacements=\(isolatedPlacementCount) steps=\(isolatedSimulationSteps) baselines=\(network.connectionBaselineStatus)"
+                if let failure = (network.legacy as? NativeSAMPWorldConnection)?.client.lastFailure {
+                    renderer.view.accessibilityValue? += " legacyFailure64=\(Data(failure.utf8.prefix(2048)).base64EncodedString())"
+                }
                 if renderer.driving {
                     renderer.view.accessibilityValue? += " engineRunning=\(renderer.vehicleEngineRunning) physicalVehicle=\(renderer.nativeVehicleTransform != nil)"
                     renderer.view.accessibilityValue? += " siren=\(renderer.vehicleSiren) horn=\(renderer.vehicleHorn) addedSiren=\(hornVehicle?.legacySirenInstalled == true)"

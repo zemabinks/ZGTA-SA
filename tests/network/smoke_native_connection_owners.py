@@ -119,6 +119,7 @@ final class HUD {let radar=Radar();var vehicle:String?="OLD";func updateVehicle(
 final class Gameplay {var ready=false,refreshes=0;func setConnectionReady(_ value:Bool){ready=value};func refresh(){precondition(ready);refreshes+=1}}
 final class NativeSAMPClient {
  enum State { case selecting, spawning, spawned }
+ var lastFailure:String?
  var state = State.selecting
 }
 final class NativeSAMPWorldConnection { let client = NativeSAMPClient() }
@@ -235,6 +236,12 @@ check(!game.originalEffects.burning && !game.originalEffects.coughing && game.or
 check(game.renderer!.networkInterior==nil,"independent reconnect inherited legacy interior filter")
 let legacyLoss=Game();legacyLoss.network.legacy=NSObject();legacyLoss.connectionChanged(.reconnecting)
 check(legacyLoss.renderer!.networkInterior==0,"legacy reconnect did not reset interior to exterior until server state arrives")
+let failureHUD=Game(),failureConnection=NativeSAMPWorldConnection()
+failureConnection.client.lastFailure="Owned test connection failed"
+failureHUD.network.legacy=failureConnection;failureHUD.connectionChanged(.reconnecting)
+check(failureHUD.players.text.contains("Owned test connection failed"),"Automatic retry hid the specific legacy connection failure")
+failureConnection.client.lastFailure=nil;failureHUD.connectionChanged(.stopped)
+check(failureHUD.players.text=="MULTIPLAYER DISCONNECTED","Cleared failure retained a stale error in the normal disconnected HUD")
 check(game.legacyDialog==nil&&oldDialog.invalidations==1&&oldOverlay.clears==1 && !game.legacySelection,"old legacy dialog/textdraw input survives disconnect")
 check(!game.gameplay.ready && game.currentVehicle==nil && !game.drivingControls,"loss clears gameplay/driver ownership")
 check(game.renderer!.camera==oldPosition,"loss manufactured a car-exit offset")
