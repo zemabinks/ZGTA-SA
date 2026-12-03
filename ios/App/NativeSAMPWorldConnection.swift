@@ -291,7 +291,14 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 row.weaponSkills = p.weaponSkills
                 row.legacyFightingStyle=p.fightingStyle
                 row.legacyMeleeKeys=p.occupancy == .onFoot ? p.footKeys:0
-                row.aim = p.aimPitch
+                row.legacyDriveBy=passengerSeat != nil && p.passengerDriveBy
+                row.legacyCuffed=passengerSeat != nil && p.passengerCuffed
+                row.legacyVehicleKeys=passengerSeat != nil ? p.passengerKeys:0
+                row.legacyCameraFront=passengerSeat != nil ? p.cameraFront:nil
+                row.legacyCameraMode=passengerSeat != nil ? p.cameraMode:0
+                row.legacyVehicleWeaponReady=passengerSeat != nil && (p.cameraWeaponState==1 || p.cameraWeaponState==2)
+                row.legacyPassengerEpoch=passengerSeat != nil ? p.passengerEpoch:0
+                row.aim = row.legacyDriveBy ? p.lookPitch:p.aimPitch
                 row.legacyAimYaw = p.aimYaw
                 row.shotCount = p.shotCount
                 if passengerSeat == nil { row.kit = vehicle?.flightKit }
@@ -485,18 +492,20 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
         case "me":
             guard state == .ready else{return false}
             let position=SIMD3(number("x"),number("y"),number("z"))
+            let keys=UInt16(max(0,min(65535,number("keys")))),lr=Int16(max(-128,min(128,number("lr")))),ud=Int16(max(-128,min(128,number("ud"))))
+            let special=UInt8(max(0,min(3,number("specialKeys"))))
             if let riding = message["riding"] as? String {
                 guard let id = UInt16(riding), let seat = message["seat"] as? Int else { return false }
                 let health = byte("health")
                 let sent = client.sendPassenger(vehicleID: id, seat: seat,
                                                 position: NativeSAMPPedCoordinates.root(position),
-                                                health: health, armour: byte("armour"))
+                                                health: health, armour: byte("armour"),weapon:Int(byte("weapon")),
+                                                driveBy:message["driveby"]as?Bool ?? false,cuffed:message["cuffed"]as?Bool ?? false,
+                                                keys:keys,lr:lr,ud:ud,specialKeys:special)
                 deathAfterSync(sent, health: health)
                 return sent
             }
             let velocity=SIMD3(number("vx"),number("vy"),number("vz"))/50
-            let keys=UInt16(max(0,min(65535,number("keys")))),lr=Int16(max(-128,min(128,number("lr")))),ud=Int16(max(-128,min(128,number("ud"))))
-            let special=UInt8(max(0,min(3,number("specialKeys"))))
             if message["driving"]as?Bool==true {
                 guard let text=message["vehicle"]as?String,let id=UInt16(text),let rotation=message["rotation"]as?[NSNumber],rotation.count==4 else{return false}
                 var car=NativeSAMPProtocol.Car(id:id,position:position,quaternion:SIMD4(rotation[0].floatValue,rotation[1].floatValue,rotation[2].floatValue,rotation[3].floatValue))

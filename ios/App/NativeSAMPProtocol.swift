@@ -509,19 +509,32 @@ enum NativeSAMPProtocol {
         let armour: Int
         let weapon: Int
         let position: SIMD3<Float>
+        var driveBy = false
+        var cuffed = false
+        var keys: UInt16 = 0
+        var axes = SIMD2<Int16>.zero
+        var specialKeys: UInt8 = 0
     }
 
     static func passenger(vehicleID: UInt16, seat: Int, position: SIMD3<Float>,
-                          health: UInt8, armour: UInt8) throws -> Data {
+                          health: UInt8, armour: UInt8, weapon: Int = 0, driveBy: Bool = false,
+                          cuffed: Bool = false, keys: UInt16 = 0, lr: Int16 = 0, ud: Int16 = 0,
+                          specialKeys: UInt8 = 0) throws -> Data {
         guard vehicleID > 0, (1...63).contains(seat),
+              (0...46).contains(weapon), specialKeys <= 3,
+              (-128...128).contains(lr), (-128...128).contains(ud),
               [position.x, position.y, position.z].allSatisfy(\.isFinite) else { throw Error.invalid }
         var writer = Writer()
         writer.integer(211, size: 1)
         writer.integer(UInt32(vehicleID), size: 2)
-        writer.integer(UInt32(seat), size: 2)
+        let flags = UInt32(seat) | (driveBy ? 0x40 : 0) | (cuffed ? 0x80 : 0) |
+            UInt32(weapon) << 8 | UInt32(specialKeys) << 14
+        writer.integer(flags, size: 2)
         writer.integer(UInt32(health), size: 1)
         writer.integer(UInt32(armour), size: 1)
-        for _ in 0..<3 { writer.integer(0, size: 2) } // No drive-by controls.
+        writer.integer(UInt32(UInt16(bitPattern: lr)), size: 2)
+        writer.integer(UInt32(UInt16(bitPattern: ud)), size: 2)
+        writer.integer(UInt32(keys), size: 2)
         writer.vector(position)
         return writer.data
     }
@@ -537,12 +550,15 @@ enum NativeSAMPProtocol {
         guard vehicleID > 0, seat > 0 else { throw Error.invalid }
         let health = Int(try reader.integer(1))
         let armour = Int(try reader.integer(1))
-        for _ in 0..<3 { _ = try reader.integer(2) } // LR, UD and keys.
+        let lr = Int16(bitPattern: UInt16(try reader.integer(2)))
+        let ud = Int16(bitPattern: UInt16(try reader.integer(2)))
+        let keys = UInt16(try reader.integer(2))
         let position = try reader.vector()
         guard reader.remaining == 0 else { throw Error.invalid }
         return RemotePassenger(playerID: playerID, vehicleID: vehicleID, seat: seat,
                                health: health, armour: armour, weapon: Int((flags >> 8) & 0x3f),
-                               position: position)
+                               position: position, driveBy: flags & 0x40 != 0, cuffed: flags & 0x80 != 0,
+                               keys: keys, axes: SIMD2(lr, ud), specialKeys: UInt8(flags >> 14))
     }
 
     static func bullet(weapon:Int,origin:SIMD3<Float>,hit:SIMD3<Float>,target:UInt16?,offset:SIMD3<Float> = .zero)throws->Data{

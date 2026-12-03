@@ -1,5 +1,20 @@
 ## Standalone acceptance and retail comparison
 
+Build 423 on iPhone 12 Pro passes focused heavy-weapon jump, crouch, weapon-change
+and secondary-strike controls against both owned protocol profiles. The positive
+unarmed jump is confirmed by native airborne frames and the separate headless
+peer's observed rise, rather than a brief accessibility sample. Existing files
+and preferences survived the same-identity update.
+
+The next source checkpoint retains passenger control flags, axes, weapon and
+seated aim across the legacy client/adapter. Original drive-by resources are
+converted by the existing on-device activity installer. A shared, elapsed-time
+pose controller selects the original seat/direction clips; the remote renderer
+uses it without manufacturing server bullets or damage. Focused codec, lifecycle,
+actual-original-clip and literal-renderer tests pass. Hardware resource-update and
+render acceptance are pending. Local drive-by input, aiming/shot contacts, exact
+vehicle restrictions and matched retail timing remain incomplete.
+
 Build 409 on iPhone 12 Pro passes added-siren Infernus, standard police-car
 and police-motorcycle signal tests on both owned open.mp protocol profiles.
 Normal touch input, repeated server OFF, wail/yelp PCM cursor advancement,

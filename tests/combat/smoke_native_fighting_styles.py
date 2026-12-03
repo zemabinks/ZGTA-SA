@@ -27,6 +27,8 @@ def main():
     out=ROOT/'local-only/research/fighting-style-runtime'/str(time.time_ns());out.mkdir(parents=True)
     names=['NativeGunAnimation','NativeSwimAnimation','NativeFlightAnimation','NativeFootAnimation','NativeFootLocomotion','NativeMelee','NativeMeleeInput','NativePedestrianReaction','NativeWeaponAttachment','NativeRemoteFootAnimation']
     paths=[ROOT/'ios/App'/(n+'.swift')for n in names]+[ROOT/'ios/App/NativeSkeletalActor.swift',ROOT/'ios/App/NativeWorldRenderer.swift',ROOT/'ios/App/NativeISOAvatarInstallation.swift',Path(__file__),Path(__file__).with_suffix('.swift')]
+    paths += [ROOT/'ios/App'/name for name in ['NativeISOAvatarInstallation.swift','NativeRiderAnimation.swift','NativeWorldRenderer.swift','NativeSkeletalActor.swift']]
+    paths += [Path(__file__).resolve(),Path(__file__).with_suffix('.swift')]
     paths += [owned/n for n in limits]
     if args.browser_reference:
         assert 0<args.browser_reference.stat().st_size<=1048576
@@ -39,6 +41,8 @@ def main():
     avatar=(ROOT/'ios/App/NativeISOAvatarInstallation.swift').read_text()
     park=avatar[avatar.index('    static let parkSittingClips:'):avatar.index('    static let currentActivityRevision')]
     required=block(avatar,'    private static let requiredActivityClips:').replace('private ','')+'()'
+    rider=(ROOT/'ios/App/NativeRiderAnimation.swift').read_text()
+    source+='\n'+block(rider,'enum NativeDriveByResources {')
     source+='\nenum ActivityRequirements {\n'+park+required+'\n}\n'
     renderer=(ROOT/'ios/App/NativeWorldRenderer.swift').read_text()
     markers=['func jump(','var nativeFootPoseClip:','private var activeFootWeaponProfile:','private var activeMeleeDefinition:','var hasNativeFootMeleeTiming:','var canNativeFootMeleeTarget:','var canNativeFootMeleeGuard:','var canNativeFootMeleeAlternate:','func setNativeFightingStyle(','@discardableResult func requestFootMeleeAttack(','private func meleeControls(','private func advanceMelee(']

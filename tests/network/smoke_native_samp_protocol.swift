@@ -25,4 +25,21 @@ let packet=try NativeSAMPProtocol.onFoot(foot);check(packet.count==69,"Onfoot wi
 var input=try NativeSAMPProtocol.Reader(packet);check(try input.integer(1)==207,"Onfoot packet ID");_=try input.integer(2);_=try input.integer(2);check(try input.integer(2)==40,"Real held keys");check(try input.vector()==foot.position,"Unchanged GTA coordinates")
 check(NativeSAMPAddress("samp://127.0.0.1:7777")?.display=="127.0.0.1:7777","Endpoint parsing")
 for invalid in ["https://server:7777","samp://user:password@server:7777","server:0","server:65536","server/path","[::1]:7777","server:7777?secret=x"]{check(NativeSAMPAddress(invalid)==nil,"Reject unsupported endpoint")}
-print("PASS native legacy codecs: \(rows.count) actual Go RPC cases, \(checks) checks, full tilted poses and published auth")
+let passenger=try NativeSAMPProtocol.passenger(vehicleID:1,seat:2,position:SIMD3(10,20,30),health:93,armour:34,
+    weapon:28,driveBy:true,cuffed:true,keys:132,lr:-128,ud:128,specialKeys:2)
+let passengerGolden=Data([211,1,0,0xc2,0x9c,93,34,0x80,0xff,0x80,0,0x84,0,
+    0,0,0x20,0x41,0,0,0xa0,0x41,0,0,0xf0,0x41])
+check(passenger==passengerGolden,"Passenger weapon, drive-by, cuffed, additional key and signed axes packing")
+var broadcast=Data([211,22,0]);broadcast.append(passenger.dropFirst())
+let seated=try NativeSAMPProtocol.remotePassenger(broadcast)
+check(seated.playerID==22 && seated.seat==2 && seated.weapon==28 && seated.driveBy && seated.cuffed,"Remote passenger identity/flags")
+check(seated.axes==SIMD2(-128,128) && seated.keys==132 && seated.specialKeys==2 && seated.position==SIMD3(10,20,30),"Remote passenger controls")
+for invalid in [
+    {try NativeSAMPProtocol.passenger(vehicleID:1,seat:0,position:.zero,health:100,armour:0)},
+    {try NativeSAMPProtocol.passenger(vehicleID:1,seat:1,position:.zero,health:100,armour:0,weapon:47)},
+    {try NativeSAMPProtocol.passenger(vehicleID:1,seat:1,position:.zero,health:100,armour:0,lr:129)},
+    {try NativeSAMPProtocol.passenger(vehicleID:1,seat:1,position:.zero,health:100,armour:0,specialKeys:4)}
+] {check((try?invalid())==nil,"Invalid passenger controls were accepted")}
+check((try?NativeSAMPProtocol.remotePassenger(Data(broadcast.dropLast())))==nil,"Truncated passenger accepted")
+check((try?NativeSAMPProtocol.remotePassenger(broadcast+Data([0])))==nil,"Oversized passenger accepted")
+print("PASS native legacy codecs: \(rows.count) actual Go RPC cases, \(checks) checks, passenger combat fields, full tilted poses and published auth")

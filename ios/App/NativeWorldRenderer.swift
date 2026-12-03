@@ -475,6 +475,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var remoteRiderPrevious:[String:NativeSkeletalActor.Pose]=[:]
 
     private var remoteRiderAnimations: [String: NativeRiderAnimation] = [:]
+    private var remoteDriveByAnimations:[String:(ObjectIdentifier,NativeDriveByAnimation)]=[:]
     private var remoteFootAnimations: [String:(String,NativeRemoteFootAnimation)] = [:]
     private var remoteBikeAnimations: [String:NativeRemoteBikeAnimation] = [:]
     private var remoteBikeSamples: [String:(NativeRemoteBikeAnimation.Sample,NativeRemoteBikeAnimation.Sample?)] = [:]
@@ -1349,6 +1350,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private(set) var installedSeatedPassengerEncoded = false
     private(set) var installedRemoteAvatarsEncoded = 0
     private(set) var installedRemoteSeatDraws = Set<String>()
+    private(set) var installedRemoteDriveByDraws = Set<String>()
     private(set) var installedHostedNPCDraws = Set<String>()
     private(set) var installedHostedTrafficDraws = Set<String>()
     private(set) var installedHostedSeatDraws = Set<String>()
@@ -5094,6 +5096,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         vehicleThermalStates.removeAll();vehicleThermalHot.removeAll()
         remoteRiderPlayback.removeAll();remoteRiderActions.removeAll()
         remoteRiderCapture.removeAll();remoteRiderPrevious.removeAll();remoteRiderAnimations.removeAll()
+        remoteDriveByAnimations.removeAll()
         remoteFootAnimations.removeAll();remoteBikeAnimations.removeAll()
         remoteBikeSamples.removeAll();remoteBikeFrames.removeAll()
         flightCanopyPoses.removeAll();flightCanopyLanded.removeAll();flightAudioVoices.removeAll()
@@ -7927,6 +7930,37 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     /// Wire appearance determines rendering role. Optional registry IDs remain
     /// optional: local/free-play driver rows have a vehicle code without one.
+    private func remotePassengerCombatFrame(_ player:RemotePlayer,definition:NativeRiderDefinitions.Definition,
+                                           model:String,heading:Float,identity:String,inside:Bool,at time:Double)->NativeDriveByAnimation.Frame {
+        guard let library=skeletalLibrary,player.ridingSeat>0,definition.seats.indices.contains(player.ridingSeat) else{
+            remoteDriveByAnimations[player.id]=nil;return .init()
+        }
+        let owner:NativeDriveByAnimation
+        if let cached=remoteDriveByAnimations[player.id],cached.0==ObjectIdentifier(library){owner=cached.1}
+        else{
+            owner=NativeDriveByAnimation(duration:library.duration(of:))
+            remoteDriveByAnimations[player.id]=(ObjectIdentifier(library),owner)
+        }
+        let kind=installedSection?.roadCars[model]?.physics?.configuration.kind
+        let family:NativeDriveByResources.Family?
+        if definition.astrideKind=="quad" {family = .quad}
+        else if definition.astride,kind=="bike" || kind=="bicycle" {family = .bike}
+        else if !definition.astride,kind=="car" {family = .car}
+        else {family=nil}
+        let seat=definition.seats[player.ridingSeat]
+        let clip=family.flatMap { family in player.legacyCameraFront.flatMap { front in
+            NativeDriveByResources.clip(family:family,seatSide:seat.side,vehicleHeading:Double(heading),cameraFront:SIMD3<Double>(front))
+        } }
+        let allowed=inside && player.life>0 && !player.legacyCuffed && family != nil && footWeaponDefinitions[player.weapon]?.use=="gun"
+        var frame=owner.update(at:time,presentationActive:UIApplication.shared.applicationState == .active && view.window != nil,
+            identity:identity+":\(player.legacyPassengerEpoch):\(player.weapon)",clip:clip,allowed:allowed,
+            aiming:player.legacyDriveBy && player.legacyCameraMode==55 && clip != nil,
+            firing:player.legacyVehicleKeys&4 != 0,ready:player.legacyVehicleWeaponReady,emitShot:{true})
+        // Server bullet observations already own remote effects. Pose cadence
+        // cannot manufacture a shot, inventory change or damage report.
+        frame.shots=0
+        return frame
+    }
     private static func remoteAppearanceIsDriver(code:String,ridingVehicleID:String?)->Bool {
         ridingVehicleID==nil && !code.hasPrefix("s")
     }
@@ -8071,6 +8105,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedRemoteAvatarsEncoded = 0
         installedUnderwaterWeights = nil
         installedRemoteSeatDraws.removeAll(keepingCapacity: true)
+        installedRemoteDriveByDraws.removeAll(keepingCapacity:true)
         installedHostedNPCDraws.removeAll(keepingCapacity: true)
         installedHostedTrafficDraws.removeAll(keepingCapacity: true)
         installedHostedSeatDraws.removeAll(keepingCapacity: true)
@@ -8090,6 +8125,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let riderDelta=riderPoseInterval.presentationDelta
         let riderIDs = Set(remotePlayers.filter { Self.remoteAppearanceIsDriver(code:$0.code,ridingVehicleID:$0.ridingVehicleID) || $0.ridingVehicleID != nil }.map(\.id))
         remoteRiderAnimations = remoteRiderAnimations.filter { riderIDs.contains($0.key) }
+        let passengerIDs=Set(remotePlayers.filter{$0.ridingVehicleID != nil}.map(\.id))
+        remoteDriveByAnimations=remoteDriveByAnimations.filter{passengerIDs.contains($0.key)}
         remoteRiderPlayback=remoteRiderPlayback.filter{riderIDs.contains($0.key)}
         remoteRiderActions=remoteRiderActions.filter{riderIDs.contains($0.key)}
         remoteRiderCapture=remoteRiderCapture.filter{riderIDs.contains($0.key)}
@@ -8112,6 +8149,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         // Each occurrence refers to its own draw-local override, including
         // co-located players with the same skin. No position key is needed.
         var actorOverrides: [ActorPoseOverride] = []
+        var driveByPoseClips:[String:String]=[:]
         var nextShotVehicles:[LocalShotVehicleFrame]=[]
         var nextShotOccupants:[String:[LocalShotOccupantFrame]]=[:]
         func appendPed(_ name:String,_ at:SIMD3<Float>,_ heading:Float,_ pitch:Float,_ clip:String,_ elapsed:Double,_ weapon:Int,
@@ -8278,6 +8316,16 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 let animator=remoteRiderAnimations[player.id] ?? NativeRiderAnimation(duration:{ [weak self] in self?.skeletalLibrary?.duration(of:$0) })
                 remoteRiderAnimations[player.id]=animator
                 let input=NativeRiderAnimation.Input(dead:player.life<=0),playbackKey="\(vehicleID):\(model):\(player.ridingSeat):\(ObjectIdentifier(actor))"
+                var heldDriveByWeapon=0
+                func combatPose(_ base:NativeRiderAnimation.Frame,inside:Bool)->NativeRiderAnimation.Frame {
+                    let extra=remotePassengerCombatFrame(player,definition:definition,model:model,heading:shared.vehicle.heading,
+                        identity:playbackKey,inside:inside,at:riderTime)
+                    var result=base
+                    for sample in extra.samples {result.mixes.append(.init(clip:sample.clip,time:sample.time,weight:sample.weight))}
+                    if let sample=extra.samples.last(where:{$0.weight>0.5}) {driveByPoseClips[player.id]=sample.clip}
+                    if !extra.samples.isEmpty {heldDriveByWeapon=player.weapon}
+                    return result
+                }
                 let playback:NativeRiderPlayback?
                 if let cached=remoteRiderPlayback[player.id],cached.0==playbackKey{playback=cached.1}
                 else {
@@ -8302,12 +8350,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                             case .sample(let value):remoteRiderCapture[player.id]=actor.riderPose(frame:value.pose,library:library,figurePosition:SIMD3<Float>(value.anchor))
                             }
                         }
-                        pose=actor.riderPose(frame:frame.sample.pose,library:library,figurePosition:SIMD3<Float>(frame.sample.anchor),figureTurn:Float(frame.turn),previous:frame.transitioning ? remoteRiderCapture[player.id]:nil,transition:frame.transition)
+                        pose=actor.riderPose(frame:combatPose(frame.sample.pose,inside:frame.state == .inside && !frame.transitioning),library:library,figurePosition:SIMD3<Float>(frame.sample.anchor),figureTurn:Float(frame.turn),previous:frame.transitioning ? remoteRiderCapture[player.id]:nil,transition:frame.transition)
                         remoteRiderPrevious[player.id]=pose
                         if let part=frame.doorPart{riderDoorHolds[vehicleID,default:[:]][part]=frame.doorOpen}
-                    }else{pose=actor.riderPose(frame:animator.update(interval:riderPoseInterval,configuration:definition.configuration(seat:player.ridingSeat),input:input),library:library,figurePosition:seat)}
-                }else{pose=actor.riderPose(frame:animator.update(interval:riderPoseInterval,configuration:definition.configuration(seat:player.ridingSeat),input:input),library:library,figurePosition:seat,figureTurn:Float(definition.seats[player.ridingSeat].turn ?? 0))}
-                appendPed(ped,shared.vehicle.position,shared.vehicle.heading,0,"",0,0,pose:pose,transform:shared.transform,original:true,
+                    }else{pose=actor.riderPose(frame:combatPose(animator.update(interval:riderPoseInterval,configuration:definition.configuration(seat:player.ridingSeat),input:input),inside:false),library:library,figurePosition:seat)}
+                }else{pose=actor.riderPose(frame:combatPose(animator.update(interval:riderPoseInterval,configuration:definition.configuration(seat:player.ridingSeat),input:input),inside:false),library:library,figurePosition:seat,figureTurn:Float(definition.seats[player.ridingSeat].turn ?? 0))}
+                appendPed(ped,shared.vehicle.position,shared.vehicle.heading,0,"",0,heldDriveByWeapon,pose:pose,transform:shared.transform,original:true,
                     identity:player.id,remoteSeat:player.ridingSeat,
                     shotSeat:player.life>0 ? ("vehicle:\(vehicleID)",player.id):nil)
                 continue
@@ -8791,6 +8839,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         else if queued?.identity?.hasPrefix("offline-civilian/") == true { installedCiviliansEncoded += 1 }
                         else if queued?.identity != nil {
                             installedRemoteAvatarsEncoded += 1
+                            if recordIsolatedDrawing,let id=queued?.identity,let seat=queued?.remoteSeat,let clip=driveByPoseClips[id] {
+                                installedRemoteDriveByDraws.insert("\(id)/\(seat)/\(clip)")
+                            }
                             if recordIsolatedDrawing, let seat = queued?.remoteSeat, let actor = localAvatar {
                                 installedRemoteSeatDraws.insert("\(actor.source.modelID)/\(seat)")
                             }

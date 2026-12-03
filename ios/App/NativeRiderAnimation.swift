@@ -1,5 +1,37 @@
 import Foundation
 
+/// Original passenger drive-by association names. Selection uses camera
+/// direction in vehicle space; it does not change seat or vehicle ownership.
+enum NativeDriveByResources {
+    enum Family:String,CaseIterable {case car="drivebys",bike="bike_dbz",policeBike="cop_dvbyz",quad="quad_dbz"}
+    static let clips:[String:[String]] = [
+        "drivebys":["gang_drivebylhs","gang_drivebytop_lhs","gang_drivebylhs_fwd","gang_drivebylhs_bwd",
+                    "gang_drivebyrhs","gang_drivebytop_rhs","gang_drivebyrhs_fwd","gang_drivebyrhs_bwd"],
+        "bike_dbz":["pass_driveby_lhs","pass_driveby_rhs","pass_driveby_fwd","pass_driveby_bwd"],
+        "cop_dvbyz":["cop_dvby_l","cop_dvby_r","cop_dvby_ft","cop_dvby_b"],
+        "quad_dbz":["pass_driveby_lhs","pass_driveby_rhs","pass_driveby_fwd","pass_driveby_bwd"]
+    ]
+    static var requiredClips:[String] {
+        clips.keys.sorted().flatMap { group in clips[group]!.map { group+"/"+$0 } }
+    }
+    static func clip(family:Family,seatSide:Int,vehicleHeading:Double,cameraFront:SIMD3<Double>)->String? {
+        guard (-1...1).contains(seatSide),seatSide != 0,vehicleHeading.isFinite,
+              cameraFront.x.isFinite,cameraFront.y.isFinite,cameraFront.z.isFinite,
+              hypot(cameraFront.x,cameraFront.y)>0.00001 else{return nil}
+        // Native headings are positive toward +X; the PC heading is opposite.
+        let relative=vehicleHeading-atan2(cameraFront.x,cameraFront.y)
+        let angle=atan2(sin(relative),cos(relative))+Double.pi/4
+        let wrapped=angle<0 ? angle+2*Double.pi:angle
+        let direction=Int(floor(wrapped/(Double.pi/2)))%4 // front,left,back,right
+        let index:Int
+        if family == .car {
+            index = seatSide>0 ? [6,5,7,4][direction]:[2,0,3,1][direction]
+        } else {index=[2,0,3,1][direction]}
+        return family.rawValue+"/"+clips[family.rawValue]![index]
+    }
+}
+
+
 struct NativeRiderDefinitions: Decodable {
     struct Group:Decodable {
         var open:[String],openRear:[String],getIn:[String],getInRear:[String],pullOut:[String]

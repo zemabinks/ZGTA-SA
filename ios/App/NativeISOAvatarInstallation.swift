@@ -11,12 +11,12 @@ enum NativeISOAvatarInstallation {
                                  "buddy", "colt45", "flame", "python", "rifle", "shotgun", "silenced", "sniper", "tec", "uzi", "wuzi",
                                  "parachute", "skate", "truck", "bus", "coach", "dozer", "bf_injection", "kart", "tank", "van",
                                  "baseball", "knife", "sword", "dildo", "flowers", "chainsaw", "beach", "sunbathe",
-                                 "fight_b", "fight_c", "fight_d", "fight_e"]
+                                 "fight_b", "fight_c", "fight_d", "fight_e", "drivebys", "bike_dbz", "cop_dvbyz", "quad_dbz"]
     static let parkSittingClips: [String: Set<String>] = [
         "sunbathe": ["parksit_m_in", "parksit_m_out", "parksit_w_in", "parksit_w_out"],
         "beach": ["parksit_m_loop", "parksit_w_loop"]
     ]
-    static let currentActivityRevision = 2
+    static let currentActivityRevision = 3
     struct Locomotion: Codable, Equatable {
         let walk: String
         let run: String
@@ -579,6 +579,7 @@ enum NativeISOAvatarInstallation {
             result += ["1", "2", "3", "g", "m", "block", "idle"].map { prefix + $0 }
         }
         result += ["fight_e/fightkick", "fight_e/fightkick_b", "ped/gun_butt", "ped/gun_butt_crouch"]
+        result += NativeDriveByResources.requiredClips
         return result
     }()
 
@@ -621,7 +622,7 @@ enum NativeISOAvatarInstallation {
         var result = magic
         result.append(contentsOf: SHA256.hash(data: payload)); result.append(payload)
         let verified = try restore(result)
-        guard required.allSatisfy(verified.library.contains) else { throw fail("The original melee or park-sitting animations are incomplete.") }
+        guard required.allSatisfy(verified.library.contains) else { throw fail("The original gameplay animation update is incomplete.") }
         try check(cancellation)
         return result
     }

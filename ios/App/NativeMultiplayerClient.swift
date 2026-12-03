@@ -127,6 +127,13 @@ struct RemotePlayer {
     var weaponSkills: [UInt16] = []
     var legacyFightingStyle:UInt8=4
     var legacyMeleeKeys:UInt16?
+    var legacyDriveBy = false
+    var legacyCuffed = false
+    var legacyVehicleKeys:UInt16 = 0
+    var legacyCameraFront:SIMD3<Float>?
+    var legacyCameraMode:UInt8=0
+    var legacyVehicleWeaponReady=false
+    var legacyPassengerEpoch:UInt64=0
     /// Present only for legacy sync, whose camera direction arrives separately from movement.
     var legacyAimYaw: Float?
     /// Stock in-car sync sends the driver's stick position, not a measured wheel angle.

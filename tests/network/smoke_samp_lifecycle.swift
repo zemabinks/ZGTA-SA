@@ -619,6 +619,25 @@ for version in [NativeSAMPProtocol.Version.v037,.dl]{
           "Packed flags changed the passenger seat identity")
     check(passengerRow()?.life == 93 && passengerRow()?.armour == 34 && passengerRow()?.weapon == 28,
           "Passenger health, armour or weapon fields were decoded incorrectly")
+    check(client.players[22]?.passengerDriveBy==true && client.players[22]?.passengerCuffed==true &&
+          client.players[22]?.passengerKeys==4 && client.players[22]?.passengerAxes==SIMD2(-128,0),"Passenger combat controls were discarded")
+    check(passengerRow()?.legacyDriveBy==true && passengerRow()?.legacyCuffed==true && passengerRow()?.legacyVehicleKeys==4,"Passenger combat flags did not reach presentation")
+    let seatedAim=NativeSAMPCombatSync.Aim(cameraMode:55,front:SIMD3(1,0,0),position:SIMD3(10,20,31),aimZ:0.25,zoom:28,weaponState:2,aspectRatio:77)
+    try client.receive(NativeSAMPCombatSync.aim(seatedAim,sender:22))
+    check(passengerRow()?.legacyCameraFront==seatedAim.front && passengerRow()?.aim==0.25,"Passenger camera sync did not reach the seated presentation")
+    check(passengerRow()?.legacyCameraMode==55 && passengerRow()?.legacyVehicleWeaponReady==true,"Passenger camera/weapon state was discarded")
+    var uncuffed=remotePassenger();uncuffed[5]&=0x7f
+    try client.receive(uncuffed)
+    let passengerEpoch=client.players[22]!.passengerEpoch
+    let beforeShots=client.players[22]!.shotCount
+    let driveShot=NativeSAMPCombatSync.Bullet(hitType:.none,hitID:65535,origin:SIMD3(11,20,31),position:SIMD3(20,20,31),offset:.zero,weapon:28)
+    try client.receive(NativeSAMPCombatSync.bullet(driveShot,sender:22))
+    check(client.players[22]?.shotCount==beforeShots+1,"Accepted passenger bullet did not reach its presentation counter")
+    check(events.last(where:{$0["t"]as?String=="sampBullet"})?["usesFootMarker"]as?Bool==false,
+          "Passenger bullet was queued for an on-foot animator instead of immediate vehicle effects")
+    var emptyAim=seatedAim;emptyAim.weaponState=0
+    try client.receive(NativeSAMPCombatSync.aim(emptyAim,sender:22))
+    check(passengerRow()?.legacyVehicleWeaponReady==false,"Unchanged camera direction hid the empty-magazine update")
     check(passengerRow()?.position == SIMD3(104,205,306) && client.players[22]?.position == SIMD3(10,20,30),
           "Passenger did not use the shared vehicle origin")
     try client.receive(remoteCar(21,SIMD3(110,205,306)))
@@ -640,9 +659,12 @@ for version in [NativeSAMPProtocol.Version.v037,.dl]{
     try client.receive(remotePassenger(seat: 1))
     check(passengerRow()?.ridingSeat == 1 && passengerRow()?.position == SIMD3(200,201,202),
           "Fresh passenger sync did not attach to the replacement vehicle")
+    check(passengerRow()?.legacyCameraFront==nil,"A replacement vehicle retained the previous passenger camera")
+    check((client.players[22]?.passengerEpoch ?? 0)>passengerEpoch,"Reused vehicle/seat retained its old passenger animation epoch")
     try client.receive(remoteFoot(22,SIMD3(201,202,203)))
     check(passengerRow()?.ridingVehicleID == nil && passengerRow()?.position == SIMD3(201,202,202),
           "Foot sync did not clear the seat and restore pedestrian coordinates")
+    check(passengerRow()?.legacyDriveBy==false && passengerRow()?.legacyCuffed==false && passengerRow()?.legacyCameraFront==nil,"Leaving the seat retained drive-by controls")
     try client.receive(remotePassenger())
     try client.receive(remoteFoot(21,SIMD3(200,200,200)))
     try client.receive(remoteCar(22,SIMD3(203,204,205)))

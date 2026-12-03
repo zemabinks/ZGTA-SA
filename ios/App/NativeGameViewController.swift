@@ -3515,6 +3515,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     renderer.view.accessibilityValue? += " localAmmo=\(weapons.selected),\(magazine),\(reserve)"
                 } else if network.legacy != nil {
                     renderer.view.accessibilityValue? += " originalRemoteSeats=\(renderer.installedRemoteSeatDraws.sorted().joined(separator: ","))"
+                    renderer.view.accessibilityValue? += " originalDriveBy=\(renderer.installedRemoteDriveByDraws.sorted().joined(separator: ","))"
                     renderer.view.accessibilityValue? += " customObjects=\(renderer.legacyCustomObjectsEncoded.sorted().map(String.init).joined(separator: ","))"
                     renderer.view.accessibilityValue? += " stockObjects=\(renderer.legacyStockObjectsEncoded.sorted().map(String.init).joined(separator: ","))"
                     renderer.view.accessibilityValue? += " customSkins=\(renderer.legacyCustomSkinsEncoded.sorted().map(String.init).joined(separator: ","))"
