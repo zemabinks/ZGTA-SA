@@ -22,6 +22,7 @@ func fixture()throws->NativeSkeletalAnimationLibrary {
         "ped/idle_armed","ped/handsup","invented/fire","invented/reload",
         "parachute/para_open_o","parachute/para_float_o","parachute/para_land_o"]
     names += ["fall_skydive","fall_skydive_accel","fall_skydive_l","fall_skydive_r","para_open","para_float","para_decel","para_steerl","para_steerr"].map{"parachute/"+$0}
+    names += ["tread","breast","crawl","dive_under","under","glide","jumpout"].map { "swim/swim_" + $0 }
     for i in 0..<14 {names += ["invented/walk\(i)","invented/run\(i)","invented/sprint\(i)"]}
     names=Array(Set(names)).sorted()
     var data=Data();[UInt32(0x31504c43),UInt32(names.count),0,1].forEach{word($0,&data)}
@@ -188,6 +189,18 @@ do {
     let library=try fixture()
     #if LEGACY_AIR_ANIMATION
     try checkStockAirPoses(library)
+    for (offset, name) in ["tread","breast","crawl","dive_under","under","glide","jumpout"].enumerated() {
+        let owner = engine(library)
+        var swimmer = NativeRemoteFootAnimation.Snapshot(movement:1, action:10+offset, pitch:-0.22, usesOriginalSwimPitch:true)
+        let pose = owner.update(delta:1.0/60, nowMilliseconds:10_000, snapshot:swimmer)
+        try check(pose.blends.contains { $0.clip == "swim/swim_" + name && $0.weight > 0 },
+                  "First remote swim frame lost " + name)
+        if offset < 3 { try near(Double(pose.figurePitch), swimmer.pitch, "Stock surface angle", 1e-6) }
+        swimmer.action = 0
+        let settled = try advance(DrawOwner(owner), swimmer, [1.0/60], 0.6).2
+        try check(!settled.blends.contains { $0.clip.hasPrefix("swim/") && $0.weight > 0 },
+                  "Remote stroke survived returning to land")
+    }
     #endif
     let historical=CommandLine.arguments[1]=="historical"
     var steady=NativeRemoteFootAnimation.Snapshot();steady.movement=1;steady.velocity=SIMD3(0,1,0)

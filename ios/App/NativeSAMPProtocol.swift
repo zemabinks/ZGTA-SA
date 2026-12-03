@@ -197,6 +197,31 @@ enum NativeSAMPProtocol {
         }
     }
 
+    /// The native swim actions and open.mp animation indices have different orders.
+    enum SwimAnimation: Int, CaseIterable {
+        case tread = 10, breast, crawl, dive, under, glide, jumpOut
+
+        var association: (index: UInt16, clip: String) {
+            switch self {
+            case .tread:   return (1543, "swim/swim_tread/l/1")
+            case .breast:  return (1538, "swim/swim_breast/l/1")
+            case .crawl:   return (1539, "swim/swim_crawl/l/1")
+            case .dive:    return (1540, "swim/swim_dive_under/n/1")
+            case .under:   return (1544, "swim/swim_under/l/1")
+            case .glide:   return (1541, "swim/swim_glide/l/1")
+            case .jumpOut: return (1542, "swim/swim_jumpout/n/1")
+            }
+        }
+
+        private static let indexed = Dictionary(uniqueKeysWithValues: allCases.map { ($0.association.index, $0) })
+
+        init?(index: UInt16) {
+            if index == 1250 { self = .tread; return } // PED's fallback Swim_Tread
+            guard let stroke = Self.indexed[index] else { return nil }
+            self = stroke
+        }
+    }
+
     /// Legacy offsets are world-axis differences from the vehicle model root.
     /// open.mp core.hpp foot sync and NPC/npc.cpp both use vehicle position + offset.
     struct FootSupport: Equatable {
@@ -226,6 +251,7 @@ enum NativeSAMPProtocol {
 
     struct Foot {
         var position: SIMD3<Float>;var heading: Float;var velocity=SIMD3<Float>.zero
+        var pitch: Float = 0
         var health:UInt8=100,armour:UInt8=0,weapon:UInt8=0,action:UInt8=0
         var specialKeys:UInt8=0
         var keys:UInt16=0,lr:Int16=0,ud:Int16=0,animation:UInt16=0,animationFlags:UInt16=0
@@ -234,9 +260,15 @@ enum NativeSAMPProtocol {
     /// Native heading grows clockwise from north. The GTA wire quaternion is
     /// the inverse physical rotation, so its Z component has this same sign.
     static func onFoot(_ frame:Foot)throws->Data {
-        guard [frame.position,frame.velocity,frame.supportOffset].allSatisfy({$0.x.isFinite && $0.y.isFinite && $0.z.isFinite}),frame.heading.isFinite,frame.weapon<=46,frame.specialKeys<=3 else{throw Error.invalid}
+        guard [frame.position,frame.velocity,frame.supportOffset].allSatisfy({$0.x.isFinite && $0.y.isFinite && $0.z.isFinite}),frame.heading.isFinite,frame.pitch.isFinite,frame.weapon<=46,frame.specialKeys<=3 else{throw Error.invalid}
         var w=Writer();w.integer(207,size:1);w.integer(UInt32(UInt16(bitPattern:frame.lr)),size:2);w.integer(UInt32(UInt16(bitPattern:frame.ud)),size:2);w.integer(UInt32(frame.keys),size:2);w.vector(frame.position)
-        w.float(cos(frame.heading/2));w.float(0);w.float(0);w.float(sin(frame.heading/2))
+        let ch = cos(frame.heading/2), sh = sin(frame.heading/2)
+        if frame.pitch == 0 {
+            w.float(ch);w.float(0);w.float(0);w.float(sh)
+        } else {
+            let cp = cos(frame.pitch/2), sp = sin(frame.pitch/2)
+            w.float(ch*cp);w.float(-ch*sp);w.float(sh*sp);w.float(sh*cp)
+        }
         for value in [frame.health,frame.armour,frame.weapon | (frame.specialKeys << 6),frame.action]{w.integer(UInt32(value),size:1)}
         w.vector(frame.velocity);w.vector(frame.supportOffset);w.integer(UInt32(frame.support),size:2);w.integer(UInt32(frame.animation),size:2);w.integer(UInt32(frame.animationFlags),size:2);return w.data
     }

@@ -138,7 +138,26 @@ do {
         }
         try client.receive(remoteFoot(17,SIMD3(10,20,31),animation:1189))
         check(visible.first?.airborne == false && visible.first?.legacyAirClip == nil,"Standing packet retained the previous jump")
+        for (i, id) in [1543,1538,1539,1540,1544,1541,1542].enumerated() {
+            let index = UInt16(id)
+            try client.receive(remoteFoot(17, SIMD3(10,20,31), animation:index))
+            check(visible.first?.swimState == i+1 && visible.first?.airborne == false,
+                  "Stock swimming association was presented as land movement")
+            check(visible.first?.animation.hasPrefix("swim/") == true && visible.first?.aim == nil,
+                  "Swimmer retained a standing fallback clip or aim pose")
+            check(NativeSAMPProtocol.SwimAnimation(rawValue: i+10)?.association.index == index,
+                  "Native swim task sent the wrong stock association")
+        }
+        try client.receive(remoteFoot(17, SIMD3(10,20,31), animation:1250))
+        check(visible.first?.swimState == 1, "PED fallback tread lost its surface pose")
+        for special: UInt32 in [1,2] {
+            try client.receive(remoteFoot(17, SIMD3(10,20,31), action:special, animation:1539))
+            check(visible.first?.swimState == 0, "Stale stroke overrode a special action")
+        }
+        try client.receive(remoteFoot(17, SIMD3(10,20,31), animation:1539, surfing:true))
+        check(visible.first?.swimState == 0, "Vehicle support was presented as swimming")
         try client.receive(remoteFoot(17,SIMD3(10,20,31)))
+        check(visible.first?.swimState == 0, "Stroke survived leaving the water")
         check(client.players[17]?.footAnimation.id == 0,"Omitted animation retained a stale ID")
         try client.receive(remoteFoot(17,SIMD3(10,20,31),action:2,animation:1195))
         check(visible.first?.action == 60 && visible.first?.airborne == false, "Equipped stock jetpack was lost or became an ordinary jump")

@@ -43,6 +43,7 @@ final class NativeRemoteFootAnimation {
         var paused = false
         var riding = false
         var pitch: Double = 0
+        var usesOriginalSwimPitch = false
         var roll: Double = 0
         var script: String?
         var legacyAirClip: String?
@@ -318,7 +319,8 @@ final class NativeRemoteFootAnimation {
         input.gun = aiming ? .init(pitch:state.aim ?? 0,yaw:state.aimYaw) : nil
         input.guarding = input.guarding || feature == 28 || feature == 36;input.block = input.block || feature == 28
         if (10...16).contains(action),!state.riding {
-            input.swim = .init(state:action-9,rate:state.movement,pitch:state.pitch)
+            input.swim = .init(state:action-9,rate:state.movement,pitch:state.pitch,
+                               originalSurfacePitch:state.usesOriginalSwimPitch ? state.pitch : nil)
             input.swimming = true
         }
         input.position=state.position;input.heading=state.heading

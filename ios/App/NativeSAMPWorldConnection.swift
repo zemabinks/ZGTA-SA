@@ -259,7 +259,11 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                                                                 heading: heading, pitch: pitch, roll: roll) else { return nil }
                     position = body
                 }else{position=NativeSAMPPedCoordinates.feet(p.position)}
-                var row = RemotePlayer(id:String(p.id),name:p.name,position:position,code:code,heading:heading,pitch:pitch,roll:roll,speed:speed,steer:0,skin:skin,animation:speed>0.15 ? "run_player/l/1":"idle_stance/l/1",animationStarted:ProcessInfo.processInfo.systemUptime,weapon:p.weapon,vehicleID:p.vehicle.map(String.init),vehicleHealth:vehicle.map{Int(max(0,min(1000,$0.health)))} ?? 1000,movementRatio:min(3,footSpeed/2),velocity:p.velocity,packetReceivedAt:p.receivedAt,life:Double(p.health),armour:Double(p.armour))
+                let swim = vehicleID == nil && !p.serverReportedDeath && p.health > 0 && p.action == 0 && p.footSupport == nil
+                    ? NativeSAMPProtocol.SwimAnimation(index: p.footAnimation.id) : nil
+                let clip = swim?.association.clip ?? (speed > 0.15 ? "run_player/l/1" : "idle_stance/l/1")
+                var row = RemotePlayer(id:String(p.id),name:p.name,position:position,code:code,heading:heading,pitch:pitch,roll:roll,speed:speed,steer:0,skin:skin,animation:clip,animationStarted:ProcessInfo.processInfo.systemUptime,weapon:p.weapon,vehicleID:p.vehicle.map(String.init),vehicleHealth:vehicle.map{Int(max(0,min(1000,$0.health)))} ?? 1000,movementRatio:min(3,footSpeed/2),velocity:p.velocity,packetReceivedAt:p.receivedAt,life:Double(p.health),armour:Double(p.armour))
+                if let swim { row.action = swim.rawValue }
                 // SA-MP special action 1 is a detected on-foot duck. Other SA-MP
                 // action numbers have different meanings in the browser protocol.
                 row.vehicleDamage = vehicle?.damage.nativeAppearance ?? ""
@@ -299,7 +303,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 row.legacyCameraMode=passengerSeat != nil ? p.cameraMode:0
                 row.legacyVehicleWeaponReady=passengerSeat != nil && (p.cameraWeaponState==1 || p.cameraWeaponState==2)
                 row.legacyPassengerEpoch=passengerSeat != nil ? p.passengerEpoch:0
-                row.aim = row.legacyDriveBy ? p.lookPitch:p.aimPitch
+                if swim == nil { row.aim = row.legacyDriveBy ? p.lookPitch : p.aimPitch }
                 row.legacyAimYaw = p.aimYaw
                 row.shotCount = p.shotCount
                 if passengerSeat == nil { row.kit = vehicle?.flightKit }
@@ -528,17 +532,22 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 deathAfterSync(sent,health:car.playerHealth);return sent
             }
             var foot=NativeSAMPProtocol.Foot(position:NativeSAMPPedCoordinates.root(position),heading:-number("heading"));foot.velocity=velocity;foot.health=byte("health");foot.armour=byte("armour");foot.weapon=byte("weapon");foot.keys=keys;foot.lr=lr;foot.ud=ud;foot.specialKeys=special
-            if let air = NativeSAMPProtocol.AirAnimation(clip: message["anim"] as? String) {
+            let action = (message["act"] as? Int ?? 0) & 63
+            let swim = foot.health > 0 ? NativeSAMPProtocol.SwimAnimation(rawValue: action) : nil
+            if let swim {
+                foot.animation = swim.association.index
+                foot.pitch = number("pitch")
+            } else if let air = NativeSAMPProtocol.AirAnimation(clip: message["anim"] as? String) {
                 foot.animation = air.rawValue
             }
-            if foot.health > 0, !(60...62).contains((message["act"] as? Int ?? 0) & 63),
+            if foot.health > 0, swim == nil, !(60...62).contains(action),
                let support = message["on"] as? [String: Any], let text = support["v"] as? String,
                let id = UInt16(text), (1..<2000).contains(id), let vehicle = client.vehicles[id] {
                 foot.support = id
                 foot.supportOffset = foot.position - vehicle.position
             }
-            if message["crouch"]as?Bool==true{foot.action=1}
-            if (60...62).contains((message["act"]as?Int ?? 0)&63){foot.action=2}
+            if swim == nil, message["crouch"]as?Bool==true{foot.action=1}
+            if (60...62).contains(action){foot.action=2}
             let sent=client.sendFoot(foot)
             deathAfterSync(sent,health:foot.health)
             return sent

@@ -8452,7 +8452,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     let state=NativeRemoteFootAnimation.Snapshot(position:SIMD3<Double>(footPosition),heading:Double(player.heading),
                         velocity:SIMD3<Double>(player.velocity),movement:Double(player.movementRatio),airborne:player.airborne,crouching:player.crouching,
                         weapon:player.weapon,weaponAnimation:skill.flatMap { installedWeaponAnimations[player.weapon]?[$0] },aim:player.aim.map(Double.init),aimYaw:Double(player.legacyAimYaw ?? 0),action:player.action,shots:player.shotCount,latestShots:latestStreamShots[player.id],life:Double(player.life),
-                        armour:Double(player.armour),down:player.down,paused:player.paused,pitch:Double(player.pitch),roll:Double(player.roll),script:player.scriptAnimation,legacyAirClip:player.legacyAirClip,legacyStream:player.legacyStream,
+                        armour:Double(player.armour),down:player.down,paused:player.paused,pitch:Double(player.pitch),
+                        usesOriginalSwimPitch:usesClassicPlayerMovement,roll:Double(player.roll),script:player.scriptAnimation,legacyAirClip:player.legacyAirClip,legacyStream:player.legacyStream,
                         nearFlooredTarget:groundContext,meleeKeys:player.legacyMeleeKeys,meleeStyle:player.legacyFightingStyle,struck:humanShots.recentStrike(player.id,at:riderTime).map{
                             .init(weapon:$0.weapon,origin:$0.origin,piece:$0.piece,atMilliseconds:$0.atMilliseconds)
                         })

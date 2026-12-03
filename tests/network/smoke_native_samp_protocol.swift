@@ -24,6 +24,22 @@ var foot=NativeSAMPProtocol.Foot(position:SIMD3(12,34,56),heading:1.25);foot.vel
 let packet=try NativeSAMPProtocol.onFoot(foot);check(packet.count==69,"Onfoot wire length")
 var input=try NativeSAMPProtocol.Reader(packet);check(try input.integer(1)==207,"Onfoot packet ID");_=try input.integer(2);_=try input.integer(2);check(try input.integer(2)==40,"Real held keys");check(try input.vector()==foot.position,"Unchanged GTA coordinates")
 check(NativeSAMPAddress("samp://127.0.0.1:7777")?.display=="127.0.0.1:7777","Endpoint parsing")
+for heading: Float in [-2.4, -0.5, 0, 1.8] {
+    for pitch: Float in [-1.4, -0.2, 0, 0.35, 1.25] {
+        var swimmer = foot
+        swimmer.heading = heading
+        swimmer.pitch = pitch
+        let data = try NativeSAMPProtocol.onFoot(swimmer)
+        var packed = try NativeSAMPProtocol.Reader(Data(data[19..<35]))
+        let rotation = try SIMD4<Float>(packed.float(), packed.float(), packed.float(), packed.float())
+        let received = NativeSAMPProtocol.nativeAngles(rotation)
+        check(abs(received.heading-heading)<0.0001 && abs(received.pitch-pitch)<0.0001 && abs(received.roll)<0.0001,
+              "On-foot quaternion lost the swimmer's facing or body pitch")
+    }
+}
+var invalidPitch = foot
+invalidPitch.pitch = .nan
+check((try? NativeSAMPProtocol.onFoot(invalidPitch)) == nil, "Nonfinite swim pitch reached the wire")
 for invalid in ["https://server:7777","samp://user:password@server:7777","server:0","server:65536","server/path","[::1]:7777","server:7777?secret=x"]{check(NativeSAMPAddress(invalid)==nil,"Reject unsupported endpoint")}
 let passenger=try NativeSAMPProtocol.passenger(vehicleID:1,seat:2,position:SIMD3(10,20,30),health:93,armour:34,
     weapon:28,driveBy:true,cuffed:true,keys:132,lr:-128,ud:128,specialKeys:2)

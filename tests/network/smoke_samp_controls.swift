@@ -46,7 +46,8 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
         // currently lose the client's cached global name; do not guess an ID.
         guard let target=wire.localID,let player=players.first(where:{$0.id==target})else{return}
         samples.append(["phase":phase,"at":Date().timeIntervalSince1970,"name":player.name,"vehicle":player.vehicle.map{Int($0)} ?? -1,
-            "weapon":player.weapon,"position":[player.position.x,player.position.y,player.position.z],"velocity":[player.velocity.x,player.velocity.y,player.velocity.z]])
+            "weapon":player.weapon,"animation":Int(player.footAnimation.id),"action":player.action,
+            "heading":player.heading,"pitch":player.pitch,"position":[player.position.x,player.position.y,player.position.z],"velocity":[player.velocity.x,player.velocity.y,player.velocity.z]])
     }
     defer{activeCase=["profile":profile,"phase":phase,"states":states,"wireState":wire.state.rawValue,"notes":notes,"events":events,"observerSamples":samples,"nativeVehicleSamples":nativeVehicleSamples,"boardingCallbacks":enters];multiplayer.disconnect();observer.disconnect();withExtendedLifetime(observerAdapter){}}
     func network(_ body:SIMD3<Float>,_ q:SIMD4<Float>)throws->SIMD3<Float>{try coordinates?.root(body,model:411,rotation:q) ?? body}
@@ -119,6 +120,22 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
     try begin("foot_pressed");transmit(0.7){foot(footKeys,crouch:true)}
     try begin("foot_released");transmit(0.5){foot(.init())}
     try require(samples.contains{$0["phase"]as?String=="foot_pressed" && $0["weapon"]as?Int==24 && $0["vehicle"]as?Int == -1},"Observer did not receive actual on-foot update")
+    try begin("swimming")
+    let subject = try wire.localID.unwrap("Missing spawned player identity")
+    for (offset, index) in [1543,1538,1539,1540,1544,1541,1542].enumerated() {
+        let pitch: Float = [0,0.12,-0.15,0,-0.62,0.34,0][offset]
+        transmit(0.35) {
+            multiplayer.sendPosition(subjectPoint, heading:0.8, moving:true, running:false,
+                swimState:offset+1, swimPitch:pitch, swimRatio:1)
+        }
+        try wait(2, until: {
+            guard let peer = observer.players[subject] else { return false }
+            return peer.footAnimation.id == UInt16(index) && peer.action == 0 &&
+                abs(peer.pitch-pitch) < 0.002 && abs(peer.heading-0.8) < 0.002
+        })
+    }
+    transmit(0.35) { foot(.init()) }
+    try wait(2, until: { observer.players[subject]?.footAnimation.id == 0 })
     try begin("frozen");multiplayer.sendChat("/qa_freeze")
     try wait(4,until:{multiplayer.serverInputBlocked})
     try require(multiplayer.originalInputBlocked && !wire.controllable,"Compatibility input gate bypassed server freeze")

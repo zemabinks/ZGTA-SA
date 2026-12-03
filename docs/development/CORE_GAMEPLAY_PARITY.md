@@ -86,6 +86,15 @@ swim and PC retail recording are still needed.
 [PC crawl control](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimpleSwim.cpp#L894)
 and [swimmer effects](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimpleSwim.cpp#L585).
 
+On-foot sync carries all seven swim animations and the swimmer's body angle
+through both SA-MP profiles. In a live test on an owned open.mp server, a
+second native client received every stroke, dive, glide and exit, then saw the
+animation clear on land. The receiver also recognizes the PED group's fallback
+tread. The remote pose test checks the first frame of each association and the
+transition back to land. The two-client test used controlled poses. A matched
+retail recording and a second device rendering the swimmer in the world remain
+open. [open.mp animation indices](https://open.mp/docs/scripting/resources/animations)
+
 Starting a dive in either original-movement profile now plays the installed
 large water splash once. The effect begins at water height, 0.4 m ahead of
 the swimmer, within 25 m of the camera. The swim tests cover the transition,
