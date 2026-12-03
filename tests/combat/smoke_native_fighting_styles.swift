@@ -2,6 +2,7 @@
 import Foundation
 let owned=URL(fileURLWithPath:CommandLine.arguments[1])
 let library=NativeSkeletalAnimationLibrary(data:try Data(contentsOf:owned.appendingPathComponent("full-activity-reference.clp")))!
+precondition(ActivityRequirements.requiredActivityClips.allSatisfy(library.contains),"Original activity upgrade would remain incomplete")
 let rawMelee=try Data(contentsOf:owned.appendingPathComponent("melee.dat"))
 let weapons=try NativeMeleeDefinitions.OriginalWeapons(weaponData:Data(contentsOf:owned.appendingPathComponent("weapon.dat")),meleeData:rawMelee,installed:[1])
 let styles=try NativeMeleeDefinitions.OriginalFightingStyles(meleeData:rawMelee)

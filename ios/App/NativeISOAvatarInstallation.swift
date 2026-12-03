@@ -570,13 +570,17 @@ enum NativeISOAvatarInstallation {
         return requiredActivityClips.allSatisfy(library.contains)
     }
 
-    private static let requiredActivityClips = parkSittingClips.flatMap { group, clips in
-        clips.map { group + "/" + $0 }
-    } + ["baseball/bat_1", "knife/knife_1", "sword/sword_1",
-                                                     "dildo/dildo_1", "flowers/flower_attack", "chainsaw/csaw_1"]
-        + ["b","c","d"].flatMap { family in
-            ["1","2","3","g","m","block","idle"].map { "fight_"+family+"/fight"+family+"_"+$0 }
-        } + ["fight_e/fightkick","fight_e/fightkick_b","ped/gun_butt","ped/gun_butt_crouch"]
+    private static let requiredActivityClips: [String] = {
+        var result = parkSittingClips.flatMap { group, clips in clips.map { group + "/" + $0 } }
+        result += ["baseball/bat_1", "knife/knife_1", "sword/sword_1",
+                   "dildo/dildo_1", "flowers/flower_attack", "chainsaw/csaw_1"]
+        for family in ["b", "c", "d"] {
+            let prefix = "fight_" + family + "/fight" + family + "_"
+            result += ["1", "2", "3", "g", "m", "block", "idle"].map { prefix + $0 }
+        }
+        result += ["fight_e/fightkick", "fight_e/fightkick_b", "ped/gun_butt", "ped/gun_butt_crouch"]
+        return result
+    }()
 
     /// Refresh only the shared animation payload. Existing character models,
     /// textures, player assembly and locomotion selection remain unchanged.

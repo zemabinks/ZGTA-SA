@@ -25,13 +25,17 @@ def main():
     for name,limit in limits.items():assert 0<(owned/name).stat().st_size<=limit
     out=ROOT/'local-only/research/fighting-style-runtime'/str(time.time_ns());out.mkdir(parents=True)
     names=['NativeGunAnimation','NativeSwimAnimation','NativeFlightAnimation','NativeFootAnimation','NativeFootLocomotion','NativeMelee','NativeMeleeInput','NativePedestrianReaction','NativeWeaponAttachment','NativeRemoteFootAnimation']
-    paths=[ROOT/'ios/App'/(n+'.swift')for n in names]+[ROOT/'ios/App/NativeSkeletalActor.swift',ROOT/'ios/App/NativeWorldRenderer.swift',Path(__file__),Path(__file__).with_suffix('.swift')]
+    paths=[ROOT/'ios/App'/(n+'.swift')for n in names]+[ROOT/'ios/App/NativeSkeletalActor.swift',ROOT/'ios/App/NativeWorldRenderer.swift',ROOT/'ios/App/NativeISOAvatarInstallation.swift',Path(__file__),Path(__file__).with_suffix('.swift')]
     paths += [owned/n for n in limits]
     frozen={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in paths}
     actor=(ROOT/'ios/App/NativeSkeletalActor.swift').read_text()
     source=actor[:actor.index('struct NativeSkinVertex')].replace('import Metal','')
     source+='\nfinal class NativeSkeletalActor {\n'+actor[actor.index('    struct OriginalAim {'):actor.index('    struct Pose {')]+'}\n'
     source+='\n'+'\n'.join((ROOT/'ios/App'/(n+'.swift')).read_text()for n in names)
+    avatar=(ROOT/'ios/App/NativeISOAvatarInstallation.swift').read_text()
+    park=avatar[avatar.index('    static let parkSittingClips:'):avatar.index('    static let currentActivityRevision')]
+    required=block(avatar,'    private static let requiredActivityClips:').replace('private ','')+'()'
+    source+='\nenum ActivityRequirements {\n'+park+required+'\n}\n'
     renderer=(ROOT/'ios/App/NativeWorldRenderer.swift').read_text()
     markers=['private var activeFootWeaponProfile:','private var activeMeleeDefinition:','var hasNativeFootMeleeTiming:','var canNativeFootMeleeTarget:','var canNativeFootMeleeGuard:','var canNativeFootMeleeAlternate:','func setNativeFightingStyle(','@discardableResult func requestFootMeleeAttack(','private func meleeControls(','private func advanceMelee(']
     methods='\n'.join(block(renderer,m)for m in markers)
