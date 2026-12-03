@@ -33,6 +33,7 @@ NATIVE_INSTALLER_SOURCE = {
     'swift/NativeISOExtraction.swift', 'swift/NativeRawResourceSelection.swift',
     'tests/link.swift', 'tests/main.swift', 'tests/sanitize.c', 'tests/split.swift',
     'swift/NativeIFPAnimation.swift',
+    'swift/NativeFXP.swift',
     'swift/NativeISOMeshImport.swift',
     'swift/NativeOBJMesh.swift',
     'swift/NativeOriginalVehicleHandling.swift',

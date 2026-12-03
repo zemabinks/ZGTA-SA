@@ -1,5 +1,12 @@
 ## Standalone acceptance and retail comparison
 
+The next on-device conversion stage has an independent, bounded original PC
+FXP reader. The actual version-109 file passes with 82 systems and 161 emitters;
+79 host checks cover metadata, ordered repeated blocks, serialization and bad
+inputs. Source curves, loop flags and matrices are retained. The renderer still
+needs original texture preparation and installation binding; decoding is not
+an installed-effects or visual-parity acceptance result.
+
 The next original-resource compatibility batch admits the actual flamethrower,
 spray-can and extinguisher DFF/TXD pairs, original table fire types and animation
 associations. The existing on-device update transaction adds these held models

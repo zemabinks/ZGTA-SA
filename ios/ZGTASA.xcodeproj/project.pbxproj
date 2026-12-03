@@ -19,6 +19,7 @@
 		083F44148770CAA887D5280B /* NativeCharacterMotor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D3DF9DB4B50E82163A58A83 /* NativeCharacterMotor.swift */; };
 		0844A549CBB39A97137047B7 /* NativeISORegionInstallation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F489DC92DB422D38417896C /* NativeISORegionInstallation.swift */; };
 		08FFBB75645BB399E527A454 /* NativeGameCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34F03E26066C9A4AB35F0487 /* NativeGameCamera.swift */; };
+		DE46490E18E7312B3E0E9A5B /* NativeFXP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B7EFDA50A3B87BA60E12A4B /* NativeFXP.swift */; };
 		0A2E7DAEAA04C33DEE077F22 /* NativeIFPAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CD0A3D034EB1D798F1F9DDF /* NativeIFPAnimation.swift */; };
 		0B27B787CB36660EB60BA947 /* ServerAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9910D3BADE96802B5B7E345 /* ServerAddress.swift */; };
 		0D15B6412B6C858454BBADBC /* Style.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E5C4091FF57DC58D6C219E2 /* Style.swift */; };
@@ -367,6 +368,7 @@
 		3912E08A83695C62BF9FB077 /* NativeStockPedLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeStockPedLoader.swift; sourceTree = "<group>"; };
 		3C625F976BE62852F37692C1 /* NativeVehicleSupportScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeVehicleSupportScene.swift; sourceTree = "<group>"; };
 		3C997172E8F7041ABEB93A87 /* NativeWorldRay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeWorldRay.swift; sourceTree = "<group>"; };
+		6B7EFDA50A3B87BA60E12A4B /* NativeFXP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeFXP.swift; sourceTree = "<group>"; };
 		3CD0A3D034EB1D798F1F9DDF /* NativeIFPAnimation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeIFPAnimation.swift; sourceTree = "<group>"; };
 		3D458C1609000A0D15E78B34 /* NativeActorSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeActorSelection.swift; sourceTree = "<group>"; };
 		3E6C536AED882DF9A6555DD1 /* NativeVehicleRadio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeVehicleRadio.swift; sourceTree = "<group>"; };
@@ -916,6 +918,7 @@
 		ED67485DF5BEDD701CE29F5B /* swift */ = {
 			isa = PBXGroup;
 			children = (
+				6B7EFDA50A3B87BA60E12A4B /* NativeFXP.swift */,
 				3CD0A3D034EB1D798F1F9DDF /* NativeIFPAnimation.swift */,
 				B9388F60B4020A35441B2389 /* NativeISOExtraction.swift */,
 				43E29525768F729B8069B829 /* NativeISOMeshImport.swift */,
@@ -1101,6 +1104,7 @@
 				282F3F672C2AE427DFFD912D /* NativeHUDAssetOwner.swift in Sources */,
 				BD4EE48DE87D661569ADF3BF /* NativeHeadingContinuity.swift in Sources */,
 				75E23AAFB9C024B304906002 /* NativeHumanShots.swift in Sources */,
+				DE46490E18E7312B3E0E9A5B /* NativeFXP.swift in Sources */,
 				0A2E7DAEAA04C33DEE077F22 /* NativeIFPAnimation.swift in Sources */,
 				F13BB83BE7C33AF22B3514FC /* NativeISOArchiveModel.swift in Sources */,
 				D4B6B3867BCB424E9A74F1E0 /* NativeSAMPInstalledAddOn.swift in Sources */,
