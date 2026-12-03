@@ -105,7 +105,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
     }
     var vehicleSignalGraphRunning: Bool { vehicleLoops.isRunning }
     var vehicleMotorProbe: NativeVehicleLoopAudio.Probe? {
-        ["runUp", "cruise", "revs", "idle", "fall", "engine"].compactMap { vehicleLoops.probe("mine:" + $0) }.max { $0.gain < $1.gain }
+        ["runUp", "cruise", "revs", "idle", "fall", "engine", "front", "rear", "near"].compactMap { vehicleLoops.probe("mine:" + $0) }.max { $0.gain < $1.gain }
     }
     var volume: Float = 0.7 {
         didSet { volume = max(0, min(1, volume)) }
@@ -833,7 +833,10 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         let top=snapshot?.top ?? 40
         if let row=aircraft[key],let type=row.first as? String {
             var input=D.AircraftInput()
-            input.rotor=(snapshot?.rotorScalar ?? 0)/0.22;input.throttle=gas;input.health=Double(health)
+            // Propeller audio follows the physical blade clock (0.34 at full
+            // speed), rather than the separate 0.22 engine/heli audio scalar.
+            input.rotor=type == "prop" ? (snapshot?.rotorTurning ?? 0)/0.34 : (snapshot?.rotorScalar ?? 0)/0.22
+            input.throttle=gas;input.health=Double(health)
             input.up=up;input.nose=nose;input.side=side;input.behind=behind;input.away=distance
             let output=D.aircraft(kind:type,bank:(row.count>1 ? row[1] as? NSNumber:nil)?.intValue ?? 0,
                                   input:input,previousPitch:aircraftPitch,delta:time,random:Double.random(in:0..<1))
@@ -849,7 +852,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
             var input=D.SpecialInput()
             input.share=abs(velocity)/max(top,1);input.speed=velocity;input.accel=max(0,gas);input.brake=max(0,-gas)
             input.up=up;input.nose=nose;input.side=side
-            if ["rcHeli","rcPlane","hover"].contains(type) {input.rotor=snapshot?.rotorScalar}
+            if ["rcHeli","rcPlane","hover"].contains(type) {input.rotor=snapshot?.rotorTurning}
             layers=D.engineLayers(specialEngine.update(delta:time,kind:type,bank:bank.intValue,input:input))
             if type == "golf" {layers += D.tyres(skid:snapshot?.skid ?? 0,surface:snapshot?.surface ?? 2,flat:false,speed:velocity,top:top)}
         } else if let row=trains[key],row.count>1 {
@@ -877,7 +880,9 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
             if let sputter=D.sputter(model:model,health:Double(health),speedShare:abs(velocity)/max(top,1),roadEnabled:true) {layers += D.engineLayers([sputter])}
             layers += D.tyres(skid:snapshot?.skid ?? 0,surface:snapshot?.surface ?? 2,flat:snapshot?.flat ?? false,speed:velocity,top:top)
         }
-        let coastingRotor = (kind=="plane" || kind=="helicopter") && (snapshot?.rotorScalar ?? 0)>0.0001
+        let isJet = (aircraft[key]?.first as? String) == "jet"
+        let turning = isJet ? snapshot?.rotorScalar : snapshot?.rotorTurning
+        let coastingRotor = (kind=="plane" || kind=="helicopter") && (turning ?? 0)>0.0001
         applyVehiclePlan(D.Plan(layers:layers.filter{$0.gain>0 && $0.rate>0.01},retain:retain).engine(running:engineRunning || coastingRotor))
     }
 

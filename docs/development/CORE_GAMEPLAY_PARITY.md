@@ -40,10 +40,11 @@ without an asset server or another ISO selection. The in-place update preserved
 542 original/save file metadata entries and four preference hashes. In the owned
 0.3.7 room, the original Sanchez passed normal touch boarding, driving, braking,
 engine-off and exit with advancing original PCM cursors and a running native
-audio graph. The PCJ-600 also reached idle and driving playback, but disconnected
-before the engine-off result; that case remains incomplete and under
-investigation. The separate observer was headless; no acoustic or matched retail
-audio acceptance is claimed.
+audio graph. The interrupted PCJ-600 case was completed on build 414, both as a
+direct join and after the original Sanchez-to-PCJ replacement reused the same
+server vehicle ID. Both original motorcycles completed normal driving, braking,
+engine-off and exit with their correct PCM routes. The separate observer was
+headless; no acoustic or matched retail audio acceptance is claimed.
 
 The next local-audio candidate reads the original train type and player/dummy
 banks from the same verified data table. VSFD adds six brake, engine and track
@@ -62,11 +63,11 @@ reused. Build 413 exposes the train engine's existing PCM cursor and retains
 the actual legacy transport failure through reconnect attempts. On iPhone
 12 Pro, the original Freight now passes ordinary touch boarding, original
 engine PCM advancement, driving, braking/reverse, engine-off and exit on the
-owned 0.3.7 room. The observer remains headless. Initial test spawns were below
+owned 0.3.7 and 0.3.DL rooms. The observer remains headless. Initial test spawns were below
 the original station platform and then below the Freight's authored body
 offset; correcting those fixture heights made normal entry available without
-relaxing resource or collision validation. Acoustic capture, retail mixing,
-consist presentation and the 0.3.DL physical case remain separate gates.
+relaxing resource or collision validation. Acoustic capture, retail mixing
+and consist presentation remain separate gates.
 
 That rendered drive exposed a missing outbound train-speed field: the server
 received changing positions but only zero train speeds. The adapter now
@@ -74,11 +75,32 @@ converts signed native metres per second to the original normalized train
 speed. A focused actual NMP/adapter/UDP test reads forward, reverse, stationary
 and higher-speed values back from the owned open.mp server on both 0.3.7 and
 0.3.DL. Its 22 checks also preserve the shared Hydra thrust/landing-gear union
-and keep that union clear for road vehicles. Hardware acceptance of this
-correction remains pending; a successful protocol test does not establish
-retail train handling or complete consist synchronization.
+and keep that union clear for road vehicles. Build 414 on iPhone 12 Pro also
+completed the original Freight touch sequence on 0.3.DL while the actual server
+recorded nonzero forward and reverse train speeds. Its in-place update retained
+542 original/save file metadata entries and four preference hashes. These tests
+do not establish retail train handling or complete consist synchronization.
+
+One physical DL run exposed blocking disk writes in the private packet-capture
+relay: five-second keepalives reached it with tens of seconds of additional
+delay. A bounded asynchronous trace writer keeps disk I/O off the forwarding
+path. The unchanged 413 client then completed the same sequence, with all twelve
+observed keepalives acknowledged on their first attempt and no dropped capture
+records. The client retry limits were not changed to mask that test delay.
 Bank roles and front-carriage policy were checked against the supplementary
 [source-level audio reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Audio/Entities/AEVehicleAudioEntity.cpp).
+
+The subsequent aircraft audit found two different rotation clocks in the force
+owner. Local propeller audio incorrectly followed the fast auxiliary engine
+scalar rather than the physical blade speed. The consumer now uses the blade
+clock and its 0.34 normalization for propellers, retains the helicopter/jet
+engine clocks, and keeps propeller/RC/hover sound through physical coast-down.
+The existing PCM pack is reused. An actual Rapier, snapshot and complete local
+consumer test passes 46 checks with the original Dodo handling/geometry plus
+authored family controls. Its earlier consumer fails the propeller-gain control.
+This verifies the handoff and planned layers; physical playback and matched
+retail sound remain separate acceptance gates. The same source-level reference
+describes the original propeller-speed normalization.
 
 Parked vehicle impact classification now separates free-flight applied forces
 from subsequent rigid-body contacts. Previously, an original Dodo definition
