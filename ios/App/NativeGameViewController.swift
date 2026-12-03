@@ -639,11 +639,19 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             } else {
                 self.status.text = text
             }
+            if let legacy = self.network.legacy as? NativeSAMPWorldConnection,
+               legacy.client.state == .failed {
+                self.players.text = text
+                self.players.isHidden = false
+            }
         }
         network.onPresence = { [weak self] count, names in
+            guard let self else { return }
+            if let legacy = self.network.legacy as? NativeSAMPWorldConnection,
+               legacy.client.state == .failed { return }
             let countText = "\(count) PLAYER\(count == 1 ? "" : "S") ONLINE"
             let roster = names.prefix(3).joined(separator: ", ")
-            self?.players.text = names.count > 1 ? countText + "  ·  " + roster : countText
+            self.players.text = names.count > 1 ? countText + "  ·  " + roster : countText
         }
         network.onPlayers = { [weak self] players in
             guard let self else {return}

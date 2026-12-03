@@ -53,8 +53,15 @@ pack with 290 samples. The native installed loader admits only complete train
 routes. Moving carriages retain track noise without an independent locomotive
 engine or driver brake loop. The literal remote consumer passes locomotive,
 carriage and engine-off controls. These are host conversion and consumer checks;
-phone playback, carriage-consist presentation and matched retail mixing remain
-open. Bank roles and front-carriage policy were checked against the supplementary
+locomotive playback, carriage-consist presentation and matched retail mixing remain
+open. Build 412 on iPhone 12 Pro has now selected the original ISO through Files,
+generated that exact VSFD pack, loaded all 333 vehicle/effect/footstep samples in
+normal offline Metal play, and retained them after an actual process
+termination/relaunch without selecting the ISO again. The existing world was
+reused. The pending follow-up exposes the train engine's existing PCM cursor
+and keeps a legacy transport failure visible instead of only the generic
+disconnected label; hardware acceptance of those changes remains open.
+Bank roles and front-carriage policy were checked against the supplementary
 [source-level audio reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Audio/Entities/AEVehicleAudioEntity.cpp).
 
 Parked vehicle impact classification now separates free-flight applied forces

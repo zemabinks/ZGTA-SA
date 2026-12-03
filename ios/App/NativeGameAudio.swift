@@ -105,7 +105,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
     }
     var vehicleSignalGraphRunning: Bool { vehicleLoops.isRunning }
     var vehicleMotorProbe: NativeVehicleLoopAudio.Probe? {
-        ["runUp", "cruise", "revs", "idle", "fall"].compactMap { vehicleLoops.probe("mine:" + $0) }.max { $0.gain < $1.gain }
+        ["runUp", "cruise", "revs", "idle", "fall", "engine"].compactMap { vehicleLoops.probe("mine:" + $0) }.max { $0.gain < $1.gain }
     }
     var volume: Float = 0.7 {
         didSet { volume = max(0, min(1, volume)) }
