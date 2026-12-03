@@ -171,6 +171,7 @@ final class RendererCarrier {
     var passengerAccumulator:Double=0,drivingSpeed:Float=0,flightVerticalSpeed:Float=0
     var vehiclePitch:Float=0,vehicleFallbackRoll:Float=0,activeModelOrigin:Float=0,pendingVehicleSnapshot:Int?
     var entryFlightKit:[Float]?,pullingTrafficDriver=false
+    var pendingLegacyVehicleMotion:(id:String,linear:SIMD3<Float>?,angular:SIMD3<Float>?)?
     // Opaque pre130 carrier for the optional historical control only.
     var pendingVehicleBodyPose:Int?
     var activeHandling:Int?,vehicleKind="car",vehicleHorn=false,vehicleSiren=false,steeringInput:Float=0

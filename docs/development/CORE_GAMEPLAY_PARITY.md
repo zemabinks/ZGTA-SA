@@ -168,8 +168,15 @@ driver motion ownership. Focused native tests include the original Infernus,
 Dodo, PCJ-600, Sanchez, Dinghy and Marquis; all use unchanged verified local files.
 Both owned server profiles pass strict delivery and linear velocity readback;
 angular body application is covered separately by the native physics witness.
-The explicit camera track stays intact. App SDK and physical acceptance of this
-velocity candidate are pending. Rail-constrained velocity and original retail
+The explicit camera track stays intact. Both SDKs pass. Build 418 on iPhone
+12 Pro has now passed both protocol profiles with normal touch boarding/exit,
+server-directed east/up motion and positive world-yaw rotation, followed by a
+stop command. Actual driver sync retained those effects while the engine stayed
+off. The unchanged original installation and 333-sample pack were reused;
+542 original/save metadata entries and four preference hashes survived the
+in-place update. The observer remains headless. Physical delayed-geometry,
+boat/aircraft impulses, two rendered clients and matched retail checks remain
+open. Rail-constrained velocity and original retail
 impulse timing remain unsupported or unverified; this is not complete train or
 vehicle parity.
 

@@ -30,6 +30,7 @@ final class BikeExitRenderer {
  var currentVehicleID:String?="bike",activeVehicleModel="522",remoteVehicles=[ExitVehicle(id:"bike",code:"522.0.0.0.")]
  var driving=true,drivingSpeed:Float=25,flightVerticalSpeed:Float=1,vehiclePitch:Float=0,vehicleFallbackRoll:Float=0,activeModelOrigin:Float=1
  var activeVehicleDamage="",pendingVehicleSnapshot:Int?,activeHandling:Int?,vehicleKind="bike"
+ var pendingLegacyVehicleMotion:(id:String,linear:SIMD3<Float>?,angular:SIMD3<Float>?)?
  var climb:Int?,climbPhase:Int?,pendingClimbPull=false,pendingClimbDrop=false,airGrabTicks=0
  var pendingClimbRelease:SIMD3<Double>?
  var ownRiderPrevious:Int?,ownRiderCapture:Int?,footAnimationFrame:Int?

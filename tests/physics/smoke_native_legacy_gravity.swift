@@ -18,11 +18,16 @@ private struct FollowCameraBoundary {
 private final class RendererOwner {
     let groundVehicle:NativeGroundVehicle?=NativeGroundVehicle()
     var legacyGravity:Float?,legacyCameraSample:NativeSAMPGameCamera.Sample?,gameCameraFrame:CameraFrame?
+    var pendingLegacyVehicleMotion:(id:String,linear:SIMD3<Float>?,angular:SIMD3<Float>?)?
     var legacyGameCamera=NativeSAMPGameCamera(),gameCamera=FollowCameraBoundary()
     var actorHeading:Float=0,cameraPitch:Float=0,legacyCameraSubject:NativeSAMPGameCamera.Subject?
     var legacySpectatorAccumulator=0.0,status=[String]()
     var onStatus:((String)->Void)?
     init(){onStatus={[weak self] in self?.status.append($0)}}
+    // Non-gravity vehicle commands are outside this isolated force-context carrier.
+    func receiveLegacyVehiclePosition(_ id:UInt16,root:SIMD3<Float>){}
+    func receiveLegacyVehicleHeading(_ id:UInt16,heading:Float){}
+    func receiveLegacyVehicleVelocity(_ value:SIMD3<Float>,angular:Bool){}
     // ACTUAL_RECEIVE_LEGACY_GAMEPLAY
 }
 private final class FloorQueryBoundary {
