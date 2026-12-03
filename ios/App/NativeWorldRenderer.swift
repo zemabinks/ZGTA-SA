@@ -7951,7 +7951,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let clip=family.flatMap { family in player.legacyCameraFront.flatMap { front in
             NativeDriveByResources.clip(family:family,seatSide:seat.side,vehicleHeading:Double(heading),cameraFront:SIMD3<Double>(front))
         } }
-        let allowed=inside && player.life>0 && !player.legacyCuffed && family != nil && footWeaponDefinitions[player.weapon]?.use=="gun"
+        let canLeanOut=NativeDriveByResources.permitsLeanOut(kind:kind ?? "",animationGroup:definition.originalVehicleAnimationGroup,seat:player.ridingSeat)
+        let allowed=inside && player.life>0 && !player.legacyCuffed && family != nil && canLeanOut && footWeaponDefinitions[player.weapon]?.use=="gun"
         var frame=owner.update(at:time,presentationActive:UIApplication.shared.applicationState == .active && view.window != nil,
             identity:identity+":\(player.legacyPassengerEpoch):\(player.weapon)",clip:clip,allowed:allowed,
             aiming:player.legacyDriveBy && player.legacyCameraMode==55 && clip != nil,

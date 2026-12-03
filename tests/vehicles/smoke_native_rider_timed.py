@@ -65,6 +65,11 @@ def carrier(renderer, historical=None):
     remote = draw[draw.index(marker):]
     start = remote.index('                let input=NativeRiderAnimation.Input(dead:player.life<=0),playbackKey=')
     passenger_cache = remote[start:remote.index('                let pose:NativeSkeletalActor.Pose', start)]
+    # This gate executes admission/cache/boarding commands, not the adjacent
+    # combat poser. That literal helper and its real clips have their own
+    # driveby_presentation gate. Do not fabricate its app/weapon dependencies.
+    if '                func combatPose(' in passenger_cache:
+        passenger_cache=passenger_cache.replace(block(passenger_cache,'                func combatPose('),'',1)
     passenger_action = block(remote, '                    if remoteRiderActions[player.id] != action {')
     driver = remote[remote.index('            let playbackKey="\\(player.vehicleID'):]
     driver_cache = driver[:driver.index('            if let playback {')]

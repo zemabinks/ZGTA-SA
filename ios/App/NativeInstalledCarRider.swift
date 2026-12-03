@@ -28,7 +28,7 @@ enum NativeInstalledCarRider {
 
     static func twoWheeler(model: String, animationGroup name: String, seats: [SIMD3<Float>], pedalled: Bool,
                         origin: Double, parameters: [String: Double],
-                        library: NativeSkeletalAnimationLibrary?) -> NativeRiderDefinitions.Definition? {
+                        library: NativeSkeletalAnimationLibrary?,originalVehicleAnimationGroup:Int?=nil) -> NativeRiderDefinitions.Definition? {
         guard let library, origin.isFinite, seats.count == 1 || (!pedalled && seats.count == 2),
               seats.allSatisfy({ seat in (0..<3).allSatisfy { seat[$0].isFinite } }) else { return nil }
         let prefix = name == "wayfarer" ? "wf" : name
@@ -65,7 +65,8 @@ enum NativeInstalledCarRider {
             .init(at: [seat.x, seat.y, seat.z], side: 0, rear: index > 0, opens: false)
         }
         return .init(model: model, astride: true, clips: clips, seats: positions,
-                     origin: origin, bike: name == "quad" ? nil : parameters, afloat: false, group: group, astrideKind: name)
+                     origin: origin, bike: name == "quad" ? nil : parameters, afloat: false, group: group, astrideKind: name,
+                     originalVehicleAnimationGroup:originalVehicleAnimationGroup)
     }
 
     private static func originalDoors(_ base: NativeRiderDefinitions.Group, family: Int?,
@@ -221,6 +222,6 @@ enum NativeInstalledCarRider {
         clips["entry"] = selected.getIn.first
         clips["exit"] = selected.getOut.first
         return .init(model: modelName, astride: false, clips: clips, seats: positions, origin: Double(origin),
-                     bike: nil, afloat: afloat, group: selected)
+                     bike: nil, afloat: afloat, group: selected,originalVehicleAnimationGroup:animationGroup)
     }
 }

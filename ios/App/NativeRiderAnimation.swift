@@ -15,7 +15,7 @@ enum NativeDriveByResources {
         clips.keys.sorted().flatMap { group in clips[group]!.map { group+"/"+$0 } }
     }
     static func clip(family:Family,seatSide:Int,vehicleHeading:Double,cameraFront:SIMD3<Double>)->String? {
-        guard (-1...1).contains(seatSide),seatSide != 0,vehicleHeading.isFinite,
+        guard (-1...1).contains(seatSide),(family != .car || seatSide != 0),vehicleHeading.isFinite,
               cameraFront.x.isFinite,cameraFront.y.isFinite,cameraFront.z.isFinite,
               hypot(cameraFront.x,cameraFront.y)>0.00001 else{return nil}
         // Native headings are positive toward +X; the PC heading is opposite.
@@ -28,6 +28,15 @@ enum NativeDriveByResources {
             index = seatSide>0 ? [6,5,7,4][direction]:[2,0,3,1][direction]
         } else {index=[2,0,3,1][direction]}
         return family.rawValue+"/"+clips[family.rawValue]![index]
+    }
+    /// PC CanPedLeanOut checks handling's vehicle animation number before
+    /// subtype. These numbers share names with unrelated weapon groups in
+    /// the original enum; they are vehicle handling values here.
+    static func permitsLeanOut(kind:String,animationGroup:Int?,seat:Int)->Bool {
+        guard (0...63).contains(seat) else{return false}
+        if animationGroup == 13 {return seat<2}
+        if let animationGroup,(14...18).contains(animationGroup){return false}
+        return ["car","bike","bicycle"].contains(kind)
     }
 }
 
@@ -104,6 +113,7 @@ struct NativeRiderDefinitions: Decodable {
         var afloat:Bool?
         var group:Group?
         var astrideKind:String?=nil
+        var originalVehicleAnimationGroup:Int?=nil
         func configuration(seat: Int = 0) -> NativeRiderAnimation.Configuration {
             NativeRiderAnimation.Configuration(astride:astride,clips:clips,passenger:seat>0,side:seats.indices.contains(seat) ? seats[seat].side:-1)
         }

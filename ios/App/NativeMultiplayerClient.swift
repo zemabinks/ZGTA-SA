@@ -962,12 +962,19 @@ final class NativeMultiplayerClient {
         guard isReady, legacy == nil, !usesOriginalWorldProtocol, NativeVehicleSeatSession.validID(id) else { return }
         send(["t":"exit","v":id,"seat":0])
     }
-    func sendPassengerPosition(_ position:SIMD3<Float>,heading:Float,action:Int,velocity:SIMD3<Float>,paused:Bool){
-        guard isReady,let seat=vehicleSeats.passenger,[position.x,position.y,position.z,heading,velocity.x,velocity.y,velocity.z].allSatisfy(\.isFinite)else{return}
+    func sendPassengerPosition(_ position:SIMD3<Float>,heading:Float,action:Int,velocity:SIMD3<Float>,paused:Bool,
+                               weapon:Int=0,keys:UInt16=0,axes:SIMD2<Int16> = .zero,driveBy:Bool=false){
+        guard isReady,let seat=vehicleSeats.passenger,(0...46).contains(weapon),
+              (-128...128).contains(axes.x),(-128...128).contains(axes.y),
+              [position.x,position.y,position.z,heading,velocity.x,velocity.y,velocity.z].allSatisfy(\.isFinite)else{return}
         var packet:[String:Any]=["t":"me","walking":true,"driving":false,"skin":localSkin,
             "riding":seat.vehicle,"seat":seat.index,"x":position.x,"y":position.y,"z":position.z,"heading":-heading,
-            "health":wireHealth,"armour":wireArmour,"weapon":0,"move":0,"air":false,"crouch":false,"act":action,
+            "health":wireHealth,"armour":wireArmour,"weapon":weapon,"move":0,"air":false,"crouch":false,"act":action,
             "vx":velocity.x,"vy":velocity.y,"vz":velocity.z,"paused":paused,"clock":Date().timeIntervalSince1970*1000]
+        if legacy != nil {
+            packet["keys"]=paused ? 0:Int(keys);packet["lr"]=paused ? 0:Int(axes.x);packet["ud"]=paused ? 0:Int(axes.y)
+            packet["driveby"]=driveBy && !paused && wireHealth>0
+        }
         addPendingChat(to:&packet);send(packet)
     }
     func sendPassengerExit(_ feet:SIMD3<Float>,heading:Float){

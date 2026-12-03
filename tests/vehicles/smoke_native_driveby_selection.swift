@@ -21,6 +21,25 @@ for family in NativeDriveByResources.Family.allCases {
         }
     }
 }
+for family in NativeDriveByResources.Family.allCases where family != .car {
+    for direction in 0..<4 {
+        let angle=Double(direction)*Double.pi/2
+        let front=SIMD3(sin(angle),cos(angle),0)
+        check(NativeDriveByResources.clip(family:family,seatSide:0,vehicleHeading:0,cameraFront:front)==NativeDriveByResources.clip(family:family,seatSide:-1,vehicleHeading:0,cameraFront:front),"Original centerline motorcycle/quad seat lost its pose")
+    }
+}
+for kind in ["car","bike","bicycle"] {
+    for group in 0...29 {
+        for seat in 0...7 {
+            let expected=group==13 ? seat<2:!(14...18).contains(group)
+            check(NativeDriveByResources.permitsLeanOut(kind:kind,animationGroup:group,seat:seat)==expected,"Original vehicle lean-out handling restriction changed")
+        }
+    }
+}
+for kind in ["boat","heli","plane","train",""] {
+    check(!NativeDriveByResources.permitsLeanOut(kind:kind,animationGroup:0,seat:1),"Unsupported vehicle subtype acquired lean-out capability")
+}
+for seat in [-1,64] {check(!NativeDriveByResources.permitsLeanOut(kind:"car",animationGroup:0,seat:seat),"Invalid seat acquired lean-out capability")}
 for side in [-2,0,2] {
     check(NativeDriveByResources.clip(family:.car,seatSide:side,vehicleHeading:0,cameraFront:SIMD3(0,1,0))==nil,"Unknown seat side acquired a drive-by pose")
 }

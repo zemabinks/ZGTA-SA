@@ -109,6 +109,7 @@ jobs:
       - run: python3 tests/vehicles/smoke_native_driveby_selection.py
       - run: python3 tests/vehicles/smoke_native_driveby_clock.py
       - run: python3 tests/vehicles/smoke_native_driveby_presentation.py
+      - run: python3 tests/vehicles/smoke_native_passenger_controls.py
       - run: python3 tests/vehicles/smoke_native_siren.py
       - run: python3 tests/audio/smoke_native_traffic_audio.py
       - run: python3 tests/resources/smoke_native_indoor_population.py

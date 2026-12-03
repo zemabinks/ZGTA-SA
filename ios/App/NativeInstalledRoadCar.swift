@@ -123,11 +123,13 @@ final class NativeInstalledRoadCar {
         if let bike = physics.bikeConfiguration, let name = source.riderAnimationGroup {
             return NativeInstalledCarRider.twoWheeler(model: source.modelName, animationGroup: name, seats: seats,
                                                      pedalled: bike.pedalled, origin: bike.origin,
-                                                     parameters: bike.parameters, library: library)
+                                                     parameters: bike.parameters, library: library,
+                                                     originalVehicleAnimationGroup:source.physicsInputs?.handling.animationGroup)
         }
         if source.riderAnimationGroup == "quad" {
             return NativeInstalledCarRider.twoWheeler(model: source.modelName, animationGroup: "quad", seats: seats,
-                pedalled: false, origin: Double(source.bodyOrigin), parameters: [:], library: library)
+                pedalled: false, origin: Double(source.bodyOrigin), parameters: [:], library: library,
+                originalVehicleAnimationGroup:source.physicsInputs?.handling.animationGroup)
         }
         if physics.trainConfiguration != nil {
             return NativeInstalledCarRider.rail(model: source.modelName, seats: seats, origin: source.bodyOrigin,

@@ -3,8 +3,10 @@
 """Shared drive-by clock gate, optionally using an owned installed CLP library."""
 from pathlib import Path
 import argparse,hashlib,json,os,subprocess,time
-from smoke_native_driveby_selection import block
+import sys
 ROOT=Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
+from tests.vehicles.smoke_native_driveby_selection import block
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--clips',type=Path);args=parser.parse_args()

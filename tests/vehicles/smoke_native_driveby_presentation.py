@@ -3,8 +3,10 @@
 """Literal renderer helper with actual drive-by task and typed app boundaries."""
 from pathlib import Path
 import argparse,hashlib,json,os,subprocess,time
-from smoke_native_driveby_selection import block
+import sys
 ROOT=Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
+from tests.vehicles.smoke_native_driveby_selection import block
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--clips',type=Path);args=parser.parse_args()
@@ -19,7 +21,8 @@ def main():
         actor=ROOT/'ios/App/NativeSkeletalActor.swift';paths+=[actor,args.clips.resolve()]
         data=actor.read_text();source=data[:data.index('struct NativeSkinVertex')].replace('import Metal','')+'\n'+source
         source+='typealias TestLibrary=NativeSkeletalAnimationLibrary\nlet testLibrary=TestLibrary(data:try Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[1])))!\n'
-    else:source+='final class TestLibrary {func duration(of clip:String)->Double? {0.9}}\nlet testLibrary=TestLibrary()\n'
+    else:source+='final class TestLibrary {func duration(of clip:String)->Double? {0.9};func contains(_ clip:String)->Bool {duration(of:clip) != nil}}\ntypealias NativeSkeletalAnimationLibrary=TestLibrary\nlet testLibrary=TestLibrary()\n'
+    builder=ROOT/'ios/App/NativeInstalledCarRider.swift';paths.append(builder);source+='\n'+builder.read_text()+'\n'
     helper=block(paths[2].read_text(),'    private func remotePassengerCombatFrame(')
     source+=fixture.read_text().replace('// ACTUAL_RENDERER_HELPER',helper)
     frozen={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in paths}

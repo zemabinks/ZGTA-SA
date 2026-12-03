@@ -58,4 +58,29 @@ check(owner.sample(player,definition,1.31).samples.isEmpty && owner.remoteDriveB
 owner.skeletalLibrary=testLibrary
 owner.installedSection?.roadCars["411"]?.physics?.configuration.kind="plane"
 check(owner.sample(player,definition,1.32).samples.isEmpty,"An unsupported vehicle family acquired a road drive-by pose")
+owner.installedSection?.roadCars["411"]?.physics?.configuration.kind="bike"
+var bike=definition;bike.astride=true;bike.astrideKind="bikes";bike.seats[1].side=0
+_ = owner.sample(player,bike,2)
+let bikeAim=owner.sample(player,bike,2.25)
+check(bikeAim.samples.last?.clip=="bike_dbz/pass_driveby_rhs","Actual centerline motorcycle passenger lost its original pose")
+owner.installedSection?.roadCars["411"]?.physics?.configuration.kind="car"
+var restricted=definition;restricted.originalVehicleAnimationGroup=14
+check(owner.sample(player,restricted,2.3).samples.isEmpty,"A handling-restricted vehicle retained driveby pose")
+restricted.originalVehicleAnimationGroup=13
+_ = owner.sample(player,restricted,2.4)
+check(!owner.sample(player,restricted,2.65).samples.isEmpty,"Original van front passenger was rejected")
+restricted.seats.append(restricted.seats[1]);player.ridingSeat=2
+check(owner.sample(player,restricted,2.7).samples.isEmpty,"Original van rear passenger leaned out")
+let originalSeats=[SIMD3<Float>(-0.5,0.2,0),SIMD3(0.5,0.2,0),SIMD3(-0.5,-0.5,0),SIMD3(0.5,-0.5,0)]
+let builtVan=NativeInstalledCarRider.definition(seats:originalSeats,doors:originalSeats,origin:0,modelFlags:0,library:testLibrary,modelName:"pony",animationGroup:13)
+check(builtVan?.originalVehicleAnimationGroup==13,"Native car builder discarded original handling restriction metadata")
+let builtBike=NativeInstalledCarRider.twoWheeler(model:"copbike",animationGroup:"bikes",seats:[SIMD3(0,0,0),SIMD3(0,-0.5,0)],pedalled:false,origin:0,parameters:[:],library:testLibrary,originalVehicleAnimationGroup:0)
+check(builtBike?.originalVehicleAnimationGroup==0 && builtBike?.seats[1].side==0,"Native motorcycle builder lost its centerline seat or handling identity")
+let builtQuad=NativeInstalledCarRider.twoWheeler(model:"quad",animationGroup:"quad",seats:[SIMD3(0,0,0),SIMD3(0,-0.5,0)],pedalled:false,origin:0,parameters:[:],library:testLibrary,originalVehicleAnimationGroup:0)
+check(builtQuad?.seats[1].side==0,"Native quad builder lost its original passenger seat")
+player.ridingSeat=1
+if let builtQuad {
+    _ = owner.sample(player,builtQuad,3)
+    check(owner.sample(player,builtQuad,3.25).samples.last?.clip=="quad_dbz/pass_driveby_rhs","Actual quad passenger lost its original centerline drive-by pose")
+}else{preconditionFailure("Original quad rider resources missing")}
 print("PASS \(checks) literal renderer passenger pose, resource, role, camera and shot-authority controls")

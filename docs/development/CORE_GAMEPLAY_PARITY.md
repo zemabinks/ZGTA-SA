@@ -11,9 +11,21 @@ seated aim across the legacy client/adapter. Original drive-by resources are
 converted by the existing on-device activity installer. A shared, elapsed-time
 pose controller selects the original seat/direction clips; the remote renderer
 uses it without manufacturing server bullets or damage. Focused codec, lifecycle,
-actual-original-clip and literal-renderer tests pass. Hardware resource-update and
-render acceptance are pending. Local drive-by input, aiming/shot contacts, exact
-vehicle restrictions and matched retail timing remain incomplete.
+actual-original-clip and literal-renderer tests pass. On iPhone 12 Pro, build 424
+selected the original ISO through Files and updated 719 clips to 739, preserving
+all existing clips, 14 aliases, character models/textures and every other world
+resource. Native offline play and a process cold reopen passed without the asset
+server or ISO reselection. Both owned protocol profiles pass eight original car-passenger pose/held-weapon
+GPU draw states and cuffed/exit reset checks. The peer is headless; reviewed front
+views partly occlude the passenger, so unobstructed side inspection remains open.
+
+The followup preserves original handling animation numbers in rider definitions,
+applies the original van-seat and restricted-vehicle lean-out rules, and admits
+centerline motorcycle/quad seats without weakening car-side validation. Passenger
+sync now carries the selected weapon and actual legacy controls; paused input
+releases those controls. Focused source regressions pass; hardware acceptance of
+these followup changes is pending. Local drive-by input, dedicated aim camera,
+shot contacts, windows/IK and matched retail timing remain incomplete.
 
 Build 409 on iPhone 12 Pro passes added-siren Infernus, standard police-car
 and police-motorcycle signal tests on both owned open.mp protocol profiles.
