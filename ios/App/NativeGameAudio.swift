@@ -228,7 +228,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         guard installedOnly else { return }
         cancelMinigunAudio()
         data.removeAll();samples.removeAll();road.removeAll();footstepAudio=nil;footstepSettings=nil
-        aircraft.removeAll();boats.removeAll();special.removeAll()
+        aircraft.removeAll();boats.removeAll();special.removeAll();trains.removeAll()
         weapons.removeAll();reloads.removeAll();streamSounds.removeAll()
         swings.removeAll();meleeHits.removeAll()
         lastPickupSoundTime = nil
@@ -245,6 +245,10 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
                 guard vehicle.samples["\(route.runUp)_0"] != nil, vehicle.samples["\(route.idle)_0"] != nil,
                       route.horn < 0 || vehicle.samples["74_\(route.horn)"] != nil else { continue }
                 road[String(model)]=[NSNumber(value:route.runUp),NSNumber(value:route.idle),NSNumber(value:route.enginePitch),NSNumber(value:route.gainDB),NSNumber(value:route.horn),NSNumber(value:route.hornPitch)]
+            }
+            for (model, route) in vehicle.trainVoices {
+                guard route.samples.allSatisfy({ vehicle.samples[$0] != nil }) else { continue }
+                trains[String(model)] = [NSNumber(value: route.brakes), NSNumber(value: route.engine)]
             }
             for (model, bank) in NativeOriginalVehicleSFX.propellerBanks {
                 guard ["\(bank)_0", "\(bank)_1", "138_16", "138_17"].allSatisfy({ vehicle.samples[$0] != nil }) else { continue }
@@ -850,7 +854,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
             if type == "golf" {layers += D.tyres(skid:snapshot?.skid ?? 0,surface:snapshot?.surface ?? 2,flat:false,speed:velocity,top:top)}
         } else if let row=trains[key],row.count>1 {
             var input=D.SpecialInput();input.speed=velocity;input.accel=max(0,gas);input.brake=max(0,-gas);input.nose=nose
-            layers=D.engineLayers(specialEngine.train(delta:time,brakeBank:row[0].intValue,engineBank:row[1].intValue,input:input),named:["engine"])
+            layers=D.engineLayers(specialEngine.train(delta:time,brakeBank:row[0].intValue,engineBank:row[1].intValue,input:input,frontCarriage: ![569,570,590].contains(model)),named:["engine"])
         } else if let row=road[key],row.count>=6 {
             var input=D.RoadInput();input.id=model;input.speed=velocity;input.accel=max(0,gas);input.brake=max(0,-gas)
             input.box=D.Box.fallback(top:max(top,1));input.gear=min(5,1+Int(floor(abs(velocity)/max(top,1)*5)))
@@ -956,7 +960,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
                 }
             } else if let row=trains[key],row.count>1 {
                 var input=D.SpecialInput();input.speed=speed;input.mine=false;input.nose=ahead.y
-                layers=D.engineLayers(state.special.train(delta:delta,brakeBank:row[0].intValue,engineBank:row[1].intValue,input:input),named:["engine"])
+                layers=D.engineLayers(state.special.train(delta:delta,brakeBank:row[0].intValue,engineBank:row[1].intValue,input:input,frontCarriage: ![569,570,590].contains(candidate.model)),named:["engine"])
             } else if let bank=boats[key] {
                 let gas=state.boat.remoteThrottle(speed:speed,time:now)
                 layers=D.engineLayers(state.boat.update(delta:delta,throttle:gas,afloat:true,up:vertical.y,distance:distance,speed:speed,bank:bank.intValue))

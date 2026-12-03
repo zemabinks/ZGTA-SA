@@ -68,6 +68,19 @@ import simd
         human.legacySirenInstalled=false
         audio.updateRemoteVehicles([human],ear:.zero,forward:SIMD3(0,1,0),top:{_ in nil})
         try check(audio.remoteEngines.isEmpty,"A civilian with no installed signal or engine bank retained the previous siren voice")
+        human.horn=0;human.speed=12
+        for model in [449,537,538,569,570,590] {
+            audio.trains[String(model)]=[132,NSNumber(value:model==449 ? 133:131)]
+            human.code="\(model).1.0"
+            for running in [true,false] {
+                human.legacyEngine=running
+                audio.updateRemoteVehicles([human],ear:.zero,forward:SIMD3(0,1,0),top:{_ in nil})
+                let train=audio.plans["remote:player:traffic:7"]!.layers
+                try check(train.contains{$0.name=="track" && !$0.requiresEngine},"Moving train lost passive track noise")
+                try check(train.contains{$0.name=="engine"} == (running && ![569,570,590].contains(model)),"Actual remote train consumer emitted a powered-off or carriage engine")
+                try check(!train.contains{$0.name=="brakes"},"Remote train acquired the local player's brake loop")
+            }
+        }
         audio.updateRemoteVehicles([],traffic:S.trafficSources([car(7,10)],listener:.zero),ear:.zero,forward:SIMD3(0,1,0),top:{_ in nil})
         let existing=audio.remoteEngines["traffic:7"]!
         audio.updateRemoteVehicles([],traffic:S.trafficSources([car(7,10)],listener:.zero),ear:.zero,forward:SIMD3(0,1,0),top:{_ in nil})

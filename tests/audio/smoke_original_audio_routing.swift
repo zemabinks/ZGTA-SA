@@ -41,6 +41,7 @@ import CryptoKit
         }
         image[0x200 + (468-400)*Routing.recordBytes] = 1
         image[0x200 + (611-400)*Routing.recordBytes] = 9
+        image[0x200 + (537-400)*Routing.recordBytes] = 8
         func layout(_ bytes: Data, table: Data? = nil) -> Routing.Layout {
             Routing.Layout(executableSHA256: hash(bytes), tableSHA256: hash(table ?? bytes.subdata(in: 0x200..<0x200+Routing.recordBytes*Routing.modelCount)), tableAddress: 0x401000)
         }
@@ -48,6 +49,8 @@ import CryptoKit
         check(parsed.records.count == 212 && parsed.records[611]?.playerBank == 3, "Authored complete table mapping")
         check(parsed.records[400]?.dummyBank == 2 && parsed.records[400]?.hornPitch == 1, "Signed bank and float interpretation")
         check(parsed.roadVoices[468] != nil && parsed.roadVoices[611] == nil, "Motorcycle and special audio types were confused")
+        check(parsed.trainVoices[537]?.brakes == 3 && parsed.trainVoices[537]?.engine == 2 && parsed.roadVoices[537] == nil,
+              "Train table type or player/dummy bank assignment changed")
         reject("Unknown fixture admitted as an original executable") { _ = try Routing.read(executable: image) }
         for (at, value) in [(0x3C, UInt32.max), (0x184, UInt32(0x2000)), (0x188, UInt32(8)), (0x18C, UInt32.max)] {
             var damaged = image; write(value, at, &damaged)
@@ -64,7 +67,7 @@ import CryptoKit
         var wrongHash = layout(image)
         wrongHash = Routing.Layout(executableSHA256: wrongHash.executableSHA256, tableSHA256: String(repeating: "0", count: 64), tableAddress: wrongHash.tableAddress)
         reject("Changed original table accepted") { _ = try Routing.read(executable: image, layout: wrongHash) }
-        for signature in ["VSFB", "VSFC"] { for size in [0, 3, 39, 7671] {
+        for signature in ["VSFB", "VSFC", "VSFD"] { for size in [0, 3, 39, 7671] {
             reject("Truncated full fleet payload accepted") { _ = try NativeOriginalVehicleSFX.decode(Data(signature.utf8) + Data(repeating: 0, count: size)) }
         }
         }
@@ -93,6 +96,22 @@ import CryptoKit
                   "Fleet expansion removed a previously supported vehicle's sound registration")
             check(routing.records[468]?.kind == 1 && installed["468"] != nil && installed["461"] != nil && installed["523"] != nil,
                   "Original motorcycle type did not reach the native sound loader")
+            let trains = InstalledRouteWitness.trainProfiles(library)
+            check(trains.count == routing.trainVoices.count && trains.count == 6, "Original train voices did not reach the installed loader")
+            for (model, voice) in routing.trainVoices {
+                check(trains[String(model)]?.map(\.intValue) == [voice.brakes, voice.engine], "Train brakes and engine/track banks were exchanged")
+                check(voice.samples.allSatisfy { library.samples[$0] != nil }, "Installed train voice references missing PCM")
+            }
+            let incomplete = NativeOriginalVehicleSFX.Library(samples: library.samples.filter { $0.key != "131_2" && $0.key != "133_2" }, routing: routing)
+            check(InstalledRouteWitness.trainProfiles(incomplete).isEmpty, "Incomplete train voices were published")
+            let plan = NativeVehicleAudioDynamics.Special()
+            var trainInput = NativeVehicleAudioDynamics.SpecialInput(); trainInput.speed = 15; trainInput.brake = 1
+            for voice in routing.trainVoices.values {
+                let powered = plan.train(delta: 1/60, brakeBank: voice.brakes, engineBank: voice.engine, input: trainInput)
+                check(powered.allSatisfy { library.samples[$0.sound] != nil }, "Train mixer requested a sample outside its local installation")
+                let carriage = plan.train(delta: 1/60, brakeBank: voice.brakes, engineBank: voice.engine, input: trainInput, frontCarriage: false)
+                check(carriage.count == 1 && carriage[0].name == "track" && carriage[0].gain > 0, "A carriage emits its own engine or driver brake loop")
+            }
             for (model, voice) in library.roadVoices {
                 let profile = installed[String(model)]!
                 check(profile.map(\.doubleValue) == [Double(voice.runUp),Double(voice.idle),voice.enginePitch,voice.gainDB,Double(voice.horn),voice.hornPitch],
@@ -102,7 +121,7 @@ import CryptoKit
             check(upgraded.receiptDigest == library.receiptDigest, "Installed audio cannot upgrade without replacing original PCM")
             if CommandLine.arguments.count == 5 {
                 let older = try NativeOriginalVehicleSFX.decode(Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[4])))
-                check(older.format == "VSFB", "Previous full-fleet compatibility fixture was not VSFB")
+                check(["VSFB", "VSFC"].contains(older.format), "Previous full-fleet compatibility fixture was not VSFB/VSFC")
                 let oldProfiles = InstalledRouteWitness.profiles(older)
                 check(oldProfiles["468"] != nil, "Compatible old fleet no longer registers its preserved Sanchez samples")
                 let replaced = try NativeOriginalVehicleSFX.verifiedUpgrade(payload, for: older)

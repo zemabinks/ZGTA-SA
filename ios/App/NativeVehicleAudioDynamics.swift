@@ -279,7 +279,7 @@ enum NativeVehicleAudioDynamics {
             }
             return []
         }
-        func train(delta: Double, brakeBank: Int, engineBank: Int, input: SpecialInput) -> [Layer] {
+        func train(delta: Double, brakeBank: Int, engineBank: Int, input: SpecialInput, frontCarriage: Bool = true) -> [Layer] {
             let tram = engineBank == 133, speed = input.speed/50, share = clamp(abs(speed))
             let gas = input.mine ? abs(speed) >= 0.001 ? (speed < 0 ? -input.brake:input.accel) : input.accel-input.brake : 0
             let slope = clamp(input.nose,-0.3,0.3)*(tram ? -0.35:-0.6)
@@ -290,9 +290,12 @@ enum NativeVehicleAudioDynamics {
             if brakeShare > 0 { turned += delta; if turned >= 3 { turned = 0; twin = 1-twin } }
             else { turned = 0 }
             let brakeDB = brakeShare > 0 ? 9+20*logarithm(brakeShare)+1.5-9 : -.infinity
-            return [Layer(name:"engine",sound:"\(engineBank)_0",rate:mix(tram ? 0.9:0.8,tram ? 1.1:1.2,share)*(1+slope),gain:decibels(engineDB+1.5-9)),
+            let layers = [Layer(name:"engine",sound:"\(engineBank)_0",rate:mix(tram ? 0.9:0.8,tram ? 1.1:1.2,share)*(1+slope),gain:decibels(engineDB+1.5-9)),
                     Layer(name:"track",sound:"\(engineBank)_2",rate:mix(0.8,1.2,share)*0.96,gain:decibels(trackDB)),
                     Layer(name:"brakes",sound:"\(brakeBank)_\(twin)",rate:mix(0.68,1,share),gain:decibels(brakeDB))]
+            // Original carriages retain wheel/track noise. They do not gain
+            // their own locomotive engine or player brake loop.
+            return frontCarriage ? layers : layers.filter { $0.name == "track" }
         }
     }
 

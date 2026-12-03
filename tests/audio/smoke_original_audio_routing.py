@@ -10,7 +10,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--owned-executable', type=Path)
     parser.add_argument('--owned-audio', type=Path)
-    parser.add_argument('--previous-fleet', type=Path, help='Optional owner-local VSFB pack for compatibility/upgrade verification')
+    parser.add_argument('--previous-fleet', type=Path, help='Optional owner-local VSFB/VSFC pack for compatibility/upgrade verification')
     args = parser.parse_args()
     if bool(args.owned_executable) != bool(args.owned_audio):
         parser.error('Supply both optional owner inputs.')
@@ -18,7 +18,7 @@ def main():
         parser.error('--previous-fleet requires the original owner inputs.')
     out = ROOT/'local-only/research/original-audio-routing'
     out.mkdir(parents=True, exist_ok=True)
-    names = ['ios/App/NativeOriginalVehicleSFX.swift', 'tests/audio/smoke_original_audio_routing.swift', 'tests/audio/smoke_original_audio_routing.py', 'ios/App/NativeGameAudio.swift']
+    names = ['ios/App/NativeOriginalVehicleSFX.swift', 'tests/audio/smoke_original_audio_routing.swift', 'tests/audio/smoke_original_audio_routing.py', 'ios/App/NativeGameAudio.swift', 'ios/App/NativeVehicleAudioDynamics.swift']
     frozen = {n: (ROOT/n).read_bytes() for n in names}
     env = dict(os.environ, TMPDIR=str(out)+'/')
     with tempfile.TemporaryDirectory(dir=out, prefix='gate-') as name:
@@ -32,14 +32,22 @@ def main():
 enum InstalledRouteWitness {
  static func profiles(_ vehicle: NativeOriginalVehicleSFX.Library) -> [String:[NSNumber]] {
   var road: [String:[NSNumber]] = [:]
+  var trains: [String:[NSNumber]] = [:]
 ''' + branch + '''
   return road
+ }
+ static func trainProfiles(_ vehicle: NativeOriginalVehicleSFX.Library) -> [String:[NSNumber]] {
+  var road: [String:[NSNumber]] = [:]
+  var trains: [String:[NSNumber]] = [:]
+'''+branch+'''
+  return trains
  }
 }
 '''
         (work/'InstalledRouteWitness.swift').write_text(witness)
+        (work/'NativeVehicleAudioDynamics.swift').write_bytes(frozen[names[4]])
         command = ['xcrun','swiftc','-parse-as-library','-j','1','-num-threads','1','-module-cache-path',str(out/'modules'),
-                   *[str(work/Path(n).name) for n in names[:2]],str(work/'InstalledRouteWitness.swift'),'-o',str(work/'verify')]
+                   *[str(work/Path(n).name) for n in names[:2]],str(work/'InstalledRouteWitness.swift'),str(work/'NativeVehicleAudioDynamics.swift'),'-o',str(work/'verify')]
         result = subprocess.run(command, capture_output=True, text=True, env=env)
         (out/'compile.log').write_text(result.stdout+result.stderr)
         if result.returncode: print(result.stderr);result.check_returncode()

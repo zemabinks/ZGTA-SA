@@ -406,9 +406,10 @@ import simd
                       row.source.sourcePath == "lae_stream4.ipl" && parkingSource.indices.contains(row.source.originalSlot) &&
                           row.car == parkingSource[row.source.originalSlot]
                   }) else { throw Failure.check("Installed parked sources differ from the supplied streamed IPL") }
-            guard saved.installedVehicleSFX?.samples.count == 284,
+            guard saved.installedVehicleSFX?.samples.count == 290,
                   saved.installedVehicleSFX?.routing?.records.count == 212,
                   saved.installedVehicleSFX?.roadVoices.count == 156,
+                  saved.installedVehicleSFX?.trainVoices.count == 6,
                   saved.installedVehicleSFX?.format == NativeOriginalVehicleSFX.currentFormat, saved.vehicleSoundIssue == nil else {
                 throw Failure.check("The original engine, horn and effects samples did not reopen in the ordinary installed region")
             }

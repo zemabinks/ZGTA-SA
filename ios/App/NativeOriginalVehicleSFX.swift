@@ -112,6 +112,14 @@ enum NativeOriginalVehicleSFX {
         var roadVoices: [Int: Voice] {
             voices(kinds: [0, 1])
         }
+        var trainVoices: [Int: TrainVoice] {
+            records.reduce(into: [:]) { result, item in
+                let (model, row) = item
+                if row.kind == 8, row.playerBank >= 0, row.dummyBank >= 0 {
+                    result[model] = TrainVoice(brakes: row.playerBank, engine: row.dummyBank)
+                }
+            }
+        }
         // VSFB used the earlier selection. Keep its exact sample directory
         // readable while new conversions include the PC motorcycle type (1).
         var legacyRoadVoices: [Int: Voice] {
@@ -132,6 +140,10 @@ enum NativeOriginalVehicleSFX {
         var enginePitch: Double = 1
         var gainDB: Double = 0
     }
+    struct TrainVoice {
+        let brakes: Int, engine: Int
+        var samples: [String] { ["\(brakes)_0", "\(brakes)_1", "\(engine)_0", "\(engine)_2"] }
+    }
     struct Sample: Equatable {
         let wav: Data, frames: Int, rate: Int, loop: Int
     }
@@ -142,12 +154,13 @@ enum NativeOriginalVehicleSFX {
         var format = ""
         var routing: PCRouting?
         var roadVoices: [Int: Voice] { routing?.roadVoices ?? voices }
+        var trainVoices: [Int: TrainVoice] { routing?.trainVoices ?? [:] }
     }
-    static let currentFormat = "VSFC"
+    static let currentFormat = "VSFD"
 
     static func verifiedUpgrade(_ data: Data, for base: Library) throws -> Library {
         let library = try decode(data)
-        guard (library.format == currentFormat || ["VSFA", "VSFB"].contains(library.format) && base.format != currentFormat), base.receiptDigest.count == 32,
+        guard (library.format == currentFormat || ["VSFA", "VSFB", "VSFC"].contains(library.format) && base.format != currentFormat), base.receiptDigest.count == 32,
               library.sourceTables == base.sourceTables,
               base.samples.allSatisfy({ library.samples[$0.key] == $0.value }) else {
             throw Failure("the selected disc does not match the installed original sounds")
@@ -270,10 +283,16 @@ enum NativeOriginalVehicleSFX {
         return slots.mapValues { $0.sorted() }
     }
 
-    private static func fleetSelections(using routing: PCRouting, legacy: Bool = false) -> [Int: [Int]] {
+    private static func fleetSelections(using routing: PCRouting, legacy: Bool = false, trains: Bool = true) -> [Int: [Int]] {
         var selected = minigunSelections().mapValues(Set.init)
         for (bank, slots) in selections(for: legacy ? routing.legacyRoadVoices : routing.roadVoices) {
             selected[bank, default: []].formUnion(slots)
+        }
+        if trains {
+            for voice in routing.trainVoices.values {
+                selected[voice.brakes, default: []].formUnion([0, 1])
+                selected[voice.engine, default: []].formUnion([0, 2])
+            }
         }
         return selected.mapValues { $0.sorted() }
     }
@@ -398,7 +417,7 @@ enum NativeOriginalVehicleSFX {
         return output
     }
     static func decode(_ data: Data) throws -> Library {
-        if data.starts(with: Data("VSFB".utf8)) || data.starts(with: Data("VSFC".utf8)) {
+        if ["VSFB", "VSFC", "VSFD"].contains(where: { data.starts(with: Data($0.utf8)) }) {
             let signature = String(decoding: data.prefix(4), as: UTF8.self)
             guard data.count <= maximumBytes, data.count >= 40,
                   try get(data, 4, UInt32.self) == UInt32(PCRouting.recordBytes * PCRouting.modelCount) else { throw Failure("invalid full fleet audio header") }
@@ -412,7 +431,7 @@ enum NativeOriginalVehicleSFX {
                 throw Failure("saved PC audio routing changed")
             }
             let routing = try PCRouting.decode(table: table, sourceSHA256: hash)
-            var result = try decodePack(data.subdata(in: split..<data.count), signature: "VSP1", selected: fleetSelections(using: routing, legacy: signature == "VSFB"))
+            var result = try decodePack(data.subdata(in: split..<data.count), signature: "VSP1", selected: fleetSelections(using: routing, legacy: signature == "VSFB", trains: signature == "VSFD"))
             result.routing = routing
             result.format = signature
             result.receiptDigest = Data(SHA256.hash(data: data))
