@@ -992,7 +992,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
               let state = ground.world.bodyState(body) else { return nil }
         let q = state.rotation
         return .init(id: id, position: SwiftRapierWorld.rapierToGTA(state.position),
-                     rotation: SIMD4(q.real, q.imag.x, -q.imag.z, q.imag.y),
+                     rotation: SIMD4(q.real, -q.imag.x, q.imag.z, -q.imag.y),
                      velocity: SwiftRapierWorld.rapierToGTA(state.linearVelocity) / 50,
                      angularVelocity: SwiftRapierWorld.rapierToGTA(state.angularVelocity) / 50)
     }
@@ -1014,15 +1014,15 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     var nativeVehicleTransform: simd_float4x4? { isPassenger ? passengerFrame?.transform:groundVehicle?.active == true ? groundVehicle?.modelTransform : nil }
     var nativeVehicleOrientation: simd_quatf? { groundVehicle?.active == true ? groundVehicle?.orientation : nil }
     /// Read the live owned Rapier body, including pitch/roll and immediate
-    /// server changes. Convert the rotation axis once from Y-up to GTA Z-up;
-    /// SA-MP orders quaternion components w,x,y,z. Never reconstruct from yaw.
+    /// server changes. Convert Y-up to GTA Z-up, then conjugate for GTA's
+    /// inverse wire quaternion (w,x,y,z). Never reconstruct from yaw.
     var legacyVehicleQuaternion: SIMD4<Float>? {
         guard driving, let ground = groundVehicle, ground.active,
               let collider = ground.chassisColliders.first,
               let body = ground.world.colliderInfo(collider)?.body,
               let state = ground.world.bodyState(body) else { return nil }
         let q = state.rotation
-        let value = SIMD4(q.real, q.imag.x, -q.imag.z, q.imag.y)
+        let value = SIMD4(q.real, -q.imag.x, q.imag.z, -q.imag.y)
         let length = simd_length_squared(value)
         guard value.x.isFinite, value.y.isFinite, value.z.isFinite, value.w.isFinite,
               length.isFinite, length > 0.000001 else { return nil }
@@ -6485,6 +6485,31 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     private var legacyGravity:Float?
+    private func receiveLegacyVehiclePosition(_ id:UInt16,root:SIMD3<Float>) {
+        let identity=String(id)
+        _=groundVehicle?.removeOtherVehicle(id:identity)
+        guard driving,currentVehicleID==identity,!isPassenger else {
+            if isPassenger,currentVehicleID==identity {passengerFrame=sharedVehicleFrame(id:identity)}
+            return
+        }
+        pendingVehicleSnapshot=nil
+        camera=root
+        _=groundVehicle?.setServerPosition(root)
+        if groundVehicle?.active==true {camera=groundVehicle!.modelPosition}
+        drivingSpeed=0;verticalSpeed=0;gameCamera.beginVehicle();loadNearby()
+    }
+    private func receiveLegacyVehicleHeading(_ id:UInt16,heading facing:Float) {
+        let identity=String(id)
+        _=groundVehicle?.removeOtherVehicle(id:identity)
+        guard driving,currentVehicleID==identity,!isPassenger else {
+            if isPassenger,currentVehicleID==identity {passengerFrame=sharedVehicleFrame(id:identity)}
+            return
+        }
+        pendingVehicleSnapshot=nil
+        heading=facing;actorHeading=facing;vehiclePitch=0;vehicleFallbackRoll=0
+        _=groundVehicle?.setServerHeading(facing)
+        if groundVehicle?.active==true {camera=groundVehicle!.modelPosition}
+    }
     func receiveLegacyGameplay(_ event:NativeSAMPGameplayCommands.Event) {
         let now=ProcessInfo.processInfo.systemUptime
         let seed=legacyCameraSample?.pose ?? gameCameraFrame.map{NativeSAMPGameCamera.Pose(eye:$0.source,target:$0.target,up:$0.up)}
@@ -6496,6 +6521,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             case .gravity(let value):
                 if groundVehicle?.world.setLegacyGravity(value) != false{legacyGravity=value}
                 else{onStatus?("SERVER GRAVITY COULD NOT BE APPLIED")}
+            case .vehiclePosition(let id,let root):receiveLegacyVehiclePosition(id,root:root)
+            case .vehicleHeading(let id,let facing):receiveLegacyVehicleHeading(id,heading:facing)
             default:break
             }
             if revision != legacyGameCamera.followRevision {

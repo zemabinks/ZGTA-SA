@@ -123,10 +123,35 @@ spawn and all six rolling-stock models. Related parked phase, health and
 condition gates pass; 10,800 cached browser train frames remain unchanged.
 634 client lifecycle checks include truncated remote-driver rejection and
 same-ID restreaming; 36 actual owned-server checks cover local driver release,
-initial-placement markers and train speeds on 0.3.7 and 0.3.DL. Physical phone
-acceptance of this placement candidate remains pending. These results do not
+initial-placement markers and train speeds on 0.3.7 and 0.3.DL. Build 416 on
+iPhone 12 Pro has now passed ordinary boarding, drive, braking/reverse, engine
+off, exit and re-entry at the original 13.55 low spawn on both profiles. The
+actual host received both signed train-speed directions. All 542 original/save
+metadata entries and four preference hashes survived the in-place update.
+The observer was headless. These results do not
 establish retail train creation timing, derailment, unattended coasting, speed
 retention on re-entry, schedules or complete consist synchronization.
+
+Server vehicle relocation and heading commands now reach the actual native
+body and cached driver pose. Relocation clears old velocity and suspension
+contacts without replacing the non-train engine, damage or flight state;
+heading rotates around the model root, clears bank and preserves momentum.
+Bounds and session-generation checks precede mutation. The original Infernus,
+Dodo, PCJ-600 and Sanchez are covered by the focused native physics witness.
+Rail-bound train yaw remains constrained by its installed track.
+
+An actual owned-server test exposed a previously hidden quaternion convention
+error: a requested 90-degree vehicle angle returned as 270 after driver sync.
+GTA's stored quaternion is the inverse physical rotation, as documented by the
+[open.mp SDK](https://github.com/openmultiplayer/open.mp-sdk/blob/master/include/gtaquat.hpp).
+Player, car and trailer boundaries now follow that convention, including the
+rotated DFF offset. Both 0.3.7 and 0.3.DL host readbacks pass vehicle 90/180 and
+player 90/270 controls through the actual native client and adapter. The live
+renderer getter is checked against real tilted Rapier bodies. These are scoped
+host results; physical phone and second rendered-client acceptance of this
+change are pending. Parked native cars honor yaw commands beyond the documented
+legacy unoccupied-car limitation. Exact retail teleport timing, aircraft/boat
+side effects and full trailer/consist behavior remain unverified.
 
 Parked vehicle impact classification now separates free-flight applied forces
 from subsequent rigid-body contacts. Previously, an original Dodo definition

@@ -42,6 +42,10 @@ final class NativeBikeDynamics {
     private var gas = 0.0, brake = 0.0, leanAngle = 0.0, reserve = 1.0
     private var heardAccel=0.0,heardBrake=0.0,heardGrounded=0.0,heardClimb=0.0,heardLean=0.0
     private var heardHandbrake=false
+    func resetSuspensionContacts() {
+        for wheel in wheels {wheel.compression=1;wheel.counts=0;wheel.spin=0;wheel.state=0}
+        heardGrounded=0
+    }
     var heard:NativeVehicleDynamics.HeardSnapshot {.init(box:transmission.transmissionSnapshot,gear:transmission.transmissionGear,
         accel:heardAccel,brake:heardBrake,handbrake:heardHandbrake,grounded:heardGrounded,spin:0,climb:heardClimb,bike:true,lean:heardLean)}
     private var states = [0,0], drops = [0.0,0.0], slipping = false, burnout = false

@@ -214,12 +214,12 @@ enum NativeSAMPProtocol {
         var keys:UInt16=0,lr:Int16=0,ud:Int16=0,animation:UInt16=0,animationFlags:UInt16=0
         var support:UInt16=0,supportOffset=SIMD3<Float>.zero
     }
-    /// GTA/native heading grows clockwise from north; SA-MP's Z quaternion
-    /// grows counter-clockwise. Convert once at this transport boundary.
+    /// Native heading grows clockwise from north. The GTA wire quaternion is
+    /// the inverse physical rotation, so its Z component has this same sign.
     static func onFoot(_ frame:Foot)throws->Data {
         guard [frame.position,frame.velocity,frame.supportOffset].allSatisfy({$0.x.isFinite && $0.y.isFinite && $0.z.isFinite}),frame.heading.isFinite,frame.weapon<=46,frame.specialKeys<=3 else{throw Error.invalid}
         var w=Writer();w.integer(207,size:1);w.integer(UInt32(UInt16(bitPattern:frame.lr)),size:2);w.integer(UInt32(UInt16(bitPattern:frame.ud)),size:2);w.integer(UInt32(frame.keys),size:2);w.vector(frame.position)
-        w.float(cos(frame.heading/2));w.float(0);w.float(0);w.float(-sin(frame.heading/2))
+        w.float(cos(frame.heading/2));w.float(0);w.float(0);w.float(sin(frame.heading/2))
         for value in [frame.health,frame.armour,frame.weapon | (frame.specialKeys << 6),frame.action]{w.integer(UInt32(value),size:1)}
         w.vector(frame.velocity);w.vector(frame.supportOffset);w.integer(UInt32(frame.support),size:2);w.integer(UInt32(frame.animation),size:2);w.integer(UInt32(frame.animationFlags),size:2);return w.data
     }
@@ -261,10 +261,10 @@ enum NativeSAMPProtocol {
         for _ in 0..<4{_=try r.bit()};_=try r.float();_=try r.bit();_=try r.float()
         for _ in 0..<3{_=try r.bit()};_=try r.integer(4);return UInt16(try r.integer(2))
     }
-    /// Convert a GTA Z-up quaternion (w,x,y,z) into the native renderer's
-    /// YXZ presentation angles. Preserve full vehicle pitch/roll over the wire.
+    /// GTA stores the inverse physical quaternion (open.mp-sdk gtaquat.hpp).
+    /// Conjugate before the Z-up -> Y-up basis change and YXZ decomposition.
     static func nativeAngles(_ gta:SIMD4<Float>)->(heading:Float,pitch:Float,roll:Float){
-        let w=Double(gta.x),x=Double(gta.y),y=Double(gta.w),z = -Double(gta.z)
+        let w=Double(gta.x),x = -Double(gta.y),y = -Double(gta.w),z=Double(gta.z)
         let m23=2*(y*z-w*x),pitch=asin(-min(1,max(-1,m23)))
         if abs(m23)<0.9999999 {
             return(-Float(atan2(2*(x*z+w*y),1-2*(x*x+y*y))),Float(pitch),-Float(atan2(2*(x*y+w*z),1-2*(x*x+z*z))))

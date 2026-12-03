@@ -126,6 +126,7 @@ struct NativeSAMPGameCamera {
         }
         guard generation==event.generation,event.sequence>sequence else{return false}
         guard timestamp.isFinite else{throw Failure.nonFiniteTime}
+        guard Commands.validVehicleCommand(event.command)else{throw Failure.invalidVector}
         switch event.command {
         case .gravity(let value):guard Commands.validGravity(value)else{throw Failure.invalidGravity}
         case .cameraPosition(let value),.cameraLookAt(let value,_):guard valid(value)else{throw Failure.invalidVector}
@@ -138,7 +139,7 @@ struct NativeSAMPGameCamera {
         let now=try advance(timestamp);sequence=event.sequence;commandDiagnostics.removeAll()
         let blocked=spectating && spectator.map{$0.mode != .fixed} == true
         switch event.command {
-        case .reset,.controllable,.gravity:break
+        case .reset,.controllable,.gravity,.vehiclePosition,.vehicleHeading:break
         case .cameraBehind:releaseView()
         case .spectating(let value):
             if value {try takeView(at:now,seed:seed)}else{

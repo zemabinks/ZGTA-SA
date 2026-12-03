@@ -852,6 +852,35 @@ final class NativeGroundVehicle {
     func setDamageHinges(_ gta:[Int:SIMD3<Double>]) {
         damageController?.hinges=gta.mapValues{SIMD3($0.x,$0.z,-$0.y)}
     }
+    /// Original automobile/bike teleport clears velocity and suspension while
+    /// retaining the engine, flight, component damage and existing body owner.
+    @discardableResult func setServerPosition(_ root:SIMD3<Float>)->Bool {
+        guard [root.x,root.y,root.z].allSatisfy(\.isFinite),let rigid,let definition=definitions[model],
+              let current=world.bodyState(rigid)else{return false}
+        let body=SwiftRapierWorld.gtaToRapier(root)-current.rotation.act(SIMD3(0,Float(definition.configuration.origin),0))
+        if trainDynamics != nil {
+            teleport(modelPosition:root,heading:heading,
+                bodyPose:.init(position:SIMD3<Double>(body),rotation:simd_quatd(vector:SIMD4<Double>(current.rotation.vector))))
+            return active
+        }
+        world.setBodyState(.init(position:body,rotation:current.rotation,linearVelocity:.zero,angularVelocity:.zero),for:rigid)
+        dynamics?.resetSuspensionContacts();bikeDynamics?.resetSuspensionContacts()
+        wheelClocks=[Double](repeating:0,count:4);output=nil;forwardSpeed=0;accumulator=0
+        updatePose();return true
+    }
+    /// Server yaw/flip rotates around the GTA model root. Keep the existing
+    /// motor, damage and momentum owners; this is not a teleport/rebuild.
+    @discardableResult func setServerHeading(_ heading:Float)->Bool {
+        guard heading.isFinite,trainDynamics==nil,let rigid,let definition=definitions[model],
+              let current=world.bodyState(rigid)else{return false}
+        let root=modelPosition,rotation=Self.rotation(heading:heading)
+        let body=SwiftRapierWorld.gtaToRapier(root)-rotation.act(SIMD3(0,Float(definition.configuration.origin),0))
+        world.setBodyState(.init(position:body,rotation:rotation,linearVelocity:current.linearVelocity,angularVelocity:current.angularVelocity),for:rigid)
+        world.setBrowserRotation(rigid,rotation:rotation)
+        forwardSpeed = -Double(rotation.conjugate.act(current.linearVelocity).z)
+        updatePose()
+        return true
+    }
     /// Original62540.tt: source damage/shape intersection plus the original
     /// centre-of-mass angular impulse. Rhino432 alone reduces blast damage.
     func applyBlast(centre:SIMD3<Float>) {

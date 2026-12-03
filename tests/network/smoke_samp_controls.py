@@ -117,6 +117,23 @@ def validate_train_server(lines, native):
     assert observed==expected*2,observed
     return [{'serverTrainSpeeds':observed,'profiles':['037','dl']}]
 
+def validate_vehicle_pose_server(lines,native):
+    assert [case['profile']for case in native['cases']]==['037','dl']
+    rows=[line.split('ZGTA_POSE_READ ',1)[1].split()for line in lines.splitlines()if 'ZGTA_POSE_READ 'in line]
+    results=[]
+    for case in native['cases']:
+        assert case['driverQueueCorrected'] and case['nativeOriginOnce'] and case['footOwnerPreserved']
+        own=[list(map(float,row[1:]))for row in rows if row[0]==case['nickname']]
+        for expected in [(1515,-1710,15,90),(1518,-1705,16,180)]:
+            assert any(len(row)==4 and all(abs(a-b)<0.001 for a,b in zip(row[:3],expected[:3]))
+                and abs((row[3]-expected[3]+180)%360-180)<0.001 for row in own),(case['profile'],expected,own)
+        feet=[line.split('ZGTA_POSE_FOOT ',1)[1].split()for line in lines.splitlines()if 'ZGTA_POSE_FOOT 'in line]
+        assert case['footAngles']==[90,270]
+        for expected in [90,270]:
+            assert any(row[0]==case['nickname'] and abs((float(row[1])-expected+180)%360-180)<0.001 for row in feet)
+        results.append({'profile':case['profile'],'serverReadbacks':own})
+    return results
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--vehicle-metadata',type=Path,help='Explicit owner-generated vehicles.physics.json; exercises nativebody/modelroot conversion through realUDP')
@@ -126,6 +143,7 @@ def main():
                         help='Render live driver and passenger rows with independent Metal geometry')
     modes.add_argument('--trains',action='store_true',
                        help='Read actual signed native train speeds from open.mp and check the shared aircraft/road union')
+    modes.add_argument('--vehicle-transforms',action='store_true',help='Verify driver and parked server pose commands and native DFF-origin conversion')
     options=parser.parse_args()
     if options.rendered_passengers and options.vehicle_metadata:
         parser.error('rendered passengers use only independently authored geometry')
@@ -133,9 +151,15 @@ def main():
         parser.error('--trailers requires --vehicle-metadata')
     if options.trains and options.vehicle_metadata:
         parser.error('--trains uses authored poses without original resource files')
+    if options.vehicle_transforms and options.vehicle_metadata:
+        parser.error('--vehicle-transforms uses an explicit authored origin; original-resource app testing is separate')
     metadata=options.vehicle_metadata.read_bytes()if options.vehicle_metadata else None
     fixture='tests/network/smoke_samp_controls.pwn'
-    if options.trains:
+    if options.vehicle_transforms:
+        out=ROOT/'local-only/research/samp-vehicle-pose'/str(time.time_ns())
+        witness='tests/network/smoke_samp_vehicle_pose.swift'
+        fixture='tests/network/smoke_samp_vehicle_pose.pwn'
+    elif options.trains:
         out=ROOT/'local-only/research/samp-trains'/str(time.time_ns())
         witness='tests/network/smoke_samp_trains.swift'
         fixture='tests/network/smoke_samp_trains.pwn'
@@ -214,7 +238,9 @@ def main():
             server_checks=[];validation_error=None
             if result.returncode==0:
                 try:
-                    if options.trains:
+                    if options.vehicle_transforms:
+                        server_checks=validate_vehicle_pose_server(server_log,native)
+                    elif options.trains:
                         server_checks=validate_train_server(server_log,native)
                     elif options.trailers:
                         server_checks=validate_trailer_server(server_log,native)
@@ -228,7 +254,9 @@ def main():
                     'serverImage':BASE,'serverImageID':base_metadata['Id'],'compiledIndependentFixtureSHA256':hashlib.sha256((server_context/'controls.amx').read_bytes()).hexdigest(),
                     'vehicleMetadata':None if metadata is None else {'sha256':hashlib.sha256(metadata).hexdigest(),'sourceUnchanged':options.vehicle_metadata.read_bytes()==metadata,'mode':'actual owner-generated catalog; numeric origin data stays local'},
                     'ports':'Separate matching loopback7791UDP;7777,8801,phone and production services untouched',
-                    'limits':(['Actual NMP to legacy adapter to owned open.mp GetVehicleTrainSpeed readback for both profiles; shared Hydra/road union checked at the actual queued frame',
+                    'limits':(['Actual NMP/adapter/owned open.mp driver and parked pose commands, native authored origin and server readbacks on both protocols.',
+                              'Headless packet/authority test; original-resource physics, app rendering and retail behavior need separate acceptance.'] if options.vehicle_transforms else
+                             ['Actual NMP to legacy adapter to owned open.mp GetVehicleTrainSpeed readback for both profiles; shared Hydra/road union checked at the actual queued frame',
                               'Headless authored poses isolate protocol conversion; separate original-resource, rendered touch driving, consist and retail behavior gates remain'] if options.trains else
                              ['Two live native clients per profile verify scripted and driver-initiated hitch changes and rotated poses with an owned open.mp server. The script supplies the motion.'] if options.trailers else ['Three real peers on each legacy profile; observer consumes NativeMultiplayerClient rows and renders neutral geometry to a Metal texture',
                               'Validates distinct seats, synchronized movement and seat retirement; does not exercise the complete app renderer, gameplay physics or phone'] if options.rendered_passengers else

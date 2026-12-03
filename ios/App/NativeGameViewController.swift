@@ -2202,6 +2202,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             guard let command=event["event"]as?NativeSAMPGameplayCommands.Event else{return}
             if command.command == .reset { renderer?.setVehicleCouplingConnection(nil) }
             renderer?.receiveLegacyGameplay(command)
+            switch command.command {
+            case .vehiclePosition(let id,_),.vehicleHeading(let id,_):
+                if currentVehicle?.id==String(id) {currentVehicle=network.vehicles[String(id)]}
+            default:break
+            }
             if network.serverInputBlocked{resetControls()}
         case "spawn":
             legacyAimSender.reset()

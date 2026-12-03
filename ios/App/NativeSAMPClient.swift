@@ -15,6 +15,7 @@ final class NativeSAMPClient {
         /// A streamed train starts on the original rails. Once a driver owns
         /// its pose, that wire pose must not be reinterpreted as a new spawn.
         var hasDriverPose = false
+        var isTrain:Bool {[449,537,538,569,570,590].contains(model)}
         var trailerID: UInt16?
         mutating func moveTrailer(_ frame: NativeSAMPProtocol.Trailer) {
             let q = frame.rotation
@@ -448,7 +449,26 @@ final class NativeSAMPClient {
             switch command{case .controllable(let enabled):controllable=enabled
             case .spectating(let enabled):spectating=enabled
             case .gravity(let value):gravity=value
+            case .vehiclePosition(let id,let point):
+                guard var vehicle=vehicles[id]else{return}
+                vehicle.position=point;vehicle.hasDriverPose=false;vehicles[id]=vehicle
+                if var queued=lastQueuedCar,queued.id==id {queued.position=point;queued.velocity = .zero;lastQueuedCar=queued}
+                for var player in players.values.filter({$0.vehicle==id}) {
+                    player.position=point;player.velocity = .zero;players[player.id]=player
+                }
+                publishedVehicles();guard gameplayGeneration==epoch else{return};publishedPlayers()
+            case .vehicleHeading(let id,let heading):
+                guard var vehicle=vehicles[id],!vehicle.isTrain else{return}
+                vehicle.heading=heading;vehicle.pitch=0;vehicle.roll=0;vehicles[id]=vehicle
+                if var queued=lastQueuedCar,queued.id==id {
+                    queued.quaternion=SIMD4(cos(heading/2),0,0,sin(heading/2));lastQueuedCar=queued
+                }
+                for var player in players.values.filter({$0.vehicle==id}) {
+                    player.heading=heading;player.pitch=0;player.roll=0;players[player.id]=player
+                }
+                publishedVehicles();guard gameplayGeneration==epoch else{return};publishedPlayers()
             default:break}
+            guard gameplayGeneration==epoch else{return}
             publishGameplay(command)
             guard gameplayGeneration==epoch else{return}
             if command == .spectating(false),wasSpectating {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Foundation
 var checks=0
-func check(_ condition:Bool,_ message:String){checks+=1;precondition(condition,message)}
+func check(_ condition:Bool,_ message:String){checks+=1;if !condition{fputs("FAIL \(message)\n",stderr);exit(2)}}
 func hex(_ value:String)->Data{let a=Array(value);return Data(stride(from:0,to:a.count,by:2).map{UInt8(String(a[$0...$0+1]),radix:16)!})}
 typealias C=NativeSAMPGameplayCommands.Command
 let golden:[(UInt8,String,Int,C)]=[
@@ -9,6 +9,9 @@ let golden:[(UInt8,String,Int,C)]=[
  (146,"00000000",32,.gravity(0)),(146,"6f12833b",32,.gravity(0.004)),
  (146,"6f12033c",32,.gravity(0.008)),(146,"6f12833c",32,.gravity(0.016)),
  (146,"6f1203bc",32,.gravity(-0.008)),(146,"00004842",32,.gravity(50)),(146,"000048c2",32,.gravity(-50)),
+ (159,"01000000803f0000004000004040",112,.vehiclePosition(1,SIMD3(1,2,3))),
+ (160,"01000000b442",48,.vehicleHeading(1,-.pi/2)),
+ (160,"01000000e143",48,.vehicleHeading(1,-.pi/2)),
  (157,"0000803f0000004000004040",96,.cameraPosition(SIMD3(1,2,3))),
  (158,"0000803f000000400000404002",104,.cameraLookAt(SIMD3(1,2,3),.cut)),
  (162,"",0,.cameraBehind),
@@ -18,7 +21,7 @@ let golden:[(UInt8,String,Int,C)]=[
     .cameraInterpolation(position:true,from:SIMD3(1,2,3),to:SIMD3(4,5,6),milliseconds:1500,cut:.move))]
 for(id,bytes,bits,command)in golden {
  let data=hex(bytes),packet=NativeSAMPProtocol.RPC(id:id,data:data,bits:bits)
- check(try NativeSAMPGameplayCommands.decode(packet)==command,"Official command field/bit layout mismatch")
+ check(try NativeSAMPGameplayCommands.decode(packet)==command,"Official command \(id) field/bit layout mismatch: \(bytes)")
  for length in 0..<bits{check((try?NativeSAMPGameplayCommands.decode(.init(id:id,data:data,bits:length)))==nil,"Truncated command accepted/mutated authority")}
  var extended=data;extended.append(0)
  check((try?NativeSAMPGameplayCommands.decode(.init(id:id,data:extended,bits:bits+1)))==nil,"Trailing command data accepted")
@@ -52,6 +55,11 @@ check(!authority.apply(event(5,100,.gravity(.nan))) && authority.sequence==2 && 
 check(!authority.apply(event(4,999,.gravity(0.016))) && authority.gravity==0.004,"Stale gravity crossed session")
 check(authority.apply(event(5,3,.gravity(0))) && authority.gravity==0,"Zero gravity lost")
 check(authority.apply(event(6,0,.reset)) && authority.gravity==nil,"Retired gravity leaked into replacement connection")
+for command:C in [.vehiclePosition(0,.zero),.vehiclePosition(1,SIMD3(.nan,0,0)),.vehicleHeading(.max,0),.vehicleHeading(1,.infinity)] {
+ check(!authority.apply(event(6,1,command)) && authority.sequence==0,"Invalid vehicle transform advanced authority")
+}
+check(authority.apply(event(6,1,.vehiclePosition(1,SIMD3(1,2,3)))) && !authority.inputBlocked,"Vehicle relocation changed input ownership")
+check(!authority.apply(event(5,999,.vehicleHeading(1,0))) && authority.sequence==1,"Retired vehicle command crossed sessions")
 
 // Actual Client→adapter→NMP callback and generation admission. No socket is
 // opened in this decoder test; the live owned-server gate is separate.
@@ -104,6 +112,58 @@ for version in [NativeSAMPProtocol.Version.v037,.dl] {
  let oldEpoch=c.gameplayGeneration
  try c.receive(NativeSAMPProtocol.rpc(139,introduction(0.004)))
  check(c.gameplayGeneration>oldEpoch && c.gravity==nil && c.localID==nil && afterRetirement==0,"Retired initial-gravity callback resumed stale InitGame work")
+}
+for version in [NativeSAMPProtocol.Version.v037,.dl] {
+ let c=NativeSAMPClient(address:"127.0.0.1:1",nickname:"Pose_QA",version:version,installationID:"A")
+ let a=NativeSAMPWorldConnection(client:c,vehicleCoordinates:try NativeSAMPVehicleCoordinates(installedOrigins:[411:0.625]),
+     skinCatalog:try NativeSAMPSkinCatalog(installedModels:[7:"authored_skin"]))
+ let n=NativeMultiplayerClient(server:ServerAddress("http://127.0.0.1:1")!,automaticRecoveryTimer:false,legacy:a)
+ var commands=[C](),footTeleports=0
+ n.onLegacyEvent={if let e=$0["event"]as?NativeSAMPGameplayCommands.Event{commands.append(e.command)}}
+ n.onTeleport={_,_ in footTeleports+=1}
+ c.disconnect()
+ func rpc(_ id:UInt8,_ fill:(inout NativeSAMPProtocol.Writer)->Void)throws {
+  var w=NativeSAMPProtocol.Writer();fill(&w);try c.receive(NativeSAMPProtocol.rpc(id,w))
+ }
+ try rpc(164){w in
+  w.integer(1,size:2);w.integer(411,size:4);w.vector(SIMD3(10,20,30));w.float(0)
+  w.integer(1,size:1);w.integer(1,size:1);w.float(1000)
+ }
+ try rpc(32){w in
+  w.integer(17,size:2);w.integer(0,size:1);w.integer(7,size:4)
+  if version == .dl{w.integer(0,size:4)}
+  w.vector(SIMD3(10,20,31));w.float(0);w.integer(0,size:4)
+ }
+ var driver=NativeSAMPProtocol.Writer();driver.integer(200,size:1);driver.integer(17,size:2);driver.integer(1,size:2)
+ for _ in 0..<3{driver.integer(0,size:2)}
+ for _ in 0..<4{driver.bit(false)};for _ in 0..<3{driver.integer(0,size:2)}
+ driver.vector(SIMD3(10,20,30));driver.float(0);driver.integer(900,size:2);driver.integer(255,size:1);driver.integer(24,size:1)
+ for _ in 0..<4{driver.bit(false)}
+ try c.receive(driver.data)
+ check(c.vehicles[1]?.hasDriverPose==true,"Remote driver setup failed")
+ let root=SIMD3<Float>(50,60,70)
+ try rpc(159){$0.integer(1,size:2);$0.vector(root)}
+ check(c.vehicles[1]?.position==root && c.players[17]?.position==root,"Script relocation left the driver/vehicle caches behind")
+ check(n.vehicles["1"]?.position==SIMD3(50,60,69.375) && n.players["17"]?.position==SIMD3(50,60,69.375),
+       "Vehicle relocation used a pedestrian offset or applied the DFF origin twice")
+ check(commands.last == .vehiclePosition(1,root) && footTeleports==0,"Vehicle command was lost or teleported the pedestrian owner")
+ try rpc(160){$0.integer(1,size:2);$0.float(450)}
+ check(c.vehicles[1]?.heading == -.pi/2 && c.vehicles[1]?.pitch==0 && c.vehicles[1]?.roll==0,"Script heading did not wrap degrees and clear bank")
+ check(commands.last == .vehicleHeading(1,-.pi/2) && n.players["17"]?.heading == -.pi/2,"Driver/vehicle heading command diverged")
+ let count=commands.count
+ try rpc(159){$0.integer(1234,size:2);$0.vector(.zero)}
+ check(commands.count==count && c.vehicles.count==1,"Unknown vehicle command fabricated an entity or event")
+ for(id,bytes)in [(UInt8(159),"01000000803f000000400000c07f"),(160,"01000000c07f"),(159,"00000000803f0000004000004040"),(160,"ffff00000000")] {
+  do{try receivePosePacket(c,id,hex(bytes));preconditionFailure("Invalid vehicle pose accepted")}catch{}
+  check(commands.count==count && c.vehicles[1]?.position==root,"Malformed transform partly mutated the actual client")
+ }
+ var retired=false
+ a.onVehicles={_ in if !retired{retired=true;c.disconnect()}}
+ try rpc(159){$0.integer(1,size:2);$0.vector(SIMD3(90,90,90))}
+ check(retired && c.vehicles.isEmpty && commands.last == .reset,"Retired vehicle callback resumed stale transform work")
+}
+func receivePosePacket(_ client:NativeSAMPClient,_ id:UInt8,_ bytes:Data)throws {
+ var w=NativeSAMPProtocol.Writer();w.bytes(bytes);try client.receive(NativeSAMPProtocol.rpc(id,w))
 }
 let independent=NativeMultiplayerClient(server:ServerAddress("http://127.0.0.1:1")!,automaticRecoveryTimer:false)
 check(!independent.serverInputBlocked && !independent.originalInputBlocked,"Legacy authority contaminated selfhost")

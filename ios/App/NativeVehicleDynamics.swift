@@ -234,6 +234,10 @@ final class NativeVehicleDynamics {
     }
     var heard:HeardSnapshot {.init(box:transmissionSnapshot,gear:transmission.gear,accel:heardAccel,brake:heardBrake,handbrake:heardHandbrake,
         grounded:heardGrounded,spin:soundSpin,climb:heardClimb,bike:false,lean:0)}
+    func resetSuspensionContacts() {
+        for wheel in wheels {wheel.compression=1;wheel.counts=0;wheel.spin=0;wheel.state=0}
+        heardGrounded=0
+    }
     var fun = 0
     var nitroBurning:Bool {engineReserve<0}
     var manual: Bool {
