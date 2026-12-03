@@ -955,7 +955,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                             })
                             var definitions: [NativeOriginalWorldArsenal.Definition] = originalFirearms.map { row in
                                 .init(id:row.id,slot:row.slot,capacity:row.capacity,kind:row.fireKind,
-                                      wait:0,reload:renderer.installedReloadDuration(row.id) ?? row.interval)
+                                      wait:0,reload:row.fireKind == "AREA_EFFECT" ? row.originalReloadDelay
+                                          : (renderer.installedReloadDuration(row.id) ?? row.interval))
                             }
                             definitions += melee.map { .init(id:$0.id,slot:$0.slot,capacity:0,kind:"MELEE",wait:0,reload:0) }
                             if renderer.hasInstalledMeleeAnimation(0) {
@@ -1008,7 +1009,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                             }
                             self.weapons.configureOfflineArsenal(originalFirearms.map { row in
                                 .init(id: row.id, slot: row.slot, capacity: row.capacity, kind: row.fireKind,
-                                      wait: 0, reload: renderer.installedReloadDuration(row.id) ?? row.interval)
+                                      wait: 0, reload: row.fireKind == "AREA_EFFECT" ? row.originalReloadDelay
+                                          : (renderer.installedReloadDuration(row.id) ?? row.interval))
                             } + meleeInventory)
                             if let inventory = saved?.inventory {
                                 self.weapons.restoreOfflineRounds(inventory.weapons.map { ($0.id, $0.clip, $0.reserve) },
@@ -2024,7 +2026,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let detonator = weapons.selected == 40
         let canGuard=renderer?.canNativeFootMeleeTarget == true
         weaponButton.isHidden = chuting
-        reloadButton.isHidden = dead || chuting || !usingPistol || (weapons.selected != 39 && (magazine>=weapons.current.capacity || reserve==0))
+        reloadButton.isHidden = dead || chuting || !usingPistol || !weapons.permitsManualReload || (weapons.selected != 39 && (magazine>=weapons.current.capacity || reserve==0))
         aimButton.isHidden = dead || chuting || (!canGuard && (!usingPistol || renderer?.supportsFootWeaponAim != true))
         crouchButton.isHidden = chuting || jetpackTouchControls
         attackButton.isHidden = !dead && (chuting ? !deploy : !detonator && !weapons.current.supportsAttack)
@@ -2517,7 +2519,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         guard acceptsHeldInput else{return}
         guard currentVehicle == nil,renderer?.isClimbing != true,renderer?.swimming != true,renderer?.isChuting != true else { return }
         if weapons.selected == 39 { network.detonateSatchels(); return }
-        guard usingPistol else { return }
+        guard usingPistol, weapons.permitsManualReload else { return }
         guard !weapons.reloading, magazine < weapons.current.capacity, reserve > 0 else { return }
         if weapons.usesClientOwnedInventory {
             if weapons.reloadOriginal() {

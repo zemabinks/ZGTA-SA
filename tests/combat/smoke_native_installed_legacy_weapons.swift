@@ -58,6 +58,27 @@ final class FixtureTask:NativeResourceTask {func resume(){};func cancel(){}}
           "Controller binding relabelled source stream or lost its ammo")
     check(game.weapons.consumeAnimationShot(weapon:41,ticket:nil) && game.weapons.rounds == 6,
           "Legacy stream must pay one round per accepted animation marker")
+    for policy:NativeWeaponState.Policy in [.legacySAMP,.installedOffline] {
+        var now = 10.0
+        let weapon = game.weapons.definition(for:41)!
+        let fuel = NativeWeaponState(catalog:[weapon],policy:policy,originalDefinitions:[
+            .init(id:41,slot:9,capacity:weapon.capacity,kind:"AREA_EFFECT",wait:0,reload:0.4)
+        ],clock:{now})
+        fuel.setClientWeaponReady(true)
+        let amount = weapon.capacity + 2
+        let granted = policy == .legacySAMP ? fuel.giveClientWeapon(41,amount:amount)
+            : fuel.collectOfflineWeapon(41,amount:amount)
+        check(granted && fuel.rounds==weapon.capacity && fuel.reserve==2,"Original fuel setup")
+        check(!fuel.permitsManualReload,"Original stream cannot expose a fabricated manual reload")
+        check(fuel.consumeAnimationShot(weapon:41,ticket:nil),"First original fuel marker")
+        check(!fuel.reloadOriginal() && fuel.rounds==weapon.capacity-1 && fuel.reserve==2,"Manual reload cannot transfer original stream reserve")
+        for _ in 1..<weapon.capacity {check(fuel.consumeAnimationShot(weapon:41,ticket:nil),"Loaded source fuel must be usable")}
+        check(fuel.rounds==0 && fuel.reserve==2 && !fuel.canFire,"Exhaustion must preserve unspent reserve")
+        now=10.399;fuel.tick()
+        check(fuel.rounds==0 && fuel.reserve==2 && !fuel.canFire,"Reserve cannot refill ahead of original delay")
+        now=10.400001;fuel.tick()
+        check(fuel.rounds==2 && fuel.reserve==0 && fuel.canFire,"Original stream reserve must refill without manual reload")
+    }
     let fifo=FixtureGame(.legacySAMP);fifo.weapons.setClientWeaponReady(true)
     _=fifo.weapons.giveClientWeapon(22,amount:17);_=fifo.weapons.giveClientWeapon(4,amount:1)
     _=fifo.weapons.resetClientWeapons();_=fifo.weapons.giveClientWeapon(22,amount:2);_=fifo.weapons.setClientAmmo(22,amount:1)

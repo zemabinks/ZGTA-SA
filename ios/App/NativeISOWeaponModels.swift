@@ -71,6 +71,7 @@ enum NativeISOWeaponModels {
         let moveSpeed: Double
         let flags: UInt32
         var fireKind: String = "INSTANT_HIT"
+        var originalReloadDelay: Double = 0.4
         var use: String { fireKind == "AREA_EFFECT" ? "stream" : "gun" }
         var continuous: Bool { flags & 0x0400 != 0 }
         var interval: Double { Double(loopFrames.y - loopFrames.x) / 30 }
@@ -357,6 +358,20 @@ enum NativeISOWeaponModels {
     static func decodeFirearms(_ data: Data, installed: Set<Int>) throws -> [Int: [Firearm]] {
         let invalid = NativeISOExtraction.Failure.invalid("Invalid original weapon data.")
         guard (1...tableLimit).contains(data.count), let text = String(data: data, encoding: .isoLatin1) else { throw invalid }
+        // The percent rows carry reload-state times in milliseconds, not
+        // animation frames. Keep their source ordering separate from clips.
+        var reloadMarks: [String: [Int]] = [:]
+        for line in text.split(whereSeparator: \.isNewline) {
+            let fields = line.prefix(while: { $0 != "#" }).split(whereSeparator: \.isWhitespace)
+            guard fields.first == "%" else { continue }
+            guard fields.count >= 10, (1...20).contains(fields[1].utf8.count),
+                  fields[1].utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 95 }),
+                  fields[2...5].allSatisfy({ Double($0).map { $0.isFinite && (-20...20).contains($0) } == true }),
+                  reloadMarks[String(fields[1])] == nil else { throw invalid }
+            let marks = fields[6...9].compactMap { Int($0) }
+            guard marks.count == 4, marks.allSatisfy({ (0...Int(UInt16.max)).contains($0) }) else { throw invalid }
+            reloadMarks[String(fields[1])] = marks
+        }
         var rows: [Int: [Firearm]] = [:]
         for line in text.split(whereSeparator: \.isNewline) {
             let fields = line.prefix(while: { $0 != "#" }).split(whereSeparator: \.isWhitespace)
@@ -384,12 +399,21 @@ enum NativeISOWeaponModels {
                   let flags = UInt32(fields[25], radix: 16), rows[id]?.contains(where: { $0.skill == skill }) != true else {
                 throw invalid
             }
+            let reloadDelay: Double
+            if flags & 0x1000 != 0 { reloadDelay = flags & 0x0800 != 0 ? 2 : 1 }
+            else if flags & 0x8000 != 0 { reloadDelay = 1 }
+            else {
+                let marks = reloadMarks[String(fields[8])] ?? reloadMarks["python"] ?? [0, 0, 0, 0]
+                let milliseconds = [0, 2, 1, 3].map { marks[$0] + 100 }.first { $0 > 400 } ?? 400
+                reloadDelay = Double(milliseconds) / 1000
+            }
+            guard reloadDelay <= 60 else { throw invalid }
             let name = fields[1].split(separator: "_").map { $0.capitalized }.joined(separator: " ")
             rows[id, default: []].append(.init(id: id, name: name, model: model, animationGroup: String(fields[8]), slot: slot, skill: skill, requiredStat: requiredStat, range: range,
                                                offset: SIMD3(x, y, z), capacity: capacity, damage: damage, accuracy: accuracy,
                                                loopFrames: SIMD3(start, end, fire), crouchFrames: SIMD3(crouchStart, crouchEnd, crouchFire),
                                                breakoutFrame: breakout, moveSpeed: moveSpeed, flags: flags,
-                                               fireKind: expectedKind))
+                                               fireKind: expectedKind, originalReloadDelay: reloadDelay))
         }
         guard Set(rows.keys) == installed.intersection(weaponByModel.values),
               rows.values.allSatisfy({ $0.contains(where: { $0.skill == 1 }) }) else { throw invalid }

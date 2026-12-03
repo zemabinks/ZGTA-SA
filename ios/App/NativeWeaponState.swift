@@ -72,6 +72,10 @@ final class NativeWeaponState {
     func definition(for weapon:Int)->Weapon?{catalog.first{$0.id==weapon}}
     func damage(for weapon:Int)->Float?{catalog.first{$0.id==weapon}?.damage}
     var current: Weapon { catalog.first { $0.id == selected } ?? catalog[0] }
+    private var usesOriginalStreamFuel: Bool {
+        (policy == .legacySAMP || policy == .installedOffline) && current.fireKind == "AREA_EFFECT"
+    }
+    var permitsManualReload: Bool { !usesOriginalStreamFuel }
     var rounds: Int { usesClientOwnedInventory ? originalArsenal?.ammo?.clip ?? 0 : prediction.connection != nil ? prediction.rounds(selected)?.clip ?? 0 : ammunition[String(selected)]?.first ?? 0 }
     var reserve: Int { usesClientOwnedInventory ? originalArsenal?.ammo?.reserve ?? 0 : prediction.connection != nil ? prediction.rounds(selected)?.reserve ?? 0 : ammunition[String(selected)]?.last ?? 0 }
     var reloading: Bool { usesClientOwnedInventory ? reloadUntil > clock() : serverReloading || reloadRequest != nil }
@@ -327,6 +331,10 @@ final class NativeWeaponState {
             if current.isMelee { return true }
             guard current.isGun, (arsenal.ammo?.clip ?? 0)>0 else { return false }
             arsenal.spend()
+            if usesOriginalStreamFuel, arsenal.dry, arsenal.beginDeferredReload() {
+                let now = clock()
+                if now.isFinite { reloadUntil = now + arsenal.cooldownRemaining }
+            }
             if policy == .legacySAMP,!arsenal.has(weapon) {clientZeroAmmoWeapons.insert(weapon)}
             synchronizeOriginalPresentation(); return true
         }
@@ -415,7 +423,7 @@ final class NativeWeaponState {
         tick(); arsenal.next(direction); reloadUntil=0; synchronizeOriginalPresentation(); return selected
     }
     @discardableResult func reloadOriginal() -> Bool {
-        guard usesClientOwnedInventory, let arsenal=originalArsenal else { return false }
+        guard usesClientOwnedInventory, permitsManualReload, let arsenal=originalArsenal else { return false }
         tick(); guard arsenal.loadable, !reloading else { return false }
         if policy == .installedOffline {
             guard arsenal.beginDeferredReload() else { return false }

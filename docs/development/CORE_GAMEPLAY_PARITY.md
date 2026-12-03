@@ -15,6 +15,18 @@ extinguishing, tagging and rendered-peer stream effects remain to be verified
 or implemented. The [original weapon flags and animation task](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimpleUseGun.cpp)
 are the source-level reference; no original code or assets are bundled.
 
+A followup reproduces reserve fuel staying unusable after the loaded stream clip
+empties. Native offline/legacy inventory now starts the existing deferred refill
+at exhaustion and suppresses manual reload for these tools. Its delay comes from
+the retained `weapon.dat` percent rows and original flag precedence, independently
+of firing-loop or animation duration. The actual original stream rows select
+400 ms. Focused gates pass 98 authored and 1,067 original-table inventory checks,
+plus 1,020 original-table/animation/audio controls. Browser and independent-server
+reload policies retain their existing paths. This change needs no new asset
+import; SDK and physical acceptance remain separate from these host results.
+The [original reload-state reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/WeaponInfo.cpp)
+also distinguishes this timer from animation association timing.
+
 Build 423 on iPhone 12 Pro passes focused heavy-weapon jump, crouch, weapon-change
 and secondary-strike controls against both owned protocol profiles. The positive
 unarmed jump is confirmed by native airborne frames and the separate headless

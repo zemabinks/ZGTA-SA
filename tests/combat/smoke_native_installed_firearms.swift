@@ -74,6 +74,16 @@ for clips in [[:], ["flame/flame_fire":0.1]] as [[String:Double]] {
 let unknown = try NativeISOWeaponModels.decodeFirearms(row("238",group:"unknown"),installed:[38])
 let unavailable = Binding(["flame/flame_fire":1]); unavailable.installOriginalFirearmAnimations(unknown)
 require(unavailable.footWeaponDefinitions[38] == nil, "Unknown association cannot use a generic pistol fallback")
+let reloadOffsets = "% flame 0.1 0.2 0.3 0.4 200 600 700 800\n"
+for (flags, expected) in [("238",0.8),("1038",1.0),("1838",2.0),("8238",1.0)] {
+    let data = Data(reloadOffsets.utf8) + row(flags)
+    let decoded = try NativeISOWeaponModels.decodeFirearms(data,installed:[38])[38]![0]
+    require(abs(decoded.originalReloadDelay-expected)<1e-9, "Original reload-state milliseconds and flag precedence")
+}
+for bad in ["% flame 0 0 nan 0 0 0 0 0\n", "% flame 0 0 0 0 0 -1 0 0\n",reloadOffsets+reloadOffsets] {
+    do { _ = try NativeISOWeaponModels.decodeFirearms(Data(bad.utf8)+row("238"),installed:[38]);preconditionFailure("Invalid reload offsets admitted") }
+    catch { checks += 1 }
+}
 // Invented tuning verifies the original stream family, rather than relabelling
 // these tools as bullet guns or binding a fabricated crouch/reload animation.
 for (id, model, group, flags) in [(37,361,"flame","238"),(41,365,"spraycan","431"),(42,366,"flame","38")] {
@@ -142,6 +152,8 @@ if CommandLine.arguments.count > 1 {
     require(!binder.footWeaponDefinitions[22]!.forbidsOriginalCrouch, "Original pistol crouch capability")
     var streamMarkers: [Int:Int] = [:]
     for id in [37,41,42] {
+        require(owned[id]!.first { $0.skill == 1 }!.originalReloadDelay == 0.4,
+                "Original area-effect refill uses its source offsets, not its firing-loop length")
         let profile = binder.footWeaponDefinitions[id]!
         let gun = NativeGunAnimation()
         let config = NativeGunAnimation.Configuration(loop:profile.loop!,length:durations[profile.clip("fire")!]!,
