@@ -58,9 +58,25 @@ open. Build 412 on iPhone 12 Pro has now selected the original ISO through Files
 generated that exact VSFD pack, loaded all 333 vehicle/effect/footstep samples in
 normal offline Metal play, and retained them after an actual process
 termination/relaunch without selecting the ISO again. The existing world was
-reused. The pending follow-up exposes the train engine's existing PCM cursor
-and keeps a legacy transport failure visible instead of only the generic
-disconnected label; hardware acceptance of those changes remains open.
+reused. Build 413 exposes the train engine's existing PCM cursor and retains
+the actual legacy transport failure through reconnect attempts. On iPhone
+12 Pro, the original Freight now passes ordinary touch boarding, original
+engine PCM advancement, driving, braking/reverse, engine-off and exit on the
+owned 0.3.7 room. The observer remains headless. Initial test spawns were below
+the original station platform and then below the Freight's authored body
+offset; correcting those fixture heights made normal entry available without
+relaxing resource or collision validation. Acoustic capture, retail mixing,
+consist presentation and the 0.3.DL physical case remain separate gates.
+
+That rendered drive exposed a missing outbound train-speed field: the server
+received changing positions but only zero train speeds. The adapter now
+converts signed native metres per second to the original normalized train
+speed. A focused actual NMP/adapter/UDP test reads forward, reverse, stationary
+and higher-speed values back from the owned open.mp server on both 0.3.7 and
+0.3.DL. Its 22 checks also preserve the shared Hydra thrust/landing-gear union
+and keep that union clear for road vehicles. Hardware acceptance of this
+correction remains pending; a successful protocol test does not establish
+retail train handling or complete consist synchronization.
 Bank roles and front-carriage policy were checked against the supplementary
 [source-level audio reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Audio/Entities/AEVehicleAudioEntity.cpp).
 

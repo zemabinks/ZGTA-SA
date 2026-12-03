@@ -107,6 +107,16 @@ def validate_trailer_server(lines,cases):
         reports.append({'profile':row['profile'],'cab':row['cab'],'serverSamples':len(samples)})
     return reports
 
+def validate_train_server(lines, native):
+    expected=[0.25,-0.5,0,1]
+    assert [case['profile'] for case in native['cases']]==['037','dl']
+    assert all(case['serverTrainSpeeds']==expected and case['roadUnionZero']
+               and case['hydraThrust']==2250 for case in native['cases'])
+    observed=[float(line.split('ZGTA_TRAIN_SPEED ',1)[1])
+              for line in lines.splitlines() if 'ZGTA_TRAIN_SPEED ' in line]
+    assert observed==expected*2,observed
+    return [{'serverTrainSpeeds':observed,'profiles':['037','dl']}]
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--vehicle-metadata',type=Path,help='Explicit owner-generated vehicles.physics.json; exercises nativebody/modelroot conversion through realUDP')
@@ -114,14 +124,22 @@ def main():
     modes.add_argument('--trailers',action='store_true',help='Verify server and driver trailer attachment, pose and release with two native clients per profile')
     modes.add_argument('--rendered-passengers', action='store_true',
                         help='Render live driver and passenger rows with independent Metal geometry')
+    modes.add_argument('--trains',action='store_true',
+                       help='Read actual signed native train speeds from open.mp and check the shared aircraft/road union')
     options=parser.parse_args()
     if options.rendered_passengers and options.vehicle_metadata:
         parser.error('rendered passengers use only independently authored geometry')
     if options.trailers and not options.vehicle_metadata:
         parser.error('--trailers requires --vehicle-metadata')
+    if options.trains and options.vehicle_metadata:
+        parser.error('--trains uses authored poses without original resource files')
     metadata=options.vehicle_metadata.read_bytes()if options.vehicle_metadata else None
     fixture='tests/network/smoke_samp_controls.pwn'
-    if options.trailers:
+    if options.trains:
+        out=ROOT/'local-only/research/samp-trains'/str(time.time_ns())
+        witness='tests/network/smoke_samp_trains.swift'
+        fixture='tests/network/smoke_samp_trains.pwn'
+    elif options.trailers:
         out=ROOT/'local-only/research/samp-trailers'/str(time.time_ns())
         witness='tests/network/smoke_samp_trailers.swift'
         fixture='tests/network/smoke_samp_trailers.pwn'
@@ -196,7 +214,9 @@ def main():
             server_checks=[];validation_error=None
             if result.returncode==0:
                 try:
-                    if options.trailers:
+                    if options.trains:
+                        server_checks=validate_train_server(server_log,native)
+                    elif options.trailers:
                         server_checks=validate_trailer_server(server_log,native)
                     else:
                         validator=validate_rendered_server if options.rendered_passengers else validate_server
@@ -208,7 +228,9 @@ def main():
                     'serverImage':BASE,'serverImageID':base_metadata['Id'],'compiledIndependentFixtureSHA256':hashlib.sha256((server_context/'controls.amx').read_bytes()).hexdigest(),
                     'vehicleMetadata':None if metadata is None else {'sha256':hashlib.sha256(metadata).hexdigest(),'sourceUnchanged':options.vehicle_metadata.read_bytes()==metadata,'mode':'actual owner-generated catalog; numeric origin data stays local'},
                     'ports':'Separate matching loopback7791UDP;7777,8801,phone and production services untouched',
-                    'limits':(['Two live native clients per profile verify scripted and driver-initiated hitch changes and rotated poses with an owned open.mp server. The script supplies the motion.'] if options.trailers else ['Three real peers on each legacy profile; observer consumes NativeMultiplayerClient rows and renders neutral geometry to a Metal texture',
+                    'limits':(['Actual NMP to legacy adapter to owned open.mp GetVehicleTrainSpeed readback for both profiles; shared Hydra/road union checked at the actual queued frame',
+                              'Headless authored poses isolate protocol conversion; separate original-resource, rendered touch driving, consist and retail behavior gates remain'] if options.trains else
+                             ['Two live native clients per profile verify scripted and driver-initiated hitch changes and rotated poses with an owned open.mp server. The script supplies the motion.'] if options.trailers else ['Three real peers on each legacy profile; observer consumes NativeMultiplayerClient rows and renders neutral geometry to a Metal texture',
                               'Validates distinct seats, synchronized movement and seat retirement; does not exercise the complete app renderer, gameplay physics or phone'] if options.rendered_passengers else
                               ['Actual native semantic input→NMP→legacyadapter→GoUDP→official open.mpGetPlayerKeys/state/weapon callbacks and separate stationary native observer',
                               'Independent disposable Pawn mode creates a real stock411; deterministic native poses isolate protocol/ownership and do not validate driving physics or rendered touch/controller hardware',

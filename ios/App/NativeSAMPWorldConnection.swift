@@ -497,7 +497,15 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 guard let root=networkVehiclePosition(position,id:id,rotation:car.quaternion)else{return false};car.position=root
                 car.trailer=client.vehicles[id]?.trailerID ?? 0
                 car.velocity=velocity;car.health=number("health");car.playerHealth=byte("life");car.armour=byte("armour");car.weapon=byte("weapon");car.siren=number("horn")>=2 ? 1:0
-                if let model = client.vehicles[id]?.model { car.applyFlightKit(message["kit"] as? [NSNumber], model: model) }
+                if let model = client.vehicles[id]?.model {
+                    car.applyFlightKit(message["kit"] as? [NSNumber], model: model)
+                    // This union is a train's signed original speed, not the
+                    // Hydra thrust value. Native movement is in metres/second.
+                    switch model {
+                    case 449,537,538,569,570,590: car.trainSpeed=number("speed")/50
+                    default: break
+                    }
+                }
                 car.keys=keys;car.lr=lr;car.ud=ud;car.specialKeys=special
                 let sent=client.sendCar(car)
                 if sent,let appearance=message["damage"] as? String { _ = client.reportVehicleDamage(id,appearance:appearance) }
