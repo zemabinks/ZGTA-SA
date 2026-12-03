@@ -2029,6 +2029,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         crouchButton.isHidden = chuting || jetpackTouchControls
         attackButton.isHidden = !dead && (chuting ? !deploy : !detonator && !weapons.current.supportsAttack)
         styleControl(crouchButton,icon:nil,fallback:"arrow.down.to.line",accessibility:"Toggle crouch")
+        crouchButton.isSelected = renderer?.crouching == true
+        crouchButton.backgroundColor = UIColor.black.withAlphaComponent(crouchButton.isSelected ? 0.7:0.3)
         styleControl(aimButton,icon:nil,fallback:"viewfinder",accessibility:canGuard ? "Toggle melee target":"Toggle aim")
         styleControl(attackButton,icon:usingPistol && !dead && !deploy ? "Touch_fire":nil,
                      fallback:dead ? "arrow.clockwise":deploy ? "arrow.up.forward.circle":detonator ? "bolt.circle":usingPistol ? "scope":"hand.raised.fingers.spread.fill",
@@ -3463,7 +3465,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     let facing = renderer.installedFootHeadings
                     renderer.view.accessibilityValue? += String(format: " actorYaw=%.5f cameraYaw=%.5f", facing.actor, facing.camera)
                 }
-                renderer.view.accessibilityValue? += " meleeVariant=\(renderer.nativeMeleeVariant ?? -1) footAnimation=\(renderer.nativeFootPoseClip ?? renderer.animationName) weapon=\(weapons.selected) crouching=\(renderer.crouching)"
+                renderer.view.accessibilityValue? += " meleeVariant=\(renderer.nativeMeleeVariant ?? -1) footAnimation=\(renderer.nativeFootPoseClip ?? renderer.animationName) weapon=\(weapons.selected) crouching=\(renderer.crouching) worldGravity=\(renderer.nativeWorldGravity ?? .nan)"
                 let resident = renderer.installedResidency
                 let remoteJetpack = renderer.flightAudioVoices.contains { voice in
                     renderer.remotePlayers.contains { $0.id == voice.id }

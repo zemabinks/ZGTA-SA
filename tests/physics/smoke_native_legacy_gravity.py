@@ -19,13 +19,22 @@ from tests.resources.smoke_native_actor_selection import extract
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--historical-motor',type=Path)
+    parser.add_argument('--physics-library',type=Path)
+    parser.add_argument('--expected-physics-sha256')
     args=parser.parse_args()
     os.setpriority(os.PRIO_PROCESS,0,15)
     out=ROOT/'local-only/research/legacy-gravity-144'/str(time.time_ns());out.mkdir(parents=True)
     names=VEHICLE_NAMES+['NativeCharacterMotor','NativeCharacterController','NativeRapierCharacterQueries',
                          'NativeSAMPProtocol','NativeSAMPGameplayCommands','NativeSAMPGameCamera']
-    library=ROOT/('local-only/native-physics/macos-'+platform.machine())/'libzgtasa_native_physics.a'
-    subprocess.run(['python3',str(ROOT/'native-physics/source_stamp.py'),'check',str(library.parent)],check=True)
+    if args.physics_library:
+        library=args.physics_library.resolve(strict=True)
+        assert library.name=='libzgtasa_native_physics.a'
+        assert args.expected_physics_sha256 and len(args.expected_physics_sha256)==64
+        assert hashlib.sha256(library.read_bytes()).hexdigest()==args.expected_physics_sha256
+    else:
+        assert not args.expected_physics_sha256
+        library=ROOT/('local-only/native-physics/macos-'+platform.machine())/'libzgtasa_native_physics.a'
+        subprocess.run(['python3',str(ROOT/'native-physics/source_stamp.py'),'check',str(library.parent)],check=True)
     paths=[ROOT/'ios/App'/(name+'.swift') for name in names]+[ROOT/'ios/App/NativeWorldRenderer.swift',Path(__file__),Path(__file__).with_suffix('.swift'),library,ROOT/'native-physics/include/ZGTARapier.h',ROOT/'native-physics/src/lib.rs']
     if args.historical_motor:paths.append(args.historical_motor.resolve())
     captured={p:p.read_bytes() for p in paths}

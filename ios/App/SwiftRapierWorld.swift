@@ -107,10 +107,13 @@ final class SwiftRapierWorld {
     enum MeshError: Error { case invalidHeader, invalidCounts, truncated, invalidVertex, invalidIndex }
     private let handle: OpaquePointer
     private let initialGravity:SIMD3<Float>
+    private var usesOriginalGravity = false
+    private var defaultGravity:SIMD3<Float>{usesOriginalGravity ? SIMD3(0,-20,0):initialGravity}
     /// Nil preserves the existing browser/self-host force profile. A legacy
     /// session supplies the normalized GTA gravity operand.
     private(set) var legacyGravity:Float?
     var legacyGravityAcceleration:Double?{legacyGravity.map{Double($0)*2500}}
+    var verticalGravityAcceleration:Double{legacyGravityAcceleration ?? -Double(defaultGravity.y)}
     // Native bodies are created through this owner. Preserve exact type for
     // queries that distinguish fixed parents from kinematic vehicle parents;
     // ColliderInfo.dynamic alone cannot make that distinction.
@@ -129,9 +132,20 @@ final class SwiftRapierWorld {
         if normalized==legacyGravity{return true}
         // 50 normalized velocity units/s times 50 normalized steps/s.
         // Acceleration uses Rapier Y, without a character/model offset.
-        let acceleration=normalized.map{SIMD3<Float>(0,-2500*$0,0)} ?? initialGravity
+        let acceleration=normalized.map{SIMD3<Float>(0,-2500*$0,0)} ?? defaultGravity
         guard zgtaphys_world_set_gravity(handle,acceleration.x,acceleration.y,acceleration.z) != 0 else{return false}
         legacyGravity=normalized;return true
+    }
+
+    /// Original PC gravity is 0.008 in 50 Hz velocity/time units: 20 m/s².
+    /// Keep the browser baseline separate from an explicit server operand;
+    /// changing resource/gameplay mode must never replace server authority.
+    @discardableResult func setOriginalGravityProfile(_ original:Bool)->Bool {
+        if original==usesOriginalGravity{return true}
+        let baseline=original ? SIMD3<Float>(0,-20,0):initialGravity
+        let acceleration=legacyGravity.map{SIMD3<Float>(0,-2500*$0,0)} ?? baseline
+        guard zgtaphys_world_set_gravity(handle,acceleration.x,acceleration.y,acceleration.z) != 0 else{return false}
+        usesOriginalGravity=original;return true
     }
 
     /// Original fixed-step manager ordering: parked force updates precede

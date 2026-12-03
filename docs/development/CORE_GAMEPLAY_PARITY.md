@@ -35,12 +35,25 @@ retail timing remain incomplete.
 A subsequent physical build-425 control trial reproduced crouching surviving a
 Sprint request. The original PlayerControlDucked task clears duck on that input,
 even when another restriction prevents sprinting. The fixed foot simulation now
-resolves that transition before locomotion and animation. Corrected phone
-acceptance is pending. Focused original-resource tests cover released, pressed
+resolves that transition before locomotion and animation. Build 426 passed the
+normal iPhone offline crouch/Sprint, held-Sprint re-entry and released-Sprint
+controls with the existing original installation and asset server unavailable.
+The update preserved 542 resource/save entries and four preference hashes.
+Focused original-resource tests cover released, pressed
 and held Sprint at 15/30/50/60/120 Hz with ordinary and heavy weapons, while
 preserving the browser movement profile. Original run-state entry thresholds remain unverified
 because the referenced SetRealMoveAnim implementation still calls the original
 PC executable; no guessed threshold is labeled as original behavior.
+
+The next gravity audit reproduced 18 m/s² on an actual native Rapier body after
+selecting original offline mode, while the foot and vehicle solvers used the
+original 20 m/s² profile. The world now selects the original default with the
+installed gameplay mode. Hosted browser mode retains its prior default; explicit
+server gravity, including zero and negative values, remains authoritative across
+mode changes and resets. Parked impact compensation reads that same world force.
+The original [PC gravity reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Entity/Physical.cpp#L823)
+uses 0.008 in the original velocity/time units. Focused Rapier mode, override and
+momentum-preservation tests pass; updated SDK and physical acceptance are pending.
 
 Build 409 on iPhone 12 Pro passes added-siren Infernus, standard police-car
 and police-motorcycle signal tests on both owned open.mp protocol profiles.

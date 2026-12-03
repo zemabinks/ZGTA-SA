@@ -60,6 +60,14 @@ for delta in [1.0/30, 1.0/50, 1.0/60, 1.0/120] {
 print("PASS installed surface release: touch, gamepad, keyboard, mouse camera, mixed ownership and blocked controls at four cadences")
 // MODE
 private final class SwimDispatch {
+    // Physics itself is tested with actual Rapier bodies in the separate
+    // original-gravity gate. This boundary observes mode routing here.
+    final class GravityBoundary {
+        var original=false
+        func setOriginalGravityProfile(_ value:Bool)->Bool{original=value;return true}
+    }
+    final class VehicleBoundary {let world=GravityBoundary()}
+    let groundVehicle:VehicleBoundary?=VehicleBoundary()
     struct Button { var isPressed: Bool }
     struct Pad { var buttonA: Button }
     struct ViewState { var originalCoughing=false; var wearingJetpack=false }
@@ -78,6 +86,7 @@ private final class SwimDispatch {
 
     func install(mode: NativeInstalledPlayerMode) {
         installedPlayerMode = mode
+        precondition(groundVehicle?.world.original == mode.usesClassicMovement,"Mode did not route its gravity profile")
         swimController.enter(velocity:.zero,rising:0,depth:8)
     }
     func tapRun() {

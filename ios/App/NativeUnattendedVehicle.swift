@@ -141,7 +141,7 @@ final class NativeUnattendedVehicle {
     func afterStep(delta:Double,reference:Pose) {
         guard let current=state else{return}
         let velocity=V(current.linearVelocity),spin=V(current.angularVelocity)
-        let gravity=world.legacyGravityAcceleration ?? 18
+        let gravity=world.verticalGravityAcceleration
         let baseline=impactBaseline
         impactBaseline=nil
         var difference=baseline.map{velocity-$0.velocity} ?? .zero

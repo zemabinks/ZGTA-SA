@@ -1087,6 +1087,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let at=frame.transform*SIMD4(point,1);return SIMD3(at.x,at.y,at.z)
     }
     var passengerVelocity:SIMD3<Float>{passengerFrame?.velocity ?? .zero}
+    var nativeWorldGravity:Double?{groundVehicle?.world.verticalGravityAcceleration}
     var vehicleRoll: Float { groundVehicle?.active == true ? groundVehicle!.roll : vehicleFallbackRoll }
     func vehicleModelOrigin(_ code: String) -> Float {
         let model = String(code.split(separator: ".").first ?? "")
@@ -1365,7 +1366,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var installedSectionCollision: NativeInstalledSectionCollision?
     private var installedExteriorCollision: NativeInstalledSectionCollision?
     private var installedPlayerMode: NativeInstalledPlayerMode? {
-        didSet { swimController.usesOriginalStrokeControl = usesClassicPlayerMovement }
+        didSet {
+            swimController.usesOriginalStrokeControl = usesClassicPlayerMovement
+            _ = groundVehicle?.world.setOriginalGravityProfile(usesClassicPlayerMovement)
+        }
     }
     private var installedOffline: Bool { installedPlayerMode == .offline }
     private var usesClassicPlayerMovement: Bool { installedPlayerMode?.usesClassicMovement == true }

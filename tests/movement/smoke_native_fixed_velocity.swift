@@ -25,7 +25,11 @@ final class FixedVelocityHarness {
     var pendingClimbPull=false,pendingClimbDrop=false,jumpHeld=false,walkHeld=false,sprintWasHeld=false,vehicleHop=false
     var pendingClimbRelease:SIMD3<Double>?
     var vehicleWorkingControl:Float=0
-    final class OtherVehicleInput {func cancelPendingInput(){}}
+    final class OtherVehicleInput {
+        let world:SwiftRapierWorld
+        init(world:SwiftRapierWorld){self.world=world}
+        func cancelPendingInput(){}
+    }
     var groundVehicle:OtherVehicleInput?
     var actorHeading:Float=3.13,heading:Float=3.13,cameraPitch:Float=0,swimHeadingTarget:Float=3.13
     var footAirTime=0.0,footAirFall=0.0,footAirFell=false,footJumped=false,footLaunchRemaining:Double?
@@ -50,6 +54,7 @@ final class FixedVelocityHarness {
     init(library:NativeSkeletalAnimationLibrary,mode:String) {
         self.mode=mode
         let world=SwiftRapierWorld()!
+        groundVehicle=OtherVehicleInput(world:world)
         if mode=="jetpack" || mode=="wall" {
             let floor=world.addBox(halfExtents:SIMD3(100,0.1,100),position:SIMD3(startX,-0.1,0))!
             world.setColliderGroups(floor,collision:0x0087ffff,solver:0xffffffff)
