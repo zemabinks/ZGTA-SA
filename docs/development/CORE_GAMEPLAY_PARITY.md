@@ -76,6 +76,16 @@ cover overlapping fades, a swimmer at equilibrium, and both directions at
 to a timed retail swim remains open.
 [PC swimming resistance](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimpleSwim.cpp#L442)
 
+In the original-movement profiles, a front-crawl swimmer samples water one metre
+ahead and behind. The body pitches with the slope, holds its angle when a probe
+leaves the water, and settles as the swimmer slows. Tests cover four headings and
+four simulation rates. Treading produces attached rings from the installed PC
+effect. Breaststroke and crawl leave a wake at each stroke simulation step.
+Both effects rendered with original textures on Mac Metal. A matched iPhone
+swim and PC retail recording are still needed.
+[PC crawl control](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimpleSwim.cpp#L894)
+and [swimmer effects](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimpleSwim.cpp#L585).
+
 Starting a dive in either original-movement profile now plays the installed
 large water splash once. The effect begins at water height, 0.4 m ahead of
 the swimmer, within 25 m of the camera. The swim tests cover the transition,

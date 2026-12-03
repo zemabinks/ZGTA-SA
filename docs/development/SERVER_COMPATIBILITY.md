@@ -32,7 +32,10 @@ On an iPhone 12 Pro, build 431 rendered and fired all three installed tools on
 the owned open.mp server using both profiles. The server observed ammunition
 use during the holds and stable counts after release. Only the spray can
 allowed crouching. A separate native observer received every hold and release
-without a bullet event. Two-screen visual and audio verification remains open.
+without a bullet event. In a separate live 0.3.DL session, a Mac client decoded
+the iPhone player's controls and rendered each effect with the installed PC
+textures in Metal. That test used a plain backdrop. Two complete game views,
+receiver-side audio and a matched PC retail reference remain open.
 
 The installed browser-world renderer can now load a requested character from
 disc when its model is absent from memory. The browser

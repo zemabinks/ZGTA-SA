@@ -3,6 +3,8 @@
 final class SwimRetirementHarness {
     final class Effects {
         var emitted = 0
+        func swimSurface(at point: SIMD3<Double>, heading: Double, treading: Bool, delta: Double) { emitted += 1 }
+        func endTreading() {}
         func play(_ name: String, at position: SIMD3<Double>) { emitted += 1 }
     }
     let particleEffects: Effects? = Effects()

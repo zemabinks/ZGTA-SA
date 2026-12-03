@@ -82,11 +82,14 @@ final class NativeParticleEffects {
     private(set) var particles:[Particle]
     private var ordinary=0,flat=0
     private var playing:[Playing]=[]
+    private var treadAnchor: Anchor?
+    private var treadTime = 0.0
     var shown:[Particle]{particles.filter(\.on)}
     /// A new multiplayer world must not retain emitters or anchors from its
     /// previous peer. Keep loaded system definitions/textures reusable.
     func clear() {
         playing.removeAll();ordinary=0;flat=0
+        treadAnchor = nil; treadTime = 0
         for index in particles.indices {
             let isFlat=particles[index].flat
             particles[index]=Particle(flat:isFlat,across:isFlat ? 0:0.5,up:isFlat ? 0:0.5)
@@ -116,6 +119,37 @@ final class NativeParticleEffects {
             systems[name]=System(length:length,emitters:emitters)
         }
     }
+    /// One call per character physics tick. Treading rings follow their swimmer.
+    /// Each stroke wake stays at the position and heading where it was shed.
+    func swimSurface(at point: V, heading: Double, treading: Bool, delta: Double) {
+        guard delta.isFinite, delta > 0 else { return }
+        if treading {
+            let anchor = treadAnchor ?? Anchor(point)
+            anchor.position = point
+            treadAnchor = anchor
+            burst("water_ripples", at: point, delta: delta,
+                  options: Options(clock: treadTime, anchor: anchor, water: point.z))
+            if let length = systems["water_ripples"]?.length, length > 0 {
+                treadTime = (treadTime + delta).truncatingRemainder(dividingBy: length)
+            }
+        } else {
+            endTreading()
+            let multiplier = Multiplier(size: 0.4, life: 0.5, alpha: 0.2)
+            spawn("prt_wake", at: point, velocity: .zero,
+                  options: DirectOptions(mult: multiplier, angle: .pi - heading, water: point.z))
+        }
+    }
+
+    func endTreading() {
+        guard let anchor = treadAnchor else { return }
+        for index in particles.indices where particles[index].anchor === anchor {
+            particles[index].on = false
+            particles[index].anchor = nil
+        }
+        treadAnchor = nil
+        treadTime = 0
+    }
+
     func has(_ name:String)->Bool{systems[name] != nil}
     func burst(_ name:String,at position:V,delta:Double,options:Options=Options()) {
         guard let system=systems[name] else{return}

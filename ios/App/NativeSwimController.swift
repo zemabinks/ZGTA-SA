@@ -47,7 +47,22 @@ final class NativeSwimController {
     private var underSpeed = 2.5/1.5
     private var originalDiveDuration: Double?
     var under: Bool { on && (state == .under || state == .glide) }
-    var pitch: Double { state == .under || state == .glide ? angle : 0 }
+    var surfacePitch: Double? {
+        guard on, usesOriginalStrokeControl, state == .crawl || state == .breast || state == .tread else { return nil }
+        return angle
+    }
+    var pitch: Double { surfacePitch ?? (state == .under || state == .glide ? angle : 0) }
+
+    /// The PC crawl samples water one metre ahead of and behind the ped origin.
+    /// Keep the last slope if either end of the swimmer is outside mapped water.
+    func sampleCrawlSurface(feet: SIMD3<Float>, heading: Float, height: (SIMD3<Float>) -> Float?) {
+        guard on, usesOriginalStrokeControl, state == .crawl else { return }
+        let center = feet + SIMD3(0, 0, 1)
+        let forward = SIMD3(sin(heading), cos(heading), 0)
+        guard let front = height(center + forward), let rear = height(center - forward),
+              front.isFinite, rear.isFinite else { return }
+        angle = atan2(Double(front) - Double(rear), 2)
+    }
     var pace: Double { max(1,sprint) }
     var breath: Double { oxygen/1150 }
     /// Match the pedestrian status owner: keep the bar while oxygen recovers
@@ -144,7 +159,9 @@ final class NativeSwimController {
                     ratio = push-ratio > amount ? ratio+amount : push
                 }
                 state = sprint != 0 ? .crawl : ratio > 0.5 ? .breast : .tread
-                angle *= pow(0.95,ticks)
+                if !usesOriginalStrokeControl || state != .crawl {
+                    angle = usesOriginalStrokeControl && abs(angle) <= 0.01 ? 0 : angle * pow(0.95,ticks)
+                }
                 if usesOriginalStrokeControl {
                     desiredOffset = surfaceSubmergence
                 } else {

@@ -208,6 +208,44 @@ for hz in [30, 50, 60, 120] {
 }
 print("PASS classic waterline from stroke blends and vertical resistance at four simulation cadences")
 
+// Compare the two water probes, fixed-step damping and rendered body angle
+// on a sloping water plane. Rotating the swimmer reverses the sampled slope.
+for hz in [30, 50, 60, 120] {
+    let dt = 1.0 / Double(hz)
+    let feet = SIMD3<Float>(5, 6, 8)
+    for facing: Float in [0, .pi / 2, .pi, -.pi / 2] {
+        let motor = NativeSwimController()
+        motor.usesOriginalStrokeControl = true
+        motor.enter(velocity: .zero, rising: 0, depth: 2)
+        motor.steer(push: 1, sprint: 1)
+        _ = motor.step(delta: dt, depth: 2)
+        var points: [SIMD3<Float>] = []
+        motor.sampleCrawlSurface(feet: feet, heading: facing) {
+            points.append($0)
+            return 10 + 0.125 * $0.x - 0.25 * $0.y
+        }
+        let expected = atan(Double(0.125 * sin(facing) - 0.25 * cos(facing)))
+        _ = motor.step(delta: dt, depth: 2)
+        precondition(points.count == 2 && points.allSatisfy { $0.z == 9 })
+        precondition(abs(motor.pitch - expected) < 1e-6)
+        var missing = 0
+        motor.sampleCrawlSurface(feet: feet, heading: facing) { _ in
+            missing += 1
+            return missing == 1 ? 12 : nil
+        }
+        precondition(abs(motor.pitch - expected) < 1e-6, "Missing shoreline probe reset the last slope")
+        let animator = NativeSwimAnimation { _ in 1.0 }
+        let frame = animator.update(delta: dt, input: .init(state: 3, pitch: motor.pitch, originalSurfacePitch: motor.surfacePitch))
+        precondition(abs(frame.figurePitch - expected) < 1e-6)
+        motor.steer()
+        _ = motor.step(delta: dt, depth: 2)
+        precondition(abs(motor.pitch - expected * pow(0.95, 50 * dt)) < 1e-6)
+        motor.stop()
+        precondition(motor.surfacePitch == nil && motor.pitch == 0)
+    }
+}
+print("PASS original crawl body pitch, shore probes and stroke release at four cadences")
+
 // Step the swim controller at the foot motor's fixed rate and aggregate its hits at different display rates.
 // The final positive breath tick is a separate event from the first injury.
 for classic in [true, false] {

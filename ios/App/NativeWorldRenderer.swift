@@ -2186,6 +2186,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         camera = recovery.point
         character.reset(feet: recovery.point, grounded: recovery.grounded)
         swimController.stop()
+        particleEffects?.endTreading()
         swimming = false
         underwater = false
         characterActive = true
@@ -3743,6 +3744,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         dispatchOwnedVehicleExit()
         let surface = waterSurface(at: camera)?.height
         swimming = !driving && swimController.on
+        if !swimming { particleEffects?.endTreading() }
         underwater = swimming && swimController.under
         if !driving, let character {
             lastFootVelocity = character.stepVelocity
@@ -3989,12 +3991,21 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         let feet = SIMD3<Double>(SwiftRapierWorld.gtaToRapier(state.feet))
         let jumping = pendingSwimJump;pendingSwimJump = false
+        swimController.sampleCrawlSurface(feet: state.feet, heading: actorHeading) { waterSurface(at: $0)?.height }
         let surfaceSubmergence = usesClassicPlayerMovement && !swimController.under
             ? NativeSwimAnimation.surfaceSubmergence(footAnimationFrame?.blends ?? []) : 0.55
         let result = swimController.step(delta:delta,depth:depth,grounded:state.grounded,heading:-Double(actorHeading),
             feet:feet,jump:jumping,ledge:{ [weak self] in self?.swimmingLedge(feet:feet,heading:-Double(self?.actorHeading ?? 0),surface:feet.y+(depth ?? 0)) },dead:health <= 0,strokeEffort:previousStrokeEffort,surfaceSubmergence:surfaceSubmergence)
         if swimController.consumeSplash() { onSplash?() }
         guard let result else { return intended }
+        if usesClassicPlayerMovement, health > 0, let depth,
+           swimController.state == .tread || swimController.state == .breast || swimController.state == .crawl {
+            let facing = Double(actorHeading)
+            let surface = SIMD3<Double>(state.feet) + SIMD3(0.4 * sin(facing), 0.4 * cos(facing), depth)
+            particleEffects?.swimSurface(at: surface, heading: facing, treading: swimController.state == .tread, delta: delta)
+        } else {
+            particleEffects?.endTreading()
+        }
         if usesClassicPlayerMovement, result.beganDive, let depth,
            let splash = result.diveSplash(feet: SIMD3<Double>(state.feet), heading: Double(actorHeading),
                                           waterLevel: Double(state.feet.z) + depth, camera: SIMD3<Double>(audioEar)) {
@@ -4011,7 +4022,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             else if health > 0 && animator.dead { animator.revive() }
             var animation = NativeFootAnimation.Input()
             animation.swimming = true
-            animation.swim = .init(state:swimController.on ? swimController.state.rawValue : 0,rate:swimController.ratio,pace:swimController.pace,pitch:swimController.pitch)
+            animation.swim = .init(state:swimController.on ? swimController.state.rawValue : 0,rate:swimController.ratio,pace:swimController.pace,pitch:swimController.pitch,
+                                   originalSurfacePitch:swimController.surfacePitch)
             footAnimationFrame = animator.update(delta:delta,input:animation)
         }
         if delta>0 {footAirVelocity=SIMD2(result.move.x/delta,-result.move.z/delta)}
@@ -4803,6 +4815,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         pullingTrafficDriver=false
         pendingVehicleSnapshot=nil;entryFlightKit=nil;pendingLegacyVehicleMotion=nil
         ownCameraVisibility.reset();personalFlight.stop();swimController.stop();swimming=false;underwater=false
+        particleEffects?.endTreading()
         climb=nil;climbPhase=nil;pendingClimbPull=false;pendingClimbDrop=false;airGrabTicks=0;pendingClimbRelease=nil
         footAnimator?.rest(cut:true);footAnimationFrame=nil;footLaunchRemaining=nil
         character?.setActive(false);characterActive=false;pendingNativeJump=0
@@ -4834,6 +4847,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         climb=nil;climbPhase=nil;pendingClimbPull=false;pendingClimbDrop=false;airGrabTicks=0;pendingClimbRelease=nil
         personalFlight.stop()
         swimController.stop();swimming = false;underwater = false
+        particleEffects?.endTreading()
         footAnimator?.rest(cut:true);footAnimationFrame = nil;footLaunchRemaining = nil
         ownRiderAnimation = nil;ownRiderPlayback=nil;ownRiderCapture=nil;ownRiderPrevious=nil;ownRiderFeet=nil;pendingVehicleExit=nil;pendingExitPlacement=nil;vehicleExitSerial &+= 1
         character?.setActive(false); characterActive = false; pendingNativeJump = 0
@@ -5164,6 +5178,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         pendingVehicleSnapshot=nil;entryFlightKit=nil;pendingLegacyVehicleMotion=nil
         climb=nil;climbPhase=nil;pendingClimbPull=false;pendingClimbDrop=false;airGrabTicks=0;pendingClimbRelease=nil
         swimController.stop();swimming = false;underwater = false;lastFootVelocity = .zero
+        particleEffects?.endTreading()
         personalFlight.stop();pendingParachuteOpen=false;pendingDive=false;pendingSwimJump=false
         cancelGameplayInput();clearAction();footAnimator?.resetMovementTask()
         characterActive = false; pendingNativeJump = 0

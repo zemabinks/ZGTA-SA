@@ -77,6 +77,23 @@ if CommandLine.arguments[3] != "-" {
     e.play("water_splash_big", at: SIMD3(12,-8,4.5))
     for _ in 0..<6 { e.update(delta: 1.0 / 60) }
     require(e.shown.contains { $0.shows > 0 && $0.life > $0.age }, "Installed original dive effect never emitted a visible particle")
+    e.clear()
+    let water = SIMD3<Double>(12, -8, 4.5)
+    e.swimSurface(at: water, heading: 0, treading: true, delta: 0.4)
+    e.update(delta: 0.1)
+    guard let first = e.shown.first, let anchor = first.anchor else { fatalError("Original tread ring missing") }
+    let relocated = water + SIMD3<Double>(0.2, 0.3, 0)
+    e.swimSurface(at: relocated, heading: 0, treading: true, delta: 0.01)
+    e.update(delta: 0.01)
+    require(e.shown.first?.anchor === anchor, "Tread ring shares its swimmer's anchor across ticks")
+    require(simd_distance(e.shown.first!.position, first.position + relocated - water) < 1e-8, "Tread ring follows the surface")
+    e.swimSurface(at: relocated, heading: .pi / 2, treading: false, delta: 1.0 / 60)
+    guard let wake = e.shown.first else { fatalError("Original stroke wake missing") }
+    require(e.shown.count == 1 && wake.anchor == nil && wake.emitter?.texture == "boatwake1", "Leaving tread retires attached rings and sheds one wake")
+    require(abs(wake.turned - .pi / 2) < 1e-8 && wake.big == 0.4 && wake.faint == 0.2, "Wake heading, scale and opacity")
+    e.swimSurface(at: water, heading: 0, treading: true, delta: 0.4)
+    e.endTreading()
+    require(e.shown.count == 1 && e.shown[0].position == wake.position, "Leaving water preserves only independently shed wakes")
     print("PASS actual original local pack", payload.count, "bytes; 82 systems, 161 emitters, 36 unchanged images; reopened without any server")
 }
 if let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() {
@@ -105,13 +122,14 @@ if let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQu
     pass.depthAttachment.loadAction = .clear; pass.depthAttachment.clearDepth = 1
     @discardableResult
     func verifyDraw(_ label: String, using drawRenderer: NativeParticleRenderer = renderer,
-                    particles: [NativeParticleEffects.Particle]? = nil) -> [UInt8] {
+                    particles: [NativeParticleEffects.Particle]? = nil, overhead: Bool = false) -> [UInt8] {
         let command = queue.makeCommandBuffer()!, encoder = command.makeRenderCommandEncoder(descriptor:pass)!
         let view = simd_float4x4(columns:(SIMD4(1,0,0,0), SIMD4(0,0,-1,0), SIMD4(0,1,0,0), SIMD4(0,0,0,1)))
         let scale: Float = 1/tan(Float.pi/6), near: Float = 0.1, far: Float = 100
         let projection = simd_float4x4(columns:(SIMD4(scale/1.5,0,0,0), SIMD4(0,scale,0,0), SIMD4(0,0,far/(near-far),-1), SIMD4(0,0,far*near/(near-far),0)))
         encoder.setCullMode(.none)
-        drawRenderer.draw(particles ?? effects.particles, eye: SIMD3(0,-8,2), view:view, projection:projection,
+        drawRenderer.draw(particles ?? effects.particles, eye: overhead ? SIMD3(0,0,3.8) : SIMD3(0,-8,2),
+                      view:overhead ? matrix_identity_float4x4 : view, projection:projection,
                       fogColor:.zero, fogNear:20, fogFar:80, fogAmount:0, encoder:encoder)
         encoder.endEncoding()
         let bytes = device.makeBuffer(length:width*height*4, options:.storageModeShared)!, blit = command.makeBlitCommandEncoder()!
@@ -131,6 +149,13 @@ if let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQu
         effects.play("water_splash_big", at: SIMD3(0,0,2))
         for _ in 0..<6 { effects.update(delta: 1.0 / 60) }
         verifyDraw("dive splash")
+        effects.clear()
+        effects.swimSurface(at: SIMD3(0,0,2), heading: 0, treading: true, delta: 0.4)
+        effects.update(delta: 0.4)
+        verifyDraw("treading water", overhead: true)
+        effects.swimSurface(at: SIMD3(0,0,2), heading: .pi/4, treading: false, delta: 1.0/60)
+        effects.update(delta: 0.1)
+        verifyDraw("swimming wake", overhead: true)
     }
 
     // Deliberately put an opaque magenta sprite immediately before a masked
