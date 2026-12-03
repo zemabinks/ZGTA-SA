@@ -18,6 +18,11 @@ final class NativeUnattendedVehicle {
     var onSparks:((NativeVehicleDamage.Event,NativeVehicleDamage.Body)->Void)?
     var random:()->Double={Double.random(in:0..<1)}
     private(set) var speedWas:V?
+    private struct ImpactBaseline {
+        var velocity: V
+        let includesSurfaceForces: Bool
+    }
+    private var impactBaseline: ImpactBaseline?
     private(set) var output:NativeVehicleDynamics.Output?
     private(set) var frontSpin=0.0,rearSpin=0.0
     var mass:Double {bike?.mass ?? car!.mass}
@@ -106,6 +111,12 @@ final class NativeUnattendedVehicle {
         let gravity=world.legacyGravity.map(Double.init)
         let result=bike?.step(delta:delta,input:input,body:state,gravity:gravity,raycast:ray) ?? car!.step(delta:delta,input:input,body:state,gravity:gravity ?? 0.008,raycast:ray)
         output=result;world.setVelocities(body,linear:SIMD3<Float>(result.linearVelocity),angular:SIMD3<Float>(result.angularVelocity))
+        let surfaceContact=result.wheels.contains { $0.compression < 1 } || car?.buoyancy?.touching == true
+        // Suspension and water contacts contribute before the rigid solver.
+        // In free flight, gravity/air drag/lift are ordinary applied forces:
+        // damage must measure a subsequent collision, not that acceleration.
+        impactBaseline=ImpactBaseline(velocity:surfaceContact ? V(current.linearVelocity) : V(SIMD3<Float>(result.linearVelocity)),
+                                     includesSurfaceForces:surfaceContact)
     }
     @discardableResult func shove(direction:SIMD2<Double>,point:V,speed:Double)->Double {
         guard mass>0,turnMass>0,let current=state else{return 0}
@@ -119,6 +130,10 @@ final class NativeUnattendedVehicle {
         let force=effective*(1+bounce)*70*(speed-moving)/(effective+70)/damp
         world.applyImpulse(SIMD3<Float>(axis*force),to:body,at:SIMD3<Float>(point))
         if let previous=speedWas {speedWas=previous+axis*(force/mass)}
+        if var baseline=impactBaseline {
+            baseline.velocity += axis*(force/mass)
+            impactBaseline=baseline
+        }
         return force
     }
     /// Originalea deliberately uses the old displayed group pose for axes and
@@ -127,7 +142,10 @@ final class NativeUnattendedVehicle {
         guard let current=state else{return}
         let velocity=V(current.linearVelocity),spin=V(current.angularVelocity)
         let gravity=world.legacyGravityAcceleration ?? 18
-        var difference=speedWas.map{velocity-$0} ?? V(0,-gravity*delta,0);difference.y += gravity*delta
+        let baseline=impactBaseline
+        impactBaseline=nil
+        var difference=baseline.map{velocity-$0.velocity} ?? .zero
+        if baseline?.includesSurfaceForces == true { difference.y += gravity*delta }
         let length=simd_length(difference),intensity=definition.rigidMass*length/50
         let right=reference.rotation.act(V(1,0,0)),up=reference.rotation.act(V(0,1,0)),forward=reference.rotation.act(V(0,0,-1))
         if intensity>0,simd_length_squared(difference)>0.000001 {

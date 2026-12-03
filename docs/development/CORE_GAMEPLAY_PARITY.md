@@ -35,6 +35,18 @@ selection and includes 156 car/motorcycle profiles and 284 samples. The older
 loader rows and an upgrade preserving every old PCM sample. The physical-device
 refresh of this correction remains pending.
 
+Parked vehicle impact classification now separates free-flight applied forces
+from subsequent rigid-body contacts. Previously, an original Dodo definition
+lost 129 health at 90 m/s in an empty Rapier world, with zero solver velocity
+change. Across 21 original-model cases the revised owner preserves health and
+the exact previous final speeds. Authored wall controls retain real collision
+damage and prevent a second condition drain from replaying an impact; existing
+phase, health, door and tyre ownership checks pass. Suspension and water contacts
+retain the previous force-inclusive policy. Their damage calibration, physical
+flight acceptance and matched retail comparisons remain open. The [PC physical
+reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Entity/Physical.cpp)
+keeps applied move forces distinct from recorded contact damage.
+
 Server engine authority now reaches driven car, motorcycle, boat, aircraft,
 train and powered working-part controls. Power cuts retain the existing brake,
 steering, momentum and gravity owners. Manual engine/lights mode defaults new
