@@ -5,6 +5,37 @@ import simd
 /// Uses the tester's own ISO and its extracted GTA3 IMG. The output directory
 /// is temporary and contains only the catalogue prepared during this run.
 @main enum OriginalVehicleCatalogueSmoke {
+    static func checkTextureOverrides(_ installed: NativeISOVehicleInstallation.Installed) throws {
+        func swatch(_ source: NativeRenderWareTXD.Texture, rgb: [UInt8]) -> NativeRenderWareTXD.Texture {
+            let pixel = rgb + [255]
+            let mip = NativeRenderWareTXD.MipLevel(width: 1, height: 1, encodedByteCount: 4,
+                                                   rgba8: Data(pixel), containsTransparentPixels: false)
+            return .init(name: source.name, maskName: "", filterAddressing: source.filterAddressing,
+                         rasterFormat: 0x500, d3dFormat: 21, depth: 32, nativeFlags: 1, mipLevels: [mip])
+        }
+        for id in [411, 400] {
+            let stock = try installed.resident[id] ?? installed.pages[id]!.load()
+            let names = stock.plan.textures
+            let shared = names.first { stock.sharedTextureNames.contains($0.lookupName) }!
+            let dedicated = names.first { !stock.sharedTextureNames.contains($0.lookupName) }!
+            let paint = swatch(dedicated, rgb: [255, 16, 215])
+            let wrongDictionary = swatch(shared, rgb: [1, 2, 3])
+            let own = [dedicated.lookupName: paint, shared.lookupName: wrongDictionary]
+            let ownOnly = stock.replacingTextures(own: own, shared: [:], maximumTextureBytes: Int.max)!
+            precondition(ownOnly.plan.textures.first { $0.lookupName == shared.lookupName } == shared)
+            precondition(stock.replacingTextures(own: [:], shared: [dedicated.lookupName: paint], maximumTextureBytes: Int.max) == nil)
+            precondition(stock.replacingTextures(own: own, shared: [:], maximumTextureBytes: 0) == nil)
+            let commonPaint = swatch(shared, rgb: [8, 198, 229])
+            let modified = stock.replacingTextures(own: own, shared: [shared.lookupName: commonPaint], maximumTextureBytes: Int.max)!
+            precondition(modified.plan.textures.first { $0.lookupName == dedicated.lookupName }?.mipLevels == paint.mipLevels)
+            precondition(modified.plan.textures.first { $0.lookupName == shared.lookupName }?.mipLevels == commonPaint.mipLevels)
+            precondition(modified.plan.geometries.map(\.indices) == stock.plan.geometries.map(\.indices))
+            precondition(modified.plan.instances.map(\.frameTransform) == stock.plan.instances.map(\.frameTransform))
+            precondition(modified.bodyOrigin == stock.bodyOrigin && modified.physicsInputs?.dff == stock.physicsInputs?.dff)
+        }
+        print("PASS original resident and paged vehicles use their matching TXD layers without changing mesh, pivots or physics inputs")
+    }
+
     static func checkOpenVehicles(_ installed: NativeISOVehicleInstallation.Installed,
                                   clips: NativeSkeletalAnimationLibrary? = nil) throws {
         for id in [424, 457, 552, 583] {
@@ -195,6 +226,7 @@ import simd
         let receipt = try NativeISOModelInstallation.ReceiptFile(file: input, length: Int64(size))
         let installed = try NativeISOVehicleInstallation.restoreCatalog(roundTrip, from: input, receipt: receipt, verifyAllSources: true, cancellation: cancellation)
         precondition(installed.resident.count == 18 && installed.pages.count == 194)
+        try checkTextureOverrides(installed)
         let originalSUV = try installed.pages[400]?.load()
         precondition(originalSUV?.displayName == "Landstalker" && installed.resident[411]?.displayName == roundTrip.displayNames?[411])
         try checkOpenVehicles(installed)

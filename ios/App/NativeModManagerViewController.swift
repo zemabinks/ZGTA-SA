@@ -168,7 +168,7 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
     override func numberOfSections(in tableView: UITableView) -> Int { 2 }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        if let package { return section == 0 ? package.pairs.count + package.dictionaries.count : packageActions.count }
+        if let package { return section == 0 ? packageActions.count : package.pairs.count + package.dictionaries.count }
         if packageID != nil { return 0 }
         return section == 0 ? max(1, packages.count) : 1
     }
@@ -178,15 +178,16 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        if let package {
+            if section == 0 { return "Changes take effect when you start offline play again." }
+            return package.skippedFiles == 0 ? nil : "Skipped \(package.skippedFiles) unmatched or unsupported files."
+        }
         if section == 1 {
-            if packageID != nil { return "Changes take effect when you start offline play again." }
+            guard packageID == nil else { return nil }
             return conflicts.isEmpty ? "Safe mode disables personal models and textures." :
                 "\(conflicts.count) conflicting resource names. The highest-priority unambiguous package wins."
         }
-        if let package {
-            return package.skippedFiles == 0 ? nil : "Skipped \(package.skippedFiles) unmatched or unsupported files."
-        }
-        return "Import ZIPs with matching static DFF and TXD files, or TXD texture replacements for installed scenery. Enabled packages apply in offline play."
+        return "Import ZIPs with matching static DFF and TXD files, or TXDs for installed scenery and vehicles. Enabled packages apply in offline play."
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -195,13 +196,13 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
         cell.textLabel?.adjustsFontForContentSizeCategory = true
         cell.detailTextLabel?.adjustsFontForContentSizeCategory = true
         if let package {
-            if indexPath.section == 0 {
+            if indexPath.section == 1 {
                 if indexPath.row < package.pairs.count {
                     cell.textLabel?.text = package.pairs[indexPath.row].path
                     cell.accessoryType = .disclosureIndicator
                 } else {
                     cell.textLabel?.text = package.dictionaries[indexPath.row - package.pairs.count].path
-                    cell.detailTextLabel?.text = "Scenery texture dictionary"
+                    cell.detailTextLabel?.text = "Texture dictionary"
                     cell.selectionStyle = .none
                 }
             } else {
@@ -237,7 +238,7 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
         tableView.deselectRow(at: indexPath, animated: true)
         guard !busy else { return }
         if let package {
-            if indexPath.section == 0 {
+            if indexPath.section == 1 {
                 guard indexPath.row < package.pairs.count else { return }
                 let pair = package.pairs[indexPath.row]
                 let preview = NativeISOModelViewController(personalModel: pair.path) {

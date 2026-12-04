@@ -98,10 +98,11 @@ enum NativeISOVehicleInstallation {
         let modelID: Int
         let modelName: String
         var displayName: String? = nil
-        var textureName: String { modelName }
+        let textureName: String
+        let sharedTextureNames: Set<String>
         let handlingIdentifier: String
         let riderAnimationGroup: String?
-        let plan: NativeRenderWareModel.Plan
+        private(set) var plan: NativeRenderWareModel.Plan
         let colors: Data
         let paint: NativeVehiclePaint?
         let bodyOrigin: Float
@@ -109,6 +110,20 @@ enum NativeISOVehicleInstallation {
         let bicycleParameters: [String: Double]?
         let boatParameters: [String: Any]?
         let flightParameters: [String: Any]?
+
+        func replacingTextures(own: [String: NativeRenderWareTXD.Texture],
+                               shared: [String: NativeRenderWareTXD.Texture],
+                               maximumTextureBytes: Int) -> Self? {
+            // The common dictionary takes precedence over the vehicle's own
+            // dictionary, even when both contain the same raster name.
+            var rasters = own.filter { !sharedTextureNames.contains($0.key) }
+            for name in sharedTextureNames { rasters[name] = shared[name] }
+            guard let replacement = plan.replacingRasters(rasters, excluding: []),
+                  replacement.plan.textureByteCount <= maximumTextureBytes else { return nil }
+            var asset = self
+            asset.plan = replacement.plan
+            return asset
+        }
     }
     static let catalogStagedName = "original-road-cars-v1.resources"
     private static let commonNames = ["data/vehicles.ide", "models/generic/vehicle.txd", "data/carcols.dat", "data/handling.cfg"]
@@ -597,9 +612,12 @@ enum NativeISOVehicleInstallation {
         guard !requirePalette || !needsPalette || paint != nil else {
             throw fail("Cannot resolve the original vehicle palette for " + v.model + ".")
         }
-        return Asset(modelID: v.modelID, modelName: v.model, handlingIdentifier: v.handling, riderAnimationGroup: v.sourceClass == "quad" ? v.animation : v.riderAnimationGroup,
-            plan: try NativeRenderWareVehicle.prepare(model: model, own: own, shared: shared,
-                wheelHandlingFlags: handling?.values["flags"] as? Int, includeDamageVariants: handling != nil && ["car", "quad", "mtruck"].contains(v.sourceClass), modelID: v.modelID),
+        let plan = try NativeRenderWareVehicle.prepare(model: model, own: own, shared: shared,
+            wheelHandlingFlags: handling?.values["flags"] as? Int,
+            includeDamageVariants: handling != nil && ["car", "quad", "mtruck"].contains(v.sourceClass), modelID: v.modelID)
+        let sharedTextureNames = Set(shared.textures.map(\.lookupName)).intersection(plan.textures.map(\.lookupName))
+        return Asset(modelID: v.modelID, modelName: v.model, textureName: v.dictionary, sharedTextureNames: sharedTextureNames,
+            handlingIdentifier: v.handling, riderAnimationGroup: v.sourceClass == "quad" ? v.animation : v.riderAnimationGroup, plan: plan,
             colors: colors, paint: paint, bodyOrigin: try NativeRenderWareVehicle.bodyOrigin(model: model),
             physicsInputs: handling.map { (ide: ide, dff: dff, handling: $0) }, bicycleParameters: bicycleParameters,
             boatParameters: boatParameters, flightParameters: flightParameters)

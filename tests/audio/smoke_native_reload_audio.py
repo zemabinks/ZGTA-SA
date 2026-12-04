@@ -174,6 +174,7 @@ final class HUD {
 }
 final class Radio {func enter(model:Int){};func stop(){}}
 final class Scene {
+ func clearHostedScenery(){}
  var wearingJetpack=false,isPassenger=false,direction:Float=0,health=100
  var position=SIMD3<Float>.zero
  var equippedWeapon=0
@@ -243,8 +244,10 @@ struct NativeWeaponAnimation {
 }
 typealias RemoteVehicle=Vehicle
 enum InstalledWorld {case offline,multiplayer}
+final class HostedScenery {func cancel(){}}
 final class Controller {
  var installedWorld:InstalledWorld?,installedServerPlaced=false
+ var hostedScenery:HostedScenery?
  var pendingLegacySpawn:(id:UUID,point:SIMD3<Float>,heading:Float?)?
  enum ClassScenery { case waiting, placed }
  var legacyClassScenery = ClassScenery.waiting

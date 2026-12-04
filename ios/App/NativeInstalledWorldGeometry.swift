@@ -360,12 +360,17 @@ final class NativeInstalledWorldGeometry {
             }
             else {
                 let plan: NativeRenderWareModel.Plan
-                let originalPage = region.modelPages[row.model]
-                if let page = originalPage {
+                var overrideSource: NativePersonalModLibrary.TextureSource?
+                var excluded: Set<String> = []
+                if let page = region.modelPages[row.model] {
                     plan = try page.plan { try dictionaryCache.resolve(page.dictionary) }
+                    overrideSource = personalResources.textureSource(for: page.texturePath)
+                    if overrideSource != nil { excluded = Set(page.dictionary.manifest.supplement?.names ?? []) }
                 } else if let page = lodPages[row.model] {
-                    let prepared = try page.renderData(using: &dictionaryCache)
+                    overrideSource = page.textureName.flatMap { personalResources.textureSource(for: $0 + ".txd") }
+                    let prepared = try page.renderData(using: &dictionaryCache, includeTextureBindings: overrideSource != nil)
                     plan = prepared.plan
+                    excluded = prepared.supplementalTextures
                     next.distantAnimations[row.model] = prepared.rig
                 } else {
                     guard let installed = region.models[row.model] else {
@@ -376,12 +381,10 @@ final class NativeInstalledWorldGeometry {
                 try cancellation?.check()
                 let resident = textureIDs[row.model].flatMap { dictionaries[$0] } ?? [:]
                 var uploaded: NativeRenderWareModel.Uploaded?
-                if let page = originalPage, personalResources.hasTextures,
-                   let source = personalResources.textureSource(for: page.texturePath) {
+                if let source = overrideSource {
                     if decodedOverride?.id != source.id {
                         decodedOverride = (source.id, (try? source.textures()) ?? [:])
                     }
-                    let excluded = Set(page.dictionary.manifest.supplement?.names ?? [])
                     if let overlay = plan.replacingRasters(decodedOverride?.textures ?? [:], excluding: excluded) {
                         let allocated = residentOverrides[source.id] ?? [:]
                         let bytes = overlay.bytesByName.reduce(0) { $0 + ($1.value - (allocated[$1.key] ?? 0)) }

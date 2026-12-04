@@ -25,6 +25,7 @@ def main():
     parser.add_argument('--simulator', metavar='UDID', help='Compile for iOS and run on this booted Simulator')
     parser.add_argument('--checkpoint', type=Path, nargs=2, metavar=('INDEX', 'PAYLOAD'),
                         help='Also verify a previously installed original animated LOD pack')
+    parser.add_argument('--texture-pack', type=Path, help='An authored ZIP overriding original lodjetty_sfx material textures')
     args = parser.parse_args()
     inputs = [p.resolve(strict=True) for p in [args.iso, args.archive, *(args.checkpoint or [])]]
     output = ROOT / 'local-only/research/original-lod-sources'
@@ -35,6 +36,9 @@ def main():
     sdk_flags = []
     launch = []
     environment = os.environ.copy()
+    if args.texture_pack:
+        key = 'SIMCTL_CHILD_ZGTA_TEST_LOD_TEXTURE_PACK' if args.simulator else 'ZGTA_TEST_LOD_TEXTURE_PACK'
+        environment[key] = str(args.texture_pack.resolve(strict=True))
     if args.simulator:
         launch = ['xcrun', 'simctl', 'spawn', args.simulator]
         arch = platform.machine()

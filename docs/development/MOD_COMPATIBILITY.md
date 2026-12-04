@@ -12,9 +12,17 @@ the original placement, collision and level-of-detail rules.
 Standalone TXDs in the same archive can recolor compatible installed scenery.
 Name each TXD after the original scenery dictionary. Only matching material
 textures are replaced, so a ZIP can contain a partial dictionary. The original
-mesh, placement, collision and material sampling are retained. The change
-applies to paged scenery in offline play. Separately stored distant proxies
-and supplemental dictionaries keep their installed textures.
+mesh, placement, collision and material sampling are retained. This works
+with paged scenery and distant models whose installation records contain
+their original dictionary name. Older distant records without that name
+still draw their installed textures. Supplemental textures keep their own
+dictionary binding.
+
+Vehicle texture ZIPs can target the vehicle's original dictionary or the
+common `vehicle.txd`. A vehicle can use matching rasters from both, with the
+original common-dictionary priority preserved. Vehicle geometry, paint slots,
+rigs and handling come from the installed game. The offline profile also
+applies to vehicles streamed from the installed catalog on demand.
 
 Import starts with a package disabled. Where several active packages target
 the same scenery, the highest-priority package with a unique match wins. Open
@@ -24,7 +32,7 @@ the saved order. Multiplayer uses its own resource pipeline.
 
 | Area | Current boundary | Remaining |
 | --- | --- | --- |
-| DFF/TXD | Files import validates static pairs and standalone dictionaries. Offline scenery supports full static model replacements and named raster overrides. Modified rasters use a separate GPU cache. Missing, oversized or damaged replacements fall back to installed scenery. | Shared dictionaries across folders, texture overrides for distant proxy models, animated model replacements, vehicle and character replacements, and new placements. |
+| DFF/TXD | Files import validates static pairs and standalone dictionaries. Offline play supports static scenery model replacements and texture overrides for paged scenery, named distant models and installed vehicles. Missing, oversized or damaged replacements fall back to installed resources. | Shared dictionaries across folders, old distant records without dictionary names, animated model and vehicle mesh replacements, character replacements, and new placements. |
 | COL, IDE/IPL, IMG and IFP | Existing native readers support selected original world, collision and animation paths. | Connect compatible mod resources to the corresponding runtime systems and verify actual modified gameplay. |
 | Audio and configuration | Original installation has selected audio, handling and environment readers. | Validated per-profile overrides and compatible mod-pack layouts. |
 | Standard server downloads | Build 455 on iPhone 12 Pro joined the owned open.mp 0.3.DL server and visibly switched authored models across worlds 1 → 2 → 1. The Mac native client also exercised eviction under a one-world cache limit. | Larger servers, broader custom resource support and complete profile switching. |
