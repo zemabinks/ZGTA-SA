@@ -213,6 +213,7 @@ final class NativeGroundVehicle {
     /// Stages external kinematic world geometry exactly once per native tick,
     /// before existing coupling and unattended-body force owners run.
     var onKinematicStep:((Double)->Void)?
+    var onPhysicsStep: (() -> Void)?
     var onOtherCollidersChanged:(()->Void)?
     func synchronizeOtherVehicles(_ poses:[NativeOtherVehicles.Pose],excluding:String?,near position:SIMD3<Float>,
                                   promoteNear:SIMD3<Float>?=nil,delta:Double=0,wetness:Double=0) {
@@ -490,7 +491,10 @@ final class NativeGroundVehicle {
         others.onMove = {[weak self] in self?.onOtherMove?($0,$1)}
         others.onCollidersChanged = {[weak self] in self?.onOtherCollidersChanged?()}
         world.beforeStep = {[weak self] delta in self?.onKinematicStep?(delta);self?.onCouplingStep?(delta);self?.others.beforeStep(delta:delta)}
-        world.afterStep = {[weak self] in self?.others.afterStep(delta:$0)}
+        world.afterStep = { [weak self] delta in
+            self?.others.afterStep(delta: delta)
+            self?.onPhysicsStep?()
+        }
     }
 
     /// For the local Game Files renderer, which does not load a server catalogue.

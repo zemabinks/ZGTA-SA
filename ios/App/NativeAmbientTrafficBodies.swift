@@ -27,6 +27,10 @@ final class NativeAmbientTrafficBodies {
     private var bodies:[UInt16:Body]=[:]
     static let maximumBodies=24,maximumShapes=256
     var colliders:Set<UInt64>{bodies.values.reduce(into:Set<UInt64>()){$0.formUnion($1.colliders)}}
+    var installedChassisByBody: [UInt64: Set<UInt64>] {
+        guard let interval, interval.end > interval.start else { return [:] }
+        return Dictionary(uniqueKeysWithValues: bodies.values.map { ($0.body, $0.colliders) })
+    }
     init(world:SwiftRapierWorld){self.world=world}
     deinit{removeAll()}
     func removeAll(){for value in bodies.values{world.removeBody(value.body)};bodies=[:];interval=nil}

@@ -57,16 +57,22 @@ final class NativePedestrianVehicleContact {
 
     struct Impact {
         let id: UInt64
+        let body: UInt64
         let speed: Double
         let direction: SIMD3<Double>
+    }
+
+    private struct Pair: Hashable {
+        let pedestrian: UInt64
+        let body: UInt64
     }
 
     private let world: SwiftRapierWorld
     private let capsule: UInt64
     private let slideCapsule: UInt64
     private let ignoreSensors: UInt32 = 8 // Rapier QueryFilterFlags::EXCLUDE_SENSORS
-    private var vehicle: UInt64?
-    private var damaged: Set<UInt64> = []
+    private let ignoreFixed: UInt32 = 1 // Rapier QueryFilterFlags::EXCLUDE_FIXED
+    private var damaged: Set<Pair> = []
 
     init?(world: SwiftRapierWorld) {
         guard let capsule = world.addCapsule(halfHeight: 0.53, radius: 0.26) else { return nil }
@@ -90,38 +96,38 @@ final class NativePedestrianVehicleContact {
         world.removeCollider(slideCapsule)
     }
 
-    func resetContacts() {
-        vehicle = nil
-        damaged.removeAll(keepingCapacity: true)
-    }
-
-    func impacts(body: UInt64, chassis: Set<UInt64>, pedestrians: [Pedestrian]) -> [Impact] {
-        if vehicle != body {
-            damaged.removeAll()
-            vehicle = body
+    func impacts(chassisByBody: [UInt64: Set<UInt64>], pedestrians: [Pedestrian]) -> [Impact] {
+        guard !chassisByBody.isEmpty, !pedestrians.isEmpty else {
+            damaged.removeAll(keepingCapacity: true)
+            return []
         }
-        guard let state = world.bodyState(body), !chassis.isEmpty else { return [] }
-        var overlapping: Set<UInt64> = []
+        let vehicleCenters = chassisByBody.keys.compactMap { world.bodyState($0)?.position }
+        var overlapping: Set<Pair> = []
         var hits: [Impact] = []
         for pedestrian in pedestrians {
             let center = SwiftRapierWorld.gtaToRapier(SIMD3<Float>(pedestrian.feet) + SIMD3(0, 0, 0.85))
-            guard simd_distance_squared(state.position, center) < 20 * 20,
+            guard vehicleCenters.contains(where: { simd_distance_squared($0, center) < 20 * 20 }),
                   world.setColliderTranslation(capsule, position: center) else { continue }
-            let candidates = world.intersections(center: center, halfHeight: 0.53, radius: 0.26, flags: ignoreSensors)
-            var closingSpeed: Float = 0
-            var outward = SIMD3<Float>.zero
-            for candidate in candidates where candidate.body == body && chassis.contains(candidate.id) {
-                guard let contact = world.contact(capsule, candidate.id, prediction: 0), contact.distance < 0 else { continue }
-                overlapping.insert(pedestrian.id)
-                guard abs(contact.normal2.y) <= 0.8,
+            let candidates = world.intersections(center: center, halfHeight: 0.53, radius: 0.26,
+                                                 flags: ignoreSensors | ignoreFixed)
+            var strongest: Impact?
+            for candidate in candidates {
+                guard let body = candidate.body, chassisByBody[body]?.contains(candidate.id) == true,
+                      let contact = world.contact(capsule, candidate.id, prediction: 0), contact.distance < 0 else { continue }
+                let pair = Pair(pedestrian: pedestrian.id, body: body)
+                overlapping.insert(pair)
+                guard !damaged.contains(pair), abs(contact.normal2.y) <= 0.8,
                       let velocity = world.velocity(at: contact.point2, of: body) else { continue }
-                let speed = simd_dot(velocity, contact.normal2)
-                guard speed.isFinite, speed > closingSpeed else { continue }
-                closingSpeed = speed
-                outward = SwiftRapierWorld.rapierToGTA(contact.normal2)
+                let speed = Double(simd_dot(velocity, contact.normal2))
+                guard speed.isFinite, speed >= 3 else { continue }
+                if let strongest, speed < strongest.speed || (speed == strongest.speed && body >= strongest.body) { continue }
+                let direction = SIMD3<Double>(SwiftRapierWorld.rapierToGTA(contact.normal2))
+                strongest = Impact(id: pedestrian.id, body: body, speed: speed, direction: direction)
             }
-            guard closingSpeed >= 3, damaged.insert(pedestrian.id).inserted else { continue }
-            hits.append(Impact(id: pedestrian.id, speed: Double(closingSpeed), direction: SIMD3<Double>(outward)))
+            if let strongest {
+                damaged.insert(Pair(pedestrian: strongest.id, body: strongest.body))
+                hits.append(strongest)
+            }
         }
         damaged.formIntersection(overlapping)
         return hits

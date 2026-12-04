@@ -3483,7 +3483,9 @@ back to the path instead of snapping to it. Shots against a downed actor use
 the same animated bone transforms as rendering.
 
 Host tests cover swept wall and chassis clearance, missing floor, follow-up
-shots and recovery at 15, 30, 60 and 120 Hz. The slide force and drag still
-need a matched original PC test. The scope is the offline local driver's
-impacts. Airborne and ledge reactions, contacts from ambient vehicles, and
-multiplayer authority remain open.
+shots and recovery at 15, 30, 60 and 120 Hz. While the offline player is on foot,
+installed ambient traffic can cause the same reaction using the chassis velocity
+from the shared physics step. Hosted traffic stays under server ownership.
+The slide force and drag still need a matched original PC test. Airborne and
+ledge reactions, ambient impacts while the local player drives, and multiplayer
+authority remain open.

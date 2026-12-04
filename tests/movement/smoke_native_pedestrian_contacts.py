@@ -16,7 +16,8 @@ def main():
     output = ROOT / "local-only/research/pedestrian-contacts"
     output.mkdir(parents=True, exist_ok=True)
     names = ("NativeAmbientPedestrianProtocol", "NativeAmbientPedestrianPaths", "NativeAmbientPedestrians",
-             "NativeAmbientPedestrianBodies", "SwiftRapierWorld", "NativeCharacterMotor", "NativeRapierCharacterQueries")
+             "NativeAmbientPedestrianBodies", "NativeAmbientTrafficBodies", "SwiftRapierWorld",
+             "NativeCharacterMotor", "NativeRapierCharacterQueries")
     inputs = [ROOT / "ios/App" / (name + ".swift") for name in names]
     with tempfile.TemporaryDirectory(dir=output) as temporary:
         binary = Path(temporary) / "check"

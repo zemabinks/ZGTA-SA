@@ -48,6 +48,7 @@ import simd
         print("PASS offline Rapier pedestrian contact, motion, removal and hosted generation replacement")
 
         testVehicleContact()
+        testInstalledTrafficContact()
     }
 
     static func testVehicleContact() {
@@ -63,13 +64,14 @@ import simd
             state.linearVelocity = SIMD3(speed, 0, 0)
             precondition(world.setBodyState(state, for: body))
             precondition(world.step())
-            return probe.impacts(body: body, chassis: [hull], pedestrians: pedestrians)
+            return probe.impacts(chassisByBody: [body: [hull]], pedestrians: pedestrians)
         }
         precondition(impact(-3, pedestrians: [pedestrian]).isEmpty)
         precondition(impact(1, pedestrians: [pedestrian]).isEmpty)
-        precondition(probe.impacts(body: body, chassis: [], pedestrians: [pedestrian]).isEmpty)
+        precondition(probe.impacts(chassisByBody: [body: []], pedestrians: [pedestrian]).isEmpty)
         let hits = impact(8, pedestrians: [pedestrian])
-        precondition(hits.count == 1 && hits[0].id == 1 && abs(hits[0].speed - 8) < 0.01 && hits[0].direction.x > 0.99)
+        precondition(hits.count == 1 && hits[0].id == 1 && hits[0].body == body &&
+                     abs(hits[0].speed - 8) < 0.01 && hits[0].direction.x > 0.99)
         precondition(impact(8, pedestrians: [pedestrian]).isEmpty, "A sustained overlap counted as a second hit")
         precondition(impact(8, pedestrians: []).isEmpty)
         precondition(impact(8, pedestrians: [pedestrian]).count == 1, "Contact after separation was ignored")
@@ -89,5 +91,42 @@ import simd
         world.removeCollider(wall)
         precondition(probe.displacedFeet(from: free, by: .zero, awayFrom: nil, excluding: [], support: floor) == free)
         print("PASS actual hull speed and direction, separated contact, outward displacement, wall sweep, ground and standing clearance")
+    }
+
+    static func testInstalledTrafficContact() {
+        let world = SwiftRapierWorld(gravity: .zero)!
+        let traffic = NativeAmbientTrafficBodies(world: world)
+        let probe = NativePedestrianVehicleContact(world: world)!
+        let observer = NativePedestrianVehicleContact.Pedestrian(id: 10, feet: SIMD3(1.17, 0, 0))
+        let dt = Double(SwiftRapierWorld.timestep)
+        func update(_ x: Double, time: Double?, generation: UInt64 = 1) {
+            let frame = NativeAmbientTrafficBodies.Snapshot(id: 3, generation: generation, model: 411,
+                position: SIMD3(x, 0, 0.6), heading: 0, pitch: 0)
+            traffic.synchronize([frame], near: .zero, enabled: true, installedTime: time) { _ in
+                [.init(kind: "box", centre: .zero, halfExtents: SIMD3(1, 0.45, 0.7), radius: 0,
+                       friction: 0.5, restitution: 0, piece: 1)]
+            }
+            traffic.advanceInstalled(by: dt)
+            precondition(world.step())
+        }
+        func hits() -> [NativePedestrianVehicleContact.Impact] {
+            probe.impacts(chassisByBody: traffic.installedChassisByBody, pedestrians: [observer])
+        }
+        update(0, time: nil)
+        precondition(traffic.colliders.count == 1 && traffic.installedChassisByBody.isEmpty && hits().isEmpty,
+                     "Hosted visuals could participate in offline traffic damage")
+        update(-0.2, time: 0)
+        precondition(hits().isEmpty)
+        update(-0.2 + 8 * dt, time: dt)
+        let hit = hits()
+        precondition(hit.count == 1 && hit[0].id == observer.id && hit[0].direction.x > 0.99 && abs(hit[0].speed - 8) < 0.01,
+                     "An installed traffic chassis must use its actual kinematic point velocity")
+        precondition(hits().isEmpty, "A continuing traffic overlap repeated damage")
+        update(-0.3, time: 2 * dt, generation: 2)
+        precondition(hits().isEmpty && !traffic.installedChassisByBody.keys.contains(hit[0].body),
+                     "A retired traffic generation remained a collision source")
+        traffic.removeAll()
+        precondition(traffic.installedChassisByBody.isEmpty && world.step())
+        print("PASS installed traffic point velocity, contact deduplication, generation removal and hosted isolation")
     }
 }
