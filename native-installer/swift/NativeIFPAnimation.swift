@@ -179,8 +179,10 @@ enum NativeIFPAnimation {
                 }
                 guard consumed == frameBytes else { throw Failure.invalid("ANP3 animation byte count mismatch in \(name).") }
                 if keep {
-                    if personal, !isPersonalName(name) || tracks.isEmpty {
-                        throw Failure.invalid("Invalid personal animation \(name).")
+                    if personal {
+                        guard isPersonalName(name) else { throw Failure.invalid("Invalid personal animation \(name).") }
+                        // Retail blocks can include named placeholders without keyframes.
+                        guard !tracks.isEmpty else { continue }
                     }
                     if frameSlots != nil, tracks.isEmpty || duration <= 0 { throw Failure.invalid("Empty original object animation \(name).") }
                     clips[name] = Clip(duration: duration, tracks: tracks)
@@ -188,6 +190,7 @@ enum NativeIFPAnimation {
             }
             guard reader.left == 0, requested?.isSubset(of: names) ?? true, additionalAliases.isSubset(of: clips.keys),
                   personal || group != "ped" || clips["idle_stance"]?.tracks.contains(where: { $0.bone == 0 }) == true else { throw Failure.invalid("The requested pedestrian animations are incomplete.") }
+            if personal, clips.isEmpty { throw Failure.invalid("No animation tracks in the selected PC block.") }
             return (clips, keyCount)
         }
         let clips = parsed.0, sorted = clips.keys.sorted()

@@ -51,6 +51,9 @@ def collision(name, top):
 def animation(clips, group=b"ped"):
     payload = pack('24sI', group, len(clips))
     for name, end, bone in clips:
+        if end is None:
+            payload += pack('24sIII', name, 0, 0, 0)
+            continue
         keys = pack('8h', 0, 0, 0, 4096, 0, 0, 0, 0)
         keys += pack('8h', 0, 0, 0, 4096, end, 0, 1024, 0)
         payload += pack('24sIII', name, 1, len(keys), 0)
@@ -122,7 +125,9 @@ def fixtures(folder):
         (b"idle_stance", 60, 0), (b"run_civi", 60, 0), (b"walk_civi", 60, 0)
     ]))
     for label, data in [
-        ("Animation Pack", animation([(b"run_civi", 90, 0), (b"walk_civi", 120, 0), (b"unknown", 120, 0)])),
+        ("Animation Pack", animation([
+            (b"run_civi", 90, 0), (b"walk_civi", 120, 0), (b"unknown", 120, 0), (b"placeholder", None, 0)
+        ])),
         ("Animation Update", animation([(b"run_civi", 120, 0)])),
         ("Animation Wrong Rig", animation([(b"run_civi", 180, 3)])),
         ("Animation Wrong Block", animation([(b"run_civi", 180, 0)], b"other")),
