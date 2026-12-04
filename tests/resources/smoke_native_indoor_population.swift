@@ -111,6 +111,36 @@ import simd
             step(pop,time:20,area:0)
             precondition(!pop.walkers.contains { $0.id==before.id },"An unavailable clip prevented timely body retirement")
         }
+        for hz in [15, 30, 60, 120] {
+            let pop = try population("civmale")
+            step(pop, area: 0, displaced: { _, _, _ in nil })
+            precondition(pop.walkers.isEmpty, "A pedestrian spawned where the standing capsule did not fit")
+            step(pop, time: 1.5, area: 0)
+            let start = pop.walkers[0]
+            let direction = start.link.end.x > start.link.start.x ? 1.0 : -1.0
+            let wall = start.feet.x + direction * 0.27
+            let sweep: NativeInstalledCivilianPopulation.Displacement = { feet, motion, stance in
+                guard case .standing = stance else { preconditionFailure("An ordinary walker used the downed capsule") }
+                var accepted = feet + motion
+                accepted.x = direction > 0 ? min(wall, accepted.x) : max(wall, accepted.x)
+                return .init(feet: accepted)
+            }
+            for frame in 1...hz {
+                step(pop, time: 1.5 + Double(frame) / Double(hz), area: 0, displaced: sweep)
+            }
+            let stopped = pop.walkers[0]
+            precondition(abs(stopped.feet.x - wall) < 1e-8 && abs(stopped.travelled - start.travelled - 0.27) < 1e-8)
+            precondition(abs(stopped.animationTime - start.animationTime - 0.27) < 1e-8 && stopped.walkingVelocity == .zero)
+            precondition(stopped.walkBlend < 0.02, "The stopped pedestrian kept its walking blend")
+            for frame in (hz + 1)...(2 * hz) {
+                step(pop, time: 1.5 + Double(frame) / Double(hz), area: 0,
+                     displaced: { feet, motion, _ in .init(feet: feet + motion) })
+            }
+            let resumed = pop.walkers[0]
+            precondition(abs(resumed.feet.x - wall - direction) < 1e-8 &&
+                         abs(resumed.animationTime - start.animationTime - 1.27) < 1e-8)
+        }
+        print("PASS standing clearance, partial path travel, stopped gait and resumed walking at 15/30/60/120 Hz")
         let fallback=try population("civmale");step(fallback,area:0)
         let seed=fallback.walkers[0].feet
         fallback.hearGunfire(from:seed+SIMD3(8,0,0),at:0)

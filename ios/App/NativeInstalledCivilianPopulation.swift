@@ -157,7 +157,7 @@ final class NativeInstalledCivilianPopulation {
 
         mutating func advance(at time: Double, elapsed: Double, pace: Double, lookDuration: Double, turningRate: Double = 4,
                               evading: Bool = false, running: Bool = false,
-                              ground: (SIMD3<Double>) -> SIMD3<Double>?) -> Bool {
+                              ground: (SIMD3<Double>) -> SIMD3<Double>?, move: Displacement?) -> Bool {
             let error = atan2(sin(link.heading - heading), cos(link.heading - heading))
             heading += min(turningRate * elapsed, max(-turningRate * elapsed, error))
             var moving = false
@@ -185,11 +185,24 @@ final class NativeInstalledCivilianPopulation {
             let next = min(link.length, travelled + pace * elapsed)
             let point = link.start + (link.end - link.start) * (next / link.length)
             guard let support = ground(point) else { return false }
-            feet = support
-            animationTime += (next - travelled) / pace
-            moving = next > travelled
-            travelled = next
-            return travelled == link.length
+            let before = feet
+            if let move {
+                let offset = support - feet
+                let horizontal = hypot(offset.x, offset.y)
+                let scale = horizontal > pace * elapsed ? pace * elapsed / horizontal : 1
+                guard let resolved = move(feet, offset * scale, .standing), resolved.supported else { return false }
+                feet = resolved.feet
+                // A shortened or deflected step must not advance the route
+                // beyond the pedestrian's actual position.
+                travelled = projection(on: link).distance
+            } else {
+                feet = support
+                travelled = next
+            }
+            let accepted = hypot(feet.x - before.x, feet.y - before.y)
+            animationTime += accepted / pace
+            moving = accepted > 0.00001
+            return travelled >= link.length - 0.001 && hypot(feet.x - link.end.x, feet.y - link.end.y) < 0.05
         }
     }
 
@@ -342,7 +355,7 @@ final class NativeInstalledCivilianPopulation {
         }
         if time >= nextAdmission {
             nextAdmission = time + 1.5
-            admit(at: focus, hour: hour, weekend: weekend, area: area, ground: ground)
+            admit(at: focus, hour: hour, weekend: weekend, area: area, ground: ground, move: displaced)
         }
         guard elapsed > 0 else { return }
         for index in walkers.indices {
@@ -411,7 +424,7 @@ final class NativeInstalledCivilianPopulation {
             let duration = lookDuration(walker.model).flatMap { (0...10).contains($0) ? $0 : nil } ?? 0
             if walker.advance(at: time, elapsed: elapsed, pace: run ?? pace, lookDuration: duration,
                               turningRate: turn, evading: origin != nil,
-                              running: run != nil, ground: ground) {
+                              running: run != nil, ground: ground, move: displaced) {
                 let exits = graph.pedestrianLinks(from: walker.link.to)
                 let next: NativeOriginalPathGraph.PedestrianLink?
                 if let origin {
@@ -448,7 +461,7 @@ final class NativeInstalledCivilianPopulation {
     }
 
     private func admit(at focus: SIMD3<Double>, hour: Double, weekend: Bool, area: Int,
-                       ground: (SIMD3<Double>) -> SIMD3<Double>?) {
+                       ground: (SIMD3<Double>) -> SIMD3<Double>?, move: Displacement?) {
         guard let row = tables.cycle(at: SIMD3<Float>(focus), hour: hour, weekend: weekend),
               walkers.count < min(5, Int(row[0]) * Int(row[5]) / 100) else { return }
         let groups = tables.civilianGroups(at: SIMD3<Float>(focus), hour: hour, weekend: weekend).compactMap { group -> ([Int], Int)? in
@@ -467,6 +480,7 @@ final class NativeInstalledCivilianPopulation {
             let point = (link.start + link.end) * 0.5
             guard walkers.allSatisfy({ simd_distance_squared($0.feet, point) > 7 * 7 }),
                   let feet = ground(point), ground(link.end) != nil else { continue }
+            if let move, move(feet, .zero, .standing)?.supported != true { continue }
             nextID &+= 1
             walkers.append(.init(id: nextID, model: model, feet: feet, heading: link.heading,
                                  link: link, travelled: link.length * 0.5))

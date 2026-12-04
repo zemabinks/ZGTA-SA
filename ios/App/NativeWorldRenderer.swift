@@ -5759,6 +5759,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     func advanceAmbientPedestrians(at time:Double,active:Bool) {
         if let civilians = installedCivilianPopulation, let collision = installedSectionCollision {
             if installedOffline && !active { return }
+            if installedOffline, installedPedestrianVehicleContact == nil, let world = groundVehicle?.world {
+                installedPedestrianVehicleContact = NativePedestrianVehicleContact(world: world)
+            }
             let vehicles = (groundVehicle?.otherColliders ?? []).union(groundVehicle?.chassisColliders ?? [])
                 .union(ambientTrafficBodies?.colliders ?? [])
             var excluded = vehicles

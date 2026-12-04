@@ -3482,6 +3482,13 @@ blocked. Recovery blends from that pose, then the pedestrian returns to the
 path at the current gait speed. Shots against a downed actor use
 the same animated bone transforms as rendering.
 
+New offline pedestrians require standing clearance on an authored path.
+Walking and fleeing sweep that standing capsule against resident collision.
+The pedestrian's accepted displacement drives route progress, gait phase
+and closing speed. A blocked pedestrian stops and can resume when the space
+clears. Tests cover a partly accepted step and a blocked spawn, plus standing
+and downed sweeps against a Rapier wall with valid floor beyond it.
+
 Host tests cover swept wall and chassis clearance, missing floor, follow-up
 shots and recovery at 15, 30, 60 and 120 Hz. Installed ambient traffic uses
 the same physics clock during offline walking and ground-vehicle driving. If

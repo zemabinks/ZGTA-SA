@@ -91,6 +91,9 @@ import simd
         let wall = world.addBox(halfExtents: SIMD3(0.06, 1, 1), position: SIMD3(1.85, 0.9, 0))!
         let blocked = probe.displacedFeet(from: feet, by: outbound, awayFrom: body, excluding: [], placement: floor)!.feet
         precondition(blocked.x < 1.61 && blocked.x > 1.3, "The swept slide crossed the wall or stopped at the initial chassis overlap")
+        let walker = probe.displacedFeet(from: SIMD3(2.5, 0, 0), by: -outbound, awayFrom: nil,
+                                         excluding: [], placement: floor)!.feet
+        precondition(walker.x > 2.16 && walker.x < 2.23, "An ordinary step crossed the wall despite valid floor beyond it")
         world.removeCollider(wall)
         precondition(probe.displacedFeet(from: free, by: .zero, awayFrom: nil, excluding: [], placement: floor)?.feet == free)
 
