@@ -42,6 +42,10 @@ def validate_server(lines,cases):
         assert any(row['phase']=='passenger_request' and row['event']=='enter_rpc' for row in own),'No actual client passenger entry notification'
         assert any(row['phase']=='passenger_request' and row['event']=='update' and row['state']==3 for row in own),'Local passenger request never became a server seat'
         assert any(row['phase']=='passenger_leave' and row['event']=='exit_rpc' for row in own),'No actual passenger exit notification'
+        for start, leaving, state in [('exit_request','driver_leaving',2),('passenger_leave','passenger_leaving',3)]:
+            announced=next(i for i,row in enumerate(own) if row['phase']==start and row['event']=='exit_rpc')
+            seated=next(i for i,row in enumerate(own) if i>announced and row['phase']==leaving and row['state']==state and row['event']=='update')
+            assert any(row['state']==1 for row in own[seated+1:]),(case['profile'],leaving,'missing foot release')
         assert any(row['phase']=='frozen'and row['event']=='update'and row['keys']==row['lr']==row['ud']==0 for row in own),'Server freeze leaked held controls'
         assert any(row['phase']=='spectating'and row['state']==9 and abs(row['z']-20)<0.0001 and row['keys']==8 and row['lr']==-128 and row['ud']==128 for row in own),'Actual spectator212 camera/axes did not reach server unchanged'
         assert sum(row['event']=='spawn'for row in own)==3,'Each of two spectator exits must complete exactlyone server spawn'

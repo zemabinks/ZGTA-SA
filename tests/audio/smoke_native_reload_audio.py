@@ -220,7 +220,7 @@ final class Peer {
  var onEnter:((String,Bool)->Void)?,onPassengerEnter:((String,Int,Bool)->Void)?
  var onTeleport:((SIMD3<Float>,Float?)->Void)?,onVitals:((Int,Int)->Void)?
  var onInventoryConnection:((String?)->Void)?
- func sendPassengerExit(_ point:SIMD3<Float>,heading:Float){}
+ func sendPassengerExit(_ point:SIMD3<Float>,heading:Float,notifyLegacyExit:Bool=true){}
  func cancelOriginalFatal(){}
  func cancelTrafficVehicleRequest(_ id:UInt16){}
  func detonateSatchels(){}

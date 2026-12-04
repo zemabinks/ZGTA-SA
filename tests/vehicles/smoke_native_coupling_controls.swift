@@ -21,8 +21,8 @@ final class Network {
  var usesOriginalWorldProtocol=false
  var legacySpectating=false
  var passengerPublications:[SIMD3<Float>]=[]
- func sendPassengerPosition(_ position:SIMD3<Float>,heading:Float,action:Int,velocity:SIMD3<Float>,paused:Bool,weapon:Int,keys:UInt16,axes:SIMD2<Int16>){order.append("passenger");passengerPublications.append(position)}
- func sendPassengerExit(_ feet:SIMD3<Float>,heading:Float){order.append("passenger-exit");exitFeet=feet}
+ func sendPassengerPosition(_ position:SIMD3<Float>,heading:Float,action:Int,velocity:SIMD3<Float>,paused:Bool,weapon:Int,keys:UInt16,axes:SIMD2<Int16>,boardingFeet:SIMD3<Float>?=nil,boardingHeading:Float?=nil){order.append("passenger");passengerPublications.append(position)}
+ func sendPassengerExit(_ feet:SIMD3<Float>,heading:Float,notifyLegacyExit:Bool=true){order.append("passenger-exit");exitFeet=feet}
  var isReady=true,health=100,couplingAcknowledgements=true,couplingRevision:Int?=0,inventoryConnection:String?="one"
  var onInventoryConnection:((String?)->Void)?,onCouplings:(([NativeCouplingLink],Int,String)->Void)?
  var order:[String]=[],pending:[(Bool)->Void]=[],requestResult=true,onMove:(()->Void)?
@@ -74,6 +74,7 @@ final class Renderer {
  var footWireSupport:(id:String,offset:SIMD3<Float>)?
  var footWireDown=0
  var riderWireAction=1,footWireAction=0,currentWireVelocity=SIMD3<Float>(1,2,3),currentWireAngularVelocity=SIMD3<Float>(4,5,6)
+ var passengerBoardingFeet:SIMD3<Float>?,driverBoardingFeet:SIMD3<Float>?,boardingFacing:Float=0
  func vehicleWireKit(tuck:Double,preciseAircraftNozzle:Bool=false)->[Double]?{[tuck,2,3]}
  func vehicleCouplingMovePacket(_ id:String)->[String:Any]?{packets[id]}
  func rejectVehicleCoupling(_ request:NativeVehicleCoupling.Request){rejections.append(request)}

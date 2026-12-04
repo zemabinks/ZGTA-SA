@@ -266,8 +266,9 @@ import Darwin
         clock.riderDefinitions = .init(models:["invented":f.0])
         clock.now=100;_=clock.successfulDraw()
         let own=try F.playback(f);own.sit(at:100);clock.ownRiderPlayback=own
-        var ready=0;clock.now=100.19
-        try check(clock.beginVehicleExit{ready+=1},"late local input admitted")
+        var ready=0, starts=0;clock.now=100.19
+        try check(clock.beginVehicleExit(onStart:{starts+=1},onReady:{ready+=1}),"late local input admitted")
+        try check(starts==1 && ready==0,"exit announcement occurs at animation start")
         clock.now=100.2;let step=clock.successfulDraw()
         let leaving=own.update(interval:step.2,input:.init())!
         try near(leaving.sample.pose.time,0.01,"literal local leave epoch")
@@ -276,12 +277,14 @@ import Darwin
         _=oldClock.successfulDraw(at:100);old.sit();old.leave()
         try near(old.update(delta:oldClock.successfulDraw(at:100.2),input:.init())!.sample.pose.time,0.1,"literal historical late-command precredit negative")
 #endif
-        try check(clock.beginVehicleExit{ready+=100},"duplicate exit acknowledges pending owner")
+        try check(clock.beginVehicleExit(onStart:{starts+=1},onReady:{ready+=100}),"duplicate exit acknowledges pending owner")
+        try check(starts==1,"repeated exit input must not announce again")
         clock.now=100.4
         try near(own.update(interval:clock.successfulDraw().2,input:.init())!.sample.pose.time,0.21,"duplicate input does not reset epoch")
         try check(ready==0,"no premature local completion")
         clock.pendingVehicleExit=nil;clock.driving=false
-        try check(!clock.beginVehicleExit{ready+=100},"revoked local owner rejects exit")
+        try check(!clock.beginVehicleExit(onStart:{starts+=1},onReady:{ready+=100}),"revoked local owner rejects exit")
+        try check(starts==1,"revoked ownership must not announce an exit")
         // Fresh local owners admitted by actual draw command blocks start at
         // zero even when the global interval contains older active time.
         let local=RendererCarrier();local.now=1;_=local.successfulDraw();local.now=1.2
@@ -321,6 +324,20 @@ import Darwin
             }
             try check(installed.passengerBoardingFeet == nil && installed.ownRiderPlayback?.consumeSimulationPose()?.state == .inside,
                       "Skipping Metal draws stalled passenger occupancy")
+            var began = 0, finished = 0
+            try check(installed.beginVehicleExit(onStart:{began+=1},onReady:{finished+=1}), "Seated passenger could not leave")
+            try check(installed.exitCaptureCount == 1, "Exit lost the previous seated pose while Metal was skipped")
+            if rate >= 60 { installed.installedFeetForTest = .init(position:foot, heading:1.75) }
+            var queued = 0
+            for _ in 0..<(rate * 8) {
+                installed.advancePassengerForTest(1 / Double(rate))
+                if installed.checkInstalledExitForTest() { queued += 1 }
+            }
+            try check(queued == 1 && began == 1 && finished == 0, "A skipped Metal draw blocked or duplicated exit placement")
+            try check(installed.ownRiderFeet?.heading == installed.installedFeetForTest?.heading, "Exit placement used stale feet from entry")
+            try check(installed.beginVehicleExit(onStart:{began+=1},onReady:{finished+=100}), "Queued placement did not consume a repeated button press")
+            DispatchQueue.main.flush()
+            try check(finished == 1 && began == 1, "The queued exit completed twice or echoed its announcement")
         }
         let delayed = RendererCarrier()
         delayed.usesInstalledGameplay = true

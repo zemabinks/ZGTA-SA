@@ -4985,7 +4985,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     /// Keep ownership while the public get-out/door-close queue plays. Forced
     /// exits may still call exitVehicle directly (death/teleport/disconnect).
-    @discardableResult func beginVehicleExit(onReady:@escaping()->Void)->Bool {
+    @discardableResult func beginVehicleExit(onStart:(()->Void)?=nil,onReady:@escaping()->Void)->Bool {
+        if driving, let state = ownRiderPlayback?.state, state == .leaving || state == .stood { return true }
         guard driving,pendingVehicleExit==nil,pendingExitPlacement==nil,let playback=ownRiderPlayback,playback.inside else{return pendingVehicleExit != nil || pendingExitPlacement != nil}
         let serial=vehicleExitSerial
         pendingVehicleExit = { [weak self,weak playback] in
@@ -4996,7 +4997,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let seats=riderDefinitions?.models[activeVehicleModel]?.seats
         let part=seats.flatMap{$0.indices.contains(passengerSeat ?? 0) ? $0[passengerSeat ?? 0].door:nil}
         let leaveOpen=isPassenger ? Self.sharedDoorOpen(part,damage:passengerFrame?.vehicle.damage ?? "") : part.map{groundVehicle?.damageController?.state.isOpen($0) ?? false} ?? false
+        if usesInstalledGameplay, let seated = playback.simulationFrame(in: .inside) { captureInstalledExitPose(seated) }
         playback.leave(at:riderMonotonicNow(),side:ownRiderSide,leaveOpen:leaveOpen)
+        onStart?()
         return true
     }
 
@@ -5046,6 +5049,46 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }catch{return .unavailable}
     }
 
+    private func localRiderPose(_ frame: NativeRiderPlayback.Frame, actor: NativeSkeletalActor,
+                                library: NativeSkeletalAnimationLibrary) -> NativeSkeletalActor.Pose {
+        if let capture = frame.capture {
+            switch capture {
+            case .current: ownRiderCapture = ownRiderPrevious
+            case .sample(let sample): ownRiderCapture = actor.riderPose(frame: sample.pose, library: library, figurePosition: SIMD3<Float>(sample.anchor))
+            }
+        }
+        return actor.riderPose(frame: frame.sample.pose, library: library, figurePosition: SIMD3<Float>(frame.sample.anchor),
+                               figureTurn: Float(frame.turn), previous: frame.transitioning ? ownRiderCapture : nil, transition: frame.transition)
+    }
+
+    private func captureInstalledExitPose(_ frame: NativeRiderPlayback.Frame) {
+        guard let ped = pedModels[String(localSkin)], let actor = skeletalActors[ped], let library = skeletalLibrary else { return }
+        ownRiderPrevious = localRiderPose(frame, actor: actor, library: library)
+    }
+
+    private func installedExitFeet(_ frame: NativeRiderPlayback.Frame) -> (position: SIMD3<Float>, heading: Float)? {
+        guard let ped = pedModels[String(localSkin)], let actor = skeletalActors[ped],
+              let library = skeletalLibrary, let definition = riderDefinitions?.models[activeVehicleModel] else { return nil }
+        let car: simd_float4x4
+        if isPassenger {
+            guard let shared = passengerFrame else { return nil }
+            car = shared.transform
+        } else {
+            car = nativeVehicleTransform ?? (Self.translation(camera) * Self.rotationZ(-heading) * Self.rotationX(vehiclePitch))
+        }
+        let pose = localRiderPose(frame, actor: actor, library: library)
+        return actor.riderFeet(pose: pose, model: car, origin: Float(definition.origin))
+    }
+
+    private func finishInstalledVehicleExit() -> Bool {
+        guard usesInstalledGameplay, let ready = pendingVehicleExit, let frame = ownRiderPlayback?.simulationFrame(in: .stood) else { return false }
+        // A missing actor falls back to the same collision-checked door placement as an undrawn rig.
+        ownRiderFeet = installedExitFeet(frame)
+        pendingVehicleExit = nil
+        DispatchQueue.main.async(execute: ready)
+        return true
+    }
+
     private func dispatchOwnedVehicleExit() {
         guard driving else{return}
         if groundVehicle?.damageController?.state.wrecked == true {
@@ -5057,6 +5100,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if let retry=pendingExitPlacement {
             pendingExitPlacement=nil;DispatchQueue.main.async(execute:retry);return
         }
+        if finishInstalledVehicleExit() { return }
         if health>0,ownRiderPlayback?.inside != false,(vehicleKind=="bike" || vehicleKind=="bicycle"),
            let event=groundVehicle?.takeBikeEjection(),let onBikeEjection {onBikeEjection(event)}
     }
@@ -5176,12 +5220,17 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         groundVehicle?.removeOtherVehicle(id:id)
         remoteVehicles.removeAll{$0.id==id}
         guard currentVehicleID==id else{return false}
+        releaseServerVehicle()
+        return true
+    }
+
+    func releaseServerVehicle() {
+        guard driving else { return }
         discardOwnedVehicle()
         actorHeading=heading
         let resumed=gameCamera.resumeFoot(from:gameCameraFrame,fallbackHeading:heading,fallbackPitch:cameraPitch)
         heading=resumed.x;cameraPitch=resumed.y;cameraWasDriving=false
         teleport(x:camera.x,y:camera.y,z:camera.z)
-        return true
     }
 
     private func clearMultiplayerPresentation() {
@@ -8292,13 +8341,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 let sampled = usesInstalledGameplay ? ownRiderPlayback?.consumeSimulationPose() :
                     ownRiderPlayback?.update(interval:riderPoseInterval, input: .init(dead: health <= 0))
                 if let sample = sampled {
-                    if let capture=sample.capture {
-                        switch capture {
-                        case .current:ownRiderCapture=ownRiderPrevious
-                        case .sample(let value):ownRiderCapture=actor.riderPose(frame:value.pose,library:library,figurePosition:SIMD3<Float>(value.anchor))
-                        }
-                    }
-                    let pose=actor.riderPose(frame:sample.sample.pose,library:library,figurePosition:SIMD3<Float>(sample.sample.anchor),figureTurn:Float(sample.turn),previous:sample.transitioning ? ownRiderCapture:nil,transition:sample.transition)
+                    let pose=localRiderPose(sample, actor:actor, library:library)
                     ownRiderPrevious=pose;ownRiderFeet=actor.riderFeet(pose:pose,model:frame.transform,origin:Float(definition.origin))
                     if let id=currentVehicleID,let part=sample.doorPart{riderDoorHolds[id,default:[:]][part]=sample.doorOpen}
                     appendPed(ped,frame.vehicle.position,frame.vehicle.heading,0,"",0,0,pose:pose,transform:frame.transform,original:true,seatedPassenger:sample.state == .inside && pendingVehicleExit == nil)
@@ -8351,13 +8394,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         }
                         let sampled = usesInstalledGameplay ? ownRiderPlayback?.consumeSimulationPose() : ownRiderPlayback?.update(interval:riderPoseInterval,input:input)
                         if let frame = sampled {
-                            if let capture=frame.capture {
-                                switch capture {
-                                case .current:ownRiderCapture=ownRiderPrevious
-                                case .sample(let value):ownRiderCapture=actor.riderPose(frame:value.pose,library:library,figurePosition:SIMD3<Float>(value.anchor))
-                                }
-                            }
-                            driverPose=actor.riderPose(frame:frame.sample.pose,library:library,figurePosition:SIMD3<Float>(frame.sample.anchor),figureTurn:Float(frame.turn),previous:frame.transitioning ? ownRiderCapture:nil,transition:frame.transition)
+                            driverPose=localRiderPose(frame, actor:actor, library:library)
                             ownRiderPrevious=driverPose
                             if let part=frame.doorPart{riderDoorHolds[currentVehicleID ?? "own",default:[:]][part]=frame.doorOpen}
                             if let release=frame.releasedDoor,let damage=groundVehicle?.damageController?.state,damage.doors.indices.contains(release.0){damage.letGo(release.0,angle:damage.doors[release.0].open*release.1)}

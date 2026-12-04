@@ -638,7 +638,8 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
                 status.text = "This server interior is outside your installed East Los Santos section."
             }
         case "exitForced":
-            recoverHostedFoot()
+            world.releaseServerVehicle()
+            recoverHostedFoot(restorePosition: false)
             refreshCarControls()
         default: break
         }
@@ -661,8 +662,8 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
         hornButton.isHidden = !seated || world?.hasVehicleHorn != true
     }
 
-    private func recoverHostedFoot() {
-        if currentCar != nil || world?.driving == true { world?.recoverInstalledFootPosition() }
+    private func recoverHostedFoot(restorePosition: Bool = true) {
+        if restorePosition && (currentCar != nil || world?.driving == true) { world?.recoverInstalledFootPosition() }
         installedRadio?.stop()
         installedRadio = nil
         carAudio?.stop()
@@ -679,11 +680,12 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
         if client.pendingVehicleEntry != nil { client.cancelVehicleEntry(); refreshCarControls(); return }
         if let car = currentCar {
             guard ![1,3].contains(world.riderWireAction) else { return }
+            var announced = false
             let exit = { [weak self, weak client] in
                 guard let self, self.network === client, self.currentCar?.id == car.id else { return }
-                self.finishHostedExit()
+                self.finishHostedExit(notifyLegacyExit: !announced)
             }
-            if !world.beginVehicleExit(onReady: exit) { exit() }
+            if !world.beginVehicleExit(onStart: { announced = client.beginLegacyVehicleExit(car.id) }, onReady: exit) { exit() }
             return
         }
         guard let car = nearbyHostedCar() else { return }
@@ -725,7 +727,7 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
         }
         if seat == 0 { world.enter(car, kind: "car", serverPlacement: placed) }
         else if !world.enterPassenger(car, seat: seat, kind: "car", serverPlacement: placed) {
-            client.sendPassengerExit(world.position, heading: world.direction)
+            client.sendPassengerExit(world.position, heading: world.direction, notifyLegacyExit: false)
             return
         }
         currentCar = source
@@ -756,7 +758,7 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
         refreshCarControls()
     }
 
-    private func finishHostedExit(wrecked: Bool = false, water: Bool = false) {
+    private func finishHostedExit(wrecked: Bool = false, water: Bool = false, notifyLegacyExit: Bool = true) {
         guard let client = network, client.isReady, let world, let car = currentCar, world.currentVehicleID == car.id else { return }
         let passenger = world.isPassenger, parked = world.vehicleWirePosition, heading = world.direction
         let pitch = world.vehicleNose, roll = world.vehicleRoll, health = world.vehicleHealth
@@ -764,14 +766,16 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
         guard world.exitVehicle(wrecked: wrecked, water: water) else {
             world.deferVehicleExit { [weak self, weak client] in
                 guard let self, self.network === client, self.currentCar?.id == car.id else { return }
-                self.finishHostedExit(wrecked: wrecked, water: water)
+                self.finishHostedExit(wrecked: wrecked, water: water, notifyLegacyExit: notifyLegacyExit)
             }
             return
         }
-        if passenger { client.sendPassengerExit(world.position, heading: world.direction) }
+        let notify = notifyLegacyExit && !wrecked && !water
+        if passenger { client.sendPassengerExit(world.position, heading: world.direction, notifyLegacyExit: notify) }
         else {
             client.sendExit(world.position, parked: parked, heading: heading, pitch: pitch, roll: roll,
-                            vehicle: car, vehicleHealth: health, vehicleDamage: damage, vehicleWork: work, footHeading: world.direction)
+                            vehicle: car, vehicleHealth: health, vehicleDamage: damage, vehicleWork: work, footHeading: world.direction,
+                            notifyLegacyExit: notify)
         }
         installedRadio?.stop()
         installedRadio = nil
@@ -916,7 +920,7 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
             // A remote driver can leave our installed geography. Release only
             // the passenger claim and resume on the last verified local support.
             recoverHostedFoot()
-            network.sendPassengerExit(world.position, heading: world.direction)
+            network.sendPassengerExit(world.position, heading: world.direction, notifyLegacyExit: false)
             connectionLabel.text = "Vehicle left the installed map section"
             refreshCarControls()
         }

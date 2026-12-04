@@ -390,11 +390,17 @@ final class NativeSAMPClient {
         else{guard bytes.count<=144 else{return};w.text8(bytes);_=sendRPC(101,w)}
     }
     @discardableResult func enterVehicle(_ id:UInt16,passenger:Bool=false)->Bool{guard state == .spawned,controllable,!spectating,let vehicle=vehicles[id],vehicle.parameters.locked != true else{return false};var w=NativeSAMPProtocol.Writer();w.integer(UInt32(id),size:2);w.integer(passenger ? 1:0,size:1);return sendRPC(26,w)}
-    @discardableResult func exitVehicle(_ id: UInt16) -> Bool {
+    @discardableResult func notifyVehicleExit(_ id: UInt16) -> Bool {
         guard state == .spawned, controllable, !spectating else { return false }
         var writer = NativeSAMPProtocol.Writer()
         writer.integer(UInt32(id), size: 2)
-        guard sendRPC(154, writer) else { return false }
+        return sendRPC(154, writer)
+    }
+
+    @discardableResult func exitVehicle(_ id: UInt16, notify: Bool = true) -> Bool {
+        let generation = gameplayGeneration
+        guard state == .spawned, !spectating, !notify || notifyVehicleExit(id),
+              generation == gameplayGeneration, state == .spawned else { return false }
         let wasDriving = lastQueuedCar?.id == id
         lastQueuedCar = nil
         // Driver sync updates our private vehicle cache without publishing on
@@ -608,7 +614,12 @@ final class NativeSAMPClient {
         case 67:let id=Int(try r.integer(4));guard id<=46 else{throw NativeSAMPProtocol.Error.invalid};onWeaponCommand?(.select(id))
         case 145:let id=Int(try r.integer(1)),amount=Int(try r.integer(2));guard id<=46 else{throw NativeSAMPProtocol.Error.invalid};onWeaponCommand?(.ammo(id,amount))
         case 70:let id=UInt16(try r.integer(2)),seat=UInt8(try r.integer(1));onEnter?(id,seat)
-        case 71:onExit?()
+        case 71:
+            let generation = gameplayGeneration
+            let wasDriving = lastQueuedCar != nil
+            lastQueuedCar = nil
+            onExit?()
+            if wasDriving && generation == gameplayGeneration && state == .spawned { publishedVehicles() }
         case 137:
             let id=UInt16(try r.integer(2));_=try r.integer(4);_=try r.integer(1);let name=try r.text8()
             roster[id]=name;onRoster?(roster)

@@ -468,6 +468,9 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
             // Legacy EnterVehicle is a notification. NMP.requestEnter owns
             // exactly one local boarding callback after this send succeeds.
             return client.enterVehicle(id)
+        case "beginExit":
+            guard let text = message["v"] as? String, let id = UInt16(text) else { return false }
+            return client.notifyVehicleExit(id)
         case "exit":
             guard let text=message["v"]as?String,let id=UInt16(text)else{return false}
             let generation=client.gameplayGeneration
@@ -486,7 +489,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 final.playerHealth=byte("life");final.armour=byte("armour");final.keys=0;final.lr=0;final.ud=0;final.specialKeys=0
                 guard client.sendCar(final),client.gameplayGeneration==generation,client.state == .spawned else{return false}
             }
-            return client.exitVehicle(id)
+            return client.exitVehicle(id, notify: message["notify"] as? Bool ?? true)
         case "respawn":client.requestRespawn();return true
         case "takingDamage":
             guard state == .ready,!client.spectating,let amount=(message["amount"]as?NSNumber)?.floatValue,

@@ -1007,9 +1007,15 @@ final class NativeMultiplayerClient {
         }
         addPendingChat(to:&packet);send(packet)
     }
-    func sendPassengerExit(_ feet:SIMD3<Float>,heading:Float){
+    func beginLegacyVehicleExit(_ id: String) -> Bool {
+        guard isReady, let legacy else { return false }
+        return legacy.send(["t": "beginExit", "v": id])
+    }
+    func sendPassengerExit(_ feet:SIMD3<Float>,heading:Float,notifyLegacyExit:Bool=true){
         guard let seat=vehicleSeats.leavePassenger()else{return}
-        send(["t":"exit","v":seat.vehicle,"seat":seat.index])
+        var release: [String: Any] = ["t":"exit","v":seat.vehicle,"seat":seat.index]
+        if legacy != nil && !notifyLegacyExit { release["notify"] = false }
+        send(release)
         sendPosition(feet,heading:heading,moving:false,running:false)
     }
     private func receiveVehicleEntry(_ message:[String:Any]){
@@ -1279,7 +1285,7 @@ final class NativeMultiplayerClient {
 
     func sendExit(_ feet: SIMD3<Float>, parked position: SIMD3<Float>, heading: Float, pitch: Float, roll: Float,
                   vehicle: RemoteVehicle, vehicleHealth: Int,vehicleDamage: String = "",vehicleWork:Int?=nil,
-                  footHeading:Float?=nil,legacyRotation:SIMD4<Float>?=nil) {
+                  footHeading:Float?=nil,legacyRotation:SIMD4<Float>?=nil,notifyLegacyExit:Bool=true) {
         guard isReady else { return }
         // A completed exit can face away from the parked chassis. Keep that
         // actor pose independent of both the body and the resumed camera.
@@ -1296,6 +1302,7 @@ final class NativeMultiplayerClient {
         if let vehicleWork {parkedState["w"]=max(0,min(2500,vehicleWork))}
         if let legacy {
             var release:[String:Any]=["t":"exit","v":vehicle.id,"parked":parkedState,"life":wireHealth,"armour":wireArmour]
+            if !notifyLegacyExit { release["notify"] = false }
             if let q=legacyRotation{release["rotation"]=[q.x,q.y,q.z,q.w]}
             _=legacy.send(release)
             _=legacy.send(["t":"me","walking":true,"x":feet.x,"y":feet.y,"z":feet.z,"heading":-facing,"health":wireHealth,"armour":wireArmour,"deathReason":Int(legacyDeathReason),"deathKiller":Int(legacyDeathKiller)]);return

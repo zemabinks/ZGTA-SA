@@ -726,7 +726,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 self.radio.stop()
             }
             guard renderer.enterPassenger(vehicle, seat: seat, kind: self.vehicleModelType(vehicle), serverPlacement: self.network.serverPlacedLegacyPassenger) else {
-                self.network.sendPassengerExit(renderer.position, heading: renderer.direction)
+                self.network.sendPassengerExit(renderer.position, heading: renderer.direction, notifyLegacyExit: false)
                 self.status.text = "PASSENGER RESOURCES ARE NOT READY"
                 return
             }
@@ -749,7 +749,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 self.gameHUD.updateVehicle(name:nil,speed:0);self.radio.stop()
                 self.previousAudioPosition=nil
             }else if self.renderer?.isPassenger==true {
-                self.network.sendPassengerExit(point,heading:heading ?? self.renderer?.direction ?? 0)
+                self.network.sendPassengerExit(point,heading:heading ?? self.renderer?.direction ?? 0,notifyLegacyExit:false)
                 self.renderer?.revokePassenger(at:point);self.currentVehicle=nil;self.setDrivingControls(false)
                 self.vehicleButton.setTitle("ENTER CAR",for:.normal);self.gameHUD.updateVehicle(name:nil,speed:0);self.radio.stop()
             }
@@ -2263,7 +2263,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 else if let ui=try NativeSAMPServerUI.decode(rpc){applyLegacyUI(ui)}
             }catch{status.text="INVALID SERVER WORLD OR MENU MESSAGE"}
         case "exitForced":
-            if currentVehicle != nil{completeVehicleExit()}
+            if currentVehicle != nil {
+                renderer?.releaseServerVehicle()
+                currentVehicle = nil
+                vehicleButton.setTitle("ENTER CAR", for: .normal)
+                gameHUD.updateVehicle(name: nil, speed: 0)
+                setDrivingControls(false)
+                radio.stop()
+            }
         default:break
         }
     }
@@ -2838,9 +2845,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         if renderer.canDropJetpack {network.sendChat("/dropjetpack");return}
         if trafficVehicleEntry.pending != nil{cancelTrafficApproach();status.text="VEHICLE ENTRY CANCELLED";return}
         if network.pendingVehicleEntry != nil{network.cancelVehicleEntry();status.text="VEHICLE ENTRY CANCELLED";return}
-        if currentVehicle != nil {
+        if let car = currentVehicle {
             if [1,3,5,6].contains(renderer.riderWireAction) {status.text="ENTERING VEHICLE";return}
-            if renderer.beginVehicleExit(onReady:{[weak self] in self?.completeVehicleExit()}) {return}
+            var announced = false
+            if renderer.beginVehicleExit(onStart: { announced = self.network.beginLegacyVehicleExit(car.id) },
+                                         onReady: { [weak self] in self?.completeVehicleExit(notifyLegacyExit: !announced) }) {return}
             completeVehicleExit();return
         }
         let registered = nearestRegisteredVehicleForEntry(using: renderer)
@@ -3013,7 +3022,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         }
     }
 
-    private func completeVehicleExit(ejection:NativeBikeEjection.Event?=nil,wrecked:Bool=false,water:Bool=false,afterExit:(()->Void)?=nil) {
+    private func completeVehicleExit(ejection:NativeBikeEjection.Event?=nil,wrecked:Bool=false,water:Bool=false,
+                                     notifyLegacyExit:Bool=true,afterExit:(()->Void)?=nil) {
         guard let renderer,currentVehicle != nil else{return}
         let passenger=renderer.isPassenger
         let parked = renderer.vehicleWirePosition, heading = renderer.direction
@@ -3024,7 +3034,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             let vehicleID=currentVehicle?.id
             renderer.deferVehicleExit { [weak self,weak renderer] in
                 guard let self,let renderer,self.renderer === renderer,self.currentVehicle?.id==vehicleID else{return}
-                self.completeVehicleExit(ejection:ejection,wrecked:wrecked,water:water,afterExit:afterExit)
+                self.completeVehicleExit(ejection:ejection,wrecked:wrecked,water:water,notifyLegacyExit:notifyLegacyExit,afterExit:afterExit)
             }
             return
         }
@@ -3042,9 +3052,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             }
             renderer.remoteVehicles = registeredCars
         } else if let currentVehicle {
-            if passenger{network.sendPassengerExit(renderer.position,heading:renderer.direction)}else{network.sendExit(renderer.position, parked: parked, heading: heading, pitch: pitch, roll: roll,
+            let notify = notifyLegacyExit && ejection == nil && !wrecked && !water
+            if passenger{network.sendPassengerExit(renderer.position,heading:renderer.direction,notifyLegacyExit:notify)}else{network.sendExit(renderer.position, parked: parked, heading: heading, pitch: pitch, roll: roll,
                              vehicle: currentVehicle, vehicleHealth:health,vehicleDamage:damage,vehicleWork:work,
-                             footHeading:renderer.direction,legacyRotation:legacyRotation)}
+                             footHeading:renderer.direction,legacyRotation:legacyRotation,notifyLegacyExit:notify)}
         }
         currentVehicle = nil
         vehicleButton.setTitle("ENTER CAR", for: .normal)

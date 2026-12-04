@@ -164,7 +164,9 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
     try require(samples.contains{$0["phase"]as?String=="car_pressed" && $0["vehicle"]as?Int==Int(car.id) && $0["weapon"]as?Int==28},"Observer did not receive driver vehicle/weapon after firstInCar")
     try begin("car_released");transmit(0.5){drive(.init())}
     try begin("exit_request")
-    multiplayer.sendExit(NativeSAMPPedCoordinates.feet(SIMD3(1513,-1720,13.5)),parked:SIMD3(1515,-1720,13.5),heading:0,pitch:0,roll:0,vehicle:car,vehicleHealth:900)
+    try require(multiplayer.beginLegacyVehicleExit(car.id) && wire.lastQueuedCar?.id == UInt16(car.id), "Exit start lost the current driver pose")
+    try begin("driver_leaving");transmit(0.35){drive(.init())}
+    multiplayer.sendExit(NativeSAMPPedCoordinates.feet(SIMD3(1513,-1720,13.5)),parked:SIMD3(1515,-1720,13.5),heading:0,pitch:0,roll:0,vehicle:car,vehicleHealth:900,notifyLegacyExit:false)
     try begin("exit_foot");transmit(0.7){foot(.init())}
     try require(samples.contains{$0["phase"]as?String=="exit_foot" && $0["vehicle"]as?Int == -1 && $0["weapon"]as?Int==24},"Observer retained driver after exit and real on-foot sync")
     try require(enters.count==1,"Driver callback repeated during firstInCar/exit")
@@ -207,7 +209,13 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
         return vehicle == passengerVehicle && seat == 1 && player.vehicle == nil
     })
     try begin("passenger_leave")
-    multiplayer.sendPassengerExit(NativeSAMPPedCoordinates.feet(seatPoint), heading: 0)
+    try require(multiplayer.beginLegacyVehicleExit(car.id), "Passenger exit start did not queue")
+    try begin("passenger_leaving")
+    transmit(0.35) {
+        multiplayer.sendPassengerPosition(NativeSAMPPedCoordinates.feet(seatPoint), heading: 0,
+                                          action: 2, velocity: .zero, paused: false)
+    }
+    multiplayer.sendPassengerExit(NativeSAMPPedCoordinates.feet(seatPoint), heading: 0, notifyLegacyExit: false)
     try wait(4, until: { observer.players[targetID]?.occupancy == .onFoot })
     try require(presence.last?["count"]as?Int==2,"Full-server roster lost the local or observer player")
     try require((presence.last?["names"]as?[String])?.filter{$0==nickname}.count==1,"Local roster member duplicated")

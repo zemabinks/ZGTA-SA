@@ -178,7 +178,22 @@ On iPhone 12 Pro with the owned 0.3.7 server, the passenger entry callback
 preceded seat 1 by 2.61 seconds and 75 on-foot position updates. A second
 client saw both the seat and the return to walking. The same run exposed a
 driver reporting occupancy after 18 ms, before the visible entry had finished.
-The corrected driver behavior still needs a physical rerun.
+On iPhone build 442, the same profile received 87 on-foot updates over 2.92
+seconds before driver occupancy, and 76 over 2.50 seconds for the passenger.
+Both entry callbacks arrived and the second client observed both returns to foot.
+
+Ordinary exits now notify the server when the local get-out animation starts.
+Two native Mac clients tested the driver and passenger separately against an
+owned open.mp server on 0.3.7 and 0.3.DL. Each server log recorded one exit
+callback for each voluntary exit, another occupied update during the animation
+interval and a return to foot. A server-directed removal produced no voluntary
+exit callback. These runs used controlled inputs and a network observer.
+
+The installed game can finish the get-out animation during simulation if Metal
+skips the final draw. It samples the same rider pose used for rendering and
+checks the exit against collision. The focused test covers delayed and repeated
+inputs at 20, 30, 60 and 120 gameplay updates per second. A physical comparison
+of the final foot placement and orientation against retail remains open.
 
 Installed passengers now advance their boarding animation on gameplay updates.
 The network uses the pedestrian's facing during entry. A host test withheld

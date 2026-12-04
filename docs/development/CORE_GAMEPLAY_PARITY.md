@@ -12,6 +12,26 @@ installed checksum before accepting the text.
 The owned PC files contained display names for 203 of 212 vehicle rows. Model
 400 resolves to Landstalker. The other nine retain their existing fallback.
 
+A partial installation on the Mac recovered all 203 names while another optional
+resource was unavailable. Repeating the update kept the existing manifest and
+world payload. A separate process loaded the Landstalker from that installation
+with the disc offline. The Files update and the resulting iPhone HUD label
+still need device verification.
+
+### Getting out of vehicles
+
+The installed client advances the rider even when Metal skips drawing the
+character. A dismount with no exit clip, such as the tested boat, now captures
+the preceding seated pose before blending to standing. A Mac comparison replayed
+4,447 archived browser updates using the original character rig and clips.
+At the browser's first standing frame, all eight cases matched within 0.054 mm
+and had the same heading at the precision measured. Cases included both sides
+of a taxi, a rear passenger, a truck, a boat, a motorcycle, a bicycle and a jet.
+
+The truck first stood two updates earlier in the native client. Across all
+boarding and exit sequences, nine sampled states differed by one or two updates.
+Original PC timing and physical iPhone foot placement still need comparison.
+
 ## Original swimming audio
 
 Installed offline and stock multiplayer sessions use the local collision-bank

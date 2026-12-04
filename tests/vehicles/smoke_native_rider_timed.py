@@ -178,6 +178,10 @@ final class RendererCarrier {
     var ownRiderPlayback:NativeRiderPlayback?,ownRiderFeet:Feet?,ownRiderSide = -1
     var entryOrigin = SIMD3<Float>(10,20,5), entryStarted: Double = 0, controllingRCVehicle = false
     var usesInstalledGameplay = false
+    var installedFeetForTest:Feet?
+    var exitCaptureCount=0
+    func captureInstalledExitPose(_ frame:NativeRiderPlayback.Frame){exitCaptureCount+=1}
+    func installedExitFeet(_ frame:NativeRiderPlayback.Frame)->Feet?{installedFeetForTest}
     var entryFacing: Float = 0, health = 100
     var skeletalLibrary: NativeSkeletalAnimationLibrary?
     func advanceDriverBoarding(delta: Double) {}
@@ -207,8 +211,9 @@ final class RendererCarrier {
 ''' + '\n'.join(block(renderer, marker) for marker in [
     '    var boardingFacing:', '    private var boardingInProgress:', '    var passengerBoardingFeet:',
     '    var driverBoardingFeet:', '    private func startPassengerBoarding(', '    private func advancePassengerBoarding(',
-    '    func finishServerSeatPlacement(']) + r'''
+    '    func finishServerSeatPlacement(', '    private func finishInstalledVehicleExit(']) + r'''
     func advancePassengerForTest(_ dt: Double) { advancePassengerBoarding(delta: dt) }
+    func checkInstalledExitForTest()->Bool{finishInstalledVehicleExit()}
 ''' + block(renderer, '    var riderWireAction:Int') + '\n' + block(renderer, '    func deferVehicleExit(') + '\n' + block(renderer, '    func resetDisplayClock()') + '\n' + block(renderer, '    @discardableResult func beginVehicleExit(') + '\n' + old_begin + '\n' + block(renderer,'    private func discardOwnedVehicle()') + '\n' + revoke + r'''
     func resetOwnerForTest(){
 ''' + next(line for line in reset.splitlines() if line.strip()=='discardOwnedVehicle()') + r'''

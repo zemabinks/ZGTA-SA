@@ -218,6 +218,11 @@ final class NativeRiderPlayback {
         return frame
     }
 
+    func simulationFrame(in expected: State) -> Frame? {
+        guard state == expected, simulatedFrame?.state == expected else { return nil }
+        return simulatedFrame
+    }
+
     func update(delta dt:Double,input:NativeRiderAnimation.Input)->Frame? {
         guard state != .out else{return nil}
         // Suspension/invalid samples hold the clock; they do not become old
