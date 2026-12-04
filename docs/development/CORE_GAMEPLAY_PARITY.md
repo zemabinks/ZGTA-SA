@@ -3494,6 +3494,14 @@ shots and recovery at 15, 30, 60 and 120 Hz. Installed ambient traffic uses
 the same physics clock during offline walking and ground-vehicle driving. If
 multiple chassis reach a pedestrian in one step, the strongest new impact
 chooses the response. Hosted traffic stays under server ownership.
+When the fixed samples miss a fast crossing, the probe sweeps the relative
+motion against the existing chassis shapes. Closing speed and knockdown
+direction use the measured contact normal, including after the vehicle's
+centre has passed the pedestrian. The host regression crosses a narrow box
+at 48 m/s with clear samples on both sides, then checks a near miss, a
+repositioned body and a continued separation. The sweep is bounded and
+approximates the motion between two poses, including when a chassis rotates.
+
 Closing speed includes pedestrian motion. A downed actor can fall from
 resident geometry to a verified lower floor, take landing damage, and find a
 path at the landing level. Recovery rechecks standing clearance while the

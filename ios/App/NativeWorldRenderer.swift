@@ -1402,9 +1402,15 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private(set) var installedHostedSeatDraws = Set<String>()
     private(set) var installedCiviliansEncoded = 0
     private(set) var installedFleeingCiviliansEncoded = 0
+    private(set) var installedVehiclePedestrianImpactTrace = ""
     var installedCivilianTrace: String {
         guard let walker = installedCivilianPopulation?.walkers.first(where: { $0.walkBlend > 0.5 }) else { return "" }
         return String(format: "%llu,%d,%.3f,%.3f", walker.id, walker.model, walker.feet.x, walker.feet.y)
+    }
+    var isolatedCivilianPositions: String {
+        installedCivilianPopulation?.walkers.filter { $0.health > 0 && !$0.isDown }.map { walker in
+            String(format: "%llu,%.3f,%.3f,%.3f", walker.id, walker.feet.x, walker.feet.y, walker.feet.z)
+        }.joined(separator: "|") ?? ""
     }
     private(set) var installedRoadVehiclesEncoded = 0
     private(set) var installedTrafficTrace = ""
@@ -1940,6 +1946,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if installedCivilianPopulation != nil { ambientBodies?.removeAll() }
         installedCivilianPopulation = nil
         installedPedestrianVehicleContact = nil
+        installedVehiclePedestrianImpactTrace = ""
         installedTrafficPopulation = nil
     }
 
@@ -2841,12 +2848,15 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         let hits = installedPedestrianVehicleContact?.impacts(chassisByBody: chassis, pedestrians: pedestrians) ?? []
         for hit in hits {
-            guard let state = groundVehicle.world.bodyState(hit.body) else { continue }
-            let source = SIMD3<Double>(SwiftRapierWorld.rapierToGTA(state.position))
             let damage = min(100, (hit.speed - 2) * 8)
             let impact = NativeInstalledCivilianPopulation.VehicleImpact(body: hit.body, speed: hit.speed, direction: hit.direction)
-            _ = population.receiveDamage(id: hit.id, from: source, damage: damage, at: installedPopulationSeconds,
-                                         vehicleImpact: impact, duration: library.duration(of:))
+            let applied = population.receiveDamage(id: hit.id, from: hit.approach, damage: damage, at: installedPopulationSeconds,
+                                                   vehicleImpact: impact, duration: library.duration(of:))
+            if applied && recordIsolatedDrawing {
+                let playerOwned = chassis[hit.body] == groundVehicle.chassisColliders
+                installedVehiclePedestrianImpactTrace = String(format: "%llu,%d,%.3f,%d", hit.id,
+                                                               playerOwned ? 1 : 0, hit.speed, hit.betweenSteps ? 1 : 0)
+            }
         }
     }
     func presentLocalShot(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input,left:Bool,beforePellets:()->Void) {

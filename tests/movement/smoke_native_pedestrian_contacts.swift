@@ -48,8 +48,44 @@ import simd
         print("PASS offline Rapier pedestrian contact, motion, removal and hosted generation replacement")
 
         testVehicleContact()
+        testBetweenStepVehicleContact()
         testLedgeSweep()
         testInstalledTrafficContact()
+    }
+
+    static func testBetweenStepVehicleContact() {
+        let world = SwiftRapierWorld(gravity: .zero)!
+        let probe = NativePedestrianVehicleContact(world: world)!
+        let body = world.addBody(kind: .dynamic, position: SIMD3(-0.4, 0.6, 0))!
+        let hull = world.addBox(halfExtents: SIMD3(0.08, 0.45, 0.7), body: body)!
+        let pedestrian = NativePedestrianVehicleContact.Pedestrian(id: 1, feet: .zero)
+        func hits() -> [NativePedestrianVehicleContact.Impact] {
+            probe.impacts(chassisByBody: [body: [hull]], pedestrians: [pedestrian])
+        }
+        func intersectsPedestrian() -> Bool {
+            world.intersections(center: SIMD3(0, 0.85, 0), halfHeight: 0.53, radius: 0.26)
+                .contains { $0.id == hull }
+        }
+        precondition(world.step() && !intersectsPedestrian() && hits().isEmpty)
+        precondition(world.setVelocities(body, linear: SIMD3(48, 0, 0), angular: .zero))
+        precondition(world.step() && !intersectsPedestrian())
+        let crossing = hits()
+        precondition(crossing.count == 1 && crossing[0].betweenSteps &&
+                     crossing[0].direction.x > 0.99 && crossing[0].approach.x < -0.99 &&
+                     abs(crossing[0].speed - 48) < 0.01,
+                     "A moving chassis crossed the standing capsule between two clear physics samples")
+        precondition(world.step() && hits().isEmpty, "A swept impact repeated after separation")
+
+        var moved = world.bodyState(body)!
+        moved.position.x = -0.4
+        moved.linearVelocity = .zero
+        precondition(world.setBodyState(moved, for: body) && world.step())
+        precondition(hits().isEmpty, "A body placement produced an impact along its former path")
+        moved.position.z = 1.1
+        precondition(world.setBodyState(moved, for: body) && world.step() && hits().isEmpty)
+        precondition(world.setVelocities(body, linear: SIMD3(48, 0, 0), angular: .zero))
+        precondition(world.step() && hits().isEmpty, "A fast near miss was mistaken for a hit")
+        print("PASS between-step hull impact, one report, teleport and near-miss rejection")
     }
 
     static func testVehicleContact() {

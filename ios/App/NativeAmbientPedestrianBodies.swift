@@ -61,6 +61,8 @@ final class NativePedestrianVehicleContact {
         let body: UInt64
         let speed: Double
         let direction: SIMD3<Double>
+        let approach: SIMD3<Double>
+        let betweenSteps: Bool
     }
 
     struct DisplacedPosition {
@@ -73,12 +75,19 @@ final class NativePedestrianVehicleContact {
         let body: UInt64
     }
 
+    private struct Chassis {
+        let shapes: Set<UInt64>
+        let pose: SwiftRapierWorld.BodyState
+    }
+
     private let world: SwiftRapierWorld
     private let capsule: UInt64
     private let slideCapsule: UInt64
     private let ignoreSensors: UInt32 = 8 // Rapier QueryFilterFlags::EXCLUDE_SENSORS
     private let ignoreFixed: UInt32 = 1 // Rapier QueryFilterFlags::EXCLUDE_FIXED
     private var damaged: Set<Pair> = []
+    private var previousChassis: [UInt64: Chassis] = [:]
+    private var previousCenters: [UInt64: SIMD3<Float>] = [:]
 
     init?(world: SwiftRapierWorld) {
         guard let capsule = world.addCapsule(halfHeight: 0.53, radius: 0.26) else { return nil }
@@ -105,39 +114,104 @@ final class NativePedestrianVehicleContact {
     func impacts(chassisByBody: [UInt64: Set<UInt64>], pedestrians: [Pedestrian]) -> [Impact] {
         guard !chassisByBody.isEmpty, !pedestrians.isEmpty else {
             damaged.removeAll(keepingCapacity: true)
+            previousChassis.removeAll(keepingCapacity: true)
+            previousCenters.removeAll(keepingCapacity: true)
             return []
         }
-        let vehicleCenters = chassisByBody.keys.compactMap { world.bodyState($0)?.position }
+        var frames: [UInt64: Chassis] = [:]
+        for (body, shapes) in chassisByBody where !shapes.isEmpty {
+            if let pose = world.bodyState(body) { frames[body] = Chassis(shapes: shapes, pose: pose) }
+        }
+        var centers: [UInt64: SIMD3<Float>] = [:]
         var overlapping: Set<Pair> = []
         var hits: [Impact] = []
         for pedestrian in pedestrians {
             let center = SwiftRapierWorld.gtaToRapier(SIMD3<Float>(pedestrian.feet) + SIMD3(0, 0, 0.85))
             let pedestrianVelocity = SwiftRapierWorld.gtaToRapier(SIMD3<Float>(pedestrian.velocity))
-            guard vehicleCenters.contains(where: { simd_distance_squared($0, center) < 20 * 20 }),
+            centers[pedestrian.id] = center
+            let nearby = frames.filter { simd_distance_squared($0.value.pose.position, center) < 20 * 20 }
+            guard !nearby.isEmpty,
                   world.setColliderTranslation(capsule, position: center) else { continue }
             let candidates = world.intersections(center: center, halfHeight: 0.53, radius: 0.26,
                                                  flags: ignoreSensors | ignoreFixed)
             var strongest: Impact?
+            var measured: Set<UInt64> = []
             for candidate in candidates {
                 guard let body = candidate.body, chassisByBody[body]?.contains(candidate.id) == true,
                       let contact = world.contact(capsule, candidate.id, prediction: 0), contact.distance < 0 else { continue }
                 let pair = Pair(pedestrian: pedestrian.id, body: body)
                 overlapping.insert(pair)
-                guard !damaged.contains(pair), abs(contact.normal2.y) <= 0.8,
-                      let velocity = world.velocity(at: contact.point2, of: body) else { continue }
-                let speed = Double(simd_dot(velocity - pedestrianVelocity, contact.normal2))
-                guard speed.isFinite, speed >= 3 else { continue }
-                if let strongest, speed < strongest.speed || (speed == strongest.speed && body >= strongest.body) { continue }
-                let direction = SIMD3<Double>(SwiftRapierWorld.rapierToGTA(contact.normal2))
-                strongest = Impact(id: pedestrian.id, body: body, speed: speed, direction: direction)
+                guard !damaged.contains(pair),
+                      let impact = impact(pedestrian, velocity: pedestrianVelocity, body: body, contact: contact) else { continue }
+                measured.insert(body)
+                if Self.prefer(impact, over: strongest) { strongest = impact }
+            }
+            if let earlier = previousCenters[pedestrian.id], simd_distance_squared(earlier, center) <= 0.75 * 0.75 {
+                for (body, frame) in nearby where !measured.contains(body) {
+                    guard !damaged.contains(Pair(pedestrian: pedestrian.id, body: body)),
+                          let previous = previousChassis[body], previous.shapes == frame.shapes,
+                          let origin = Self.sweepOrigin(for: earlier, previous: previous.pose, current: frame.pose),
+                          simd_distance_squared(origin, center) >= 0.13 * 0.13 else { continue }
+                    for shape in frame.shapes.sorted() {
+                        guard let contact = sweptContact(from: origin, to: center, shape: shape),
+                              let impact = impact(pedestrian, velocity: pedestrianVelocity, body: body,
+                                                  contact: contact, betweenSteps: true) else { continue }
+                        if Self.prefer(impact, over: strongest) { strongest = impact }
+                    }
+                }
             }
             if let strongest {
                 damaged.insert(Pair(pedestrian: strongest.id, body: strongest.body))
                 hits.append(strongest)
             }
         }
+        previousChassis = frames
+        previousCenters = centers
         damaged.formIntersection(overlapping)
         return hits
+    }
+
+    private static func prefer(_ impact: Impact, over earlier: Impact?) -> Bool {
+        guard let earlier else { return true }
+        return impact.speed > earlier.speed || (impact.speed == earlier.speed && impact.body < earlier.body)
+    }
+
+    private func impact(_ pedestrian: Pedestrian, velocity: SIMD3<Float>, body: UInt64,
+                        contact: SwiftRapierWorld.Contact, betweenSteps: Bool = false) -> Impact? {
+        guard abs(contact.normal2.y) <= 0.8, let bodyVelocity = world.velocity(at: contact.point2, of: body) else { return nil }
+        let speed = Double(simd_dot(bodyVelocity - velocity, contact.normal2))
+        guard speed.isFinite, speed >= 3 else { return nil }
+        let direction = SIMD3<Double>(SwiftRapierWorld.rapierToGTA(contact.normal2))
+        return Impact(id: pedestrian.id, body: body, speed: speed, direction: direction,
+                      approach: pedestrian.feet - direction, betweenSteps: betweenSteps)
+    }
+
+    private static func sweepOrigin(for center: SIMD3<Float>, previous: SwiftRapierWorld.BodyState,
+                                    current: SwiftRapierWorld.BodyState) -> SIMD3<Float>? {
+        // Discontinuous placements or replaced chassis do not sweep a path.
+        let speed = max(simd_length(previous.linearVelocity), simd_length(current.linearVelocity))
+        guard simd_distance(previous.position, current.position) <= speed * SwiftRapierWorld.timestep + 0.12,
+              abs(simd_dot(previous.rotation.vector, current.rotation.vector)) >= 0.96 else { return nil }
+        // Express both ends of the relative motion in the current hull pose.
+        return current.position + current.rotation.act(previous.rotation.inverse.act(center - previous.position))
+    }
+
+    private func sweptContact(from origin: SIMD3<Float>, to center: SIMD3<Float>, shape: UInt64) -> SwiftRapierWorld.Contact? {
+        let motion = center - origin
+        let length = simd_length(motion)
+        guard length.isFinite, length >= 0.13 else { return nil }
+        let direction = motion / length
+        let tolerance: Float = 0.001
+        var travel: Float = 0
+        for _ in 0..<12 {
+            guard world.setColliderTranslation(capsule, position: origin + direction * travel),
+                  let contact = world.contact(capsule, shape, prediction: length - travel + tolerance) else { return nil }
+            // Separation is a lower bound on distance to first touch.
+            if contact.distance <= tolerance { return travel > 0 ? contact : nil }
+            travel += contact.distance
+            if travel > length { return nil }
+        }
+        return nil
     }
 
     /// Sweep the lowered contact shape along installed geometry. The struck
