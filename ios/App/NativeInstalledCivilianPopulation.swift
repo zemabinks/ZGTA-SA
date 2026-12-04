@@ -5,12 +5,37 @@ import simd
 /// Civilian actors for the installed offline world. Movement follows authored
 /// pedestrian links and uses the original clip's root travel for walking speed.
 final class NativeInstalledCivilianPopulation {
+    struct VehicleImpact {
+        let body: UInt64
+        let speed: Double
+        let direction: SIMD3<Double>
+    }
+
+    enum DisplacedStance {
+        case down(source: UInt64)
+        case standing
+    }
+
+    /// Returns supported feet after sweeping the requested motion. Zero standing
+    /// motion checks the clearance needed to begin getting up.
+    typealias Displacement = (SIMD3<Double>, SIMD3<Double>, DisplacedStance) -> SIMD3<Double>?
+
+    struct ImpactSlide {
+        let from: UInt64
+        let startedAt: Double
+        let initialVelocity: SIMD3<Double>
+        var timeRemaining: Double
+        var age = 0.0
+    }
+
     struct Reaction {
         let clip: String
         let duration: Double
         var elapsed = 0.0
         var isDown = false
+        var startedAt: Double? = nil
         var recovery: (clip: String, duration: Double)?
+        var priorPose: (clip: String, duration: Double)?
     }
 
     struct Threat {
@@ -30,6 +55,8 @@ final class NativeInstalledCivilianPopulation {
         var runBlend = 0.0
         var health = 100.0
         var reaction: Reaction?
+        var slide: ImpactSlide?
+        var displacedFromRoute = false
         var threat: Threat?
         var diedAt: Double?
         var isDown: Bool { reaction?.isDown == true }
@@ -57,6 +84,50 @@ final class NativeInstalledCivilianPopulation {
             let amount = 1 - exp(-10 * elapsed)
             walkBlend += ((moving ? 1 : 0) - walkBlend) * amount
             runBlend += ((moving && running ? 1 : 0) - runBlend) * amount
+        }
+
+        mutating func slideAfterImpact(at time: Double, elapsed: Double, move: Displacement) {
+            guard var slide else { return }
+            let increment = min(slide.timeRemaining, elapsed, max(0, time - slide.startedAt))
+            guard increment > 0 else { return }
+            // Integrate drag over the exact time interval so free slide travel
+            // is the same at different presentation rates.
+            let damping = 5.0
+            let travel = exp(-damping * slide.age) * -expm1(-damping * increment) / damping
+            let offset = slide.initialVelocity * travel
+            if let next = move(feet, offset, .down(source: slide.from)) {
+                if simd_distance_squared(next, feet) > 0.000001 { displacedFromRoute = true }
+                feet = next
+            }
+            slide.timeRemaining -= increment
+            slide.age += increment
+            self.slide = slide.timeRemaining > 0.000001 ? slide : nil
+        }
+
+        mutating func rejoinRoute(elapsed: Double, pace: Double, turningRate: Double, running: Bool,
+                                  move: Displacement) {
+            let vector = link.end - link.start
+            let feetOnLink = feet - link.start
+            let length = link.length
+            let along = min(length, max(0, (feetOnLink.x * vector.x + feetOnLink.y * vector.y) / length))
+            let point = link.start + vector * (along / length)
+            let delta = SIMD3(point.x - feet.x, point.y - feet.y, 0)
+            let distance = hypot(delta.x, delta.y)
+            guard distance > 0.02 else {
+                travelled = along
+                displacedFromRoute = false
+                return
+            }
+            let toward = atan2(delta.x, delta.y)
+            let error = atan2(sin(toward - heading), cos(toward - heading))
+            heading += min(turningRate * elapsed, max(-turningRate * elapsed, error))
+            let before = feet
+            if abs(error) < 0.65, let next = move(feet, delta * min(1, pace * elapsed / distance), .standing) {
+                feet = next
+            }
+            let advanced = hypot(feet.x - before.x, feet.y - before.y)
+            animationTime += advanced / pace
+            blendMotion(elapsed: elapsed, moving: advanced > 0.001, running: running)
         }
 
         mutating func advance(at time: Double, elapsed: Double, pace: Double, lookDuration: Double, turningRate: Double = 4,
@@ -171,7 +242,7 @@ final class NativeInstalledCivilianPopulation {
     }
 
     func receiveDamage(id: UInt64, from attacker: SIMD3<Double>, damage: Double, at time: Double,
-                       vehicleImpact: Bool = false, duration: (String) -> Double?) -> Bool {
+                       vehicleImpact: VehicleImpact? = nil, duration: (String) -> Double?) -> Bool {
         guard damage.isFinite, damage > 0, time.isFinite,
               attacker.x.isFinite, attacker.y.isFinite, attacker.z.isFinite,
               let index = walkers.firstIndex(where: { $0.id == id && $0.health > 0 }) else {
@@ -186,9 +257,24 @@ final class NativeInstalledCivilianPopulation {
                                          : (side >= 0 ? "ped/hit_r" : "ped/hit_l")
         let fallback = walker.health > 0 ? hit : "ped/ko_shot_front"
         let impactClip = front >= 0 ? "ped/ko_skid_front" : "ped/ko_skid_back"
-        walker.reaction = nil
-        if vehicleImpact, let length = duration(impactClip), length.isFinite, length > 0 {
-            var reaction = Reaction(clip: impactClip, duration: length, isDown: true)
+        if vehicleImpact == nil, walker.isDown {
+            // A second hit must neither raise a downed actor into a standing
+            // flinch nor finish a fatal get-up.
+            if walker.health == 0, let prior = walker.reaction?.priorPose {
+                walker.reaction = Reaction(clip: prior.clip, duration: prior.duration,
+                                           elapsed: prior.duration, isDown: true)
+            }
+        } else if let impact = vehicleImpact, impact.speed.isFinite, impact.speed >= 3,
+           let length = duration(impactClip), length.isFinite, length > 0 {
+            var reaction = Reaction(clip: impactClip, duration: length, isDown: true, startedAt: time)
+            let direction = impact.direction
+            let magnitude = hypot(direction.x, direction.y)
+            if magnitude.isFinite, magnitude > 0.01 {
+                let speed = min(12, 0.6 * impact.speed)
+                let velocity = SIMD3(direction.x, direction.y, 0) * (speed / magnitude)
+                walker.slide = ImpactSlide(from: impact.body, startedAt: time, initialVelocity: velocity,
+                                           timeRemaining: min(length, 0.55))
+            }
             let stand = front >= 0 ? "ped/getup" : "ped/getup_front"
             if walker.health > 0, let recoveryLength = duration(stand), recoveryLength.isFinite, recoveryLength > 0 {
                 reaction.recovery = (stand, recoveryLength)
@@ -196,6 +282,8 @@ final class NativeInstalledCivilianPopulation {
             walker.reaction = reaction
         } else if let length = duration(fallback), length.isFinite, length > 0 {
             walker.reaction = Reaction(clip: fallback, duration: length)
+        } else {
+            walker.reaction = nil
         }
         if walker.health > 0 {
             walker.threat = Threat(origin: attacker, expires: time + 5)
@@ -212,7 +300,8 @@ final class NativeInstalledCivilianPopulation {
     }
 
     func step(time: Double, focus: SIMD3<Double>, hour: Double, weekend: Bool, area: Int = 0,
-              active: Bool, ground: (SIMD3<Double>) -> SIMD3<Double>?, walkSpeed: (Int) -> Double?,
+              active: Bool, ground: (SIMD3<Double>) -> SIMD3<Double>?, displaced: Displacement? = nil,
+              walkSpeed: (Int) -> Double?,
               runSpeed: (Int) -> Double? = { _ in nil },
               turningRate: (Int) -> Double? = { _ in nil }, lookDuration: (Int) -> Double?) {
         guard time.isFinite, (0...255).contains(area) else { timestamp = nil; return }
@@ -233,13 +322,21 @@ final class NativeInstalledCivilianPopulation {
         for index in walkers.indices {
             var walker = walkers[index]
             if let threat = walker.threat, time >= threat.expires { walker.threat = nil }
+            if let displaced { walker.slideAfterImpact(at: time, elapsed: elapsed, move: displaced) }
             if var reaction = walker.reaction {
-                reaction.elapsed += elapsed
+                let increment = reaction.startedAt.map { min(elapsed, max(0, time - $0)) } ?? elapsed
+                reaction.elapsed += increment
                 if walker.health <= 0 || reaction.elapsed < reaction.duration {
                     walker.reaction = reaction
                 } else if let recovery = reaction.recovery {
-                    walker.reaction = Reaction(clip: recovery.clip, duration: recovery.duration,
-                                               elapsed: reaction.elapsed - reaction.duration, isDown: true)
+                    if let displaced, displaced(walker.feet, .zero, .standing) == nil {
+                        reaction.elapsed = reaction.duration
+                        walker.reaction = reaction
+                    } else {
+                        walker.reaction = Reaction(clip: recovery.clip, duration: recovery.duration,
+                                                   elapsed: reaction.elapsed - reaction.duration, isDown: true,
+                                                   priorPose: (reaction.clip, reaction.duration))
+                    }
                 } else {
                     walker.reaction = nil
                 }
@@ -254,9 +351,15 @@ final class NativeInstalledCivilianPopulation {
             let origin = walker.threat?.origin
             if let origin { turnAway(&walker, from: origin) }
             let run = origin.flatMap { _ in runSpeed(walker.model) }.flatMap { (0.2...8).contains($0) ? $0 : nil }
+            let turn = turningRate(walker.model) ?? 4
+            if walker.displacedFromRoute, let displaced {
+                walker.rejoinRoute(elapsed: elapsed, pace: run ?? pace, turningRate: turn, running: run != nil, move: displaced)
+                walkers[index] = walker
+                continue
+            }
             let duration = lookDuration(walker.model).flatMap { (0...10).contains($0) ? $0 : nil } ?? 0
             if walker.advance(at: time, elapsed: elapsed, pace: run ?? pace, lookDuration: duration,
-                              turningRate: turningRate(walker.model) ?? 4, evading: origin != nil,
+                              turningRate: turn, evading: origin != nil,
                               running: run != nil, ground: ground) {
                 let exits = graph.pedestrianLinks(from: walker.link.to)
                 let next: NativeOriginalPathGraph.PedestrianLink?

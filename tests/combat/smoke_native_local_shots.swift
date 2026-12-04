@@ -33,6 +33,17 @@ import simd
         let hit=gun.fire(input(),people:[person],world:{_ in .clear})!
         check(hit.claims.count==1 && hit.claims[0].kind==1 && hit.claims[0].target?.id=="p7","typed NPC head claim")
         check(hit.claims[0].target?.piece==9,"actual capsule endpoint head piece")
+        var down = person
+        down.posed = [.init(center: SIMD3(0, 7.7, 0.26), radius: 0.19, piece: 3, bone: 3),
+                      .init(center: SIMD3(0, 7, 0.26), radius: 0.16, piece: 9, bone: 5)]
+        let aboveDown = gun.fire(input(),people:[down],world:{_ in .clear})!
+        check(aboveDown.claims[0].target == nil, "A knockdown must remove the standing shot target")
+        let groundRay = S.Ray(origin: SIMD3(0, 0, 0.26), direction: SIMD3(0, 1, 0), range: 20, minimum: 0)
+        let posed = S.personHit(ray: groundRay, person: down)
+        check(posed?.target.id == person.id && posed?.target.piece == 9, "Nearest posed bone owns the prone hit")
+        near(posed?.distance ?? -1, 6.84, "Prone head distance follows the pose")
+        let afterHead = S.Ray(origin: groundRay.origin, direction: groundRay.direction, range: 20, minimum: 7.2)
+        check(S.personHit(ray: afterHead,person: down)?.target.piece == 3, "Near plane skips only the near prone part")
         let wall=gun.fire(input(),people:[person],world:{_ in .hit(4)})!
         check(wall.claims[0].kind==4 && wall.claims[0].target==nil,"nearer world blocks body")
         near(wall.claims[0].end.y,4,"world endpoint retained")

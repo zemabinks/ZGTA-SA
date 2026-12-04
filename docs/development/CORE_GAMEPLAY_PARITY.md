@@ -3472,3 +3472,18 @@ minigun rounds across all three connection policies. SA-MP/open.mp rendering was
 not repeated because Docker returned HTTP 500 and a bounded supported-API query
 timed out. Remote minigun audio, physical-device, retail phase/mix and two-rendered-
 client acceptance remain separate.
+
+## Offline pedestrian contact and recovery
+
+The offline native player car measures approach speed and strike direction on
+its Rapier chassis. An injured pedestrian slides along supported geometry and
+holds the end of the installed knockdown animation while standing space is
+blocked. Recovery blends from that pose, then the pedestrian walks or runs
+back to the path instead of snapping to it. Shots against a downed actor use
+the same animated bone transforms as rendering.
+
+Host tests cover swept wall and chassis clearance, missing floor, follow-up
+shots and recovery at 15, 30, 60 and 120 Hz. The slide force and drag still
+need a matched original PC test. The scope is the offline local driver's
+impacts. Airborne and ledge reactions, contacts from ambient vehicles, and
+multiplayer authority remain open.

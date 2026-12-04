@@ -33,6 +33,7 @@ final class NativeLocalShots {
     }
     struct Person {
         let id:String,feet:V,heading:Double,crouched:Bool
+        var posed: [BodySphere]? = nil
     }
     struct Target:Equatable {
         let id:String,kind:Int
@@ -167,6 +168,19 @@ final class NativeLocalShots {
         guard along+half>=0 else{return nil}
         return max(0,along-half)
     }
+    static func personHit(ray: Ray, person: Person) -> Hit? {
+        if let spheres = person.posed {
+            var nearest: Hit?
+            for sphere in spheres {
+                guard let at = Self.sphere(ray: ray, center: sphere.center, radius: sphere.radius),
+                      at >= ray.minimum, at <= ray.range, nearest.map({ at < $0.distance }) ?? true else { continue }
+                nearest = Hit(distance: at, target: Target(id: person.id, kind: 1, piece: sphere.piece))
+            }
+            return nearest
+        }
+        guard let distance = capsule(ray: ray, person: person), distance >= ray.minimum, distance <= ray.range else { return nil }
+        return Hit(distance: distance, target: Target(id: person.id, kind: 1, piece: piece(at: ray.point(distance), person: person)))
+    }
     /// The original hull bounds are admission geometry, not a substitute for
     /// original mesh triangles. Occupants can extend beyond those bounds.
     static func bounds(ray:Ray,body:simd_double4x4,low:V,high:V)->Double? {
@@ -266,10 +280,9 @@ final class NativeLocalShots {
             }
             let ray=Ray(origin:origin,direction:way,range:range,minimum:minimum)
             for person in people where !person.id.isEmpty && Self.finite(person.feet) && person.heading.isFinite {
-                guard let distance=Self.capsule(ray:ray,person:person),distance>=minimum,distance<=range,
-                      obstruction.map({distance<$0}) ?? true else{continue}
-                nearest=distance;obstruction=distance;worldSelected=false
-                selected=Target(id:person.id,kind:1,piece:Self.piece(at:ray.point(distance),person:person))
+                guard let hit = Self.personHit(ray: ray, person: person),
+                      obstruction.map({ hit.distance < $0 }) ?? true else { continue }
+                nearest=hit.distance;obstruction=hit.distance;worldSelected=false;selected=hit.target
             }
             for hit in vehicles(ray) where hit.distance.isFinite && hit.distance>=minimum && hit.distance<=range {
                 guard obstruction.map({hit.distance<$0}) ?? true,

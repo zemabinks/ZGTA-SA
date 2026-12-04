@@ -69,11 +69,25 @@ import simd
         precondition(impact(1, pedestrians: [pedestrian]).isEmpty)
         precondition(probe.impacts(body: body, chassis: [], pedestrians: [pedestrian]).isEmpty)
         let hits = impact(8, pedestrians: [pedestrian])
-        precondition(hits.count == 1 && hits[0].id == 1 && abs(hits[0].speed - 8) < 0.01)
+        precondition(hits.count == 1 && hits[0].id == 1 && abs(hits[0].speed - 8) < 0.01 && hits[0].direction.x > 0.99)
         precondition(impact(8, pedestrians: [pedestrian]).isEmpty, "A sustained overlap counted as a second hit")
         precondition(impact(8, pedestrians: []).isEmpty)
         precondition(impact(8, pedestrians: [pedestrian]).count == 1, "Contact after separation was ignored")
         precondition(abs(world.bodyState(body)!.linearVelocity.x - 8) < 0.01, "The observation capsule imparted an impulse")
-        print("PASS actual hull contact, closing speed, separation and no probe impulse")
+        func floor(_ point: SIMD3<Float>) -> SIMD3<Float>? { SIMD3(point.x, point.y, 0) }
+        let feet = SIMD3<Float>(pedestrian.feet)
+        precondition(probe.displacedFeet(from: feet, by: .zero, awayFrom: nil, excluding: [], support: floor) == nil,
+                     "Standing clearance missed the production-group chassis")
+        let outbound = SIMD3<Float>(0.95, 0, 0)
+        precondition(probe.displacedFeet(from: feet, by: outbound, awayFrom: body, excluding: [],
+                                        support: { _ in nil }) == nil, "The slide crossed an unsupported surface")
+        let free = probe.displacedFeet(from: feet, by: outbound, awayFrom: body, excluding: [], support: floor)!
+        precondition(free.x > 2.05, "An initial chassis overlap prevented outward movement")
+        let wall = world.addBox(halfExtents: SIMD3(0.06, 1, 1), position: SIMD3(1.85, 0.9, 0))!
+        let blocked = probe.displacedFeet(from: feet, by: outbound, awayFrom: body, excluding: [], support: floor)!
+        precondition(blocked.x < 1.61 && blocked.x > 1.3, "The swept slide crossed the wall or stopped at the initial chassis overlap")
+        world.removeCollider(wall)
+        precondition(probe.displacedFeet(from: free, by: .zero, awayFrom: nil, excluding: [], support: floor) == free)
+        print("PASS actual hull speed and direction, separated contact, outward displacement, wall sweep, ground and standing clearance")
     }
 }
