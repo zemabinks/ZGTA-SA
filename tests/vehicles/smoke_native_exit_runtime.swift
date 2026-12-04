@@ -123,7 +123,33 @@ do {
 }
 print("PASS delayed cause, display retry and completed-animation facing: \(checks) combined runtime checks")
 
-// A server release removes a seat immediately, even during a queued local exit.
+// The completed original get-out clip sets on-foot facing independently of camera yaw.
+for passenger in [false, true] {
+    for animated in [false, true] {
+        let app = try instance("400")
+        if passenger {
+            let vehicle = app.groundVehicle!
+            vehicle.parkCurrentVehicle(id: "bike", code: "400.0.0.0.", health: 875, damage: "", work: 0)
+            app.passengerSeat = 1
+            app.ownRiderSide = 1
+            app.character!.otherColliders = vehicle.otherColliders
+        }
+        guard case .ready(let door?) = app.resolve(wanted: nil) else { fatalError("Missing open door") }
+        let wanted = door + SIMD3<Float>(0, 0.6, 0)
+        guard case .ready(let endpoint?) = app.resolve(wanted: wanted) else { fatalError("Missing clear standing pose") }
+        check(simd_distance(door, endpoint) > 0.3, "Test requires distinguishable measured endpoints")
+        app.ownRiderPlayback!.state = .stood
+        app.ownRiderFeet = ExitFeet(position: wanted, heading: 1.9)
+        app.heading = 0.7
+        app.gameCamera.resumedHeading = -2.4
+        app.releaseServerVehicle(useStandingPose: animated)
+        check(simd_distance(app.camera, animated ? endpoint : door) < 0.001, "Incorrect foot position after server removal")
+        check(abs(app.actorHeading - (animated ? 1.9 : 0.7)) < 0.001, "Lost actor facing at seat handoff")
+        check(abs(app.heading + 2.4) < 0.001, "Seat handoff moved the resumed camera")
+    }
+}
+
+// A forced release removes a seat immediately, even during a queued local exit.
 for passenger in [false, true] {
     for layout in ["open", "blocked door", "enclosed", "unloaded"] {
         let app = try instance("400")

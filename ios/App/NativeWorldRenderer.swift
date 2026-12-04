@@ -5252,20 +5252,21 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         return true
     }
 
-    func releaseServerVehicle() {
+    func releaseServerVehicle(useStandingPose: Bool = false) {
         guard driving else { return }
         // Resolve the exit before relinquishing the occupied hull to the server.
         let recovery = installedWalkSafeFeet ?? entryOrigin
-        if case .ready(let feet?) = resolveVehicleExit(wanted: nil, requireClearance: true) {
-            releaseServerSeat(at: feet)
+        let standing = useStandingPose && ownRiderPlayback?.state == .stood ? ownRiderFeet : nil
+        if case .ready(let feet?) = resolveVehicleExit(wanted: standing?.position, requireClearance: true) {
+            releaseServerSeat(at: feet, facing: standing?.heading)
         } else {
             releaseServerSeat(at: recovery)
         }
     }
 
-    private func releaseServerSeat(at feet: SIMD3<Float>) {
+    private func releaseServerSeat(at feet: SIMD3<Float>, facing: Float? = nil) {
         discardOwnedVehicle()
-        actorHeading=heading
+        actorHeading = facing ?? heading
         let resumed=gameCamera.resumeFoot(from:gameCameraFrame,fallbackHeading:heading,fallbackPitch:cameraPitch)
         heading=resumed.x;cameraPitch=resumed.y;cameraWasDriving=false
         teleport(x:feet.x,y:feet.y,z:feet.z)

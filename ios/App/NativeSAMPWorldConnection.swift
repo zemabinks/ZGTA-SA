@@ -194,7 +194,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
         client.onExit = { [weak self] forced in
             guard let self else { return }
             if forced || self.client.state != .spawned { self.pendingServerEnter = nil }
-            self.onEvent?(["t": "exitForced"])
+            self.onEvent?(["t": "exitForced", "useStandingPose": !forced && self.client.state == .spawned])
         }
         client.onLocalTasksCleared = { [weak self] in self?.onEvent?(["t": "sampLocalTasksCleared"]) }
         client.onRemoteBullet = { [weak self] remote, usesFootMarker in

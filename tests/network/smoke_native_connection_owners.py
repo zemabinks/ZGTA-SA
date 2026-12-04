@@ -88,7 +88,9 @@ final class Renderer {
  var entryFlightKit:[Float]?=[1,0,0]
  var pendingLegacyVehicleMotion:(id:String,linear:SIMD3<Float>?,angular:SIMD3<Float>?)?
  var pendingExitPlacement:(()->Void)?={},vehicleExitSerial:UInt64=0
- var pendingVehicleExit:(()->Void)?={},ownRiderPlayback:Int?=1,ownRiderPrevious:Int?=1,ownRiderCapture:Int?=1,ownRiderFeet:Int?=1
+ struct Rider {enum State {case seated, stood};var state = State.seated}
+ var ownRiderPlayback:Rider?=Rider(),ownRiderFeet:(position:SIMD3<Float>,heading:Float)?
+ var pendingVehicleExit:(()->Void)?={},ownRiderPrevious:Int?=1,ownRiderCapture:Int?=1
  var ownRiderAnimation:Int?=1,vehicleHorn=true,vehicleSiren=true,vehicleHop=true
  var steeringInput:Float=0.8,vehicleWorkingControl:Float=1
  var isPassenger:Bool{passengerSeat != nil};var passengerWirePosition:SIMD3<Float>{camera}
@@ -117,7 +119,7 @@ final class Renderer {
  func synchronizeProjectiles(_ rows:[Int]){projectileRows=rows}
  func cancelReloadAnimation(){reloadCancelled=true}
  func teleport(x:Float,y:Float,z:Float,direction:Float?=nil){camera=SIMD3(x,y,z);if let direction {self.heading=direction};resets+=1}
-'''+method(renderer,'    func setVehicleCouplingConnection(')+method(renderer,'    private func discardOwnedVehicle()')+method(renderer,'    func revokeVehicleForServerPlacement()')+method(renderer,'    func revokePassenger(')+method(renderer,'    func deferVehicleExit(')+method(renderer,'    @discardableResult func removeVehicle(')+method(renderer,'    func releaseServerVehicle()')+method(renderer,'    private func releaseServerSeat(')+method(renderer,'    private func clearMultiplayerPresentation()')+method(renderer,'    func resetMultiplayerSession()')+r'''
+'''+method(renderer,'    func setVehicleCouplingConnection(')+method(renderer,'    private func discardOwnedVehicle()')+method(renderer,'    func revokeVehicleForServerPlacement()')+method(renderer,'    func revokePassenger(')+method(renderer,'    func deferVehicleExit(')+method(renderer,'    @discardableResult func removeVehicle(')+method(renderer,'    func releaseServerVehicle(')+method(renderer,'    private func releaseServerSeat(')+method(renderer,'    private func clearMultiplayerPresentation()')+method(renderer,'    func resetMultiplayerSession()')+r'''
 }
 struct RawKey:Hashable {let rawValue:Int}
 final class Text {var text=""}

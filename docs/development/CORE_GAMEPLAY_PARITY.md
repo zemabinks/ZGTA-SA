@@ -1,5 +1,17 @@
 ## Standalone acceptance and retail comparison
 
+### Definitive Edition title reference
+
+The retail mobile title screen and ZGTA:SA were captured on the same iPhone
+12 Pro. ZGTA:SA used the owner's locally installed menu textures and font.
+The first native button was about 39 pixels too high in the 950 × 439
+comparison images. The native layout now positions captions independently of
+touch boundaries. VoiceOver, Switch Control and accessibility text sizes use
+wider vertical spacing. Layout tests cover six landscape iPhones, an iPad and
+the reference canvas. The retail app also reached Los Santos, where CJ walked
+and mounted the BMX. Original PC movement and timing still need a running
+retail comparison.
+
 ### Free-roam pickup visibility and rotation
 
 The original PC disc supplies a draw distance for each installed pickup model.
@@ -40,6 +52,12 @@ Mac asset server. The HUD displayed “Landstalker” when the phone joined
 the owned open.mp server with the 0.3.DL profile and boarded model 400.
 
 ### Getting out of vehicles
+
+An ordinary server-requested dismount now passes the completed rider's foot
+position through the vehicle clearance check and keeps the final actor facing
+when returning control to the player. A forceful task clear uses the immediate
+door placement. Native collision tests exercise drivers and passengers with an
+independent camera heading, blocked doors and unloaded geometry.
 
 The installed client advances the rider even when Metal skips drawing the
 character. A dismount with no exit clip, such as the tested boat, now captures

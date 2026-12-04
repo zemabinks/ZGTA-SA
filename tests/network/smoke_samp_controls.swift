@@ -32,7 +32,10 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
     multiplayer.onPassengerEnter = { passengerEntries.append(($0, $1, $2)) }
     multiplayer.onPresence={count,names in presence.append(["count":count,"names":names,"phase":phase])}
     multiplayer.onLegacyEvent={event in
-        let tag=event["t"]as?String ?? "?";events.append(["event":tag,"phase":phase,"at":Date().timeIntervalSince1970])
+        let tag = event["t"] as? String ?? "?"
+        var record: [String: Any] = ["event": tag, "phase": phase, "at": Date().timeIntervalSince1970]
+        if let standing = event["useStandingPose"] as? Bool { record["useStandingPose"] = standing }
+        events.append(record)
         if let command=event["event"]as?NativeSAMPGameplayCommands.Event{gameplayEvents.append(command)}
         if tag=="spawn" || tag=="position",let point=event["point"]as?SIMD3<Float>{subjectPoint=point}
         if tag=="class"{_=adapter.send(["t":"spawn"])}
@@ -202,6 +205,8 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
     finishRemoval?()
     try require(events.dropFirst(beforeRelease).filter { $0["event"] as? String == "exitForced" }.count == 1,
                 "The same completion released a seat twice")
+    try require(events.dropFirst(beforeRelease).first { $0["event"] as? String == "exitForced" }?["useStandingPose"] as? Bool == true,
+                "The animated release lost the original standing pose")
     finishRemoval = nil
     try wait(4,until:{events.contains{$0["phase"]as?String=="forced_unseat" && $0["event"]as?String=="exitForced"}})
     multiplayer.sendPassengerPosition(NativeSAMPPedCoordinates.feet(seatPoint),
@@ -256,6 +261,8 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
     try wait(4, until: { events.contains { $0["phase"] as? String == phase && $0["event"] as? String == "sampLocalTasksCleared" } })
     try require(events.filter { $0["phase"] as? String == phase && $0["event"] as? String == "exitForced" }.count == 1,
                 "The task-clear command must release exactly one local seat")
+    try require(events.last { $0["phase"] as? String == phase && $0["event"] as? String == "exitForced" }?["useStandingPose"] as? Bool == false,
+                "The immediate task clear reused a standing pose")
     let afterForce = events.count
     finishRemoval?()
     try require(events.count == afterForce && multiplayer.passengerSeat == nil,

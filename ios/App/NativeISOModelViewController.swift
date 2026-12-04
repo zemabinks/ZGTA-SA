@@ -646,7 +646,7 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
         case "sampLocalTasksCleared":
             world.clearLegacyActorTasks()
         case "exitForced":
-            world.releaseServerVehicle()
+            world.releaseServerVehicle(useStandingPose: event["useStandingPose"] as? Bool == true)
             recoverHostedFoot(restorePosition: false)
             refreshCarControls()
         default: break

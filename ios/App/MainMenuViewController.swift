@@ -40,11 +40,15 @@ final class MainMenuViewController: UIViewController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         background.frame=view.bounds
-        let layout=NativeMainMenuLayout(bounds:view.bounds,safe:view.safeAreaLayoutGuide.layoutFrame)
+        let largeTargets = logo.image == nil || UIAccessibility.isVoiceOverRunning
+            || UIAccessibility.isSwitchControlRunning || traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        let layout = NativeMainMenuLayout(bounds: view.bounds, safe: view.safeAreaLayoutGuide.layoutFrame, largeTargets: largeTargets)
         portrait.frame=layout.portrait;logo.frame=layout.logo;fallbackLogo.frame=layout.logo
         fallbackLogo.font=NativeDEMenuAssets.shared.font("menu",size:max(18,layout.fontSize*1.25))
         for (i,button) in buttons.enumerated() {
-            button.frame=layout.buttons[i];button.apply(fontSize:layout.fontSize,scale:layout.scale,visualHeight:layout.visualRowHeight)
+            button.frame = layout.buttons[i]
+            button.apply(fontSize: layout.fontSize, scale: layout.scale, visualHeight: layout.visualRowHeight,
+                         centerY: layout.captionCenters[i] - button.frame.minY)
         }
         let safe=view.safeAreaLayoutGuide.layoutFrame
         attribution.frame=CGRect(x:safe.minX+10,y:safe.maxY-14,width:120,height:12)
@@ -53,6 +57,12 @@ final class MainMenuViewController: UIViewController {
         super.viewDidAppear(animated);becomeFirstResponder();installControllers()
         observers=[NotificationCenter.default.addObserver(forName:.GCControllerDidConnect,object:nil,queue:.main){[weak self] _ in self?.installControllers()},
             NotificationCenter.default.addObserver(forName:UIApplication.didBecomeActiveNotification,object:nil,queue:.main){[weak self] _ in self?.restoreControllers();self?.installControllers()}]
+        for notification in [UIAccessibility.voiceOverStatusDidChangeNotification, UIAccessibility.switchControlStatusDidChangeNotification,
+                             UIContentSizeCategory.didChangeNotification] {
+            observers.append(NotificationCenter.default.addObserver(forName: notification, object: nil, queue: .main) { [weak self] _ in
+                self?.view.setNeedsLayout()
+            })
+        }
         guard !reduced else{return}
         for (i,item) in ([logo,portrait] as [UIView]).enumerated() {
             item.alpha=0;UIView.animate(withDuration:0.25,delay:Double(i)*0.06,options:[.beginFromCurrentState,.allowUserInteraction]){item.alpha=1}
@@ -119,7 +129,7 @@ final class MainMenuViewController: UIViewController {
 private final class NativeDETitleButton:UIButton {
     private let selectedImage=UIImageView(), selectedShadow=UIImageView()
     private let caption=UILabel()
-    private var drawingScale:CGFloat=1,visualHeight:CGFloat=65
+    private var drawingScale:CGFloat=1,visualHeight:CGFloat=65,captionCenterY:CGFloat=0
     var onHover:(()->Void)?
     init(title:String,textureKey:String) {
         super.init(frame:.zero);accessibilityLabel=title;isAccessibilityElement=true
@@ -137,17 +147,24 @@ private final class NativeDETitleButton:UIButton {
     required init?(coder:NSCoder){fatalError("Programmatic menu")}
     override var isSelected:Bool{didSet{updateStyle()}}
     override var isHighlighted:Bool{didSet{updateStyle()}}
-    func apply(fontSize:CGFloat,scale:CGFloat,visualHeight:CGFloat){drawingScale=scale;self.visualHeight=visualHeight;caption.font=NativeDEMenuAssets.shared.font("menu",size:fontSize);setNeedsLayout();updateStyle()}
+    func apply(fontSize: CGFloat, scale: CGFloat, visualHeight: CGFloat, centerY: CGFloat) {
+        drawingScale = scale
+        self.visualHeight = visualHeight
+        captionCenterY = centerY
+        caption.font = NativeDEMenuAssets.shared.font("menu", size: fontSize)
+        setNeedsLayout()
+        updateStyle()
+    }
     override func layoutSubviews(){
-        super.layoutSubviews();let height=min(bounds.height,max(26,visualHeight))
-        let face=CGRect(x:0,y:(bounds.height-height)/2,width:bounds.width,height:height)
+        super.layoutSubviews();let height=max(26,visualHeight)
+        let face=CGRect(x:0,y:captionCenterY-height/2,width:bounds.width,height:height)
         selectedImage.frame=face;selectedShadow.frame=face.offsetBy(dx:4*drawingScale,dy:4*drawingScale)
         caption.frame=face.insetBy(dx:20*drawingScale,dy:0)
     }
     @objc private func hover(_ gesture:UIHoverGestureRecognizer){if gesture.state == .began{onHover?()}}
     private func updateStyle(){
         selectedImage.isHidden = !isSelected;selectedShadow.isHidden = !isSelected
-        if selectedImage.image == nil {backgroundColor=isSelected ? UIColor.white.withAlphaComponent(0.9):.clear}
+        if selectedImage.image == nil {selectedImage.backgroundColor=UIColor.white.withAlphaComponent(0.9)}
         caption.textColor=isSelected ? .black:.white
         caption.layer.shadowColor=UIColor(red:0.345,green:0.537,blue:0.259,alpha:1).cgColor
         caption.layer.shadowOpacity=isSelected ? 0:1

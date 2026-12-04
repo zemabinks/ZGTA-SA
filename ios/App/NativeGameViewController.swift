@@ -2276,7 +2276,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             renderer?.clearLegacyActorTasks()
         case "exitForced":
             if currentVehicle != nil {
-                renderer?.releaseServerVehicle()
+                renderer?.releaseServerVehicle(useStandingPose: event["useStandingPose"] as? Bool == true)
                 currentVehicle = nil
                 vehicleButton.setTitle("ENTER CAR", for: .normal)
                 gameHUD.updateVehicle(name: nil, speed: 0)
