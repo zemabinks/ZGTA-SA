@@ -278,6 +278,7 @@
 		F12594C4F7F238E5B6BA0DE3 /* NativeOriginalWorldVitals.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92280E0F025083340BB4B84E /* NativeOriginalWorldVitals.swift */; };
 		F13BB83BE7C33AF22B3514FC /* NativeISOArchiveModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63A49A771240050C27E6B5A8 /* NativeISOArchiveModel.swift */; };
 		D4B6B3867BCB424E9A74F1E0 /* NativeSAMPInstalledAddOn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 333EDCE59E1841AEA5C4389B /* NativeSAMPInstalledAddOn.swift */; };
+		B9D727DF5CFD4979844C5E3F /* NativeSAMPRetailStockCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F9791F6D302481995679D15 /* NativeSAMPRetailStockCache.swift */; };
 		5C904A489D9A4F30AC0A437C /* NativeSAMPRetailTexturePack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 647D7656E10943E6831B57A2 /* NativeSAMPRetailTexturePack.swift */; };
 		F1765E015A5DEB35B5DBF679 /* NativeAmbientPedestrians.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7F19287A43DF5AF37615031 /* NativeAmbientPedestrians.swift */; };
 		F1D979C09EB7DE115E37A5A5 /* NativeGameViewController+OriginalResources.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92E4630A14032E6C70C6BA09 /* NativeGameViewController+OriginalResources.swift */; };
@@ -426,6 +427,7 @@
 		604219C01C92093C4F6BF3EC /* NativeInstalledRoadCar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeInstalledRoadCar.swift; sourceTree = "<group>"; };
 		63A49A771240050C27E6B5A8 /* NativeISOArchiveModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeISOArchiveModel.swift; sourceTree = "<group>"; };
 		333EDCE59E1841AEA5C4389B /* NativeSAMPInstalledAddOn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSAMPInstalledAddOn.swift; sourceTree = "<group>"; };
+		4F9791F6D302481995679D15 /* NativeSAMPRetailStockCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSAMPRetailStockCache.swift; sourceTree = "<group>"; };
 		647D7656E10943E6831B57A2 /* NativeSAMPRetailTexturePack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSAMPRetailTexturePack.swift; sourceTree = "<group>"; };
 		643B048C459C890972AB8F98 /* NativeRenderWareModel.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = NativeRenderWareModel.metal; sourceTree = "<group>"; };
 		653278A0FFE02D30CF8B6AFC /* NativeMainMenuLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeMainMenuLayout.swift; sourceTree = "<group>"; };
@@ -719,6 +721,7 @@
 				2F6B89488CA230359A33DEFD /* NativeInventoryPrediction.swift */,
 				63A49A771240050C27E6B5A8 /* NativeISOArchiveModel.swift */,
 				333EDCE59E1841AEA5C4389B /* NativeSAMPInstalledAddOn.swift */,
+				4F9791F6D302481995679D15 /* NativeSAMPRetailStockCache.swift */,
 				647D7656E10943E6831B57A2 /* NativeSAMPRetailTexturePack.swift */,
 				8F50E6476B4E8B0451C35A40 /* NativeISOAvatarInstallation.swift */,
 				2BEAD2DAC57DC32D6F87DED3 /* NativeISOCJInstallation.swift */,
@@ -1130,6 +1133,7 @@
 				0A2E7DAEAA04C33DEE077F22 /* NativeIFPAnimation.swift in Sources */,
 				F13BB83BE7C33AF22B3514FC /* NativeISOArchiveModel.swift in Sources */,
 				D4B6B3867BCB424E9A74F1E0 /* NativeSAMPInstalledAddOn.swift in Sources */,
+				B9D727DF5CFD4979844C5E3F /* NativeSAMPRetailStockCache.swift in Sources */,
 				5C904A489D9A4F30AC0A437C /* NativeSAMPRetailTexturePack.swift in Sources */,
 				A779B2A175F4D6ECC87BCEFD /* NativeISOAvatarInstallation.swift in Sources */,
 				112FCE76FB088E1841F3DB71 /* NativeISOCJInstallation.swift in Sources */,

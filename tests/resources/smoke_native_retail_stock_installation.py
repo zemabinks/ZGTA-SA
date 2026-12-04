@@ -41,6 +41,7 @@ def main():
         'NativeRawResourceLease', 'NativeResourceManifest', 'NativeResourceStore', 'NativeRenderWareDFF',
         'NativeRenderWareTXD', 'NativeRenderWareModel', 'NativeRenderWareCollision', 'NativeISOArchiveModel',
         'NativeISOModelInstallation', 'NativeSAMPRetailTexturePack', 'NativeSAMPInstalledAddOn',
+        'NativeSAMPRetailStockCache',
     ))
     with tempfile.TemporaryDirectory(dir=output, prefix='build-') as name:
         work = Path(name)
