@@ -34,6 +34,8 @@ final class FixtureRenderer {
     func applyInstalledCivilianShots(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input) { installedCivilianFrames.append(frame) }
     var civilianGunfire: [SIMD3<Float>] = []
     func alertInstalledCivilians(from muzzle: SIMD3<Float>) { civilianGunfire.append(muzzle) }
+    var installedProjectiles: [Int] = []
+    func fireInstalledProjectile(weapon: Int, ray: NativeShotTargeting.Ray) { installedProjectiles.append(weapon) }
     var position=SIMD3<Float>.zero,aimDirection=SIMD3<Float>(0,1,0)
     var eventFeet:SIMD3<Float>?
     var shotFeet:SIMD3<Float> {eventFeet ?? position}
@@ -231,10 +233,15 @@ final class ShotEmissionHarness {
     offline.installedWorld = .offline
     precondition(offline.fire() && offline.network.shots.isEmpty)
     precondition(offlineRenderer.civilianGunfire == [offlineRenderer.recordedRays[0].1])
+    let audioBeforeProjectile = offline.audio.count
+    offline.weapons.selected = 16
     offline.weapons.current.fireKind = "PROJECTILE"
     precondition(offline.fire() && offlineRenderer.civilianGunfire.count == 1)
+    precondition(offlineRenderer.installedProjectiles == [16] && offline.network.shots.isEmpty &&
+                 offline.audio.count == audioBeforeProjectile + 1,
+                 "An installed projectile belongs to the offline simulation and emits one launch sound")
     precondition(renderer.civilianGunfire.isEmpty && localRenderer.civilianGunfire.isEmpty)
-    checks += 4
+    checks += 5
 
     let report:[String:Any]=["checks":checks,"baseline":baseline,"evidence":"Actual compatibility selection helper, current extracted VC capture/emission, ordinary pellet resolver, triangle LOS and real shot-sequence claims; no retail parity claim",
       "limits":["Compatibility fallback retains body offsets; ordinary capsule inputs and camera/hand snapshot are authored","Full posed renderer/vehicle targets are outside this controller carrier","Renderer native cross-cell occlusion gate is tested separately","No UIKit, GPU or live multiplayer playtest"]]
