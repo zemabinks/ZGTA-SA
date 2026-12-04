@@ -45,3 +45,63 @@ final class NativeAmbientPedestrianBodies {
         }
     }
 }
+
+/// Check the actual moving hull against a pedestrian capsule without putting
+/// an immovable kinematic body in the driving solver. Rapier supplies the
+/// contact normal and the body's velocity at that exact point.
+final class NativePedestrianVehicleContact {
+    struct Pedestrian {
+        let id: UInt64
+        let feet: SIMD3<Double>
+    }
+
+    struct Impact {
+        let id: UInt64
+        let speed: Double
+    }
+
+    private let world: SwiftRapierWorld
+    private let capsule: UInt64
+    private var vehicle: UInt64?
+    private var damaged: Set<UInt64> = []
+
+    init?(world: SwiftRapierWorld) {
+        guard let capsule = world.addCapsule(halfHeight: 0.53, radius: 0.26) else { return nil }
+        guard world.setCollider(capsule, enabled: false) else {
+            world.removeCollider(capsule)
+            return nil
+        }
+        self.world = world
+        self.capsule = capsule
+    }
+
+    deinit { world.removeCollider(capsule) }
+
+    func impacts(body: UInt64, chassis: Set<UInt64>, pedestrians: [Pedestrian]) -> [Impact] {
+        if vehicle != body {
+            damaged.removeAll()
+            vehicle = body
+        }
+        guard let state = world.bodyState(body), !chassis.isEmpty else { return [] }
+        var overlapping: Set<UInt64> = []
+        var hits: [Impact] = []
+        for pedestrian in pedestrians {
+            let center = SwiftRapierWorld.gtaToRapier(SIMD3<Float>(pedestrian.feet) + SIMD3(0, 0, 0.85))
+            guard simd_distance_squared(state.position, center) < 20 * 20,
+                  world.setColliderTranslation(capsule, position: center) else { continue }
+            let candidates = world.intersections(center: center, halfHeight: 0.53, radius: 0.26, groups: 0xffff0082)
+            var closingSpeed: Float = 0
+            for candidate in candidates where candidate.body == body && chassis.contains(candidate.id) {
+                guard let contact = world.contact(capsule, candidate.id, prediction: 0), contact.distance < 0 else { continue }
+                overlapping.insert(pedestrian.id)
+                guard abs(contact.normal2.y) <= 0.8,
+                      let velocity = world.velocity(at: contact.point2, of: body) else { continue }
+                closingSpeed = max(closingSpeed, simd_dot(velocity, contact.normal2))
+            }
+            guard closingSpeed >= 3, closingSpeed.isFinite, damaged.insert(pedestrian.id).inserted else { continue }
+            hits.append(Impact(id: pedestrian.id, speed: Double(closingSpeed)))
+        }
+        damaged.formIntersection(overlapping)
+        return hits
+    }
+}

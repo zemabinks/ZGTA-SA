@@ -141,5 +141,27 @@ import simd
         precondition(affected[1].health == 75 && affected[1].reaction != nil)
         precondition(affected[2].threat == nil && affected[3].threat == nil)
         print("PASS confirmed melee witnesses, intervening cover and distance")
+
+        let vehicleHit = try population("civmale")
+        step(vehicleHit, area: 0)
+        let struck = vehicleHit.walkers[0]
+        let impactSource = struck.feet + SIMD3(sin(struck.heading), cos(struck.heading), 0)
+        func poseDuration(_ name: String) -> Double? {
+            if name == "ped/ko_skid_front" { return 0.3 }
+            if name == "ped/getup" { return 0.4 }
+            return nil
+        }
+        precondition(vehicleHit.receiveDamage(id: struck.id, from: impactSource, damage: 70, at: 0,
+                                             vehicleImpact: true, duration: poseDuration))
+        precondition(vehicleHit.walkers[0].reaction?.clip == "ped/ko_skid_front" && vehicleHit.walkers[0].isDown)
+        for frame in 1...25 { step(vehicleHit, time: Double(frame) / 60, area: 0) }
+        precondition(vehicleHit.walkers[0].reaction?.clip == "ped/getup" && vehicleHit.walkers[0].feet == struck.feet)
+        for frame in 26...54 { step(vehicleHit, time: Double(frame) / 60, area: 0) }
+        precondition(!vehicleHit.walkers[0].isDown && vehicleHit.walkers[0].reaction == nil && vehicleHit.walkers[0].health == 30)
+        precondition(vehicleHit.receiveDamage(id: struck.id, from: impactSource, damage: 50, at: 0.9,
+                                             vehicleImpact: true, duration: poseDuration))
+        for frame in 55...90 { step(vehicleHit, time: Double(frame) / 60, area: 0) }
+        precondition(vehicleHit.walkers[0].reaction?.clip == "ped/ko_skid_front" && vehicleHit.walkers[0].health == 0)
+        print("PASS vehicle injury, knockdown, stand-up and fatal contact pose")
     }
 }

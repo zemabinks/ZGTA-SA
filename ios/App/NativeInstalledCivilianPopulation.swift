@@ -9,6 +9,8 @@ final class NativeInstalledCivilianPopulation {
         let clip: String
         let duration: Double
         var elapsed = 0.0
+        var isDown = false
+        var recovery: (clip: String, duration: Double)?
     }
 
     struct Threat {
@@ -30,6 +32,7 @@ final class NativeInstalledCivilianPopulation {
         var reaction: Reaction?
         var threat: Threat?
         var diedAt: Double?
+        var isDown: Bool { reaction?.isDown == true }
         private var crossingWait = 0.0
         private(set) var crossingLookTime: Double?
 
@@ -147,7 +150,7 @@ final class NativeInstalledCivilianPopulation {
         guard damage.isFinite, damage > 0 else { return false }
         let candidates = walkers.filter { $0.health > 0 && loaded($0.model) }.map { walker in
             NativeMeleeTargeting.Candidate(id: String(walker.id), feet: SIMD3<Float>(walker.feet),
-                                           heading: Float(walker.heading))
+                                           heading: Float(walker.heading), down: walker.isDown)
         }
         guard let target = NativeMeleeTargeting.select(event: event, candidates: candidates, visible: visible),
               let id = UInt64(target.id),
@@ -158,7 +161,7 @@ final class NativeInstalledCivilianPopulation {
         let attacker = SIMD3<Double>(event.feet)
         for index in walkers.indices {
             let witness = walkers[index]
-            guard witness.id != id, witness.health > 0, loaded(witness.model),
+            guard witness.id != id, witness.health > 0, !witness.isDown, loaded(witness.model),
                   abs(witness.feet.z - attacker.z) <= 3,
                   Self.distanceSquared(witness.feet, incident) <= 12 * 12,
                   visible(SIMD3<Float>(witness.feet) + SIMD3(0, 0, 1.5), target.point) else { continue }
@@ -168,7 +171,7 @@ final class NativeInstalledCivilianPopulation {
     }
 
     func receiveDamage(id: UInt64, from attacker: SIMD3<Double>, damage: Double, at time: Double,
-                       duration: (String) -> Double?) -> Bool {
+                       vehicleImpact: Bool = false, duration: (String) -> Double?) -> Bool {
         guard damage.isFinite, damage > 0, time.isFinite,
               attacker.x.isFinite, attacker.y.isFinite, attacker.z.isFinite,
               let index = walkers.firstIndex(where: { $0.id == id && $0.health > 0 }) else {
@@ -181,11 +184,18 @@ final class NativeInstalledCivilianPopulation {
         let front = offset.x * sin(walker.heading) + offset.y * cos(walker.heading)
         let hit = abs(front) >= abs(side) ? (front >= 0 ? "ped/hit_front" : "ped/hit_back")
                                          : (side >= 0 ? "ped/hit_r" : "ped/hit_l")
-        let clip = walker.health > 0 ? hit : "ped/ko_shot_front"
-        if let length = duration(clip), length.isFinite, length > 0 {
-            walker.reaction = Reaction(clip: clip, duration: length)
-        } else {
-            walker.reaction = nil
+        let fallback = walker.health > 0 ? hit : "ped/ko_shot_front"
+        let impactClip = front >= 0 ? "ped/ko_skid_front" : "ped/ko_skid_back"
+        walker.reaction = nil
+        if vehicleImpact, let length = duration(impactClip), length.isFinite, length > 0 {
+            var reaction = Reaction(clip: impactClip, duration: length, isDown: true)
+            let stand = front >= 0 ? "ped/getup" : "ped/getup_front"
+            if walker.health > 0, let recoveryLength = duration(stand), recoveryLength.isFinite, recoveryLength > 0 {
+                reaction.recovery = (stand, recoveryLength)
+            }
+            walker.reaction = reaction
+        } else if let length = duration(fallback), length.isFinite, length > 0 {
+            walker.reaction = Reaction(clip: fallback, duration: length)
         }
         if walker.health > 0 {
             walker.threat = Threat(origin: attacker, expires: time + 5)
@@ -225,7 +235,14 @@ final class NativeInstalledCivilianPopulation {
             if let threat = walker.threat, time >= threat.expires { walker.threat = nil }
             if var reaction = walker.reaction {
                 reaction.elapsed += elapsed
-                walker.reaction = walker.health <= 0 || reaction.elapsed < reaction.duration ? reaction : nil
+                if walker.health <= 0 || reaction.elapsed < reaction.duration {
+                    walker.reaction = reaction
+                } else if let recovery = reaction.recovery {
+                    walker.reaction = Reaction(clip: recovery.clip, duration: recovery.duration,
+                                               elapsed: reaction.elapsed - reaction.duration, isDown: true)
+                } else {
+                    walker.reaction = nil
+                }
                 walker.blendMotion(elapsed: elapsed, moving: false, running: false)
                 walkers[index] = walker
                 continue

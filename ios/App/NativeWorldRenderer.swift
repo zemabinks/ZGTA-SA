@@ -1377,6 +1377,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         didSet { if oldValue !== installedSection { synchronizeLegacyStockSource() } }
     }
     private var installedCivilianPopulation: NativeInstalledCivilianPopulation?
+    private var installedPedestrianVehicleContact: NativePedestrianVehicleContact?
     private var installedTrafficPopulation: NativeInstalledTrafficPopulation?
     private var installedWeaponPickups: [NativeInstalledWorldSection.WeaponPickup] = []
     private var installedGoodiePickups: [NativeOriginalZoneInitialization.GoodiePickup] = []
@@ -1938,6 +1939,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         sampSkinCatalog = nil
         if installedCivilianPopulation != nil { ambientBodies?.removeAll() }
         installedCivilianPopulation = nil
+        installedPedestrianVehicleContact = nil
         installedTrafficPopulation = nil
     }
 
@@ -2586,6 +2588,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             guard let self,let at=self.legacyObjectClock.advance(delta:delta,now:ProcessInfo.processInfo.systemUptime)else{return}
             self.synchronizeLegacyObjectPhysics(at:at)
         }
+        groundVehicle?.onContactForces = { [weak self] _, vehicle, _ in
+            self?.applyInstalledPedestrianVehicleImpacts(vehicle: vehicle)
+        }
         gameCamera.trace = { [weak self] origin,direction,distance in
             guard let self else{return nil}
             return self.cameraRay(from:origin,direction:direction,distance:distance,originalVehiclePolicy:self.driving && !self.isPassenger)
@@ -2765,6 +2770,27 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     func alertInstalledCivilians(from muzzle: SIMD3<Float>) {
         guard installedOffline else { return }
         installedCivilianPopulation?.hearGunfire(from: SIMD3<Double>(muzzle), at: installedPopulationSeconds)
+    }
+    private func applyInstalledPedestrianVehicleImpacts(vehicle: UInt64) {
+        guard installedOffline, driving, !isPassenger, health > 0,
+              let population = installedCivilianPopulation, let library = skeletalLibrary,
+              let groundVehicle, let state = groundVehicle.world.bodyState(vehicle) else { return }
+        if installedPedestrianVehicleContact == nil {
+            installedPedestrianVehicleContact = NativePedestrianVehicleContact(world: groundVehicle.world)
+        }
+        let pedestrians = population.walkers.compactMap { walker -> NativePedestrianVehicleContact.Pedestrian? in
+            guard walker.health > 0, !walker.isDown,
+                  let model = pedModels[String(walker.model)], installedActors[model] != nil else { return nil }
+            return .init(id: walker.id, feet: walker.feet)
+        }
+        let hits = installedPedestrianVehicleContact?.impacts(body: vehicle, chassis: groundVehicle.chassisColliders,
+                                                             pedestrians: pedestrians) ?? []
+        let source = SIMD3<Double>(SwiftRapierWorld.rapierToGTA(state.position))
+        for hit in hits {
+            let damage = min(100, (hit.speed - 2) * 8)
+            _ = population.receiveDamage(id: hit.id, from: source, damage: damage, at: installedPopulationSeconds,
+                                         vehicleImpact: true, duration: library.duration(of:))
+        }
     }
     func presentLocalShot(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input,left:Bool,beforePellets:()->Void) {
         let kinds=Set(frame.pellets.map(\.kind))
@@ -5676,6 +5702,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     func advanceAmbientPedestrians(at time:Double,active:Bool) {
         if let civilians = installedCivilianPopulation, let collision = installedSectionCollision {
             if installedOffline && !active { return }
+            if !driving { installedPedestrianVehicleContact = nil }
             let vehicles = (groundVehicle?.otherColliders ?? []).union(groundVehicle?.chassisColliders ?? [])
                 .union(ambientTrafficBodies?.colliders ?? [])
             var excluded = vehicles
@@ -5708,7 +5735,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 ambientBodies = NativeAmbientPedestrianBodies(world: world)
             }
             let actors = civilians.walkers.compactMap { walker -> (id: UInt64, feet: SIMD3<Double>)? in
-                guard walker.health > 0, let name = pedModels[String(walker.model)], installedActors[name] != nil else { return nil }
+                guard walker.health > 0, !walker.isDown,
+                      let name = pedModels[String(walker.model)], installedActors[name] != nil else { return nil }
                 return (walker.id, walker.feet)
             }
             ambientBodies?.synchronizeInstalled(actors, near: position, enabled: active && !driving)

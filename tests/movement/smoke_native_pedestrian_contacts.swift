@@ -46,5 +46,33 @@ import simd
         bodies.removeAll()
         precondition(world.step() && contact(at: moved).isEmpty)
         print("PASS offline Rapier pedestrian contact, motion, removal and hosted generation replacement")
+
+        testVehicleContact()
+    }
+
+    static func testVehicleContact() {
+        let world = SwiftRapierWorld(gravity: .zero)!
+        let probe = NativePedestrianVehicleContact(world: world)!
+        let body = world.addBody(kind: .dynamic, position: SIMD3(0, 0.6, 0))!
+        let hull = world.addBox(halfExtents: SIMD3(1, 0.45, 0.7), body: body)!
+        let pedestrian = NativePedestrianVehicleContact.Pedestrian(id: 1, feet: SIMD3(1.16, 0, 0))
+        func impact(_ speed: Float, pedestrians: [NativePedestrianVehicleContact.Pedestrian]) -> [NativePedestrianVehicleContact.Impact] {
+            var state = world.bodyState(body)!
+            state.position = SIMD3(0, 0.6, 0)
+            state.linearVelocity = SIMD3(speed, 0, 0)
+            precondition(world.setBodyState(state, for: body))
+            precondition(world.step())
+            return probe.impacts(body: body, chassis: [hull], pedestrians: pedestrians)
+        }
+        precondition(impact(-3, pedestrians: [pedestrian]).isEmpty)
+        precondition(impact(1, pedestrians: [pedestrian]).isEmpty)
+        precondition(probe.impacts(body: body, chassis: [], pedestrians: [pedestrian]).isEmpty)
+        let hits = impact(8, pedestrians: [pedestrian])
+        precondition(hits.count == 1 && hits[0].id == 1 && abs(hits[0].speed - 8) < 0.01)
+        precondition(impact(8, pedestrians: [pedestrian]).isEmpty, "A sustained overlap counted as a second hit")
+        precondition(impact(8, pedestrians: []).isEmpty)
+        precondition(impact(8, pedestrians: [pedestrian]).count == 1, "Contact after separation was ignored")
+        precondition(abs(world.bodyState(body)!.linearVelocity.x - 8) < 0.01, "The observation capsule imparted an impulse")
+        print("PASS actual hull contact, closing speed, separation and no probe impulse")
     }
 }
