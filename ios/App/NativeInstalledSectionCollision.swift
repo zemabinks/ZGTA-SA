@@ -490,6 +490,13 @@ final class NativeInstalledSectionCollision {
               abs(feet.z) <= NativeRenderWareCollisionWorld.Limits().coordinateMagnitude else { return nil }
         if containsMappedPosition(feet) {
             if let floor = restoredFeet(near: feet, excluding: excluding) {
+                // Spawn/save recovery tolerates a small gap. A server may place
+                // the actor intentionally above the floor, even within that gap.
+                let contactTolerance = 4 * max(floor.z.ulp, feet.z.ulp)
+                if !ground && feet.z - floor.z > contactTolerance {
+                    guard hasClearance(feet, excluding: excluding) else { return nil }
+                    return .init(feet: feet, recovery: .ground(floor), grounded: false)
+                }
                 return .init(feet: floor, recovery: .ground(floor), grounded: true)
             }
             if let floor = floorBelow(feet, excluding: excluding) {

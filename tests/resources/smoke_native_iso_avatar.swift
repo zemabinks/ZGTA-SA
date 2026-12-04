@@ -965,6 +965,15 @@ import simd
                   !streaming.containsMappedPosition((firstCell.center + central.center) * 0.5) else {
                 throw Failure.check("Disconnected original exterior failed the streamed spawn or admitted the unmapped gap")
             }
+            for height: Float in [0.02, 0.125, 0.33] {
+                let target = ground + SIMD3(0, 0, height)
+                guard let exact = streaming.networkPlacement(at: target, excluding: []),
+                      !exact.grounded, exact.feet == target, simd_distance(exact.recovery.point, ground) < 0.001,
+                      let snapped = streaming.networkPlacement(at: target, excluding: [], ground: true),
+                      snapped.grounded, simd_distance(snapped.feet, ground) < 0.001 else {
+                    throw Failure.check("A low airborne server correction snapped or lost its original floor")
+                }
+            }
             let sea = SIMD3<Float>(5500, -4700, -1.7)
             guard !streaming.containsMappedPosition(sea),
                   streaming.networkPlacement(at: sea, excluding: []) == nil,

@@ -1462,22 +1462,23 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             throw NativeRenderWareCollisionWorld.Failure.invalid("install a map section with original collision first")
         }
         let excluded: Set<UInt64> = [character.queries.walker, character.queries.probe]
-        if usesInstalledGameplay, let destination = serverFeet ?? saved?.feet,
-           collision.containsMappedPosition(destination) {
+        if let destination = serverFeet ?? saved?.feet, collision.containsMappedPosition(destination) {
             try collision.stream(near: destination, retaining: installedSection?.startingPoint, force: true)
         }
         let restoredFeet = saved.flatMap { collision.restoredFeet(near: $0.feet, excluding: excluded) }
-        let spawn: SIMD3<Float>
+        let placement: NativeInstalledSectionCollision.NetworkPlacement
         if let serverFeet {
-            let support = ground ? collision.networkPlacement(at: serverFeet, excluding: excluded, ground: true)?.feet
-                : collision.restoredFeet(near: serverFeet, excluding: excluded)
-            guard let supported = support else {
-                throw NativeRenderWareCollisionWorld.Failure.invalid("the server placed you outside the supported ground in your installed streets")
+            let water = !ground && installedSection?.activeRoom == nil
+                ? installedSection?.exteriorSurface(at: serverFeet, collision: collision)?.height : nil
+            guard let resolved = collision.networkPlacement(at: serverFeet, excluding: excluded, ground: ground, waterLevel: water) else {
+                throw NativeRenderWareCollisionWorld.Failure.invalid("the server placed you outside the supported area in your installed streets")
             }
-            spawn = supported
+            placement = resolved
         } else {
-            spawn = try restoredFeet ?? collision.walkingSpawn(excluding: excluded)
+            let feet = try restoredFeet ?? collision.walkingSpawn(excluding: excluded)
+            placement = .init(feet: feet, recovery: .ground(feet), grounded: true)
         }
+        let spawn = placement.feet
         let restored = serverFeet == nil && restoredFeet != nil ? saved : nil
         restoredInstalledWalkResume = restored != nil
         teleport(x: spawn.x, y: spawn.y, z: spawn.z, direction: serverHeading ?? restored?.facing ?? 0)
@@ -1486,9 +1487,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             heading = gameCamera.heading
             cameraPitch = gameCamera.pitch
         }
-        character.reset(feet: spawn, grounded: true)
+        character.reset(feet: spawn, grounded: placement.grounded)
         characterActive = true
-        installedRecovery = .ground(spawn)
+        installedRecovery = placement.recovery
         view.enableSetNeedsDisplay = false
         view.isPaused = false
         return spawn

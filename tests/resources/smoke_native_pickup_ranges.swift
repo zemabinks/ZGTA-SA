@@ -11,6 +11,8 @@ import Foundation
         precondition(marker == "original pickup ranges\n")
         let file = root.appendingPathComponent(NativeISORegionInstallation.receiptName)
         if args.count == 3 {
+            precondition(NativeISOGeographicSection.hasOlderInstalledCharacterCatalog(in: root),
+                         "Game Files hid the original gameplay update")
             let iso = URL(fileURLWithPath: args[2])
             let store = NativeResourceStore(root: root)
             func update() throws {
@@ -27,6 +29,8 @@ import Foundation
             let repeated = try stamp()
             precondition(installed == repeated, "A repeated update rewrote the world")
         }
+        precondition(!NativeISOGeographicSection.hasOlderInstalledCharacterCatalog(in: root),
+                     "Game Files still offers the applied original gameplay update")
         let input = try FileHandle(forReadingFrom: file)
         defer { try? input.close() }
         let size = try input.seekToEnd()

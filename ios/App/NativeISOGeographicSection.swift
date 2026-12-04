@@ -826,7 +826,8 @@ enum NativeISOGeographicSection {
             let value = try JSONDecoder().decode(Index.self, from: primaryIndex(file, length: info.st_size))
             guard value.schema == 4, value.sectorPacks?.isEmpty == false, let catalog = value.pedestrianCatalog else { return false }
             let missingMelee = !NativeISOWeaponModels.requiredModelIDs.isSubset(of: Set(value.weapons?.models.map(\.id) ?? []))
-            return (value.vehicleCatalog != nil && value.vehicleCatalog?.displayNames?.isEmpty != false) ||
+            let needsPickupScan = value.weapons.map { !$0.models.isEmpty && $0.pickupDrawDistances == nil } ?? false
+            return needsPickupScan || (value.vehicleCatalog != nil && value.vehicleCatalog?.displayNames?.isEmpty != false) ||
                 value.originalParticles == nil || value.avatarActivityRevision != NativeISOAvatarInstallation.currentActivityRevision ||
                 value.population?.needsFreeRoamDeclarations != false || missingMelee || value.weapons?.configuration == nil || value.weapons?.unarmedMelee == nil || catalog.sourceRevision == nil ||
                 (catalog.sourceRevision == NativeISOAvatarInstallation.PedestrianCatalog.currentRevision && (catalog.headingRates == nil || catalog.types?.femaleActivity == nil))
