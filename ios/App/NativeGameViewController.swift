@@ -926,11 +926,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     sounds = NativeISOGeographicSection.updatedEngineSounds(for:region.installedVehicleSFX,in:store.root)
                 }
                 progress("Preparing nearby scenery and character models…")
-                var personalModels = NativePersonalModLibrary.OfflineModels.empty
+                var personalResources = NativePersonalModLibrary.OfflineResources.empty
                 if usePersonalScenery {
                     do {
                         let library = NativePersonalModLibrary(root: NativeResourceProfile.current.root(.personalMods))
-                        personalModels = try library.offlineModels()
+                        personalResources = try library.offlineResources()
                     } catch {
                         let issue = "Could not read the offline mod profile. Using installed scenery."
                         warning = [warning, issue].compactMap { $0 }.joined(separator: "\n")
@@ -938,7 +938,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 }
                 let section = try NativeInstalledWorldSection(region: region, device: device, streaming: true,
                     interiors: interiors, updatedEngineSounds: sounds, deferExteriorUpload: true,
-                    personalModels: personalModels, cancellation: operation)
+                    personalResources: personalResources, cancellation: operation)
                 try operation.check()
                 let avatar = try NativeInstalledWalkAvatar(source: actor, device: device, cancellation: operation)
                 return (section, avatar, warning)

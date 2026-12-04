@@ -56,6 +56,11 @@ def fixtures(folder):
     with zipfile.ZipFile(folder / "Wrong Texture.zip", "w") as archive:
         archive.writestr("marker.dff", model(b"missing_texture"))
         archive.writestr("marker.txd", texture)
+    with zipfile.ZipFile(folder / "Texture Only.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+        alpha = bytes([12, 210, 230, 120]) * 4
+        archive.writestr("ModLoader/Scenery/Extra.TXD", txd([native(texture_name.upper(), 21, 2, 2, [alpha])]))
+    with zipfile.ZipFile(folder / "Malformed Texture.zip", "w") as archive:
+        archive.writestr("extra.txd", b"invalid")
     with zipfile.ZipFile(folder / "Stored.zip", "w", zipfile.ZIP_STORED) as archive:
         archive.writestr("models/marker.dff", mesh)
         archive.writestr("models/marker.txd", texture)

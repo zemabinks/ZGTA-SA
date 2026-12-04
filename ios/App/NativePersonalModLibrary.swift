@@ -15,10 +15,15 @@ final class NativePersonalModLibrary {
         let path: String
         let model, dictionary: Member
 
-        var targetName: String {
-            let filename = path.split(separator: "/").last ?? ""
-            return String(filename.dropLast(4)).lowercased()
-        }
+        var targetName: String { NativePersonalModLibrary.basename(path) }
+    }
+
+    struct TextureOverride: Codable {
+        let id: UUID
+        let path: String
+        let dictionary: Member
+
+        var targetName: String { NativePersonalModLibrary.basename(path) }
     }
 
     struct Package: Codable {
@@ -27,8 +32,12 @@ final class NativePersonalModLibrary {
         let name: String
         let pairs: [Pair]
         let skippedFiles: Int
+        // Existing catalogues predate standalone dictionaries.
+        fileprivate var textureOverrides: [TextureOverride]? = nil
+        var dictionaries: [TextureOverride] { textureOverrides ?? [] }
         var byteCount: Int {
             pairs.reduce(0) { $0 + $1.model.byteCount + $1.dictionary.byteCount }
+                + dictionaries.reduce(0) { $0 + $1.dictionary.byteCount }
         }
     }
 
@@ -48,19 +57,36 @@ final class NativePersonalModLibrary {
 
     /// One immutable selection per world session. Inactive and ambiguous
     /// entries never reach the world renderer.
-    struct OfflineModels {
+    struct TextureSource {
+        fileprivate let folder: URL
+        fileprivate let resource: TextureOverride
+        var id: UUID { resource.id }
+
+        func textures() throws -> [String: NativeRenderWareTXD.Texture] {
+            try NativePersonalModLibrary.checkFolder(folder)
+            let data = try NativePersonalModLibrary.readMember(resource.dictionary,
+                at: NativePersonalModLibrary.memberURL(resource.id, "txd", in: folder))
+            return try NativePersonalModLibrary.readTextures(data)
+        }
+    }
+
+    struct OfflineResources {
         private let models: [String: ModelSource]
+        private let textures: [String: TextureSource]
         let conflicts: Set<String>
 
-        static let empty = OfflineModels(models: [:], conflicts: [])
-        var isEmpty: Bool { models.isEmpty }
+        static let empty = OfflineResources(models: [:], textures: [:], conflicts: [])
 
-        fileprivate init(models: [String: ModelSource], conflicts: Set<String>) {
+        fileprivate init(models: [String: ModelSource], textures: [String: TextureSource], conflicts: Set<String>) {
             self.models = models
+            self.textures = textures
             self.conflicts = conflicts
         }
 
         func source(named name: String) -> ModelSource? { models[name.lowercased()] }
+        func textureSource(for path: String) -> TextureSource? { textures[NativePersonalModLibrary.basename(path)] }
+        var hasModels: Bool { !models.isEmpty }
+        var hasTextures: Bool { !textures.isEmpty }
     }
 
     enum Failure: LocalizedError {
@@ -68,7 +94,7 @@ final class NativePersonalModLibrary {
 
         var errorDescription: String? {
             switch self {
-            case .noPairs: return "Include a static DFF and its same-named TXD in the same folder."
+            case .noPairs: return "Include a TXD, or a static DFF with its same-named TXD in the same folder."
             case .missingPackage: return "That package is no longer installed."
             case .damaged: return "The mod library could not verify an installed file or its catalogue."
             case .libraryLimit: return "This import exceeds the mod library’s package or storage limit."
@@ -132,8 +158,8 @@ final class NativePersonalModLibrary {
         try write(catalogue)
     }
 
-    func offlineModels() throws -> OfflineModels {
-        try offlineModels(in: readCatalogue())
+    func offlineResources() throws -> OfflineResources {
+        try offlineResources(in: readCatalogue())
     }
 
     struct Overview {
@@ -145,13 +171,14 @@ final class NativePersonalModLibrary {
     func overview() throws -> Overview {
         try prepare()
         let catalogue = try readCatalogue()
-        return Overview(packages: catalogue.packages, offline: catalogue.offline ?? .init(), conflicts: offlineModels(in: catalogue).conflicts)
+        return Overview(packages: catalogue.packages, offline: catalogue.offline ?? .init(), conflicts: offlineResources(in: catalogue).conflicts)
     }
 
-    private func offlineModels(in catalogue: Catalogue) -> OfflineModels {
+    private func offlineResources(in catalogue: Catalogue) -> OfflineResources {
         guard let profile = catalogue.offline, !profile.safeMode else { return .empty }
         let packages = Dictionary(uniqueKeysWithValues: catalogue.packages.map { ($0.id, $0) })
         var models: [String: ModelSource] = [:]
+        var textures: [String: TextureSource] = [:]
         var conflicts: Set<String> = []
         for id in profile.priority {
             guard let package = packages[id] else { continue }
@@ -162,8 +189,15 @@ final class NativePersonalModLibrary {
                 }
                 models[name] = ModelSource(folder: folder(package.generation), pair: pairs[0])
             }
+            for (name, dictionaries) in Dictionary(grouping: package.dictionaries, by: \.targetName) {
+                guard dictionaries.count == 1, textures[name] == nil else {
+                    conflicts.insert(name + ".txd")
+                    continue
+                }
+                textures[name] = TextureSource(folder: folder(package.generation), resource: dictionaries[0])
+            }
         }
-        return OfflineModels(models: models, conflicts: conflicts)
+        return OfflineResources(models: models, textures: textures, conflicts: conflicts)
     }
 
     @discardableResult
@@ -184,9 +218,15 @@ final class NativePersonalModLibrary {
             guard let dictionary = entries[String(model.path.dropLast(4)) + ".txd"] else { return nil }
             return (model, dictionary)
         }
-        guard !pairs.isEmpty else { throw Failure.noPairs }
-        guard pairs.count <= Self.maximumPairs else { throw Failure.libraryLimit }
-        let total = pairs.reduce(0) { $0 + $1.0.size + $1.1.size }
+        let pairedTXDs = Set(pairs.map { $0.1.path })
+        let dictionaries = candidates.filter {
+            $0.path.hasSuffix(".txd") && !Self.basename($0.path).isEmpty && !pairedTXDs.contains($0.path)
+        }
+            .sorted { $0.path < $1.path }
+        let resourceCount = pairs.count + dictionaries.count
+        guard resourceCount > 0 else { throw Failure.noPairs }
+        guard resourceCount <= Self.maximumPairs else { throw Failure.libraryLimit }
+        let total = pairs.reduce(0) { $0 + $1.0.size + $1.1.size } + dictionaries.reduce(0) { $0 + $1.size }
         let remaining = Self.maximumLibraryBytes - catalogue.packages.reduce(0) { $0 + $1.byteCount } + (old?.byteCount ?? 0)
         guard total <= remaining else { throw Failure.libraryLimit }
 
@@ -196,7 +236,7 @@ final class NativePersonalModLibrary {
         var saved = false
         defer { if !saved { try? files.removeItem(at: folder) } }
         var records: [Pair] = []
-        progress(0, pairs.count)
+        progress(0, resourceCount)
         for (index, pair) in pairs.enumerated() {
             if isCancelled() { throw Failure.cancelled }
             let model = try zip.contents(of: pair.0)
@@ -208,12 +248,24 @@ final class NativePersonalModLibrary {
             try model.write(to: Self.memberURL(pairID, "dff", in: folder), options: .withoutOverwriting)
             try dictionary.write(to: Self.memberURL(pairID, "txd", in: folder), options: .withoutOverwriting)
             records.append(record)
-            progress(index + 1, pairs.count)
+            progress(index + 1, resourceCount)
+        }
+        var textureRecords: [TextureOverride] = []
+        for (index, entry) in dictionaries.enumerated() {
+            if isCancelled() { throw Failure.cancelled }
+            let data = try zip.contents(of: entry)
+            do { _ = try Self.readTextures(data) }
+            catch { throw Failure.incompatible(entry.path, error.localizedDescription) }
+            let resource = TextureOverride(id: UUID(), path: entry.path, dictionary: Self.record(data))
+            try data.write(to: Self.memberURL(resource.id, "txd", in: folder), options: .withoutOverwriting)
+            textureRecords.append(resource)
+            progress(pairs.count + index + 1, resourceCount)
         }
         if isCancelled() { throw Failure.cancelled }
         let name = String(source.deletingPathExtension().lastPathComponent.prefix(160))
         let package = Package(id: id ?? UUID(), generation: generation, name: name, pairs: records,
-                              skippedFiles: candidates.count - pairs.count * 2)
+                              skippedFiles: candidates.count - pairs.count * 2 - dictionaries.count,
+                              textureOverrides: textureRecords.isEmpty ? nil : textureRecords)
         if let oldIndex { catalogue.packages[oldIndex] = package }
         else { catalogue.packages.append(package) }
         try write(catalogue)
@@ -238,11 +290,29 @@ final class NativePersonalModLibrary {
     }
 
     private static func readModel(_ pair: Pair, in folder: URL) throws -> NativeRenderWareModel.Plan {
-        let values = try folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-        guard values.isDirectory == true, values.isSymbolicLink != true else { throw Failure.damaged }
+        try checkFolder(folder)
         let model = try readMember(pair.model, at: memberURL(pair.id, "dff", in: folder))
         let dictionary = try readMember(pair.dictionary, at: memberURL(pair.id, "txd", in: folder))
         return try Self.prepareModel(model, dictionary)
+    }
+
+    private static func readTextures(_ bytes: Data) throws -> [String: NativeRenderWareTXD.Texture] {
+        var limits = NativeRenderWareTXD.Limits.default
+        limits.maximumDecodedBytes = 32 * 1024 * 1024
+        let dictionary = try NativeRenderWareTXD.decode(bytes, limits: limits)
+        guard !dictionary.textures.isEmpty, dictionary.textures.allSatisfy({ $0.mipLevels.first?.rgba8 != nil }) else {
+            throw NativeRenderWareModel.Failure.unsupported("the texture dictionary requires textures that cannot be loaded")
+        }
+        return Dictionary(uniqueKeysWithValues: dictionary.textures.map { ($0.lookupName, $0) })
+    }
+
+    private static func checkFolder(_ folder: URL) throws {
+        let values = try folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard values.isDirectory == true, values.isSymbolicLink != true else { throw Failure.damaged }
+    }
+
+    private static func basename(_ path: String) -> String {
+        String((path.split(separator: "/").last ?? "").dropLast(4)).lowercased()
     }
 
     private static func prepareModel(_ model: Data, _ dictionary: Data) throws -> NativeRenderWareModel.Plan {
@@ -318,16 +388,17 @@ final class NativePersonalModLibrary {
                   priority.isSubset(of: Set(catalogue.packages.map(\.id))) else { throw Failure.damaged }
         }
         for package in catalogue.packages {
-            guard (1...Self.maximumPairs).contains(package.pairs.count), package.name.count <= 160,
+            let ids = package.pairs.map(\.id) + package.dictionaries.map(\.id)
+            let paths = package.pairs.map(\.path) + package.dictionaries.map(\.path)
+            guard (1...Self.maximumPairs).contains(ids.count), package.name.count <= 160,
                   (0...4096).contains(package.skippedFiles),
-                  Set(package.pairs.map(\.id)).count == package.pairs.count,
-                  Set(package.pairs.map(\.path)).count == package.pairs.count else { throw Failure.damaged }
-            for pair in package.pairs {
-                guard pair.path.utf8.count <= 4096,
-                      [pair.model, pair.dictionary].allSatisfy({
-                          (1...NativeModZIP.maximumMemberSize).contains($0.byteCount) && $0.sha256.count == 32
-                      }) else { throw Failure.damaged }
-            }
+                  Set(ids).count == ids.count, Set(paths).count == paths.count,
+                  paths.allSatisfy({ $0.utf8.count <= 4096 }),
+                  package.pairs.allSatisfy({ $0.path.hasSuffix(".dff") }),
+                  package.dictionaries.allSatisfy({ $0.path.hasSuffix(".txd") && !$0.targetName.isEmpty }) else { throw Failure.damaged }
+            let members = package.pairs.flatMap { [$0.model, $0.dictionary] } + package.dictionaries.map(\.dictionary)
+            guard members.allSatisfy({ (1...NativeModZIP.maximumMemberSize).contains($0.byteCount) && $0.sha256.count == 32 })
+            else { throw Failure.damaged }
         }
         guard catalogue.packages.reduce(0, { $0 + $1.byteCount }) <= Self.maximumLibraryBytes else { throw Failure.damaged }
         return catalogue

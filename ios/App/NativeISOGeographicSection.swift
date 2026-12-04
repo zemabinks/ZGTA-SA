@@ -3563,7 +3563,7 @@ enum NativeISOGeographicSection {
             }
             if let dictionary = dictionaryPage(for: m.dictionaryID) {
                 guard let bounds else { throw fail("Missing original model bounds.") }
-                modelPages[m.id] = .init(dictionary: dictionary, clump: sharedClump, bounds: bounds)
+                modelPages[m.id] = .init(dictionary: dictionary, texturePath: texturePath, clump: sharedClump, bounds: bounds)
             } else {
                 guard let plan else { throw fail("Missing original model payload.") }
                 models[m.id] = plan

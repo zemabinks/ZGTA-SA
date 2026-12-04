@@ -9,6 +9,13 @@ a package in the world, open it and choose **Enable in offline play**. The next
 offline session matches compatible static scenery by model filename. It uses
 the original placement, collision and level-of-detail rules.
 
+Standalone TXDs in the same archive can recolor compatible installed scenery.
+Name each TXD after the original scenery dictionary. Only matching material
+textures are replaced, so a ZIP can contain a partial dictionary. The original
+mesh, placement, collision and material sampling are retained. The change
+applies to paged scenery in offline play. Separately stored distant proxies
+and supplemental dictionaries keep their installed textures.
+
 Import starts with a package disabled. Where several active packages target
 the same scenery, the highest-priority package with a unique match wins. Open
 a package and choose **Move to highest priority** to change the order. The
@@ -17,7 +24,7 @@ the saved order. Multiplayer uses its own resource pipeline.
 
 | Area | Current boundary | Remaining |
 | --- | --- | --- |
-| DFF/TXD | Files import validates same-folder pairs and their texture dependencies. Static pairs use the native mesh and texture decoders. Matching offline scenery uses a separate GPU texture namespace. Missing, oversized or damaged replacements fall back to installed scenery. | Shared dictionaries across folders, animated models, vehicle and character replacements, and new placements. |
+| DFF/TXD | Files import validates static pairs and standalone dictionaries. Offline scenery supports full static model replacements and named raster overrides. Modified rasters use a separate GPU cache. Missing, oversized or damaged replacements fall back to installed scenery. | Shared dictionaries across folders, texture overrides for distant proxy models, animated model replacements, vehicle and character replacements, and new placements. |
 | COL, IDE/IPL, IMG and IFP | Existing native readers support selected original world, collision and animation paths. | Connect compatible mod resources to the corresponding runtime systems and verify actual modified gameplay. |
 | Audio and configuration | Original installation has selected audio, handling and environment readers. | Validated per-profile overrides and compatible mod-pack layouts. |
 | Standard server downloads | Build 455 on iPhone 12 Pro joined the owned open.mp 0.3.DL server and visibly switched authored models across worlds 1 → 2 → 1. The Mac native client also exercised eviction under a one-world cache limit. | Larger servers, broader custom resource support and complete profile switching. |
@@ -39,8 +46,8 @@ removing an override must reveal the previous compatible resource without
 rewriting the base. This general resolver is still implementation work.
 
 The ZIP reader bounds archive paths, file counts, expansion sizes and resource
-budgets. It installs verified model pairs and skips other ZIP members.
-Replacement commits after every selected pair passes validation. Shared physics,
+budgets. It installs verified model pairs and standalone TXDs, and skips other ZIP members.
+Replacement commits after every selected resource passes validation. Shared physics,
 collision, damage, movement and visibility changes must follow server rules.
 Personal visual overrides must not silently replace server-required resources.
 

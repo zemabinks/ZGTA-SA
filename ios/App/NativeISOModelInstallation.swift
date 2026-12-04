@@ -219,6 +219,7 @@ enum NativeISOModelInstallation {
         }
 
         let dictionary: DictionaryPage
+        let texturePath: String
         let clump: SharedClump?
         let bounds: NativeRenderWareModel.Bounds
 

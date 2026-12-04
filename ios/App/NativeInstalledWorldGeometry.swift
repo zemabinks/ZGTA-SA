@@ -99,6 +99,7 @@ final class NativeInstalledWorldGeometry {
         var transparent: [Draw] = []
         var trafficSignals: [TrafficSignal] = []
         var replacements: [Int: AppliedReplacement] = [:]
+        var textureOverlays: [Int: AppliedTextures] = [:]
         var replacementPlacementBounds: [Int: NativeRenderWareModel.Bounds] = [:]
     }
 
@@ -111,11 +112,18 @@ final class NativeInstalledWorldGeometry {
         let bounds: NativeRenderWareModel.Bounds
         let bytes: Int
     }
+
+    private struct AppliedTextures {
+        let source: UUID
+        let bytesByName: [String: Int]
+    }
+
     private let placements: [Placement]
     private let sectors: NativeInstalledSectorIndex
     private let lodPages: [Int: NativeISOLODInstallation.MeshPage]
     private let textureIDs: [Int: String]
     private let replacements: [Int: Replacement]
+    private let personalResources: NativePersonalModLibrary.OfflineResources
     private static let replacementBudget = 48 * 1024 * 1024
     let lodPlacementCount: Int
     private let streaming: Bool
@@ -155,7 +163,7 @@ final class NativeInstalledWorldGeometry {
 
     init(region: NativeISORegionInstallation.Region, device: MTLDevice, pipelines: NativeRenderWareModel.Pipelines,
          streaming: Bool, deferInitialUpload: Bool = false,
-         personalModels: NativePersonalModLibrary.OfflineModels = .empty,
+         personalResources: NativePersonalModLibrary.OfflineResources = .empty,
          cancellation: NativeISOExtraction.Cancellation? = nil) throws {
         try cancellation?.check()
         self.region = region
@@ -199,18 +207,19 @@ final class NativeInstalledWorldGeometry {
         for row in region.instances { try append(row) }
         totalModelCount = localBounds.count
         var replacements: [Int: Replacement] = [:]
-        if !personalModels.isEmpty {
+        if personalResources.hasModels {
             let proxyModels = Set(region.lodBySource.values.map(\.modelID))
             var seen = Set<Int>()
             for row in region.instances where seen.insert(row.modelID).inserted {
                 let id = row.modelID
                 guard !proxyModels.contains(id), !region.tagModelIDs.contains(id), region.rigidAnimations[id] == nil,
                       let name = row.modelName?.lowercased(), !TrafficSignal.models.contains(name),
-                      let bounds = localBounds[id], let source = personalModels.source(named: name) else { continue }
+                      let bounds = localBounds[id], let source = personalResources.source(named: name) else { continue }
                 replacements[id] = Replacement(source: source, originalBounds: bounds)
             }
         }
         self.replacements = replacements
+        self.personalResources = personalResources
         if streaming {
             var geometryIDs = region.geometryIDs
             func appendDistant(_ asset: NativeISOLODInstallation.Asset, children: [NearDetail]) throws -> Int {
@@ -285,6 +294,7 @@ final class NativeInstalledWorldGeometry {
             let initial = focus.map { Self.select(placements, sectors: sectors, near: $0, resident: []) } ?? Set(placements.indices)
             scene = try Self.prepare(initial, reusing: Scene(), placements: placements, region: region,
                                      lodPages: lodPages, textureIDs: textureIDs, replacements: replacements,
+                                     personalResources: personalResources,
                                      device: device, cancellation: cancellation)
             lastFocus = focus
             sceneFocus = focus
@@ -303,6 +313,7 @@ final class NativeInstalledWorldGeometry {
     private static func prepare(_ indices: Set<Int>, reusing previous: Scene,
                                 placements: [Placement], region: NativeISORegionInstallation.Region, lodPages: [Int: NativeISOLODInstallation.MeshPage],
                                 textureIDs: [Int: String], replacements: [Int: Replacement],
+                                personalResources: NativePersonalModLibrary.OfflineResources,
                                 device: MTLDevice, cancellation: NativeISOExtraction.Cancellation? = nil) throws -> Scene {
         try cancellation?.check()
         var next = Scene(indices: indices)
@@ -310,16 +321,30 @@ final class NativeInstalledWorldGeometry {
         next.models = previous.models.filter { required.contains($0.key) }
         next.distantAnimations = previous.distantAnimations.filter { required.contains($0.key) }
         next.replacements = previous.replacements.filter { required.contains($0.key) }
+        next.textureOverlays = previous.textureOverlays.filter { required.contains($0.key) }
         var replacementBytes = next.replacements.values.reduce(0) { $0 + $1.bytes }
+        var residentOverrides: [UUID: [String: Int]] = [:]
+        for overlay in next.textureOverlays.values {
+            residentOverrides[overlay.source, default: [:]].merge(overlay.bytesByName) { first, _ in first }
+        }
+        replacementBytes += residentOverrides.values.reduce(0) { $0 + $1.values.reduce(0, +) }
         var dictionaries: [String: [String: MTLTexture]] = [:]
-        func remember(_ model: NativeRenderWareModel.Uploaded, id: Int) {
-            guard let digest = textureIDs[id] else { return }
+        var personalTextures: [UUID: [String: MTLTexture]] = [:]
+        func remember(_ model: NativeRenderWareModel.Uploaded, id: Int, overlay: AppliedTextures?) {
             for (source, texture) in zip(model.plan.textures, model.textures) {
-                dictionaries[digest, default: [:]][source.lookupName] = texture
+                let name = source.lookupName
+                if let overlay, overlay.bytesByName[name] != nil {
+                    personalTextures[overlay.source, default: [:]][name] = texture
+                } else if let digest = textureIDs[id] {
+                    dictionaries[digest, default: [:]][name] = texture
+                }
             }
         }
-        for (id, model) in previous.models where previous.replacements[id] == nil { remember(model, id: id) }
+        for (id, model) in previous.models where previous.replacements[id] == nil {
+            remember(model, id: id, overlay: previous.textureOverlays[id])
+        }
         var dictionaryCache = NativeISOModelInstallation.DictionaryCache()
+        var decodedOverride: (id: UUID, textures: [String: NativeRenderWareTXD.Texture])?
         for index in indices.sorted() {
             try cancellation?.check()
             let row = placements[index]
@@ -335,7 +360,8 @@ final class NativeInstalledWorldGeometry {
             }
             else {
                 let plan: NativeRenderWareModel.Plan
-                if let page = region.modelPages[row.model] {
+                let originalPage = region.modelPages[row.model]
+                if let page = originalPage {
                     plan = try page.plan { try dictionaryCache.resolve(page.dictionary) }
                 } else if let page = lodPages[row.model] {
                     let prepared = try page.renderData(using: &dictionaryCache)
@@ -348,9 +374,32 @@ final class NativeInstalledWorldGeometry {
                     plan = installed
                 }
                 try cancellation?.check()
-                model = try .init(plan: plan, device: device, reusingTextures: textureIDs[row.model].flatMap { dictionaries[$0] } ?? [:])
+                let resident = textureIDs[row.model].flatMap { dictionaries[$0] } ?? [:]
+                var uploaded: NativeRenderWareModel.Uploaded?
+                if let page = originalPage, personalResources.hasTextures,
+                   let source = personalResources.textureSource(for: page.texturePath) {
+                    if decodedOverride?.id != source.id {
+                        decodedOverride = (source.id, (try? source.textures()) ?? [:])
+                    }
+                    let excluded = Set(page.dictionary.manifest.supplement?.names ?? [])
+                    if let overlay = plan.replacingRasters(decodedOverride?.textures ?? [:], excluding: excluded) {
+                        let allocated = residentOverrides[source.id] ?? [:]
+                        let bytes = overlay.bytesByName.reduce(0) { $0 + ($1.value - (allocated[$1.key] ?? 0)) }
+                        if bytes <= replacementBudget - replacementBytes {
+                            var reused = resident
+                            for name in overlay.bytesByName.keys { reused[name] = personalTextures[source.id]?[name] }
+                            uploaded = try? .init(plan: overlay.plan, device: device, reusingTextures: reused)
+                            if uploaded != nil {
+                                next.textureOverlays[row.model] = .init(source: source.id, bytesByName: overlay.bytesByName)
+                                residentOverrides[source.id, default: [:]].merge(overlay.bytesByName) { first, _ in first }
+                                replacementBytes += bytes
+                            }
+                        }
+                    }
+                }
+                model = try uploaded ?? .init(plan: plan, device: device, reusingTextures: resident)
                 next.models[row.model] = model
-                remember(model, id: row.model)
+                remember(model, id: row.model, overlay: next.textureOverlays[row.model])
             }
             let plan = model.plan
             let modified = next.replacements[row.model]
@@ -411,10 +460,11 @@ final class NativeInstalledWorldGeometry {
         }
         let operation = NativeISOExtraction.Cancellation()
         upload = operation
-        Self.uploadQueue.async { [weak self, placements, region, lodPages, textureIDs, replacements, device, previous = scene] in
+        Self.uploadQueue.async { [weak self, placements, region, lodPages, textureIDs, replacements, personalResources, device, previous = scene] in
             let result = Result {
                 try Self.prepare(wanted, reusing: previous, placements: placements, region: region,
                                  lodPages: lodPages, textureIDs: textureIDs, replacements: replacements,
+                                 personalResources: personalResources,
                                  device: device, cancellation: operation)
             }
             DispatchQueue.main.async { [weak self] in
@@ -497,6 +547,15 @@ final class NativeInstalledWorldGeometry {
             try draw.model.encode(drawIndex: draw.index, encoder: encoder, pipelines: pipelines,
                                   viewProjection: matrix, modelTransform: draw.transform, overrides: overrides, environment: environment)
             if scene.replacements[id] != nil { submittedPersonalModelIDs.insert(id) }
+            if let overlay = scene.textureOverlays[id] {
+                let plan = draw.model.plan
+                let part = plan.draws[draw.index]
+                let geometry = plan.geometries[plan.instances[part.instance].geometry]
+                let material = geometry.materials[geometry.parts[part.part].material]
+                if let texture = material.textureIndex, overlay.bytesByName[plan.textures[texture].lookupName] != nil {
+                    submittedPersonalModelIDs.insert(id)
+                }
+            }
             submitted?(draw.placement)
         }
         let frustum = NativeRenderWareModel.Frustum(matrix)

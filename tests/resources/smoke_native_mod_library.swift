@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Foundation
+import Metal
 
 @main enum ModLibraryTest {
     static func main() throws {
@@ -21,7 +22,7 @@ import Foundation
         }
         func offlinePixel() throws -> [UInt8]? {
             let reopened = NativePersonalModLibrary(root: root)
-            guard let source = try reopened.offlineModels().source(named: "MARKER") else { return nil }
+            guard let source = try reopened.offlineResources().source(named: "MARKER") else { return nil }
             let plan = try source.plan()
             return Array(plan.textures.first!.mipLevels.first!.rgba8!.prefix(4))
         }
@@ -29,7 +30,7 @@ import Foundation
         precondition(empty.isEmpty)
         var progress: [Int] = []
         let imported = try library.install(archive("Authored Models"), progress: { done, _ in progress.append(done) })
-        precondition(progress == [0, 1] && imported.pairs.count == 1 && imported.skippedFiles == 3)
+        precondition(progress == [0, 1, 2] && imported.pairs.count == 1 && imported.dictionaries.count == 1 && imported.skippedFiles == 2)
         precondition(imported.pairs[0].path == "modloader/teal grid/marker.dff")
         let first = try pixel(imported)
         precondition(first == [20, 80, 160, 255])
@@ -59,7 +60,7 @@ import Foundation
         let other = try library.install(archive("Stored"))
         precondition(other.id != replacement.id)
         try library.setOfflineEnabled(true, for: other.id)
-        let competing = try library.offlineModels()
+        let competing = try library.offlineResources()
         let preservedPriority = try offlinePixel()
         precondition(competing.conflicts == ["marker"] && preservedPriority == newPixel)
         try library.moveToHighestOfflinePriority(other.id)
@@ -88,6 +89,66 @@ import Foundation
         let finalPixel = try pixel(other)
         let base = try Data(contentsOf: baseResource)
         precondition(final.map(\.id) == [other.id] && finalPixel == first && base == sentinel)
-        print("PASS ZIP import, transactional updates, verified texture decode, offline priority, conflicts, safe mode and removal")
+
+        func textureLayer() throws -> NativePersonalModLibrary.OfflineResources {
+            try NativePersonalModLibrary(root: root).offlineResources()
+        }
+        func texturePixel(_ layer: NativePersonalModLibrary.OfflineResources) throws -> [UInt8]? {
+            let image = try layer.textureSource(for: "MODELS/EXTRA.TXD")?.textures()["teal_grid"]
+            return image?.mipLevels.first?.rgba8.map { Array($0.prefix(4)) }
+        }
+        let texturePack = try library.install(archive("Texture Only"))
+        precondition(texturePack.pairs.isEmpty && texturePack.dictionaries.count == 1)
+        let inactive = try textureLayer()
+        precondition(!inactive.hasTextures)
+        try library.setOfflineEnabled(true, for: texturePack.id)
+        try library.setOfflineEnabled(true, for: other.id)
+        let active = try textureLayer()
+        let pixels = try texturePixel(active)
+        precondition(pixels == [230, 210, 12, 120] && active.textureSource(for: "marker.txd") == nil)
+        let model = try library.model(package: other.id, pair: other.pairs[0].id)
+        let textures = try active.textureSource(for: "extra.txd")!.textures()
+        precondition(model.replacingRasters(textures, excluding: ["teal_grid"]) == nil)
+        precondition(model.replacingRasters(["unknown": textures["teal_grid"]!], excluding: []) == nil)
+        let modified = model.replacingRasters(textures, excluding: [])!
+        precondition(modified.bytesByName == ["teal_grid": 16])
+        precondition(modified.plan.geometries[0].indices == model.geometries[0].indices)
+        let original = model.geometries[0].materials[0], recolored = modified.plan.geometries[0].materials[0]
+        precondition(original.sampler == recolored.sampler && original.textureIndex == recolored.textureIndex)
+        precondition(!original.usesBlending && recolored.usesBlending)
+        let opaque = modified.plan.replacingRasters(["teal_grid": model.textures[0]], excluding: [])!
+        precondition(!opaque.plan.geometries[0].materials[0].usesBlending)
+        if let device = MTLCreateSystemDefaultDevice() {
+            let uploaded = try NativeRenderWareModel.Uploaded(plan: modified.plan, device: device)
+            var actual = [UInt8](repeating: 0, count: 16)
+            actual.withUnsafeMutableBytes {
+                uploaded.textures[0].getBytes($0.baseAddress!, bytesPerRow: 8, from: MTLRegionMake2D(0, 0, 2, 2), mipmapLevel: 0)
+            }
+            precondition(Array(actual.prefix(4)) == pixels)
+        }
+        do {
+            try library.install(archive("Malformed Texture"), replacing: texturePack.id)
+            fatalError("A malformed dictionary replaced the existing texture pack")
+        } catch NativePersonalModLibrary.Failure.incompatible {}
+        let afterBadUpdate = try texturePixel(textureLayer())
+        precondition(afterBadUpdate == pixels)
+        let fallback = try library.install(archive("Authored Models"))
+        try library.setOfflineEnabled(true, for: fallback.id)
+        let textureConflict = try textureLayer()
+        precondition(textureConflict.conflicts == ["extra.txd", "marker"])
+        try library.moveToHighestOfflinePriority(fallback.id)
+        let lowerPixels = try texturePixel(textureLayer())
+        precondition(lowerPixels == first)
+        try library.setOfflineSafeMode(true)
+        let safeTextures = try textureLayer()
+        precondition(!safeTextures.hasModels && !safeTextures.hasTextures)
+        try library.setOfflineSafeMode(false)
+        try library.remove(fallback.id)
+        let restoredTexture = try texturePixel(textureLayer())
+        precondition(restoredTexture == pixels)
+        try library.remove(texturePack.id)
+        let removedTexture = try texturePixel(textureLayer())
+        precondition(removedTexture == nil)
+        print("PASS verified ZIP model and texture import, priority, safe mode, texture alpha and transactional removal")
     }
 }

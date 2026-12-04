@@ -54,7 +54,7 @@ enum NativeRenderWareModel {
         let source: NativeRenderWareDFF.Material
         let textureIndex: Int?
         let sampler: Sampler
-        let usesBlending: Bool
+        var usesBlending: Bool
         /// Geometry MODULATE controls the source color. Explicit server draw
         /// overrides remain independently meaningful even without that flag.
         var modulatesMaterial: Bool = true
@@ -71,7 +71,7 @@ enum NativeRenderWareModel {
         let textureCoordinates: [[SIMD2<Float>]]
         let indices: [UInt32]
         let parts: [Part]
-        let materials: [Material]
+        var materials: [Material]
         var lights: [NativeRenderWareDFF.Light] = []
     }
     struct Instance {
@@ -94,6 +94,44 @@ enum NativeRenderWareModel {
         let textureByteCount: Int
         /// Resource completeness only, not original-engine visual parity.
         var isComplete: Bool { diagnostics.isEmpty && !draws.isEmpty }
+
+        /// Preserve texture bindings, model geometry and sampler behavior.
+        /// Only rasters already referenced by this model may be replaced.
+        func replacingRasters(_ replacements: [String: NativeRenderWareTXD.Texture], excluding: Set<String>)
+            -> (plan: Plan, bytesByName: [String: Int])? {
+            var bytesByName: [String: Int] = [:]
+            var alphaChanges: Set<Int> = []
+            var total = textureByteCount
+            var rasters = textures
+            for (index, original) in textures.enumerated() {
+                let name = original.lookupName
+                guard !excluding.contains(name), let replacement = replacements[name] else { continue }
+                let count = replacement.mipLevels.reduce(0) { $0 + ($1.rgba8?.count ?? 0) }
+                total += count - original.mipLevels.reduce(0) { $0 + ($1.rgba8?.count ?? 0) }
+                bytesByName[name] = count
+                if original.containsTransparentPixels != replacement.containsTransparentPixels { alphaChanges.insert(index) }
+                rasters[index] = .init(name: original.name, maskName: original.maskName, filterAddressing: original.filterAddressing,
+                                       rasterFormat: replacement.rasterFormat, d3dFormat: replacement.d3dFormat,
+                                       depth: replacement.depth, nativeFlags: replacement.nativeFlags, mipLevels: replacement.mipLevels)
+            }
+            guard !bytesByName.isEmpty, total <= Limits().textureBytes else { return nil }
+            let geometries = alphaChanges.isEmpty ? geometries : geometries.map { source in
+                var geometry = source
+                for part in source.parts {
+                    let material = source.materials[part.material]
+                    guard let texture = material.textureIndex, alphaChanges.contains(texture) else { continue }
+                    let indices = source.indices[part.indexStart..<(part.indexStart + part.indexCount)]
+                    geometry.materials[part.material].usesBlending =
+                        rasters[texture].containsTransparentPixels || material.source.color.w != 255 || indices.contains { index in
+                            let vertex = source.vertices[Int(index)]
+                            return vertex.color.w < 1 || vertex.nightColor.w < 255
+                        }
+                }
+                return geometry
+            }
+            return (Plan(geometries: geometries, textures: rasters, instances: instances, draws: draws,
+                         diagnostics: diagnostics, meshByteCount: meshByteCount, textureByteCount: total), bytesByName)
+        }
     }
 
     static func prepare(dff: NativeRenderWareDFF, txd: NativeRenderWareTXD.TextureDictionary?, limits: Limits = Limits()) throws -> Plan {

@@ -93,7 +93,7 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
                         }
                     }
                 }
-                let summary = "Imported \(installed.pairs.count) model pairs."
+                let summary = "Imported \(Self.resourceSummary(installed))."
                 notice = installed.skippedFiles == 0 ? summary : summary + " Skipped \(installed.skippedFiles) unmatched or unsupported files."
                 return try library.overview()
             }
@@ -152,6 +152,13 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
 
     private enum PackageAction { case toggleOffline, raisePriority, remove }
 
+    private static func resourceSummary(_ package: NativePersonalModLibrary.Package) -> String {
+        var counts: [String] = []
+        if !package.pairs.isEmpty { counts.append("\(package.pairs.count) models") }
+        if !package.dictionaries.isEmpty { counts.append("\(package.dictionaries.count) texture dictionaries") }
+        return counts.joined(separator: ", ")
+    }
+
     private var packageActions: [PackageAction] {
         guard let id = packageID else { return [] }
         return offline.priority.contains(id) && offline.priority.first != id
@@ -161,7 +168,7 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
     override func numberOfSections(in tableView: UITableView) -> Int { 2 }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        if let package { return section == 0 ? package.pairs.count : packageActions.count }
+        if let package { return section == 0 ? package.pairs.count + package.dictionaries.count : packageActions.count }
         if packageID != nil { return 0 }
         return section == 0 ? max(1, packages.count) : 1
     }
@@ -173,13 +180,13 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         if section == 1 {
             if packageID != nil { return "Changes take effect when you start offline play again." }
-            return conflicts.isEmpty ? "Safe mode skips all personal models." :
-                "\(conflicts.count) conflicting model names. The highest-priority unambiguous package wins."
+            return conflicts.isEmpty ? "Safe mode disables personal models and textures." :
+                "\(conflicts.count) conflicting resource names. The highest-priority unambiguous package wins."
         }
         if let package {
             return package.skippedFiles == 0 ? nil : "Skipped \(package.skippedFiles) unmatched or unsupported files."
         }
-        return "Import matching static DFF and TXD files. Enabled packages replace supported scenery by model name in offline play."
+        return "Import ZIPs with matching static DFF and TXD files, or TXD texture replacements for installed scenery. Enabled packages apply in offline play."
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -189,8 +196,14 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
         cell.detailTextLabel?.adjustsFontForContentSizeCategory = true
         if let package {
             if indexPath.section == 0 {
-                cell.textLabel?.text = package.pairs[indexPath.row].path
-                cell.accessoryType = .disclosureIndicator
+                if indexPath.row < package.pairs.count {
+                    cell.textLabel?.text = package.pairs[indexPath.row].path
+                    cell.accessoryType = .disclosureIndicator
+                } else {
+                    cell.textLabel?.text = package.dictionaries[indexPath.row - package.pairs.count].path
+                    cell.detailTextLabel?.text = "Scenery texture dictionary"
+                    cell.selectionStyle = .none
+                }
             } else {
                 switch packageActions[indexPath.row] {
                 case .toggleOffline:
@@ -214,7 +227,7 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
             cell.textLabel?.text = item.name
             let size = ByteCountFormatter.string(fromByteCount: Int64(item.byteCount), countStyle: .file)
             let activation = offline.priority.firstIndex(of: item.id).map { "Offline priority \($0 + 1)" } ?? "Disabled"
-            cell.detailTextLabel?.text = "\(item.pairs.count) models · \(size) · \(activation)"
+            cell.detailTextLabel?.text = "\(Self.resourceSummary(item)) · \(size) · \(activation)"
             cell.accessoryType = .disclosureIndicator
         }
         return cell
@@ -225,6 +238,7 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
         guard !busy else { return }
         if let package {
             if indexPath.section == 0 {
+                guard indexPath.row < package.pairs.count else { return }
                 let pair = package.pairs[indexPath.row]
                 let preview = NativeISOModelViewController(personalModel: pair.path) {
                     try Self.worker.sync { try Self.library.model(package: package.id, pair: pair.id) }
