@@ -11,6 +11,11 @@ final class NativeInstalledCivilianPopulation {
         var elapsed = 0.0
     }
 
+    struct Threat {
+        let origin: SIMD3<Double>
+        let expires: Double
+    }
+
     struct Walker {
         let id: UInt64
         let model: Int
@@ -20,8 +25,11 @@ final class NativeInstalledCivilianPopulation {
         var travelled: Double
         var animationTime = 0.0
         var walkBlend = 0.0
+        var runBlend = 0.0
         var health = 100.0
         var reaction: Reaction?
+        var threat: Threat?
+        var diedAt: Double?
         private var crossingWait = 0.0
         private(set) var crossingLookTime: Double?
 
@@ -35,21 +43,31 @@ final class NativeInstalledCivilianPopulation {
             self.travelled = travelled
         }
 
-        mutating func continueOn(_ next: NativeOriginalPathGraph.PedestrianLink) {
+        mutating func continueOn(_ next: NativeOriginalPathGraph.PedestrianLink, at distance: Double = 0) {
             link = next
-            travelled = 0
+            travelled = distance
             crossingWait = 0
             crossingLookTime = nil
         }
 
+        mutating func blendMotion(elapsed: Double, moving: Bool, running: Bool) {
+            let amount = 1 - exp(-10 * elapsed)
+            walkBlend += ((moving ? 1 : 0) - walkBlend) * amount
+            runBlend += ((moving && running ? 1 : 0) - runBlend) * amount
+        }
+
         mutating func advance(at time: Double, elapsed: Double, pace: Double, lookDuration: Double, turningRate: Double = 4,
+                              evading: Bool = false, running: Bool = false,
                               ground: (SIMD3<Double>) -> SIMD3<Double>?) -> Bool {
             let error = atan2(sin(link.heading - heading), cos(link.heading - heading))
             heading += min(turningRate * elapsed, max(-turningRate * elapsed, error))
-            var walking = false
-            defer { walkBlend += ((walking ? 1 : 0) - walkBlend) * (1 - exp(-10 * elapsed)) }
+            var moving = false
+            defer { blendMotion(elapsed: elapsed, moving: moving, running: running) }
             guard abs(error) < 0.65 else { return false }
-            if travelled == 0, link.crossing != .none {
+            if evading {
+                crossingLookTime = nil
+                crossingWait = 0
+            } else if travelled == 0, link.crossing != .none {
                 let signalized = link.crossing == .signalized
                 let canCross = signalized
                     ? NativeOriginalPathGraph.VehicleLink.Signal.pedestrianAspect(at: time) == .green
@@ -70,7 +88,7 @@ final class NativeInstalledCivilianPopulation {
             guard let support = ground(point) else { return false }
             feet = support
             animationTime += (next - travelled) / pace
-            walking = next > travelled
+            moving = next > travelled
             travelled = next
             return travelled == link.length
         }
@@ -112,7 +130,18 @@ final class NativeInstalledCivilianPopulation {
         timestamp = nil
     }
 
-    func strike(_ event: NativeMeleeEvent, damage: Double, loaded: (Int) -> Bool,
+    /// An accepted local firearm event alerts only the current offline scene.
+    func hearGunfire(from origin: SIMD3<Double>, at time: Double) {
+        guard activeArea != nil, time.isFinite, timestamp.map({ time >= $0 }) ?? true,
+              origin.x.isFinite, origin.y.isFinite, origin.z.isFinite else { return }
+        for index in walkers.indices where walkers[index].health > 0 {
+            let offset = walkers[index].feet - origin
+            guard abs(offset.z) <= 8, offset.x * offset.x + offset.y * offset.y <= 35 * 35 else { continue }
+            walkers[index].threat = Threat(origin: origin, expires: time + 5)
+        }
+    }
+
+    func strike(_ event: NativeMeleeEvent, damage: Double, at time: Double, loaded: (Int) -> Bool,
                 visible: (SIMD3<Float>, SIMD3<Float>) -> Bool,
                 duration: (String) -> Double?) -> Bool {
         guard damage.isFinite, damage > 0 else { return false }
@@ -122,12 +151,14 @@ final class NativeInstalledCivilianPopulation {
         }
         guard let target = NativeMeleeTargeting.select(event: event, candidates: candidates, visible: visible),
               let id = UInt64(target.id) else { return false }
-        return receiveDamage(id: id, from: SIMD3<Double>(event.feet), damage: damage, duration: duration)
+        return receiveDamage(id: id, from: SIMD3<Double>(event.feet), damage: damage, at: time, duration: duration)
     }
 
-    func receiveDamage(id: UInt64, from attacker: SIMD3<Double>, damage: Double,
+    func receiveDamage(id: UInt64, from attacker: SIMD3<Double>, damage: Double, at time: Double,
                        duration: (String) -> Double?) -> Bool {
-        guard damage.isFinite, damage > 0, let index = walkers.firstIndex(where: { $0.id == id && $0.health > 0 }) else {
+        guard damage.isFinite, damage > 0, time.isFinite,
+              attacker.x.isFinite, attacker.y.isFinite, attacker.z.isFinite,
+              let index = walkers.firstIndex(where: { $0.id == id && $0.health > 0 }) else {
             return false
         }
         var walker = walkers[index]
@@ -138,14 +169,28 @@ final class NativeInstalledCivilianPopulation {
         let hit = abs(front) >= abs(side) ? (front >= 0 ? "ped/hit_front" : "ped/hit_back")
                                          : (side >= 0 ? "ped/hit_r" : "ped/hit_l")
         let clip = walker.health > 0 ? hit : "ped/ko_shot_front"
-        guard let length = duration(clip), length.isFinite, length > 0 else { return false }
-        walker.reaction = Reaction(clip: clip, duration: length)
+        if let length = duration(clip), length.isFinite, length > 0 {
+            walker.reaction = Reaction(clip: clip, duration: length)
+        } else {
+            walker.reaction = nil
+        }
+        if walker.health > 0 {
+            walker.threat = Threat(origin: attacker, expires: time + 5)
+        } else {
+            walker.threat = nil
+            walker.diedAt = time
+            if walker.reaction == nil {
+                walker.walkBlend = 0
+                walker.runBlend = 0
+            }
+        }
         walkers[index] = walker
         return true
     }
 
     func step(time: Double, focus: SIMD3<Double>, hour: Double, weekend: Bool, area: Int = 0,
               active: Bool, ground: (SIMD3<Double>) -> SIMD3<Double>?, walkSpeed: (Int) -> Double?,
+              runSpeed: (Int) -> Double? = { _ in nil },
               turningRate: (Int) -> Double? = { _ in nil }, lookDuration: (Int) -> Double?) {
         guard time.isFinite, (0...255).contains(area) else { timestamp = nil; return }
         enterArea(area, at: time)
@@ -155,7 +200,7 @@ final class NativeInstalledCivilianPopulation {
         let elapsed = min(0.075, max(0, time - (timestamp ?? time)))
         walkers.removeAll {
             simd_distance_squared($0.feet, focus) > 85 * 85 ||
-                ($0.health <= 0 && ($0.reaction?.elapsed ?? 0) > 12)
+                ($0.diedAt.map { time - $0 >= 12 } ?? false)
         }
         if time >= nextAdmission {
             nextAdmission = time + 1.5
@@ -164,25 +209,53 @@ final class NativeInstalledCivilianPopulation {
         guard elapsed > 0 else { return }
         for index in walkers.indices {
             var walker = walkers[index]
+            if let threat = walker.threat, time >= threat.expires { walker.threat = nil }
             if var reaction = walker.reaction {
                 reaction.elapsed += elapsed
                 walker.reaction = walker.health <= 0 || reaction.elapsed < reaction.duration ? reaction : nil
-                walker.walkBlend *= exp(-10 * elapsed)
+                walker.blendMotion(elapsed: elapsed, moving: false, running: false)
                 walkers[index] = walker
                 continue
             }
-            guard let pace = walkSpeed(walker.model), pace.isFinite, pace > 0 else { continue }
+            guard walker.health > 0, let pace = walkSpeed(walker.model), pace.isFinite, pace > 0 else {
+                walkers[index] = walker
+                continue
+            }
+            let origin = walker.threat?.origin
+            if let origin { turnAway(&walker, from: origin) }
+            let run = origin.flatMap { _ in runSpeed(walker.model) }.flatMap { (0.2...8).contains($0) ? $0 : nil }
             let duration = lookDuration(walker.model).flatMap { (0...10).contains($0) ? $0 : nil } ?? 0
-            if walker.advance(at: time, elapsed: elapsed, pace: pace, lookDuration: duration, turningRate: turningRate(walker.model) ?? 4, ground: ground) {
+            if walker.advance(at: time, elapsed: elapsed, pace: run ?? pace, lookDuration: duration,
+                              turningRate: turningRate(walker.model) ?? 4, evading: origin != nil,
+                              running: run != nil, ground: ground) {
                 let exits = graph.pedestrianLinks(from: walker.link.to)
-                let options = exits.filter { $0.to != walker.link.from }
-                if let nextLink = (options.isEmpty ? exits : options).first,
+                let next: NativeOriginalPathGraph.PedestrianLink?
+                if let origin {
+                    let safety = Self.distanceSquared(walker.feet, origin)
+                    next = exits.filter { Self.distanceSquared($0.end, origin) > safety + 1 && ground($0.end) != nil }
+                        .max { Self.distanceSquared($0.end, origin) < Self.distanceSquared($1.end, origin) }
+                } else {
+                    next = exits.first { $0.to != walker.link.from } ?? exits.first
+                }
+                if let nextLink = next,
                    simd_distance(walker.feet, nextLink.start) < 1.5 {
                     walker.continueOn(nextLink)
                 }
             }
             walkers[index] = walker
         }
+    }
+
+    private static func distanceSquared(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double {
+        let x = a.x - b.x, y = a.y - b.y
+        return x * x + y * y
+    }
+
+    private func turnAway(_ walker: inout Walker, from origin: SIMD3<Double>) {
+        let link = walker.link
+        guard Self.distanceSquared(link.start, origin) > Self.distanceSquared(link.end, origin) + 1,
+              let reverse = graph.pedestrianLinks(from: link.to).first(where: { $0.to == link.from }) else { return }
+        walker.continueOn(reverse, at: max(0, reverse.length - walker.travelled))
     }
 
     private func admit(at focus: SIMD3<Double>, hour: Double, weekend: Bool, area: Int,

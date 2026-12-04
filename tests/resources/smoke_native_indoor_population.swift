@@ -41,9 +41,10 @@ import simd
         func population(_ type:String?) throws -> NativeInstalledCivilianPopulation {
             try .init(graph:graph(),tables:tables(model:"fixture"),models:["fixture":7],pedestrianTypes:type.map{[7:$0]} ?? [:])
         }
-        func step(_ pop:NativeInstalledCivilianPopulation,time:Double=0,area:Int,active:Bool=true) {
+        func step(_ pop:NativeInstalledCivilianPopulation,time:Double=0,area:Int,active:Bool=true,
+                  running:Bool=true, floor: (SIMD3<Double>) -> SIMD3<Double>? = { $0 }) {
             pop.step(time:time,focus:SIMD3(0,0,1000),hour:23,weekend:false,area:area,active:active,
-                     ground:{$0},walkSpeed:{_ in 1},lookDuration:{_ in 0})
+                     ground:floor,walkSpeed:{_ in 1},runSpeed:{_ in running ? 3 : nil},lookDuration:{_ in 0})
         }
         for type in denied {
             let inside=try population(type);step(inside,area:18)
@@ -67,6 +68,52 @@ import simd
         }
         let invalid=try population("civmale");step(invalid,time:.nan,area:18);step(invalid,area:18)
         precondition(invalid.walkers.count==1)
-        print("PASS17 indoor exclusions with unchanged outdoor controls, unknown metadata, immediate/paused area changes15/30/60/120Hz, same-area retention, unique actor IDs and invalid-clock recovery")
+        for hz in [15,30,60,120] {
+            let rate=Double(hz), pop=try population("civmale")
+            step(pop,area:0)
+            let before=pop.walkers[0]
+            pop.hearGunfire(from:before.feet+SIMD3(36,0,0),at:0)
+            pop.hearGunfire(from:before.feet+SIMD3(0,0,9),at:0)
+            pop.hearGunfire(from:SIMD3(.infinity,0,1000),at:0)
+            precondition(pop.walkers[0].threat==nil,"Distant, different-floor or invalid shot alerted the actor")
+            let shot=before.feet+SIMD3(8,0,0)
+            pop.hearGunfire(from:shot,at:0)
+            step(pop,time:1/rate,area:0)
+            let turning=pop.walkers[0]
+            precondition(turning.link.to==before.link.from && turning.feet==before.feet,
+                         "The actor must turn without teleporting when a shot comes from ahead")
+            precondition(abs(turning.heading-before.heading)<=4/rate+1e-8,"The heading changed instantaneously")
+            for frame in 2...(hz*2) { step(pop,time:Double(frame)/rate,area:0) }
+            let running=pop.walkers[0]
+            precondition(running.feet.x<before.feet.x-3 && running.runBlend>0.9,
+                         "A nearby shot must cause a sustained run away along the loaded path")
+            let beforeBlocked=running.feet
+            step(pop,time:2+1/rate,area:0,floor:{_ in nil})
+            precondition(pop.walkers[0].feet==beforeBlocked,"Fleeing crossed an unavailable floor")
+            pop.hearGunfire(from:shot,at:2.1)
+            step(pop,time:5.2,area:0)
+            precondition(pop.walkers[0].threat != nil,"A later accepted shot did not refresh the reaction")
+            step(pop,time:7.2,area:0)
+            precondition(pop.walkers[0].threat==nil,"The civilian did not return to ordinary routing")
+            precondition(pop.receiveDamage(id:before.id,from:shot,damage:30,at:7.2,duration:{_ in nil}),
+                         "An unavailable clip suppressed a confirmed civilian hit")
+            precondition(pop.walkers[0].health==70 && pop.walkers[0].threat != nil)
+            precondition(pop.receiveDamage(id:before.id,from:shot,damage:70,at:7.3,duration:{_ in nil}))
+            precondition(pop.walkers[0].health==0 && pop.walkers[0].threat==nil)
+            let corpse=pop.walkers[0].feet
+            step(pop,time:8,area:0)
+            precondition(pop.walkers.first { $0.id==before.id }?.feet==corpse,"A civilian without a death clip kept walking")
+            step(pop,time:20,area:0)
+            precondition(!pop.walkers.contains { $0.id==before.id },"An unavailable clip prevented timely body retirement")
+        }
+        let fallback=try population("civmale");step(fallback,area:0)
+        let seed=fallback.walkers[0].feet
+        fallback.hearGunfire(from:seed+SIMD3(8,0,0),at:0)
+        for frame in 1...120 {
+            step(fallback,time:Double(frame)/60,area:0,running:false)
+        }
+        precondition(fallback.walkers[0].feet.x<seed.x-1 && fallback.walkers[0].runBlend==0,
+                     "A missing run clip should preserve safe movement with the actor's walking gait")
+        print("PASS indoor admission, area lifetime, and civilian gunfire reactions at 15/30/60/120 Hz")
     }
 }

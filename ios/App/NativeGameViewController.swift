@@ -2837,6 +2837,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         guard let renderer,let definition=weapons.definition(for:weapon) else { return }
         let ray=captured.ray
         renderer.recordWeaponShot(weapon:weapon,origin:ray.origin,direction:ray.direction)
+        if installedWorld == .offline, definition.fireKind == "INSTANT_HIT" {
+            renderer.alertInstalledCivilians(from: ray.origin)
+        }
         if definition.fireKind == "PROJECTILE" {
             network.sendWeaponShot(weapon: weapon, from: ray.origin,
                 to: ray.point(at:max(5,min(100,ray.range))), player: nil,ticket:ticket)
@@ -3629,7 +3632,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     renderer.view.accessibilityValue? += " originalDriverRecovery=\(recovery)"
                 }
                 if installedWorld == .offline {
-                    renderer.view.accessibilityValue? += " civilianTrace=\(renderer.installedCivilianTrace) unarmedStrikes=\(isolatedUnarmedStrikes) trafficTrace=\(renderer.installedTrafficTrace) pickupModel=\(renderer.installedPickupModel ?? 0)"
+                    renderer.view.accessibilityValue? += " civilianTrace=\(renderer.installedCivilianTrace) civiliansFleeing=\(renderer.installedFleeingCiviliansEncoded) unarmedStrikes=\(isolatedUnarmedStrikes) trafficTrace=\(renderer.installedTrafficTrace) pickupModel=\(renderer.installedPickupModel ?? 0)"
                     renderer.view.accessibilityValue? += " personalScenery=\(renderer.submittedPersonalScenery.sorted().map(String.init).joined(separator: ","))"
                     if let vehicle = currentVehicle {
                         renderer.view.accessibilityValue? += " localVehicleID=\(vehicle.id) localVehicleModel=\(vehicle.code.split(separator: ".").first ?? "")"

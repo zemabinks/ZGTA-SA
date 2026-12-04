@@ -1400,6 +1400,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private(set) var installedHostedTrafficDraws = Set<String>()
     private(set) var installedHostedSeatDraws = Set<String>()
     private(set) var installedCiviliansEncoded = 0
+    private(set) var installedFleeingCiviliansEncoded = 0
     var installedCivilianTrace: String {
         guard let walker = installedCivilianPopulation?.walkers.first(where: { $0.walkBlend > 0.5 }) else { return "" }
         return String(format: "%llu,%d,%.3f,%.3f", walker.id, walker.model, walker.feet.x, walker.feet.y)
@@ -2037,7 +2038,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     func strikeInstalledCivilian(_ event: NativeMeleeEvent) -> Bool {
         guard let library = skeletalLibrary,
               let blow = activeMeleeDefinition?.blow(swing: event.attack - 1, aside: event.aside) else { return false }
-        return installedCivilianPopulation?.strike(event, damage: blow.damage, loaded: { id in
+        return installedCivilianPopulation?.strike(event, damage: blow.damage, at: installedPopulationSeconds, loaded: { id in
             self.pedModels[String(id)].flatMap { self.installedActors[$0] } != nil
         }, visible: hasClearShot, duration: library.duration(of:)) == true
     }
@@ -2755,9 +2756,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         for claim in frame.claims {
             guard claim.kind == 1, let target = claim.target?.id, target.hasPrefix(prefix),
                   let id = UInt64(target.dropFirst(prefix.count)) else { continue }
-            _ = civilians.receiveDamage(id: id, from: input.feet, damage: input.damage * Double(claim.pellets),
+            _ = civilians.receiveDamage(id: id, from: input.feet, damage: input.damage * Double(claim.pellets), at: installedPopulationSeconds,
                                         duration: library.duration(of:))
         }
+    }
+    func alertInstalledCivilians(from muzzle: SIMD3<Float>) {
+        guard installedOffline else { return }
+        installedCivilianPopulation?.hearGunfire(from: SIMD3<Double>(muzzle), at: installedPopulationSeconds)
     }
     func presentLocalShot(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input,left:Bool,beforePellets:()->Void) {
         let kinds=Set(frame.pellets.map(\.kind))
@@ -5669,16 +5674,27 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     func advanceAmbientPedestrians(at time:Double,active:Bool) {
         if let civilians = installedCivilianPopulation, let collision = installedSectionCollision {
             if installedOffline && !active { return }
-            var excluded = groundVehicle?.otherColliders ?? []
-            excluded.formUnion(groundVehicle?.chassisColliders ?? [])
+            let vehicles = (groundVehicle?.otherColliders ?? []).union(groundVehicle?.chassisColliders ?? [])
+                .union(ambientTrafficBodies?.colliders ?? [])
+            var excluded = vehicles
             if let character { excluded.formUnion([character.queries.walker, character.queries.probe]) }
             civilians.step(time: installedOffline ? installedPopulationSeconds : time,
                             focus: SIMD3<Double>(position), hour: Double(gameHour), weekend: gameWeekend, area: installedGameplayArea,
                             active: active, ground: { point in
-                collision.support(near: SIMD3<Float>(point), above: 0.5, below: 1.4, excluding: excluded).map { SIMD3<Double>($0) }
+                guard let floor = collision.support(near: SIMD3<Float>(point), above: 0.5, below: 1.4,
+                                                    excluding: excluded) else { return nil }
+                if installedOffline, !vehicles.isEmpty, let world = groundVehicle?.world {
+                    let center = SwiftRapierWorld.gtaToRapier(floor + SIMD3(0, 0, 0.86))
+                    let overlaps = world.intersections(center: center, halfHeight: 0.53, radius: 0.24, groups: 0xffff0082)
+                    if overlaps.contains(where: { vehicles.contains($0.id) }) { return nil }
+                }
+                return SIMD3<Double>(floor)
             }, walkSpeed: { [self] id in
                 guard let name = pedModels[String(id)], let actor = installedActors[name]?.source else { return nil }
                 return actor.locomotion.pathSpeed(in: actor.library)
+            }, runSpeed: { [self] id in
+                guard let name = pedModels[String(id)], let actor = installedActors[name]?.source else { return nil }
+                return actor.locomotion.runningPath(in: actor.library)?.speed
             }, turningRate: { [self] id in
                 guard let name = pedModels[String(id)] else { return nil }
                 return installedSection?.pedestrianTurningRate(model: name)
@@ -8405,6 +8421,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedHostedTrafficDraws.removeAll(keepingCapacity: true)
         installedHostedSeatDraws.removeAll(keepingCapacity: true)
         installedCiviliansEncoded = 0
+        installedFleeingCiviliansEncoded = 0
         installedRoadVehiclesEncoded = 0
         installedTrafficTrace = ""
         legacyCustomSkinsEncoded.removeAll(keepingCapacity: true)
@@ -8450,6 +8467,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         // co-located players with the same skin. No position key is needed.
         var actorOverrides: [ActorPoseOverride] = []
         var driveByPoseClips:[String:String]=[:]
+        var fleeingCivilianDraws=Set<String>()
         var nextShotVehicles:[LocalShotVehicleFrame]=[]
         var nextShotOccupants:[String:[LocalShotOccupantFrame]]=[:]
         func appendPed(_ name:String,_ at:SIMD3<Float>,_ heading:Float,_ pitch:Float,_ clip:String,_ elapsed:Double,_ weapon:Int,
@@ -8565,17 +8583,25 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         if let civilians = installedCivilianPopulation {
             for walker in civilians.walkers {
-                guard let name = pedModels[String(walker.model)], let actor = installedActors[name] else { continue }
+                guard walker.health > 0 || walker.reaction != nil,
+                      let name = pedModels[String(walker.model)], let actor = installedActors[name] else { continue }
                 let gait = actor.source.locomotion, library = actor.source.library
                 let walk = gait.qualified(gait.walk), idle = gait.qualified(gait.idle)
                 guard let walkDuration = library.duration(of: walk), let idleDuration = library.duration(of: idle),
                       walkDuration > 0, idleDuration > 0 else { continue }
-                let locomotion: [NativeSkeletalBlend] = [
+                let run = walker.runBlend > 0.001 ? gait.runningPath(in: library) : nil
+                let runWeight = run == nil ? 0 : min(walker.walkBlend, walker.runBlend)
+                var locomotion: [NativeSkeletalBlend] = [
                     .init(clip: idle, time: (installedOffline ? installedPopulationSeconds : riderTime).truncatingRemainder(dividingBy: idleDuration), weight: 1 - walker.walkBlend),
                     .init(clip: walk, time: walker.animationTime.truncatingRemainder(dividingBy: walkDuration),
-                          weight: walker.walkBlend, zeroSide: true)
+                          weight: walker.walkBlend - runWeight, zeroSide: true)
                 ]
-                let look = walker.crossingLookTime.map {
+                if let run, let duration = library.duration(of: run.clip) {
+                    locomotion.append(.init(clip: run.clip, time: walker.animationTime.truncatingRemainder(dividingBy: duration),
+                                            weight: runWeight, zeroSide: true))
+                }
+                let lookTime = walker.health > 0 ? walker.crossingLookTime : nil
+                let look = lookTime.map {
                     [NativeSkeletalBlend(clip: gait.crossingClip, time: $0, weight: 1, zeroSide: true)]
                 }
                 let blends = walker.reaction.map { reaction -> [NativeSkeletalBlend] in
@@ -8587,8 +8613,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     } + [.init(clip: reaction.clip, time: min(reaction.elapsed, reaction.duration), weight: weight, zeroSide: true)]
                 } ?? look ?? locomotion
                 let pose = actor.gpu.actor.originalPose(blends: blends, library: library)
+                let identity = "offline-civilian/" + String(walker.id)
+                if recordIsolatedDrawing, runWeight > 0.5, walker.reaction == nil { fleeingCivilianDraws.insert(identity) }
                 appendPed(name, SIMD3<Float>(walker.feet), Float(walker.heading), 0, walk, walker.animationTime, 0,
-                          pose: pose, original: true, identity: "offline-civilian/" + String(walker.id))
+                          pose: pose, original: true, identity: identity)
             }
         }
         for player in presentedRemotePlayers {
@@ -9130,7 +9158,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         }
                         else if queued?.seatedDriver == true { installedSeatedDriverEncoded = true }
                         else if queued?.seatedPassenger == true { installedSeatedPassengerEncoded = true }
-                        else if queued?.identity?.hasPrefix("offline-civilian/") == true { installedCiviliansEncoded += 1 }
+                        else if let id=queued?.identity, id.hasPrefix("offline-civilian/") {
+                            installedCiviliansEncoded += 1
+                            if fleeingCivilianDraws.contains(id) { installedFleeingCiviliansEncoded += 1 }
+                        }
                         else if queued?.identity != nil {
                             installedRemoteAvatarsEncoded += 1
                             if recordIsolatedDrawing,let id=queued?.identity,let seat=queued?.remoteSeat,let clip=driveByPoseClips[id] {

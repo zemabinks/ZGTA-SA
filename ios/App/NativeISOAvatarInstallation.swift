@@ -35,12 +35,19 @@ enum NativeISOAvatarInstallation {
             return style
         }
 
-        func pathSpeed(in library: NativeSkeletalAnimationLibrary) -> Double? {
-            let clip = qualified(walk)
+        func pathSpeed(in library: NativeSkeletalAnimationLibrary, clip selected: String? = nil) -> Double? {
+            let clip = selected ?? qualified(walk)
             guard let duration = library.duration(of: clip), duration.isFinite, duration > 0 else { return nil }
             let speed = simd_length(library.cycleTravel(clip)) / duration
             // Joggers and roller skaters use their own fast gait even in the walk slot.
             return (0.2...8).contains(speed) ? speed : nil
+        }
+
+        func runningPath(in library: NativeSkeletalAnimationLibrary) -> (clip: String, speed: Double)? {
+            for clip in [qualified(run), "ped/run_civi"] {
+                if let speed = pathSpeed(in: library, clip: clip) { return (clip, speed) }
+            }
+            return nil
         }
         // Early installed characters have no crossing role. They used the standard pedestrian look.
         var crossingClip: String { roadCross.map(qualified) ?? "ped/roadcross" }
