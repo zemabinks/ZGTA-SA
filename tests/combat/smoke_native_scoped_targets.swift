@@ -31,11 +31,35 @@ private final class Renderer {
  var presentedRemotePlayers:[Person]=[],presentedAmbientPedestrians:[NPC]=[]
  var skeletalActors=["authored":1],pedModels=["7":"authored"]
  struct CivilianPopulation {
-  struct Walker { let id: UInt64, model: Int, health: Double, feet: SIMD3<Double>, heading: Double }
+  struct Walker {
+   let id: UInt64, model: Int, health: Double, feet: SIMD3<Double>, heading: Double
+   var isDown = false
+  }
   let walkers: [Walker]
  }
+ struct Avatar {
+  struct GPU { let actor = 1 }
+  let gpu = GPU()
+ }
  var installedCivilianPopulation: CivilianPopulation?
- var installedActors: [String: Int] = [:]
+ var installedActors: [String: Avatar] = [:]
+ var installedPopulationSeconds: Double = 0
+ func installedCivilianPose(for walker: CivilianPopulation.Walker, avatar: Avatar, time: Double)
+     -> (pose: SIMD4<Float>, walk: String)? {
+  walker.isDown ? (SIMD4(0,0,0.26,1),"fixture") : nil
+ }
+ func shotSpheres(actor: Int, pose: SIMD4<Float>, transform: simd_float4x4) -> [NativeLocalShots.BodySphere] {
+  let point = transform * pose
+  return [.init(center: SIMD3(Double(point.x),Double(point.y),Double(point.z)),radius:0.16,piece:9,bone:5)]
+ }
+ static func translation(_ p: SIMD3<Float>) -> simd_float4x4 {
+  var transform = matrix_identity_float4x4
+  transform.columns.3 = SIMD4(p,1)
+  return transform
+ }
+ static func rotationZ(_ angle: Float) -> simd_float4x4 {
+  simd_float4x4(simd_quatf(angle: angle, axis: SIMD3(0,0,1)))
+ }
  var ambientBodies:Bodies?,ambientTrafficBodies:Bodies?,groundVehicle:Bodies?
  let localShots=NativeLocalShots()
  var remotePlayers:[Person]{presentedRemotePlayers}
@@ -60,10 +84,10 @@ private final class Renderer {
  static func main(){
   var checks=0
   func check(_ condition:Bool,_ why:String){checks+=1;if !condition{print("FAIL \(why)");exit(1)}}
-  func input(_ scoped:Bool=true)->NativeLocalShots.Input{
+  func input(_ scoped:Bool=true, height: Double = 1.6)->NativeLocalShots.Input{
    .init(weapon:34,range:100,pellets:1,accuracy:1,damage:0,feet:.zero,heading:0,crouched:false,
-     camera:SIMD3(0,-3,1.6),forward:SIMD3(0,1,0),up:SIMD3(0,0,1),verticalFov:55,aspect:2,
-     muzzle:SIMD3(0,0,1.6),hipOrigin:nil,scoped:scoped,hip:false,milliseconds:1000)
+     camera:SIMD3(0,-3,height),forward:SIMD3(0,1,0),up:SIMD3(0,0,1),verticalFov:55,aspect:2,
+     muzzle:SIMD3(0,0,height),hipOrigin:nil,scoped:scoped,hip:false,milliseconds:1000)
   }
   let renderer=Renderer()
   renderer.shotVehicles=[.init(owner:.registered("test","411"),mesh:nil,body:matrix_identity_double4x4,low:SIMD3(-1,5,0),high:SIMD3(1,8,2))]
@@ -96,6 +120,12 @@ private final class Renderer {
   check(renderer.resolveLocalShot(input())?.claims.allSatisfy{$0.target==nil}==true,"Dead remote became a live bullet target")
   renderer.presentedRemotePlayers[0].life=100;renderer.presentedRemotePlayers[0].ridingVehicleID="car"
   check(renderer.resolveLocalShot(input())?.claims.allSatisfy{$0.target==nil}==true,"Seated actor acquired a second standing target")
+  renderer.presentedRemotePlayers.removeAll()
+  renderer.installedActors["authored"] = Renderer.Avatar()
+  renderer.installedCivilianPopulation = .init(walkers:[.init(id:11,model:7,health:70,feet:SIMD3(0,8,0),heading:0,isDown:true)])
+  check(renderer.resolveLocalShot(input())?.claims.allSatisfy{$0.target==nil}==true,"Downed civilian retained a standing capsule")
+  check(renderer.resolveLocalShot(input(height:0.26))?.claims.contains{$0.target?.id=="offline-civilian/11" && $0.target?.piece==9}==true,
+        "Resolver skipped the rendered civilian pose")
   check(NativeLocalShots.scopedRange(camera:SIMD3(.nan,0,0),feet:.zero)==nil,"Invalid scope source produced a range")
   print("PASS \(checks) actual scoped target/draw/resource predicates and gun geometry; explicit actor/world/vehicle boundaries, no GPU/App/server/retail claim")
  }
