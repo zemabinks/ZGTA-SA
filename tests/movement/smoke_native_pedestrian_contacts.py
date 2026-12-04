@@ -21,7 +21,8 @@ def main():
     inputs = [ROOT / "ios/App" / (name + ".swift") for name in names]
     with tempfile.TemporaryDirectory(dir=output) as temporary:
         binary = Path(temporary) / "check"
-        subprocess.run(["xcrun", "swiftc", "-j", "1", "-parse-as-library", "-module-cache-path", output / "modules",
+        subprocess.run(["xcrun", "swiftc", "-j", "1", "-parse-as-library", "-whole-module-optimization", "-Onone",
+                        "-module-cache-path", output / "modules",
                         "-I", ROOT / "native-physics/include", *inputs, Path(__file__).with_suffix(".swift"),
                         "-L", library, "-lzgtasa_native_physics", "-framework", "Security", "-framework", "CoreFoundation",
                         "-o", binary], cwd=ROOT, check=True)

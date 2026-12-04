@@ -2589,8 +2589,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             self.synchronizeLegacyObjectPhysics(at:at)
         }
         groundVehicle?.onContactForces = { [weak self] _, vehicle, _ in
-            guard let self, self.driving, !self.isPassenger, self.health > 0, let groundVehicle = self.groundVehicle else { return }
-            self.applyInstalledPedestrianVehicleImpacts(chassis: [vehicle: groundVehicle.chassisColliders])
+            guard let self, self.installedOffline, self.driving, !self.isPassenger, self.health > 0,
+                  let groundVehicle = self.groundVehicle else { return }
+            var chassis = self.ambientTrafficBodies?.installedChassisByBody ?? [:]
+            chassis[vehicle] = groundVehicle.chassisColliders
+            self.applyInstalledPedestrianVehicleImpacts(chassis: chassis)
         }
         groundVehicle?.onPhysicsStep = { [weak self] in
             guard let self, self.installedOffline, !self.driving, self.installedGameplayArea == 0,
@@ -6260,13 +6263,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if ambientTrafficBodies==nil,let world=groundVehicle?.world{ambientTrafficBodies=NativeAmbientTrafficBodies(world:world)}
         let snapshots=presentedAmbientTraffic.map{NativeAmbientTrafficBodies.Snapshot(id:$0.identity.id,generation:$0.generation,model:$0.identity.model,
             position:$0.body.position,heading:$0.body.heading,pitch:$0.body.pitch)}
-        let offlineFoot = installedOffline && !driving && installedGameplayArea == 0
-        ambientTrafficBodies?.synchronize(snapshots,near:camera,enabled:active,installedTime:offlineFoot ? installedPopulationSeconds : nil,shapes:{[weak self]model in
+        let offlineExterior = installedOffline && installedGameplayArea == 0
+        ambientTrafficBodies?.synchronize(snapshots,near:camera,enabled:active,installedTime:offlineExterior ? installedPopulationSeconds : nil,shapes:{[weak self]model in
             self?.groundVehicle?.chassisShapes(model)?.map{.init(kind:$0.kind,centre:$0.centre,halfExtents:$0.halfExtents,radius:$0.radius,
                 friction:$0.friction,restitution:$0.restitution,piece:$0.piece)}
         })
         let traffic = ambientTrafficBodies?.colliders ?? []
-        character?.motor.installedTrafficColliders = offlineFoot ? traffic : []
+        character?.motor.installedTrafficColliders = offlineExterior && !driving ? traffic : []
         character?.otherColliders=(groundVehicle?.otherColliders ?? []).union(ambientBodies?.colliders ?? []).union(traffic)
     }
     private func ambientTrafficDrawContext(name:String,frame:NativeAmbientTrafficScene.Frame)->VehicleDrawContext {

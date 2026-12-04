@@ -90,6 +90,15 @@ import simd
         precondition(blocked.x < 1.61 && blocked.x > 1.3, "The swept slide crossed the wall or stopped at the initial chassis overlap")
         world.removeCollider(wall)
         precondition(probe.displacedFeet(from: free, by: .zero, awayFrom: nil, excluding: [], support: floor) == free)
+
+        precondition(probe.impacts(chassisByBody: [:], pedestrians: [pedestrian]).isEmpty)
+        let opposing = world.addBody(kind: .dynamic, position: SIMD3(2.2, 0.6, 0))!
+        let otherHull = world.addBox(halfExtents: SIMD3(1, 0.45, 0.7), body: opposing)!
+        precondition(world.setVelocities(opposing, linear: SIMD3(-11, 0, 0), angular: .zero))
+        let strongest = probe.impacts(chassisByBody: [body: [hull], opposing: [otherHull]], pedestrians: [pedestrian])
+        precondition(strongest.count == 1 && strongest[0].body == opposing && strongest[0].direction.x < -0.99,
+                     "A stronger second chassis was ignored while the player chassis overlapped")
+
         print("PASS actual hull speed and direction, separated contact, outward displacement, wall sweep, ground and standing clearance")
     }
 

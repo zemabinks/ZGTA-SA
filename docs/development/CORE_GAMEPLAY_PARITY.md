@@ -3478,14 +3478,14 @@ client acceptance remain separate.
 The offline native player car measures approach speed and strike direction on
 its Rapier chassis. An injured pedestrian slides along supported geometry and
 holds the end of the installed knockdown animation while standing space is
-blocked. Recovery blends from that pose, then the pedestrian walks or runs
-back to the path instead of snapping to it. Shots against a downed actor use
+blocked. Recovery blends from that pose, then the pedestrian returns to the
+path at the current gait speed. Shots against a downed actor use
 the same animated bone transforms as rendering.
 
 Host tests cover swept wall and chassis clearance, missing floor, follow-up
-shots and recovery at 15, 30, 60 and 120 Hz. While the offline player is on foot,
-installed ambient traffic can cause the same reaction using the chassis velocity
-from the shared physics step. Hosted traffic stays under server ownership.
+shots and recovery at 15, 30, 60 and 120 Hz. Installed ambient traffic uses
+the same physics clock during offline walking and ground-vehicle driving. If
+multiple chassis reach a pedestrian in one step, the strongest new impact
+chooses the response. Hosted traffic stays under server ownership.
 The slide force and drag still need a matched original PC test. Airborne and
-ledge reactions, ambient impacts while the local player drives, and multiplayer
-authority remain open.
+ledge reactions, and multiplayer impact authority remain open.
