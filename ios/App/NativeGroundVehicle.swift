@@ -596,7 +596,7 @@ final class NativeGroundVehicle {
         guard let train = definition.trainConfiguration else { return true }
         return tracks != nil && train.carriages.allSatisfy { definitions[String($0)]?.trainConfiguration != nil }
     }
-    func exitPosition(wanted:SIMD3<Float>?,seat:SIMD3<Double>?,side:Int,
+    func exitPosition(wanted:SIMD3<Float>?,seat:SIMD3<Double>?,side:Int,requireClearance:Bool,
                       below:(SIMD3<Double>,Double)throws->Double?,
                       along:(SIMD3<Double>,SIMD3<Double>,Double)throws->Double?,
                       fits:(SIMD3<Double>,Double,UInt64)throws->Bool) throws -> SIMD3<Float>? {
@@ -605,7 +605,7 @@ final class NativeGroundVehicle {
         let feet=try NativeVehicleExitPlanner.place(geometry:geometry,
             pose:.init(position:SIMD3<Double>(state.position),rotation:simd_quatd(ix:Double(q.imag.x),iy:Double(q.imag.y),iz:Double(q.imag.z),r:Double(q.real))),
             seat:seat,side:side,wanted:wanted.map{SIMD3<Double>(SwiftRapierWorld.gtaToRapier($0))},
-            below:below,along:along,fits:{try fits($0,$1,rigid)})
+            requireClearance:requireClearance,below:below,along:along,fits:{try fits($0,$1,rigid)})
         return SwiftRapierWorld.rapierToGTA(SIMD3<Float>(feet))
     }
     func modelOrigin(_ model: String) -> Float? { definitions[model].map { Float($0.configuration.origin) } }
@@ -615,7 +615,7 @@ final class NativeGroundVehicle {
     func modelLength(_ model:String)->Double? {definitions[model]?.length}
     func chassisShapes(_ model:UInt16)->[Definition.Shape]? {definitions[String(model)]?.chassis}
     /// Query another peer's existing chassis without acquiring or parking it.
-    func passengerExitPosition(id:String,model:String,wanted:SIMD3<Float>?,seat:SIMD3<Double>?,side:Int,
+    func passengerExitPosition(id:String,model:String,wanted:SIMD3<Float>?,seat:SIMD3<Double>?,side:Int,requireClearance:Bool,
                               below:(SIMD3<Double>,Double)throws->Double?,
                               along:(SIMD3<Double>,SIMD3<Double>,Double)throws->Double?,
                               fits:(SIMD3<Double>,Double,UInt64)throws->Bool)throws->SIMD3<Float>? {
@@ -624,7 +624,7 @@ final class NativeGroundVehicle {
         let feet=try NativeVehicleExitPlanner.place(geometry:geometry,
             pose:.init(position:SIMD3<Double>(state.position),rotation:simd_quatd(ix:Double(q.imag.x),iy:Double(q.imag.y),iz:Double(q.imag.z),r:Double(q.real))),
             seat:seat,side:side,wanted:wanted.map{SIMD3<Double>(SwiftRapierWorld.gtaToRapier($0))},
-            below:below,along:along,fits:{try fits($0,$1,body)})
+            requireClearance:requireClearance,below:below,along:along,fits:{try fits($0,$1,body)})
         return SwiftRapierWorld.rapierToGTA(SIMD3<Float>(feet))
     }
     func modelFlags(_ model:String)->Int {definitions[model]?.configuration.table.modelFlags ?? 0}
@@ -1070,7 +1070,7 @@ final class NativeGroundVehicle {
 enum NativeVehicleExitPlanner {
     typealias V = SIMD3<Double>
     enum Placement {case ready(SIMD3<Float>?),unavailable}
-    enum QueryError:Error {case unavailable}
+    enum QueryError:Error {case unavailable, noClearance}
     struct Geometry {
         struct Sphere {let centre:V,radius:Double}
         struct Box {let minimum:V,maximum:V}
@@ -1108,9 +1108,9 @@ enum NativeVehicleExitPlanner {
     }
     struct Pose {var position:V,rotation:simd_quatd}
     private struct Candidate {var start:V,direction:V}
-    /// A throwing query means streamed geometry is unknown, not empty. The
-    /// caller keeps vehicle ownership and retries after those cells arrive.
-    static func place(geometry g:Geometry,pose:Pose,seat:V?,side:Int,wanted:V?,aboard:Bool=false,
+    /// Streamed queries throw for missing geometry. Server-directed exits can
+    /// also require a clear capsule before using any candidate near the vehicle.
+    static func place(geometry g:Geometry,pose:Pose,seat:V?,side:Int,wanted:V?,aboard:Bool=false,requireClearance:Bool=false,
                       below:(V,Double)throws->Double?,along:(V,V,Double)throws->Double?,
                       fits:(V,Double)throws->Bool) throws -> V {
         func rotate(_ value:V,_ q:simd_quatd)->V {
@@ -1197,6 +1197,7 @@ enum NativeVehicleExitPlanner {
         } else {
             if let feet=try search(0.2,false) ?? search(0,false) ?? aboveDoor() ?? search(0,true){return feet}
         }
+        if requireClearance { throw QueryError.noClearance }
         let distance=try below(door,14)
         return door-V(0,distance ?? 0.9,0)
     }

@@ -152,6 +152,7 @@ final class NativeSAMPClient {
     var onSkin:((Int)->Void)?
     var onEnter:((UInt16,UInt8)->Void)?
     var onExit:(()->Void)?
+    var onLocalTasksCleared:(()->Void)?
     enum WeaponCommand {case give(Int,Int),ammo(Int,Int),reset,select(Int)}
     var onWeaponCommand:((WeaponCommand)->Void)?
     private(set) var health=100,armour=0
@@ -614,11 +615,18 @@ final class NativeSAMPClient {
         case 67:let id=Int(try r.integer(4));guard id<=46 else{throw NativeSAMPProtocol.Error.invalid};onWeaponCommand?(.select(id))
         case 145:let id=Int(try r.integer(1)),amount=Int(try r.integer(2));guard id<=46 else{throw NativeSAMPProtocol.Error.invalid};onWeaponCommand?(.ammo(id,amount))
         case 70:let id=UInt16(try r.integer(2)),seat=UInt8(try r.integer(1));onEnter?(id,seat)
-        case 71:
+        case 71, 87:
+            let clearsTasks = rpc.id == 87
+            if clearsTasks {
+                let target = UInt16(try r.integer(2))
+                guard target == localID, state == .spawned else { return }
+            }
             let generation = gameplayGeneration
             let wasDriving = lastQueuedCar != nil
             lastQueuedCar = nil
             onExit?()
+            guard generation == gameplayGeneration, state == .spawned else { return }
+            if clearsTasks { onLocalTasksCleared?() }
             if wasDriving && generation == gameplayGeneration && state == .spawned { publishedVehicles() }
         case 137:
             let id=UInt16(try r.integer(2));_=try r.integer(4);_=try r.integer(1);let name=try r.text8()

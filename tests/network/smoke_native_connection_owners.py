@@ -60,6 +60,12 @@ final class Renderer {
    if rejectInstalledPlacement { throw CocoaError(.fileReadCorruptFile) }
    placedPoint=point;teleport(x:point.x,y:point.y,z:point.z,direction:heading);return point
  }
+ enum ExitPlacement {case ready(SIMD3<Float>?),unavailable}
+ var entryOrigin=SIMD3<Float>(5,6,7),installedWalkSafeFeet:SIMD3<Float>?,nextExit = ExitPlacement.unavailable,exitQueries=0
+ func resolveVehicleExit(wanted:SIMD3<Float>?,requireClearance:Bool)->ExitPlacement {
+   precondition(driving && requireClearance)
+   exitQueries+=1;return nextExit
+ }
  var displayResets=0
  func resetDisplayClock(){displayResets+=1}
  var actorSelectionCancels=0
@@ -110,7 +116,7 @@ final class Renderer {
  func synchronizeProjectiles(_ rows:[Int]){projectileRows=rows}
  func cancelReloadAnimation(){reloadCancelled=true}
  func teleport(x:Float,y:Float,z:Float,direction:Float?=nil){camera=SIMD3(x,y,z);if let direction {self.heading=direction};resets+=1}
-'''+method(renderer,'    func setVehicleCouplingConnection(')+method(renderer,'    private func discardOwnedVehicle()')+method(renderer,'    func revokeVehicleForServerPlacement()')+method(renderer,'    func revokePassenger(')+method(renderer,'    func deferVehicleExit(')+method(renderer,'    @discardableResult func removeVehicle(')+method(renderer,'    func releaseServerVehicle()')+method(renderer,'    private func clearMultiplayerPresentation()')+method(renderer,'    func resetMultiplayerSession()')+r'''
+'''+method(renderer,'    func setVehicleCouplingConnection(')+method(renderer,'    private func discardOwnedVehicle()')+method(renderer,'    func revokeVehicleForServerPlacement()')+method(renderer,'    func revokePassenger(')+method(renderer,'    func deferVehicleExit(')+method(renderer,'    @discardableResult func removeVehicle(')+method(renderer,'    func releaseServerVehicle()')+method(renderer,'    private func releaseServerSeat(')+method(renderer,'    private func clearMultiplayerPresentation()')+method(renderer,'    func resetMultiplayerSession()')+r'''
 }
 struct RawKey:Hashable {let rawValue:Int}
 final class Text {var text=""}
@@ -302,6 +308,23 @@ let shutdownCalls=Array(ownerCalls.dropFirst(shutdownStart))
 check(Artwork.cancelled.contains(exitingArtworkID) && game.legacyArtwork==nil && exitingArtwork==nil,"permanent exit retained artwork or released it before cancellation")
 check(game.renderer!.legacyWorldClears==1,"permanent exit omitted authored legacy world disposal")
 check(shutdownCalls==["artwork-cancel","artwork-release","legacy-world-clear","display-invalidate","network-disconnect"],"actual shutdown must cancel artwork before releasing its owner and clear world before display/network disposal")
+let safe = SIMD3<Float>(8,30,1), side = SIMD3<Float>(13,34,2)
+for passenger in [false,true] {
+ for hasClearance in [false,true] {
+  let rider=Renderer()
+  rider.installedWalkSafeFeet=safe
+  rider.passengerSeat=passenger ? 1:nil
+  if hasClearance {rider.nextExit = .ready(side)}
+  var oldExit=false;rider.deferVehicleExit{oldExit=true};let queued=rider.pendingExitPlacement
+  rider.releaseServerVehicle();queued?();rider.releaseServerVehicle()
+  check(rider.camera==(hasClearance ? side:safe),"Server release missed the checked position")
+  check(rider.exitQueries==1 && !rider.driving && !oldExit,"Server release replayed a seat transition")
+  check(rider.remoteVehicles.count==2 && rider.groundVehicle!.otherIDs.contains("old-car"),"Server release deleted a streamed vehicle")
+ }
+}
+let streamed=Renderer()
+streamed.releaseServerVehicle()
+check(streamed.camera==streamed.entryOrigin,"Unavailable streamed collision lost the boarding position")
 let gone=Game(),beforeGone=gone.renderer!.camera
 gone.gameplay.setConnectionReady(true)
 gone.vehicleRemoved("parked")
@@ -315,6 +338,7 @@ despawnQueued?();check(!despawnExit && gone.renderer!.pendingExitPlacement==nil,
 check(gone.renderer!.vehicleCoupling!.removed==["parked","old-car"] && gone.renderer!.vehicleCoupling!.owner==nil,"owned deletion leaves a coupling claim")
 check(gone.currentVehicle==nil && !gone.renderer!.driving && gone.renderer!.currentVehicleID==nil,"despawn retained local ownership")
 check(gone.renderer!.groundVehicle!.exits==1 && !gone.renderer!.groundVehicle!.active,"despawn retained owned body")
+check(gone.renderer!.exitQueries==0,"Despawn queried a removed vehicle")
 check(gone.renderer!.camera==beforeGone && gone.renderer!.actorHeading==Float(1.2),"despawn manufactured exit displacement or stale actor facing")
 check(gone.renderer!.pendingVehicleExit==nil && gone.renderer!.ownRiderPlayback==nil,"despawn retained delayed rider task")
 check(gone.renderer!.remotePlayers==[1] && gone.renderer!.projectileRows==[1] && gone.renderer!.hasParachute,"one despawn cleared unrelated live world")

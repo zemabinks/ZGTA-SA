@@ -4511,9 +4511,18 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
     }
 
-    func clearAction() {
+    func clearLegacyActorTasks() {
+        guard health > 0, !driving else { return }
+        let hadReload = footReloadRequested || footReloadWasActive || footAnimator?.reloading == true
+        cancelGameplayInput()
+        cancelReloadAnimation()
+        if hadReload { onReloadTaskCancelled?() }
+        clearAction(cut: true)
+    }
+
+    func clearAction(cut: Bool = false) {
         guard climb==nil else{return}
-        actionTimeRemaining = 0; pedestrian.clearAction();footAnimator?.rest();manualAnimation = false
+        actionTimeRemaining = 0; pedestrian.clearAction();footAnimator?.rest(cut: cut);manualAnimation = false
     }
     var animationClips: [String] { skeletalLibrary?.clipNames ?? [] }
     func playAnimation(_ name: String, looping: Bool) {
@@ -5012,7 +5021,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             retry()
         }
     }
-    private func resolveVehicleExit(wanted:SIMD3<Float>?)->NativeVehicleExitPlanner.Placement {
+    private func resolveVehicleExit(wanted:SIMD3<Float>?,requireClearance:Bool=false)->NativeVehicleExitPlanner.Placement {
         guard let groundVehicle,(groundVehicle.active || isPassenger),let character else{return .ready(wanted)}
         let seats=riderDefinitions?.models[activeVehicleModel]?.seats
         let seat=seats.flatMap{$0.indices.contains(passengerSeat ?? 0) ? $0[passengerSeat ?? 0].position:nil}.map{SIMD3<Double>($0)}
@@ -5032,18 +5041,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
             let feet:SIMD3<Float>?
             if isPassenger,let id=currentVehicleID {
-                feet=try groundVehicle.passengerExitPosition(id:id,model:activeVehicleModel,wanted:wanted,seat:seat,side:ownRiderSide,below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,fits:fits)
-            }else{feet=try groundVehicle.exitPosition(wanted:wanted,seat:seat,side:ownRiderSide,
-                below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,
-                fits:{p,widening,body in
-                    // A capsule can cross a cell boundary even when its centre
-                    // remains in a loaded cell. Request all four corners.
-                    let radius=0.35+widening
-                    for x in [-radius,radius] {for z in [-radius,radius] {
-                        _ = try ray(p+SIMD3(x,0,z),SIMD3(0,1,0),0.001)
-                    }}
-                    return character.motor.fits(p,widening:widening,excludingBody:body)
-                })}
+                feet=try groundVehicle.passengerExitPosition(id:id,model:activeVehicleModel,wanted:wanted,seat:seat,side:ownRiderSide,
+                    requireClearance:requireClearance,below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,fits:fits)
+            } else {
+                feet=try groundVehicle.exitPosition(wanted:wanted,seat:seat,side:ownRiderSide,
+                    requireClearance:requireClearance,below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,fits:fits)
+            }
             guard let feet else{return .unavailable}
             return .ready(feet)
         }catch{return .unavailable}
@@ -5220,17 +5223,28 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         groundVehicle?.removeOtherVehicle(id:id)
         remoteVehicles.removeAll{$0.id==id}
         guard currentVehicleID==id else{return false}
-        releaseServerVehicle()
+        releaseServerSeat(at: camera)
         return true
     }
 
     func releaseServerVehicle() {
         guard driving else { return }
+        // RPC 71 releases the seat immediately. Query the occupied hull while
+        // its physical pose still exists, then leave vehicle ownership to the server.
+        let recovery = installedWalkSafeFeet ?? entryOrigin
+        if case .ready(let feet?) = resolveVehicleExit(wanted: nil, requireClearance: true) {
+            releaseServerSeat(at: feet)
+        } else {
+            releaseServerSeat(at: recovery)
+        }
+    }
+
+    private func releaseServerSeat(at feet: SIMD3<Float>) {
         discardOwnedVehicle()
         actorHeading=heading
         let resumed=gameCamera.resumeFoot(from:gameCameraFrame,fallbackHeading:heading,fallbackPitch:cameraPitch)
         heading=resumed.x;cameraPitch=resumed.y;cameraWasDriving=false
-        teleport(x:camera.x,y:camera.y,z:camera.z)
+        teleport(x:feet.x,y:feet.y,z:feet.z)
     }
 
     private func clearMultiplayerPresentation() {

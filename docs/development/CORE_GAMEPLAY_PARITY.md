@@ -15,8 +15,10 @@ The owned PC files contained display names for 203 of 212 vehicle rows. Model
 A partial installation on the Mac recovered all 203 names while another optional
 resource was unavailable. Repeating the update kept the existing manifest and
 world payload. A separate process loaded the Landstalker from that installation
-with the disc offline. The Files update and the resulting iPhone HUD label
-still need device verification.
+with the disc offline. On an iPhone 12 Pro, updating the same installation
+through Files and reopening the app loaded the original world without the
+Mac asset server. The HUD displayed “Landstalker” when the phone joined
+the owned open.mp server with the 0.3.DL profile and boarded model 400.
 
 ### Getting out of vehicles
 

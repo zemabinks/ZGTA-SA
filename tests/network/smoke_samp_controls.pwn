@@ -97,6 +97,23 @@ public OnPlayerCommandText(playerid, cmdtext[])
         PutPlayerInVehicle(playerid, QA_Vehicle, 1);
         return 1;
     }
+    if (!strcmp(cmdtext, "/qa_clear_other"))
+    {
+        for (new target = 0; target < MAX_PLAYERS; target++)
+        {
+            if (target != playerid && IsPlayerConnected(target))
+            {
+                ClearAnimations(target, SYNC_ALL);
+                break;
+            }
+        }
+        return 1;
+    }
+    if (!strcmp(cmdtext, "/qa_force_unseat"))
+    {
+        RemovePlayerFromVehicle(playerid, true);
+        return 1;
+    }
     if (!strcmp(cmdtext, "/qa_unseat"))
     {
         RemovePlayerFromVehicle(playerid);

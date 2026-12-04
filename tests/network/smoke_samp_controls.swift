@@ -217,6 +217,32 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
     }
     multiplayer.sendPassengerExit(NativeSAMPPedCoordinates.feet(seatPoint), heading: 0, notifyLegacyExit: false)
     try wait(4, until: { observer.players[targetID]?.occupancy == .onFoot })
+    // open.mp implements the force parameter using a local task-clear command.
+    try begin("task_clear_seat")
+    let priorPassengerEntries = passengerEntries.count
+    multiplayer.sendChat("/qa_passenger")
+    try wait(4, until: { passengerEntries.count == priorPassengerEntries + 1 })
+    transmit(0.35) {
+        multiplayer.sendPassengerPosition(NativeSAMPPedCoordinates.feet(seatPoint),
+                                          heading: 0, action: 0, velocity: .zero, paused: false)
+    }
+    try wait(4, until: { observer.players[targetID]?.occupancy == .seated(vehicle: passengerVehicle, seat: 1) })
+    var observerClears = 0
+    observer.onLocalTasksCleared = { observerClears += 1 }
+    try begin("task_clear_other")
+    let beforeOtherClear = events.count
+    multiplayer.sendChat("/qa_clear_other")
+    try wait(4, until: { observerClears == 1 })
+    try begin("task_clear_other_done")
+    try require(!events.dropFirst(beforeOtherClear).contains { ["exitForced", "sampLocalTasksCleared"].contains($0["event"] as? String ?? "") },
+                "Another player's task clear affected the local seat")
+    try begin("task_clear_unseat")
+    multiplayer.sendChat("/qa_force_unseat")
+    try wait(4, until: { events.contains { $0["phase"] as? String == phase && $0["event"] as? String == "sampLocalTasksCleared" } })
+    try require(events.filter { $0["phase"] as? String == phase && $0["event"] as? String == "exitForced" }.count == 1,
+                "The task-clear command must release exactly one local seat")
+    transmit(0.35) { foot(.init()) }
+    try wait(4, until: { observer.players[targetID]?.occupancy == .onFoot })
     try require(presence.last?["count"]as?Int==2,"Full-server roster lost the local or observer player")
     try require((presence.last?["names"]as?[String])?.filter{$0==nickname}.count==1,"Local roster member duplicated")
     phase="stream_far";multiplayer.sendChat("/qa_far")

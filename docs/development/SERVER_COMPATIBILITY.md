@@ -189,6 +189,21 @@ callback for each voluntary exit, another occupied update during the animation
 interval and a return to foot. A server-directed removal produced no voluntary
 exit callback. These runs used controlled inputs and a network observer.
 
+On the iPhone 12 Pro, the 0.3.DL server received one exit request for each
+seat. The phone continued reporting the passenger seat for 1.57 seconds
+(46 samples) and the driver seat for 1.87 seconds (57 samples). A second
+connected client observed the player return to walking after each exit. In the same room the server seated the passenger during boarding, and the
+phone reported the seat 24 ms after receiving that instruction.
+
+When a script removes the local player, the renderer checks space around the
+occupied vehicle before releasing its physics body. An enclosed vehicle or
+missing collision falls back to the installed world's last foot support or
+the boarding position. Despawning a vehicle keeps the player's current
+position. The normal and forced removal commands use separate messages in
+open.mp. Clearing another player's tasks leaves the local seat alone.
+[open.mp vehicle removal](https://open.mp/docs/scripting/functions/RemovePlayerFromVehicle)
+
+
 The installed game can finish the get-out animation during simulation if Metal
 skips the final draw. It samples the same rider pose used for rendering and
 checks the exit against collision. The focused test covers delayed and repeated

@@ -637,6 +637,8 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
                 stopWalk()
                 status.text = "This server interior is outside your installed East Los Santos section."
             }
+        case "sampLocalTasksCleared":
+            world.clearLegacyActorTasks()
         case "exitForced":
             world.releaseServerVehicle()
             recoverHostedFoot(restorePosition: false)

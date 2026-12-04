@@ -12,7 +12,13 @@ func instance(_ model:String="420",metadata:Bool=true)throws->BikeExitRenderer {
  app.character!.otherColliders=app.groundVehicle!.otherColliders
  return app
 }
-for model in ["420","411","522","481","430","519","487","406","610","407"] {for metadata in [true,false] {
+// A trailer can have a collision hull without a driver seat.
+do {
+    let app = try instance("403")
+    check(!app.groundVehicle!.enter(model: "610", modelPosition: app.position, heading: 0),
+          "The farm trailer incorrectly accepted a driver")
+}
+for model in ["420","411","522","481","430","519","487","406","403","407"] {for metadata in [true,false] {
  let app=try instance(model,metadata:metadata)
  app.ownRiderPlayback=nil;app.ownRiderFeet=nil
  let controller=BikeExitController();controller.renderer=app
@@ -117,6 +123,70 @@ do {
 }
 print("PASS delayed cause, display retry and completed-animation facing: \(checks) combined runtime checks")
 
+// A server release removes a seat immediately, even during a queued local exit.
+for passenger in [false, true] {
+    for layout in ["open", "blocked door", "enclosed", "unloaded"] {
+        let app = try instance("400")
+        let vehicle = app.groundVehicle!, world = vehicle.world
+        let recovery = SIMD3<Float>(-12, 21, 0)
+        app.installedWalkSafeFeet = recovery
+        if passenger {
+            vehicle.parkCurrentVehicle(id: "bike", code: "400.0.0.0.", health: 875, damage: "", work: 0)
+            app.passengerSeat = 1
+            app.ownRiderSide = 1
+            app.character!.otherColliders = vehicle.otherColliders
+        }
+        let chassis = passenger ? vehicle.otherColliders : vehicle.chassisColliders
+        guard let body = chassis.first.flatMap({ world.colliderInfo($0)?.body }) else { fatalError("Missing chassis") }
+        let before = world.bodyState(body)!
+        guard case .ready(let first?) = app.resolve(wanted: nil) else { fatalError("Missing open exit") }
+        if layout == "blocked door" || layout == "enclosed" {
+            let extents = layout == "enclosed" ? SIMD3<Float>(12, 12, 12) : SIMD3(0.4, 2, 0.4)
+            let wall = world.addBox(halfExtents: extents, position: SwiftRapierWorld.gtaToRapier(first) + SIMD3(0, 1, 0))!
+            world.setColliderGroups(wall, collision: 131071, solver: 0xffffffff)
+        }
+        app.geometryReady = layout != "unloaded"
+        var replayed = false
+        app.deferVehicleExit { replayed = true }
+        let queued = app.pendingExitPlacement
+        app.releaseServerVehicle()
+        queued?()
+        check(!app.driving && app.currentVehicleID == nil && !replayed, "Revoked seat kept authority or completed an obsolete exit")
+        check(simd_distance(app.character!.state.feet, app.camera) < 0.00001, "Released actor and capsule disagree")
+        if layout == "enclosed" || layout == "unloaded" {
+            check(app.camera == recovery, "Unusable exit lost the last verified foot position")
+        } else {
+            check(app.camera != recovery, "Unobstructed placement used the recovery point: \(layout), passenger=\(passenger), first=\(first)")
+            let feet = SIMD3<Double>(SwiftRapierWorld.gtaToRapier(app.camera))
+            check(app.character!.motor.fits(feet, excludingBody: body), "Released capsule overlaps the scene at \(feet)")
+            check(layout == "open" ? app.camera == first : simd_distance(app.camera, first) > 0.4, "Did not resolve the actual door obstruction")
+        }
+        if passenger {
+            check(world.bodyState(body)?.position == before.position, "Passenger release displaced the server hull")
+        } else {
+            check(!vehicle.active && vehicle.otherColliders.isEmpty, "Revoked driver manufactured a parked vehicle")
+        }
+    }
+}
+print("PASS server-directed driver and passenger exits in open, obstructed, enclosed and unloaded geometry")
+
+do {
+    let app = try instance("400")
+    app.releaseServerVehicle()
+    let actor = app.footAnimator!
+    check(actor.act("ped/idle_stance", loop: true), "Cannot start the original foot animation")
+    app.manualAnimation = true
+    app.actionTimeRemaining = 10
+    app.footReloadRequested = true
+    var reloadCancellations = 0
+    app.onReloadTaskCancelled = { reloadCancellations += 1 }
+    let feet = app.position
+    app.clearLegacyActorTasks()
+    check(!actor.acting && !app.manualAnimation && app.actionTimeRemaining == 0, "Server task clear left a scripted gesture active")
+    check(app.cancelled && !app.footReloadRequested && app.position == feet, "Clearing foot tasks moved the player or kept a pending reload")
+    app.clearLegacyActorTasks()
+    check(reloadCancellations == 1, "The active reload should stop its sound once")
+}
 // Preserve three separate roles at an ordinary exit: physical chassis yaw,
 // final actor root facing and the player's resumed camera orbit.
 do {

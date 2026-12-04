@@ -2262,6 +2262,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 if let object=try NativeSAMPObjects.decode(rpc){try renderer?.receiveLegacyObject(object)}
                 else if let ui=try NativeSAMPServerUI.decode(rpc){applyLegacyUI(ui)}
             }catch{status.text="INVALID SERVER WORLD OR MENU MESSAGE"}
+        case "sampLocalTasksCleared":
+            renderer?.clearLegacyActorTasks()
         case "exitForced":
             if currentVehicle != nil {
                 renderer?.releaseServerVehicle()
