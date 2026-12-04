@@ -11,6 +11,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from tests.resources.smoke_native_renderware_dff import chunk, pack
+from tests.resources.smoke_native_renderware_ped import SOURCES as PED_SOURCES
+from tests.resources.smoke_native_renderware_skeleton import fixture as skinned_model
 from tests.resources.test_native_renderware_txd import native, txd
 
 
@@ -85,6 +87,15 @@ def fixtures(folder):
         archive.writestr("ModLoader/Harbor/Dinghy.DFF", model(texture_name.encode(), (b'boat_hi', b'ped_frontseat')))
         archive.writestr("ModLoader/Harbor/Dock.DFF", model(texture_name.encode(), (b'boat_hi',)))
         archive.writestr("ModLoader/Harbor/Dock.TXD", texture)
+    for label, dictionary, clump in [
+        ("Pedestrian Pack", texture, skinned_model(texture=texture_name.encode())),
+        ("Pedestrian Update", replacement, skinned_model(texture=texture_name.encode())),
+        ("Pedestrian Invalid", texture, skinned_model(texture=b"missing_texture")),
+    ]:
+        with zipfile.ZipFile(folder / (label + ".zip"), "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("ModLoader/Workers/Male01.DFF", clump)
+            archive.writestr("ModLoader/Workers/Male01.TXD", dictionary)
+            archive.writestr("ModLoader/Workers/Unpaired.DFF", clump)
     handling_row = "{name} 1700 3800 2 0 0 -0.1 80 0.9 0.8 0.5 5 170 {accel} 10 R P 9 0.6 0 33 1.2 0.1 0 0.25 -0.15 0.5 0.2 0.1 0.4 32000 0 0 0 1 4"
     first = handling_row.format(name="TESTCAR", accel=22)
     other = handling_row.format(name="TESTBOAT", accel=5)
@@ -113,8 +124,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     fixtures(args.out)
     app = ROOT / "ios/App"
-    source_names = ['NativeModZIP', 'NativePersonalModLibrary', 'NativeRenderWareDFF', 'NativeRenderWareTXD',
-                    'NativeRenderWareModel', 'NativeRenderWareCollision']
+    source_names = ['NativeModZIP', 'NativePersonalModLibrary', 'NativeRenderWareCollision', *PED_SOURCES]
     binary = args.out / "test-mod-library"
     subprocess.run(["xcrun", "swiftc", "-j", "1", "-swift-version", "5", "-module-cache-path", str(args.out / "modules"),
                     *[str(app / (name + ".swift")) for name in source_names],

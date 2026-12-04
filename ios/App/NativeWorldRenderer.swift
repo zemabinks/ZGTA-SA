@@ -1887,10 +1887,15 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
               let id = desiredInstalledPedestrians.first(where: { !streamedPedestrians.contains($0) }),
               let page = section.pedestrianPage(id) else { return }
         let request = UUID(), device = self.device
+        let replacement = section.personalPedestrian(named: page.entry.model)
         installedPedestrianLoad = request
         installedPedestrianLoader.async { [weak self, weak section] in
             guard self != nil else { return }
             let prepared = autoreleasepool { () -> (NativeRenderWarePedModel.Plan, NativeRenderWarePedModel.Uploaded)? in
+                if let pair = NativeInstalledWalkAvatar.replacement(replacement, modelID: id, gait: page.entry.gait,
+                                                                     library: avatar.source.library, device: device) {
+                    return pair
+                }
                 do {
                     let plan = try page.load()
                     let cost = (plan.model.meshByteCount + plan.model.textureByteCount) * 2

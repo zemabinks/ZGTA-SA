@@ -156,6 +156,7 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
         var counts: [String] = []
         if !package.pairs.isEmpty { counts.append("\(package.pairs.count) models") }
         if !package.vehicles.isEmpty { counts.append("\(package.vehicles.count) vehicle models") }
+        if !package.pedestrians.isEmpty { counts.append("\(package.pedestrians.count) pedestrian models") }
         if !package.dictionaries.isEmpty { counts.append("\(package.dictionaries.count) texture dictionaries") }
         if !package.collisionFiles.isEmpty { counts.append("\(package.collisionFiles.count) collision archives") }
         if !package.handling.isEmpty { counts.append("\(package.handling.count) handling files") }
@@ -173,7 +174,8 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         if let package {
             return section == 0 ? packageActions.count
-                : package.pairs.count + package.vehicles.count + package.dictionaries.count + package.collisionFiles.count + package.handling.count
+                : package.pairs.count + package.vehicles.count + package.pedestrians.count
+                    + package.dictionaries.count + package.collisionFiles.count + package.handling.count
         }
         if packageID != nil { return 0 }
         return section == 0 ? max(1, packages.count) : 1
@@ -205,15 +207,20 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
             if indexPath.section == 1 {
                 let row = indexPath.row
                 let vehicleStart = package.pairs.count
-                let dictionaryStart = vehicleStart + package.vehicles.count
+                let pedestrianStart = vehicleStart + package.vehicles.count
+                let dictionaryStart = pedestrianStart + package.pedestrians.count
                 let collisionStart = dictionaryStart + package.dictionaries.count
                 let handlingStart = collisionStart + package.collisionFiles.count
                 if row < vehicleStart {
                     cell.textLabel?.text = package.pairs[row].path
                     cell.accessoryType = .disclosureIndicator
-                } else if row < dictionaryStart {
+                } else if row < pedestrianStart {
                     cell.textLabel?.text = package.vehicles[row - vehicleStart].path
                     cell.detailTextLabel?.text = "Vehicle replacement"
+                    cell.selectionStyle = .none
+                } else if row < dictionaryStart {
+                    cell.textLabel?.text = package.pedestrians[row - pedestrianStart].path
+                    cell.detailTextLabel?.text = "Pedestrian replacement"
                     cell.selectionStyle = .none
                 } else if row < collisionStart {
                     cell.textLabel?.text = package.dictionaries[row - dictionaryStart].path

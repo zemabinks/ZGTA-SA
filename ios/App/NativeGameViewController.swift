@@ -943,7 +943,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     interiors: interiors, updatedEngineSounds: sounds, deferExteriorUpload: true,
                     personalResources: personalResources, cancellation: operation)
                 try operation.check()
-                let avatar = try NativeInstalledWalkAvatar(source: actor, device: device, cancellation: operation)
+                let avatar = try NativeInstalledWalkAvatar(source: actor, device: device,
+                                                          personalResources: personalResources, cancellation: operation)
                 return (section, avatar, warning)
             }
             DispatchQueue.main.async { [weak self, identifiedISO] in

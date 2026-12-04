@@ -211,6 +211,40 @@ import Metal
         precondition(removedVehicle.vehicleSource(named: "landstal") == nil)
         print("PASS paired and standalone vehicle and boat DFF import, offline selection, safe mode and removal")
 
+        let ped = try library.install(archive("Pedestrian Pack"))
+        precondition(ped.pedestrians.count == 1 && ped.skippedFiles == 1 && ped.pairs.isEmpty && ped.vehicles.isEmpty)
+        func pedestrian() throws -> NativeRenderWarePedModel.Plan? {
+            try library.offlineResources().pedestrianSource(named: "MALE01")?.pedestrianPlan()
+        }
+        precondition(try! pedestrian() == nil)
+        try library.setOfflineEnabled(true, for: ped.id)
+        let originalPlan = try pedestrian()!
+        precondition(originalPlan.skeleton.bones.count == 2 && originalPlan.model.draws.count == 2)
+        let profile = try library.offlineResources()
+        precondition(profile.source(named: "male01") == nil && profile.vehicleSource(named: "male01") == nil &&
+                     profile.pedestrianSource(named: "unpaired") == nil)
+        let pedUpdate = try library.install(archive("Pedestrian Update"))
+        try library.setOfflineEnabled(true, for: pedUpdate.id)
+        precondition(try! library.overview().conflicts.contains("male01.dff"))
+        precondition(try! pedestrian()?.model.textures == originalPlan.model.textures)
+        try library.moveToHighestOfflinePriority(pedUpdate.id)
+        let replacementPlan = try pedestrian()!
+        precondition(replacementPlan.model.textures != originalPlan.model.textures &&
+                     replacementPlan.skeleton.encodedSKN1() == originalPlan.skeleton.encodedSKN1())
+        do {
+            try library.install(archive("Pedestrian Invalid"), replacing: pedUpdate.id)
+            fatalError("An unresolved texture replaced the pedestrian model")
+        } catch NativePersonalModLibrary.Failure.incompatible {}
+        precondition(try! pedestrian()?.model.textures == replacementPlan.model.textures)
+        try library.setOfflineSafeMode(true)
+        precondition(try! pedestrian() == nil)
+        try library.setOfflineSafeMode(false)
+        try library.remove(pedUpdate.id)
+        precondition(try! pedestrian()?.model.textures == originalPlan.model.textures)
+        try library.remove(ped.id)
+        precondition(try! pedestrian() == nil)
+        print("PASS skinned pedestrian ZIP validation, offline priority, safe mode and transactional restoration")
+
         for rejected in ["Handling Duplicate", "Handling Invalid"] {
             do {
                 _ = try library.install(archive(rejected))

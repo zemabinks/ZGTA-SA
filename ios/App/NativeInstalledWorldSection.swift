@@ -20,9 +20,9 @@ struct NativeInstalledWalkAvatar {
 
     init(source: NativeISOAvatarInstallation.Avatar, device: MTLDevice,
          sharedPipelines: NativeRenderWarePedModel.Pipelines? = nil,
+         personalResources: NativePersonalModLibrary.OfflineResources = .empty,
          cancellation: NativeISOExtraction.Cancellation? = nil) throws {
         try cancellation?.check()
-        self.source = source
         if let sharedPipelines {
             pipelines = sharedPipelines
         } else {
@@ -33,18 +33,37 @@ struct NativeInstalledWalkAvatar {
         }
         var others: [String: NativeInstalledWalkAvatar] = [:]
         for peer in source.peers.values {
-            others[peer.modelName] = try .init(source: peer, device: device, sharedPipelines: pipelines, cancellation: cancellation)
+            others[peer.modelName] = try .init(source: peer, device: device, sharedPipelines: pipelines,
+                                               personalResources: personalResources, cancellation: cancellation)
         }
         peers = others
         try cancellation?.check()
-        gpu = try .init(plan: source.plan, device: device)
         let roles = source.locomotion
-        for clip in [roles.idle, roles.walk, roles.run, roles.sprint] {
-            guard gpu.actor.pose(clip: clip, elapsed: 0, library: source.library) != nil else {
-                throw NativeRenderWarePedModel.Failure.incompatible("missing \(clip) pose for the installed character")
+        if let (plan, uploaded) = Self.replacement(personalResources.pedestrianSource(named: source.modelName),
+                                                   modelID: source.modelID, gait: roles, library: source.library, device: device) {
+            self.source = .init(modelID: source.modelID, modelName: source.modelName, plan: plan,
+                                library: source.library, locomotion: roles, peers: source.peers, playerIssue: source.playerIssue)
+            gpu = uploaded
+        } else {
+            self.source = source
+            gpu = try .init(plan: source.plan, device: device)
+            for clip in [roles.idle, roles.walk, roles.run, roles.sprint] {
+                guard gpu.actor.pose(clip: clip, elapsed: 0, library: source.library) != nil else {
+                    throw NativeRenderWarePedModel.Failure.incompatible("missing \(clip) pose for the installed character")
+                }
             }
         }
         try cancellation?.check()
+    }
+
+    static func replacement(_ source: NativePersonalModLibrary.ModelSource?, modelID: Int,
+                            gait: NativeISOAvatarInstallation.Locomotion, library: NativeSkeletalAnimationLibrary,
+                            device: MTLDevice) -> (NativeRenderWarePedModel.Plan, NativeRenderWarePedModel.Uploaded)? {
+        guard modelID > 0, let source, let plan = try? source.pedestrianPlan(),
+              let uploaded = try? NativeRenderWarePedModel.Uploaded(plan: plan, device: device) else { return nil }
+        let clips = [gait.idle, gait.walk, gait.run, gait.sprint].map(gait.qualified)
+        guard clips.allSatisfy({ uploaded.actor.pose(clip: $0, elapsed: 0, library: library) != nil }) else { return nil }
+        return (plan, uploaded)
     }
 }
 
@@ -178,6 +197,9 @@ final class NativeInstalledWorldSection {
         return skins
     }
     func pedestrianPage(_ id: Int) -> NativeISOAvatarInstallation.PedestrianPage? { region.pedestrianPages[id] }
+    func personalPedestrian(named name: String) -> NativePersonalModLibrary.ModelSource? {
+        personalResources.pedestrianSource(named: name)
+    }
     func pedestrianTurningRate(model: String) -> Double? {
         region.pedestrianHeadingRates[model].map { NativeFootAnimationStyle.radiansPerSecond(headingChange: $0) }
     }
@@ -347,6 +369,7 @@ final class NativeInstalledWorldSection {
     private let vehicleLoader = DispatchQueue(label: "zgtasa.installed-vehicles", qos: .userInitiated)
     private static let vehicleCacheBudget = 48 << 20
     private let vehicleMods: VehicleModProfile
+    private let personalResources: NativePersonalModLibrary.OfflineResources
     private let personalCollisions: [String: NativeRenderWareCollision.Model]
 
     private struct VehicleModProfile {
@@ -422,6 +445,7 @@ final class NativeInstalledWorldSection {
          personalResources: NativePersonalModLibrary.OfflineResources = .empty,
          cancellation: NativeISOExtraction.Cancellation? = nil) throws {
         try cancellation?.check()
+        self.personalResources = personalResources
         self.installedVehicleSFX = updatedEngineSounds ?? region.installedVehicleSFX
         self.region = region
         self.device = device
