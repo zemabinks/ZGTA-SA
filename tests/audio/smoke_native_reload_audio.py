@@ -59,6 +59,7 @@ final class DispatchQueue {
  func clear(){tasks=[];deadlines=[]}
 }
 enum Sink {static var played:[String]=[],stopped:[String]=[]}
+enum NativeContactAudio { struct SwimMixer {} }
 final class AVAudioPlayer {
  let name:String
  var enableRate=false,rate:Float=1,pan:Float=0,volume:Float=1,currentTime:Double=0
@@ -77,6 +78,7 @@ final class Graph {
  }
 }
 final class Audio {
+ var swimMixer = NativeContactAudio.SwimMixer()
  struct Fade {let begins:Double,ends:Double;let to:Float}
  var suspended=false,volume:Float=0.7,settingsGain:Float=1
  var reloads:[String:[NSNumber]]=["22":[11,12],"25":[21,22]]
@@ -186,8 +188,9 @@ final class Scene {
  func cancelWeaponInput(){}
  func cancelReloadAnimation(){cancels+=1}
  func playInstalledReload()->Bool{installedReloads+=1;return installedReloadAvailable}
- func enter(_ source:Vehicle,kind:String){entries+=1}
- func enterPassenger(_ source:Vehicle,seat:Int,kind:String)->Bool{passengerOK}
+ func enter(_ source:Vehicle,kind:String,serverPlacement:Bool=false){entries+=1}
+ func enterPassenger(_ source:Vehicle,seat:Int,kind:String,serverPlacement:Bool=false)->Bool{passengerOK}
+ func finishServerSeatPlacement(vehicle:String,seat:Int)->Bool{false}
  func revokePassenger(at point:SIMD3<Float>?=nil){}
  func revokeVehicleForServerPlacement(){}
  func leaveVehicleForOriginalTeleport(){}
@@ -210,6 +213,7 @@ final class OwnedWeapons {
 final class NativeSAMPClient {}
 final class NativeSAMPWorldConnection { let client = NativeSAMPClient() }
 final class Peer {
+ var serverPlacedLegacyPassenger=false,serverPlacingLegacyDriver=false
  var legacy:AnyObject?
  var vehicles=["car":Vehicle(id:"car")],usesClientOwnedWeapons=false,positionAcknowledgements=false
  var usesOriginalWorldProtocol=false,originalRespawnWasDead=false,inventoryConnection:String?="peer"

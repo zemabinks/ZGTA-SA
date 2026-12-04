@@ -1,5 +1,17 @@
 ## Standalone acceptance and retail comparison
 
+### Vehicle names
+
+The original PC vehicle definitions supply a text key separately from each
+model's filename. The native installer resolves that key from the English GXT
+table and saves the names with the vehicle catalog. The HUD uses the saved name
+when the vehicle is loaded. Existing catalogs can add names through **Update
+Original Gameplay Files**. The update checks the original IDE against the
+installed checksum before accepting the text.
+
+The owned PC files contained display names for 203 of 212 vehicle rows. Model
+400 resolves to Landstalker. The other nine retain their existing fallback.
+
 ## Original swimming audio
 
 Installed offline and stock multiplayer sessions use the local collision-bank

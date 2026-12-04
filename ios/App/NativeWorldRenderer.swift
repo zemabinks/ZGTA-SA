@@ -3469,7 +3469,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     var vehicleNose: Float { driving ? vehiclePitch : 0 }
     func vehicleName(model: String) -> String? {
         if let local = installedSection?.roadCars[model] {
-            return NativeISOVehicleInstallation.Vehicle(rawValue: local.source.modelID)?.displayName ?? local.source.modelName.capitalized
+            return local.source.displayName ?? NativeISOVehicleInstallation.Vehicle(rawValue: local.source.modelID)?.displayName ?? local.source.modelName.capitalized
         }
         return vehicleInfo[model]?["name"]
     }

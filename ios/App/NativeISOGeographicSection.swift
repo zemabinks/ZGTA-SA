@@ -809,6 +809,8 @@ enum NativeISOGeographicSection {
                 let types: NativeISOAvatarInstallation.PedestrianTypes?
             }
             let originalParticles: VehicleSoundIndex?
+            struct VehicleText: Decodable { let displayNames: [Int: String]? }
+            let vehicleCatalog: VehicleText?
             let schema: Int
             let sectorPacks: [SectorPack]?
             let pedestrianCatalog: Catalog?
@@ -824,7 +826,8 @@ enum NativeISOGeographicSection {
             let value = try JSONDecoder().decode(Index.self, from: primaryIndex(file, length: info.st_size))
             guard value.schema == 4, value.sectorPacks?.isEmpty == false, let catalog = value.pedestrianCatalog else { return false }
             let missingMelee = !NativeISOWeaponModels.requiredModelIDs.isSubset(of: Set(value.weapons?.models.map(\.id) ?? []))
-            return value.originalParticles == nil || value.avatarActivityRevision != NativeISOAvatarInstallation.currentActivityRevision ||
+            return (value.vehicleCatalog != nil && value.vehicleCatalog?.displayNames == nil) ||
+                value.originalParticles == nil || value.avatarActivityRevision != NativeISOAvatarInstallation.currentActivityRevision ||
                 value.population?.needsFreeRoamDeclarations != false || missingMelee || value.weapons?.configuration == nil || value.weapons?.unarmedMelee == nil || catalog.sourceRevision == nil ||
                 (catalog.sourceRevision == NativeISOAvatarInstallation.PedestrianCatalog.currentRevision && (catalog.headingRates == nil || catalog.types?.femaleActivity == nil))
         } catch { return false }
@@ -1004,10 +1007,18 @@ enum NativeISOGeographicSection {
         let needsAnimations = try !NativeISOAvatarInstallation.hasCurrentActivityAnimations(in: oldAvatar)
         let needsDeclarations = manifest.population?.needsFreeRoamDeclarations != false
         let needsEffects = manifest.originalParticles == nil
+        let needsVehicleNames = manifest.vehicleCatalog != nil && manifest.vehicleCatalog?.displayNames == nil
         let needsActivityMarker = manifest.avatarActivityRevision != NativeISOAvatarInstallation.currentActivityRevision
-        guard needsModels || needsAnimations || needsDeclarations || needsActivityMarker || needsEffects else {
+        guard needsModels || needsAnimations || needsDeclarations || needsActivityMarker || needsEffects || needsVehicleNames else {
             progress("The installed combat resources and free-roam declarations are current.")
             return
+        }
+        var vehicleNames: [Int: String]?
+        if needsVehicleNames, let catalog = manifest.vehicleCatalog {
+            progress("Reading original vehicle names…")
+            _ = try catalog.validatedSize()
+            vehicleNames = try NativeISOVehicleInstallation.updateDisplayNames(matching: catalog.common[0], models: Set(catalog.cars.map(\.modelID)),
+                from: iso, in: work, cancellation: cancellation)
         }
         var originalEffects: Data?, effectIssue: String?
         if needsEffects {
@@ -1055,6 +1066,10 @@ enum NativeISOGeographicSection {
         try sourceStamp.validateRead(Section.sourceStamp(iso), "The selected disc changed during the combat update")
         guard var document = try JSONSerialization.jsonObject(with: original) as? [String: Any] else { throw fail("Invalid saved world index.") }
         document["avatarActivityRevision"] = NativeISOAvatarInstallation.currentActivityRevision
+        if let vehicleNames, var catalog = document["vehicleCatalog"] as? [String: Any] {
+            catalog["displayNames"] = Dictionary(uniqueKeysWithValues: vehicleNames.map { (String($0.key), $0.value) })
+            document["vehicleCatalog"] = catalog
+        }
         if let originalEffects {
             let index = VehicleSoundIndex(bytes: originalEffects.count, sha256: Section.digest(originalEffects))
             document["originalParticles"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(index))

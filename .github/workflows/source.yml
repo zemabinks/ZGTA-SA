@@ -113,6 +113,10 @@ jobs:
       - run: python3 tests/vehicles/smoke_native_siren.py
       - run: python3 tests/audio/smoke_native_traffic_audio.py
       - run: python3 tests/audio/smoke_native_swimmer_audio.py
+      - name: Test original vehicle text decoding
+        run: |
+          swiftc -whole-module-optimization -j 1 native-installer/swift/NativeOriginalVehicleHandling.swift tests/resources/smoke_native_original_vehicle_labels.swift -o "$RUNNER_TEMP/vehicle-labels"
+          "$RUNNER_TEMP/vehicle-labels"
       - run: python3 tests/resources/smoke_native_indoor_population.py
       - run: python3 tests/resources/smoke_native_packed_model_headers.py
       - run: python3 tests/ui/smoke_native_installed_play_gate.py

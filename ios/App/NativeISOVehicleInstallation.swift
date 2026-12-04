@@ -97,6 +97,7 @@ enum NativeISOVehicleInstallation {
     struct Asset {
         let modelID: Int
         let modelName: String
+        var displayName: String? = nil
         var textureName: String { modelName }
         let handlingIdentifier: String
         let riderAnimationGroup: String?
@@ -143,7 +144,7 @@ enum NativeISOVehicleInstallation {
                 ["car", "bike", "bmx", "boat", "plane", "heli", "mtruck", "quad", "trailer", "train"].contains(sourceClass)
         }
 
-        static func read(_ data: Data) throws -> [Int: Self] {
+        static func read(_ data: Data, onTextKey: ((Int, String) -> Void)? = nil) throws -> [Int: Self] {
             guard data.count <= limits[0], let text = String(data: data, encoding: .isoLatin1) else {
                 throw fail("Invalid original vehicle definitions.")
             }
@@ -166,6 +167,7 @@ enum NativeISOVehicleInstallation {
                 guard descriptor.isValid, result.updateValue(descriptor, forKey: id) == nil else {
                     throw fail("Invalid or duplicate original vehicle definition \(id).")
                 }
+                onTextKey?(id, fields[5].uppercased())
             }
             return result
         }
@@ -195,6 +197,7 @@ enum NativeISOVehicleInstallation {
         let common: [Part]
         let cars: [CarIndex]
         var version: Int? = nil
+        var displayNames: [Int: String]? = nil
 
         func validatedSize() throws -> Int {
             let expanded = version == 2
@@ -205,6 +208,13 @@ enum NativeISOVehicleInstallation {
                 throw fail("Invalid original vehicle catalog.")
             }
             var total = 0
+            if let displayNames {
+                let ids = Set(cars.map(\.modelID))
+                guard displayNames.count <= ids.count, displayNames.allSatisfy({ id, text in
+                    ids.contains(id) && (1...96).contains(text.utf8.count) &&
+                        text.utf8.allSatisfy { (32...126).contains($0) }
+                }) else { throw fail("Invalid installed vehicle display names.") }
+            }
             func add(_ part: Part, name: String, limit: Int) throws {
                 guard part.name == name, (1...limit).contains(part.bytes), NativeResourceManifest.validDigest(part.sha256),
                       part.bytes <= budget - total else { throw fail("Invalid source in original vehicle catalog: " + name) }
@@ -255,6 +265,52 @@ enum NativeISOVehicleInstallation {
     private static func check(_ cancellation: NativeISOExtraction.Cancellation?) throws {
         if cancellation?.isCancelled == true { throw NativeISOExtraction.Failure.cancelled }
     }
+    private static let textTableName = "text/american.gxt"
+
+    private static func textTableEntry(_ entries: [NativeISOExtraction.Entry]) throws -> NativeISOExtraction.Entry? {
+        let matches = entries.filter { $0.path.lowercased() == textTableName }
+        guard matches.count <= 1 else { throw fail("Ambiguous original vehicle text table.") }
+        guard let entry = matches.first else { return nil }
+        guard entry.source == .cabinet, (1...UInt64(4 << 20)).contains(entry.bytes) else {
+            throw fail("Invalid original vehicle text table.")
+        }
+        return entry
+    }
+
+    private static func displayNames(table: Data, keys: [Int: String], models: Set<Int>) throws -> [Int: String] {
+        let names = try NativeOriginalVehicleLabels.labels(table: table, keys: Set(keys.values))
+        var result: [Int: String] = [:]
+        for model in models {
+            if let key = keys[model], let name = names[key], name.utf8.count <= 96 {
+                result[model] = name
+            }
+        }
+        return result
+    }
+
+    static func updateDisplayNames(matching originalIDE: Part, models: Set<Int>, from iso: URL, in work: URL,
+                                   cancellation: NativeISOExtraction.Cancellation) throws -> [Int: String] {
+        guard originalIDE.name == commonNames[0], (1...commonLimits[0]).contains(originalIDE.bytes),
+              models.allSatisfy({ (400...611).contains($0) }) else { throw fail("Invalid installed vehicle definitions.") }
+        return try NativeISOExtraction.withCoordinatedRead(of: iso) { source in
+            let reader = try NativeISOExtraction(source: source, cancellation: cancellation)
+            let text = try textTableEntry(reader.entries)
+            let ides = reader.entries.filter { $0.path.lowercased() == commonNames[0] }
+            guard ides.count == 1, let ide = ides.first, ide.source == .cabinet,
+                  ide.bytes == UInt64(originalIDE.bytes) else { throw fail("The selected vehicle definitions do not match this installation.") }
+            let directory = work.appendingPathComponent("vehicle-text", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            var indices = [ide.index]
+            if let text { indices.append(text.index) }
+            try reader.extract(indices: indices, to: directory)
+            let definitions = try Data(contentsOf: directory.appendingPathComponent(ide.path))
+            guard Section.digest(definitions) == originalIDE.sha256 else { throw fail("The selected vehicle definitions do not match this installation.") }
+            guard let text else { return [:] }
+            var keys: [Int: String] = [:]
+            _ = try Descriptor.read(definitions) { keys[$0] = $1 }
+            return try displayNames(table: Data(contentsOf: directory.appendingPathComponent(text.path)), keys: keys, models: models)
+        }
+    }
     /// Optional family. Validate every matching member even if another is missing.
     static func originalEffectEntries(in entries: [NativeISOExtraction.Entry]) throws -> [NativeISOExtraction.Entry]? {
         var selected: [NativeISOExtraction.Entry] = []
@@ -278,6 +334,7 @@ enum NativeISOVehicleInstallation {
         try check(cancellation)
         let directory = stage.appendingPathComponent("vehicle-cabinet", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
+        var textTable: Data?
         let selected = try NativeISOExtraction.withCoordinatedRead(of: iso) { source -> [NativeISOExtraction.Entry]? in
             let reader = try NativeISOExtraction(source: source, cancellation: cancellation)
             var entries: [NativeISOExtraction.Entry] = []
@@ -338,10 +395,13 @@ enum NativeISOVehicleInstallation {
                 effects = try originalEffectEntries(in: reader.entries) ?? []
             }
             var selected = entries
+            let text = try? textTableEntry(reader.entries)
+            if let text { selected.append(text) }
             for group in [sounds, foot, hud, executable, effects] {
                 selected.append(contentsOf: group)
             }
             try reader.extract(indices: selected.map(\.index), to: directory)
+            if let text { textTable = try Data(contentsOf: directory.appendingPathComponent(text.path)) }
             if effects.count == 3, let preparingEffects {
                 let files = try effects.map { try Data(contentsOf: directory.appendingPathComponent($0.path)) }
                 try preparingEffects(files[0], files[1], files[2])
@@ -386,7 +446,8 @@ enum NativeISOVehicleInstallation {
             common.append(try write(data, name: commonNames[i], limit: commonLimits[i]))
         }
         var cars: [CarIndex] = []
-        let descriptors = try Descriptor.read(ide).values.sorted { $0.modelID < $1.modelID }
+        var textKeys: [Int: String] = [:]
+        let descriptors = try Descriptor.read(ide) { textKeys[$0] = $1 }.values.sorted { $0.modelID < $1.modelID }
         for v in descriptors {
             try check(cancellation)
             guard !v.needsHandling || common.count == 4,
@@ -401,7 +462,9 @@ enum NativeISOVehicleInstallation {
             cars.append(record)
         }
         guard !cars.isEmpty else { return nil }
-        let catalog = Catalog(common: common, cars: cars, version: 2)
+        // Text is optional. Preserve original models and their fallback names on discs with unsupported text encodings.
+        let names = textTable.flatMap { try? displayNames(table: $0, keys: textKeys, models: Set(cars.map(\.modelID))) } ?? [:]
+        let catalog = Catalog(common: common, cars: cars, version: 2, displayNames: names)
         guard try catalog.validatedSize() == written else { throw fail("Vehicle source catalog size mismatch.") }
         try output.synchronize()
         return catalog
@@ -412,6 +475,7 @@ enum NativeISOVehicleInstallation {
         let shared: NativeRenderWareTXD.TextureDictionary
         let colors: Data
         let handling: Data?
+        let displayNames: [Int: String]
 
         func asset(_ v: Descriptor, dff: Data, texture: Data) throws -> Asset {
             let bicycle = try (v.riderAnimationGroup != nil ? handling : nil).map {
@@ -432,9 +496,11 @@ enum NativeISOVehicleInstallation {
                 }
                 return nil
             }
-            return try NativeISOVehicleInstallation.asset(v, ide: ide, dff: dff, ownBytes: texture, shared: shared,
+            var asset = try NativeISOVehicleInstallation.asset(v, ide: ide, dff: dff, ownBytes: texture, shared: shared,
                 colors: colors, handling: try handling.map { try NativeOriginalVehicleHandling(table: $0, identifier: v.handling) },
                 bicycleParameters: bicycle, boatParameters: boat, flightParameters: flight)
+            asset.displayName = displayNames[v.modelID]
+            return asset
         }
     }
 
@@ -484,7 +550,7 @@ enum NativeISOVehicleInstallation {
         let shared = try NativeRenderWareTXD.decode(read(catalog.common[1]), limits: textureLimits)
         let colors = try read(catalog.common[2])
         let handling = catalog.common.count == 4 ? try read(catalog.common[3]) : nil
-        let conversion = Conversion(ide: ide, shared: shared, colors: colors, handling: handling)
+        let conversion = Conversion(ide: ide, shared: shared, colors: colors, handling: handling, displayNames: catalog.displayNames ?? [:])
         let descriptors = try Descriptor.read(ide)
         var installed = Installed()
         for car in catalog.cars {
