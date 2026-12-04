@@ -27,6 +27,10 @@ for helper in ['    private var installedPickupCooldownPosition:', '    private 
  if helper in s:methods=block(s,helper)+'\n'+methods
 start=s.index('        let seconds =',s.index('    private func drawInstalledWeaponPickups('));end=s.index('        let c =',start)
 code=Path(__file__).with_suffix('.swift').read_text().replace('// ACTUAL_METHODS',methods).replace('// ACTUAL_SPIN',s[start:end])
+section=(repo/'ios/App/NativeInstalledWorldSection.swift').read_text()
+code=code.replace('// ACTUAL_VISIBILITY',block(section,'    func pickupVisible('))
+if not args.previous_renderer:
+ code=code.replace('// RETAIL_SPIN_CHECK', 'checkSpin(require)')
 if 'ownsWeapon:' in methods:
  adapter='func collectInstalledWeaponPickup(at time:TimeInterval, accept:(Int,Int)->Bool) { collectInstalledWeaponPickup(at:time,ownsWeapon:{_ in false},accept:accept) }'
 else:

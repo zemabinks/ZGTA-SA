@@ -13,6 +13,10 @@ enum NativeInstalledWorldSection {
  struct WeaponPickup {let source:Source;let weapon:Int}
 }
 private final class Section {
+ struct Assets { var pickupDrawDistances: [Int: Float] }
+ struct Region { var weaponAssets: Assets }
+ let region = Region(weaponAssets: Assets(pickupDrawDistances: [22: 30, 38: 50, 1242: 100, 999: 150]))
+ // ACTUAL_VISIBILITY
  var goodies:[NativeOriginalZoneInitialization.GoodiePickup]=[]
  func goodiePickups()->[NativeOriginalZoneInitialization.GoodiePickup]{goodies}
  var weapon = 4
@@ -46,9 +50,29 @@ private final class Owner {
  }
 }
 @main enum Check {
+ static func checkSpin(_ require: (Bool, String) -> Void) {
+  let owner = Owner()
+  func angle(at seconds: Double) -> Float {
+   owner.installedPopulationSeconds = seconds
+   return owner.angle()
+  }
+  require(angle(at: 0.0009) == 0, "submillisecond spin")
+  require(abs(angle(at: 0.512) - 1.565) < 0.0001, "quarter revolution")
+  require(angle(at: 2.047) > 6.25 && angle(at: 2.048) == 0, "rotation wrap")
+  require(abs(angle(at: 2.560) - angle(at: 0.512)) < 0.0001, "second period")
+ }
  static func main() throws {
   var failures:[String]=[]
   func require(_ ok:Bool,_ text:String){if !ok{failures.append(text)}}
+  // RETAIL_SPIN_CHECK
+  let section = Section()
+  for (id, range): (Int, Float) in [(22, 30), (38, 50), (1242, 100), (0, 45)] {
+   require(section.pickupVisible(id, at: SIMD3(range - 0.01, 0, 0), eye: .zero), "inside draw range \(id)")
+   require(!section.pickupVisible(id, at: SIMD3(range + 0.01, 0, 0), eye: .zero), "outside draw range \(id)")
+  }
+  require(section.pickupVisible(999, at: SIMD3(0, 0, 110), eye: .zero), "planar cap allows altitude")
+  require(!section.pickupVisible(999, at: SIMD3(100, 0, 0), eye: .zero), "horizontal cap")
+  require(!section.pickupVisible(22, at: SIMD3(29, 0, 10), eye: .zero), "3D model distance")
   for hz in [15,30,60,120] {
    ProcessInfo.processInfo.systemUptime=1000
    let owner=Owner();owner.enableInstalledWeaponPickups(resuming:[])

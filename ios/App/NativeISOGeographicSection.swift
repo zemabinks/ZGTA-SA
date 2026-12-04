@@ -1007,12 +1007,15 @@ enum NativeISOGeographicSection {
         let needsAnimations = try !NativeISOAvatarInstallation.hasCurrentActivityAnimations(in: oldAvatar)
         let needsDeclarations = manifest.population?.needsFreeRoamDeclarations != false
         let needsEffects = manifest.originalParticles == nil
+        let needsPickupDistances = (oldWeapons.pickupDrawDistances?.count ?? 0) < oldWeapons.models.count
         let needsVehicleNames = manifest.vehicleCatalog != nil && manifest.vehicleCatalog?.displayNames?.isEmpty != false
         let needsActivityMarker = manifest.avatarActivityRevision != NativeISOAvatarInstallation.currentActivityRevision
-        guard needsModels || needsAnimations || needsDeclarations || needsActivityMarker || needsEffects || needsVehicleNames else {
+        guard needsModels || needsAnimations || needsDeclarations || needsActivityMarker || needsEffects || needsVehicleNames || needsPickupDistances else {
             progress("The installed combat resources and free-roam declarations are current.")
             return
         }
+        let pickupDistances = needsPickupDistances && !needsModels
+            ? try NativeISOWeaponModels.updatingPickupDistances(for: oldWeapons, from: iso, into: work, cancellation: cancellation) : nil
         var vehicleNames: [Int: String]?
         if needsVehicleNames, let catalog = manifest.vehicleCatalog {
             progress("Reading original vehicle names…")
@@ -1036,7 +1039,7 @@ enum NativeISOGeographicSection {
             }
         }
         let effectsChanged = originalEffects != nil || (effectIssue != nil && effectIssue != manifest.particleIssue)
-        guard needsModels || needsAnimations || needsDeclarations || needsActivityMarker || vehicleNames != nil || effectsChanged else {
+        guard needsModels || needsAnimations || needsDeclarations || needsActivityMarker || vehicleNames != nil || effectsChanged || pickupDistances != nil else {
             return
         }
         var updatedCombat: (Data, NativeISOWeaponModels.Index)?
@@ -1090,6 +1093,9 @@ enum NativeISOGeographicSection {
         }
         if let weapons = updatedCombat?.1 {
             document["weapons"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(weapons))
+        } else if let pickupDistances, var weapons = document["weapons"] as? [String: Any] {
+            weapons["pickupDrawDistances"] = Dictionary(uniqueKeysWithValues: pickupDistances.map { (String($0.key), $0.value) })
+            document["weapons"] = weapons
         }
         if needsDeclarations, let population = manifest.population {
             document["population"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(population))

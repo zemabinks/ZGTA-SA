@@ -28,6 +28,27 @@ import simd
         precondition(definitions.count == 4 && definitions[456]?.drawDistances == [200, 400])
         precondition(definitions[789]?.timeOn == 22 && definitions[789]?.timeOff == 6)
         precondition(definitions[840]?.animation == "move_b")
+        func pickupRanges(_ text: String) throws -> [Int: Float] {
+            try NativeWorldPlacement.pickupDrawDistances(source(text), path: "pickup.ide") { id, model, dictionary in
+                model == "item" && dictionary == "items" ? id : nil
+            }
+        }
+        let ranges = try pickupRanges("""
+            weap
+            12, item, items, anim, 2, 35
+            13, ITEM, ITEMS, null, 0, 40, 0
+            end
+            objs
+            14, item, items, 60, 0
+            15, item, items, 3, 10, 55, 140, 0
+            11, unrelated, textures, 0, 0
+            end
+            """)
+        precondition(ranges == [12:35, 13:40, 14:60, 15:140])
+        for bad in ["12,item,items,nan,0", "12,item,items,-1,0", "12,item,items,10001,0",
+                    "12,item,items,2,20,0", "12,item,items,60,0\n12,item,items,80,0"] {
+            rejected { _ = try pickupRanges("objs\n" + bad + "\nend") }
+        }
         let row = "123, model_a, 1025, -30, 5.25, 12, 0, 0, -0.5, 0.8660254, 1"
         let lod = "456, far_a, 0, -30, 5.25, 12, 0, 0, 0, 1, -1"
         let instances = try NativeWorldPlacement.readInstances(source("inst\n\(row)\n\(lod)\nend\n"), path: "fixture.ipl")

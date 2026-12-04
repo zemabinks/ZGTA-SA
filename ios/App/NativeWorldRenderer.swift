@@ -7940,11 +7940,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         guard let section = installedSection, let collision = installedSectionCollision,
               (showWorldPickups && (!installedWeaponPickups.isEmpty || !installedGoodiePickups.isEmpty)) || !droppedJetpacks.isEmpty else { return }
         let seconds = installedWeaponPickupTime
-        let angle = Float(seconds.truncatingRemainder(dividingBy: 2.8) * (2 * .pi / 2.8))
+        let milliseconds = (seconds * 1000).rounded(.down)
+        let angle = Float(milliseconds.truncatingRemainder(dividingBy: 2048)) * 0.0030566407
         let c = cos(angle), s = sin(angle)
         for pickup in installedWeaponPickups where showWorldPickups && collectedWeaponPickups[pickup.source.id] == nil {
             let point = pickup.source.position
-            guard simd_distance_squared(point, eye) < 45 * 45, collision.containsMappedPosition(point) else { continue }
+            guard section.pickupVisible(pickup.weapon, at: point, eye: eye), collision.containsMappedPosition(point) else { continue }
             let transform = simd_float4x4(columns: (SIMD4(c, s, 0, 0), SIMD4(-s, c, 0, 0),
                                                    SIMD4(0, 0, 1, 0), SIMD4(point.x, point.y, point.z, 1)))
             do {
@@ -7954,7 +7955,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         for pickup in installedGoodiePickups where installedGameplayArea == 0 && collectedWeaponPickups[pickup.id] == nil {
             let point = pickup.position
-            guard simd_distance_squared(point, eye) < 45 * 45, collision.containsMappedPosition(point) else { continue }
+            guard section.pickupVisible(pickup.kind.model, at: point, eye: eye), collision.containsMappedPosition(point) else { continue }
             let transform = simd_float4x4(columns: (SIMD4(c, s, 0, 0), SIMD4(-s, c, 0, 0),
                                                    SIMD4(0, 0, 1, 0), SIMD4(point.x, point.y, point.z, 1)))
             do {
@@ -7964,7 +7965,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         for pack in droppedJetpacks where pack.area == installedGameplayArea && pack.room == section.activeRoom && seconds <= pack.expires {
             let point = pack.point
-            guard simd_distance_squared(point, eye) < 45 * 45, collision.containsMappedPosition(point) else { continue }
+            guard section.pickupVisible(370, at: point, eye: eye), collision.containsMappedPosition(point) else { continue }
             let transform = simd_float4x4(columns: (SIMD4(c, s, 0, 0), SIMD4(-s, c, 0, 0),
                                                    SIMD4(0, 0, 1, 0), SIMD4(point.x, point.y, point.z, 1)))
             do {

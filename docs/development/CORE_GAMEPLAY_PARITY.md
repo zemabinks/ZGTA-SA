@@ -1,5 +1,24 @@
 ## Standalone acceptance and retail comparison
 
+### Free-roam pickup visibility and rotation
+
+The original PC disc supplies a draw distance for each installed pickup model.
+On the owned installation, 8 models specify 30 metres, 24 specify 50 metres,
+and 4 specify 100 metres. **Update Original Gameplay Files** adds these values
+to an existing installation. Older receipts retain the previous visibility
+range until updated.
+
+The native renderer uses the installed distance and a 100-metre horizontal
+limit. Pickup rotation follows a 2.048-second game-time cycle. Offline pause
+holds the rotation. These behaviors use the public PC gameplay references for
+[pickup visibility](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Pickup.cpp)
+and [pickup effects](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Pickups.cpp).
+A Mac Metal test rendered the original pistol, minigun, health and armour models
+just inside their respective limits and cleared them just outside. The test
+used a magnified view to distinguish small models from the background.
+Original collision-based pickup scaling and direct retail camera comparisons
+remain open.
+
 ### Vehicle names
 
 The original PC vehicle definitions supply a text key separately from each

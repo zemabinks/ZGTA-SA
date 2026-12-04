@@ -145,6 +145,7 @@ enum NativeISOWeaponModels {
         var plans: [Int: NativeRenderWareModel.Plan] = [:]
         var flashes: [Int: NativeRenderWareModel.Plan] = [:]
         var goodies: [Int: NativeRenderWareModel.Plan] = [:]
+        var pickupDrawDistances: [Int: Float] = [:]
         var rows: [Int: [Firearm]] = [:]
         var icons: [Int: CGImage] = [:]
         var jetpack: Jetpack?
@@ -173,8 +174,16 @@ enum NativeISOWeaponModels {
         var canopy: CanopySource? = nil
         var unarmedMelee: Table? = nil
 
+        var pickupDrawDistances: [Int: Float]? = nil
+
         func size() throws -> Int {
             let ids = models.map(\.id)
+            if let distances = pickupDrawDistances {
+                guard Set(distances.keys).isSubset(of: Set(ids)),
+                      distances.values.allSatisfy({ $0.isFinite && $0 > 0 && $0 <= 10_000 }) else {
+                    throw NativeISOExtraction.Failure.invalid("Invalid installed pickup draw distances.")
+                }
+            }
             guard !ids.isEmpty, ids == ids.sorted(), Set(ids).count == ids.count else {
                 throw NativeISOExtraction.Failure.invalid("Invalid original held model catalog.")
             }
@@ -232,9 +241,10 @@ enum NativeISOWeaponModels {
         let melee = try readConfiguration(meleePath, from: iso, into: directory, cancellation: cancellation)
         let canopy = try archive.containsSourcePair(modelName: "parachute", textureName: "paracx")
             ? archive.sourcePair(modelName: "parachute", textureName: "paracx", cancellation: cancellation) : nil
-        let index = Index(models: entries, configuration: configuration.map(Table.init),
+        var index = Index(models: entries, configuration: configuration.map(Table.init),
                           canopy: canopy.map { CanopySource(clump: Table($0.dff), dictionary: Table($0.txd)) },
                           unarmedMelee: melee.map(Table.init))
+        index.pickupDrawDistances = try readPickupDistances(for: index, from: iso, into: directory, cancellation: cancellation)
         _ = try index.size()
         if let configuration {
             _ = try decodeFirearms(configuration, installed: Set(entries.map(\.id)))
@@ -313,8 +323,9 @@ enum NativeISOWeaponModels {
             retained[id] = bytes
         }
         guard entries.count != old.models.count else { return old }
-        let index = Index(models: entries.sorted { $0.id < $1.id }, configuration: old.configuration,
-                          canopy: old.canopy, unarmedMelee: old.unarmedMelee)
+        var index = Index(models: entries.sorted { $0.id < $1.id }, configuration: old.configuration,
+                          canopy: old.canopy, unarmedMelee: old.unarmedMelee, pickupDrawDistances: old.pickupDrawDistances)
+        index.pickupDrawDistances = try readPickupDistances(for: index, from: iso, into: scratch, cancellation: cancellation)
         _ = try index.size()
         let candidate = scratch.appendingPathComponent(filename)
         let outFD = Darwin.open(candidate.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
@@ -335,6 +346,35 @@ enum NativeISOWeaponModels {
         guard !cancellation.isCancelled else { throw NativeISOExtraction.Failure.cancelled }
         guard Darwin.rename(candidate.path, current.path) == 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
         return index
+    }
+
+    static func readPickupDistances(for index: Index, from iso: URL, into directory: URL,
+                                    cancellation: NativeISOExtraction.Cancellation) throws -> [Int: Float]? {
+        let ids = Set(index.models.map(\.id))
+        var distances = index.pickupDrawDistances ?? [:]
+        for path in ["data/default.ide", "data/maps/generic/dynamic.ide"] {
+            guard let data = try readConfiguration(path, from: iso, into: directory, cancellation: cancellation) else { continue }
+            let rows = try NativeWorldPlacement.pickupDrawDistances(data, path: path) { source, model, texture in
+                let id: Int
+                if let held = heldWeaponID(sourceModel: source) { id = held }
+                else if source == 371 { id = 46 }
+                else if source == jetpackModelID || NativeOriginalZoneInitialization.Goodie.matching(model: source) != nil { id = source }
+                else { return nil }
+                guard ids.contains(id), names[id] == model, dictionary(for: id, name: model) == texture else { return nil }
+                return id
+            }
+            for (id, value) in rows where distances[id] == nil { distances[id] = value }
+        }
+        return distances.isEmpty ? nil : distances
+    }
+
+    static func updatingPickupDistances(for index: Index, from iso: URL, into directory: URL,
+                                        cancellation: NativeISOExtraction.Cancellation) throws -> [Int: Float]? {
+        guard let expected = index.configuration,
+              let data = try readConfiguration(tablePath, from: iso, into: directory, cancellation: cancellation),
+              data.count == expected.bytes, NativeISORegionInstallation.digest(data) == expected.sha256 else { return nil }
+        let distances = try readPickupDistances(for: index, from: iso, into: directory, cancellation: cancellation)
+        return distances == index.pickupDrawDistances ? nil : distances
     }
 
     private static func readConfiguration(_ path: String, from iso: URL, into directory: URL,
@@ -424,6 +464,7 @@ enum NativeISOWeaponModels {
                         cancellation: NativeISOExtraction.Cancellation?) throws -> Installed {
         _ = try index.size()
         var installed = Installed()
+        installed.pickupDrawDistances = index.pickupDrawDistances ?? [:]
         for entry in index.models {
             if cancellation?.isCancelled == true { throw NativeISOExtraction.Failure.cancelled }
             guard let name = names[entry.id] else { throw NativeISOExtraction.Failure.invalid("Unknown original held model.") }

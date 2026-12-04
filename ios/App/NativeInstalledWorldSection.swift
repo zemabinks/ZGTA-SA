@@ -327,6 +327,13 @@ final class NativeInstalledWorldSection {
             return .init(source: source, weapon: weapon)
         }
     }
+    func pickupVisible(_ id: Int, at point: SIMD3<Float>, eye: SIMD3<Float>) -> Bool {
+        let offset = point - eye
+        let horizontalSquared = offset.x * offset.x + offset.y * offset.y
+        let modelDistance = region.weaponAssets.pickupDrawDistances[id] ?? 45
+        return horizontalSquared < 100 * 100 && simd_length_squared(offset) < modelDistance * modelDistance
+    }
+
     func goodiePickups() -> [NativeOriginalZoneInitialization.GoodiePickup] {
         (region.population?.goodiePickups ?? []).filter { goodieModels[$0.kind.model] != nil }
     }
