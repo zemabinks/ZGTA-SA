@@ -72,17 +72,16 @@ function load(localOnly) {
   return {id: digest(manifest), manifest, blobs};
 }
 
-function create({localOnly, enabled}) {
-  const pack = enabled ? load(localOnly) : null;
+function create({localOnly}) {
+  const pack = load(localOnly);
+  const current = route + '/' + pack.id;
   return {
-    id: pack?.id ?? null,
-    matches(pathname) { return pathname === route || pathname.startsWith(route + '/'); },
+    id: pack.id,
     handle(req, res, pathname) {
       if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405, {Allow: 'GET, HEAD'}); return res.end(); }
-      const current = pack && route + '/' + pack.id;
       let data, json = false;
-      if (pack && (pathname === route || pathname === current)) { data = pack.manifest; json = true; }
-      else if (current && pathname.startsWith(current + '/')) {
+      if (pathname === route || pathname === current) { data = pack.manifest; json = true; }
+      else if (pathname.startsWith(current + '/')) {
         const key = pathname.slice(current.length + 1);
         if (identity.test(key)) data = pack.blobs.get(key);
       }

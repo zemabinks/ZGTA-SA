@@ -21,10 +21,11 @@ const HOST = SELFHOST ? (process.env.BIND_HOST || '127.0.0.1') : '127.0.0.1';
 if (SELFHOST && HOST !== '127.0.0.1' && HOST !== '::1' &&
     (!(process.env.ZGTA_JOIN_CODE || process.env.ZGTA_JOIN_CODE_FILE) || !process.env.ZGTA_ALLOWED_HOSTS))
   throw new Error('Network hosting requires a join code and ZGTA_ALLOWED_HOSTS.');
-const scenery = require('./server/scenery').create({localOnly: LOCAL_ONLY,
-  enabled: SELFHOST && process.env.ZGTA_SERVER_SCENERY === '1'});
+const scenery = SELFHOST && process.env.ZGTA_SERVER_SCENERY === '1'
+  ? require('./server/scenery').create({localOnly: LOCAL_ONLY})
+  : null;
 const localGame = SELFHOST ? require('./selfhost_backend') : null;
-if (localGame) localGame.sceneryID = scenery.id;
+if (scenery) localGame.sceneryID = scenery.id;
 const nativeRadio = SELFHOST ? require('./native_radio_server').create({
   configuration: process.env.ZGTA_RADIO_CONFIGURATION,
   decoder: process.env.ZGTA_RADIO_DECODER,
@@ -283,7 +284,11 @@ function serve(req, res) {
       res.writeHead(401); return res.end('Access code required');
     }
   }
-  if (scenery.matches(pathname)) return scenery.handle(req, res, pathname);
+  if (/^\/api\/local\/scenery(?:\/|$)/.test(pathname)) {
+    if (scenery) return scenery.handle(req, res, pathname);
+    res.writeHead(404);
+    return res.end();
+  }
   // Prepared resource manifests/blobs retain the normal Host/Origin/join gate.
   if (preparedResources.matches(pathname)) {preparedResources.handle(req,res,pathname);return;}
   if (SELFHOST && pathname==='/game/native/traffic-occupants.json' && localGame.traffic?.occupants) {
