@@ -3576,6 +3576,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     renderer.remotePlayers.contains { $0.id == voice.id }
                 }
                 renderer.view.accessibilityValue? += " remoteJetpack=\(remoteJetpack)"
+                renderer.view.accessibilityValue? += " serverScenery=\(renderer.submittedHostedScenery.sorted().joined(separator: ","))"
                 renderer.view.accessibilityValue? += " gpu=\(renderer.installedGameplayFrameCompleted) actor=\(renderer.installedAvatarEncoded) models=\(resident.models) placements=\(resident.placements) bodies=\(resident.bodies) seatedDriver=\(renderer.installedSeatedDriverEncoded) seatedPassenger=\(renderer.installedSeatedPassengerEncoded) remoteActors=\(renderer.installedRemoteAvatarsEncoded) cars=\(renderer.installedRoadVehiclesEncoded) held=\(renderer.installedHeldWeaponsEncoded.sorted().map(String.init).joined(separator: ",")) playable=\(sessionPlayable)"
                 renderer.view.accessibilityValue? += " transportReady=\(network.isReady) admitted=\(installedServerPlaced) serverPlacements=\(isolatedPlacementCount) steps=\(isolatedSimulationSteps) baselines=\(network.connectionBaselineStatus)"
                 if let failure = (network.legacy as? NativeSAMPWorldConnection)?.client.lastFailure {
@@ -3618,7 +3619,6 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 if installedWorld == .offline {
                     renderer.view.accessibilityValue? += " civilianTrace=\(renderer.installedCivilianTrace) unarmedStrikes=\(isolatedUnarmedStrikes) trafficTrace=\(renderer.installedTrafficTrace) pickupModel=\(renderer.installedPickupModel ?? 0)"
                     renderer.view.accessibilityValue? += " personalScenery=\(renderer.submittedPersonalScenery.sorted().map(String.init).joined(separator: ","))"
-                    renderer.view.accessibilityValue? += " serverScenery=\(renderer.submittedHostedScenery.sorted().joined(separator: ","))"
                     if let vehicle = currentVehicle {
                         renderer.view.accessibilityValue? += " localVehicleID=\(vehicle.id) localVehicleModel=\(vehicle.code.split(separator: ".").first ?? "")"
                     }

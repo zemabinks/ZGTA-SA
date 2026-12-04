@@ -36,6 +36,12 @@ final class NativeGameplayClient {
  init(server:ServerAddress,session:URLSession){self.server=server}
  func perform(_ action:String,payload:[String:Any]=[:],reportSuccess:Bool=true,completion:((Bool?)->Void)?=nil){calls+=1;completion?(false)}
 }
+enum NativeServerScenery {
+ final class Loader {
+  let server:ServerAddress
+  init(server:ServerAddress,configuration:URLSessionConfiguration){self.server=server}
+ }
+}
 final class NativeVehicleRadio {
  struct Local {static func forInstalledGameplay()->Self{Self()}}
  let server:ServerAddress,installedPacksOnly:Bool
@@ -88,6 +94,7 @@ final class Game:HarnessBase {
  let selectDiscOnOpen:Bool,updateCharactersFromDisc:Bool,updateEngineSoundsFromDisc:Bool
  let finishStagedUpdate:Bool,finishStagedRoomUpdate:Bool
  let server:ServerAddress,appSettings:NativeAppSettings,network:NativeMultiplayerClient,gameplay:NativeGameplayClient,radio:NativeVehicleRadio,audio:NativeGameAudio
+ let hostedScenery:NativeServerScenery.Loader?
  var weapons:NativeWeaponState,renderer:NativeWorldRenderer?
  let offlineActionTime:NativeGameplayElapsedClock
  var applicationActive=true,presentedViewController:Int?,currentVehicle:Int?,aiming=false
@@ -116,6 +123,8 @@ let hosted=Game(server:assets,networkServer:world,installedWorld:.multiplayer,se
 let stock=Game(server:assets,networkServer:world,legacy:HarnessLegacy(),installedWorld:.multiplayer)
 check(hosted.renderer?.usesInstalledBrowserSkins == true && stock.renderer?.usesInstalledBrowserSkins == false && offline.renderer?.usesInstalledBrowserSkins == false,
       "Only the installed browser multiplayer destination uses browser skin numbers")
+check(hosted.hostedScenery?.server == world && stock.hostedScenery == nil && offline.hostedScenery == nil,
+      "Only the independent session owns scenery, using the gameplay server address")
 check(!hosted.selectDiscOnOpen && !hosted.finishStagedUpdate && !hosted.finishStagedRoomUpdate && hosted.renderer?.hostedPopulationConnection?.origin.url == world.url,
       "Hosted installed world uses the selected server for its population data")
 var clock=0.0
