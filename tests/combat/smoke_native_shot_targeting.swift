@@ -32,6 +32,8 @@ final class FixtureRenderer {
     func presentLocalShot(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input,left:Bool,beforePellets:()->Void){beforePellets();localFrames.append(frame)}
     var installedCivilianFrames: [NativeLocalShots.Frame] = []
     func applyInstalledCivilianShots(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input) { installedCivilianFrames.append(frame) }
+    var civilianGunfire: [SIMD3<Float>] = []
+    func alertInstalledCivilians(from muzzle: SIMD3<Float>) { civilianGunfire.append(muzzle) }
     var position=SIMD3<Float>.zero,aimDirection=SIMD3<Float>(0,1,0)
     var eventFeet:SIMD3<Float>?
     var shotFeet:SIMD3<Float> {eventFeet ?? position}
@@ -223,6 +225,16 @@ final class ShotEmissionHarness {
     localRenderer.localConfig=ordinaryInput(38)
     precondition(local.fire() && local.audio.count==2 && local.audio.minigunEvents==1 && local.network.ordinaryBatches.count==3,"Local minigun forwards one accepted event without an extra per-pellet attack")
     checks+=8
+
+    let offline = ShotEmissionHarness()
+    let offlineRenderer = offline.renderer!
+    offline.installedWorld = .offline
+    precondition(offline.fire() && offline.network.shots.isEmpty)
+    precondition(offlineRenderer.civilianGunfire == [offlineRenderer.recordedRays[0].1])
+    offline.weapons.current.fireKind = "PROJECTILE"
+    precondition(offline.fire() && offlineRenderer.civilianGunfire.count == 1)
+    precondition(renderer.civilianGunfire.isEmpty && localRenderer.civilianGunfire.isEmpty)
+    checks += 4
 
     let report:[String:Any]=["checks":checks,"baseline":baseline,"evidence":"Actual compatibility selection helper, current extracted VC capture/emission, ordinary pellet resolver, triangle LOS and real shot-sequence claims; no retail parity claim",
       "limits":["Compatibility fallback retains body offsets; ordinary capsule inputs and camera/hand snapshot are authored","Full posed renderer/vehicle targets are outside this controller carrier","Renderer native cross-cell occlusion gate is tested separately","No UIKit, GPU or live multiplayer playtest"]]
