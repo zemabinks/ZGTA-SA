@@ -8,6 +8,7 @@ acceptance is separate; these authored clocks do not establish retail parity.
 from pathlib import Path
 import hashlib
 import json
+import re
 import subprocess
 import tempfile
 
@@ -44,8 +45,11 @@ def main():
     timing = next(line.strip() for line in draw.splitlines() if 'let timing=renderClock.advance(' in line)
     carrier = carrier.replace('// ACTUAL_RENDER_TIMING', timing)
     carrier = carrier.replace('// ACTUAL_OFFLINE_CLOCK', block(draw, '    func advanceOfflineClock(by seconds: Double)'))
-    idle = next(line.strip().removesuffix(',') for line in draw.splitlines() if '.init(clip: idle, time:' in line)
-    carrier = carrier.replace('// ACTUAL_IDLE_BLEND', 'return ' + idle)
+    civilian_pose = block(draw, '    private func installedCivilianPose(')
+    idle = next(line.strip().removesuffix(',') for line in civilian_pose.splitlines() if '.init(clip: idle, time:' in line)
+    draw_call = re.search(r'installedCivilianPose\(for: walker, avatar: actor,\s*time: (.+)\) else \{ continue \}', draw)
+    assert draw_call, 'Missing the rendered civilian pose clock'
+    carrier = carrier.replace('// ACTUAL_IDLE_BLEND', 'let time = ' + draw_call[1] + '\n        return ' + idle)
     view_gate = next(line.strip() for line in source.splitlines() if 'renderer.view.isPaused = installedWorld != nil' in line)
     carrier = carrier.replace('// ACTUAL_VIEW_GATE', view_gate + '\n' + block(source[source.index(view_gate):], '            if installedWorld == .multiplayer {'))
     carrier = carrier.replace('// ACTUAL_SCENERY_FOCUS', block(draw, '    private var installedSceneryFocus:'))
