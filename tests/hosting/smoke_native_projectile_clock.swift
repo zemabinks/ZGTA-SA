@@ -58,4 +58,31 @@ do {
     effect.advance(delta:0.6);check(effect.projectiles[0].age==0,"suspension-sized rejected delta does not extrapolate time")
     effect.clear();effect.advance(delta:0.25);check(effect.projectiles.isEmpty,"session clear retains no old prediction clock")
 }
+for rate in [15, 60, 120] {
+    cases += 1
+    let effect = NativeWeaponEffects()
+    var events: [NativeWeaponEffects.Detonation] = []
+    effect.onDetonation = { events.append($0) }
+    check(effect.lob(weapon: 16, from: SIMD3(0, 0, 100), direction: SIMD3(1, 0, 0), owner: "local") != nil,
+          "Accepted grenade has a local owner")
+    for _ in 0..<(3 * rate) { effect.advance(delta: 1 / Double(rate)) }
+    check(effect.projectiles.isEmpty && events.count == 1 && events[0].owner == "local",
+          "Owned grenade emits a single fuse event at \(rate) Hz")
+    let feet = events[0].position + SIMD3(1, 0, -0.9)
+    check(events[0].damage(atFeet: feet, visible: { _, _ in true }) > 0, "Exposed actor receives radial damage")
+    check(events[0].damage(atFeet: feet, visible: { _, _ in false }) == 0, "World cover shields the actor")
+    check(events[0].damage(atFeet: feet + SIMD3(20, 0, 0)) == 0, "Actor outside the radius takes no damage")
+}
+do {
+    cases += 1
+    let effect = NativeWeaponEffects()
+    var events: [NativeWeaponEffects.Detonation] = []
+    effect.onDetonation = { events.append($0) }
+    _ = effect.lob(weapon: 39, from: .zero, direction: SIMD3(1, 0, 0), owner: "local")
+    _ = effect.lob(weapon: 39, from: .zero, direction: SIMD3(1, 0, 0), owner: "other")
+    check(effect.detonateSatchels(owner: "local") && events.count == 1 && events[0].owner == "local",
+          "Detonator activates the caller's charge")
+    check(!effect.detonateSatchels(owner: "local") && effect.projectiles.map(\.owner) == ["other"],
+          "Repeated detonation leaves other owners' charges in place")
+}
 print("Projectile clock PASS \(checks) checks / \(cases) cases; no live damage or rendering claim")

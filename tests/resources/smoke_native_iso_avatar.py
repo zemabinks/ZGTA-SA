@@ -21,7 +21,7 @@ NAMES = sorted(["idle_stance", "walk_civi", "walk_player", "run_civi", "run_play
 
 
 ACTIVITY_GROUPS = ["swim", "car", "biked", "bikeh", "bikes", "bikev", "bmx", "choppa", "mtb", "wayfarer", "quad",
-                   "buddy", "colt45", "flame", "python", "rifle", "shotgun", "silenced", "sniper", "tec", "uzi", "wuzi",
+                   "buddy", "colt45", "flame", "grenade", "python", "rifle", "rocket", "shotgun", "silenced", "sniper", "tec", "uzi", "wuzi",
                    "parachute", "skate", "truck", "bus", "coach", "dozer", "bf_injection", "kart", "tank", "van",
                    "baseball", "knife", "sword", "dildo", "flowers", "chainsaw", "beach", "sunbathe"]
 PARK_SITTING = {

@@ -3540,3 +3540,22 @@ The host regression checks an early stop, brake release and a late crossing
 at 15, 30, 60 and 120 Hz. The exact retail braking distance and rendered
 contact remain open. The [community traffic controller reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/CarCtrl.cpp#L3668-L3699)
 documents speed changes over time.
+
+## Offline projectiles
+
+The original resource update can add the held throwable and rocket models,
+their textures and their grenade and rocket animation groups. The installed
+weapon table selects the release marker and supplies ammunition capacity.
+Offline accepted shots launch into the native projectile simulation, render
+using the local models and play local blast sounds. A satchel pickup supplies
+the detonator, which triggers charges belonging to that player. World cover
+blocks radial player and pedestrian damage, and a nearby blast can affect the
+occupied vehicle through its existing damage and impulse controller.
+
+The owned PC data contains the six handheld projectile definitions, the
+detonator and both animation groups. Host tests exercise ammo, cover, fuses
+and charge ownership. The native flight curves and damage falloff still use
+the project's existing browser-compatible tuning. Measured retail trajectories,
+held-button throw strength, gas and sustained fire injuries, and in-game
+acceptance on iPhone remain open. The [community weapon reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Weapon.cpp)
+describes the launch obstruction check and the original use of held throw input.

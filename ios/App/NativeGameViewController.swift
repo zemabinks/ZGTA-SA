@@ -614,9 +614,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         if let legacy=network.legacy as?NativeSAMPWorldConnection {legacy.weaponDamage = { [weak self] in self?.weapons.damage(for:$0) }}
         network.onProjectiles = { [weak self] rows in self?.renderer?.synchronizeProjectiles(rows) }
         network.onBlast = { [weak self] weapon, position in
-            self?.renderer?.showBlast(weapon:weapon,position:position)
-            let distance = self?.renderer.map { simd_distance($0.position,position) } ?? 0
-            self?.audio.explosion(weapon:weapon,distance:distance)
+            guard let self, self.installedWorld != .offline else { return }
+            self.renderer?.showBlast(weapon:weapon,position:position)
+            let distance = self.renderer.map { simd_distance($0.position,position) } ?? 0
+            self.audio.explosion(weapon:weapon,distance:distance)
+        }
+        renderer?.onInstalledBlast = { [weak self] weapon, position in
+            guard let self, let renderer = self.renderer else { return }
+            self.audio.explosion(weapon: weapon, distance: simd_distance(renderer.position, position))
         }
         network.onWeaponSound = { [weak self] weapon in self?.audio.shot(weapon:weapon) }
         network.onOriginalShot = {[weak self] shot in self?.renderer?.receiveOriginalShot(shot)}
@@ -976,7 +981,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                         }
                         self.applyOriginalGameplayMedia(section)
                         let originalFirearms = section.installedFirearms.compactMap { id, variants in
-                            renderer.hasInstalledFirearmAnimation(id) ? variants.first { $0.skill == 1 } : nil
+                            let installedDetonator = id == 40 && self.installedWorld == .offline && section.heldWeapons[id] != nil
+                            return renderer.hasInstalledFirearmAnimation(id) || installedDetonator ? variants.first { $0.skill == 1 } : nil
                         }
                         self.weapons.useInstalledPresentation(originalFirearms.map(self.installedFirearmPresentation))
                         if self.network.legacy != nil {
@@ -2614,7 +2620,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     @objc private func reload() {
         guard acceptsHeldInput else{return}
         guard currentVehicle == nil,renderer?.isClimbing != true,renderer?.swimming != true,renderer?.isChuting != true else { return }
-        if weapons.selected == 39 { network.detonateSatchels(); return }
+        if weapons.selected == 39 { detonateSatchels(); return }
         guard usingPistol, weapons.permitsManualReload else { return }
         guard !weapons.reloading, magazine < weapons.current.capacity, reserve > 0 else { return }
         if weapons.usesClientOwnedInventory {
@@ -2668,7 +2674,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         guard !renderer.swimming,!renderer.isClimbing else { return }
         if weapons.selected==40 {
             guard weapons.synchronized,renderer.canUseFootUtility else{return}
-            network.detonateSatchels();return
+            detonateSatchels();return
         }
         if usingPistol && renderer.hasNativeFootWeaponTiming {
             _ = renderer.requestFootWeaponFire()
@@ -2688,8 +2694,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let now = ProcessInfo.processInfo.systemUptime
         let firedWeapon=weapons.current
         guard now - lastAttackTime >= firedWeapon.interval,let ray=currentShotRay(weapon:weapons.selected,left:false) else { return }
-        let ticket=network.reserveShot()
-        guard (network.usesClientOwnedWeapons || ticket != nil),weapons.fire(ticket:ticket) else{return}
+        let ticket = weapons.usesClientOwnedInventory ? nil : network.reserveShot()
+        guard (weapons.usesClientOwnedInventory || ticket != nil),weapons.fire(ticket:ticket) else{return}
         lastAttackTime = now
         if firedWeapon.isGun {
             updateWeaponHUD()
@@ -2699,6 +2705,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             emitWeaponShot(weapon: firedWeapon.id, left: false,ticket:ticket,ray:ray)
             return
         }
+    }
+
+    private func detonateSatchels() {
+        if installedWorld == .offline { renderer?.detonateInstalledSatchels() }
+        else { network.detonateSatchels() }
     }
 
     private var meleeCandidates:[NativeMeleeTargeting.Candidate] {
@@ -2842,8 +2853,13 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             renderer.alertInstalledCivilians(from: ray.origin)
         }
         if definition.fireKind == "PROJECTILE" {
-            network.sendWeaponShot(weapon: weapon, from: ray.origin,
-                to: ray.point(at:max(5,min(100,ray.range))), player: nil,ticket:ticket)
+            if installedWorld == .offline {
+                renderer.fireInstalledProjectile(weapon: weapon, ray: ray)
+                audio.shot(weapon: weapon)
+            } else {
+                network.sendWeaponShot(weapon: weapon, from: ray.origin,
+                    to: ray.point(at:max(5,min(100,ray.range))), player: nil,ticket:ticket)
+            }
             return
         }
         if let input=captured.ordinary {

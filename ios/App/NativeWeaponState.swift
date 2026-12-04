@@ -118,6 +118,7 @@ final class NativeWeaponState {
     func restoreOfflineRounds(_ rows: [(id: Int, clip: Int, reserve: Int)], selected: Int) {
         guard policy == .installedOffline, let arsenal = originalArsenal else { return }
         arsenal.restoreOfflineRounds(rows, selected: selected)
+        supplyOfflineDetonator(arsenal, keeping: selected == 40 ? selected : arsenal.selectedID)
         synchronizeOriginalPresentation()
     }
 
@@ -138,8 +139,14 @@ final class NativeWeaponState {
         let previous = arsenal.selectedID, previousSlot = arsenal.slot
         guard arsenal.give(id, amount: Double(amount), preserveSharedSlotAmmo: true) else { return false }
         if previousSlot != 0 && previous != id { _ = arsenal.take(previous) }
+        if id == 39 { supplyOfflineDetonator(arsenal, keeping: arsenal.selectedID) }
         synchronizeOriginalPresentation()
         return true
+    }
+
+    private func supplyOfflineDetonator(_ arsenal: NativeOriginalWorldArsenal, keeping selected: Int) {
+        guard arsenal.has(39), !arsenal.has(40), arsenal.give(40, amount: 1) else { return }
+        _ = arsenal.take(selected)
     }
 
     /// An injected monotonic clock also permits deterministic inventory and

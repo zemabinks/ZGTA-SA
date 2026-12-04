@@ -7,9 +7,11 @@ import Foundation
 /// section. Weapon inventory and firing authority remain with the active game.
 enum NativeISOWeaponModels {
     private static let names = NativeMeleeDefinitions.OriginalWeapons.modelNames.merging([
+        16: "grenade", 17: "teargas", 18: "molotov", 19: "missile",
         22: "colt45", 23: "silenced", 24: "desert_eagle", 25: "chromegun",
         26: "sawnoff", 27: "shotgspa", 28: "micro_uzi", 29: "mp5lng", 30: "ak47",
-        31: "m4", 32: "tec9", 33: "cuntgun", 34: "sniper", 37: "flame", 38: "minigun",
+        31: "m4", 32: "tec9", 33: "cuntgun", 34: "sniper", 35: "rocketla", 36: "heatseek",
+        37: "flame", 38: "minigun", 39: "satchel", 40: "bomb",
         41: "spraycan", 42: "fire_ex", 46: "gun_para",
         jetpackModelID: "jetpack", 1240: "health", 1242: "bodyarmour"
     ]) { _, firearm in firearm }
@@ -22,16 +24,18 @@ enum NativeISOWeaponModels {
     static var requiredModelIDs: Set<Int> {
         Set(NativeMeleeDefinitions.OriginalWeapons.modelNames.keys)
             .union(NativeOriginalZoneInitialization.Goodie.allCases.map(\.model))
-            .union([37, 38, 41, 42])
+            .union(projectileInventoryIDs).union([19, 37, 38, 40, 41, 42])
     }
     private static let payloadLimit = 12 << 20
     static let filename = "original-held-models-v1"
     private static let tablePath = "data/weapon.dat"
     private static let meleePath = "data/melee.dat"
     private static let tableLimit = 64 << 10
-    private static let weaponByModel = [346: 22, 347: 23, 348: 24, 349: 25, 350: 26, 351: 27, 352: 28,
+    private static let projectileInventoryIDs: Set<Int> = [16, 17, 18, 35, 36, 39]
+    private static let weaponByModel = [342: 16, 343: 17, 344: 18,
+                                        346: 22, 347: 23, 348: 24, 349: 25, 350: 26, 351: 27, 352: 28,
                                         353: 29, 355: 30, 356: 31, 372: 32, 357: 33, 358: 34,
-                                        361: 37, 362: 38, 365: 41, 366: 42]
+                                        359: 35, 360: 36, 361: 37, 362: 38, 363: 39, 364: 40, 365: 41, 366: 42]
 
     static func firearmID(sourceModel: Int) -> Int? { weaponByModel[sourceModel] }
     static func heldWeaponID(sourceModel: Int) -> Int? {
@@ -74,7 +78,14 @@ enum NativeISOWeaponModels {
         let flags: UInt32
         var fireKind: String = "INSTANT_HIT"
         var originalReloadDelay: Double = 0.4
-        var use: String { fireKind == "AREA_EFFECT" ? "stream" : "gun" }
+        var use: String {
+            switch fireKind {
+            case "AREA_EFFECT": return "stream"
+            case "PROJECTILE": return (35...36).contains(id) ? "launch" : "throw"
+            case "USE": return "utility"
+            default: return "gun"
+            }
+        }
         var continuous: Bool { flags & 0x0400 != 0 }
         var interval: Double { Double(loopFrames.y - loopFrames.x) / 30 }
         var twin: Bool { flags & 0x0800 != 0 }
@@ -86,6 +97,14 @@ enum NativeISOWeaponModels {
             // fire poses but has its own reload.
             let clips: [String]
             switch animationGroup {
+            case "grenade" where fireKind == "PROJECTILE":
+                let clip = "grenade/weapon_throw"
+                guard (duration(clip) ?? 0) > Double(loopFrames.z) / 30 else { return nil }
+                return ["fire": clip]
+            case "rocket" where fireKind == "PROJECTILE":
+                let clip = "rocket/rocketfire"
+                guard (duration(clip) ?? 0) >= Double(loopFrames.y) / 30 else { return nil }
+                return ["fire": clip]
             case "colt45", "colt45pro", "colt_cop", "sawnoff", "sawnoffpro":
                 let fire = animationGroup == "colt_cop" ? "colt45_fire_2hands" : "colt45_fire"
                 let crouch = animationGroup.hasSuffix("pro") ? "2guns_crouchfire" : "colt45_crouchfire"
@@ -420,7 +439,8 @@ enum NativeISOWeaponModels {
             guard fields.count >= 6, fields[0] == "$", let modelID = Int(fields[5]),
                   let id = weaponByModel[modelID], installed.contains(id),
                   let model = names[id] else { continue }
-            let expectedKind = [37, 41, 42].contains(id) ? "AREA_EFFECT" : "INSTANT_HIT"
+            let expectedKind = projectileInventoryIDs.contains(id) ? "PROJECTILE"
+                : id == 40 ? "USE" : [37, 41, 42].contains(id) ? "AREA_EFFECT" : "INSTANT_HIT"
             guard fields[2] == Substring(expectedKind) else { throw invalid }
             guard fields.count >= 26, let skill = Int(fields[14]), (0...3).contains(skill),
                   let requiredStat = Int(fields[15]), (0...Int(UInt16.max)).contains(requiredStat),

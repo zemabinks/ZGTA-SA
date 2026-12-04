@@ -6,7 +6,11 @@ struct FixtureMelee {
     struct Definition {let range:Float=1.6;let combo=Combo()}
     let definition=Definition()
 }
-struct FixtureSection {var installedFirearms:[Int:[NativeISOWeaponModels.Firearm]];let installedMeleeWeapons=[4:FixtureMelee()]}
+struct FixtureSection {
+    var installedFirearms: [Int: [NativeISOWeaponModels.Firearm]]
+    var heldWeapons: [Int: Bool] = [:]
+    let installedMeleeWeapons = [4: FixtureMelee()]
+}
 final class FixtureRenderer {
     var admitted:Set<Int>;var melee=false
     init(_ ids:Set<Int>){admitted=ids}
@@ -38,6 +42,36 @@ final class FixtureTask:NativeResourceTask {func resume(){};func cancel(){}}
     let owned=CommandLine.arguments.count>1
     let source=owned ? try Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[1])):Data(authored.utf8)
     let rows=try NativeISOWeaponModels.decodeFirearms(source,installed:owned ? ids:[22,41])
+    if owned {
+        let projectileIDs: Set<Int> = [16, 17, 18, 35, 36, 39]
+        let projectileRows = try NativeISOWeaponModels.decodeFirearms(source, installed: projectileIDs.union([19, 40]))
+        check(Set(projectileRows.keys) == projectileIDs.union([40]), "Held projectile rows and detonator have distinct IDs")
+        check(projectileIDs.allSatisfy { projectileRows[$0]?.first?.fireKind == "PROJECTILE" },
+              "Original held projectile rows retain their native fire type")
+        check(projectileRows[40]?.first?.fireKind == "USE", "Detonator retains its utility role")
+        for id in projectileIDs {
+            let row = projectileRows[id]!.first { $0.skill == 1 }!
+            let sourceClip = (35...36).contains(id) ? "rocket/rocketfire" : "grenade/weapon_throw"
+            let clips = row.animationClips { $0 == sourceClip ? 0.8 : nil }
+            check(clips?["fire"] == sourceClip, "Original projectile marker binds to its installed clip")
+        }
+    }
+    let satchelInventory = NativeWeaponState(catalog: [
+        .init(id: 39, name: "Fixture charge", model: "fixture-charge", range: 40, capacity: 1,
+              interval: 1, animation: "fixture-throw", fireKind: "PROJECTILE"),
+        .init(id: 40, name: "Fixture detonator", model: "fixture-trigger", range: 0, capacity: 1,
+              interval: 0, animation: "fixture-use", fireKind: "USE")
+    ], policy: .installedOffline, originalDefinitions: [
+        .init(id: 39, slot: 8, capacity: 1, kind: "PROJECTILE", wait: 0, reload: 1),
+        .init(id: 40, slot: 12, capacity: 1, kind: "USE", wait: 0, reload: 0)
+    ])
+    satchelInventory.setClientWeaponReady(true)
+    check(satchelInventory.collectOfflineWeapon(39, amount: 2), "Normal pickup admits its charge")
+    check(satchelInventory.ownsOfflineWeapon(40) && satchelInventory.selected == 39, "Charge grants its detonator without changing selection")
+    check(satchelInventory.consumeAnimationShot(weapon: 39, ticket: nil) && satchelInventory.rounds + satchelInventory.reserve == 1,
+          "Offline throw marker consumes one charge without a server ticket")
+    satchelInventory.restoreOfflineRounds([(39, 1, 0)], selected: 40)
+    check(satchelInventory.ownsOfflineWeapon(40) && satchelInventory.selected == 40, "Offline reload restores the paired detonator")
     let section=FixtureSection(installedFirearms:rows),renderer=FixtureRenderer(Set(rows.keys))
     let game=FixtureGame(.legacySAMP);game.weapons.setClientWeaponReady(true)
     check(game.weapons.giveClientWeapon(22,amount:17),"Server grant not queued before metadata")

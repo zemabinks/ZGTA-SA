@@ -43,9 +43,12 @@ final class NativeWeaponEffects {
 
         /// The public client uses a centre 0.9 m above pedestrian feet and
         /// linear radial falloff. Its private server may validate differently.
-        func damage(atFeet feet: SIMD3<Float>) -> Float {
-            let distance = simd_distance(position, feet + SIMD3(0, 0, 0.9))
-            return radius > 0 && distance < radius ? maximumDamage * (1 - distance / radius) : 0
+        func damage(atFeet feet: SIMD3<Float>, visible: ((SIMD3<Float>, SIMD3<Float>) -> Bool)? = nil) -> Float {
+            let centre = feet + SIMD3<Float>(0, 0, 0.9)
+            let distance = simd_distance(position, centre)
+            guard radius > 0, distance < radius,
+                  distance < 0.0001 || visible?(position, centre) != false else { return 0 }
+            return maximumDamage * (1 - distance / radius)
         }
     }
     struct Flame {

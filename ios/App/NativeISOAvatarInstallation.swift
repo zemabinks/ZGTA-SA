@@ -8,7 +8,7 @@ import simd
 /// uses the same animation sampler, skeleton palette and Metal skinning as stock peds.
 enum NativeISOAvatarInstallation {
     static let activityGroups = ["swim", "car", "biked", "bikeh", "bikes", "bikev", "bmx", "choppa", "mtb", "wayfarer", "quad",
-                                 "buddy", "colt45", "flame", "python", "rifle", "shotgun", "silenced", "sniper", "spraycan", "tec", "uzi", "wuzi",
+                                 "buddy", "colt45", "flame", "grenade", "python", "rifle", "rocket", "shotgun", "silenced", "sniper", "spraycan", "tec", "uzi", "wuzi",
                                  "parachute", "skate", "truck", "bus", "coach", "dozer", "bf_injection", "kart", "tank", "van",
                                  "baseball", "knife", "sword", "dildo", "flowers", "chainsaw", "beach", "sunbathe",
                                  "fight_b", "fight_c", "fight_d", "fight_e", "drivebys", "bike_dbz", "cop_dvbyz", "quad_dbz"]
@@ -16,7 +16,7 @@ enum NativeISOAvatarInstallation {
         "sunbathe": ["parksit_m_in", "parksit_m_out", "parksit_w_in", "parksit_w_out"],
         "beach": ["parksit_m_loop", "parksit_w_loop"]
     ]
-    static let currentActivityRevision = 4
+    static let currentActivityRevision = 5
     struct Locomotion: Codable, Equatable {
         let walk: String
         let run: String

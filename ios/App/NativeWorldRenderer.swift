@@ -1214,6 +1214,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     /// Original-world fractional damage bypasses the integral self-host ACK
     /// adapter. Weapon53 is drowning and54 is falling; both bypass armour.
     var onLocalDamage: ((Double,Int) -> Void)?
+    var onInstalledBlast: ((Int, SIMD3<Float>) -> Void)?
     var onParachuteUsed: (() -> Void)?
     private var actionTimeRemaining: Float = 0
     private var actionClip = ""
@@ -2191,7 +2192,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         groundVehicle?.setInstalledRoadVehicles([:])
         installedSectionCollision = nil
         installedExteriorCollision = nil
-        if installedOffline { retireInstalledStreetTraffic() }
+        if installedOffline {
+            retireInstalledStreetTraffic()
+            weaponEffects.clear()
+        }
         installedPlayerMode = nil
         character?.queries.usesInstalledGroundMaterials = false
         offlinePresentationActive = false
@@ -2630,14 +2634,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         legacyFollowCamera.unavailableDistance=gameCamera.unavailableDistance
         weaponEffects.trace = { [weak self] origin, direction, distance in
             guard let self else{return nil}
-            if case .hit(let hit)=self.worldRay(from:origin,direction:direction,distance:distance,groups:0xffff0083) {
+            if case .hit(let hit) = self.projectileWorldRay(from: origin, direction: direction, distance: distance) {
                 return NativeWeaponEffects.Contact(distance:hit.distance,normal:hit.normal)
             }
             return nil
         }
         weaponEffects.geometryAvailable = { [weak self] origin,direction,distance in
             guard let self else{return false}
-            if case .unavailable=self.worldRay(from:origin,direction:direction,distance:distance,groups:0xffff0083) {return false}
+            if case .unavailable = self.projectileWorldRay(from: origin, direction: direction, distance: distance) { return false }
             return true
         }
         weaponEffects.onGas={[weak self] point,delta in self?.particleEffects?.burst("teargas",at:SIMD3<Double>(point),delta:Double(delta))}
@@ -2648,9 +2652,24 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             else {effects.spawn("prt_smokeii_3_expand",at:SIMD3<Double>(point),velocity:SIMD3(0,0,0.3),count:Int(floor(40*Double(delta)+Double.random(in:0..<1))),options:.init(jitter:0.4,mult:.init(size:0.35,life:0.5,alpha:0.6)))}
         }
         weaponEffects.groundHeight = { [weak self] x,y,z in
-            self?.collisionFor(SIMD3(x,y,z))?.height(x:x,y:y,near:z,maxDrop:4)
+            guard let self else { return nil }
+            if self.installedOffline {
+                if case .hit(let hit) = self.projectileWorldRay(from: SIMD3(x, y, z), direction: SIMD3(0, 0, -1), distance: 4) {
+                    return z - hit.distance
+                }
+                return nil
+            }
+            return self.collisionFor(SIMD3(x, y, z))?.height(x: x, y: y, near: z, maxDrop: 4)
         }
-        weaponEffects.onDetonation = { [weak self] event in self?.showBlast(weapon: event.weapon, position: event.position) }
+        weaponEffects.onDetonation = { [weak self] event in
+            guard let self else { return }
+            if self.installedOffline {
+                guard event.owner == Self.installedProjectileOwner else { return }
+                self.applyInstalledDetonation(event)
+            } else {
+                self.showBlast(weapon: event.weapon, position: event.position)
+            }
+        }
         ordinaryShotEffects.waterLevel = {[weak self] point in
             guard let height=self?.worldWater?.height(x:Float(point.x),y:Float(point.y),z:Float(point.z))else{return nil}
             return Double(height)
@@ -2670,15 +2689,60 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let y = max(0,min(15,Int(floor((point.y+3000)/375))))
         return collisions["\(isInterior ? "i" : "c")\(y*16+x)"]
     }
-    func synchronizeProjectiles(_ rows: [[String: Any]]) { weaponEffects.synchronizeServer(rows) }
-    func showBlast(weapon: Int, position: SIMD3<Float>,large:Bool=false) {
+    func synchronizeProjectiles(_ rows: [[String: Any]]) {
+        guard !installedOffline else { return }
+        weaponEffects.synchronizeServer(rows)
+    }
+    func showBlast(weapon: Int, position: SIMD3<Float>,large:Bool=false, deduplicate: Bool = true) {
         let now = ProcessInfo.processInfo.systemUptime
-        guard !blasts.contains(where: { $0.1 == weapon && now-$0.2 < 0.3 && simd_distance($0.0,position)<1.5 }) else { return }
+        if deduplicate && blasts.contains(where: { $0.1 == weapon && now-$0.2 < 0.3 && simd_distance($0.0,position)<1.5 }) { return }
         blasts.append((position,weapon,now))
         weaponEffects.receiveBlast(weapon:weapon,position:position)
         if weapon != 17 {particleEffects?.play(large ? "explosion_large":weapon==18 ? "explosion_molotov":"explosion_small",at:SIMD3<Double>(position))}
         if driving { gameCamera.shake(at: position,strength: 0.6,nowMilliseconds: now*1000) }
     }
+
+    private static let installedProjectileOwner = "offline-player"
+
+    private func projectileWorldRay(from origin: SIMD3<Float>, direction: SIMD3<Float>,
+                                    distance: Float) -> NativeWorldRay.Result {
+        let excluded = installedOffline ? ambientBodies?.colliders ?? [] : []
+        return worldRay(from: origin, direction: direction, distance: distance, groups: 0xffff0083, excluding: excluded)
+    }
+
+    func fireInstalledProjectile(weapon: Int, ray: NativeShotTargeting.Ray) {
+        guard installedOffline, offlinePresentationActive else { return }
+        if (35...36).contains(weapon) {
+            weaponEffects.launch(weapon: weapon, from: ray.origin, direction: ray.direction,
+                                 owner: Self.installedProjectileOwner)
+        } else {
+            weaponEffects.lob(weapon: weapon, from: ray.origin, direction: ray.direction,
+                              owner: Self.installedProjectileOwner)
+        }
+    }
+
+    func detonateInstalledSatchels() {
+        guard installedOffline, offlinePresentationActive else { return }
+        weaponEffects.detonateSatchels(owner: Self.installedProjectileOwner)
+    }
+
+    private func applyInstalledDetonation(_ event: NativeWeaponEffects.Detonation) {
+        showBlast(weapon: event.weapon, position: event.position, deduplicate: false)
+        onInstalledBlast?(event.weapon, event.position)
+        let playerFeet = driving ? position : character?.state.feet ?? position
+        let playerDamage = event.damage(atFeet: playerFeet, visible: hasClearShot)
+        if driving, playerDamage > 0 { groundVehicle?.applyBlast(centre: event.position) }
+        if health > 0 && playerDamage > 0 { onLocalDamage?(Double(playerDamage), 51) }
+        guard let civilians = installedCivilianPopulation, let library = skeletalLibrary else { return }
+        for walker in civilians.walkers where walker.health > 0 {
+            let damage = event.damage(atFeet: SIMD3<Float>(walker.feet), visible: hasClearShot)
+            if damage > 0 {
+                _ = civilians.receiveDamage(id: walker.id, from: SIMD3<Double>(event.position), damage: Double(damage),
+                                            at: installedPopulationSeconds, duration: library.duration(of:))
+            }
+        }
+    }
+
     func streamWeapon(_ weapon: Int?, delta: Float) {
         if let weapon {
             guard let ray=acceptedStreamRay,ray.weapon==weapon else{weaponEffects.endStream();return}
@@ -3432,7 +3496,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     var canRequestFootWeaponFire:Bool {combatEligibility().canRequestFire}
     var supportsFootWeaponAim:Bool {footWeaponDefinitions[equippedWeapon]?.aims == true}
     func hasInstalledFirearmAnimation(_ id: Int) -> Bool {
-        usesInstalledGameplay && ["gun", "stream"].contains(footWeaponDefinitions[id]?.use ?? "")
+        guard usesInstalledGameplay, let use = footWeaponDefinitions[id]?.use else { return false }
+        if use == "gun" || use == "stream" { return true }
+        guard installedOffline, use == "launch" || use == "throw" else { return false }
+        return use != "launch" || installedSection?.heldWeapons[19] != nil
     }
 
     private func advanceMinigunBarrel(delta: Double) {
@@ -3449,8 +3516,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         for (id, variants) in firearms {
             for row in variants where row.skill < 3 {
                 guard let clips = row.animationClips(duration: library.duration(of:)) else { continue }
+                var standing = loop(row.loopFrames)
+                if row.use == "throw", let clip = clips["fire"], let duration = library.duration(of: clip) {
+                    standing.end = min(standing.end, duration)
+                }
                 installedWeaponAnimations[id, default: [:]][row.skill] = .init(
-                    id: id, skill: row.skill, loop: loop(row.loopFrames), crouched: loop(row.crouchFrames),
+                    id: id, skill: row.skill, loop: standing, crouched: row.fireKind == "PROJECTILE" ? nil : loop(row.crouchFrames),
                     twin: row.twin, arm: row.flags & 2 != 0, reloads: row.flags & 0x1000 != 0, through: false,
                     moveSpeed: row.moveSpeed, breakout: Double(row.breakoutFrame) / 30, continuous: row.continuous,
                     clips: clips.mapValues(Optional.some), flags: ["firstPerson": row.firstPerson,
@@ -3998,9 +4069,18 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             swimAnimationElapsed += Double(delta)*speed;ownClip = clip;ownClipTime = swimAnimationElapsed
         } else { swimAnimation = "";swimAnimationElapsed = 0 }
         loadNearby()
-        weaponEffects.advance(delta: Double(delta),
-            people: livingRemotePlayers.map { NativeWeaponEffects.Target(id:$0.id,position:$0.position) },
-            vehicles: remoteVehicles.map { NativeWeaponEffects.Target(id:$0.id,position:$0.position) })
+        var projectilePeople = livingRemotePlayers.map { NativeWeaponEffects.Target(id: $0.id, position: $0.position) }
+        var projectileVehicles = remoteVehicles.map { NativeWeaponEffects.Target(id: $0.id, position: $0.position) }
+        if installedOffline, !weaponEffects.projectiles.isEmpty {
+            projectilePeople += installedCivilianPopulation?.walkers.compactMap { walker in
+                guard walker.health > 0, let model = pedModels[String(walker.model)], installedActors[model] != nil else { return nil }
+                return .init(id: "offline-civilian/\(walker.id)", position: SIMD3<Float>(walker.feet))
+            } ?? []
+            projectileVehicles += presentedAmbientTraffic.map {
+                .init(id: "offline-traffic/\($0.generation)", position: SIMD3<Float>($0.body.position))
+            }
+        }
+        weaponEffects.advance(delta: Double(delta), people: projectilePeople, vehicles: projectileVehicles)
     }
 
     private func synchronizeOtherVehiclePhysics(delta:Double) {
@@ -9142,6 +9222,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         for projectile in weaponEffects.projectiles {
             let direction = atan2(projectile.velocity.x,projectile.velocity.y)
             let pitch = atan2(projectile.velocity.z,hypot(projectile.velocity.x,projectile.velocity.y))
+            if installedOffline, let section = installedSection {
+                let model = projectile.rocket ? 19 : projectile.weapon
+                let transform = Self.translation(projectile.position) * Self.rotationZ(-direction)
+                    * Self.rotationX(projectile.rocket ? pitch : projectile.rotation)
+                _ = try? section.encodeHeldWeapon(model, encoder: encoder, matrix: matrix, transform: transform, opacity: 1)
+                continue
+            }
             modelInstances.append((projectile.model,projectile.position,direction,pitch,"",0,0,nil,nil))
         }
         var parkedTrainCandidates:[RemoteVehicle] = []
