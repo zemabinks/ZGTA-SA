@@ -11,7 +11,9 @@ wider vertical spacing. Layout tests cover six landscape iPhones, an iPad and
 the reference canvas. In new captures from the same iPhone, the three row
 centres were within two vertical pixels of the retail title at 950 × 439.
 The Game and Options caption widths were within two pixels. Multiplayer has
-a wider highlight to fit its longer caption.
+a wider highlight to fit its longer caption. On the phone, Multiplayer opened
+the connection screen, Game opened Play Offline, and Options showed the
+resolution and frame-rate settings. Back returned to the title.
 
 ### Free-roam pickup visibility and rotation
 

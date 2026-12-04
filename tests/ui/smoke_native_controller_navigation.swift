@@ -61,6 +61,8 @@ enum NativeVehicleDynamics {
     }
 }
 final class Renderer {
+    var acceptsFootMouseLook = true
+    var sampledPitch: Float = 0
     var flightInputs = [[Bool]]()
     var surfaceStick = false
     func updateJetpackSteering(gamepadActive: Bool, cameraActive: Bool, targeting: Bool) {
@@ -73,6 +75,7 @@ final class Renderer {
     var airborneAxes:SIMD2<Double> { let input=vehicleInput; // AIRBORNE_AXES
     }
     func move(forward:Float,sideways:Float,turn:Float,delta:Float,running:Bool,lookVertical:Float,lift:Float,roadPedals:SIMD2<UInt8>?=nil,surfaceSwimStick:Bool=false) {
+        sampledPitch = lookVertical
         surfaceStick = surfaceSwimStick
         let throttle=forward,steeringInput=max(-1,min(1,turn)),controlsEnabled=true,roadWetness:Float=0
         var input=NativeVehicleDynamics.Input()
@@ -105,6 +108,7 @@ final class Radio {func previous(){}}
 struct Link {let timestamp:Double}
 struct PollFrame {let allowed:Bool,forward:Float,sideways:Float,running:Bool,firing:Bool,horn:Bool,siren:Bool}
 final class Harness:UIViewController {
+    var gameStopped = false
     enum InstalledWorld {case offline, multiplayer}
     var footMovementFromStick = false, mouseOwnsFootLook = false
     var sampledKeys=NativeSAMPInput.Frame()
@@ -153,6 +157,25 @@ if expectedHistorical {
     h.performBinding(.pause);check(h.events==[.pause],"historical direct-dispatch test hides the polling defect")
     print("Historical controller navigation negative PASS \(checks)")
 }else{
+    #if RELATIVE_FOOT_PITCH
+    do {
+        let (h, pad) = setup()
+        h.installedWorld = .offline
+        h.installedWorldReady = true
+        h.lookStick.value = CGPoint(x: 0, y: 0.6)
+        _ = h.poll()
+        check(h.renderer?.sampledPitch == 0, "Held touch added analog pitch after an on-foot drag")
+        pad.rightThumbstick.yAxis.value = 0.8
+        _ = h.poll()
+        check((h.renderer?.sampledPitch ?? 0) > 0.7, "Foot touch drag swallowed independent controller pitch")
+        pad.rightThumbstick.yAxis.value = 0
+        for mode in [NativeGameBindings.Mode.jetpack, .swim, .parachute, .climb] {
+            h.context.mode = mode
+            _ = h.poll()
+            check(h.renderer?.sampledPitch == -0.6, "Lost analog pitch in special movement mode")
+        }
+    }
+    #endif
     do {
         let (h, _) = setup()
         h.currentVehicle=Vehicle(id:"signal",code:"411.0",legacySiren:(false,1))

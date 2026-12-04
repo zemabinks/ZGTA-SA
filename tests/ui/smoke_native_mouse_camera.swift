@@ -93,6 +93,7 @@ for hz in [30,60,120] {
     for _ in 0..<hz {_=r.gameCamera.followFoot(foot,delta:1/Float(hz))};check(close(r.gameCamera.pitch,0.3168),"stationary mouse repeats a delta")
 }
 var stick = NativeVirtualStickState()
+#if RELATIVE_FOOT_PITCH
 for height: CGFloat in [320, 390, 430] {
     for subdivisions in [1, 6, 30, 120] {
         let origin = CGPoint(x: 70, y: 70)
@@ -119,6 +120,8 @@ for height: CGFloat in [320, 390, 430] {
         check(stick.move(to: origin) == 0, "Cancelled touch leaked vertical travel")
     }
 }
+print("PASS relative foot touch pitch and held-finger stability")
+#endif
 stick.begin(at: CGPoint(x: 70, y: 70), bounds: CGRect(x: 0, y: 0, width: 140, height: 140))
 stick.move(to: CGPoint(x: 70, y: 70 - NativeVirtualStickState.travel / 2))
 let touchUp = Float(-stick.value.y)
@@ -142,5 +145,5 @@ for hz in [30,60,120] {
         }
     }
 }
-print("PASS relative foot touch pitch, held-finger stability, mouse ownership and analog camera at 30/60/120 Hz")
+print("PASS mouse ownership and analog camera at 30/60/120 Hz")
 #endif
