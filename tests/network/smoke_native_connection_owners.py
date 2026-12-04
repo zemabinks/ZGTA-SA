@@ -50,6 +50,8 @@ final class Effects {var clears=0;func clear(){clears+=1}}
 final class RemoteGunOwner {var clears=0;func clear()->[Int]{clears+=1;return []}}
 final class DamageOwner {var resets=0;func reset(){resets+=1}}
 final class Renderer {
+ var hostedSceneryClears=0
+ func clearHostedScenery(){hostedSceneryClears+=1}
  var legacyNetworkCamera:UInt8?=53
  var offlinePresentationActive=true
  func setOfflinePresentationActive(_ active:Bool){offlinePresentationActive=active}
@@ -142,6 +144,7 @@ final class Presenter {var isBeingDismissed=false}
 final class Handoff {var releases=0;func release(){releases+=1}}
 final class LegacyDialog {var invalidations=0;func invalidate(){invalidations+=1}}
 final class LegacyOverlay {var clears=0;func clear(){clears+=1}}
+final class SceneryTransfer {var cancellations=0;func cancel(){cancellations+=1}}
 final class Artwork {
  static var cancelled:Set<UUID>=[]
  let id=UUID()
@@ -174,6 +177,7 @@ final class Game:Parent {
  let originalEffects=NativeOriginalWorldEffects();var originalExitToken:UInt64?=17
  var legacyDialog:LegacyDialog?=LegacyDialog(),legacyOverlay:LegacyOverlay?=LegacyOverlay(),legacySelection=true
  var legacyArtwork:Artwork?=Artwork()
+ var hostedScenery:SceneryTransfer?=SceneryTransfer()
  let gameplay=Gameplay(),network=Network(),radio=Audio(),audio=Audio(),gameHUD=HUD(),players=Text(),vehicleButton=Button()
  var renderer:Renderer?=Renderer(),displayLink:Display?=Display()
  var currentVehicle:Int?=1,heldKeys:Set<RawKey>=[RawKey(rawValue:26)]
@@ -255,6 +259,7 @@ var delayedExit=false;game.renderer!.pendingVehicleExit={delayedExit=true}
 var delayedPlacement=false;game.renderer!.deferVehicleExit{delayedPlacement=true};let queuedPlacement=game.renderer!.pendingExitPlacement
 _=game.originalEffects.light();game.originalEffects.whiff(random:{0.5})
 game.connectionChanged(.reconnecting)
+check(game.hostedScenery!.cancellations==1 && game.renderer!.hostedSceneryClears==1,"reconnect retained the previous server scenery")
 check(!game.originalEffects.burning && !game.originalEffects.coughing && game.originalExitToken==nil && game.renderer!.actorEffectResets==1,"loss retained original actor effects or deferred exit ownership")
 check(game.renderer!.networkInterior==nil,"independent reconnect inherited legacy interior filter")
 let legacyLoss=Game();legacyLoss.network.legacy=NSObject();legacyLoss.connectionChanged(.reconnecting)
@@ -368,6 +373,7 @@ NativeGameplayIdleTimer.shared.claim(replacement.idleOwner,active:true)
 game.stopGame()
 check(systemIdleDisabled && game.gameStopped,"old controller's repeated shutdown released the replacement game's display ownership")
 replacement.stopGame()
+check(replacement.hostedScenery!.cancellations==1 && replacement.renderer!.hostedSceneryClears==1,"shutdown retained independent server scenery")
 check(!systemIdleDisabled && replacement.gameStopped,"replacement shutdown lost the original display policy")
 let lifecycle=Game()
 NativeGameplayIdleTimer.shared.claim(lifecycle.idleOwner,active:true)

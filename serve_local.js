@@ -26,6 +26,10 @@ const scenery = SELFHOST && process.env.ZGTA_SERVER_SCENERY === '1'
   : null;
 const localGame = SELFHOST ? require('./selfhost_backend') : null;
 if (scenery) localGame.sceneryID = scenery.id;
+const browserSceneryHook = scenery ? require('./browser_scenery_hook') : null;
+const BROWSER_SCENERY_SCRIPT = scenery ?
+  '<script src="/local-browser-scenery-format.js"></script><script src="/local-browser-scenery.js"></script>' : '';
+
 const nativeRadio = SELFHOST ? require('./native_radio_server').create({
   configuration: process.env.ZGTA_RADIO_CONFIGURATION,
   decoder: process.env.ZGTA_RADIO_DECODER,
@@ -355,6 +359,14 @@ function serve(req, res) {
       (pathname === '/' || pathname === '/index.html' ||
         req.headers['sec-fetch-dest'] === 'document'))
     localGame.ensurePlayer(req, res);
+  if (scenery && ['/local-browser-scenery.js','/local-browser-scenery-format.js'].includes(pathname)) {
+    if (!['GET','HEAD'].includes(req.method)) {res.writeHead(405,{Allow:'GET, HEAD'});return res.end();}
+    const filename = pathname.endsWith('-format.js') ? 'browser_scenery_format.js' : 'browser_scenery.js';
+    const content = fs.readFileSync(path.join(__dirname, filename));
+    res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8',
+      'Content-Length':content.length,'Cache-Control':'no-store'});
+    return res.end(req.method==='HEAD'?undefined:content);
+  }
   if (SELFHOST && pathname === '/local-browser-recovery.js' && ['GET','HEAD'].includes(req.method)) {
     const content=fs.readFileSync(path.join(__dirname,'browser_recovery.js'));
     res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8',
@@ -410,7 +422,7 @@ function serve(req, res) {
       const html = fs.readFileSync(filename, 'utf8');
       const gamePage = ['/', '/ru', '/es', '/pt', '/tr'].includes(decoded);
       const content = Buffer.from(gamePage ? html
-        .replace('<head>', '<head>' + (SELFHOST?'<script src="/local-browser-recovery.js"></script>':'') + SELFHOST_TIPS_SCRIPT)
+        .replace('<head>', '<head>' + BROWSER_SCENERY_SCRIPT + (SELFHOST?'<script src="/local-browser-recovery.js"></script>':'') + SELFHOST_TIPS_SCRIPT)
         .replace('</body>', COMMUNITY_SCRIPT + GAMEPLAY_SCRIPT + '</body>') : html);
       res.setHeader('Content-Type', type);
       res.setHeader('Content-Length', content.length);
@@ -434,7 +446,9 @@ function serve(req, res) {
     if(SELFHOST&&/^9737\.[a-f0-9]+\.js$/.test(path.basename(filename))){
       try{
         if(stat.size>32*1024*1024)throw Error('Browser recovery: local client is too large.');
-        const content=Buffer.from(browserRecoveryHook.instrument(fs.readFileSync(filename,'utf8')));
+        const source = fs.readFileSync(filename,'utf8');
+        const bound = browserSceneryHook?.instrument(source) ?? source;
+        const content=Buffer.from(browserRecoveryHook.instrument(bound));
         res.writeHead(200,{'Content-Type':type,'Content-Length':content.length,'Cache-Control':'no-store'});
         return res.end(req.method==='HEAD'?undefined:content);
       }catch(error){res.writeHead(503,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'});

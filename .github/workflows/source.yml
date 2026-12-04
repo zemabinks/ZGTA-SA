@@ -79,6 +79,7 @@ jobs:
       - run: node tests/network/smoke_selfhost_position_resume.js
       - run: node tests/server/smoke_selfhost_mission_persistence.js
       - run: node tests/browser/smoke_browser_recovery.js
+      - run: node --test tests/browser/smoke_browser_scenery.js
       - run: node tests/browser/smoke_browser_entry_epochs.js
       - run: node tests/browser/smoke_browser_task_policy_http.js
   native-foundation:

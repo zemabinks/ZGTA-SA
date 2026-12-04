@@ -188,9 +188,18 @@ everyone who can join the room in this directory.
 The native client checks the pack identity and each file's SHA-256 using the
 same host and access session as multiplayer. It keeps up to four hosts' latest
 packs in the app cache and fetches only missing or changed files after
-checking the current catalogue. The objects are decorative and
-have no collision or gameplay effects. Older clients can still join the room.
-Browser rendering of these packs is pending.
+checking the current catalogue.
+
+The compatible self-hosted browser client checks the same catalogue and
+downloads its files after the player enters the map. It reuses verified
+files across reconnects in the same page. Its supported subset is static
+PC DFF models and PC D3D9 TXDs with BGRA, BGRX, DXT1, DXT3 or DXT5 textures.
+An unsupported file leaves the player in the normal world and shows a
+scenery status message. The browser scene binding requires the validated
+local archive version.
+
+Both clients display these objects as exterior decoration. Older clients
+can still join the room.
 
 ## Connecting the native app to an existing game server
 

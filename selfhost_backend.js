@@ -3531,6 +3531,7 @@ class LocalGame {
         peer.browserSwimRecovery=message.surfaceSwim===1;
       }
       if(!peer.positionAckEnabled&&!peer.browserRecoveryEnabled)peer.player.insideHome = null;
+      peer.browserSceneryEnabled=peer.browserRecoveryEnabled&&message.sceneryVersion===1&&!!this.sceneryID;
       peer.inventoryEnabled = peer.inventoryEnabled || message.nativeInventory === true;
       peer.populationEnabled=!!this.population&&(!peer.inventoryEnabled||message.npcProtocol===38);
       peer.driverRecoveryEnabled=peer.inventoryEnabled && message.driverRecovery===1;
@@ -3749,6 +3750,7 @@ class LocalGame {
         if(this.browserPlacement.observe(peer,message)){
           if(this.browserPlacement.state(peer).changed)this.save();
           if(pending)peer.send({t:'browserPlacement',accepted:true,
+            ...(peer.browserSceneryEnabled?{sceneryExterior:!peer.player.insideHome}:{}),
             browserPlacement:this.browserPlacement.view(peer)});
         }else if(pending)peer.send({t:'browserPlacement',accepted:false,
           browserPlacement:this.browserPlacement.view(peer)});
