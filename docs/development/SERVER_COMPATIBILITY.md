@@ -216,7 +216,12 @@ occupied vehicle before releasing its physics body. An enclosed vehicle or
 missing collision falls back to the installed world's last foot support or
 the boarding position. Despawning a vehicle keeps the player's current
 position. The normal and forced removal commands use separate messages in
-open.mp. Clearing another player's tasks leaves the local seat alone.
+open.mp. An ordinary removal plays the local rider's exit clip when one is
+available. A repeated request continues that clip. A forced removal ends it
+immediately. A normal removal leaves an RC driver in control. Clearing another
+player's tasks leaves the local seat alone. Two native clients exercised both
+server modes with 0.3.7 and 0.3.DL. The rider tests separately exercised clip
+completion and an interruption that returned the player to the same seat.
 [open.mp vehicle removal](https://open.mp/docs/scripting/functions/RemovePlayerFromVehicle)
 
 

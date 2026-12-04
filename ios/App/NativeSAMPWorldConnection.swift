@@ -22,6 +22,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
     var onPlayers:(([RemotePlayer])->Void)?
     var onVehicles:(([RemoteVehicle])->Void)?
     var onEvent:(([String:Any])->Void)?
+    var onRequestedVehicleExit: ((@escaping () -> Void) -> Bool)?
     private var desired=false,active=true
     private var retryAt:Double?,failures=0
     private var trailerLinks: [NativeCouplingLink]?
@@ -185,7 +186,16 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
             guard let self else{return}
             self.pendingServerEnter=(id,seat,self.client.gameplayGeneration,false);self.flushServerEnter()
         }
-        client.onExit = { [weak self]in self?.pendingServerEnter=nil;self?.onEvent?(["t":"exitForced"]) }
+        client.onRequestedVehicleExit = { [weak self] release in
+            guard let self else { return false }
+            self.pendingServerEnter = nil
+            return self.onRequestedVehicleExit?(release) ?? false
+        }
+        client.onExit = { [weak self] forced in
+            guard let self else { return }
+            if forced || self.client.state != .spawned { self.pendingServerEnter = nil }
+            self.onEvent?(["t": "exitForced"])
+        }
         client.onLocalTasksCleared = { [weak self] in self?.onEvent?(["t": "sampLocalTasksCleared"]) }
         client.onRemoteBullet = { [weak self] remote, usesFootMarker in
             self?.onEvent?(["t": "sampBullet", "bullet": remote, "usesFootMarker": usesFootMarker])

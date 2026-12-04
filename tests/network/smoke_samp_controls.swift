@@ -189,7 +189,20 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
         return vehicle == passengerVehicle && seat == 1 && passenger.vehicle == nil
             && passenger.health == expectedHealth && passenger.armour == expectedArmour && passenger.weapon == 0
     })
+    var finishRemoval: (() -> Void)?
+    adapter.onRequestedVehicleExit = { finishRemoval = $0; return true }
     phase="forced_unseat";multiplayer.sendChat("/qa_unseat")
+    try wait(4, until: { finishRemoval != nil })
+    try require(multiplayer.passengerSeat == .init(vehicle: car.id, index: 1), "The server's normal removal dropped the seat before the local clip")
+    let beforeRelease = events.count
+    transmit(0.25) { multiplayer.sendPassengerPosition(NativeSAMPPedCoordinates.feet(seatPoint), heading: 0, action: 2, velocity: .zero, paused: false) }
+    try require(observer.players[targetID]?.occupancy == .seated(vehicle: passengerVehicle, seat: 1),
+                "The observer lost the passenger before dismount completed")
+    finishRemoval?()
+    finishRemoval?()
+    try require(events.dropFirst(beforeRelease).filter { $0["event"] as? String == "exitForced" }.count == 1,
+                "The same completion released a seat twice")
+    finishRemoval = nil
     try wait(4,until:{events.contains{$0["phase"]as?String=="forced_unseat" && $0["event"]as?String=="exitForced"}})
     multiplayer.sendPassengerPosition(NativeSAMPPedCoordinates.feet(seatPoint),
                                       heading: 0, action: 0, velocity: .zero, paused: false)
@@ -237,10 +250,18 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
     try require(!events.dropFirst(beforeOtherClear).contains { ["exitForced", "sampLocalTasksCleared"].contains($0["event"] as? String ?? "") },
                 "Another player's task clear affected the local seat")
     try begin("task_clear_unseat")
+    multiplayer.sendChat("/qa_unseat")
+    try wait(4, until: { finishRemoval != nil })
     multiplayer.sendChat("/qa_force_unseat")
     try wait(4, until: { events.contains { $0["phase"] as? String == phase && $0["event"] as? String == "sampLocalTasksCleared" } })
     try require(events.filter { $0["phase"] as? String == phase && $0["event"] as? String == "exitForced" }.count == 1,
                 "The task-clear command must release exactly one local seat")
+    let afterForce = events.count
+    finishRemoval?()
+    try require(events.count == afterForce && multiplayer.passengerSeat == nil,
+                "A forced removal let the previous exit clip complete again")
+    finishRemoval = nil
+    adapter.onRequestedVehicleExit = nil
     transmit(0.35) { foot(.init()) }
     try wait(4, until: { observer.players[targetID]?.occupancy == .onFoot })
     for isDriver in [false, true] {

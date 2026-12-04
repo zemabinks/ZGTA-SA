@@ -5015,6 +5015,27 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         return true
     }
 
+    /// A normal server removal uses the local rider's exit clip. The forced
+    /// command can still interrupt it and remote clients receive ordinary seat sync.
+    func requestServerVehicleExit(_ release: @escaping () -> Void) -> Bool {
+        guard driving else { return false }
+        if controllingRCVehicle { return true }
+        guard let playback = ownRiderPlayback else { return false }
+        if playback.inside {
+            guard pendingExitPlacement == nil && pendingVehicleExit == nil else { return false }
+            return beginVehicleExit(onReady: release)
+        }
+        guard playback.state == .leaving else { return false }
+        // Take over a voluntary or repeated request without restarting its clip.
+        vehicleExitSerial &+= 1
+        let serial = vehicleExitSerial
+        pendingVehicleExit = { [weak self, weak playback] in
+            guard let self, let playback, self.vehicleExitSerial == serial, self.ownRiderPlayback === playback else { return }
+            release()
+        }
+        return true
+    }
+
     /// Preserve identity across an asynchronous geometry load. An old exit
     /// cannot release a replacement/re-entered vehicle, even with the same ID.
     func deferVehicleExit(_ retry:@escaping()->Void) {
@@ -5232,8 +5253,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     func releaseServerVehicle() {
         guard driving else { return }
-        // RPC 71 releases the seat immediately. Query the occupied hull while
-        // its physical pose still exists, then leave vehicle ownership to the server.
+        // Resolve the exit before relinquishing the occupied hull to the server.
         let recovery = installedWalkSafeFeet ?? entryOrigin
         if case .ready(let feet?) = resolveVehicleExit(wanted: nil, requireClearance: true) {
             releaseServerSeat(at: feet)

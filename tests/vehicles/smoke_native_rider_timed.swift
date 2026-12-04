@@ -285,6 +285,38 @@ import Darwin
         clock.pendingVehicleExit=nil;clock.driving=false
         try check(!clock.beginVehicleExit(onStart:{starts+=1},onReady:{ready+=100}),"revoked local owner rejects exit")
         try check(starts==1,"revoked ownership must not announce an exit")
+        for passenger in [false, true] {
+            let seat = RendererCarrier(), playback = try F.playback(f)
+            seat.riderDefinitions = .init(models: ["invented": f.0])
+            seat.passengerSeat = passenger ? 1 : nil
+            seat.ownRiderPlayback = playback
+            playback.sit(at: 0)
+            var callbacks = [String]()
+            seat.controllingRCVehicle = true
+            try check(seat.requestServerVehicleExit { callbacks.append("rc") } && playback.inside && seat.pendingVehicleExit == nil,
+                      "Ordinary server removal interrupted an RC seat")
+            seat.controllingRCVehicle = false
+            try check(seat.beginVehicleExit { callbacks.append("voluntary") }, "Voluntary exit failed")
+            let superseded = seat.pendingVehicleExit
+            _ = playback.advanceSimulation(delta: 0.25, input: .init())
+            try check(seat.requestServerVehicleExit { callbacks.append("server") }, "Server could not take over a leaving rider")
+            superseded?()
+            try check(callbacks.isEmpty && playback.state == .leaving, "Superseded voluntary completion released the rider")
+            let firstRequest = seat.pendingVehicleExit
+            try check(seat.requestServerVehicleExit { callbacks.append("latest") }, "Repeated remove lost the local exit")
+            firstRequest?()
+            try check(callbacks.isEmpty, "A repeated remove fired an older completion")
+            let supersededByEntry = seat.pendingVehicleExit
+            try check(seat.finishServerSeatPlacement(vehicle: "same-id", seat: passenger ? 1 : 0), "Could not return to the same seat")
+            supersededByEntry?()
+            try check(playback.inside && callbacks.isEmpty, "Late completion released the replacement seat")
+            try check(seat.requestServerVehicleExit { callbacks.append("completed") } && playback.state == .leaving,
+                      "A normal server removal skipped the local exit clip")
+            for _ in 0..<300 { _ = playback.advanceSimulation(delta: 1.0 / 60, input: .init()) }
+            try check(playback.state == .stood && callbacks.isEmpty, "Seated rider failed to reach the original standing clip endpoint")
+            seat.pendingVehicleExit?()
+            try check(callbacks == ["completed"], "The ordinary exit used a voluntary completion")
+        }
         // Fresh local owners admitted by actual draw command blocks start at
         // zero even when the global interval contains older active time.
         let local=RendererCarrier();local.now=1;_=local.successfulDraw();local.now=1.2

@@ -151,7 +151,9 @@ final class NativeSAMPClient {
     var onRawRPC:((NativeSAMPProtocol.RPC)->Void)?
     var onSkin:((Int)->Void)?
     var onEnter:((UInt16,UInt8)->Void)?
-    var onExit:(()->Void)?
+    var onRequestedVehicleExit: ((@escaping () -> Void) -> Bool)?
+    var onExit: ((_ forced: Bool) -> Void)?
+    private var vehicleRemovalRevision: UInt64 = 0
     var onLocalTasksCleared:(()->Void)?
     enum WeaponCommand {case give(Int,Int),ammo(Int,Int),reset,select(Int)}
     var onWeaponCommand:((WeaponCommand)->Void)?
@@ -246,6 +248,7 @@ final class NativeSAMPClient {
         guard gameplayGeneration==epoch else{return false}
         if !controllable{controllable=true;publishGameplay(.controllable(true))}
         guard gameplayGeneration==epoch else{return false}
+        vehicleRemovalRevision &+= 1
         preciseHealth=100;preciseArmour=0;health=100;armour=0;lastQueuedCar=nil
         resetWeaponReports()
         spawnRequested=false;setState(.spawned);guard gameplayGeneration==epoch else{return false};onSpawn?(info)
@@ -566,6 +569,7 @@ final class NativeSAMPClient {
             _=acceptServerSpawn(info)
         case 12, 13:
             let position = try r.vector()
+            vehicleRemovalRevision &+= 1
             let generation = gameplayGeneration
             let wasDriving = lastQueuedCar != nil
             lastQueuedCar = nil
@@ -627,13 +631,20 @@ final class NativeSAMPClient {
                 let target = UInt16(try r.integer(2))
                 guard target == localID, state == .spawned else { return }
             }
+            vehicleRemovalRevision &+= 1
+            let revision = vehicleRemovalRevision
             let generation = gameplayGeneration
-            let wasDriving = lastQueuedCar != nil
-            lastQueuedCar = nil
-            onExit?()
-            guard generation == gameplayGeneration, state == .spawned else { return }
-            if clearsTasks { onLocalTasksCleared?() }
-            if wasDriving && generation == gameplayGeneration && state == .spawned { publishedVehicles() }
+            let release = { [weak self] in
+                guard let self, self.gameplayGeneration == generation, self.vehicleRemovalRevision == revision else { return }
+                self.vehicleRemovalRevision &+= 1
+                let wasDriving = self.lastQueuedCar != nil
+                self.lastQueuedCar = nil
+                self.onExit?(clearsTasks)
+                guard self.gameplayGeneration == generation, self.state == .spawned else { return }
+                if clearsTasks { self.onLocalTasksCleared?() }
+                if wasDriving && self.gameplayGeneration == generation && self.state == .spawned { self.publishedVehicles() }
+            }
+            if clearsTasks || state != .spawned || onRequestedVehicleExit?(release) != true { release() }
         case 137:
             let id=UInt16(try r.integer(2));_=try r.integer(4);_=try r.integer(1);let name=try r.text8()
             roster[id]=name;onRoster?(roster)

@@ -486,6 +486,9 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
                 return
             }
             let session = NativeSAMPWorldConnection(client: legacyClient, vehicleCoordinates: legacyVehicleOrigins, skinCatalog: legacySkins)
+            session.onRequestedVehicleExit = { [weak world] release in
+                world?.requestServerVehicleExit(release) ?? false
+            }
             legacySection.trackVehicleOrigins(in: session)
             connection = session
         }
