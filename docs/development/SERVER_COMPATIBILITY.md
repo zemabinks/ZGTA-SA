@@ -111,6 +111,13 @@ server. See [HOSTING.md](../../HOSTING.md) for required
 skin and weapon sidecars and [NATIVE_BUILD.md](../../NATIVE_BUILD.md) for Go/Rust/SDK
 requirements.
 
+When a server requests a stock object outside the installed world packs, the
+native client remembers its model ID. **Update Original Gameplay Files** can
+install the requested static objects from the compatible original PC disc
+through Files. It verifies the original model, texture dictionary and named
+collision before publishing each object. The existing map installation is
+reused. Rejoin the server to load the newly installed objects.
+
 Legacy skin IDs are mapped by original model names to the converted asset
 namespace; browser aliases and retail IDs are not assumed interchangeable.
 The Core103 owner archive provided265 mapped pedestrians. The later physical

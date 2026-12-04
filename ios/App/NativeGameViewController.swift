@@ -883,6 +883,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                             cancellation: operation, progress: progress)
                         try NativeISOGeographicSection.updateInstalledCombat(from: url, store: store,
                             cancellation: operation, progress: progress)
+                        do {
+                            warning = try NativeISOGeographicSection.updateInstalledRetailStock(from: url, store: store,
+                                cancellation: operation, progress: progress)
+                        } catch NativeISOExtraction.Failure.cancelled {
+                            throw NativeISOExtraction.Failure.cancelled
+                        } catch {
+                            warning = "Some original multiplayer objects could not be installed. " + error.localizedDescription
+                        }
                     }
                     let installed: NativeISORegionInstallation.Region?
                     if finishingRooms {

@@ -167,7 +167,13 @@ final class NativeInstalledWorldSection {
                 return .init(plan: try page.plan(textures: page.dictionary.textures), collisions: [collision])
             }
         }
-        return try legacyAddOn.get()?.prepare(id, retailDictionary: { try self.legacyRetailDictionaries.data(named: $0) })
+        let retailStock = NativeSAMPInstalledAddOn.RetailStock()
+        if let local = try? retailStock.load(id) { return local }
+        if let addOn = try legacyAddOn.get()?.prepare(id, retailDictionary: { try self.legacyRetailDictionaries.data(named: $0) }) {
+            return addOn
+        }
+        try? retailStock.request(id)
+        return nil
     }
     private var verifiedVehicleOrigins: [Int: Float] = [:]
     private weak var vehicleCoordinateSession: NativeSAMPWorldConnection?

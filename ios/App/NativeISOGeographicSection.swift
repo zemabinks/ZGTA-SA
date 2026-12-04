@@ -954,6 +954,60 @@ enum NativeISOGeographicSection {
         }
     }
 
+    /// Reuse the Files-selected disc to extend the installed stock catalogue.
+    /// Existing map packs and previously verified objects remain usable if an update fails.
+    static func updateInstalledRetailStock(from iso: URL, store: NativeResourceStore,
+                                           cancellation: NativeISOExtraction.Cancellation,
+                                           progress: (String) -> Void) throws -> String? {
+        let stock = NativeSAMPInstalledAddOn.RetailStock()
+        let requested = try stock.requestedIDs()
+        guard !requested.isEmpty else { return nil }
+        let input = try openCell(store.root.appendingPathComponent(Section.receiptName))
+        defer { try? input.close() }
+        let saved = try NativeRawResourceFileStamp.read(input.fileDescriptor)
+        let manifest = try JSONDecoder().decode(Manifest.self, from: primaryIndex(input, length: saved.size))
+        let staging = store.root.appendingPathComponent("staging/retail-stock-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
+        let access = iso.startAccessingSecurityScopedResource()
+        defer { if access { iso.stopAccessingSecurityScopedResource() } }
+        let stamp = try Section.sourceStamp(iso)
+        let world = try NativeWorldPlacement.importRegion(from: iso, placementPath: path, stagingParent: staging,
+                                                           cancellation: cancellation)
+        let candidates = requested.sorted().compactMap { world.definitions[$0] }.filter {
+            $0.animation == nil && $0.timeOn == nil && $0.timeOff == nil
+        }
+        guard !candidates.isEmpty else { return "The selected disc has no matching static stock objects for this request." }
+        progress("Reading requested original multiplayer objects from your disc…")
+        return try NativeISOArchiveModel.withExtractedArchive(from: iso, stagingParent: staging, cancellation: cancellation) { archive in
+            let sameSource = try manifest.models.prefix(32).contains { model in
+                guard try archive.containsSourceClump(model.name) else { return false }
+                return Section.digest(try archive.sourceClump(named: model.name, cancellation: cancellation)) == model.modelSHA256
+            }
+            guard sameSource else { throw fail("The selected disc does not match the installed original world resources.") }
+            let records = try archive.collisionMatches(for: Set(candidates.map { $0.modelName.lowercased() }),
+                                                       cancellation: cancellation)
+            var installed = 0
+            for definition in candidates {
+                try check(cancellation)
+                let model = definition.modelName.lowercased()
+                guard !records.ambiguous.contains(model), let collision = records.records[model] else { continue }
+                do {
+                    let pair = try archive.sourcePair(modelName: model, textureName: definition.textureName,
+                                                      cancellation: cancellation)
+                    try stamp.validateRead(Section.sourceStamp(iso), "The selected disc changed while reading original objects.")
+                    try stock.install(definition, pair: pair, collision: collision.load(), scratch: staging, cancellation: cancellation)
+                    installed += 1
+                } catch NativeISOExtraction.Failure.cancelled {
+                    throw NativeISOExtraction.Failure.cancelled
+                } catch {
+                    progress("Original multiplayer object \(definition.modelID) could not be installed. " + error.localizedDescription)
+                }
+            }
+            return installed == requested.count ? nil : "Installed \(installed) of \(requested.count) requested original multiplayer objects."
+        }
+    }
+
     /// A focused base-resource upgrade: replace the avatar animation payload
     /// and held-model family, retaining every unrelated world byte and sector.
     static func updateInstalledCombat(from iso: URL, store: NativeResourceStore,
