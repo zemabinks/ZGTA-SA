@@ -49,7 +49,15 @@ def main():
     view_gate = next(line.strip() for line in source.splitlines() if 'renderer.view.isPaused = installedWorld != nil' in line)
     carrier = carrier.replace('// ACTUAL_VIEW_GATE', view_gate + '\n' + block(source[source.index(view_gate):], '            if installedWorld == .multiplayer {'))
     carrier = carrier.replace('// ACTUAL_SCENERY_FOCUS', block(draw, '    private var installedSceneryFocus:'))
-    assert 'deferExteriorUpload: true, cancellation: operation' in block(source, '    private func loadInstalledWorld(')
+    world_loader = block(source, '    private func loadInstalledWorld(')
+    world_initializer = world_loader.split('let section = try NativeInstalledWorldSection(', 1)[1].split('try operation.check()', 1)[0]
+    assert 'deferExteriorUpload: true' in world_initializer
+    assert 'cancellation: operation' in world_initializer
+    assert 'personalModels: personalModels' in world_initializer
+    assert 'let usePersonalScenery = installedWorld == .offline' in world_loader
+    assert 'NativePersonalModLibrary.OfflineModels.empty' in world_loader
+    assert 'library.offlineModels()' in block(world_loader, 'if usePersonalScenery {')
+    assert world_loader.count('library.offlineModels()') == 1
     assert 'if let scenery = installedSceneryFocus { installedSection?.stream(near: scenery) }' in block(draw, '    func move(forward:')
     assert 'let focus = installedSceneryFocus {' in block(draw, '    func draw(in view: MTKView)')
     assert 'try collision.stream(near: focus)' in block(draw, '    func move(forward:')
