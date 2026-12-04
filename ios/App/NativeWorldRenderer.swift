@@ -3470,10 +3470,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         cameraPitch = gameCamera.pitch
     }
 
-    func dragFootPitch(_ travel: CGFloat, viewportHeight: CGFloat) {
+    func dragFootLook(_ travel: CGPoint, viewportHeight: CGFloat) {
         guard acceptsFootMouseLook, viewportHeight.isFinite, viewportHeight > 0 else { return }
-        gameCamera.dragFootPitch(screenFraction: Float(travel / viewportHeight),
-                                 sensitivity: Float(appPreferences.cameraSensitivity), inverted: appPreferences.invertY)
+        let delta = SIMD2(Float(travel.x / viewportHeight), Float(travel.y / viewportHeight))
+        gameCamera.dragFootLook(viewportHeights: delta, sensitivity: Float(appPreferences.cameraSensitivity),
+                                inverted: appPreferences.invertY)
+        heading = gameCamera.heading
         cameraPitch = gameCamera.pitch
     }
 

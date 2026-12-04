@@ -80,9 +80,10 @@ def main():
              'private func performBinding(','@objc private func jump()',
              'override func present(_ viewControllerToPresent:']
     if owner_new:markers+=['private func resetControllerMenuInput()','private func pollControllerMenu(']
-    touch_pitch = 'private func usesTouchPitchDrag(' in vc
+    drag_method = 'private func usesFootLookDrag(' if 'private func usesFootLookDrag(' in vc else 'private func usesTouchPitchDrag('
+    touch_pitch = drag_method in vc
     if touch_pitch:
-        markers.extend(['private var canUseMouseLook:', 'private func usesTouchPitchDrag('])
+        markers.extend(['private var canUseMouseLook:', drag_method])
     if 'private func cancelTrafficApproach()' in vc:
         markers.append('private func cancelTrafficApproach()')
     methods='\n'.join(method(vc,m) for m in markers)
@@ -124,6 +125,7 @@ def main():
     traffic_copy=work/'NativeTrafficVehicleEntry.swift';traffic_copy.write_text(inputs['ios/App/NativeTrafficVehicleEntry.swift']);compile_inputs.append(str(traffic_copy))
     exe=work/'verify';command=['xcrun','swiftc','-j','1','-O','-whole-module-optimization','-num-threads','1','-swift-version','5','-module-cache-path',str(out/'modules'),*compile_inputs,str(work/'main.swift'),'-o',str(exe)]
     if touch_pitch: command.extend(['-D','RELATIVE_FOOT_PITCH'])
+    if 'private func usesFootLookDrag(' in vc: command.extend(['-D','RELATIVE_FOOT_LOOK'])
     manifest={'prepared':True,'compiled':False,'executed':False,'sourceRoot':str(root),'historical':a.expect_historical_drop,
               'sourceHashes':{n:hashlib.sha256(v.encode()).hexdigest() for n,v in inputs.items()},
               'testHashes':{n:hashlib.sha256((ROOT/n).read_bytes()).hexdigest() for n in ['tests/ui/smoke_native_controller_navigation.py','tests/ui/smoke_native_controller_navigation.swift']},

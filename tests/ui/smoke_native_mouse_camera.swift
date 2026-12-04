@@ -93,34 +93,37 @@ for hz in [30,60,120] {
     for _ in 0..<hz {_=r.gameCamera.followFoot(foot,delta:1/Float(hz))};check(close(r.gameCamera.pitch,0.3168),"stationary mouse repeats a delta")
 }
 var stick = NativeVirtualStickState()
-#if RELATIVE_FOOT_PITCH
+#if RELATIVE_FOOT_LOOK
 for height: CGFloat in [320, 390, 430] {
     for subdivisions in [1, 6, 30, 120] {
         let origin = CGPoint(x: 70, y: 70)
         let travel = 0.084 * height
+        let travelX = 0.06 * (844.0 / 390.0) * height
+        let expectedHeading = 1.2 + Float(travelX / height) * 5.5
         let bounds = CGRect(x: 0, y: 0, width: 150, height: 155)
         stick.begin(at: origin, bounds: bounds)
         r.gameCamera.resetFoot(heading: 1.2, pitch: .pi / 4)
         for i in 1...subdivisions {
-            let point = CGPoint(x: origin.x, y: origin.y + travel * CGFloat(i) / CGFloat(subdivisions))
-            r.dragFootPitch(stick.move(to: point), viewportHeight: height)
+            let share = CGFloat(i) / CGFloat(subdivisions)
+            let point = CGPoint(x: origin.x + travelX * share, y: origin.y + travel * share)
+            r.dragFootLook(stick.move(to: point), viewportHeight: height)
         }
         let expected = Float.pi / 4 - 0.084 * 2 * Float.pi
         check(close(r.gameCamera.pitch, expected), "Vertical drag changed with touch event count or viewport height")
         for _ in 0..<120 {
-            r.dragFootPitch(stick.move(to: CGPoint(x: origin.x, y: origin.y + travel)), viewportHeight: height)
+            r.dragFootLook(stick.move(to: CGPoint(x: origin.x + travelX, y: origin.y + travel)), viewportHeight: height)
             _ = r.gameCamera.followFoot(foot, delta: 1/60)
         }
-        check(close(r.gameCamera.pitch, expected) && close(r.gameCamera.heading, 1.2), "Stationary finger continued turning")
+        check(close(r.gameCamera.pitch, expected) && close(r.gameCamera.heading, expectedHeading), "Stationary finger continued turning")
         r.appPreferences.invertY = true
-        r.dragFootPitch(stick.move(to: origin), viewportHeight: height)
-        check(close(r.cameraPitch, expected - 0.084 * 2 * .pi), "Direction did not invert")
+        r.dragFootLook(stick.move(to: origin), viewportHeight: height)
+        check(close(r.cameraPitch, expected - 0.084 * 2 * .pi) && close(r.heading, 1.2), "Vertical inversion changed horizontal drag")
         r.appPreferences.invertY = false
         stick.reset()
-        check(stick.move(to: origin) == 0, "Cancelled touch leaked vertical travel")
+        check(stick.move(to: origin) == .zero, "Cancelled touch leaked travel")
     }
 }
-print("PASS relative foot touch pitch and held-finger stability")
+print("PASS relative foot touch yaw, pitch and held-finger stability")
 #endif
 stick.begin(at: CGPoint(x: 70, y: 70), bounds: CGRect(x: 0, y: 0, width: 140, height: 140))
 stick.move(to: CGPoint(x: 70, y: 70 - NativeVirtualStickState.travel / 2))

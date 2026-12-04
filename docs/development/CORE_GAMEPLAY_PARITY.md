@@ -111,9 +111,18 @@ stopped horizontal travel.
 A downward drag covering 8.4% of the same phone's screen height took the native
 camera from looking up to nearly overhead. In Definitive Edition the camera
 settled behind CJ under the same gesture. Ordinary on-foot touch pitch now
-uses the distance the finger moves. A stationary finger adds no further
-pitch. The comparison used different scenes. Exact sensitivity, camera
-limits and original PC follow-camera timing still need measurement.
+uses the distance the finger moves. On build 451, the same iPhone gesture
+changed pitch from 45.0° to 14.8°. Pitch, standing position and facing then
+held steady through release. ZGTA:SA rendered this test from the installed
+ISO resources offline.
+
+A horizontal drag of 6% of the screen width rotated the Definitive Edition
+minimap's north marker about 41° on the same phone. The marker stayed in
+place while the finger was held. Build 451 kept orbiting during the hold.
+Normal on-foot touch now uses displacement on both axes, with horizontal
+sensitivity based on that measured turn. The two games used different scenes.
+Other sensitivities, aiming modes, camera limits and original PC follow-camera
+timing still need direct comparison.
 
 The native installer reads original PC particle definitions and both texture dictionaries
 from the selected disc. The saved world includes their checksum. Existing installations

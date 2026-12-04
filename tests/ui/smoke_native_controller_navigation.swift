@@ -63,6 +63,7 @@ enum NativeVehicleDynamics {
 final class Renderer {
     var acceptsFootMouseLook = true
     var sampledPitch: Float = 0
+    var sampledTurn: Float = 0
     var flightInputs = [[Bool]]()
     var surfaceStick = false
     func updateJetpackSteering(gamepadActive: Bool, cameraActive: Bool, targeting: Bool) {
@@ -76,6 +77,7 @@ final class Renderer {
     }
     func move(forward:Float,sideways:Float,turn:Float,delta:Float,running:Bool,lookVertical:Float,lift:Float,roadPedals:SIMD2<UInt8>?=nil,surfaceSwimStick:Bool=false) {
         sampledPitch = lookVertical
+        sampledTurn = turn
         surfaceStick = surfaceSwimStick
         let throttle=forward,steeringInput=max(-1,min(1,turn)),controlsEnabled=true,roadWetness:Float=0
         var input=NativeVehicleDynamics.Input()
@@ -162,17 +164,24 @@ if expectedHistorical {
         let (h, pad) = setup()
         h.installedWorld = .offline
         h.installedWorldReady = true
-        h.lookStick.value = CGPoint(x: 0, y: 0.6)
+        h.lookStick.value = CGPoint(x: 0.4, y: 0.6)
         _ = h.poll()
         check(h.renderer?.sampledPitch == 0, "Held touch added analog pitch after an on-foot drag")
+        #if RELATIVE_FOOT_LOOK
+        check(h.renderer?.sampledTurn == 0, "Held touch added a second camera turn")
+        #endif
+        pad.rightThumbstick.xAxis.value = 0.25
         pad.rightThumbstick.yAxis.value = 0.8
         _ = h.poll()
         check((h.renderer?.sampledPitch ?? 0) > 0.7, "Foot touch drag swallowed independent controller pitch")
+        check((h.renderer?.sampledTurn ?? 0) > 0.2, "Foot touch drag swallowed independent controller turn")
+        pad.rightThumbstick.xAxis.value = 0
         pad.rightThumbstick.yAxis.value = 0
         for mode in [NativeGameBindings.Mode.jetpack, .swim, .parachute, .climb] {
             h.context.mode = mode
             _ = h.poll()
             check(h.renderer?.sampledPitch == -0.6, "Lost analog pitch in special movement mode")
+            check(h.renderer?.sampledTurn == 0.4, "Lost analog turn in special movement mode")
         }
     }
     #endif

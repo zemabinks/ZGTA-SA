@@ -174,7 +174,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var canUseMouseLook: Bool {
         installedWorld != nil && !gameStopped && acceptsHeldInput && currentVehicle == nil && renderer?.acceptsFootMouseLook == true
     }
-    private func usesTouchPitchDrag(in mode: NativeGameBindings.Mode) -> Bool {
+    private func usesFootLookDrag(in mode: NativeGameBindings.Mode) -> Bool {
         mode == .foot && !aiming && canUseMouseLook
     }
 
@@ -1470,9 +1470,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         stick.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stick)
         let look = lookStick
-        look.onVerticalDrag = { [weak self] travel in
-            guard let self, self.usesTouchPitchDrag(in: self.bindingMode) else { return }
-            self.renderer?.dragFootPitch(travel, viewportHeight: self.view.bounds.height)
+        look.onDrag = { [weak self] travel in
+            guard let self, self.usesFootLookDrag(in: self.bindingMode) else { return }
+            self.renderer?.dragFootLook(travel, viewportHeight: self.view.bounds.height)
         }
         stick.accessibilityLabel = "Movement stick"; look.accessibilityLabel = "Camera look stick"
         look.translatesAutoresizingMaskIntoConstraints = false
@@ -3236,9 +3236,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         if stick.value != .zero { footMovementFromStick = true }
         var forward = Float(-stick.value.y)
         var sideways = Float(stick.value.x)
-        var steering = Float(lookStick.value.x)
         let context=bindingContext
-        var lookVertical = usesTouchPitchDrag(in: context.mode) ? 0 : Float(-lookStick.value.y)
+        let analogLook = usesFootLookDrag(in: context.mode) ? CGPoint.zero : lookStick.value
+        var steering = Float(analogLook.x)
+        var lookVertical = Float(-analogLook.y)
         var cameraLookX: Float = currentVehicle != nil ? steering : 0
         var cameraLookY: Float = currentVehicle != nil ? lookVertical : 0
         if currentVehicle != nil {

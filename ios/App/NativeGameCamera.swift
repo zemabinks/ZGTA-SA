@@ -308,12 +308,13 @@ final class NativeGameCamera {
         let upper: Float = sight != nil ? 1.55 : .pi/4
         pitch = max(lower,min(upper,pitch+delta))
     }
-    func dragFootPitch(screenFraction: Float, sensitivity: Float, inverted: Bool) {
-        guard screenFraction.isFinite, sensitivity.isFinite, sensitivity >= 0 else { return }
-        // A drag is measured in fractions of the viewport, once per touch event.
-        // Holding the finger still contributes no additional pitch.
-        let angle = screenFraction * (2 * .pi) * sensitivity * footTurning
-        adjustFootPitch(by: inverted ? angle : -angle)
+    func dragFootLook(viewportHeights: SIMD2<Float>, sensitivity: Float, inverted: Bool) {
+        guard viewportHeights.x.isFinite, viewportHeights.y.isFinite, sensitivity.isFinite, sensitivity >= 0 else { return }
+        let gain = sensitivity * footTurning
+        // A 6%-width right drag rotated the reference compass about 41° on iPhone 12 Pro.
+        heading += viewportHeights.x * 5.5 * gain
+        let tilt = viewportHeights.y * (2 * .pi) * gain
+        adjustFootPitch(by: inverted ? tilt : -tilt)
     }
     func lookTouch(x: Float,y: Float,driving: Bool = false,sensitivity: Float = 1,aimSensitivity: Float = 1,inverted: Bool = false) {
         guard sensitivity.isFinite, aimSensitivity.isFinite, sensitivity >= 0, aimSensitivity >= 0 else { return }

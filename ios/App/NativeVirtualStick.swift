@@ -7,7 +7,7 @@ final class VirtualStick: UIView {
     private var state = NativeVirtualStickState()
     private var activeTouch: UITouch?
     var value: CGPoint { state.value }
-    var onVerticalDrag: ((CGFloat) -> Void)?
+    var onDrag: ((CGPoint) -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -43,7 +43,7 @@ final class VirtualStick: UIView {
     }
     private func track(_ touch: UITouch) {
         let travel = state.move(to: touch.location(in: self))
-        if travel != 0 { onVerticalDrag?(travel) }
+        if travel != .zero { onDrag?(travel) }
     }
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         if let touch = activeTouch, touches.contains(touch) { track(touch); reset() }
