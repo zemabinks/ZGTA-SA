@@ -448,6 +448,7 @@ final class NativeMultiplayerClient {
     var onAmbientPedestrianEvent:((NativeAmbientPedestrianProtocol.Event,Double,Double)->Void)?
     var onAmbientTrafficConfiguration:((Double,String?)->Void)?
     var onAmbientTrafficEvent:((NativeAmbientTrafficProtocol.Event,Double,Double)->Void)?
+    var onHostedScenery: ((String?) -> Void)?
     private var ambientBinaryEnabled=false
     private var selfhostTrafficEnabled=false
     private var supportsTrafficDoorCancellation=false
@@ -710,7 +711,7 @@ final class NativeMultiplayerClient {
             }
             parts.scheme=server.url.scheme=="https" ? "wss":"ws"
             guard let value=parts.url else { failTransport(generation:generation,reason:"INVALID MULTIPLAYER ADDRESS");return }
-            url=value;hello=["t":"hi","nativeInventory":true,"inventoryAck":1,"healthAck":1,"couplingAck":1,"positionAck":1,"npcProtocol":38,"trafficProtocol":38,"driverRecovery":1,"ordinaryShots":1]
+            url=value;hello=["t":"hi","nativeInventory":true,"inventoryAck":1,"healthAck":1,"couplingAck":1,"positionAck":1,"npcProtocol":38,"trafficProtocol":38,"driverRecovery":1,"ordinaryShots":1,"sceneryVersion":1]
         case .originalWorld(let build,let deviceID):
             do {
                 let originalURL=try NativeOriginalWorldProtocol.liveURL(deviceID:deviceID)
@@ -1722,6 +1723,8 @@ final class NativeMultiplayerClient {
                 ordinaryShotGroupsEnabled=NativeHealthPrediction.integer(message["ordinaryShots"])==1
                 announcedInventoryConnection=nonce;onInventoryConnection?(nonce)
             }
+            guard transportGeneration==generation,socket === task,inventoryConnection==nonce else{return}
+            if !usesOriginalWorldProtocol, legacy == nil { onHostedScenery?(message["sceneryID"] as? String) }
             guard transportGeneration==generation,socket === task,inventoryConnection==nonce else{return}
             if let time=(message["time"]as?NSNumber)?.doubleValue,time.isFinite {serverTimeOffsetMilliseconds=time-Date().timeIntervalSince1970*1000}
             selfhostTrafficEnabled=NativePlacementSession.integer(message["trafficProtocol"])==38

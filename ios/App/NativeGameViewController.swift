@@ -55,6 +55,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
 
     private let server: ServerAddress
     private let network: NativeMultiplayerClient
+    private let hostedScenery: NativeServerScenery.Loader?
     private let gameplay: NativeGameplayClient
     private let radio: NativeVehicleRadio
     private let weapons: NativeWeaponState
@@ -439,6 +440,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         self.gameplay = NativeGameplayClient(server: networkServer ?? server, session: networkSession)
         self.radio = installedWorld == nil ? NativeVehicleRadio(server:server) : NativeVehicleRadio(server:server,local:.forInstalledGameplay(),installedPacksOnly:true)
         let original:Bool = {if case .originalWorld=flavor{return true};return false}()
+        self.hostedScenery = installedWorld != .offline && legacy == nil && !original
+            ? NativeServerScenery.Loader(server: networkServer ?? server, configuration: networkSession.configuration)
+            : nil
         let actionTime = NativeGameplayElapsedClock()
         self.offlineActionTime = actionTime
         if installedWorld == .offline {
@@ -640,6 +644,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 visible:renderer.hasClearShot) != nil
         }
         network.onConnectionState = { [weak self] state in self?.connectionChanged(state) }
+        network.onHostedScenery = { [weak self] revision in self?.updateHostedScenery(revision) }
         network.onStatus = { [weak self] text in
             guard let self else { return }
             if self.installedWorld == .multiplayer, self.installedWorldReady,
@@ -1374,6 +1379,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             lastNetwork=0;lastGameplay=0;gameplay.refresh()
             return
         }
+        hostedScenery?.cancel()
+        renderer?.clearHostedScenery()
         installedServerPlaced = false
         pendingLegacySpawn = nil
         legacyClassScenery = .waiting
@@ -1398,6 +1405,23 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         }
     }
 
+    private func updateHostedScenery(_ revision: String?) {
+        guard let hostedScenery, let renderer else { return }
+        guard let revision else {
+            hostedScenery.cancel()
+            renderer.clearHostedScenery()
+            return
+        }
+        hostedScenery.load(revision) { [weak self, weak renderer] result in
+            guard let self, let renderer, !self.gameStopped else { return }
+            do { try renderer.installHostedScenery(result.get()) }
+            catch {
+                renderer.clearHostedScenery()
+                self.status.text = "SERVER SCENERY UNAVAILABLE"
+            }
+        }
+    }
+
     private func vehicleRemoved(_ id:String) {
         guard renderer?.removeVehicle(id:id) == true else{return}
         currentVehicle=nil
@@ -1415,6 +1439,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         saveOfflinePosition()
         renderer?.endInstalledGameplay()
         gameStopped=true;NativeGameplayIdleTimer.shared.release(idleOwner)
+        hostedScenery?.cancel()
+        renderer?.clearHostedScenery()
         legacyClassSkin=nil;renderer?.cancelActorSelection()
         legacyArtwork?.cancel();legacyArtwork=nil;renderer?.clearLegacyWorld()
         gameplay.setConnectionReady(false)
@@ -3592,6 +3618,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 if installedWorld == .offline {
                     renderer.view.accessibilityValue? += " civilianTrace=\(renderer.installedCivilianTrace) unarmedStrikes=\(isolatedUnarmedStrikes) trafficTrace=\(renderer.installedTrafficTrace) pickupModel=\(renderer.installedPickupModel ?? 0)"
                     renderer.view.accessibilityValue? += " personalScenery=\(renderer.submittedPersonalScenery.sorted().map(String.init).joined(separator: ","))"
+                    renderer.view.accessibilityValue? += " serverScenery=\(renderer.submittedHostedScenery.sorted().joined(separator: ","))"
                     if let vehicle = currentVehicle {
                         renderer.view.accessibilityValue? += " localVehicleID=\(vehicle.id) localVehicleModel=\(vehicle.code.split(separator: ".").first ?? "")"
                     }

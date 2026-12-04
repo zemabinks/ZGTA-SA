@@ -161,6 +161,35 @@ means the phone itself. Native and browser players connected to this server
 share its world. Joining the publisher's service still requires its own
 authentication and compatible protocol.
 
+## Sharing decorative scenery on the independent server
+
+Put models and textures you have permission to share in
+`local-only/server-scenery/`. In that directory, create `manifest.json`.
+Positions use the server's world coordinates and headings are in degrees.
+
+```json
+{
+  "schema": 1,
+  "models": [
+    {"id": "market-sign", "dff": "market-sign.dff", "txd": "market-sign.txd"}
+  ],
+  "placements": [
+    {"model": "market-sign", "position": [1482, -1738, 13], "heading": 90}
+  ]
+}
+```
+
+Start the host with `ZGTA_SERVER_SCENERY=1 python3 host.py serve`. The host
+loads up to 16 models, 128 placements and 24 MiB of unique files at startup.
+Use simple filenames and static DFF models with their TXD texture dictionaries.
+Restart the host to apply an updated pack. Place only resources intended for
+everyone who can join the room in this directory.
+
+The native client checks the pack identity and each file's SHA-256 using the
+same host and access session as multiplayer. The objects are decorative and
+have no collision or gameplay effects. Older clients can still join the room.
+Browser rendering of these packs is pending.
+
 ## Connecting the native app to an existing game server
 
 The asset origin and gameplay destination are separate. Keep your prepared Mac

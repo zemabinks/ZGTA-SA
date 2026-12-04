@@ -220,6 +220,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
     }
     private var legacyModelPipelines:NativeRenderWareModel.Pipelines?
+    private struct HostedSceneryDraw {
+        let name: String
+        let point: SIMD3<Float>
+        let matrix: simd_float4x4
+        let model: NativeRenderWareModel.Uploaded
+    }
+    private var hostedScenery: [HostedSceneryDraw] = []
+    private(set) var submittedHostedScenery = Set<String>()
     private var legacyPedPipelines:NativeRenderWarePedModel.Pipelines?
     private var legacyModels:[Int32:NativeRenderWareModel.Uploaded]=[:]
     private var legacyPedModels:[String:NativeRenderWarePedModel.Uploaded]=[:]
@@ -7476,6 +7484,41 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         legacyTextureTasks[request]=task;task.resume()
     }
+    func clearHostedScenery() {
+        hostedScenery.removeAll()
+        submittedHostedScenery.removeAll()
+    }
+    func installHostedScenery(_ prepared: NativeServerScenery.Prepared) throws {
+        if legacyModelPipelines == nil {
+            guard let library = device.makeDefaultLibrary() else { throw NativeServerScenery.Failure.unavailable }
+            legacyModelPipelines = try .init(device: device, library: library, color: view.colorPixelFormat, depth: view.depthStencilPixelFormat)
+        }
+        let models = try prepared.models.mapValues { try NativeRenderWareModel.Uploaded(plan: $0, device: device) }
+        hostedScenery = try prepared.placements.map {
+            guard let model = models[$0.model] else { throw NativeServerScenery.Failure.catalogue }
+            return HostedSceneryDraw(name: $0.model, point: $0.coordinates,
+                matrix: NativeSAMPObjectScene.transform(position: $0.coordinates, degrees: SIMD3(0, 0, $0.heading)), model: model)
+        }
+    }
+    private func drawHostedScenery(encoder: MTLRenderCommandEncoder, matrix: simd_float4x4, eye: SIMD3<Float>) {
+        submittedHostedScenery.removeAll(keepingCapacity: true)
+        guard !hostedScenery.isEmpty, !isInterior, let pipelines = legacyModelPipelines else { return }
+        for item in hostedScenery where simd_distance(eye, item.point) <= 300 {
+            do {
+                for index in item.model.plan.draws.indices {
+                    try item.model.encode(drawIndex: index, encoder: encoder, pipelines: pipelines,
+                                          viewProjection: matrix, modelTransform: item.matrix)
+                }
+                if recordIsolatedDrawing { submittedHostedScenery.insert(item.name) }
+            } catch {
+                onStatus?("SERVER SCENERY COULD NOT BE DRAWN")
+                clearHostedScenery()
+                break
+            }
+        }
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setDepthStencilState(depth)
+    }
     private func drawLegacyObjects(encoder:MTLRenderCommandEncoder,matrix:simd_float4x4,eye:SIMD3<Float>) {
         legacyCustomObjectsEncoded.removeAll(keepingCapacity: true)
         legacyStockObjectsEncoded.removeAll(keepingCapacity: true)
@@ -7695,6 +7738,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         drawInstalledWeaponPickups(eye: eye, matrix: matrix, encoder: encoder)
         let transparentVehicles=deferredVehicleSurfaces ?? [];deferredVehicleSurfaces=nil
         drawLegacyObjects(encoder:encoder,matrix:matrix,eye:eye)
+        drawHostedScenery(encoder:encoder,matrix:matrix,eye:eye)
         encodeWorldAndVehicleSurfaces(vehicles:transparentVehicles,encoder:encoder)
         deferredWorldSurfaces.removeAll(keepingCapacity:true)
         installedWaterEncoded = false

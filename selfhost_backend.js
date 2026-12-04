@@ -3562,6 +3562,7 @@ class LocalGame {
         ...(peer.trafficEnabled?{roads:this.traffic.graph.crc32,trafficProtocol:38,trafficDoorBrake:1}:{}),
         ...(peer.inventoryAckEnabled ? {inventoryAck:1,inventoryConnection:peer.inventoryConnection}: {}),
         ...(peer.ordinaryShotGroupsEnabled?{ordinaryShots:1}:{}),
+        ...(message.sceneryVersion === 1 && this.sceneryID ? {sceneryID: this.sceneryID} : {}),
         ...(placement?{positionAck:1,placement:placement.placement}:{}),
         ...(browserPlacement?{browserRecovery:1,browserPlacement}:{}),
         ...(peer.couplingAckEnabled?{couplingAck:1}:{})});
