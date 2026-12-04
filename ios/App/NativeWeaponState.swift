@@ -136,7 +136,7 @@ final class NativeWeaponState {
               swap || !offlinePickupNeedsSwap(id) else { return false }
         tick()
         let previous = arsenal.selectedID, previousSlot = arsenal.slot
-        guard arsenal.give(id, amount: Double(amount)) else { return false }
+        guard arsenal.give(id, amount: Double(amount), preserveSharedSlotAmmo: true) else { return false }
         if previousSlot != 0 && previous != id { _ = arsenal.take(previous) }
         synchronizeOriginalPresentation()
         return true

@@ -36,6 +36,27 @@ import Foundation
   precondition(state.weapons.map(\.id)==[0])
   state.restoreOfflineRounds([(id:1,clip:0,reserve:1),(id:4,clip:0,reserve:1)],selected:1)
   precondition(state.selected==1 && Set(state.weapons.map(\.id))==[1,4])
+  for (first, second, slot) in [(22, 23, 2), (25, 27, 3), (28, 29, 4), (30, 31, 5)] {
+   let definitions: [NativeOriginalWorldArsenal.Definition] = [
+    .init(id:first,slot:slot,capacity:3,kind:"INSTANT_HIT",wait:0,reload:0.4),
+    .init(id:second,slot:slot,capacity:7,kind:"INSTANT_HIT",wait:0,reload:0.4)
+   ]
+   let offline=NativeWeaponState(policy:.installedOffline,originalDefinitions:definitions,clock:{10})
+   offline.restoreOfflineRounds([(id:first,clip:1,reserve:16)],selected:first)
+   precondition(!offline.collectOfflineWeapon(second,amount:6) && offline.selected==first)
+   precondition(offline.collectOfflineWeapon(second,amount:6,swap:true))
+   let expected = slot == 2 ? 6 : 23
+   let item = offline.offlineRounds.first
+   if item?.id != second || offline.selected != second || offline.ownsOfflineWeapon(first) {
+    failures.append("Slot \(slot) swap did not replace the chosen weapon")
+   }
+   if item?.clip != min(expected,7) || item.map({$0.clip+$0.reserve}) != expected {
+    failures.append("Slot \(slot) swap did not preserve the expected ammunition")
+   }
+   let saved=offline.offlineRounds
+   offline.restoreOfflineRounds(saved,selected:second)
+   precondition(offline.offlineRounds.first.map{$0.clip+$0.reserve}==item.map{$0.clip+$0.reserve})
+  }
   let report:[String:Any] = ["failures":failures,"visible":visible,"selectionBefore":selectionBefore,
    "afterFistsAction":afterFistsAction,"pickupSelection":pickupSelection,"allowedKnuckles":allowedKnuckles,"allowedFists":allowedFists]
   print(String(data:try JSONSerialization.data(withJSONObject:report,options:[.sortedKeys]),encoding:.utf8)!)
