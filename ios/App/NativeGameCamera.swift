@@ -301,9 +301,19 @@ final class NativeGameCamera {
         guard x.isFinite, y.isFinite else { return }
         if driving { carLook += SIMD2(Double(x),Double(y));return }
         heading += x*0.0022
+        adjustFootPitch(by: -y*0.0022)
+    }
+    private func adjustFootPitch(by delta: Float) {
         let lower: Float = sight != nil ? -1.55 : footAim ? -1.5533431 : -1.4835299
         let upper: Float = sight != nil ? 1.55 : .pi/4
-        pitch = max(lower,min(upper,pitch-y*0.0022))
+        pitch = max(lower,min(upper,pitch+delta))
+    }
+    func dragFootPitch(screenFraction: Float, sensitivity: Float, inverted: Bool) {
+        guard screenFraction.isFinite, sensitivity.isFinite, sensitivity >= 0 else { return }
+        // A drag is measured in fractions of the viewport, once per touch event.
+        // Holding the finger still contributes no additional pitch.
+        let angle = screenFraction * (2 * .pi) * sensitivity * footTurning
+        adjustFootPitch(by: inverted ? angle : -angle)
     }
     func lookTouch(x: Float,y: Float,driving: Bool = false,sensitivity: Float = 1,aimSensitivity: Float = 1,inverted: Bool = false) {
         guard sensitivity.isFinite, aimSensitivity.isFinite, sensitivity >= 0, aimSensitivity >= 0 else { return }

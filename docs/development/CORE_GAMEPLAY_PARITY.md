@@ -8,9 +8,10 @@ The first native button was about 39 pixels too high in the 950 × 439
 comparison images. The native layout now positions captions independently of
 touch boundaries. VoiceOver, Switch Control and accessibility text sizes use
 wider vertical spacing. Layout tests cover six landscape iPhones, an iPad and
-the reference canvas. The retail app also reached Los Santos, where CJ walked
-and mounted the BMX. Original PC movement and timing still need a running
-retail comparison.
+the reference canvas. In new captures from the same iPhone, the three row
+centres were within two vertical pixels of the retail title at 950 × 439.
+The Game and Options caption widths were within two pixels. Multiplayer has
+a wider highlight to fit its longer caption.
 
 ### Free-roam pickup visibility and rotation
 
@@ -18,7 +19,9 @@ The original PC disc supplies a draw distance for each installed pickup model.
 On the owned installation, 8 models specify 30 metres, 24 specify 50 metres,
 and 4 specify 100 metres. **Update Original Gameplay Files** adds these values
 to an existing installation. Older receipts retain the previous visibility
-range until updated.
+range until updated. On iPhone 12 Pro, selecting the original disc through Files
+updated all 36 ranges. A cold offline launch then rendered 778 resident
+models and 1,158 placements with 144 collision bodies and 333 audio samples.
 
 The native renderer uses the installed distance and a 100-metre horizontal
 limit. Pickup rotation follows a 2.048-second game-time cycle. Offline pause
@@ -57,7 +60,16 @@ An ordinary server-requested dismount now passes the completed rider's foot
 position through the vehicle clearance check and keeps the final actor facing
 when returning control to the player. A forceful task clear uses the immediate
 door placement. Native collision tests exercise drivers and passengers with an
-independent camera heading, blocked doors and unloaded geometry.
+independent camera heading, blocked doors and unloaded geometry. On the
+physical iPhone with a second client on the owned open.mp server, a 0.3.7
+passenger remained seated for 1.65 seconds after the ordinary removal. The
+first on-foot update followed 47 interim passenger updates. The character kept
+the clip's outward facing, about 90° from the camera. Under 0.3.DL, the
+ordinary exit took 1.65 seconds and the immediate driver removal took 26 ms.
+The second client saw the released player on foot. A separate 0.3.DL check
+preserved an
+authored Z of 26 on its first on-foot update (25.994), then fell to the street.
+The ground-finding variant sent the ground-level network position (14.067).
 
 The installed client advances the rider even when Metal skips drawing the
 character. A dismount with no exit clip, such as the tested boat, now captures
@@ -87,11 +99,19 @@ Game and Start, played the opening cinematic and reached the starting alley
 with CJ, the BMX, minimap and touch controls visible. Holding the touch stick
 moved CJ along the alley. Releasing it stopped him beside the BMX, where the
 bike control seated him and opened the steering tutorial. Matching PC walking
-distances and bicycle handling still need a timed comparison. The native title menu
-now centers its captions under the logo and places the group near the bottom
-of the canvas. Compact phones retain separate 44-point touch targets inside
-their safe areas. Eight host layout cases cover iPhone, iPad and the original
-canvas. A same-device comparison of the updated native title remains open.
+distances and bicycle handling still need a timed comparison.
+
+On the iPhone 12 Pro in native offline play, a horizontal camera orbit turned
+the view by 2.295 radians while the pedestrian stayed in place and kept his
+heading. Left-stick input then moved the player 6.09 metres. Releasing it
+stopped horizontal travel.
+
+A downward drag covering 8.4% of the same phone's screen height took the native
+camera from looking up to nearly overhead. In Definitive Edition the camera
+settled behind CJ under the same gesture. Ordinary on-foot touch pitch now
+uses the distance the finger moves. A stationary finger adds no further
+pitch. The comparison used different scenes. Exact sensitivity, camera
+limits and original PC follow-camera timing still need measurement.
 
 The native installer reads original PC particle definitions and both texture dictionaries
 from the selected disc. The saved world includes their checksum. Existing installations

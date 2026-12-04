@@ -37,10 +37,11 @@ def main():
         assert 'resetControls()' in method(vc,'private func applicationResigned(')
         assert 'mouseLookInput?.mouseMovedHandler = nil' in method(vc,'deinit {')
     actor = ''.join(method(vc, x)+'\n' for x in ['override var prefersPointerLocked:', 'private var canUseMouseLook:', 'private var mouseOwnsFootLook:', 'private func startMouseDiscovery()', 'private func mouseDevicesChanged()', 'private func updateMouseLook(']) if has_mouse else 'override var prefersPointerLocked:Bool {false}; func startMouseDiscovery(){}; func updateMouseLook(enabled:Bool){}'
-    look = ''.join(method(renderer,x)+'\n' for x in ['var acceptsFootMouseLook:', 'func lookMouse(']) if has_mouse else ''
+    look = ''.join(method(renderer,x)+'\n' for x in ['var acceptsFootMouseLook:', 'func lookMouse(', 'func dragFootPitch(']) if has_mouse else ''
     template = Path(__file__).with_suffix('.swift').read_text()
     # Check the actual UIKit/GC axis and time conversions used in gameplay before exercising them below.
-    assert 'var lookVertical = Float(-lookStick.value.y)' in vc and 'lookVertical = right.y' in vc
+    assert 'usesTouchPitchDrag(in: context.mode) ? 0 : Float(-lookStick.value.y)' in vc and 'lookVertical = right.y' in vc
+    assert 'usesTouchPitchDrag(in: self.bindingMode)' in vc and 'self.renderer?.dragFootPitch(travel' in vc
     assert 'gameCamera.lookAnalog(x: turn,y: -lookVertical,delta: delta,' in renderer
     resources=[src/'NativeGameCamera.swift',src/'NativeGameInput.swift',src/'ServerAddress.swift']
     flags=['xcrun','swiftc','-j','1','-swift-version','5','-module-cache-path',str(args.output/'modules')]

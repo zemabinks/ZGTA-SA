@@ -928,7 +928,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
     private var heading: Float = 0
     private var actorHeading: Float = 0
-    var installedFootHeadings: (actor: Float, camera: Float) { (actorHeading, heading) }
+    var installedFootHeadings: (actor: Float, camera: Float, pitch: Float) { (actorHeading, heading, cameraPitch) }
     private var cameraPitch: Float = -0.15
     private var collisions: [String: WorldCollision] = [:]
     private var collision: WorldCollision? { collisions[activeDetail] }
@@ -3467,6 +3467,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         // GCMouse is +Y up. The camera's relative pixel owner is +Y down.
         gameCamera.lookPixels(x: deltaX * gain, y: deltaY * gain * (appPreferences.invertY ? 1 : -1))
         heading = gameCamera.heading
+        cameraPitch = gameCamera.pitch
+    }
+
+    func dragFootPitch(_ travel: CGFloat, viewportHeight: CGFloat) {
+        guard acceptsFootMouseLook, viewportHeight.isFinite, viewportHeight > 0 else { return }
+        gameCamera.dragFootPitch(screenFraction: Float(travel / viewportHeight),
+                                 sensitivity: Float(appPreferences.cameraSensitivity), inverted: appPreferences.invertY)
         cameraPitch = gameCamera.pitch
     }
 

@@ -174,6 +174,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var canUseMouseLook: Bool {
         installedWorld != nil && !gameStopped && acceptsHeldInput && currentVehicle == nil && renderer?.acceptsFootMouseLook == true
     }
+    private func usesTouchPitchDrag(in mode: NativeGameBindings.Mode) -> Bool {
+        mode == .foot && !aiming && canUseMouseLook
+    }
 
     private var mouseOwnsFootLook: Bool {
         guard canUseMouseLook, let input = mouseLookInput else { return false }
@@ -329,13 +332,16 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         // Keyboard input belongs to the game. Forwarding a handled key can
         // invoke the presenting connection/menu controller behind this screen.
     }
+    private var bindingMode: NativeGameBindings.Mode {
+        if currentVehicle != nil { return .vehicle(renderer?.vehicleKind ?? "car") }
+        if renderer?.isClimbing == true { return .climb }
+        if renderer?.swimming == true { return .swim }
+        if renderer?.isChuting == true { return .parachute }
+        if renderer?.wearingJetpack == true { return .jetpack }
+        return .foot
+    }
     private var bindingContext:NativeGameBindings.Context {
-        var mode:NativeGameBindings.Mode = .foot
-        if currentVehicle != nil {mode = .vehicle(renderer?.vehicleKind ?? "car")}
-        else if renderer?.isClimbing == true {mode = .climb}
-        else if renderer?.swimming == true {mode = .swim}
-        else if renderer?.isChuting == true {mode = .parachute}
-        else if renderer?.wearingJetpack == true {mode = .jetpack}
+        let mode = bindingMode
         let canGuard=usingMelee && renderer?.canNativeFootMeleeTarget == true && network.health>0 && !network.passive
         let keyboardAim=heldKeys.contains { [NativeGameBindings.Key.delete.rawValue,NativeGameBindings.Key.caps.rawValue].contains(Int($0.rawValue)) }
         let passenger = renderer?.isPassenger == true
@@ -1464,6 +1470,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         stick.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stick)
         let look = lookStick
+        look.onVerticalDrag = { [weak self] travel in
+            guard let self, self.usesTouchPitchDrag(in: self.bindingMode) else { return }
+            self.renderer?.dragFootPitch(travel, viewportHeight: self.view.bounds.height)
+        }
         stick.accessibilityLabel = "Movement stick"; look.accessibilityLabel = "Camera look stick"
         look.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(look)
@@ -3227,14 +3237,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         var forward = Float(-stick.value.y)
         var sideways = Float(stick.value.x)
         var steering = Float(lookStick.value.x)
-        var lookVertical = Float(-lookStick.value.y)
+        let context=bindingContext
+        var lookVertical = usesTouchPitchDrag(in: context.mode) ? 0 : Float(-lookStick.value.y)
         var cameraLookX: Float = currentVehicle != nil ? steering : 0
         var cameraLookY: Float = currentVehicle != nil ? lookVertical : 0
         if currentVehicle != nil {
             steering = sideways;lookVertical = forward;forward = 0
         }
         var lift: Float = 0
-        let context=bindingContext
         let keyboard=NativeGameBindings.keyboard(Set(heldKeys.map {Int($0.rawValue)}),context:context)
         var horn = currentVehicle != nil && (hornPressed || keyboard.horn)
         var jets: Float = context.nozzle && !context.working ? (nozzleUpPressed ? 1:0)-(nozzleDownPressed ? 1:0):0
@@ -3519,7 +3529,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                                                            mode, p.x, p.y, p.z, renderer.drivingSpeed, airborneFrames)
                 if !renderer.driving {
                     let facing = renderer.installedFootHeadings
-                    renderer.view.accessibilityValue? += String(format: " actorYaw=%.5f cameraYaw=%.5f", facing.actor, facing.camera)
+                    renderer.view.accessibilityValue? += String(format: " actorYaw=%.5f cameraYaw=%.5f cameraPitch=%.5f", facing.actor, facing.camera, facing.pitch)
                 }
                 renderer.view.accessibilityValue? += " meleeVariant=\(renderer.nativeMeleeVariant ?? -1) footAnimation=\(renderer.nativeFootPoseClip ?? renderer.animationName) weapon=\(weapons.selected) crouching=\(renderer.crouching) worldGravity=\(renderer.nativeWorldGravity ?? .nan)"
                 let resident = renderer.installedResidency

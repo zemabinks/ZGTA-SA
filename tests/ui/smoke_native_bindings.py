@@ -21,7 +21,7 @@ def extract(marker,source=vc):
     while depth:
         depth += (source[end]=='{')-(source[end]=='}');end += 1
     return source[start:end].replace('private ','').replace('@objc ','')
-methods='\n'.join(extract(x) for x in ['private var sessionPlayable:', 'private var canNavigateMenus:','private var acceptsHeldInput:','private var bindingContext:','private func performBinding(','private func updateRadioControl(','private func cycleWeapon(','private func sendWeaponSelection(','@objc private func jump()','override func pressesBegan(','override func pressesEnded('])
+methods='\n'.join(extract(x) for x in ['private var sessionPlayable:', 'private var canNavigateMenus:','private var acceptsHeldInput:','private var bindingMode:','private var bindingContext:','private func performBinding(','private func updateRadioControl(','private func cycleWeapon(','private func sendWeaponSelection(','@objc private func jump()','override func pressesBegan(','override func pressesEnded('])
 attack_start=vc.index('        if NativeGameBindings.shouldRequestAttack(')
 attack_end=vc.index('\n',vc.index('        lastAttackButton = gamepadAttacking',attack_start))
 attack_block=vc[attack_start:attack_end]
