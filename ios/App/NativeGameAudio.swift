@@ -77,6 +77,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
     private let hornController=NativeVehicleHornController()
     private var footstepSettings: Footsteps?
     private var footstepAudio: NativeFootstepAudio?
+    private var swimMixer = NativeContactAudio.SwimMixer()
     private var contactAudio:NativeContactAudio?
     private var pendingContactManifest:NativeResourceTask?
     private var flightPackIdle:[String:Double]=[:]
@@ -321,6 +322,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         weather.stop();rateAudio.stop();vehicleLoops.stopAll(immediate:true)
         remoteEngines.removeAll()
         spatialShotGroups=[];spatialShotLayers=[:]
+        swimMixer = NativeContactAudio.SwimMixer()
         _ = contactAudio?.quiet();flightPackIdle.removeAll()
         loops.removeAll()
         oneShots.values.forEach { $0.stop() }
@@ -342,6 +344,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         weather.stop();rateAudio.stop();vehicleLoops.stopAll(immediate:true)
         remoteEngines.removeAll()
         spatialShotGroups=[];spatialShotLayers=[:]
+        swimMixer = NativeContactAudio.SwimMixer()
         _ = contactAudio?.quiet();flightPackIdle.removeAll()
         loops.removeAll()
         oneShots.values.forEach { $0.stop() }
@@ -725,6 +728,11 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
             playContacts(contactAudio.crash(id:"world:\(collision.material)",impact:collision.impact,
                 position:SIMD3<Double>(point),mine:mine,other:collision.material,slide:slide))
         }
+    }
+
+    func updateSwimmers(_ swimmers: [NativeContactAudio.Swimmer], delta: Double) {
+        guard installedOnly, !suspended else { return }
+        playContacts(swimMixer.update(swimmers, delta: delta))
     }
 
     func updateContacts(delta:Double) {

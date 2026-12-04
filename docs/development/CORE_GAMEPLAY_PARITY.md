@@ -1,5 +1,16 @@
 ## Standalone acceptance and retail comparison
 
+## Original swimming audio
+
+Installed offline and stock multiplayer sessions use the local collision-bank
+wake loop for breaststroke and crawl. The wake follows its swimmer and fades
+after strokes stop. Diving plays a complete swim-bank clip using a separate
+sample sequence for each swimmer. A late observation of an ongoing dive stays
+quiet. Tests mixed the wake and five splash clips from a compatible original PC
+installation. Audible iPhone comparison, crawl limb splashes and an original
+retail timing comparison remain open.
+
+
 The Definitive Edition reference opened on an iPhone 12 Pro, responded to
 Game and Start, played the opening cinematic and reached the starting alley
 with CJ, the BMX, minimap and touch controls visible. Holding the touch stick

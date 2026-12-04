@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Only the surrounding owner/transport is a carrier; sender body is production.
-struct SeatBoundary {var passenger:(vehicle:String,index:Int)?=("19",2)}
 final class Owner {
-    var isReady=true,vehicleSeats=SeatBoundary()
+    var isReady=true,vehicleSeats=NativeVehicleSeatSession()
     var localSkin=7,wireHealth=90,wireArmour=34
     var legacy:Int?=1
     var packets=[[String:Any]]()
     func addPendingChat(to packet:inout [String:Any]){}
     func send(_ packet:[String:Any]){packets.append(packet)}
+    var walking: [SIMD3<Float>] = []
+    func sendPosition(_ feet: SIMD3<Float>, heading:Float, moving:Bool, running:Bool, weapon:Int, paused:Bool) {
+        walking.append(feet)
+    }
     // ACTUAL_PASSENGER_SENDER
 }
 var checks=0
 func check(_ value:Bool,_ message:String){checks+=1;precondition(value,message)}
 let owner=Owner()
+check(owner.vehicleSeats.setLegacyPassenger(vehicle:"19",seat:2),"Server-directed seat grant")
 func send(_ paused:Bool=false,_ weapon:Int=28,_ axes:SIMD2<Int16>=SIMD2(-128,128)) {
     owner.sendPassengerPosition(SIMD3(1,2,3),heading:0,action:0,velocity:.zero,paused:paused,weapon:weapon,keys:132,axes:axes,driveBy:true)
 }
@@ -30,6 +34,23 @@ check(owner.packets.last?["weapon"]as?Int==28 && owner.packets.last?["driveby"]=
 let count=owner.packets.count
 send(false,47);send(false,28,SIMD2(129,0));send(false,28,SIMD2(0,-129))
 check(owner.packets.count==count,"Invalid controls were queued")
-owner.vehicleSeats.passenger=nil;send();check(owner.packets.count==count,"Passenger sync continued after its seat grant ended")
-owner.vehicleSeats.passenger=("19",2);owner.isReady=false;send();check(owner.packets.count==count,"Disconnected passenger continued sending controls")
+_ = owner.vehicleSeats.leavePassenger();send();check(owner.packets.count==count,"Passenger sync continued after its seat grant ended")
+_ = owner.vehicleSeats.setLegacyPassenger(vehicle:"19",seat:2);owner.isReady=false;send();check(owner.packets.count==count,"Disconnected passenger continued sending controls")
+let boarding = Owner()
+check(boarding.vehicleSeats.setLegacyPassenger(vehicle:"19", seat:2, playerInitiated:true), "Player entry")
+let feet = SIMD3<Float>(10,20,5)
+for tick in 0..<90 {
+    let point = feet + SIMD3(Float(tick)/100,0,0)
+    boarding.sendPassengerPosition(.zero, heading:0, action:1, velocity:.zero, paused:false, boardingFeet:point)
+    check(boarding.walking.last == point && boarding.packets.isEmpty, "Published a seat before entering it")
+}
+boarding.sendPassengerPosition(feet,heading:0,action:0,velocity:.zero,paused:false)
+check(!boarding.vehicleSeats.awaitingLegacyBoarding && boarding.packets.count == 1, "Seated pose did not start passenger sync")
+_ = boarding.vehicleSeats.leavePassenger()
+_ = boarding.vehicleSeats.setLegacyPassenger(vehicle:"19",seat:1,playerInitiated:true)
+_ = boarding.vehicleSeats.setLegacyPassenger(vehicle:"19",seat:1)
+boarding.sendPassengerPosition(feet,heading:0,action:0,velocity:.zero,paused:false,boardingFeet:.zero)
+check(boarding.packets.count == 2 && boarding.walking.count == 90, "Server placement failed to take immediate authority")
+boarding.vehicleSeats.remove(vehicle:"19")
+check(boarding.vehicleSeats.passenger == nil && !boarding.vehicleSeats.awaitingLegacyBoarding, "Streamed-out seat retained pending authority")
 print("PASS \(checks) actual native passenger sender weapon, controls, pause and seat-authority checks")

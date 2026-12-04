@@ -13,7 +13,8 @@ def main():
     paths=[source,fixture,Path(__file__).resolve()]
     frozen={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in paths}
     body=block(source.read_text(),'    func sendPassengerPosition(')
-    code='import Foundation\nimport simd\n'+fixture.read_text().replace('// ACTUAL_PASSENGER_SENDER',body)
+    session = block(source.read_text(), 'struct NativeVehicleSeatSession {')
+    code='import Foundation\nimport simd\n'+session+'\n'+fixture.read_text().replace('// ACTUAL_PASSENGER_SENDER',body)
     out=ROOT/'local-only/research/passenger-controls'/str(time.time_ns());out.mkdir(parents=True)
     (out/'main.swift').write_text(code)
     result=subprocess.run(['xcrun','swiftc','-Onone','-j','1','-num-threads','1','-module-cache-path',str(out.parent/'modules'),str(out/'main.swift'),'-o',str(out/'verify')],capture_output=True,text=True,timeout=180)

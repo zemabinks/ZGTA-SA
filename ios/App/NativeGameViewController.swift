@@ -513,7 +513,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             guard let self,let renderer=self.renderer else {return}
             self.audio.footstep(kind,material:renderer.groundMaterial,surface:renderer.groundSurface,wading:renderer.isWading)
         }
-        renderer?.onSplash = { [weak self] in self?.audio.land(water:true) }
+        renderer?.onSplash = { [weak self] in
+            guard let self, self.renderer?.playsOriginalDiveSound != true else { return }
+            self.audio.land(water: true)
+        }
         renderer?.onVehicleExplosion = { [weak self] _ in self?.audio.explosion(weapon:51) }
         renderer?.onVehicleMove = { [weak self] id,state in self?.network.sendVehicleMove(id,state:state) }
         renderer?.onContactAudio = { [weak self] collisions,body in self?.audio.vehicleContacts(collisions,body:body) }
@@ -717,7 +720,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 self.gameHUD.updateVehicle(name: nil, speed: 0)
                 self.radio.stop()
             }
-            guard renderer.enterPassenger(vehicle, seat: seat, kind: self.vehicleModelType(vehicle)) else {
+            guard renderer.enterPassenger(vehicle, seat: seat, kind: self.vehicleModelType(vehicle), serverPlacement: self.network.serverPlacedLegacyPassenger) else {
                 self.network.sendPassengerExit(renderer.position, heading: renderer.direction)
                 self.status.text = "PASSENGER RESOURCES ARE NOT READY"
                 return
@@ -2937,7 +2940,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         }
         if renderer.isPassenger {
             network.sendPassengerPosition(renderer.passengerWirePosition,heading:renderer.direction,action:renderer.riderWireAction,velocity:renderer.passengerVelocity,paused:paused,
-                weapon:renderer.effectiveWireWeapon,keys:legacyKeys,axes:legacyAxes)
+                weapon:renderer.effectiveWireWeapon,keys:legacyKeys,axes:legacyAxes,
+                boardingFeet:renderer.passengerBoardingFeet)
             return
         }
             network.sendPosition(currentVehicle == nil ? renderer.position : renderer.vehicleWirePosition, heading: renderer.direction, moving: moving,
@@ -3466,6 +3470,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                        siren:renderer.vehicleSiren,sirenInstalled:hornVehicle?.legacySirenInstalled == true)
             audio.updateRemoteVehicles(network.orderedPlayers,traffic:renderer.trafficVehicleAudioSources,ear:renderer.audioEar,forward:renderer.audioForward,
                                        top:{renderer.remoteVehicleAudioTop($0)})
+            audio.updateSwimmers(renderer.audibleSwimmers(at: ProcessInfo.processInfo.systemUptime), delta: Double(delta))
             audio.updateContacts(delta:Double(delta))
             audio.updateFlightPacks(renderer.flightAudioVoices,delta:Double(delta))
             previousAudioPosition = renderer.position

@@ -160,6 +160,14 @@ Build 402 was updated in place on iPhone 12 Pro with the existing signing team. 
 
 Build403 handles lights, locks and six door positions. On both open.mp protocol profiles, the physical phone displayed the original Infernus component changes and “VEHICLE LOCKED,” then boarded the unlocked passenger seat and exited normally. Both SDKs passed, and the same-identity update retained all541 original-resource/save files and four preference hashes. Engine, alarm, objective, siren override and window actuation remain incomplete. The [official parameter definitions](https://open.mp/docs/scripting/functions/SetVehicleParamsEx) and [wire field order](https://github.com/openmultiplayer/open.mp/blob/master/Shared/NetCode/vehicle.hpp) guide independent compatibility work.
 
+On an owned 0.3.7 server, the iPhone's G command selected passenger seat 1 of
+an empty Landstalker. The observer saw the passenger and the return to walking.
+The server missed the entry callback when a seated update arrived ahead of
+the boarding notification. Player-initiated entries now send on-foot updates
+through the original entry animation and switch to seat sync upon reaching the
+seat. An explicit server placement takes effect immediately. The initial phone
+capture and the corrected client checks are separate results.
+
 ## Original browser world
 
 The original adapter preserves its own binary snapshots/deltas, protocol/build

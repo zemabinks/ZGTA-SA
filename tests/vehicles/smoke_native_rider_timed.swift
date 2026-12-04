@@ -291,6 +291,11 @@ import Darwin
         local.ownRiderPlayback=nil;local.passengerSeat=1;local.now=1.4;s=local.successfulDraw()
         let passenger=local.ownPassenger(s.2,at:s.0,definition:f.0,library:f.1)!
         try near(passenger.sample.pose.time,0,"new local passenger cannot consume precreation time")
+        try check(passenger.state == .entering, "player-initiated entry begins outside")
+        local.ownRiderPlayback=nil;local.passengerPlacedByServer=true
+        let placed=local.ownPassenger(s.2,at:s.0,definition:f.0,library:f.1)!
+        try check(placed.state == .inside && placed.doorPart == nil, "server placement is immediately seated")
+
         local.ownRiderPlayback=nil;local.now=1.6;s=local.successfulDraw()
         try check(local.ownDriver(s.2,at:s.0,age:4,definition:f.0,library:f.1)!.state == .inside,"old-entry sit policy preserved")
         // Same-frame commands replace the epoch and latest state, including

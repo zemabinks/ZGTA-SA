@@ -716,7 +716,7 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
         }
         let car = world.predictedVehicle(source)
         if seat == 0 { world.enter(car, kind: "car") }
-        else if !world.enterPassenger(car, seat: seat, kind: "car") {
+        else if !world.enterPassenger(car, seat: seat, kind: "car", serverPlacement: client.serverPlacedLegacyPassenger) {
             client.sendPassengerExit(world.position, heading: world.direction)
             return
         }
@@ -918,7 +918,7 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
                 nextReport = now + 0.05
                 if world.isPassenger {
                     network.sendPassengerPosition(world.passengerWirePosition, heading: world.direction, action: world.riderWireAction,
-                                                  velocity: world.passengerVelocity, paused: false)
+                                                  velocity: world.passengerVelocity, paused: false, boardingFeet: world.passengerBoardingFeet)
                 } else if let car = currentCar {
                     network.sendPosition(world.vehicleWirePosition, heading: world.direction, moving: abs(world.drivingSpeed) > 0.05,
                                          running: false, vehicle: car, speed: world.drivingSpeed, steer: world.steeringInput,

@@ -184,6 +184,7 @@ final class RendererCarrier {
     var vehicleCoupling:Coupling?=Coupling()
     var riderDefinitions:NativeRiderDefinitions?,activeVehicleModel="invented",passengerSeat:Int?
     var isPassenger:Bool{passengerSeat != nil}
+    var passengerPlacedByServer = false
     var passengerFrame:Shared?,groundVehicle:Ground?=Ground()
     var remoteRiderPlayback:[String:(String,NativeRiderPlayback)]=[:],remoteRiderActions:[String:Int]=[:]
     var remoteRiderCapture:[String:Int]=[:],remoteRiderPrevious:[String:Int]=[:]

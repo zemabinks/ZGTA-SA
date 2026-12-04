@@ -1081,6 +1081,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private struct SharedVehicleFrame {let vehicle:RemoteVehicle;let transform:simd_float4x4;let speed:Float;let velocity:SIMD3<Float>;var angularVelocity=SIMD3<Float>.zero}
     private var passengerFrame:SharedVehicleFrame?
     private var passengerAccumulator=0.0
+    private var passengerPlacedByServer = false
+    var passengerBoardingFeet: SIMD3<Float>? {
+        guard isPassenger, !passengerPlacedByServer,
+              ownRiderPlayback == nil || ownRiderPlayback?.state == .entering else { return nil }
+        return ownRiderFeet?.position ?? entryOrigin
+    }
     var passengerWirePosition:SIMD3<Float>{
         if let feet=ownRiderFeet{return feet.position}
         guard let frame=passengerFrame,let seat=passengerSeat,
@@ -4808,7 +4814,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         guard let part,let state=NativeVehicleDamage.decode(damage),state.open.indices.contains(part)else{return false}
         return state.open[part]
     }
-    @discardableResult func enterPassenger(_ source:RemoteVehicle,seat:Int,kind:String)->Bool {
+    @discardableResult func enterPassenger(_ source:RemoteVehicle,seat:Int,kind:String,serverPlacement:Bool=false)->Bool {
         let model=String(source.code.split(separator:".").first ?? "")
         guard seat>0,let definition=riderDefinitions?.models[model],definition.seats.indices.contains(seat),definition.seats[seat].position != nil else{return false}
         guard !driving else{return false}
@@ -4820,6 +4826,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         footAnimator?.rest(cut:true);footAnimationFrame=nil;footLaunchRemaining=nil
         character?.setActive(false);characterActive=false;pendingNativeJump=0
         entryOrigin=camera;entryStarted=ProcessInfo.processInfo.systemUptime
+        passengerPlacedByServer = serverPlacement
         passengerSeat=seat;passengerFrame=nil;passengerAccumulator=0;currentVehicleID=source.id
         activeVehicleModel=model;activeModelOrigin=Float(definition.origin);vehicleKind=kind;driving=true
         ownRiderPlayback=nil;ownRiderCapture=nil;ownRiderPrevious=nil;ownRiderFeet=nil;pendingVehicleExit=nil;pendingExitPlacement=nil;vehicleExitSerial &+= 1
@@ -8229,7 +8236,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 let sourceSeat=definition.seats[seat]
                 if ownRiderPlayback==nil,let playback=NativeRiderPlayback(definition:definition,seat:seat,library:library) {
                     ownRiderSide=sourceSeat.side==0 ? 1:sourceSeat.side
-                    playback.enter(at:riderTime,side:ownRiderSide,doorOpen:Self.sharedDoorOpen(sourceSeat.door,damage:frame.vehicle.damage) ? 1:0);ownRiderPlayback=playback
+                    if passengerPlacedByServer {
+                        playback.sit(at: riderTime)
+                    } else {
+                        playback.enter(at: riderTime, side: ownRiderSide,
+                                       doorOpen: Self.sharedDoorOpen(sourceSeat.door, damage: frame.vehicle.damage) ? 1 : 0)
+                    }
+                    ownRiderPlayback = playback
                 }
                 if let sample=ownRiderPlayback?.update(interval:riderPoseInterval,input:.init(dead:health<=0)) {
                     if let capture=sample.capture {
@@ -9486,6 +9499,29 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         guard let conditions, !isInterior else { return }
         uniforms.fogColor = weatherSnapshot?.flash == true ? SIMD4(1,1,1,1) : conditions.skyBottom
         uniforms.fogSettings = SIMD4(conditions.fogStart,conditions.farClip,atmosphereAir,0)
+    }
+
+    var playsOriginalDiveSound: Bool {
+        usesClassicPlayerMovement && swimController.on && swimController.state == .dive
+    }
+
+    func audibleSwimmers(at time: Double) -> [NativeContactAudio.Swimmer] {
+        guard usesClassicPlayerMovement, view.window != nil,
+              UIApplication.shared.applicationState == .active else { return [] }
+        var result: [NativeContactAudio.Swimmer] = []
+        if !legacySpectating, !driving, health > 0 {
+            result.append(.init(id: "own", state: swimmingState,
+                                origin: SIMD3<Double>(NativeSAMPPedCoordinates.root(camera))))
+        }
+        guard installedPlayerMode == .classicMultiplayer else { return result }
+        for player in remotePlayers where player.life > 0 && !player.paused &&
+            Self.remoteAppearanceIsFoot(code: player.code, ridingVehicleID: player.ridingVehicleID) &&
+            player.packetReceivedAt > 0 && (0..<0.5).contains(time - player.packetReceivedAt) {
+            let origin = NativeSAMPPedCoordinates.root(player.position)
+            guard simd_distance_squared(origin, audioEar) <= 45 * 45 else { continue }
+            result.append(.init(id: "peer:" + player.id, state: player.swimState, origin: SIMD3<Double>(origin)))
+        }
+        return result
     }
 
     private func remoteSurfaceSwimmers(at time: Double) -> [NativeParticleEffects.SurfaceSwimmer] {

@@ -42,7 +42,11 @@ struct NativeVehicleSeatSession {
     struct Entry:Equatable {let seat:Seat;let request:Int}
     struct Acknowledgement {let seat:Seat;let accepted:Bool;let revoked:Bool}
     private(set) var pending:Entry?
-    private(set) var passenger:Seat?
+    private(set) var passenger:Seat? {
+        didSet { if oldValue != passenger { awaitingLegacyBoarding = false } }
+    }
+    private(set) var awaitingLegacyBoarding = false
+    mutating func finishLegacyBoarding() { awaitingLegacyBoarding = false }
     private var issued=0
     static func validID(_ id:String)->Bool{!id.isEmpty && id.utf8.count<=128 && !id.unicodeScalars.contains{CharacterSet.controlCharacters.contains($0)}}
     mutating func request(vehicle:String,seat:Int)->Entry? {
@@ -66,12 +70,16 @@ struct NativeVehicleSeatSession {
         return nil
     }
     mutating func cancel()->Entry?{let old=pending;pending=nil;return old}
-    mutating func setLegacyPassenger(vehicle: String, seat: Int) -> Bool {
+    mutating func setLegacyPassenger(vehicle: String, seat: Int, playerInitiated: Bool = false) -> Bool {
         guard Self.validID(vehicle), (1...15).contains(seat) else { return false }
         let assignment = Seat(vehicle: vehicle, index: seat)
-        guard passenger != assignment else { return false }
+        guard passenger != assignment else {
+            if !playerInitiated { finishLegacyBoarding() }
+            return false
+        }
         pending = nil
         passenger = assignment
+        awaitingLegacyBoarding = playerInitiated
         return true
     }
     mutating func leavePassenger()->Seat?{let old=passenger;passenger=nil;return old}
@@ -944,7 +952,7 @@ final class NativeMultiplayerClient {
             // Legacy boarding starts locally after the notification is queued.
             // Actual seat publication comes from passenger sync, not an ACK.
             guard queued, isReady, vehicles[vehicle.id] != nil,
-                  vehicleSeats.setLegacyPassenger(vehicle: vehicle.id, seat: seat) else { return false }
+                  vehicleSeats.setLegacyPassenger(vehicle: vehicle.id, seat: seat, playerInitiated: true) else { return false }
             onPassengerEnter?(vehicle.id, seat, true)
             return true
         }
@@ -963,11 +971,26 @@ final class NativeMultiplayerClient {
         guard isReady, legacy == nil, !usesOriginalWorldProtocol, NativeVehicleSeatSession.validID(id) else { return }
         send(["t":"exit","v":id,"seat":0])
     }
+    var serverPlacedLegacyPassenger: Bool {
+        legacy != nil && vehicleSeats.passenger != nil && !vehicleSeats.awaitingLegacyBoarding
+    }
+
     func sendPassengerPosition(_ position:SIMD3<Float>,heading:Float,action:Int,velocity:SIMD3<Float>,paused:Bool,
-                               weapon:Int=0,keys:UInt16=0,axes:SIMD2<Int16> = .zero,driveBy:Bool=false){
+                               weapon:Int=0,keys:UInt16=0,axes:SIMD2<Int16> = .zero,driveBy:Bool=false,
+                               boardingFeet:SIMD3<Float>?=nil){
         guard isReady,let seat=vehicleSeats.passenger,(0...46).contains(weapon),
               (-128...128).contains(axes.x),(-128...128).contains(axes.y),
               [position.x,position.y,position.z,heading,velocity.x,velocity.y,velocity.z].allSatisfy(\.isFinite)else{return}
+        if legacy != nil, vehicleSeats.awaitingLegacyBoarding {
+            // open.mp accepts the entry notification only while the player is on foot.
+            // Keep normal updates flowing until the original boarding clip reaches the seat.
+            if let feet = boardingFeet {
+                guard feet.x.isFinite, feet.y.isFinite, feet.z.isFinite else { return }
+                sendPosition(feet, heading: heading, moving: false, running: false, weapon: weapon, paused: paused)
+                return
+            }
+            vehicleSeats.finishLegacyBoarding()
+        }
         var packet:[String:Any]=["t":"me","walking":true,"driving":false,"skin":localSkin,
             "riding":seat.vehicle,"seat":seat.index,"x":position.x,"y":position.y,"z":position.z,"heading":-heading,
             "health":wireHealth,"armour":wireArmour,"weapon":weapon,"move":0,"air":false,"crouch":false,"act":action,
