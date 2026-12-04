@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Darwin
 import Foundation
+import simd
 
 /// Original road-car resources from the supplied PC archive and cabinet.
 /// New catalogs store the common sources once. Older single-car receipts remain readable.
@@ -94,6 +95,12 @@ enum NativeISOVehicleInstallation {
         var modelPath: String { "models/gta3.img/" + name + ".dff" }
         var texturePath: String { "models/gta3.img/" + name + ".txd" }
     }
+    fileprivate struct ModelDependencies {
+        let descriptor: Descriptor
+        let shared: NativeRenderWareTXD.TextureDictionary
+        let originalDictionary: () throws -> Data
+    }
+
     struct Asset {
         let modelID: Int
         let modelName: String
@@ -110,6 +117,39 @@ enum NativeISOVehicleInstallation {
         let bicycleParameters: [String: Double]?
         let boatParameters: [String: Any]?
         let flightParameters: [String: Any]?
+        private(set) var isPersonalReplacement = false
+        fileprivate var modelDependencies: ModelDependencies? = nil
+
+        func replacingModel(_ dff: Data, dictionary: Data?, ownOverrides: [String: NativeRenderWareTXD.Texture] = [:],
+                            sharedOverrides: [String: NativeRenderWareTXD.Texture] = [:]) throws -> Self? {
+            guard let dependencies = modelDependencies, let inputs = physicsInputs else { return nil }
+            let shared = Self.overlay(sharedOverrides, onto: dependencies.shared)
+            let source = try dictionary ?? dependencies.originalDictionary()
+            let own = try Self.overlay(ownOverrides, onto: NativeISOVehicleInstallation.decodeDictionary(source, alongside: shared))
+            var replacement = try NativeISOVehicleInstallation.asset(dependencies.descriptor, ide: inputs.ide,
+                dff: dff, own: own, shared: shared, colors: colors, handling: inputs.handling,
+                bicycleParameters: bicycleParameters, boatParameters: boatParameters, flightParameters: flightParameters)
+            let originalBounds = try NativeRenderWareModel.Bounds(plan: plan)
+            let replacementBounds = try NativeRenderWareModel.Bounds(plan: replacement.plan)
+            guard replacementBounds.radius <= max(4, originalBounds.radius * 4),
+                  simd_distance(replacementBounds.center, originalBounds.center) <= max(4, originalBounds.radius * 2)
+            else { return nil }
+            replacement.displayName = displayName
+            replacement.isPersonalReplacement = true
+            return replacement
+        }
+
+        private static func overlay(_ rasters: [String: NativeRenderWareTXD.Texture],
+                                    onto dictionary: NativeRenderWareTXD.TextureDictionary) -> NativeRenderWareTXD.TextureDictionary {
+            guard !rasters.isEmpty else { return dictionary }
+            var remaining = rasters
+            let original = dictionary.textures.map { remaining.removeValue(forKey: $0.lookupName) ?? $0 }
+            let textures = original + remaining.keys.sorted().compactMap { remaining[$0] }
+            let bytes = textures.reduce(0) { count, texture in
+                count + texture.mipLevels.reduce(0) { $0 + ($1.rgba8?.count ?? 0) }
+            }
+            return .init(version: dictionary.version, deviceID: dictionary.deviceID, textures: textures, decodedByteCount: bytes)
+        }
 
         func replacingTextures(own: [String: NativeRenderWareTXD.Texture],
                                shared: [String: NativeRenderWareTXD.Texture],
@@ -495,7 +535,7 @@ enum NativeISOVehicleInstallation {
         let handling: Data?
         let displayNames: [Int: String]
 
-        func asset(_ v: Descriptor, dff: Data, texture: Data) throws -> Asset {
+        func asset(_ v: Descriptor, dff: Data, texture: Data, originalDictionary: @escaping () throws -> Data) throws -> Asset {
             let bicycle = try (v.riderAnimationGroup != nil ? handling : nil).map {
                 try NativeOriginalVehicleHandling.bicycleParameters(table: $0, identifier: v.handling)
             }
@@ -514,10 +554,12 @@ enum NativeISOVehicleInstallation {
                 }
                 return nil
             }
-            var asset = try NativeISOVehicleInstallation.asset(v, ide: ide, dff: dff, ownBytes: texture, shared: shared,
+            let own = try NativeISOVehicleInstallation.decodeDictionary(texture, alongside: shared)
+            var asset = try NativeISOVehicleInstallation.asset(v, ide: ide, dff: dff, own: own, shared: shared,
                 colors: colors, handling: try handling.map { try NativeOriginalVehicleHandling(table: $0, identifier: v.handling) },
                 bicycleParameters: bicycle, boatParameters: boat, flightParameters: flight)
             asset.displayName = displayNames[v.modelID]
+            asset.modelDependencies = .init(descriptor: v, shared: shared, originalDictionary: originalDictionary)
             return asset
         }
     }
@@ -533,10 +575,13 @@ enum NativeISOVehicleInstallation {
 
         func load() throws -> Asset {
             let dff = try verified(index.dff, at: offset)
-            let texture = try verified(index.txd, at: offset + UInt64(index.dff.bytes))
-            let asset = try conversion.asset(descriptor, dff: dff, texture: texture)
+            let asset = try conversion.asset(descriptor, dff: dff, texture: originalDictionary(), originalDictionary: originalDictionary)
             try index.verifyBodyOrigin(asset.bodyOrigin, dff: dff)
             return asset
+        }
+
+        fileprivate func originalDictionary() throws -> Data {
+            try verified(index.txd, at: offset + UInt64(index.dff.bytes))
         }
 
         private func verified(_ part: Part, at start: UInt64) throws -> Data {
@@ -577,31 +622,36 @@ enum NativeISOVehicleInstallation {
                   car.descriptor.map({ $0 == v }) ?? (Vehicle(rawValue: car.modelID).map { matches(v, $0) } ?? false) else {
                 throw fail("Unbound installed vehicle model.")
             }
-            let resident = Vehicle(rawValue: car.modelID) != nil
-            if resident {
+            let start = try file.offset()
+            let page = Page(descriptor: v, bodyOrigin: car.bodyOrigin, index: car, file: receipt,
+                            offset: start, conversion: conversion)
+            if Vehicle(rawValue: car.modelID) != nil {
                 let dff = try read(car.dff), texture = try read(car.txd)
-                installed.resident[car.modelID] = try conversion.asset(v, dff: dff, texture: texture)
+                installed.resident[car.modelID] = try conversion.asset(v, dff: dff, texture: texture,
+                                                                       originalDictionary: page.originalDictionary)
             } else {
-                let start = try file.offset()
                 if verifyAllSources {
                     try autoreleasepool { _ = try read(car.dff); _ = try read(car.txd) }
                 } else {
                     try file.seek(toOffset: start + UInt64(car.dff.bytes + car.txd.bytes))
                 }
-                installed.pages[car.modelID] = Page(descriptor: v, bodyOrigin: car.bodyOrigin, index: car, file: receipt,
-                                                    offset: start, conversion: conversion)
+                installed.pages[car.modelID] = page
             }
         }
         return installed
     }
 
-    private static func asset(_ v: Descriptor, ide: Data, dff: Data, ownBytes: Data,
+    private static func decodeDictionary(_ bytes: Data, alongside shared: NativeRenderWareTXD.TextureDictionary)
+        throws -> NativeRenderWareTXD.TextureDictionary {
+        var limit = NativeRenderWareTXD.Limits.default
+        limit.maximumDecodedBytes = (32<<20) - shared.decodedByteCount
+        return try NativeRenderWareTXD.decode(bytes, limits: limit)
+    }
+
+    private static func asset(_ v: Descriptor, ide: Data, dff: Data, own: NativeRenderWareTXD.TextureDictionary,
                               shared: NativeRenderWareTXD.TextureDictionary, colors: Data,
                               handling: NativeOriginalVehicleHandling?, bicycleParameters: [String: Double]? = nil,
                               boatParameters: [String: Any]? = nil, flightParameters: [String: Any]? = nil, requirePalette: Bool = true) throws -> Asset {
-        var limit = NativeRenderWareTXD.Limits.default
-        limit.maximumDecodedBytes = (32<<20) - shared.decodedByteCount
-        let own = try NativeRenderWareTXD.decode(ownBytes, limits: limit)
         let model = try NativeRenderWareDFF.decode(dff)
         let paint = NativeVehiclePaint(original: colors, modelName: v.model, allowUnlistedModel: v.sourceClass == "trailer")
         // An authored fixed livery needs no colour variants. A paint-slot
@@ -640,8 +690,10 @@ enum NativeISOVehicleInstallation {
         limits.maximumDecodedBytes = 32<<20
         let shared = try NativeRenderWareTXD.decode(verified(3), limits: limits)
         let colors = try verified(4)
-        return try asset(v, ide: ide, dff: dff, ownBytes: own, shared: shared, colors: colors,
-                         handling: try index.handling.map { try NativeOriginalVehicleHandling(row: $0.row, identifier: "INFERNUS") }, requirePalette: false)
+        var asset = try asset(v, ide: ide, dff: dff, own: decodeDictionary(own, alongside: shared), shared: shared, colors: colors,
+            handling: try index.handling.map { try NativeOriginalVehicleHandling(row: $0.row, identifier: "INFERNUS") }, requirePalette: false)
+        asset.modelDependencies = .init(descriptor: v, shared: shared, originalDictionary: { own })
+        return asset
     }
 
     private static func matches(_ descriptor: Descriptor, _ vehicle: Vehicle) -> Bool {

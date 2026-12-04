@@ -155,6 +155,7 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
     private static func resourceSummary(_ package: NativePersonalModLibrary.Package) -> String {
         var counts: [String] = []
         if !package.pairs.isEmpty { counts.append("\(package.pairs.count) models") }
+        if !package.vehicles.isEmpty { counts.append("\(package.vehicles.count) vehicle models") }
         if !package.dictionaries.isEmpty { counts.append("\(package.dictionaries.count) texture dictionaries") }
         if !package.collisionFiles.isEmpty { counts.append("\(package.collisionFiles.count) collision archives") }
         return counts.joined(separator: ", ")
@@ -170,7 +171,8 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         if let package {
-            return section == 0 ? packageActions.count : package.pairs.count + package.dictionaries.count + package.collisionFiles.count
+            return section == 0 ? packageActions.count
+                : package.pairs.count + package.vehicles.count + package.dictionaries.count + package.collisionFiles.count
         }
         if packageID != nil { return 0 }
         return section == 0 ? max(1, packages.count) : 1
@@ -190,7 +192,7 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
             return conflicts.isEmpty ? "Safe mode disables personal modifications." :
                 "\(conflicts.count) conflicting resource names. The highest-priority unambiguous package wins."
         }
-        return "Import ZIPs with static models, texture dictionaries or COL replacements. Enabled packages apply in offline play."
+        return "Import ZIPs with static models, vehicle models, texture dictionaries or COL replacements. Enabled packages apply in offline play."
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -200,15 +202,23 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
         cell.detailTextLabel?.adjustsFontForContentSizeCategory = true
         if let package {
             if indexPath.section == 1 {
-                if indexPath.row < package.pairs.count {
-                    cell.textLabel?.text = package.pairs[indexPath.row].path
+                let row = indexPath.row
+                let vehicleStart = package.pairs.count
+                let dictionaryStart = vehicleStart + package.vehicles.count
+                let collisionStart = dictionaryStart + package.dictionaries.count
+                if row < vehicleStart {
+                    cell.textLabel?.text = package.pairs[row].path
                     cell.accessoryType = .disclosureIndicator
-                } else if indexPath.row < package.pairs.count + package.dictionaries.count {
-                    cell.textLabel?.text = package.dictionaries[indexPath.row - package.pairs.count].path
+                } else if row < dictionaryStart {
+                    cell.textLabel?.text = package.vehicles[row - vehicleStart].path
+                    cell.detailTextLabel?.text = "Vehicle replacement"
+                    cell.selectionStyle = .none
+                } else if row < collisionStart {
+                    cell.textLabel?.text = package.dictionaries[row - dictionaryStart].path
                     cell.detailTextLabel?.text = "Texture dictionary"
                     cell.selectionStyle = .none
                 } else {
-                    cell.textLabel?.text = package.collisionFiles[indexPath.row - package.pairs.count - package.dictionaries.count].path
+                    cell.textLabel?.text = package.collisionFiles[row - collisionStart].path
                     cell.detailTextLabel?.text = "Collision archive"
                     cell.selectionStyle = .none
                 }

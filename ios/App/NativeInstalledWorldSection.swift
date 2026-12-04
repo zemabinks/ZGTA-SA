@@ -346,10 +346,10 @@ final class NativeInstalledWorldSection {
     private let device: MTLDevice
     private let vehicleLoader = DispatchQueue(label: "zgtasa.installed-vehicles", qos: .userInitiated)
     private static let vehicleCacheBudget = 48 << 20
-    private let vehicleTextures: VehicleTextureProfile
+    private let vehicleMods: VehicleModProfile
     private let personalCollisions: [String: NativeRenderWareCollision.Model]
 
-    private struct VehicleTextureProfile {
+    private struct VehicleModProfile {
         let resources: NativePersonalModLibrary.OfflineResources
         let shared: [String: NativeRenderWareTXD.Texture]
 
@@ -367,10 +367,19 @@ final class NativeInstalledWorldSection {
             let stockBytes = Self.cost(stock)
             let fixedBytes = stockBytes - stock.plan.textureByteCount * 2
             guard (1...maximumBytes).contains(stockBytes) else { return nil }
+            let own = (try? resources.textureSource(for: stock.textureName + ".txd")?.textures()) ?? [:]
+            if overrideBudget > 0, let source = resources.vehicleSource(named: stock.modelName),
+               let input = try? source.contents(),
+               let modified = try? stock.replacingModel(input.model, dictionary: input.dictionary,
+                                                        ownOverrides: own, sharedOverrides: shared),
+               Self.cost(modified) <= overrideBudget,
+               let car = try? NativeInstalledRoadCar(source: modified, device: device),
+               car.physics != nil, car.warning == nil {
+                return (car, Self.cost(modified))
+            }
             if fixedBytes < overrideBudget {
-                let own = try? resources.textureSource(for: stock.textureName + ".txd")?.textures()
                 let available = (overrideBudget - fixedBytes) / 2
-                if let modified = stock.replacingTextures(own: own ?? [:], shared: shared, maximumTextureBytes: available),
+                if let modified = stock.replacingTextures(own: own, shared: shared, maximumTextureBytes: available),
                    let car = try? NativeInstalledRoadCar(source: modified, device: device) {
                     return (car, Self.cost(modified))
                 }
@@ -406,8 +415,8 @@ final class NativeInstalledWorldSection {
         self.installedVehicleSFX = updatedEngineSounds ?? region.installedVehicleSFX
         self.region = region
         self.device = device
-        let vehicleTextures = VehicleTextureProfile(personalResources)
-        self.vehicleTextures = vehicleTextures
+        let vehicleMods = VehicleModProfile(personalResources)
+        self.vehicleMods = vehicleMods
         var collisionOccurrences: [String: Int] = [:]
         if personalResources.hasCollision {
             for source in [region] + Array(interiors.values) {
@@ -438,9 +447,9 @@ final class NativeInstalledWorldSection {
         for id in region.installedVehicles.keys.sorted() {
             try cancellation?.check()
             guard let asset = region.installedVehicles[id] else { continue }
-            let stockBytes = VehicleTextureProfile.cost(asset)
-            if let (car, bytes) = try vehicleTextures.upload(asset, device: device, maximumBytes: Int.max,
-                                                            overrideBudget: stockBytes + extraResidentBytes) {
+            let stockBytes = VehicleModProfile.cost(asset)
+            if let (car, bytes) = try vehicleMods.upload(asset, device: device, maximumBytes: Int.max,
+                                                        overrideBudget: stockBytes + extraResidentBytes) {
                 cars[String(id)] = car
                 extraResidentBytes -= max(0, bytes - stockBytes)
             }
@@ -525,7 +534,7 @@ final class NativeInstalledWorldSection {
         let device = self.device
         let budget = Self.vehicleCacheBudget
         let protectedBytes = requestedVehicles.prefix { $0 != model }.reduce(0) { $0 + (streamedVehicles[$1] ?? 0) }
-        let vehicleTextures = self.vehicleTextures
+        let vehicleMods = self.vehicleMods
         vehicleLoader.async { [weak self] in
             guard self != nil else { return }
             let prepared = autoreleasepool { () -> (NativeInstalledRoadCar, Int)? in
@@ -533,8 +542,8 @@ final class NativeInstalledWorldSection {
                     // Both the CPU plan and GPU packet survive while the car
                     // is visible. Keep higher-priority vehicles resident when
                     // optional textures take more memory than the original.
-                    return try vehicleTextures.upload(page.load(), device: device, maximumBytes: budget,
-                                                      overrideBudget: budget - protectedBytes)
+                    return try vehicleMods.upload(page.load(), device: device, maximumBytes: budget,
+                                                  overrideBudget: budget - protectedBytes)
                 } catch { return nil }
             }
             DispatchQueue.main.async { [weak self] in

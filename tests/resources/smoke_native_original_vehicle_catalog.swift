@@ -5,6 +5,39 @@ import simd
 /// Uses the tester's own ISO and its extracted GTA3 IMG. The output directory
 /// is temporary and contains only the catalogue prepared during this run.
 @main enum OriginalVehicleCatalogueSmoke {
+    static func checkModelOverrides(_ installed: NativeISOVehicleInstallation.Installed, archive: NativeISOArchiveModel,
+                                    cancellation: NativeISOExtraction.Cancellation) throws {
+        let stock = installed.resident[411]!
+        let donor = try archive.sourcePair(modelName: "cheetah", textureName: "cheetah", cancellation: cancellation)
+        let mod = try stock.replacingModel(donor.dff, dictionary: donor.txd)!
+        let source = mod.physicsInputs!
+        precondition(mod.isPersonalReplacement && !stock.isPersonalReplacement && mod.modelID == stock.modelID && mod.modelName == stock.modelName)
+        precondition(source.dff == donor.dff && source.dff != stock.physicsInputs!.dff)
+        let mass = source.handling.values["mass"] as? Double
+        precondition(source.ide == stock.physicsInputs!.ide && mass != nil && mass == stock.physicsInputs!.handling.values["mass"] as? Double)
+        let dff = try NativeRenderWareDFF.decode(source.dff)
+        do {
+            _ = try NativeOriginalCarPhysics.make(ide: source.ide, dff: source.dff, handling: source.handling,
+                                                  decodedModel: dff, modelID: mod.modelID)
+            fatalError("Original vehicle inputs accepted a different collision identity")
+        } catch NativeOriginalCarPhysics.Failure.collision {}
+        let physical = try NativeOriginalCarPhysics.make(ide: source.ide, dff: source.dff, handling: source.handling,
+                                                         decodedModel: dff, modelID: mod.modelID, modelOrigin: .personalReplacement)
+        let rig = try NativeInstalledVehicleRig(model: dff, plan: mod.plan, modelID: mod.modelID)
+        precondition(rig.rig.document.joints.wheels.count == 4 && (physical["seatPositions"] as? [SIMD3<Float>])?.count == 2)
+        precondition(mod.plan.geometries.map(\.indices) != stock.plan.geometries.map(\.indices))
+
+        let page = installed.pages[400]!
+        let landstalker = try page.load()
+        let dffOnly = try landstalker.replacingModel(landstalker.physicsInputs!.dff, dictionary: nil)!
+        precondition(dffOnly.plan.textures == landstalker.plan.textures && dffOnly.modelID == 400)
+        do {
+            _ = try stock.replacingModel(Data([0]), dictionary: donor.txd)
+            fatalError("A malformed replacement vehicle was accepted")
+        } catch NativeRenderWareDFF.Failure.malformed {}
+        print("PASS alternate original vehicle mesh, stock handling and replacement rig; paged DFF-only original texture dependencies")
+    }
+
     static func checkTextureOverrides(_ installed: NativeISOVehicleInstallation.Installed) throws {
         func swatch(_ source: NativeRenderWareTXD.Texture, rgb: [UInt8]) -> NativeRenderWareTXD.Texture {
             let pixel = rgb + [255]
@@ -227,6 +260,7 @@ import simd
         let installed = try NativeISOVehicleInstallation.restoreCatalog(roundTrip, from: input, receipt: receipt, verifyAllSources: true, cancellation: cancellation)
         precondition(installed.resident.count == 18 && installed.pages.count == 194)
         try checkTextureOverrides(installed)
+        try checkModelOverrides(installed, archive: archive, cancellation: cancellation)
         let originalSUV = try installed.pages[400]?.load()
         precondition(originalSUV?.displayName == "Landstalker" && installed.resident[411]?.displayName == roundTrip.displayNames?[411])
         try checkOpenVehicles(installed)

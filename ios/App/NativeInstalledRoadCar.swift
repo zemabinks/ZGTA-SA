@@ -46,7 +46,8 @@ final class NativeInstalledRoadCar {
                                                             decodedModel: model, modelID: source.modelID,
                                                             bicycleParameters: source.bicycleParameters,
                                                             boatParameters: source.boatParameters,
-                                                            flightParameters: source.flightParameters)
+                                                            flightParameters: source.flightParameters,
+                                                            modelOrigin: source.isPersonalReplacement ? .personalReplacement : .installed)
                 guard let vehicle = NativeGroundVehicle.Definition(row), let positions = row["seatPositions"] as? [SIMD3<Float>],
                       let doors = row["doorPositions"] as? [SIMD3<Float>] else {
                     throw NativeRenderWareModel.Failure.malformed("installed vehicle physics")

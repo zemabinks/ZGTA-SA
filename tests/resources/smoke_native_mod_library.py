@@ -14,9 +14,10 @@ from tests.resources.smoke_native_renderware_dff import chunk, pack
 from tests.resources.test_native_renderware_txd import native, txd
 
 
-def model(texture):
+def model(texture, frame_name=None):
     frame = pack('I12fiI', 1, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, -1, 0)
-    frames = chunk(14, chunk(1, frame) + chunk(3))
+    name = chunk(0x253f2fe, frame_name + b'\0') if frame_name else b''
+    frames = chunk(14, chunk(1, frame) + chunk(3, name))
     material_texture = chunk(6, chunk(1, pack('I', 0x1102)) + chunk(2, texture + b'\0') + chunk(2, b'\0') + chunk(3))
     material = chunk(7, chunk(1, pack('I4BII3f', 0, 255, 255, 255, 255, 0, 1, 1, 1, 1)) + material_texture + chunk(3))
     materials = chunk(8, chunk(1, pack('Ii', 1, -1)) + material)
@@ -73,6 +74,11 @@ def fixtures(folder):
             archive.writestr("ModLoader/Scenery/shared.COL", collision(b"marker", top) + collision(b"other", 1))
     with zipfile.ZipFile(folder / "Duplicate Collision.zip", "w") as archive:
         archive.writestr("shared.col", collision(b"marker", 2) + collision(b"MARKER", 3))
+    vehicle = model(texture_name.encode(), frame_name=b'chassis_dummy')
+    with zipfile.ZipFile(folder / "Vehicle Pack.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("ModLoader/City Fleet/Infernus.DFF", vehicle)
+        archive.writestr("ModLoader/City Fleet/Infernus.TXD", replacement)
+        archive.writestr("ModLoader/City Fleet/Landstal.DFF", vehicle)
     with zipfile.ZipFile(folder / "Stored.zip", "w", zipfile.ZIP_STORED) as archive:
         archive.writestr("models/marker.dff", mesh)
         archive.writestr("models/marker.txd", texture)

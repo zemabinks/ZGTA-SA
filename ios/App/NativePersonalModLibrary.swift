@@ -18,6 +18,15 @@ final class NativePersonalModLibrary {
         var targetName: String { NativePersonalModLibrary.basename(path) }
     }
 
+    struct VehicleModel: Codable {
+        let id: UUID
+        let path: String
+        let model: Member
+        let dictionary: Member?
+
+        var targetName: String { NativePersonalModLibrary.basename(path) }
+    }
+
     struct TextureOverride: Codable {
         let id: UUID
         let path: String
@@ -42,12 +51,15 @@ final class NativePersonalModLibrary {
         // Existing catalogues predate standalone dictionaries.
         fileprivate var textureOverrides: [TextureOverride]? = nil
         fileprivate var collisionArchives: [CollisionArchive]? = nil
+        fileprivate var vehicleModels: [VehicleModel]? = nil
         var dictionaries: [TextureOverride] { textureOverrides ?? [] }
         var collisionFiles: [CollisionArchive] { collisionArchives ?? [] }
+        var vehicles: [VehicleModel] { vehicleModels ?? [] }
         var byteCount: Int {
             pairs.reduce(0) { $0 + $1.model.byteCount + $1.dictionary.byteCount }
                 + dictionaries.reduce(0) { $0 + $1.dictionary.byteCount }
                 + collisionFiles.reduce(0) { $0 + $1.member.byteCount }
+                + vehicles.reduce(0) { $0 + $1.model.byteCount + ($1.dictionary?.byteCount ?? 0) }
         }
     }
 
@@ -62,6 +74,21 @@ final class NativePersonalModLibrary {
 
         func plan() throws -> NativeRenderWareModel.Plan {
             try NativePersonalModLibrary.readModel(pair, in: folder)
+        }
+    }
+
+    struct VehicleSource {
+        fileprivate let folder: URL
+        fileprivate let resource: VehicleModel
+
+        func contents() throws -> (model: Data, dictionary: Data?) {
+            try NativePersonalModLibrary.checkFolder(folder)
+            let model = try NativePersonalModLibrary.readMember(resource.model,
+                at: NativePersonalModLibrary.memberURL(resource.id, "dff", in: folder))
+            let dictionary = try resource.dictionary.map {
+                try NativePersonalModLibrary.readMember($0, at: NativePersonalModLibrary.memberURL(resource.id, "txd", in: folder))
+            }
+            return (model, dictionary)
         }
     }
 
@@ -115,19 +142,22 @@ final class NativePersonalModLibrary {
         private let models: [String: ModelSource]
         private let textures: [String: TextureSource]
         private let collision: [String: CollisionSource]
+        private let vehicles: [String: VehicleSource]
         let conflicts: Set<String>
 
-        static let empty = OfflineResources(models: [:], textures: [:], collision: [:], conflicts: [])
+        static let empty = OfflineResources(models: [:], textures: [:], collision: [:], vehicles: [:], conflicts: [])
 
         fileprivate init(models: [String: ModelSource], textures: [String: TextureSource],
-                         collision: [String: CollisionSource], conflicts: Set<String>) {
+                         collision: [String: CollisionSource], vehicles: [String: VehicleSource], conflicts: Set<String>) {
             self.models = models
             self.textures = textures
             self.collision = collision
+            self.vehicles = vehicles
             self.conflicts = conflicts
         }
 
         func source(named name: String) -> ModelSource? { models[name.lowercased()] }
+        func vehicleSource(named name: String) -> VehicleSource? { vehicles[name.lowercased()] }
         func textureSource(for path: String) -> TextureSource? { textures[NativePersonalModLibrary.basename(path)] }
         var hasModels: Bool { !models.isEmpty }
         var hasTextures: Bool { !textures.isEmpty }
@@ -156,7 +186,7 @@ final class NativePersonalModLibrary {
 
         var errorDescription: String? {
             switch self {
-            case .noPairs: return "Include a TXD, a COL archive, or a static DFF with its same-named TXD in the same folder."
+            case .noPairs: return "Include a vehicle DFF, a TXD, a COL archive, or a static DFF with its same-named TXD."
             case .missingPackage: return "That package is no longer installed."
             case .damaged: return "The mod library could not verify an installed file or its catalogue."
             case .libraryLimit: return "This import exceeds the mod library’s package or storage limit."
@@ -242,6 +272,7 @@ final class NativePersonalModLibrary {
         var models: [String: ModelSource] = [:]
         var textures: [String: TextureSource] = [:]
         var collision: [String: CollisionSource] = [:]
+        var vehicles: [String: VehicleSource] = [:]
         var conflicts: Set<String> = []
         for (priority, id) in profile.priority.enumerated() {
             guard let package = packages[id] else { continue }
@@ -251,6 +282,13 @@ final class NativePersonalModLibrary {
                     continue
                 }
                 models[name] = ModelSource(folder: folder(package.generation), pair: pairs[0])
+            }
+            for (name, matches) in Dictionary(grouping: package.vehicles, by: \.targetName) {
+                guard matches.count == 1, vehicles[name] == nil else {
+                    conflicts.insert(name + ".dff")
+                    continue
+                }
+                vehicles[name] = VehicleSource(folder: folder(package.generation), resource: matches[0])
             }
             for (name, dictionaries) in Dictionary(grouping: package.dictionaries, by: \.targetName) {
                 guard dictionaries.count == 1, textures[name] == nil else {
@@ -268,7 +306,7 @@ final class NativePersonalModLibrary {
                 collision[name] = CollisionSource(folder: folder(package.generation), archive: files[0].file, priority: priority)
             }
         }
-        return OfflineResources(models: models, textures: textures, collision: collision, conflicts: conflicts)
+        return OfflineResources(models: models, textures: textures, collision: collision, vehicles: vehicles, conflicts: conflicts)
     }
 
     @discardableResult
@@ -284,21 +322,21 @@ final class NativePersonalModLibrary {
         let zip = try NativeModZIP(url: source)
         let candidates = zip.entries.filter { !$0.isDirectory && !$0.path.hasPrefix("__macosx/") }
         let entries = Dictionary(uniqueKeysWithValues: candidates.map { ($0.path, $0) })
-        let models = candidates.filter { $0.path.hasSuffix(".dff") }.sorted { $0.path < $1.path }
-        let pairs = models.compactMap { model -> (NativeModZIP.Entry, NativeModZIP.Entry)? in
-            guard let dictionary = entries[String(model.path.dropLast(4)) + ".txd"] else { return nil }
-            return (model, dictionary)
+        let models = candidates.filter { $0.path.hasSuffix(".dff") && !Self.basename($0.path).isEmpty }.sorted { $0.path < $1.path }
+        let clumps = models.map { model in
+            (model: model, dictionary: entries[String(model.path.dropLast(4)) + ".txd"])
         }
-        let pairedTXDs = Set(pairs.map { $0.1.path })
+        let pairedTXDs = Set(clumps.compactMap { $0.dictionary?.path })
         let dictionaries = candidates.filter {
             $0.path.hasSuffix(".txd") && !Self.basename($0.path).isEmpty && !pairedTXDs.contains($0.path)
         }
             .sorted { $0.path < $1.path }
         let collisionFiles = candidates.filter { $0.path.hasSuffix(".col") }.sorted { $0.path < $1.path }
-        let resourceCount = pairs.count + dictionaries.count + collisionFiles.count
+        let resourceCount = clumps.count + dictionaries.count + collisionFiles.count
         guard resourceCount > 0 else { throw Failure.noPairs }
         guard resourceCount <= Self.maximumPairs else { throw Failure.libraryLimit }
-        let total = pairs.reduce(0) { $0 + $1.0.size + $1.1.size } + (dictionaries + collisionFiles).reduce(0) { $0 + $1.size }
+        let total = clumps.reduce(0) { $0 + $1.model.size + ($1.dictionary?.size ?? 0) }
+            + (dictionaries + collisionFiles).reduce(0) { $0 + $1.size }
         let remaining = Self.maximumLibraryBytes - catalogue.packages.reduce(0) { $0 + $1.byteCount } + (old?.byteCount ?? 0)
         guard total <= remaining else { throw Failure.libraryLimit }
 
@@ -308,18 +346,35 @@ final class NativePersonalModLibrary {
         var saved = false
         defer { if !saved { try? files.removeItem(at: folder) } }
         var records: [Pair] = []
+        var vehicleRecords: [VehicleModel] = []
         progress(0, resourceCount)
-        for (index, pair) in pairs.enumerated() {
+        for (index, entry) in clumps.enumerated() {
             if isCancelled() { throw Failure.cancelled }
-            let model = try zip.contents(of: pair.0)
-            let dictionary = try zip.contents(of: pair.1)
-            do { _ = try Self.prepareModel(model, dictionary) }
-            catch { throw Failure.incompatible(pair.0.path, String(describing: error)) }
-            let pairID = UUID()
-            let record = Pair(id: pairID, path: pair.0.path, model: Self.record(model), dictionary: Self.record(dictionary))
-            try model.write(to: Self.memberURL(pairID, "dff", in: folder), options: .withoutOverwriting)
-            try dictionary.write(to: Self.memberURL(pairID, "txd", in: folder), options: .withoutOverwriting)
-            records.append(record)
+            let model = try zip.contents(of: entry.model)
+            let dictionary = try entry.dictionary.map(zip.contents(of:))
+            let id = UUID()
+            let decoded: NativeRenderWareDFF
+            do { decoded = try Self.decodeModel(model) }
+            catch {
+                if dictionary != nil { throw Failure.incompatible(entry.model.path, String(describing: error)) }
+                progress(index + 1, resourceCount)
+                continue
+            }
+            do {
+                if Self.isVehicle(decoded) {
+                    if let dictionary { _ = try Self.readTextures(dictionary) }
+                    vehicleRecords.append(.init(id: id, path: entry.model.path, model: Self.record(model),
+                                                dictionary: dictionary.map(Self.record)))
+                } else if let dictionary {
+                    _ = try Self.prepareModel(decoded, dictionary)
+                    records.append(.init(id: id, path: entry.model.path, model: Self.record(model), dictionary: Self.record(dictionary)))
+                } else {
+                    progress(index + 1, resourceCount)
+                    continue
+                }
+            } catch { throw Failure.incompatible(entry.model.path, String(describing: error)) }
+            try model.write(to: Self.memberURL(id, "dff", in: folder), options: .withoutOverwriting)
+            if let dictionary { try dictionary.write(to: Self.memberURL(id, "txd", in: folder), options: .withoutOverwriting) }
             progress(index + 1, resourceCount)
         }
         var textureRecords: [TextureOverride] = []
@@ -331,7 +386,7 @@ final class NativePersonalModLibrary {
             let resource = TextureOverride(id: UUID(), path: entry.path, dictionary: Self.record(data))
             try data.write(to: Self.memberURL(resource.id, "txd", in: folder), options: .withoutOverwriting)
             textureRecords.append(resource)
-            progress(pairs.count + index + 1, resourceCount)
+            progress(clumps.count + index + 1, resourceCount)
         }
         var collisionRecords: [CollisionArchive] = []
         for (index, entry) in collisionFiles.enumerated() {
@@ -344,14 +399,18 @@ final class NativePersonalModLibrary {
             let record = CollisionArchive(id: UUID(), path: entry.path, member: Self.record(data), models: models)
             try data.write(to: Self.memberURL(record.id, "col", in: folder), options: .withoutOverwriting)
             collisionRecords.append(record)
-            progress(pairs.count + dictionaries.count + index + 1, resourceCount)
+            progress(clumps.count + dictionaries.count + index + 1, resourceCount)
         }
         if isCancelled() { throw Failure.cancelled }
+        let installedFiles = records.count * 2 + vehicleRecords.reduce(0) { $0 + ($1.dictionary == nil ? 1 : 2) }
+            + textureRecords.count + collisionRecords.count
+        guard installedFiles > 0 else { throw Failure.noPairs }
         let name = String(source.deletingPathExtension().lastPathComponent.prefix(160))
         let package = Package(id: id ?? UUID(), generation: generation, name: name, pairs: records,
-                              skippedFiles: candidates.count - pairs.count - resourceCount,
+                              skippedFiles: candidates.count - installedFiles,
                               textureOverrides: textureRecords.isEmpty ? nil : textureRecords,
-                              collisionArchives: collisionRecords.isEmpty ? nil : collisionRecords)
+                              collisionArchives: collisionRecords.isEmpty ? nil : collisionRecords,
+                              vehicleModels: vehicleRecords.isEmpty ? nil : vehicleRecords)
         if let oldIndex { catalogue.packages[oldIndex] = package }
         else { catalogue.packages.append(package) }
         try write(catalogue)
@@ -379,7 +438,7 @@ final class NativePersonalModLibrary {
         try checkFolder(folder)
         let model = try readMember(pair.model, at: memberURL(pair.id, "dff", in: folder))
         let dictionary = try readMember(pair.dictionary, at: memberURL(pair.id, "txd", in: folder))
-        return try Self.prepareModel(model, dictionary)
+        return try Self.prepareModel(Self.decodeModel(model), dictionary)
     }
 
     private static func readTextures(_ bytes: Data) throws -> [String: NativeRenderWareTXD.Texture] {
@@ -422,19 +481,30 @@ final class NativePersonalModLibrary {
         String((path.split(separator: "/").last ?? "").dropLast(4)).lowercased()
     }
 
-    private static func prepareModel(_ model: Data, _ dictionary: Data) throws -> NativeRenderWareModel.Plan {
+    private static func decodeModel(_ data: Data) throws -> NativeRenderWareDFF {
+        var limits = NativeRenderWareDFF.Limits()
+        limits.totalVertices = 250_000
+        limits.totalTriangles = 500_000
+        limits.morphTargets = 1
+        return try NativeRenderWareDFF.decode(data, limits: limits)
+    }
+
+    private static func isVehicle(_ model: NativeRenderWareDFF) -> Bool {
+        let names = Set(model.frames.compactMap { $0.name?.lowercased() })
+        let anchors: Set<String> = ["ped_frontseat", "wheel_front", "static_rotor", "static_prop", "engine",
+                                    "bogie_front", "trailer_attach", "wheel_rf1_dummy"]
+        return names.contains("chassis_dummy") ||
+            (names.contains("chassis") && !names.isDisjoint(with: anchors.union(NativeRenderWareDFF.roadWheelHubs)))
+    }
+
+    private static func prepareModel(_ model: NativeRenderWareDFF, _ dictionary: Data) throws -> NativeRenderWareModel.Plan {
         var modelLimits = NativeRenderWareModel.Limits()
         modelLimits.meshBytes = 32 * 1024 * 1024
         modelLimits.textureBytes = 64 * 1024 * 1024
         var textureLimits = NativeRenderWareTXD.Limits.default
         textureLimits.maximumDecodedBytes = modelLimits.textureBytes
-        var sourceLimits = NativeRenderWareDFF.Limits()
-        sourceLimits.totalVertices = 250_000
-        sourceLimits.totalTriangles = 500_000
-        sourceLimits.morphTargets = 1
-        let decoded = try NativeRenderWareDFF.decode(model, limits: sourceLimits)
         let textures = try NativeRenderWareTXD.decode(dictionary, limits: textureLimits)
-        let plan = try NativeRenderWareModel.prepare(dff: decoded, txd: textures, limits: modelLimits)
+        let plan = try NativeRenderWareModel.prepare(dff: model, txd: textures, limits: modelLimits)
         guard !plan.draws.isEmpty, !plan.textures.isEmpty, !plan.diagnostics.contains(where: {
             if case .omittedMipTail = $0 { return false }
             return true
@@ -495,13 +565,14 @@ final class NativePersonalModLibrary {
                   priority.isSubset(of: Set(catalogue.packages.map(\.id))) else { throw Failure.damaged }
         }
         for package in catalogue.packages {
-            let ids = package.pairs.map(\.id) + package.dictionaries.map(\.id) + package.collisionFiles.map(\.id)
-            let paths = package.pairs.map(\.path) + package.dictionaries.map(\.path) + package.collisionFiles.map(\.path)
+            let ids = package.pairs.map(\.id) + package.dictionaries.map(\.id) + package.collisionFiles.map(\.id) + package.vehicles.map(\.id)
+            let paths = package.pairs.map(\.path) + package.dictionaries.map(\.path) + package.collisionFiles.map(\.path) + package.vehicles.map(\.path)
             guard (1...Self.maximumPairs).contains(ids.count), package.name.count <= 160,
                   (0...4096).contains(package.skippedFiles),
                   Set(ids).count == ids.count, Set(paths).count == paths.count,
                   paths.allSatisfy({ $0.utf8.count <= 4096 }),
                   package.pairs.allSatisfy({ $0.path.hasSuffix(".dff") }),
+                  package.vehicles.allSatisfy({ $0.path.hasSuffix(".dff") && !$0.targetName.isEmpty }),
                   package.dictionaries.allSatisfy({ $0.path.hasSuffix(".txd") && !$0.targetName.isEmpty }),
                   package.collisionFiles.allSatisfy({ file in
                       file.path.hasSuffix(".col") && file.member.byteCount <= Self.collisionFileLimit &&
@@ -511,6 +582,7 @@ final class NativePersonalModLibrary {
                   }) else { throw Failure.damaged }
             let members = package.pairs.flatMap { [$0.model, $0.dictionary] }
                 + package.dictionaries.map(\.dictionary) + package.collisionFiles.map(\.member)
+                + package.vehicles.flatMap { [$0.model] + ($0.dictionary.map { [$0] } ?? []) }
             guard members.allSatisfy({ (1...NativeModZIP.maximumMemberSize).contains($0.byteCount) && $0.sha256.count == 32 })
             else { throw Failure.damaged }
         }

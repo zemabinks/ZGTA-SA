@@ -24,6 +24,15 @@ original common-dictionary priority preserved. Vehicle geometry, paint slots,
 rigs and handling come from the installed game. The offline profile also
 applies to vehicles streamed from the installed catalog on demand.
 
+A vehicle DFF can also replace a stock vehicle with the matching model name.
+Place its TXD beside the DFF when the model supplies its own textures. A
+DFF-only pack resolves its textures from the installed vehicle and common
+dictionaries. The replacement uses its own mesh, pivots, seat locations and
+embedded collision with the installed vehicle's identity and handling table.
+If texture resolution or native vehicle binding fails, the installed model
+stays available. This applies to resident and streamed vehicles in offline
+play.
+
 ZIPs can also contain COL archives. Named collision entries replace matching
 installed scenery collision in offline play. The game uses the original
 placement transform and derives its physics footprint from the replacement.
@@ -37,7 +46,7 @@ the saved order. Multiplayer uses its own resource pipeline.
 
 | Area | Current boundary | Remaining |
 | --- | --- | --- |
-| DFF/TXD | Files import validates static pairs and standalone dictionaries. Offline play supports static scenery model replacements and texture overrides for paged scenery, named distant models and installed vehicles. Missing, oversized or damaged replacements fall back to installed resources. | Shared dictionaries across folders, old distant records without dictionary names, animated model and vehicle mesh replacements, character replacements, and new placements. |
+| DFF/TXD | Files import validates static pairs, vehicle models and standalone dictionaries. Offline play supports compatible vehicle DFF replacements, static scenery models and texture overrides for paged scenery, named distant models and installed vehicles. Missing, oversized or damaged replacements fall back to installed resources. | Shared dictionaries across folders, old distant records without dictionary names, more animated model classes, character replacements and new placements. |
 | COL, IDE/IPL, IMG and IFP | Offline ZIP packs can replace named collision from COL archives. Existing native readers support selected original world and animation paths. | New collision placements, IDE/IPL and IMG replacement packs, and IFP animation overrides. |
 | Audio and configuration | Original installation has selected audio, handling and environment readers. | Validated per-profile overrides and compatible mod-pack layouts. |
 | Standard server downloads | Build 455 on iPhone 12 Pro joined the owned open.mp 0.3.DL server and visibly switched authored models across worlds 1 → 2 → 1. The Mac native client also exercised eviction under a one-world cache limit. | Larger servers, broader custom resource support and complete profile switching. |
