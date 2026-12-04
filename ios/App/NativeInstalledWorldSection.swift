@@ -347,6 +347,7 @@ final class NativeInstalledWorldSection {
     private let vehicleLoader = DispatchQueue(label: "zgtasa.installed-vehicles", qos: .userInitiated)
     private static let vehicleCacheBudget = 48 << 20
     private let vehicleTextures: VehicleTextureProfile
+    private let personalCollisions: [String: NativeRenderWareCollision.Model]
 
     private struct VehicleTextureProfile {
         let resources: NativePersonalModLibrary.OfflineResources
@@ -407,6 +408,15 @@ final class NativeInstalledWorldSection {
         self.device = device
         let vehicleTextures = VehicleTextureProfile(personalResources)
         self.vehicleTextures = vehicleTextures
+        var collisionOccurrences: [String: Int] = [:]
+        if personalResources.hasCollision {
+            for source in [region] + Array(interiors.values) {
+                for row in source.instances where source.collisions[row.modelID] != nil || source.collisionPages[row.modelID] != nil {
+                    if let name = row.modelName?.lowercased() { collisionOccurrences[name, default: 0] += 1 }
+                }
+            }
+        }
+        personalCollisions = personalResources.collisionModels(occurrences: collisionOccurrences)
         guard let library = device.makeDefaultLibrary() else { throw NativeRenderWareModel.Failure.gpu("missing model shaders") }
         let modelPipelines = try NativeRenderWareModel.Pipelines(device: device, library: library, color: .bgra8Unorm)
         pipelines = modelPipelines
@@ -662,6 +672,7 @@ final class NativeInstalledWorldSection {
         guard let world else { throw NativeRenderWareCollisionWorld.Failure.bridge("local physics world") }
         let collision = try NativeInstalledSectionCollision(world: world, instances: source.instances,
                                                            sourceSlots: source.sourceSlots, collisions: source.collisions, collisionPages: source.collisionPages,
+                                                           overrides: personalCollisions,
                                                            walkingAreas: source.cells.map { ($0.center, $0.radius) },
                                                            usesAuthoredFootprintCoverage: source.hasCompleteExteriorReceipts,
                                                            streamingNear: streaming ? source.cells.first?.center : nil,

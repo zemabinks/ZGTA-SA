@@ -54,9 +54,9 @@ def main():
     assert 'deferExteriorUpload: true' in world_initializer
     assert 'cancellation: operation' in world_initializer
     assert 'personalResources: personalResources' in world_initializer
-    assert 'let usePersonalScenery = installedWorld == .offline' in world_loader
+    assert 'let usePersonalResources = installedWorld == .offline' in world_loader
     assert 'NativePersonalModLibrary.OfflineResources.empty' in world_loader
-    assert 'library.offlineResources()' in block(world_loader, 'if usePersonalScenery {')
+    assert 'library.offlineResources()' in block(world_loader, 'if usePersonalResources {')
     assert world_loader.count('library.offlineResources()') == 1
     assert 'if let scenery = installedSceneryFocus { installedSection?.stream(near: scenery) }' in block(draw, '    func move(forward:')
     assert 'let focus = installedSceneryFocus {' in block(draw, '    func draw(in view: MTKView)')

@@ -833,7 +833,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
               let device = renderer.view.device else { return }
         let operation = NativeISOExtraction.Cancellation()
         let store = NativeResourceStore.shared
-        let usePersonalScenery = installedWorld == .offline
+        let usePersonalResources = installedWorld == .offline
         let updateSounds = updateEngineSoundsFromDisc
         let updateCharacters = updateCharactersFromDisc
         let installsFullWorld = !updateCharacters && !updateSounds
@@ -927,7 +927,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 }
                 progress("Preparing nearby scenery and character models…")
                 var personalResources = NativePersonalModLibrary.OfflineResources.empty
-                if usePersonalScenery {
+                if usePersonalResources {
                     do {
                         let library = NativePersonalModLibrary(root: NativeResourceProfile.current.root(.personalMods))
                         personalResources = try library.offlineResources()

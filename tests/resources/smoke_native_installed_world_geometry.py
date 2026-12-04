@@ -26,6 +26,7 @@ def main():
     parser.add_argument("--paged", action="store_true", help="Exercise the gameplay reader and the same Metal frames with disk-backed models")
     parser.add_argument("--cancel-only", action="store_true", help="Check cancellation on the verified original scene without repeating the streaming replay")
     parser.add_argument("--stock-spawn-jump", action="store_true", help="Exercise walking and takeoff against the original Las Venturas spawn geometry")
+    parser.add_argument("--collision-pack", type=Path, help="Exercise an authored laeroad39 COL overlay on an original placement")
     args = parser.parse_args()
     source = args.receipt_store.resolve(strict=True)
     if not (source / "installed-lae-section-v1.zgta").is_file():
@@ -77,6 +78,8 @@ def main():
             linked.replace(binary)
         flags = [flag for flag, enabled in [("--require-lod", args.require_lod), ("--paged", args.paged),
                                             ("--cancel-only", args.cancel_only), ("--stock-spawn-jump", args.stock_spawn_jump)] if enabled]
+        if args.collision_pack:
+            flags.extend(["--collision-pack", str(args.collision_pack.resolve(strict=True))])
         subprocess.run([str(binary), str(store), *flags], cwd=ROOT, check=True)
 
 

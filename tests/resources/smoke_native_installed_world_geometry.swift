@@ -299,9 +299,52 @@ private struct EncodedFrame {
                     "Ray crossed a gap starting on a circular boundary")
     }
 
+    static func checkCollisionPack(_ region: NativeISORegionInstallation.Region, from url: URL, store: URL) throws {
+        guard let placement = region.instances.first(where: { $0.modelName?.lowercased() == "laeroad39" }) else {
+            throw Failure.check("Requires the installed original LAe road placement")
+        }
+        let id = placement.modelID
+        let mods = NativePersonalModLibrary(root: store.appendingPathComponent("collision-test-mods", isDirectory: true))
+        let package = try mods.install(url)
+        try mods.setOfflineEnabled(true, for: package.id)
+        func floor(_ resources: NativePersonalModLibrary.OfflineResources) throws -> [Float?] {
+            guard let world = SwiftRapierWorld(gravity: .zero) else { throw Failure.check("No Rapier world") }
+            let collision = try NativeInstalledSectionCollision(world: world, instances: [placement], sourceSlots: [0],
+                collisions: region.collisions.filter { $0.key == id }, collisionPages: region.collisionPages.filter { $0.key == id },
+                overrides: resources.collisionModels(occurrences: ["laeroad39": 1]), streamingNear: placement.position)
+            try require(world.step() && collision.activeOccurrences == [0], "The original street occurrence was not admitted")
+            return [-1.0, 0, 1.0].flatMap { x in
+                [-1.0, 0, 1.0].map { y in
+                    collision.floorBelow(placement.position + SIMD3<Float>(Float(x), Float(y), 20), excluding: [])?.point.z
+                }
+            }
+        }
+        let baseline = try floor(.empty)
+        let changed = try floor(mods.offlineResources())
+        try require(zip(changed, baseline).contains { a, b in
+            guard let a, let b else { return false }
+            return abs(a - b) > 0.5
+        }, "The imported COL did not change a real floor query at the original road placement")
+        try mods.setOfflineSafeMode(true)
+        let safe = try floor(mods.offlineResources())
+        try require(safe == baseline, "Safe mode did not restore original collision")
+        try mods.remove(package.id)
+        try mods.setOfflineSafeMode(false)
+        let removed = try floor(mods.offlineResources())
+        try require(removed == baseline, "Removing the COL did not restore original collision")
+        print("PASS original paged road collision replaced with an authored COL in Rapier, and restored by safe mode and removal")
+    }
+
     static func main() throws {
         let store = NativeResourceStore(root: URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true))
         let paging = CommandLine.arguments.contains("--paged")
+        if let index = CommandLine.arguments.firstIndex(of: "--collision-pack"), CommandLine.arguments.indices.contains(index + 1) {
+            guard let region = try NativeISORegionInstallation.loadWalkingCoverage(from: store, pagingGeometry: true) else {
+                throw Failure.check("Requires an installed original region")
+            }
+            try checkCollisionPack(region, from: URL(fileURLWithPath: CommandLine.arguments[index + 1]), store: store.root)
+            return
+        }
         guard let region = try NativeISORegionInstallation.loadWalkingCoverage(from: store, pagingGeometry: paging), region.cells.count >= 3,
               let origin = region.cells.first?.center, let north = region.cells.max(by: { $0.center.y < $1.center.y })?.center,
               let south = region.cells.min(by: { $0.center.y < $1.center.y })?.center else {

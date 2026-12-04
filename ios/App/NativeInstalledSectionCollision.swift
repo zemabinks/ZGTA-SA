@@ -95,6 +95,7 @@ final class NativeInstalledSectionCollision {
 
     init(world: SwiftRapierWorld, instances: [NativeWorldPlacement.Instance], sourceSlots: [Int],
          collisions: [Int: NativeRenderWareCollision.Model], collisionPages: [Int: NativeISORegionInstallation.CollisionPage] = [:],
+         overrides: [String: NativeRenderWareCollision.Model] = [:],
          walkingAreas: [SpawnArea] = [], usesAuthoredFootprintCoverage: Bool = false,
          streamingNear focus: SIMD3<Float>? = nil, acceptsVisualOnlyPlacements: Bool = false) throws {
         let failure = NativeRenderWareCollisionWorld.Failure.invalid("IPL slot or original collision model mismatch")
@@ -111,6 +112,21 @@ final class NativeInstalledSectionCollision {
         walkingAreaSectors = areaSectors
         self.world = world
         self.instances = instances
+        var collisions = collisions
+        var collisionPages = collisionPages
+        if !overrides.isEmpty {
+            var applied: Set<Int> = []
+            for instance in instances where applied.insert(instance.modelID).inserted {
+                let id = instance.modelID
+                guard collisions[id] != nil || collisionPages[id] != nil,
+                      let name = instance.modelName?.lowercased(), let model = overrides[name],
+                      (collisions[id]?.name ?? collisionPages[id]?.name)?.lowercased() == name,
+                      model.name?.lowercased() == name,
+                      model.isAuthoredNonSolid || NativeWorldFootprint.physicalBounds(of: model) != nil else { continue }
+                collisions[id] = model
+                collisionPages.removeValue(forKey: id)
+            }
+        }
         collisionModels = collisions
         self.collisionPages = collisionPages
         owner = try .init(world: world)

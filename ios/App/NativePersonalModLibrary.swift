@@ -26,6 +26,13 @@ final class NativePersonalModLibrary {
         var targetName: String { NativePersonalModLibrary.basename(path) }
     }
 
+    struct CollisionArchive: Codable {
+        let id: UUID
+        let path: String
+        let member: Member
+        let models: [String]
+    }
+
     struct Package: Codable {
         let id: UUID
         let generation: UUID
@@ -34,10 +41,13 @@ final class NativePersonalModLibrary {
         let skippedFiles: Int
         // Existing catalogues predate standalone dictionaries.
         fileprivate var textureOverrides: [TextureOverride]? = nil
+        fileprivate var collisionArchives: [CollisionArchive]? = nil
         var dictionaries: [TextureOverride] { textureOverrides ?? [] }
+        var collisionFiles: [CollisionArchive] { collisionArchives ?? [] }
         var byteCount: Int {
             pairs.reduce(0) { $0 + $1.model.byteCount + $1.dictionary.byteCount }
                 + dictionaries.reduce(0) { $0 + $1.dictionary.byteCount }
+                + collisionFiles.reduce(0) { $0 + $1.member.byteCount }
         }
     }
 
@@ -70,16 +80,50 @@ final class NativePersonalModLibrary {
         }
     }
 
+    struct CollisionSource {
+        fileprivate let folder: URL
+        fileprivate let archive: CollisionArchive
+        fileprivate let priority: Int
+
+        private func models() throws -> [String: NativeRenderWareCollision.Model] {
+            try NativePersonalModLibrary.checkFolder(folder)
+            let bytes = try NativePersonalModLibrary.readMember(archive.member,
+                at: NativePersonalModLibrary.memberURL(archive.id, "col", in: folder))
+            let models = try NativePersonalModLibrary.readCollision(bytes)
+            guard Set(models.keys) == Set(archive.models) else { throw Failure.damaged }
+            return models
+        }
+
+        fileprivate func admittedModels(_ selected: [String],
+                                         occurrences: [String: Int], budget: inout Int)
+            -> [String: NativeRenderWareCollision.Model] {
+            guard let decoded = try? models() else { return [:] }
+            var admitted: [String: NativeRenderWareCollision.Model] = [:]
+            for name in selected.sorted() {
+                guard let model = decoded[name], let count = occurrences[name] else { continue }
+                let unitCost = max(1, model.boxes.count + model.spheres.count + model.mesh.vertices.count + model.mesh.faces.count)
+                guard count > 0, count <= budget / unitCost else { continue }
+                let cost = count * unitCost
+                budget -= cost
+                admitted[name] = model
+            }
+            return admitted
+        }
+    }
+
     struct OfflineResources {
         private let models: [String: ModelSource]
         private let textures: [String: TextureSource]
+        private let collision: [String: CollisionSource]
         let conflicts: Set<String>
 
-        static let empty = OfflineResources(models: [:], textures: [:], conflicts: [])
+        static let empty = OfflineResources(models: [:], textures: [:], collision: [:], conflicts: [])
 
-        fileprivate init(models: [String: ModelSource], textures: [String: TextureSource], conflicts: Set<String>) {
+        fileprivate init(models: [String: ModelSource], textures: [String: TextureSource],
+                         collision: [String: CollisionSource], conflicts: Set<String>) {
             self.models = models
             self.textures = textures
+            self.collision = collision
             self.conflicts = conflicts
         }
 
@@ -87,6 +131,24 @@ final class NativePersonalModLibrary {
         func textureSource(for path: String) -> TextureSource? { textures[NativePersonalModLibrary.basename(path)] }
         var hasModels: Bool { !models.isEmpty }
         var hasTextures: Bool { !textures.isEmpty }
+        var hasCollision: Bool { !collision.isEmpty }
+
+        func collisionModels(occurrences: [String: Int]) -> [String: NativeRenderWareCollision.Model] {
+            let selected = collision.filter { occurrences[$0.key] != nil }.sorted {
+                ($0.value.priority, $0.key) < ($1.value.priority, $1.key)
+            }
+            let namesByArchive = Dictionary(grouping: selected, by: { $0.value.archive.id })
+            var budget = 200_000
+            var models: [String: NativeRenderWareCollision.Model] = [:]
+            for entry in selected {
+                guard budget > 0 else { break }
+                let source = entry.value
+                guard let group = namesByArchive[source.archive.id], group.first?.key == entry.key else { continue }
+                let admitted = source.admittedModels(group.map(\.key), occurrences: occurrences, budget: &budget)
+                models.merge(admitted) { first, _ in first }
+            }
+            return models
+        }
     }
 
     enum Failure: LocalizedError {
@@ -94,7 +156,7 @@ final class NativePersonalModLibrary {
 
         var errorDescription: String? {
             switch self {
-            case .noPairs: return "Include a TXD, or a static DFF with its same-named TXD in the same folder."
+            case .noPairs: return "Include a TXD, a COL archive, or a static DFF with its same-named TXD in the same folder."
             case .missingPackage: return "That package is no longer installed."
             case .damaged: return "The mod library could not verify an installed file or its catalogue."
             case .libraryLimit: return "This import exceeds the mod library’s package or storage limit."
@@ -179,8 +241,9 @@ final class NativePersonalModLibrary {
         let packages = Dictionary(uniqueKeysWithValues: catalogue.packages.map { ($0.id, $0) })
         var models: [String: ModelSource] = [:]
         var textures: [String: TextureSource] = [:]
+        var collision: [String: CollisionSource] = [:]
         var conflicts: Set<String> = []
-        for id in profile.priority {
+        for (priority, id) in profile.priority.enumerated() {
             guard let package = packages[id] else { continue }
             for (name, pairs) in Dictionary(grouping: package.pairs, by: \.targetName) where !name.isEmpty {
                 guard pairs.count == 1, models[name] == nil else {
@@ -196,8 +259,16 @@ final class NativePersonalModLibrary {
                 }
                 textures[name] = TextureSource(folder: folder(package.generation), resource: dictionaries[0])
             }
+            let collisionEntries = package.collisionFiles.flatMap { file in file.models.map { (name: $0, file: file) } }
+            for (name, files) in Dictionary(grouping: collisionEntries, by: \.name) {
+                guard files.count == 1, collision[name] == nil else {
+                    conflicts.insert(name + ".col")
+                    continue
+                }
+                collision[name] = CollisionSource(folder: folder(package.generation), archive: files[0].file, priority: priority)
+            }
         }
-        return OfflineResources(models: models, textures: textures, conflicts: conflicts)
+        return OfflineResources(models: models, textures: textures, collision: collision, conflicts: conflicts)
     }
 
     @discardableResult
@@ -223,10 +294,11 @@ final class NativePersonalModLibrary {
             $0.path.hasSuffix(".txd") && !Self.basename($0.path).isEmpty && !pairedTXDs.contains($0.path)
         }
             .sorted { $0.path < $1.path }
-        let resourceCount = pairs.count + dictionaries.count
+        let collisionFiles = candidates.filter { $0.path.hasSuffix(".col") }.sorted { $0.path < $1.path }
+        let resourceCount = pairs.count + dictionaries.count + collisionFiles.count
         guard resourceCount > 0 else { throw Failure.noPairs }
         guard resourceCount <= Self.maximumPairs else { throw Failure.libraryLimit }
-        let total = pairs.reduce(0) { $0 + $1.0.size + $1.1.size } + dictionaries.reduce(0) { $0 + $1.size }
+        let total = pairs.reduce(0) { $0 + $1.0.size + $1.1.size } + (dictionaries + collisionFiles).reduce(0) { $0 + $1.size }
         let remaining = Self.maximumLibraryBytes - catalogue.packages.reduce(0) { $0 + $1.byteCount } + (old?.byteCount ?? 0)
         guard total <= remaining else { throw Failure.libraryLimit }
 
@@ -261,11 +333,25 @@ final class NativePersonalModLibrary {
             textureRecords.append(resource)
             progress(pairs.count + index + 1, resourceCount)
         }
+        var collisionRecords: [CollisionArchive] = []
+        for (index, entry) in collisionFiles.enumerated() {
+            if isCancelled() { throw Failure.cancelled }
+            guard entry.size <= Self.collisionFileLimit else { throw Failure.libraryLimit }
+            let data = try zip.contents(of: entry)
+            let models: [String]
+            do { models = try Self.readCollision(data).keys.sorted() }
+            catch { throw Failure.incompatible(entry.path, String(describing: error)) }
+            let record = CollisionArchive(id: UUID(), path: entry.path, member: Self.record(data), models: models)
+            try data.write(to: Self.memberURL(record.id, "col", in: folder), options: .withoutOverwriting)
+            collisionRecords.append(record)
+            progress(pairs.count + dictionaries.count + index + 1, resourceCount)
+        }
         if isCancelled() { throw Failure.cancelled }
         let name = String(source.deletingPathExtension().lastPathComponent.prefix(160))
         let package = Package(id: id ?? UUID(), generation: generation, name: name, pairs: records,
-                              skippedFiles: candidates.count - pairs.count * 2 - dictionaries.count,
-                              textureOverrides: textureRecords.isEmpty ? nil : textureRecords)
+                              skippedFiles: candidates.count - pairs.count - resourceCount,
+                              textureOverrides: textureRecords.isEmpty ? nil : textureRecords,
+                              collisionArchives: collisionRecords.isEmpty ? nil : collisionRecords)
         if let oldIndex { catalogue.packages[oldIndex] = package }
         else { catalogue.packages.append(package) }
         try write(catalogue)
@@ -304,6 +390,27 @@ final class NativePersonalModLibrary {
             throw NativeRenderWareModel.Failure.unsupported("the texture dictionary requires textures that cannot be loaded")
         }
         return Dictionary(uniqueKeysWithValues: dictionary.textures.map { ($0.lookupName, $0) })
+    }
+
+    private static let collisionFileLimit = 8 * 1024 * 1024
+    private static let collisionModelLimit = 512
+
+    private static func readCollision(_ bytes: Data) throws -> [String: NativeRenderWareCollision.Model] {
+        var limits = NativeRenderWareCollision.Limits()
+        limits.fileBytes = collisionFileLimit
+        limits.models = collisionModelLimit
+        limits.totalPrimitives = 100_000
+        limits.totalVertices = 100_000
+        let models = try NativeRenderWareCollision.decode(bytes, limits: limits)
+        var named: [String: NativeRenderWareCollision.Model] = [:]
+        for model in models {
+            guard let name = model.name?.lowercased(), !name.isEmpty, model.hasCollisionVolumes || model.isAuthoredNonSolid,
+                  named.updateValue(model, forKey: name) == nil else {
+                throw NativeRenderWareCollision.Failure.malformed("ambiguous or empty collision replacement")
+            }
+        }
+        guard !named.isEmpty else { throw NativeRenderWareCollision.Failure.malformed("empty collision archive") }
+        return named
     }
 
     private static func checkFolder(_ folder: URL) throws {
@@ -388,15 +495,22 @@ final class NativePersonalModLibrary {
                   priority.isSubset(of: Set(catalogue.packages.map(\.id))) else { throw Failure.damaged }
         }
         for package in catalogue.packages {
-            let ids = package.pairs.map(\.id) + package.dictionaries.map(\.id)
-            let paths = package.pairs.map(\.path) + package.dictionaries.map(\.path)
+            let ids = package.pairs.map(\.id) + package.dictionaries.map(\.id) + package.collisionFiles.map(\.id)
+            let paths = package.pairs.map(\.path) + package.dictionaries.map(\.path) + package.collisionFiles.map(\.path)
             guard (1...Self.maximumPairs).contains(ids.count), package.name.count <= 160,
                   (0...4096).contains(package.skippedFiles),
                   Set(ids).count == ids.count, Set(paths).count == paths.count,
                   paths.allSatisfy({ $0.utf8.count <= 4096 }),
                   package.pairs.allSatisfy({ $0.path.hasSuffix(".dff") }),
-                  package.dictionaries.allSatisfy({ $0.path.hasSuffix(".txd") && !$0.targetName.isEmpty }) else { throw Failure.damaged }
-            let members = package.pairs.flatMap { [$0.model, $0.dictionary] } + package.dictionaries.map(\.dictionary)
+                  package.dictionaries.allSatisfy({ $0.path.hasSuffix(".txd") && !$0.targetName.isEmpty }),
+                  package.collisionFiles.allSatisfy({ file in
+                      file.path.hasSuffix(".col") && file.member.byteCount <= Self.collisionFileLimit &&
+                          (1...Self.collisionModelLimit).contains(file.models.count) &&
+                          Set(file.models).count == file.models.count &&
+                          file.models.allSatisfy { (1...24).contains($0.utf8.count) && $0 == $0.lowercased() }
+                  }) else { throw Failure.damaged }
+            let members = package.pairs.flatMap { [$0.model, $0.dictionary] }
+                + package.dictionaries.map(\.dictionary) + package.collisionFiles.map(\.member)
             guard members.allSatisfy({ (1...NativeModZIP.maximumMemberSize).contains($0.byteCount) && $0.sha256.count == 32 })
             else { throw Failure.damaged }
         }

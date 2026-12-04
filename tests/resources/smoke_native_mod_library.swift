@@ -150,5 +150,43 @@ import Metal
         let removedTexture = try texturePixel(textureLayer())
         precondition(removedTexture == nil)
         print("PASS verified ZIP model and texture import, priority, safe mode, texture alpha and transactional removal")
+
+        let collision = try library.install(archive("Collision Pack"))
+        precondition(collision.collisionFiles.count == 1 && collision.collisionFiles[0].models == ["marker", "other"])
+        let collisionDisabled = try textureLayer()
+        precondition(!collisionDisabled.hasCollision)
+        try library.setOfflineEnabled(true, for: collision.id)
+        func markerHeight(occurrences: Int = 1) throws -> Float? {
+            try textureLayer().collisionModels(occurrences: ["marker": occurrences])["marker"]?.boxes.first?.maximum.z
+        }
+        let initialHeight = try markerHeight()
+        let overBudget = try markerHeight(occurrences: Int.max)
+        precondition(initialHeight == 2 && overBudget == nil)
+        do {
+            try library.install(archive("Duplicate Collision"), replacing: collision.id)
+            fatalError("Ambiguous names replaced the collision archive")
+        } catch NativePersonalModLibrary.Failure.incompatible {}
+        let afterInvalidCollision = try markerHeight()
+        precondition(afterInvalidCollision == 2)
+        let competingCollision = try library.install(archive("Collision Update"))
+        try library.setOfflineEnabled(true, for: competingCollision.id)
+        let ordered = try textureLayer()
+        precondition(ordered.conflicts == ["marker.col", "other.col"])
+        let stillFirst = try markerHeight()
+        precondition(stillFirst == 2)
+        try library.moveToHighestOfflinePriority(competingCollision.id)
+        let higher = try markerHeight()
+        precondition(higher == 3)
+        try library.setOfflineSafeMode(true)
+        let safeHeight = try markerHeight()
+        precondition(safeHeight == nil)
+        try library.setOfflineSafeMode(false)
+        try library.remove(competingCollision.id)
+        let restoredHeight = try markerHeight()
+        precondition(restoredHeight == 2)
+        try library.remove(collision.id)
+        let removedHeight = try markerHeight()
+        precondition(removedHeight == nil)
+        print("PASS named COL ZIP import, duplicate rejection, physics budget, priority, safe mode and removal")
     }
 }

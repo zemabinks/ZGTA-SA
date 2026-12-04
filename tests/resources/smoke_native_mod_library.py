@@ -35,6 +35,13 @@ class SequentialOutput(io.BytesIO):
         raise io.UnsupportedOperation("sequential ZIP output")
 
 
+def collision(name, top):
+    wall = pack('10f', 6, 0, 0, 0, -2, -2, -1, 2, 2, top)
+    wall += pack('III6f', 0, 0, 1, -2, -2, -1, 2, 2, top) + bytes([4, 0, 0, 255])
+    wall += pack('II', 0, 0)
+    return pack('4sI22sH', b'COLL', len(wall) + 24, name, 42) + wall
+
+
 def fixtures(folder):
     texture_name = "teal_grid"
     mesh = model(texture_name.encode())
@@ -61,6 +68,11 @@ def fixtures(folder):
         archive.writestr("ModLoader/Scenery/Extra.TXD", txd([native(texture_name.upper(), 21, 2, 2, [alpha])]))
     with zipfile.ZipFile(folder / "Malformed Texture.zip", "w") as archive:
         archive.writestr("extra.txd", b"invalid")
+    for label, top in [("Collision Pack", 2), ("Collision Update", 3)]:
+        with zipfile.ZipFile(folder / (label + ".zip"), "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("ModLoader/Scenery/shared.COL", collision(b"marker", top) + collision(b"other", 1))
+    with zipfile.ZipFile(folder / "Duplicate Collision.zip", "w") as archive:
+        archive.writestr("shared.col", collision(b"marker", 2) + collision(b"MARKER", 3))
     with zipfile.ZipFile(folder / "Stored.zip", "w", zipfile.ZIP_STORED) as archive:
         archive.writestr("models/marker.dff", mesh)
         archive.writestr("models/marker.txd", texture)
@@ -80,7 +92,8 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     fixtures(args.out)
     app = ROOT / "ios/App"
-    source_names = ['NativeModZIP', 'NativePersonalModLibrary', 'NativeRenderWareDFF', 'NativeRenderWareTXD', 'NativeRenderWareModel']
+    source_names = ['NativeModZIP', 'NativePersonalModLibrary', 'NativeRenderWareDFF', 'NativeRenderWareTXD',
+                    'NativeRenderWareModel', 'NativeRenderWareCollision']
     binary = args.out / "test-mod-library"
     subprocess.run(["xcrun", "swiftc", "-j", "1", "-swift-version", "5", "-module-cache-path", str(args.out / "modules"),
                     *[str(app / (name + ".swift")) for name in source_names],
