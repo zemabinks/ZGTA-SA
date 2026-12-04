@@ -56,10 +56,18 @@ enum NativeISOAvatarInstallation {
         let modelID: Int
         let modelName: String
         let plan: NativeRenderWarePedModel.Plan
-        let library: NativeSkeletalAnimationLibrary
+        var library: NativeSkeletalAnimationLibrary
         let locomotion: Locomotion
         var peers: [Int: Avatar] = [:]
         var playerIssue: String?
+
+        func withAnimationLibrary(_ effective: NativeSkeletalAnimationLibrary) -> Avatar {
+            guard library !== effective else { return self }
+            var copy = self
+            copy.library = effective
+            copy.peers = peers.mapValues { $0.withAnimationLibrary(effective) }
+            return copy
+        }
     }
     private struct Peer: Codable {
         let id: Int

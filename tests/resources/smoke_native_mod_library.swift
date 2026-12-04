@@ -294,5 +294,54 @@ import Metal
         try library.remove(handling.id)
         precondition(try! acceleration() == nil)
         print("PASS verified handling.cfg import, malformed and duplicate rejection, per-identifier priority and safe mode")
+
+        try testAnimations(fixtures: fixtures, root: root, library: library)
+    }
+
+    static func testAnimations(fixtures: URL, root: URL, library: NativePersonalModLibrary) throws {
+        func archive(_ name: String) -> URL { fixtures.appendingPathComponent(name + ".zip") }
+        let baseIFP = try Data(contentsOf: fixtures.appendingPathComponent("base.ifp"))
+        let original = try NativeIFPAnimation.convert(baseIFP, selecting: nil)
+        let base = NativeSkeletalAnimationLibrary(data: original.clp1)!
+        func effectiveAnimations() throws -> NativeSkeletalAnimationLibrary {
+            let reopened = NativePersonalModLibrary(root: root)
+            return try reopened.offlineResources().animationLibrary(over: base)
+        }
+        for rejected in ["Animation Wrong Block", "Animation Corrupt"] {
+            do {
+                _ = try library.install(archive(rejected))
+                fatalError("Accepted an invalid animation archive")
+            } catch NativePersonalModLibrary.Failure.incompatible {}
+        }
+        let animations = try library.install(archive("Animation Pack"))
+        precondition(animations.animations.first?.clips == ["run_civi", "unknown", "walk_civi"])
+        precondition(try! effectiveAnimations() === base)
+        try library.setOfflineEnabled(true, for: animations.id)
+        let first = try effectiveAnimations()
+        precondition(first.duration(of: "run_civi") == 1.5 && first.duration(of: "ped/walk_civi") == 2)
+        precondition(first.duration(of: "idle_stance") == 1 && !first.contains("ped/unknown"))
+        precondition(base.duration(of: "run_civi") == 1)
+        precondition(first.travel("run_civi", at: 1.5).y == 1)
+
+        let animationUpdate = try library.install(archive("Animation Update"))
+        let wrongRig = try library.install(archive("Animation Wrong Rig"))
+        let ambiguous = try library.install(archive("Animation Ambiguous"))
+        for package in [animationUpdate, wrongRig, ambiguous] {
+            try library.setOfflineEnabled(true, for: package.id)
+            try library.moveToHighestOfflinePriority(package.id)
+        }
+        let combined = try effectiveAnimations()
+        precondition(combined.duration(of: "run_civi") == 2 && combined.duration(of: "walk_civi") == 2)
+        precondition(try! library.overview().conflicts.contains("ped/run_civi.ifp"))
+        try library.setOfflineSafeMode(true)
+        precondition(try! effectiveAnimations() === base)
+        try library.setOfflineSafeMode(false)
+        try library.remove(animationUpdate.id)
+        precondition(try! effectiveAnimations().duration(of: "run_civi") == 1.5)
+        try library.remove(animations.id)
+        precondition(try! effectiveAnimations() === base)
+        try library.remove(wrongRig.id)
+        try library.remove(ambiguous.id)
+        print("PASS personal ANP3 animation overlay, sampling, priority, rig checks and safe mode")
     }
 }

@@ -49,6 +49,13 @@ pedestrian's identity and animation group. Resident and streamed pedestrians
 use the same override. The installed model is used if the replacement cannot
 be loaded. CJ's component-based clothing system uses a separate resource format.
 
+For character animation replacements, include a PC ANP3 IFP named after its
+original block, such as `ped.ifp`. A partial block can replace individual
+clips. Each replacement must match the installed clip's animated bone IDs and
+translation track layout. The game uses the first compatible clip in offline
+priority order, then the original clip if no replacement fits. Safe Mode
+restores the original animations for the next offline session.
+
 Pair a compatible handheld weapon DFF with a same-named TXD to replace its
 installed model in offline play. The held model and world pickup use the same
 replacement. An embedded muzzle flash is rendered only when firing. Inventory,
@@ -68,7 +75,7 @@ keeping the saved order. Multiplayer uses its own resource pipeline.
 | Area | Current boundary | Remaining |
 | --- | --- | --- |
 | DFF/TXD | Files import validates static pairs, vehicle models, skinned pedestrian pairs and standalone dictionaries. Offline play supports compatible replacement pedestrian, vehicle and handheld weapon models, static scenery models and texture overrides for paged scenery, named distant models and installed vehicles. Missing, oversized or damaged replacements fall back to installed resources. | Shared dictionaries across folders, older distant records without dictionary names, composite CJ components, additional animated model classes and new placements. |
-| COL, IDE/IPL, IMG and IFP | Offline ZIP packs can replace named collision from COL archives. Existing native readers support selected original world and animation paths. | New collision placements, IDE/IPL and IMG replacement packs, and IFP animation overrides. |
+| COL, IDE/IPL, IMG and IFP | Offline ZIP packs can replace named collision and compatible PC ANP3 character animation clips. Existing native readers support selected original world and animation paths. | New collision placements, IDE/IPL and IMG replacement packs, and other IFP formats. |
 | Audio and configuration | Offline ZIP packs can override supported base `handling.cfg` rows. The original installation provides selected audio and environment readers. | Class-specific handling overrides and per-profile audio and environment configuration. |
 | Standard server downloads | Build 455 on iPhone 12 Pro joined the owned open.mp 0.3.DL server and visibly switched authored models across worlds 1 → 2 → 1. The Mac native client also exercised eviction under a one-world cache limit. | Larger servers, broader custom resource support and complete profile switching. |
 | Independent server scenery | Build 457 on iPhone 12 Pro joined an access-code-protected room using its installed map. Both authored props rendered on two separate launches. The first downloaded two DFFs and one shared TXD. The second authenticated and checked the current manifest with zero asset downloads. The Mac native client also verified single-file corruption recovery and incremental downloads. The production browser route authenticated, verified and visibly rendered the same two textured props. See [hosting instructions](../../HOSTING.md#sharing-decorative-scenery-on-the-independent-server). | The compatible browser renderer uses a bounded static subset and a page-session cache. Persistent browser caching, wider format coverage and other resource families remain open. |

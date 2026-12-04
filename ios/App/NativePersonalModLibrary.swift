@@ -49,6 +49,14 @@ final class NativePersonalModLibrary {
         let identifiers: [String]
     }
 
+    struct AnimationFile: Codable {
+        let id: UUID
+        let path: String
+        let member: Member
+        let clips: [String]
+        var group: String { NativePersonalModLibrary.basename(path) }
+    }
+
     struct Package: Codable {
         let id: UUID
         let generation: UUID
@@ -61,17 +69,19 @@ final class NativePersonalModLibrary {
         fileprivate var vehicleModels: [VehicleModel]? = nil
         fileprivate var handlingFiles: [HandlingFile]? = nil
         fileprivate var pedestrianModels: [Pair]? = nil
+        fileprivate var animationFiles: [AnimationFile]? = nil
         var dictionaries: [TextureOverride] { textureOverrides ?? [] }
         var collisionFiles: [CollisionArchive] { collisionArchives ?? [] }
         var vehicles: [VehicleModel] { vehicleModels ?? [] }
         var handling: [HandlingFile] { handlingFiles ?? [] }
         var pedestrians: [Pair] { pedestrianModels ?? [] }
+        var animations: [AnimationFile] { animationFiles ?? [] }
         var byteCount: Int {
-            (pairs + pedestrians).reduce(0) { $0 + $1.model.byteCount + $1.dictionary.byteCount }
-                + dictionaries.reduce(0) { $0 + $1.dictionary.byteCount }
-                + collisionFiles.reduce(0) { $0 + $1.member.byteCount }
-                + vehicles.reduce(0) { $0 + $1.model.byteCount + ($1.dictionary?.byteCount ?? 0) }
-                + handling.reduce(0) { $0 + $1.member.byteCount }
+            let pairBytes = (pairs + pedestrians).reduce(0) { $0 + $1.model.byteCount + $1.dictionary.byteCount }
+            let vehicleBytes = vehicles.reduce(0) { $0 + $1.model.byteCount + ($1.dictionary?.byteCount ?? 0) }
+            let standalone = dictionaries.map(\.dictionary) + collisionFiles.map(\.member)
+                + handling.map(\.member) + animations.map(\.member)
+            return pairBytes + vehicleBytes + standalone.reduce(0) { $0 + $1.byteCount }
         }
     }
 
@@ -200,6 +210,22 @@ final class NativePersonalModLibrary {
         }
     }
 
+    fileprivate struct AnimationSource {
+        fileprivate let folder: URL
+        fileprivate let file: AnimationFile
+        let clips: Set<String>
+        var group: String { file.group }
+
+        func convert(selecting names: Set<String>, budget: Int,
+                     cancellation: NativeISOExtraction.Cancellation?) throws -> Data {
+            try NativePersonalModLibrary.checkFolder(folder)
+            let bytes = try NativePersonalModLibrary.readMember(file.member,
+                at: NativePersonalModLibrary.memberURL(file.id, "ifp", in: folder))
+            return try NativeIFPAnimation.personalBlock(bytes, group: group, selecting: names,
+                maximumConvertedBytes: budget, cancellation: cancellation).clp1
+        }
+    }
+
     struct OfflineResources {
         private let models: [String: ModelSource]
         private let textures: [String: TextureSource]
@@ -207,21 +233,23 @@ final class NativePersonalModLibrary {
         private let vehicles: [String: VehicleSource]
         private let pedestrians: [String: ModelSource]
         private let handling: [String: HandlingSource]
+        private let animations: [AnimationSource]
         let conflicts: Set<String>
 
         static let empty = OfflineResources(models: [:], textures: [:], collision: [:], vehicles: [:],
-                                            pedestrians: [:], handling: [:], conflicts: [])
+                                            pedestrians: [:], handling: [:], animations: [], conflicts: [])
 
         fileprivate init(models: [String: ModelSource], textures: [String: TextureSource],
                          collision: [String: CollisionSource], vehicles: [String: VehicleSource],
                          pedestrians: [String: ModelSource],
-                         handling: [String: HandlingSource], conflicts: Set<String>) {
+                         handling: [String: HandlingSource], animations: [AnimationSource], conflicts: Set<String>) {
             self.models = models
             self.textures = textures
             self.collision = collision
             self.vehicles = vehicles
             self.pedestrians = pedestrians
             self.handling = handling
+            self.animations = animations
             self.conflicts = conflicts
         }
 
@@ -240,6 +268,25 @@ final class NativePersonalModLibrary {
                 for entry in entries { result[entry.key] = rows[entry.key] }
             }
             return result
+        }
+
+        func animationLibrary(over base: NativeSkeletalAnimationLibrary,
+                              cancellation: NativeISOExtraction.Cancellation? = nil) throws -> NativeSkeletalAnimationLibrary {
+            guard !animations.isEmpty else { return base }
+            let installed = Set(base.clipNames)
+            var budget = NativeIFPAnimation.personalByteLimit
+            var libraries: [NativeSkeletalAnimationLibrary] = []
+            for source in animations {
+                try cancellation?.check()
+                let names = source.clips.filter { installed.contains(source.group + "/" + $0) }
+                guard !names.isEmpty,
+                      let data = try? source.convert(selecting: names, budget: budget, cancellation: cancellation),
+                      let library = NativeSkeletalAnimationLibrary(data: data, requiresPedestrianRoot: false) else { continue }
+                libraries.append(library)
+                budget -= data.count
+            }
+            try cancellation?.check()
+            return base.applyingCompatibleReplacements(libraries)
         }
 
         func collisionModels(occurrences: [String: Int]) -> [String: NativeRenderWareCollision.Model] {
@@ -265,7 +312,7 @@ final class NativePersonalModLibrary {
 
         var errorDescription: String? {
             switch self {
-            case .noPairs: return "Include a vehicle DFF, a DFF/TXD pair, a standalone TXD, a COL archive, or handling.cfg."
+            case .noPairs: return "Include a vehicle DFF, a DFF/TXD pair, a standalone TXD, a COL archive, a PC ANP3 IFP, or handling.cfg."
             case .missingPackage: return "That package is no longer installed."
             case .damaged: return "The mod library could not verify an installed file or its catalogue."
             case .libraryLimit: return "This import exceeds the mod library’s package or storage limit."
@@ -354,6 +401,8 @@ final class NativePersonalModLibrary {
         var vehicles: [String: VehicleSource] = [:]
         var pedestrians: [String: ModelSource] = [:]
         var handling: [String: HandlingSource] = [:]
+        var animations: [AnimationSource] = []
+        var priorAnimationNames: Set<String> = []
         var conflicts: Set<String> = []
         for (priority, id) in profile.priority.enumerated() {
             guard let package = packages[id] else { continue }
@@ -401,9 +450,21 @@ final class NativePersonalModLibrary {
                 }
                 handling[name] = HandlingSource(folder: folder(package.generation), file: files[0].file)
             }
+            let names = package.animations.flatMap { file in file.clips.map { file.group + "/" + $0 } }
+            let counts = Dictionary(grouping: names, by: { $0 }).mapValues(\.count)
+            for file in package.animations {
+                let selected = file.clips.filter { clip in
+                    let name = file.group + "/" + clip
+                    if priorAnimationNames.contains(name) || counts[name] != 1 { conflicts.insert(name + ".ifp") }
+                    return counts[name] == 1
+                }
+                guard !selected.isEmpty else { continue }
+                animations.append(AnimationSource(folder: folder(package.generation), file: file, clips: Set(selected)))
+                priorAnimationNames.formUnion(selected.map { file.group + "/" + $0 })
+            }
         }
         return OfflineResources(models: models, textures: textures, collision: collision, vehicles: vehicles,
-                                pedestrians: pedestrians, handling: handling, conflicts: conflicts)
+                                pedestrians: pedestrians, handling: handling, animations: animations, conflicts: conflicts)
     }
 
     @discardableResult
@@ -430,11 +491,12 @@ final class NativePersonalModLibrary {
             .sorted { $0.path < $1.path }
         let collisionFiles = candidates.filter { $0.path.hasSuffix(".col") }.sorted { $0.path < $1.path }
         let handlingFiles = candidates.filter { $0.path.split(separator: "/").last == "handling.cfg" }.sorted { $0.path < $1.path }
-        let resourceCount = clumps.count + dictionaries.count + collisionFiles.count + handlingFiles.count
+        let animationFiles = candidates.filter { $0.path.hasSuffix(".ifp") }.sorted { $0.path < $1.path }
+        let resourceCount = clumps.count + dictionaries.count + collisionFiles.count + handlingFiles.count + animationFiles.count
         guard resourceCount > 0 else { throw Failure.noPairs }
         guard resourceCount <= Self.maximumPairs else { throw Failure.libraryLimit }
         let total = clumps.reduce(0) { $0 + $1.model.size + ($1.dictionary?.size ?? 0) }
-            + (dictionaries + collisionFiles + handlingFiles).reduce(0) { $0 + $1.size }
+            + (dictionaries + collisionFiles + handlingFiles + animationFiles).reduce(0) { $0 + $1.size }
         let remaining = Self.maximumLibraryBytes - catalogue.packages.reduce(0) { $0 + $1.byteCount } + (old?.byteCount ?? 0)
         guard total <= remaining else { throw Failure.libraryLimit }
 
@@ -521,9 +583,23 @@ final class NativePersonalModLibrary {
             handlingRecords.append(record)
             progress(clumps.count + dictionaries.count + collisionFiles.count + index + 1, resourceCount)
         }
+        var animationRecords: [AnimationFile] = []
+        for (index, entry) in animationFiles.enumerated() {
+            if isCancelled() { throw Failure.cancelled }
+            guard entry.size <= NativeIFPAnimation.personalByteLimit else { throw Failure.libraryLimit }
+            let data = try zip.contents(of: entry)
+            let converted: NativeIFPAnimation.Converted
+            do { converted = try NativeIFPAnimation.personalBlock(data, group: Self.basename(entry.path)) }
+            catch { throw Failure.incompatible(entry.path, error.localizedDescription) }
+            let record = AnimationFile(id: UUID(), path: entry.path, member: Self.record(data),
+                                       clips: converted.clips.sorted())
+            try data.write(to: Self.memberURL(record.id, "ifp", in: folder), options: .withoutOverwriting)
+            animationRecords.append(record)
+            progress(resourceCount - animationFiles.count + index + 1, resourceCount)
+        }
         if isCancelled() { throw Failure.cancelled }
         let installedFiles = (records.count + pedestrianRecords.count) * 2 + vehicleRecords.reduce(0) { $0 + ($1.dictionary == nil ? 1 : 2) }
-            + textureRecords.count + collisionRecords.count + handlingRecords.count
+            + textureRecords.count + collisionRecords.count + handlingRecords.count + animationRecords.count
         guard installedFiles > 0 else { throw Failure.noPairs }
         let name = String(source.deletingPathExtension().lastPathComponent.prefix(160))
         let package = Package(id: id ?? UUID(), generation: generation, name: name, pairs: records,
@@ -532,7 +608,8 @@ final class NativePersonalModLibrary {
                               collisionArchives: collisionRecords.isEmpty ? nil : collisionRecords,
                               vehicleModels: vehicleRecords.isEmpty ? nil : vehicleRecords,
                               handlingFiles: handlingRecords.isEmpty ? nil : handlingRecords,
-                              pedestrianModels: pedestrianRecords.isEmpty ? nil : pedestrianRecords)
+                              pedestrianModels: pedestrianRecords.isEmpty ? nil : pedestrianRecords,
+                              animationFiles: animationRecords.isEmpty ? nil : animationRecords)
         if let oldIndex { catalogue.packages[oldIndex] = package }
         else { catalogue.packages.append(package) }
         try write(catalogue)
@@ -699,9 +776,9 @@ final class NativePersonalModLibrary {
         for package in catalogue.packages {
             let pairs = package.pairs + package.pedestrians
             let ids = pairs.map(\.id) + package.dictionaries.map(\.id) + package.collisionFiles.map(\.id)
-                + package.vehicles.map(\.id) + package.handling.map(\.id)
+                + package.vehicles.map(\.id) + package.handling.map(\.id) + package.animations.map(\.id)
             let paths = pairs.map(\.path) + package.dictionaries.map(\.path) + package.collisionFiles.map(\.path)
-                + package.vehicles.map(\.path) + package.handling.map(\.path)
+                + package.vehicles.map(\.path) + package.handling.map(\.path) + package.animations.map(\.path)
             guard (1...Self.maximumPairs).contains(ids.count), package.name.count <= 160,
                   (0...4096).contains(package.skippedFiles),
                   Set(ids).count == ids.count, Set(paths).count == paths.count,
@@ -709,6 +786,12 @@ final class NativePersonalModLibrary {
                   pairs.allSatisfy({ $0.path.hasSuffix(".dff") && !$0.targetName.isEmpty }),
                   package.vehicles.allSatisfy({ $0.path.hasSuffix(".dff") && !$0.targetName.isEmpty }),
                   package.dictionaries.allSatisfy({ $0.path.hasSuffix(".txd") && !$0.targetName.isEmpty }),
+                  package.animations.allSatisfy({ file in
+                      file.path.hasSuffix(".ifp") && NativeIFPAnimation.isPersonalName(file.group) &&
+                          file.member.byteCount <= NativeIFPAnimation.personalByteLimit &&
+                          (1...4096).contains(file.clips.count) && Set(file.clips).count == file.clips.count &&
+                          file.clips.allSatisfy(NativeIFPAnimation.isPersonalName)
+                  }),
                   package.handling.allSatisfy({ file in
                       file.path.split(separator: "/").last == "handling.cfg" &&
                           file.member.byteCount <= NativeOriginalVehicleHandling.personalFileLimit &&
@@ -729,6 +812,7 @@ final class NativePersonalModLibrary {
                 if let dictionary = vehicle.dictionary { members.append(dictionary) }
             }
             members.append(contentsOf: package.handling.map(\.member))
+            members.append(contentsOf: package.animations.map(\.member))
             guard members.allSatisfy({ (1...NativeModZIP.maximumMemberSize).contains($0.byteCount) && $0.sha256.count == 32 })
             else { throw Failure.damaged }
         }

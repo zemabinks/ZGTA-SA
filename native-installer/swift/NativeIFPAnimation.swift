@@ -99,11 +99,30 @@ enum NativeIFPAnimation {
                                maximumConvertedBytes: 128 * 1024, cancellation: cancellation, frameSlots: frameSlots)
     }
 
+    static let personalByteLimit = 8 * 1024 * 1024
+
+    static func isPersonalName(_ name: String) -> Bool {
+        (1...24).contains(name.utf8.count) &&
+            name.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 95 }
+    }
+
+    static func personalBlock(_ data: Data, group: String, selecting names: Set<String>? = nil,
+                              maximumConvertedBytes: Int = personalByteLimit,
+                              cancellation: NativeISOExtraction.Cancellation? = nil) throws -> Converted {
+        guard data.count <= personalByteLimit, isPersonalName(group) else {
+            throw Failure.invalid("Invalid personal ANP3 block name or size.")
+        }
+        return try encodeBlock(data, group: group, selecting: names, additionalAliases: [],
+                               maximumConvertedBytes: maximumConvertedBytes, cancellation: cancellation,
+                               personal: true)
+    }
+
     private static func encodeBlock(_ data: Data, group: String, selecting requested: Set<String>?,
                                     additionalAliases: Set<String>, maximumConvertedBytes: Int,
-                                    cancellation: NativeISOExtraction.Cancellation?, frameSlots: [String:Int]? = nil) throws -> Converted {
+                                    cancellation: NativeISOExtraction.Cancellation?, frameSlots: [String:Int]? = nil,
+                                    personal: Bool = false) throws -> Converted {
         guard (36...maxBytes).contains(data.count) else { throw Failure.invalid("ANP3 archive size limit.") }
-        if group == "ped", let requested, requested.isEmpty || !requested.contains("idle_stance") {
+        if !personal, group == "ped", let requested, requested.isEmpty || !requested.contains("idle_stance") {
             throw Failure.invalid("An animation library requires the original idle stance.")
         }
         func check() throws { if cancellation?.isCancelled == true { throw NativeISOExtraction.Failure.cancelled } }
@@ -160,18 +179,21 @@ enum NativeIFPAnimation {
                 }
                 guard consumed == frameBytes else { throw Failure.invalid("ANP3 animation byte count mismatch in \(name).") }
                 if keep {
+                    if personal, !isPersonalName(name) || tracks.isEmpty {
+                        throw Failure.invalid("Invalid personal animation \(name).")
+                    }
                     if frameSlots != nil, tracks.isEmpty || duration <= 0 { throw Failure.invalid("Empty original object animation \(name).") }
                     clips[name] = Clip(duration: duration, tracks: tracks)
                 }
             }
             guard reader.left == 0, requested?.isSubset(of: names) ?? true, additionalAliases.isSubset(of: clips.keys),
-                  group != "ped" || clips["idle_stance"]?.tracks.contains(where: { $0.bone == 0 }) == true else { throw Failure.invalid("The requested pedestrian animations are incomplete.") }
+                  personal || group != "ped" || clips["idle_stance"]?.tracks.contains(where: { $0.bone == 0 }) == true else { throw Failure.invalid("The requested pedestrian animations are incomplete.") }
             return (clips, keyCount)
         }
         let clips = parsed.0, sorted = clips.keys.sorted()
         // Wire aliases preserve the original gait group. Action clips keep their
         // canonical names so the controller can select each animation explicitly.
-        let aliases = group == "ped" ? sorted.filter { requested != nil || locomotion.contains($0) || additionalAliases.contains($0) } : []
+        let aliases = group == "ped" && !personal ? sorted.filter { requested != nil || locomotion.contains($0) || additionalAliases.contains($0) } : []
         var length = 16
         for (name, clip) in clips { length += 11 + group.utf8.count + name.utf8.count + clip.tracks.reduce(0) { $0 + $1.encodedSize } }
         for name in aliases { length += 10 + 2 * name.utf8.count }
@@ -205,9 +227,15 @@ enum NativeIFPAnimation {
                             append(value.bitPattern, to: &result)
                         }
                         guard norm.isFinite, norm > 0.000001 else { throw Failure.invalid("Invalid ANP3 orientation in \(name).") }
+                        if personal, !(0.25...4).contains(norm) {
+                            throw Failure.invalid("Personal animation orientation exceeds the supported range in \(name).")
+                        }
                         if track.positioned {
                             for axis in 0..<3 {
                                 let value = track.compressed ? reader.signedShort(at + 10 + axis * 2) / 1024 : try reader.float(at + 20 + axis * 4)
+                                if personal, abs(value) > 100 {
+                                    throw Failure.invalid("Personal animation translation exceeds the supported range in \(name).")
+                                }
                                 append(value.bitPattern, to: &result)
                             }
                         }

@@ -56,6 +56,28 @@ final class NativeSkeletalAnimationLibrary {
     var aliasCount: Int { aliases.count }
     var clipNames: [String] { clips.keys.sorted() }
 
+    private init(clips: [String: Clip], aliases: [String: (source: String, base: String)]) {
+        self.clips = clips
+        self.aliases = aliases
+    }
+
+    func applyingCompatibleReplacements(_ libraries: [NativeSkeletalAnimationLibrary]) -> NativeSkeletalAnimationLibrary {
+        var overrides: [String: Clip] = [:]
+        for library in libraries {
+            for (name, replacement) in library.clips {
+                guard overrides[name] == nil, let original = clips[name],
+                      replacement.duration > 0, replacement.duration <= 120,
+                      replacement.tracks.keys == original.tracks.keys,
+                      replacement.tracks.allSatisfy({ bone, keys in
+                          (keys.first?.place != nil) == (original.tracks[bone]?.first?.place != nil)
+                      }) else { continue }
+                overrides[name] = replacement
+            }
+        }
+        guard !overrides.isEmpty else { return self }
+        return NativeSkeletalAnimationLibrary(clips: clips.merging(overrides) { _, mod in mod }, aliases: aliases)
+    }
+
     init?(data: Data, requiresPedestrianRoot: Bool = true) {
         var reader = SkeletonReader(bytes: [UInt8](data))
         do {

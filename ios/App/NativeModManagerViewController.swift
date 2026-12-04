@@ -160,6 +160,7 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
         if !package.dictionaries.isEmpty { counts.append("\(package.dictionaries.count) texture dictionaries") }
         if !package.collisionFiles.isEmpty { counts.append("\(package.collisionFiles.count) collision archives") }
         if !package.handling.isEmpty { counts.append("\(package.handling.count) handling files") }
+        if !package.animations.isEmpty { counts.append("\(package.animations.count) animation blocks") }
         return counts.joined(separator: ", ")
     }
 
@@ -176,6 +177,7 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
             return section == 0 ? packageActions.count
                 : package.pairs.count + package.vehicles.count + package.pedestrians.count
                     + package.dictionaries.count + package.collisionFiles.count + package.handling.count
+                    + package.animations.count
         }
         if packageID != nil { return 0 }
         return section == 0 ? max(1, packages.count) : 1
@@ -195,7 +197,7 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
             return conflicts.isEmpty ? "Safe mode disables personal modifications." :
                 "\(conflicts.count) conflicting resource names. The highest-priority unambiguous package wins."
         }
-        return "Import ZIPs with models, texture dictionaries, COL archives or handling.cfg. Enabled packages apply in offline play."
+        return "Import ZIPs with models, texture dictionaries, COL archives, PC ANP3 IFP files or handling.cfg. Enabled packages apply in offline play."
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -211,6 +213,7 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
                 let dictionaryStart = pedestrianStart + package.pedestrians.count
                 let collisionStart = dictionaryStart + package.dictionaries.count
                 let handlingStart = collisionStart + package.collisionFiles.count
+                let animationStart = handlingStart + package.handling.count
                 if row < vehicleStart {
                     cell.textLabel?.text = package.pairs[row].path
                     cell.accessoryType = .disclosureIndicator
@@ -230,9 +233,14 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
                     cell.textLabel?.text = package.collisionFiles[row - collisionStart].path
                     cell.detailTextLabel?.text = "Collision archive"
                     cell.selectionStyle = .none
-                } else {
+                } else if row < animationStart {
                     cell.textLabel?.text = package.handling[row - handlingStart].path
                     cell.detailTextLabel?.text = "Base vehicle handling"
+                    cell.selectionStyle = .none
+                } else {
+                    let animation = package.animations[row - animationStart]
+                    cell.textLabel?.text = animation.path
+                    cell.detailTextLabel?.text = "\(animation.clips.count) PC animation clips"
                     cell.selectionStyle = .none
                 }
             } else {

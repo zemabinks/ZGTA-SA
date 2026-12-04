@@ -48,6 +48,16 @@ def collision(name, top):
     return pack('4sI22sH', b'COLL', len(wall) + 24, name, 42) + wall
 
 
+def animation(clips, group=b"ped"):
+    payload = pack('24sI', group, len(clips))
+    for name, end, bone in clips:
+        keys = pack('8h', 0, 0, 0, 4096, 0, 0, 0, 0)
+        keys += pack('8h', 0, 0, 0, 4096, end, 0, 1024, 0)
+        payload += pack('24sIII', name, 1, len(keys), 0)
+        payload += pack('24sIIi', b"root", 4, 2, bone) + keys
+    return pack('4sI', b'ANP3', len(payload)) + payload
+
+
 def fixtures(folder):
     texture_name = "teal_grid"
     mesh = model(texture_name.encode())
@@ -108,6 +118,21 @@ def fixtures(folder):
                         ("Handling Invalid", handling_row.format(name="TESTCAR", accel="nan"))]:
         with zipfile.ZipFile(folder / (label + ".zip"), "w", zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("ModLoader/Performance/Data/HANDLING.CFG", rows + "\n")
+    (folder / "base.ifp").write_bytes(animation([
+        (b"idle_stance", 60, 0), (b"run_civi", 60, 0), (b"walk_civi", 60, 0)
+    ]))
+    for label, data in [
+        ("Animation Pack", animation([(b"run_civi", 90, 0), (b"walk_civi", 120, 0), (b"unknown", 120, 0)])),
+        ("Animation Update", animation([(b"run_civi", 120, 0)])),
+        ("Animation Wrong Rig", animation([(b"run_civi", 180, 3)])),
+        ("Animation Wrong Block", animation([(b"run_civi", 180, 0)], b"other")),
+        ("Animation Corrupt", animation([(b"run_civi", 180, 0)])[:-1]),
+    ]:
+        with zipfile.ZipFile(folder / (label + ".zip"), "w") as archive:
+            archive.writestr("ModLoader/Animations/PED.IFP", data)
+    with zipfile.ZipFile(folder / "Animation Ambiguous.zip", "w") as archive:
+        for variant in ["First", "Second"]:
+            archive.writestr(variant + "/ped.ifp", animation([(b"run_civi", 180, 0)]))
     with zipfile.ZipFile(folder / "Stored.zip", "w", zipfile.ZIP_STORED) as archive:
         archive.writestr("models/marker.dff", mesh)
         archive.writestr("models/marker.txd", texture)
@@ -128,11 +153,17 @@ def main():
     fixtures(args.out)
     app = ROOT / "ios/App"
     source_names = ['NativeModZIP', 'NativePersonalModLibrary', 'NativeRenderWareCollision', *PED_SOURCES]
+    bridge = ROOT / "native-installer"
+    subprocess.run([sys.executable, ROOT / "build_installer_bridge.py", "--platform", "host"], check=True)
     binary = args.out / "test-mod-library"
     subprocess.run(["xcrun", "swiftc", "-j", "1", "-swift-version", "5", "-module-cache-path", str(args.out / "modules"),
                     *[str(app / (name + ".swift")) for name in source_names],
-                    str(ROOT / "native-installer/swift/NativeOriginalVehicleHandling.swift"),
-                    str(Path(__file__).with_suffix(".swift")), "-o", str(binary)], check=True)
+                    "-I", bridge / "include",
+                    *[bridge / "swift" / (name + ".swift") for name in [
+                        "NativeOriginalVehicleHandling", "NativeIFPAnimation", "NativeISOExtraction", "NativeRawResourceSelection"
+                    ]],
+                    str(Path(__file__).with_suffix(".swift")),
+                    ROOT / "local-only/native-installer/host/libzgtasa_installer.a", "-lz", "-o", str(binary)], check=True)
     subprocess.run([binary, args.out], check=True)
 
 

@@ -951,7 +951,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     interiors: interiors, updatedEngineSounds: sounds, deferExteriorUpload: true,
                     personalResources: personalResources, cancellation: operation)
                 try operation.check()
-                let avatar = try NativeInstalledWalkAvatar(source: actor, device: device,
+                let animations = try personalResources.animationLibrary(over: actor.library, cancellation: operation)
+                let avatar = try NativeInstalledWalkAvatar(source: actor.withAnimationLibrary(animations), device: device,
                                                           personalResources: personalResources, cancellation: operation)
                 return (section, avatar, warning)
             }
