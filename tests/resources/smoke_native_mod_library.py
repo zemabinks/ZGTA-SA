@@ -16,7 +16,7 @@ from tests.resources.smoke_native_renderware_skeleton import fixture as skinned_
 from tests.resources.test_native_renderware_txd import native, txd
 
 
-def model(texture, frame_names=(None,)):
+def model(texture, frame_names=(None,), atomic_frames=(0,)):
     frame_table = pack('I', len(frame_names))
     extensions = []
     for index, name in enumerate(frame_names):
@@ -29,8 +29,8 @@ def model(texture, frame_names=(None,)):
     geometry = pack('HBBIII', 6, 1, 0, 1, 3, 1) + pack('6f', 0, 0, 1, 0, 0, 1) + pack('4H', 1, 0, 0, 2)
     geometry += pack('4fII9f', 0, 0, 0, 2, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
     geometries = chunk(26, chunk(1, pack('I', 1)) + chunk(15, chunk(1, geometry) + materials + chunk(3)))
-    atomic = chunk(20, chunk(1, pack('4I', 0, 0, 5, 0)) + chunk(3))
-    return chunk(16, chunk(1, pack('III', 1, 0, 0)) + frames + geometries + atomic + chunk(3))
+    atomics = b''.join(chunk(20, chunk(1, pack('4I', frame, 0, 5, 0)) + chunk(3)) for frame in atomic_frames)
+    return chunk(16, chunk(1, pack('III', len(atomic_frames), 0, 0)) + frames + geometries + atomics + chunk(3))
 
 
 class SequentialOutput(io.BytesIO):
@@ -96,6 +96,9 @@ def fixtures(folder):
             archive.writestr("ModLoader/Workers/Male01.DFF", clump)
             archive.writestr("ModLoader/Workers/Male01.TXD", dictionary)
             archive.writestr("ModLoader/Workers/Unpaired.DFF", clump)
+    with zipfile.ZipFile(folder / "Held Weapon Pack.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("ModLoader/Held Items/Colt45.DFF", model(texture_name.encode(), (b'body', b'muzzle_flash'), (0, 1)))
+        archive.writestr("ModLoader/Held Items/Colt45.TXD", replacement)
     handling_row = "{name} 1700 3800 2 0 0 -0.1 80 0.9 0.8 0.5 5 170 {accel} 10 R P 9 0.6 0 33 1.2 0.1 0 0.25 -0.15 0.5 0.2 0.1 0.4 32000 0 0 0 1 4"
     first = handling_row.format(name="TESTCAR", accel=22)
     other = handling_row.format(name="TESTBOAT", accel=5)

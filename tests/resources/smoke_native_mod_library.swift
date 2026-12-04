@@ -245,6 +245,27 @@ import Metal
         precondition(try! pedestrian() == nil)
         print("PASS skinned pedestrian ZIP validation, offline priority, safe mode and transactional restoration")
 
+        let weapon = try library.install(archive("Held Weapon Pack"))
+        try library.setOfflineEnabled(true, for: weapon.id)
+        let weaponSource = try textureLayer().source(named: "COLT45")!
+        let weaponPlans = try weaponSource.weaponPlans(budget: 1 << 20)
+        precondition(try! weaponSource.plan().draws.count == 2)
+        precondition(weaponPlans.body.draws.count == 1 && weaponPlans.flash?.draws.count == 1)
+        precondition(weaponPlans.body.textures == weaponPlans.flash?.textures)
+        precondition(weaponPlans.body.textures.first?.mipLevels.first?.rgba8?.prefix(4) == Data([230, 210, 12, 255]))
+        do {
+            _ = try weaponSource.weaponPlans(budget: weaponPlans.cost - 1)
+            fatalError("An oversized weapon exceeded the session budget")
+        } catch NativeRenderWareModel.Failure.limit {}
+        let tool = try textureLayer().source(named: "marker")!.weaponPlans(budget: 1 << 20)
+        precondition(tool.body.draws.count == 1 && tool.flash == nil)
+        try library.setOfflineSafeMode(true)
+        precondition(try! textureLayer().source(named: "colt45") == nil)
+        try library.setOfflineSafeMode(false)
+        try library.remove(weapon.id)
+        precondition(try! textureLayer().source(named: "colt45") == nil)
+        print("PASS offline held weapon ZIP, body and muzzle layers, budget and restoration")
+
         for rejected in ["Handling Duplicate", "Handling Invalid"] {
             do {
                 _ = try library.install(archive(rejected))

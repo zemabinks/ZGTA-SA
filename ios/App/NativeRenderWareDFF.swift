@@ -167,6 +167,24 @@ struct NativeRenderWareDFF {
     let geometries: [Geometry]
     let atomics: [Atomic]
 
+    /// Keep muzzle flash attachments separate from the persistent weapon mesh.
+    func weaponClump(flash: Bool) throws -> Self {
+        let selected = try atomics.filter { atomic in
+            var index = atomic.frame, depth = 0
+            while index != -1 {
+                guard frames.indices.contains(index), depth < frames.count else {
+                    throw Failure.malformed("weapon frame hierarchy")
+                }
+                let frame = frames[index]
+                if frame.name?.lowercased().contains("flash") == true { return flash }
+                index = frame.parent
+                depth += 1
+            }
+            return !flash
+        }
+        return .init(version: version, frames: frames, geometries: geometries, atomics: selected)
+    }
+
     static let roadWheelHubs: Set<String> = [
         "wheel_rf_dummy", "wheel_lf_dummy", "wheel_rb_dummy", "wheel_lb_dummy", "wheel_rm_dummy", "wheel_lm_dummy"
     ]

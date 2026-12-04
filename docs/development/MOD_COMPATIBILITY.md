@@ -49,6 +49,11 @@ pedestrian's identity and animation group. Resident and streamed pedestrians
 use the same override. The installed model is used if the replacement cannot
 be loaded. CJ's component-based clothing system uses a separate resource format.
 
+Pair a compatible handheld weapon DFF with a same-named TXD to replace its
+installed model in offline play. The held model and world pickup use the same
+replacement. An embedded muzzle flash is rendered only when firing. Inventory,
+weapon behaviour, HUD icons and audio use the installed weapon definitions.
+
 ZIPs can also contain COL archives. Named collision entries replace matching
 installed scenery collision in offline play. The game uses the original
 placement transform and derives its physics footprint from the replacement.
@@ -62,7 +67,7 @@ keeping the saved order. Multiplayer uses its own resource pipeline.
 
 | Area | Current boundary | Remaining |
 | --- | --- | --- |
-| DFF/TXD | Files import validates static pairs, vehicle models, skinned pedestrian pairs and standalone dictionaries. Offline play supports compatible replacement pedestrian and vehicle models, static scenery models and texture overrides for paged scenery, named distant models and installed vehicles. Missing, oversized or damaged replacements fall back to installed resources. | Shared dictionaries across folders, older distant records without dictionary names, composite CJ components, additional animated model classes and new placements. |
+| DFF/TXD | Files import validates static pairs, vehicle models, skinned pedestrian pairs and standalone dictionaries. Offline play supports compatible replacement pedestrian, vehicle and handheld weapon models, static scenery models and texture overrides for paged scenery, named distant models and installed vehicles. Missing, oversized or damaged replacements fall back to installed resources. | Shared dictionaries across folders, older distant records without dictionary names, composite CJ components, additional animated model classes and new placements. |
 | COL, IDE/IPL, IMG and IFP | Offline ZIP packs can replace named collision from COL archives. Existing native readers support selected original world and animation paths. | New collision placements, IDE/IPL and IMG replacement packs, and IFP animation overrides. |
 | Audio and configuration | Offline ZIP packs can override supported base `handling.cfg` rows. The original installation provides selected audio and environment readers. | Class-specific handling overrides and per-profile audio and environment configuration. |
 | Standard server downloads | Build 455 on iPhone 12 Pro joined the owned open.mp 0.3.DL server and visibly switched authored models across worlds 1 → 2 → 1. The Mac native client also exercised eviction under a one-world cache limit. | Larger servers, broader custom resource support and complete profile switching. |

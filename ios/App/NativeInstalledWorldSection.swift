@@ -463,9 +463,6 @@ final class NativeInstalledWorldSection {
         guard let library = device.makeDefaultLibrary() else { throw NativeRenderWareModel.Failure.gpu("missing model shaders") }
         let modelPipelines = try NativeRenderWareModel.Pipelines(device: device, library: library, color: .bgra8Unorm)
         pipelines = modelPipelines
-        if region.weaponAssets.flashes.isEmpty { weaponFlashPipelines = nil }
-        else { weaponFlashPipelines = try NativeRenderWareModel.Pipelines(device: device, library: library,
-                                                                          color: .bgra8Unorm, additive: true) }
         waterTexture = try region.waterSurfaceTexture.map { surface in
             guard surface.hasValidLayout else { throw NativeRenderWareModel.Failure.malformed("invalid original water texture") }
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: surface.width, height: surface.height, mipmapped: false)
@@ -489,9 +486,29 @@ final class NativeInstalledWorldSection {
             }
         }
         roadCars = cars
-        heldWeapons = try region.installedWeapons.mapValues { try .init(plan: $0, device: device) }
+        var weapons: [Int: NativeRenderWareModel.Uploaded] = [:]
+        var flashes: [Int: NativeRenderWareModel.Uploaded] = [:]
+        var weaponModBudget = 24 << 20
+        for (id, stock) in region.installedWeapons.sorted(by: { $0.key < $1.key }) {
+            try cancellation?.check()
+            if let name = NativeISOWeaponModels.resourceName(for: id),
+               let source = personalResources.source(named: name),
+               let plans = try? source.weaponPlans(budget: weaponModBudget),
+               let replacement = try? Self.uploadWeapon(body: plans.body, flash: plans.flash, device: device) {
+                weapons[id] = replacement.body
+                flashes[id] = replacement.flash
+                weaponModBudget -= plans.cost
+            } else {
+                let weapon = try Self.uploadWeapon(body: stock, flash: region.weaponAssets.flashes[id], device: device)
+                weapons[id] = weapon.body
+                flashes[id] = weapon.flash
+            }
+        }
+        heldWeapons = weapons
+        heldWeaponFlashes = flashes
+        weaponFlashPipelines = try flashes.isEmpty ? nil : NativeRenderWareModel.Pipelines(device: device, library: library,
+                                                                                          color: .bgra8Unorm, additive: true)
         goodieModels = try region.weaponAssets.goodies.mapValues { try .init(plan: $0, device: device) }
-        heldWeaponFlashes = try region.weaponAssets.flashes.mapValues { try .init(plan: $0, device: device) }
         doorMarker = region.doorMarker.flatMap { try? NativeRenderWareModel.Uploaded(plan: $0, device: device) }
         installedJetpack = try region.weaponAssets.jetpack.map { try NativeInstalledJetpack($0, device: device) }
         flightCanopy = try region.weaponAssets.canopy.map { try .init(plan: $0, device: device, allowAccessory: true) }
@@ -517,6 +534,11 @@ final class NativeInstalledWorldSection {
         let collision = physicalCount == 0 ? "" : " · \(physicalCount) collision models"
         let omitted = region.skipped.isEmpty ? "" : " · \(region.skipped.count) placements omitted"
         summary = "Rendered \(filename) · \(region.instances.count) placements · \(exteriorGeometry.totalModelCount) models\(collision)\(omitted)" + warnings.map { "\n" + $0 }.joined()
+    }
+
+    private static func uploadWeapon(body: NativeRenderWareModel.Plan, flash: NativeRenderWareModel.Plan?, device: MTLDevice)
+        throws -> (body: NativeRenderWareModel.Uploaded, flash: NativeRenderWareModel.Uploaded?) {
+        (try .init(plan: body, device: device), try flash.map { try .init(plan: $0, device: device) })
     }
 
     var hasAdditionalVehicles: Bool { !region.vehiclePages.isEmpty }

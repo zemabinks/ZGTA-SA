@@ -13,6 +13,8 @@ enum NativeISOWeaponModels {
         41: "spraycan", 42: "fire_ex", 46: "gun_para",
         jetpackModelID: "jetpack", 1240: "health", 1242: "bodyarmour"
     ]) { _, firearm in firearm }
+    static func resourceName(for id: Int) -> String? { names[id] }
+
     private static let jetpackModelID = 370
     private static func dictionary(for id: Int, name: String) -> String {
         NativeOriginalZoneInitialization.Goodie.matching(model: id)?.dictionary ?? name

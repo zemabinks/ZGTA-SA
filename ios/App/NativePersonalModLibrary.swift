@@ -94,6 +94,27 @@ final class NativePersonalModLibrary {
             return try NativePersonalModLibrary.preparePedestrian(model, dictionary)
         }
 
+        func weaponPlans(budget: Int) throws -> (body: NativeRenderWareModel.Plan, flash: NativeRenderWareModel.Plan?, cost: Int) {
+            let limit = min(budget / 2, 4 << 20)
+            guard limit > 0 else { throw NativeRenderWareModel.Failure.limit("weapon working set") }
+            let (model, dictionary) = try contents()
+            var textureLimits = NativeRenderWareTXD.Limits.default
+            textureLimits.maximumDecodedBytes = limit
+            let textures = try NativeRenderWareTXD.decode(dictionary, limits: textureLimits)
+            var limits = NativeRenderWareModel.Limits()
+            limits.meshBytes = limit
+            limits.textureBytes = limit
+            let body = try NativeRenderWareModel.prepare(dff: model.weaponClump(flash: false), txd: textures, limits: limits)
+            let flashClump = try model.weaponClump(flash: true)
+            let flash = try flashClump.atomics.isEmpty ? nil : NativeRenderWareModel.prepare(dff: flashClump, txd: textures, limits: limits)
+            guard body.isComplete, flash?.isComplete != false else {
+                throw NativeRenderWareModel.Failure.unsupported("weapon model requires missing geometry or textures")
+            }
+            let cost = 2 * (body.meshByteCount + body.textureByteCount + (flash?.meshByteCount ?? 0) + (flash?.textureByteCount ?? 0))
+            guard cost <= limit * 2 else { throw NativeRenderWareModel.Failure.limit("weapon working set") }
+            return (body, flash, cost)
+        }
+
         private func contents() throws -> (NativeRenderWareDFF, Data) {
             try NativePersonalModLibrary.checkFolder(folder)
             let model = try NativePersonalModLibrary.readMember(pair.model,
