@@ -53,6 +53,7 @@ final class NativePedestrianVehicleContact {
     struct Pedestrian {
         let id: UInt64
         let feet: SIMD3<Double>
+        var velocity = SIMD3<Double>.zero
     }
 
     struct Impact {
@@ -60,6 +61,11 @@ final class NativePedestrianVehicleContact {
         let body: UInt64
         let speed: Double
         let direction: SIMD3<Double>
+    }
+
+    struct DisplacedPosition {
+        let feet: SIMD3<Float>
+        var supported = true
     }
 
     private struct Pair: Hashable {
@@ -106,6 +112,7 @@ final class NativePedestrianVehicleContact {
         var hits: [Impact] = []
         for pedestrian in pedestrians {
             let center = SwiftRapierWorld.gtaToRapier(SIMD3<Float>(pedestrian.feet) + SIMD3(0, 0, 0.85))
+            let pedestrianVelocity = SwiftRapierWorld.gtaToRapier(SIMD3<Float>(pedestrian.velocity))
             guard vehicleCenters.contains(where: { simd_distance_squared($0, center) < 20 * 20 }),
                   world.setColliderTranslation(capsule, position: center) else { continue }
             let candidates = world.intersections(center: center, halfHeight: 0.53, radius: 0.26,
@@ -118,7 +125,7 @@ final class NativePedestrianVehicleContact {
                 overlapping.insert(pair)
                 guard !damaged.contains(pair), abs(contact.normal2.y) <= 0.8,
                       let velocity = world.velocity(at: contact.point2, of: body) else { continue }
-                let speed = Double(simd_dot(velocity, contact.normal2))
+                let speed = Double(simd_dot(velocity - pedestrianVelocity, contact.normal2))
                 guard speed.isFinite, speed >= 3 else { continue }
                 if let strongest, speed < strongest.speed || (speed == strongest.speed && body >= strongest.body) { continue }
                 let direction = SIMD3<Double>(SwiftRapierWorld.rapierToGTA(contact.normal2))
@@ -137,7 +144,7 @@ final class NativePedestrianVehicleContact {
     /// vehicle's overlapping shapes are ignored only while moving out of them.
     /// The standing check includes all chassis shapes, including that vehicle.
     func displacedFeet(from feet: SIMD3<Float>, by offset: SIMD3<Float>, awayFrom source: UInt64?,
-                       excluding: Set<UInt64>, support: (SIMD3<Float>) -> SIMD3<Float>?) -> SIMD3<Float>? {
+                       excluding: Set<UInt64>, placement: (SIMD3<Float>) -> DisplacedPosition?) -> DisplacedPosition? {
         let probe = source == nil ? capsule : slideCapsule
         let halfHeight: Float = source == nil ? 0.53 : 0.06
         let radius: Float = source == nil ? 0.26 : 0.20
@@ -163,10 +170,10 @@ final class NativePedestrianVehicleContact {
                                                        excludingColliders: excluded) else { return nil }
             destination += SwiftRapierWorld.rapierToGTA(motion.translation)
         }
-        guard let floor = support(destination) else { return nil }
-        let end = SwiftRapierWorld.gtaToRapier(floor + centerOffset)
+        guard let next = placement(destination) else { return nil }
+        let end = SwiftRapierWorld.gtaToRapier(next.feet + centerOffset)
         guard world.intersections(center: end, halfHeight: halfHeight, radius: radius, flags: ignoreSensors,
                                   excludingColliders: excluded).isEmpty else { return nil }
-        return floor
+        return next
     }
 }

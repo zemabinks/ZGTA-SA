@@ -158,10 +158,10 @@ import simd
             var clear = false
             let move: NativeInstalledCivilianPopulation.Displacement = { feet, motion, stance in
                 switch stance {
-                case .down(let source): precondition(source == 42)
+                case .down(let source, let falling): precondition(source == 42 && !falling)
                 case .standing: if !clear { return nil }
                 }
-                return feet + motion
+                return .init(feet: feet + motion)
             }
             precondition(vehicleHit.receiveDamage(id: struck.id, from: impactSource, damage: 70, at: 0.01,
                                                  vehicleImpact: impact, duration: poseDuration))
@@ -183,7 +183,15 @@ import simd
             let recovery = vehicleHit.walkers[0]
             precondition(recovery.reaction?.clip == "ped/getup" && recovery.reaction?.priorPose?.clip == "ped/ko_skid_front")
             precondition(recovery.feet == resting.feet, "Getting up teleported the displaced actor")
-            for frame in (nextFrame + 1)...(hz * 2) {
+            clear = false
+            let blockedFrame = nextFrame + hz / 2
+            for frame in (nextFrame + 1)...blockedFrame {
+                step(vehicleHit, time: Double(frame) / rate, area: 0, displaced: move)
+            }
+            precondition(vehicleHit.walkers[0].isDown && vehicleHit.walkers[0].reaction?.clip == "ped/ko_skid_front",
+                         "The actor finished getting up under a newly arrived chassis")
+            clear = true
+            for frame in (blockedFrame + 1)...(hz * 3) {
                 let before = vehicleHit.walkers[0].feet
                 step(vehicleHit, time: Double(frame) / rate, area: 0, displaced: move)
                 precondition(simd_distance(vehicleHit.walkers[0].feet, before) <= 3 / rate + 0.020001,
@@ -193,14 +201,54 @@ import simd
             precondition(!recovered.isDown && recovered.reaction == nil && recovered.health == 29)
             precondition(!recovered.displacedFromRoute && abs(recovered.feet.y - struck.feet.y) <= 0.02)
             let source = recovered.feet + SIMD3(sin(recovered.heading) * 2, cos(recovered.heading) * 2, 0)
-            precondition(vehicleHit.receiveDamage(id: struck.id, from: source, damage: 50, at: 2,
+            precondition(vehicleHit.receiveDamage(id: struck.id, from: source, damage: 50, at: 3,
                                                  vehicleImpact: impact, duration: poseDuration))
-            for frame in (hz * 2 + 1)...(hz * 3) { step(vehicleHit, time: Double(frame) / rate, area: 0, displaced: move) }
+            for frame in (hz * 3 + 1)...(hz * 4) { step(vehicleHit, time: Double(frame) / rate, area: 0, displaced: move) }
             let corpse = vehicleHit.walkers[0]
             precondition(corpse.reaction?.clip == "ped/ko_skid_front" && corpse.health == 0)
             precondition(corpse.feet.y > recovered.feet.y + 0.8 && corpse.slide == nil)
         }
         precondition(restingDistances.max()! - restingDistances.min()! < 1e-8)
         print("PASS vehicle knockdown travel at 15/30/60/120 Hz, blocked recovery, gait-limited path return and fatal contact")
+
+        for hz in [15,30,60,120] {
+            let rate = Double(hz), pop = try population("civmale")
+            step(pop, area: 0)
+            let struck = pop.walkers[0]
+            let lower = struck.feet.z - 10
+            let front = struck.feet + SIMD3(sin(struck.heading), cos(struck.heading), 0)
+            let impact = NativeInstalledCivilianPopulation.VehicleImpact(body: 42, speed: 9, direction: SIMD3(0, 1, 0))
+            let move: NativeInstalledCivilianPopulation.Displacement = { feet, motion, stance in
+                let next = feet + motion
+                switch stance {
+                case .down:
+                    if next.z <= lower { return .init(feet: SIMD3(next.x, next.y, lower)) }
+                    return .init(feet: next, supported: next.y - struck.feet.y < 0.2)
+                case .standing:
+                    return next.z == lower ? .init(feet: next) : nil
+                }
+            }
+            precondition(pop.receiveDamage(id: struck.id, from: front, damage: 35, at: 0, vehicleImpact: impact, duration: poseDuration))
+            var wasAirborne = false
+            var landed: Double?
+            for frame in 1...(2 * hz) {
+                let time = Double(frame) / rate
+                step(pop, time: time, area: 0, displaced: move)
+                let walker = pop.walkers[0]
+                if walker.slide?.verticalSpeed != nil {
+                    wasAirborne = true
+                    precondition(walker.isDown && walker.reaction?.clip == "ped/ko_skid_front")
+                    precondition(walker.health == 65 && walker.feet.z > lower)
+                } else if wasAirborne && landed == nil {
+                    landed = time
+                    precondition(walker.feet.z == lower && walker.health < 65 && walker.health > 30)
+                }
+            }
+            let recovered = pop.walkers[0]
+            precondition(landed.map { (1.0...1.19).contains($0) } == true && !recovered.isDown)
+            precondition(recovered.feet.z == lower && recovered.displacedFromRoute,
+                         "Recovery must not snap back onto the elevated old route")
+        }
+        print("PASS ledge fall, landing damage, knockdown held in air and lower-floor recovery at 15/30/60/120 Hz")
     }
 }

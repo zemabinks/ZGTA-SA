@@ -48,6 +48,7 @@ import simd
         print("PASS offline Rapier pedestrian contact, motion, removal and hosted generation replacement")
 
         testVehicleContact()
+        testLedgeSweep()
         testInstalledTrafficContact()
     }
 
@@ -76,20 +77,22 @@ import simd
         precondition(impact(8, pedestrians: []).isEmpty)
         precondition(impact(8, pedestrians: [pedestrian]).count == 1, "Contact after separation was ignored")
         precondition(abs(world.bodyState(body)!.linearVelocity.x - 8) < 0.01, "The observation capsule imparted an impulse")
-        func floor(_ point: SIMD3<Float>) -> SIMD3<Float>? { SIMD3(point.x, point.y, 0) }
+        func floor(_ point: SIMD3<Float>) -> NativePedestrianVehicleContact.DisplacedPosition? {
+            .init(feet: SIMD3(point.x, point.y, 0))
+        }
         let feet = SIMD3<Float>(pedestrian.feet)
-        precondition(probe.displacedFeet(from: feet, by: .zero, awayFrom: nil, excluding: [], support: floor) == nil,
+        precondition(probe.displacedFeet(from: feet, by: .zero, awayFrom: nil, excluding: [], placement: floor) == nil,
                      "Standing clearance missed the production-group chassis")
         let outbound = SIMD3<Float>(0.95, 0, 0)
         precondition(probe.displacedFeet(from: feet, by: outbound, awayFrom: body, excluding: [],
-                                        support: { _ in nil }) == nil, "The slide crossed an unsupported surface")
-        let free = probe.displacedFeet(from: feet, by: outbound, awayFrom: body, excluding: [], support: floor)!
+                                        placement: { _ in nil }) == nil, "The slide crossed an unavailable surface")
+        let free = probe.displacedFeet(from: feet, by: outbound, awayFrom: body, excluding: [], placement: floor)!.feet
         precondition(free.x > 2.05, "An initial chassis overlap prevented outward movement")
         let wall = world.addBox(halfExtents: SIMD3(0.06, 1, 1), position: SIMD3(1.85, 0.9, 0))!
-        let blocked = probe.displacedFeet(from: feet, by: outbound, awayFrom: body, excluding: [], support: floor)!
+        let blocked = probe.displacedFeet(from: feet, by: outbound, awayFrom: body, excluding: [], placement: floor)!.feet
         precondition(blocked.x < 1.61 && blocked.x > 1.3, "The swept slide crossed the wall or stopped at the initial chassis overlap")
         world.removeCollider(wall)
-        precondition(probe.displacedFeet(from: free, by: .zero, awayFrom: nil, excluding: [], support: floor) == free)
+        precondition(probe.displacedFeet(from: free, by: .zero, awayFrom: nil, excluding: [], placement: floor)?.feet == free)
 
         precondition(probe.impacts(chassisByBody: [:], pedestrians: [pedestrian]).isEmpty)
         let opposing = world.addBody(kind: .dynamic, position: SIMD3(2.2, 0.6, 0))!
@@ -99,7 +102,37 @@ import simd
         precondition(strongest.count == 1 && strongest[0].body == opposing && strongest[0].direction.x < -0.99,
                      "A stronger second chassis was ignored while the player chassis overlapped")
 
+        world.removeBody(opposing)
+        precondition(impact(8, pedestrians: []).isEmpty)
+        var running = pedestrian
+        running.velocity = SIMD3(6, 0, 0)
+        precondition(impact(8, pedestrians: [running]).isEmpty, "A pedestrian moving with traffic exaggerated the contact")
+        running.velocity = SIMD3(-2, 0, 0)
+        let headOn = impact(8, pedestrians: [running])
+        precondition(headOn.count == 1 && abs(headOn[0].speed - 10) < 0.01,
+                     "Contact failed to include the approaching pedestrian's velocity")
+
         print("PASS actual hull speed and direction, separated contact, outward displacement, wall sweep, ground and standing clearance")
+    }
+
+    static func testLedgeSweep() {
+        let world = SwiftRapierWorld(gravity: .zero)!
+        let probe = NativePedestrianVehicleContact(world: world)!
+        precondition(world.addBox(halfExtents: SIMD3(1, 0.1, 1), position: SIMD3(-1, 2.9, 0)) != nil)
+        precondition(world.addBox(halfExtents: SIMD3(6, 0.1, 3), position: SIMD3(0, -0.1, 0)) != nil)
+        precondition(world.step())
+        func floor(_ point: SIMD3<Float>) -> NativePedestrianVehicleContact.DisplacedPosition? {
+            let ray = SwiftRapierWorld.gtaToRapier(point + SIMD3(0, 0, 0.08))
+            guard let floor = world.queryRay(origin: ray, direction: SIMD3(0,-1,0), distance: 4) else { return nil }
+            if floor.distance <= 0.105 { return .init(feet: SwiftRapierWorld.rapierToGTA(floor.point)) }
+            return .init(feet: point, supported: false)
+        }
+        let start = SIMD3<Float>(-0.6, 0, 3)
+        let airborne = probe.displacedFeet(from: start, by: SIMD3(1.2,0,0), awayFrom: 1, excluding: [], placement: floor)!
+        precondition(!airborne.supported && airborne.feet.x > 0.5 && abs(airborne.feet.z - 3) < 0.001)
+        let landed = probe.displacedFeet(from: airborne.feet, by: SIMD3(0,0,-4), awayFrom: 1, excluding: [], placement: floor)!
+        precondition(landed.supported && abs(landed.feet.z) < 0.001, "A swept downed actor penetrated the floor below the ledge")
+        print("PASS actual Rapier ledge sweep and lower-floor contact")
     }
 
     static func testInstalledTrafficContact() {

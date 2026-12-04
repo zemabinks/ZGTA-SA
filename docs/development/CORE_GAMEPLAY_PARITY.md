@@ -3487,5 +3487,8 @@ shots and recovery at 15, 30, 60 and 120 Hz. Installed ambient traffic uses
 the same physics clock during offline walking and ground-vehicle driving. If
 multiple chassis reach a pedestrian in one step, the strongest new impact
 chooses the response. Hosted traffic stays under server ownership.
-The slide force and drag still need a matched original PC test. Airborne and
-ledge reactions, and multiplayer impact authority remain open.
+Closing speed includes pedestrian motion. A downed actor can fall from
+resident geometry to a verified lower floor, take landing damage, and find a
+path at the landing level. Recovery rechecks standing clearance while the
+actor gets up. Matched original PC motion and damage measurements, water
+landings, and multiplayer impact authority remain open.

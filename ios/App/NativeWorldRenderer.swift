@@ -2837,7 +2837,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let pedestrians = population.walkers.compactMap { walker -> NativePedestrianVehicleContact.Pedestrian? in
             guard walker.health > 0, !walker.isDown,
                   let model = pedModels[String(walker.model)], installedActors[model] != nil else { return nil }
-            return .init(id: walker.id, feet: walker.feet)
+            return .init(id: walker.id, feet: walker.feet, velocity: walker.walkingVelocity)
         }
         let hits = installedPedestrianVehicleContact?.impacts(chassisByBody: chassis, pedestrians: pedestrians) ?? []
         for hit in hits {
@@ -5774,21 +5774,35 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     if overlaps.contains(where: { vehicles.contains($0.id) }) { return nil }
                 }
                 return SIMD3<Double>(floor)
-            }, displaced: installedPedestrianVehicleContact.map { contacts in
+            }, displaced: installedPedestrianVehicleContact.map { contacts -> NativeInstalledCivilianPopulation.Displacement in
                 let observers = (ambientBodies?.colliders ?? [])
                     .union(character.map { [$0.queries.walker, $0.queries.probe] } ?? [])
                 return { feet, motion, stance in
                     let source: UInt64?
+                    let falling: Bool
                     switch stance {
-                    case .down(let body): source = body
-                    case .standing: source = nil
+                    case .down(let body, let inAir): source = body; falling = inAir
+                    case .standing: source = nil; falling = false
                     }
-                    return contacts.displacedFeet(from: SIMD3<Float>(feet), by: SIMD3<Float>(motion),
+                    let start = SIMD3<Float>(feet)
+                    return contacts.displacedFeet(from: start, by: SIMD3<Float>(motion),
                                                    awayFrom: source, excluding: observers) { point in
-                        collision.support(near: point, above: 0.3, below: 0.45, excluding: excluded)
-                    }.map { SIMD3<Double>($0) }
+                        let movement = SIMD3(point.x - start.x, point.y - start.y, 0)
+                        let distance = simd_length(movement)
+                        let direction = distance > 0.0001 ? movement / distance : SIMD3(0, 0, -1)
+                        let required = distance > 0.0001 ? distance : 1
+                        let covered = collision.residentCoveredDistance(from: start, direction: direction, distance: required)
+                        guard covered >= required - 0.0001 else { return nil }
+                        if let floor = collision.support(near: point, above: falling ? 0.08 : 0.3,
+                                                         below: falling ? 0.025 : 0.45, excluding: excluded) {
+                            return .init(feet: floor)
+                        }
+                        guard source != nil, let lower = collision.floorBelow(point, excluding: excluded), lower.walkable,
+                              lower.point.z < point.z - 0.025 else { return nil }
+                        return .init(feet: point, supported: false)
+                    }.map { .init(feet: SIMD3<Double>($0.feet), supported: $0.supported) }
                 }
-            }, walkSpeed: { [self] id in
+            }, gravity: groundVehicle?.world.verticalGravityAcceleration ?? 20, walkSpeed: { [self] id in
                 guard let name = pedModels[String(id)], let actor = installedActors[name]?.source else { return nil }
                 return actor.locomotion.pathSpeed(in: actor.library)
             }, runSpeed: { [self] id in
