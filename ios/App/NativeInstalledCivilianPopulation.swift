@@ -150,8 +150,21 @@ final class NativeInstalledCivilianPopulation {
                                            heading: Float(walker.heading))
         }
         guard let target = NativeMeleeTargeting.select(event: event, candidates: candidates, visible: visible),
-              let id = UInt64(target.id) else { return false }
-        return receiveDamage(id: id, from: SIMD3<Double>(event.feet), damage: damage, at: time, duration: duration)
+              let id = UInt64(target.id),
+              receiveDamage(id: id, from: SIMD3<Double>(event.feet), damage: damage, at: time, duration: duration)
+        else { return false }
+
+        let incident = SIMD3<Double>(target.point)
+        let attacker = SIMD3<Double>(event.feet)
+        for index in walkers.indices {
+            let witness = walkers[index]
+            guard witness.id != id, witness.health > 0, loaded(witness.model),
+                  abs(witness.feet.z - attacker.z) <= 3,
+                  Self.distanceSquared(witness.feet, incident) <= 12 * 12,
+                  visible(SIMD3<Float>(witness.feet) + SIMD3(0, 0, 1.5), target.point) else { continue }
+            walkers[index].threat = Threat(origin: attacker, expires: time + 5)
+        }
+        return true
     }
 
     func receiveDamage(id: UInt64, from attacker: SIMD3<Double>, damage: Double, at time: Double,

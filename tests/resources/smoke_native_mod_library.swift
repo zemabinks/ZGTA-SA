@@ -302,7 +302,14 @@ import Metal
         func archive(_ name: String) -> URL { fixtures.appendingPathComponent(name + ".zip") }
         let baseIFP = try Data(contentsOf: fixtures.appendingPathComponent("base.ifp"))
         let original = try NativeIFPAnimation.convert(baseIFP, selecting: nil)
-        let base = NativeSkeletalAnimationLibrary(data: original.clp1)!
+        var clips = original.clp1
+        let aliasCount = UInt32(4).littleEndian
+        withUnsafeBytes(of: aliasCount) { clips.replaceSubrange(8..<12, with: $0) }
+        for component in ["composed_run", "ped/run_civi", "ped/idle_stance"] {
+            withUnsafeBytes(of: UInt16(component.utf8.count).littleEndian) { clips.append(contentsOf: $0) }
+            clips.append(contentsOf: component.utf8)
+        }
+        let base = NativeSkeletalAnimationLibrary(data: clips)!
         func effectiveAnimations() throws -> NativeSkeletalAnimationLibrary {
             let reopened = NativePersonalModLibrary(root: root)
             return try reopened.offlineResources().animationLibrary(over: base)
@@ -319,6 +326,9 @@ import Metal
         try library.setOfflineEnabled(true, for: animations.id)
         let first = try effectiveAnimations()
         precondition(first.duration(of: "run_civi") == 1.5 && first.duration(of: "ped/walk_civi") == 2)
+        DispatchQueue.concurrentPerform(iterations: 64) { _ in
+            precondition(first.duration(of: "composed_run") == 1.5)
+        }
         precondition(first.duration(of: "idle_stance") == 1 && !first.contains("ped/unknown"))
         precondition(base.duration(of: "run_civi") == 1)
         precondition(first.travel("run_civi", at: 1.5).y == 1)

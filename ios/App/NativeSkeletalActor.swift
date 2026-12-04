@@ -51,6 +51,7 @@ final class NativeSkeletalAnimationLibrary {
     }
     private let clips: [String: Clip]
     private let aliases: [String: (source: String, base: String)]
+    private let aliasLock = NSLock()
     private var joined: [String: Clip] = [:]
     var clipCount: Int { clips.count }
     var aliasCount: Int { aliases.count }
@@ -143,9 +144,13 @@ final class NativeSkeletalAnimationLibrary {
     fileprivate func clip(_ name: String) -> Clip? {
         guard let canonical = canonicalName(forWire: name) else { return nil }
         if let direct = clips[canonical] { return direct }
-        if let cached = joined[canonical] { return cached }
         guard let alias = aliases[canonical], let selected = clips[alias.source] else { return nil }
-        var tracks = clips[alias.base]?.tracks ?? [:]
+        guard let base = clips[alias.base] else { return selected }
+        // The render loop and streamed pedestrian validation share this library.
+        aliasLock.lock()
+        defer { aliasLock.unlock() }
+        if let cached = joined[canonical] { return cached }
+        var tracks = base.tracks
         tracks.merge(selected.tracks) { _, action in action }
         let combined = Clip(duration: selected.duration, tracks: tracks)
         joined[canonical] = combined

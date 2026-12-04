@@ -10,16 +10,20 @@ import simd
     static func put32(_ data: inout Data, _ at: Int, _ value: UInt32) {
         for i in 0..<4 { data[at+i] = UInt8(truncatingIfNeeded:value >> (i*8)) }
     }
-    static func graph() throws -> NativeOriginalPathGraph {
-        var data = Data(count:1244)
-        for (i,value) in [UInt32(2),0,2,0,2].enumerated() { put32(&data,i*4,value) }
-        for i in 0..<2 {
+    static func graph(segments: [Int] = [30]) throws -> NativeOriginalPathGraph {
+        let nodes = 2 * segments.count
+        let addresses = 20 + nodes * 28
+        let packed = addresses + (nodes + 192) * 4
+        let lengths = packed + nodes * 2
+        var data = Data(count: lengths + (nodes + 192) * 2)
+        for (i,value) in [nodes,0,nodes,0,nodes].enumerated() { put32(&data,i*4,UInt32(value)) }
+        for i in 0..<nodes {
             let at=20+i*28
-            put16(&data,at+8,UInt16((30+i*10)*8)); put16(&data,at+12,8000)
+            put16(&data,at+8,UInt16((segments[i/2]+(i%2)*10)*8)); put16(&data,at+12,8000)
             put16(&data,at+16,UInt16(i));put16(&data,at+18,36);put16(&data,at+20,UInt16(i))
             data[at+22]=8;put32(&data,at+24,1)
-            put16(&data,76+i*4,36);put16(&data,78+i*4,UInt16(1-i))
-            put16(&data,852+i*2,36 << 10);data[856+i]=10
+            put16(&data,addresses+i*4,36);put16(&data,addresses+i*4+2,UInt16(i ^ 1))
+            put16(&data,packed+i*2,36 << 10);data[lengths+i]=10
         }
         return try NativeOriginalPathGraph(areas:[.init(data:data,expectedArea:36)])
     }
@@ -115,5 +119,27 @@ import simd
         precondition(fallback.walkers[0].feet.x<seed.x-1 && fallback.walkers[0].runBlend==0,
                      "A missing run clip should preserve safe movement with the actor's walking gait")
         print("PASS indoor admission, area lifetime, and civilian gunfire reactions at 15/30/60/120 Hz")
+
+        let witnesses = try NativeInstalledCivilianPopulation(graph: graph(segments: [24, 34, 44, 56]),
+            tables: tables(model: "fixture"), models: ["fixture": 7])
+        for time in [0.0, 1.5, 3.0, 4.5] {
+            witnesses.step(time: time, focus: SIMD3(0, 0, 1000), hour: 23, weekend: false, active: true,
+                           ground: { $0 }, walkSpeed: { _ in nil }, lookDuration: { _ in 0 })
+        }
+        let actors = witnesses.walkers.sorted { $0.feet.x < $1.feet.x }
+        precondition(actors.count == 4)
+        let victim = actors[1]
+        let attack = NativeMeleeEvent(weapon: 0, attack: 1, aside: nil, feet: SIMD3<Float>(victim.feet) - SIMD3(0, 0.8, 0),
+                                     heading: 0, range: 1.5, radius: 0.3, simulationTime: 4.5)
+        precondition(!witnesses.strike(attack, damage: 25, at: 4.5, loaded: { _ in true },
+                                       visible: { _, _ in false }, duration: { _ in nil }))
+        precondition(witnesses.walkers.allSatisfy { $0.health == 100 && $0.threat == nil })
+        precondition(witnesses.strike(attack, damage: 25, at: 4.5, loaded: { _ in true },
+                                      visible: { from, _ in from.x < 45 }, duration: { _ in 0.5 }))
+        let affected = witnesses.walkers.sorted { $0.feet.x < $1.feet.x }
+        precondition(affected[0].health == 100 && affected[0].threat?.expires == 9.5)
+        precondition(affected[1].health == 75 && affected[1].reaction != nil)
+        precondition(affected[2].threat == nil && affected[3].threat == nil)
+        print("PASS confirmed melee witnesses, intervening cover and distance")
     }
 }
