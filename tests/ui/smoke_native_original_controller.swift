@@ -68,7 +68,7 @@ final class NativeWorldRenderer {
  var hasNativeFootWeaponTiming=true,canEmitFootWeaponShot=true,weaponReady=false
  var muzzleAvailable=true,clear=true
  var aimDirection=SIMD3<Float>(0,1,0)
- var records=0,cancels=0,reloadCancels=0,fireStarts=0
+ var records=0,cancels=0,reloadCancels=0,fireStarts=0,civilianAlerts=0
  typealias PopulationCompletion = (Data?, URLResponse?, Error?) -> Void
  typealias PopulationRequest = (URLRequest, Int, @escaping PopulationCompletion) -> NativeBoundedResourceTask
  var hostedPopulationConnection: (origin:ServerAddress, request:PopulationRequest)?
@@ -81,6 +81,7 @@ final class NativeWorldRenderer {
  func resolveLocalShot(_ input:NativeLocalShots.Input)->NativeLocalShots.Frame?{preconditionFailure("Separate local-shot gate")}
  func presentLocalShot(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input,left:Bool,beforePellets:()->Void){preconditionFailure("Separate local-shot gate")}
  func applyInstalledCivilianShots(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input){preconditionFailure("Separate local-shot gate")}
+ func alertInstalledCivilians(from muzzle: SIMD3<Float>) { civilianAlerts += 1 }
  func recordWeaponShot(weapon:Int,origin:SIMD3<Float>,direction:SIMD3<Float>){records+=1}
  func cancelWeaponInput(){cancels+=1}
  func cancelReloadAnimation(){reloadCancels+=1}
@@ -156,6 +157,7 @@ for (original,legacy) in [(true,false),(false,false),(false,true)]{
  let g=game(original,legacy:legacy);let before=g.weapons.rounds
  check(g.consumeFootWeaponShot(weapon:22,left:false),"Actual controller emission accepted")
  check(g.weapons.rounds==before-1&&g.renderer!.records==1&&g.network.packets.count==1,"One consumed round, recorded effect and network emission")
+ check(g.renderer!.civilianAlerts == 0, "Multiplayer shots leave offline civilian reactions alone")
  check(g.network.reserves==(clientOwned ? 0:1),"Only strict selfhost reserves a ticket")
  check((g.network.packets[0].ticket==nil)==clientOwned,"No forged ticket in original controller path")
  check(g.network.packets[0].origin==SIMD3(0.15,0,1),"Actual event-time right-hand muzzle")
