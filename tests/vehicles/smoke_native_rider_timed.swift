@@ -303,6 +303,34 @@ import Darwin
         let passenger=local.ownPassenger(s.2,at:s.0,definition:f.0,library:f.1)!
         try near(passenger.sample.pose.time,0,"new local passenger cannot consume precreation time")
         try check(passenger.state == .entering, "player-initiated entry begins outside")
+        for rate in [20, 30, 60, 120] {
+            let installed = RendererCarrier()
+            installed.usesInstalledGameplay = true
+            installed.passengerSeat = 1
+            installed.entryFacing = 1.3
+            installed.riderDefinitions = .init(models:["invented":f.0])
+            installed.skeletalLibrary = f.1
+            installed.advancePassengerForTest(0)
+            try check(installed.passengerBoardingFeet == installed.entryOrigin && installed.boardingFacing == installed.entryFacing,
+                      "Passenger entry lost its initial on-foot pose before any draw")
+            installed.ownRiderFeet = .init(position:foot, heading:-0.8)
+            try check(installed.boardingFacing == -0.8, "An animated pedestrian used the vehicle facing")
+            for tick in 1...(rate * 8) {
+                installed.now = Double(tick) / Double(rate)
+                installed.advancePassengerForTest(1 / Double(rate))
+            }
+            try check(installed.passengerBoardingFeet == nil && installed.ownRiderPlayback?.consumeSimulationPose()?.state == .inside,
+                      "Skipping Metal draws stalled passenger occupancy")
+        }
+        let delayed = RendererCarrier()
+        delayed.usesInstalledGameplay = true
+        delayed.passengerSeat = 1
+        delayed.now = 2
+        try check(delayed.passengerBoardingFeet == nil, "An unavailable rig blocked passenger sync indefinitely")
+        delayed.riderDefinitions = .init(models:["invented":f.0])
+        delayed.skeletalLibrary = f.1
+        delayed.advancePassengerForTest(0)
+        try check(delayed.ownRiderPlayback?.inside == true, "Late resources replayed a completed passenger entry")
         local.ownRiderPlayback=nil;local.seatPlacedByServer=true
         let placed=local.ownPassenger(s.2,at:s.0,definition:f.0,library:f.1)!
         try check(placed.state == .inside && placed.doorPart == nil, "server placement is immediately seated")

@@ -926,9 +926,10 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
                 nextReport = now + 0.05
                 if world.isPassenger {
                     network.sendPassengerPosition(world.passengerWirePosition, heading: world.direction, action: world.riderWireAction,
-                                                  velocity: world.passengerVelocity, paused: false, boardingFeet: world.passengerBoardingFeet)
+                                                  velocity: world.passengerVelocity, paused: false, boardingFeet: world.passengerBoardingFeet,
+                                                  boardingHeading: world.boardingFacing)
                 } else if network.legacy != nil, let feet = world.driverBoardingFeet {
-                    network.sendPosition(feet, heading: world.direction, moving: false, running: false,
+                    network.sendPosition(feet, heading: world.boardingFacing, moving: false, running: false,
                                          weapon: world.effectiveWireWeapon)
                 } else if let car = currentCar {
                     network.sendPosition(world.vehicleWirePosition, heading: world.direction, moving: abs(world.drivingSpeed) > 0.05,

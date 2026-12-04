@@ -174,6 +174,18 @@ seats the player immediately, including when a script completes an entry
 already in progress. Remotely controlled vehicles have no boarding character.
 The host regression exercises these transitions and repeated seat assignments.
 
+On iPhone 12 Pro with the owned 0.3.7 server, the passenger entry callback
+preceded seat 1 by 2.61 seconds and 75 on-foot position updates. A second
+client saw both the seat and the return to walking. The same run exposed a
+driver reporting occupancy after 18 ms, before the visible entry had finished.
+The corrected driver behavior still needs a physical rerun.
+
+Installed passengers now advance their boarding animation on gameplay updates.
+The network uses the pedestrian's facing during entry. A host test withheld
+all draws at 20, 30, 60 and 120 updates per second and verified that the
+passenger still reached the seat. A late-loaded rider also took the occupied
+seat without replaying entry. The 0.3.DL physical boarding check remains open.
+
 ## Original browser world
 
 The original adapter preserves its own binary snapshots/deltas, protocol/build

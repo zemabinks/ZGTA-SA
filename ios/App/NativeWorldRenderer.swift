@@ -405,6 +405,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var swimHeadingTarget: Float = 0
     private var entryStarted: Double = 0
     private var entryOrigin = SIMD3<Float>.zero
+    private var entryFacing: Float = 0
     private var actorAnimations: [String: NativeActorAnimation] = [:]
     private var skeletalActors: [String: NativeSkeletalActor] = [:]
     private var skeletalLibrary: NativeSkeletalAnimationLibrary?
@@ -1082,16 +1083,17 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var passengerFrame:SharedVehicleFrame?
     private var passengerAccumulator=0.0
     private var seatPlacedByServer = false
+    var boardingFacing: Float { ownRiderFeet?.heading ?? entryFacing }
     var passengerBoardingFeet: SIMD3<Float>? {
-        guard isPassenger, !seatPlacedByServer,
-              ownRiderPlayback == nil || ownRiderPlayback?.state == .entering else { return nil }
+        guard isPassenger, !seatPlacedByServer, boardingInProgress else { return nil }
         return ownRiderFeet?.position ?? entryOrigin
     }
     var driverBoardingFeet: SIMD3<Float>? {
         guard driving, !isPassenger, !controllingRCVehicle, !seatPlacedByServer else { return nil }
-        let entering = ownRiderPlayback.map { $0.state == .entering } ??
-            (riderMonotonicNow() - entryStarted < 1)
-        return entering ? ownRiderFeet?.position ?? entryOrigin : nil
+        return boardingInProgress ? ownRiderFeet?.position ?? entryOrigin : nil
+    }
+    private var boardingInProgress: Bool {
+        ownRiderPlayback.map { $0.state == .entering } ?? (riderMonotonicNow() - entryStarted < 1)
     }
     var passengerWirePosition:SIMD3<Float>{
         if let feet=ownRiderFeet{return feet.position}
@@ -1108,7 +1110,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         pendingExitPlacement = nil
         vehicleExitSerial &+= 1
         ownRiderPlayback?.sit(at: riderMonotonicNow())
-        if seat == 0, usesInstalledGameplay { advanceDriverBoarding(delta: 0) }
+        if usesInstalledGameplay {
+            if seat == 0 { advanceDriverBoarding(delta: 0) }
+            else { advancePassengerBoarding(delta: 0) }
+        }
         ownRiderCapture = nil
         ownRiderPrevious = nil
         ownRiderFeet = nil
@@ -3522,6 +3527,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 heading=frame.vehicle.heading;actorHeading=heading;vehiclePitch=frame.vehicle.pitch;vehicleFallbackRoll=frame.vehicle.roll
                 drivingSpeed=frame.speed;vehicleHealth=frame.vehicle.health;activeVehicleDamage=frame.vehicle.damage
             }
+            advancePassengerBoarding(delta: Double(delta))
             dispatchOwnedVehicleExit();loadNearby();return
         }
         if !driving && gameCamera.hasFootProfile {
@@ -4845,13 +4851,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         climb=nil;climbPhase=nil;pendingClimbPull=false;pendingClimbDrop=false;airGrabTicks=0;pendingClimbRelease=nil
         footAnimator?.rest(cut:true);footAnimationFrame=nil;footLaunchRemaining=nil
         character?.setActive(false);characterActive=false;pendingNativeJump=0
-        entryOrigin=camera;entryStarted=ProcessInfo.processInfo.systemUptime
+        entryOrigin=camera;entryFacing=actorHeading;entryStarted=riderMonotonicNow()
         seatPlacedByServer = serverPlacement
         passengerSeat=seat;passengerFrame=nil;passengerAccumulator=0;currentVehicleID=source.id
         activeVehicleModel=model;activeModelOrigin=Float(definition.origin);vehicleKind=kind;driving=true
         ownRiderPlayback=nil;ownRiderCapture=nil;ownRiderPrevious=nil;ownRiderFeet=nil;pendingVehicleExit=nil;pendingExitPlacement=nil;vehicleExitSerial &+= 1
         ownRiderAnimation=nil;vehicleHorn=false;vehicleSiren=false;steeringInput=0
         if let frame=sharedVehicleFrame(id:source.id){passengerFrame=frame;camera=SIMD3(frame.transform.columns.3.x,frame.transform.columns.3.y,frame.transform.columns.3.z);heading=frame.vehicle.heading}
+        advancePassengerBoarding(delta: 0)
         loadNearby();return true
     }
     /// A server revocation/despawn is not a driver's park operation. Retain
@@ -4881,7 +4888,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         character?.setActive(false); characterActive = false; pendingNativeJump = 0
         groundVehicle?.exit()
         entryOrigin = camera
-        entryStarted = ProcessInfo.processInfo.systemUptime
+        entryFacing = actorHeading
+        entryStarted = riderMonotonicNow()
         camera = vehicle.position
         heading = vehicle.heading
         actorHeading = heading
@@ -4919,6 +4927,28 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
               pedal: groundVehicle?.bicyclePedal, crank: groundVehicle.map { Double($0.bicycleCrank) },
               hop: Double(groundVehicle?.bicycleHop ?? 0), dead: health <= 0,
               hopClipTime: groundVehicle?.bicycleHopClipTime, hopClipWeight: groundVehicle?.bicycleHopClipWeight)
+    }
+
+    private func startPassengerBoarding(at time: Double, definition: NativeRiderDefinitions.Definition,
+                                       seat: Int, library: NativeSkeletalAnimationLibrary, damage: String) {
+        guard ownRiderPlayback == nil, definition.seats.indices.contains(seat),
+              let playback = NativeRiderPlayback(definition: definition, seat: seat, library: library) else { return }
+        let source = definition.seats[seat]
+        ownRiderSide = source.side == 0 ? 1 : source.side
+        if seatPlacedByServer || (usesInstalledGameplay && time - entryStarted >= 1) {
+            playback.sit(at: time)
+        } else {
+            playback.enter(at: time, side: ownRiderSide, doorOpen: Self.sharedDoorOpen(source.door, damage: damage) ? 1 : 0)
+        }
+        ownRiderPlayback = playback
+    }
+
+    private func advancePassengerBoarding(delta: Double) {
+        guard usesInstalledGameplay, let seat = passengerSeat, let definition = riderDefinitions?.models[activeVehicleModel],
+              let library = skeletalLibrary else { return }
+        startPassengerBoarding(at: riderMonotonicNow(), definition: definition, seat: seat,
+                               library: library, damage: passengerFrame?.vehicle.damage ?? "")
+        ownRiderPlayback?.advanceSimulation(delta: delta, input: .init(dead: health <= 0))
     }
 
     // Input gating owns the local boarding phase in installed gameplay.
@@ -8255,18 +8285,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
            let ped=pedModels[String(localSkin)] {
             loadActor(ped)
             if let actor=skeletalActors[ped],let library=skeletalLibrary,let definition=riderDefinitions?.models[activeVehicleModel],definition.seats.indices.contains(seat) {
-                let sourceSeat=definition.seats[seat]
-                if ownRiderPlayback==nil,let playback=NativeRiderPlayback(definition:definition,seat:seat,library:library) {
-                    ownRiderSide=sourceSeat.side==0 ? 1:sourceSeat.side
-                    if seatPlacedByServer {
-                        playback.sit(at: riderTime)
-                    } else {
-                        playback.enter(at: riderTime, side: ownRiderSide,
-                                       doorOpen: Self.sharedDoorOpen(sourceSeat.door, damage: frame.vehicle.damage) ? 1 : 0)
-                    }
-                    ownRiderPlayback = playback
+                if !usesInstalledGameplay {
+                    startPassengerBoarding(at: riderTime, definition: definition, seat: seat,
+                                           library: library, damage: frame.vehicle.damage)
                 }
-                if let sample=ownRiderPlayback?.update(interval:riderPoseInterval,input:.init(dead:health<=0)) {
+                let sampled = usesInstalledGameplay ? ownRiderPlayback?.consumeSimulationPose() :
+                    ownRiderPlayback?.update(interval:riderPoseInterval, input: .init(dead: health <= 0))
+                if let sample = sampled {
                     if let capture=sample.capture {
                         switch capture {
                         case .current:ownRiderCapture=ownRiderPrevious

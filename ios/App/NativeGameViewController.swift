@@ -2946,11 +2946,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         if renderer.isPassenger {
             network.sendPassengerPosition(renderer.passengerWirePosition,heading:renderer.direction,action:renderer.riderWireAction,velocity:renderer.passengerVelocity,paused:paused,
                 weapon:renderer.effectiveWireWeapon,keys:legacyKeys,axes:legacyAxes,
-                boardingFeet:renderer.passengerBoardingFeet)
+                boardingFeet:renderer.passengerBoardingFeet, boardingHeading: renderer.boardingFacing)
             return
         }
         if network.legacy != nil, let feet = renderer.driverBoardingFeet {
-            network.sendPosition(feet, heading: renderer.direction, moving: false, running: false,
+            network.sendPosition(feet, heading: renderer.boardingFacing, moving: false, running: false,
                                  weapon: renderer.effectiveWireWeapon, paused: paused)
             return
         }

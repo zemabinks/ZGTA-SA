@@ -294,21 +294,24 @@ enum NativeISOVehicleInstallation {
               models.allSatisfy({ (400...611).contains($0) }) else { throw fail("Invalid installed vehicle definitions.") }
         return try NativeISOExtraction.withCoordinatedRead(of: iso) { source in
             let reader = try NativeISOExtraction(source: source, cancellation: cancellation)
-            let text = try textTableEntry(reader.entries)
+            guard let text = try textTableEntry(reader.entries) else { return [:] }
             let ides = reader.entries.filter { $0.path.lowercased() == commonNames[0] }
+            guard !ides.isEmpty else { return [:] }
             guard ides.count == 1, let ide = ides.first, ide.source == .cabinet,
                   ide.bytes == UInt64(originalIDE.bytes) else { throw fail("The selected vehicle definitions do not match this installation.") }
             let directory = work.appendingPathComponent("vehicle-text", isDirectory: true)
             defer { try? FileManager.default.removeItem(at: directory) }
-            var indices = [ide.index]
-            if let text { indices.append(text.index) }
-            try reader.extract(indices: indices, to: directory)
+            try reader.extract(indices: [ide.index, text.index], to: directory)
             let definitions = try Data(contentsOf: directory.appendingPathComponent(ide.path))
             guard Section.digest(definitions) == originalIDE.sha256 else { throw fail("The selected vehicle definitions do not match this installation.") }
-            guard let text else { return [:] }
             var keys: [Int: String] = [:]
             _ = try Descriptor.read(definitions) { keys[$0] = $1 }
-            return try displayNames(table: Data(contentsOf: directory.appendingPathComponent(text.path)), keys: keys, models: models)
+            let table = try Data(contentsOf: directory.appendingPathComponent(text.path))
+            do {
+                return try displayNames(table: table, keys: keys, models: models)
+            } catch is NativeOriginalVehicleLabels.Failure {
+                return [:]
+            }
         }
     }
     /// Optional family. Validate every matching member even if another is missing.

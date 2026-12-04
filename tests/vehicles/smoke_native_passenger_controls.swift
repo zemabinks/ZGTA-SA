@@ -8,8 +8,10 @@ final class Owner {
     func addPendingChat(to packet:inout [String:Any]){}
     func send(_ packet:[String:Any]){packets.append(packet)}
     var walking: [SIMD3<Float>] = []
+    var lastFacing: Float?
     func sendPosition(_ feet: SIMD3<Float>, heading:Float, moving:Bool, running:Bool, weapon:Int, paused:Bool) {
         walking.append(feet)
+        lastFacing = heading
     }
     // ACTUAL_PASSENGER_SENDER
 }
@@ -41,9 +43,12 @@ check(boarding.vehicleSeats.setLegacyPassenger(vehicle:"19", seat:2, playerIniti
 let feet = SIMD3<Float>(10,20,5)
 for tick in 0..<90 {
     let point = feet + SIMD3(Float(tick)/100,0,0)
-    boarding.sendPassengerPosition(.zero, heading:0, action:1, velocity:.zero, paused:false, boardingFeet:point)
-    check(boarding.walking.last == point && boarding.packets.isEmpty, "Published a seat before entering it")
+    let facing = Float(tick) / 60
+    boarding.sendPassengerPosition(.zero, heading:0, action:1, velocity:.zero, paused:false, boardingFeet:point, boardingHeading:facing)
+    check(boarding.walking.last == point && boarding.packets.isEmpty && boarding.lastFacing == facing, "Boarding lost the animated position or facing")
 }
+boarding.sendPassengerPosition(.zero, heading:0, action:1, velocity:.zero, paused:false, boardingFeet:feet, boardingHeading:.nan)
+check(boarding.walking.count == 90 && boarding.vehicleSeats.awaitingLegacyBoarding, "Invalid facing corrupted pending boarding")
 boarding.sendPassengerPosition(feet,heading:0,action:0,velocity:.zero,paused:false)
 check(!boarding.vehicleSeats.awaitingLegacyBoarding && boarding.packets.count == 1, "Seated pose did not start passenger sync")
 _ = boarding.vehicleSeats.leavePassenger()

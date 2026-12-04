@@ -982,7 +982,7 @@ final class NativeMultiplayerClient {
 
     func sendPassengerPosition(_ position:SIMD3<Float>,heading:Float,action:Int,velocity:SIMD3<Float>,paused:Bool,
                                weapon:Int=0,keys:UInt16=0,axes:SIMD2<Int16> = .zero,driveBy:Bool=false,
-                               boardingFeet:SIMD3<Float>?=nil){
+                               boardingFeet:SIMD3<Float>?=nil, boardingHeading: Float? = nil){
         guard isReady,let seat=vehicleSeats.passenger,(0...46).contains(weapon),
               (-128...128).contains(axes.x),(-128...128).contains(axes.y),
               [position.x,position.y,position.z,heading,velocity.x,velocity.y,velocity.z].allSatisfy(\.isFinite)else{return}
@@ -990,8 +990,9 @@ final class NativeMultiplayerClient {
             // open.mp accepts the entry notification only while the player is on foot.
             // Keep normal updates flowing until the original boarding clip reaches the seat.
             if let feet = boardingFeet {
-                guard feet.x.isFinite, feet.y.isFinite, feet.z.isFinite else { return }
-                sendPosition(feet, heading: heading, moving: false, running: false, weapon: weapon, paused: paused)
+                let facing = boardingHeading ?? heading
+                guard feet.x.isFinite, feet.y.isFinite, feet.z.isFinite, facing.isFinite else { return }
+                sendPosition(feet, heading: facing, moving: false, running: false, weapon: weapon, paused: paused)
                 return
             }
             vehicleSeats.finishLegacyBoarding()

@@ -826,7 +826,7 @@ enum NativeISOGeographicSection {
             let value = try JSONDecoder().decode(Index.self, from: primaryIndex(file, length: info.st_size))
             guard value.schema == 4, value.sectorPacks?.isEmpty == false, let catalog = value.pedestrianCatalog else { return false }
             let missingMelee = !NativeISOWeaponModels.requiredModelIDs.isSubset(of: Set(value.weapons?.models.map(\.id) ?? []))
-            return (value.vehicleCatalog != nil && value.vehicleCatalog?.displayNames == nil) ||
+            return (value.vehicleCatalog != nil && value.vehicleCatalog?.displayNames?.isEmpty != false) ||
                 value.originalParticles == nil || value.avatarActivityRevision != NativeISOAvatarInstallation.currentActivityRevision ||
                 value.population?.needsFreeRoamDeclarations != false || missingMelee || value.weapons?.configuration == nil || value.weapons?.unarmedMelee == nil || catalog.sourceRevision == nil ||
                 (catalog.sourceRevision == NativeISOAvatarInstallation.PedestrianCatalog.currentRevision && (catalog.headingRates == nil || catalog.types?.femaleActivity == nil))
@@ -1007,7 +1007,7 @@ enum NativeISOGeographicSection {
         let needsAnimations = try !NativeISOAvatarInstallation.hasCurrentActivityAnimations(in: oldAvatar)
         let needsDeclarations = manifest.population?.needsFreeRoamDeclarations != false
         let needsEffects = manifest.originalParticles == nil
-        let needsVehicleNames = manifest.vehicleCatalog != nil && manifest.vehicleCatalog?.displayNames == nil
+        let needsVehicleNames = manifest.vehicleCatalog != nil && manifest.vehicleCatalog?.displayNames?.isEmpty != false
         let needsActivityMarker = manifest.avatarActivityRevision != NativeISOAvatarInstallation.currentActivityRevision
         guard needsModels || needsAnimations || needsDeclarations || needsActivityMarker || needsEffects || needsVehicleNames else {
             progress("The installed combat resources and free-roam declarations are current.")
@@ -1017,8 +1017,13 @@ enum NativeISOGeographicSection {
         if needsVehicleNames, let catalog = manifest.vehicleCatalog {
             progress("Reading original vehicle names…")
             _ = try catalog.validatedSize()
-            vehicleNames = try NativeISOVehicleInstallation.updateDisplayNames(matching: catalog.common[0], models: Set(catalog.cars.map(\.modelID)),
+            let names = try NativeISOVehicleInstallation.updateDisplayNames(matching: catalog.common[0], models: Set(catalog.cars.map(\.modelID)),
                 from: iso, in: work, cancellation: cancellation)
+            if names.isEmpty {
+                progress("No supported English vehicle names were found on the selected disc.")
+            } else {
+                vehicleNames = names
+            }
         }
         var originalEffects: Data?, effectIssue: String?
         if needsEffects {
@@ -1028,10 +1033,11 @@ enum NativeISOGeographicSection {
             case .unavailable(let issue):
                 effectIssue = issue
                 progress(issue)
-                if !needsModels && !needsAnimations && !needsDeclarations && !needsActivityMarker && manifest.particleIssue == issue {
-                    return
-                }
             }
+        }
+        let effectsChanged = originalEffects != nil || (effectIssue != nil && effectIssue != manifest.particleIssue)
+        guard needsModels || needsAnimations || needsDeclarations || needsActivityMarker || vehicleNames != nil || effectsChanged else {
+            return
         }
         var updatedCombat: (Data, NativeISOWeaponModels.Index)?
         var updatedAnimations: Data?
