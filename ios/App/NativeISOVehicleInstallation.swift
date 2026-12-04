@@ -113,12 +113,20 @@ enum NativeISOVehicleInstallation {
         let colors: Data
         let paint: NativeVehiclePaint?
         let bodyOrigin: Float
-        let physicsInputs: (ide: Data, dff: Data, handling: NativeOriginalVehicleHandling)?
+        private(set) var physicsInputs: (ide: Data, dff: Data, handling: NativeOriginalVehicleHandling)?
         let bicycleParameters: [String: Double]?
         let boatParameters: [String: Any]?
         let flightParameters: [String: Any]?
         private(set) var isPersonalReplacement = false
         fileprivate var modelDependencies: ModelDependencies? = nil
+
+        func applyingHandling(_ override: NativeOriginalVehicleHandling) -> Self? {
+            guard let input = physicsInputs else { return nil }
+            let handling = input.handling.applyingPersonalDrivingValues(from: override)
+            var result = self
+            result.physicsInputs = (input.ide, input.dff, handling)
+            return result
+        }
 
         func replacingModel(_ dff: Data, dictionary: Data?, ownOverrides: [String: NativeRenderWareTXD.Texture] = [:],
                             sharedOverrides: [String: NativeRenderWareTXD.Texture] = [:]) throws -> Self? {

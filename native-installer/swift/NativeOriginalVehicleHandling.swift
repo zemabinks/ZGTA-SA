@@ -6,9 +6,64 @@ struct NativeOriginalVehicleHandling {
     enum Failure: Error { case invalidTable, missingIdentifier, invalidRow, duplicateIdentifier }
 
     let row: String
-    let values: [String: Any]
+    private(set) var values: [String: Any]
     let animationGroup: Int?
     private(set) var doorTiming: DoorTiming?
+
+    static let personalFileLimit = 256 * 1024
+
+    /// Mod Loader configurations can contain only the rows they replace.
+    /// Class-specific and animation records stay owned by the installation.
+    static func personalBaseRows(_ table: Data) throws -> [String: Self] {
+        guard (1...personalFileLimit).contains(table.count),
+              let text = String(data: table, encoding: .ascii) else { throw Failure.invalidTable }
+        var result: [String: Self] = [:]
+        for line in text.split(whereSeparator: \.isNewline) {
+            let content = line.prefix { $0 != ";" }
+            guard let name = content.split(maxSplits: 1, whereSeparator: \.isWhitespace).first,
+                  let first = name.first, !"!%$^".contains(first) else { continue }
+            let identifier = name.lowercased()
+            guard isPersonalIdentifier(identifier), result.count < 512 else { throw Failure.invalidRow }
+            guard result[identifier] == nil else { throw Failure.duplicateIdentifier }
+            let handling = try Self(row: String(content), identifier: identifier)
+            guard handling.hasStablePersonalValues else { throw Failure.invalidRow }
+            result[identifier] = handling
+        }
+        guard !result.isEmpty else { throw Failure.invalidTable }
+        return result
+    }
+
+    static func isPersonalIdentifier(_ name: String) -> Bool {
+        (1...32).contains(name.utf8.count) && name.utf8.allSatisfy {
+            (97...122).contains($0) || (48...57).contains($0) || $0 == 95
+        }
+    }
+
+    private var hasStablePersonalValues: Bool {
+        let limits: [(String, ClosedRange<Double>)] = [
+            ("mass", 1...250_000), ("turnMass", 1...10_000_000), ("drag", 0...1_000),
+            ("comX", -10...10), ("comY", -10...10), ("comZ", -10...10), ("submerged", 1...200),
+            ("traction", -10...20), ("loss", 0...200), ("bias", 0...1), ("acceleration", 0...1_000),
+            ("inertia", 1...1_000), ("brakes", 0...100), ("brakeBias", 0...1), ("lock", 0...90),
+            ("springs", 0.05...50), ("damping", 0...50), ("highSpeedDamping", 0...100),
+            ("upper", -5...20), ("lower", -10...20), ("suspBias", 0...5), ("antiDive", 0...10),
+            ("collisionDamage", 0...10),
+        ]
+        return limits.allSatisfy { name, range in
+            guard let value = values[name] as? Double else { return false }
+            return range.contains(value)
+        }
+    }
+
+    /// Retain the installed model flags and animation bindings. Numerical
+    /// values are checked again against the actual vehicle in the world loader.
+    func applyingPersonalDrivingValues(from replacement: Self) -> Self {
+        var handling = self
+        for (key, value) in replacement.values where key != "modelFlags" && key != "seatOffset" {
+            handling.values[key] = value
+        }
+        return handling
+    }
 
     struct DoorTiming {
         let getIn: Double, getOut: Double

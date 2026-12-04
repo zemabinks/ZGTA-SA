@@ -190,14 +190,17 @@ import Metal
         print("PASS named COL ZIP import, duplicate rejection, physics budget, priority, safe mode and removal")
 
         let vehiclePack = try library.install(archive("Vehicle Pack"))
-        precondition(vehiclePack.vehicles.count == 2 && vehiclePack.pairs.isEmpty && vehiclePack.dictionaries.isEmpty)
+        precondition(vehiclePack.vehicles.count == 3 && vehiclePack.pairs.count == 1 && vehiclePack.dictionaries.isEmpty)
         let vehicleDisabled = try textureLayer()
         precondition(vehicleDisabled.vehicleSource(named: "infernus") == nil)
         try library.setOfflineEnabled(true, for: vehiclePack.id)
         let vehicleProfile = try textureLayer()
         let paired = try vehicleProfile.vehicleSource(named: "INFERNUS")?.contents()
         let standalone = try vehicleProfile.vehicleSource(named: "landstal")?.contents()
+        let boat = try vehicleProfile.vehicleSource(named: "dinghy")?.contents()
         precondition(paired?.dictionary != nil && standalone?.model != nil && standalone?.dictionary == nil)
+        precondition(boat != nil && boat?.dictionary == nil && vehicleProfile.source(named: "dinghy") == nil)
+        precondition(vehicleProfile.source(named: "dock") != nil && vehicleProfile.vehicleSource(named: "dock") == nil)
         precondition(vehicleProfile.source(named: "infernus") == nil && vehicleProfile.textureSource(for: "infernus.txd") == nil)
         try library.setOfflineSafeMode(true)
         let safeVehicles = try textureLayer()
@@ -206,6 +209,35 @@ import Metal
         try library.remove(vehiclePack.id)
         let removedVehicle = try textureLayer()
         precondition(removedVehicle.vehicleSource(named: "landstal") == nil)
-        print("PASS paired and standalone vehicle DFF import, verified resources, offline selection, safe mode and removal")
+        print("PASS paired and standalone vehicle and boat DFF import, offline selection, safe mode and removal")
+
+        for rejected in ["Handling Duplicate", "Handling Invalid"] {
+            do {
+                _ = try library.install(archive(rejected))
+                fatalError("Accepted an invalid handling file")
+            } catch NativePersonalModLibrary.Failure.incompatible {}
+        }
+        let handling = try library.install(archive("Handling Pack"))
+        precondition(handling.handling.first?.identifiers == ["testboat", "testcar"])
+        precondition(try! library.offlineResources().vehicleHandlingRows().isEmpty)
+        try library.setOfflineEnabled(true, for: handling.id)
+        let update = try library.install(archive("Handling Update"))
+        try library.setOfflineEnabled(true, for: update.id)
+        func acceleration() throws -> Double? {
+            try library.offlineResources().vehicleHandlingRows()["testcar"]?.values["acceleration"] as? Double
+        }
+        precondition(try! acceleration() == 22)
+        precondition(try! library.overview().conflicts.contains("handling.cfg/testcar"))
+        try library.moveToHighestOfflinePriority(update.id)
+        precondition(try! acceleration() == 35)
+        precondition(try! library.offlineResources().vehicleHandlingRows()["testboat"]?.values["acceleration"] as? Double == 5)
+        try library.setOfflineSafeMode(true)
+        precondition(try! acceleration() == nil)
+        try library.setOfflineSafeMode(false)
+        try library.remove(update.id)
+        precondition(try! acceleration() == 22)
+        try library.remove(handling.id)
+        precondition(try! acceleration() == nil)
+        print("PASS verified handling.cfg import, malformed and duplicate rejection, per-identifier priority and safe mode")
     }
 }

@@ -42,6 +42,13 @@ final class NativePersonalModLibrary {
         let models: [String]
     }
 
+    struct HandlingFile: Codable {
+        let id: UUID
+        let path: String
+        let member: Member
+        let identifiers: [String]
+    }
+
     struct Package: Codable {
         let id: UUID
         let generation: UUID
@@ -52,14 +59,17 @@ final class NativePersonalModLibrary {
         fileprivate var textureOverrides: [TextureOverride]? = nil
         fileprivate var collisionArchives: [CollisionArchive]? = nil
         fileprivate var vehicleModels: [VehicleModel]? = nil
+        fileprivate var handlingFiles: [HandlingFile]? = nil
         var dictionaries: [TextureOverride] { textureOverrides ?? [] }
         var collisionFiles: [CollisionArchive] { collisionArchives ?? [] }
         var vehicles: [VehicleModel] { vehicleModels ?? [] }
+        var handling: [HandlingFile] { handlingFiles ?? [] }
         var byteCount: Int {
             pairs.reduce(0) { $0 + $1.model.byteCount + $1.dictionary.byteCount }
                 + dictionaries.reduce(0) { $0 + $1.dictionary.byteCount }
                 + collisionFiles.reduce(0) { $0 + $1.member.byteCount }
                 + vehicles.reduce(0) { $0 + $1.model.byteCount + ($1.dictionary?.byteCount ?? 0) }
+                + handling.reduce(0) { $0 + $1.member.byteCount }
         }
     }
 
@@ -138,21 +148,38 @@ final class NativePersonalModLibrary {
         }
     }
 
+    fileprivate struct HandlingSource {
+        let folder: URL
+        let file: HandlingFile
+
+        func rows() throws -> [String: NativeOriginalVehicleHandling] {
+            try NativePersonalModLibrary.checkFolder(folder)
+            let bytes = try NativePersonalModLibrary.readMember(file.member,
+                at: NativePersonalModLibrary.memberURL(file.id, "cfg", in: folder))
+            let rows = try NativeOriginalVehicleHandling.personalBaseRows(bytes)
+            guard Set(rows.keys) == Set(file.identifiers) else { throw Failure.damaged }
+            return rows
+        }
+    }
+
     struct OfflineResources {
         private let models: [String: ModelSource]
         private let textures: [String: TextureSource]
         private let collision: [String: CollisionSource]
         private let vehicles: [String: VehicleSource]
+        private let handling: [String: HandlingSource]
         let conflicts: Set<String>
 
-        static let empty = OfflineResources(models: [:], textures: [:], collision: [:], vehicles: [:], conflicts: [])
+        static let empty = OfflineResources(models: [:], textures: [:], collision: [:], vehicles: [:], handling: [:], conflicts: [])
 
         fileprivate init(models: [String: ModelSource], textures: [String: TextureSource],
-                         collision: [String: CollisionSource], vehicles: [String: VehicleSource], conflicts: Set<String>) {
+                         collision: [String: CollisionSource], vehicles: [String: VehicleSource],
+                         handling: [String: HandlingSource], conflicts: Set<String>) {
             self.models = models
             self.textures = textures
             self.collision = collision
             self.vehicles = vehicles
+            self.handling = handling
             self.conflicts = conflicts
         }
 
@@ -162,6 +189,15 @@ final class NativePersonalModLibrary {
         var hasModels: Bool { !models.isEmpty }
         var hasTextures: Bool { !textures.isEmpty }
         var hasCollision: Bool { !collision.isEmpty }
+
+        func vehicleHandlingRows() -> [String: NativeOriginalVehicleHandling] {
+            var result: [String: NativeOriginalVehicleHandling] = [:]
+            for entries in Dictionary(grouping: handling, by: { $0.value.file.id }).values {
+                guard let source = entries.first?.value, let rows = try? source.rows() else { continue }
+                for entry in entries { result[entry.key] = rows[entry.key] }
+            }
+            return result
+        }
 
         func collisionModels(occurrences: [String: Int]) -> [String: NativeRenderWareCollision.Model] {
             let selected = collision.filter { occurrences[$0.key] != nil }.sorted {
@@ -186,7 +222,7 @@ final class NativePersonalModLibrary {
 
         var errorDescription: String? {
             switch self {
-            case .noPairs: return "Include a vehicle DFF, a TXD, a COL archive, or a static DFF with its same-named TXD."
+            case .noPairs: return "Include a vehicle DFF, a TXD, a COL archive, a handling.cfg, or a static DFF with its same-named TXD."
             case .missingPackage: return "That package is no longer installed."
             case .damaged: return "The mod library could not verify an installed file or its catalogue."
             case .libraryLimit: return "This import exceeds the mod library’s package or storage limit."
@@ -273,6 +309,7 @@ final class NativePersonalModLibrary {
         var textures: [String: TextureSource] = [:]
         var collision: [String: CollisionSource] = [:]
         var vehicles: [String: VehicleSource] = [:]
+        var handling: [String: HandlingSource] = [:]
         var conflicts: Set<String> = []
         for (priority, id) in profile.priority.enumerated() {
             guard let package = packages[id] else { continue }
@@ -305,8 +342,17 @@ final class NativePersonalModLibrary {
                 }
                 collision[name] = CollisionSource(folder: folder(package.generation), archive: files[0].file, priority: priority)
             }
+            let handlingEntries = package.handling.flatMap { file in file.identifiers.map { (name: $0, file: file) } }
+            for (name, files) in Dictionary(grouping: handlingEntries, by: \.name) {
+                guard files.count == 1, handling[name] == nil else {
+                    conflicts.insert("handling.cfg/" + name)
+                    continue
+                }
+                handling[name] = HandlingSource(folder: folder(package.generation), file: files[0].file)
+            }
         }
-        return OfflineResources(models: models, textures: textures, collision: collision, vehicles: vehicles, conflicts: conflicts)
+        return OfflineResources(models: models, textures: textures, collision: collision, vehicles: vehicles,
+                                handling: handling, conflicts: conflicts)
     }
 
     @discardableResult
@@ -332,11 +378,12 @@ final class NativePersonalModLibrary {
         }
             .sorted { $0.path < $1.path }
         let collisionFiles = candidates.filter { $0.path.hasSuffix(".col") }.sorted { $0.path < $1.path }
-        let resourceCount = clumps.count + dictionaries.count + collisionFiles.count
+        let handlingFiles = candidates.filter { $0.path.split(separator: "/").last == "handling.cfg" }.sorted { $0.path < $1.path }
+        let resourceCount = clumps.count + dictionaries.count + collisionFiles.count + handlingFiles.count
         guard resourceCount > 0 else { throw Failure.noPairs }
         guard resourceCount <= Self.maximumPairs else { throw Failure.libraryLimit }
         let total = clumps.reduce(0) { $0 + $1.model.size + ($1.dictionary?.size ?? 0) }
-            + (dictionaries + collisionFiles).reduce(0) { $0 + $1.size }
+            + (dictionaries + collisionFiles + handlingFiles).reduce(0) { $0 + $1.size }
         let remaining = Self.maximumLibraryBytes - catalogue.packages.reduce(0) { $0 + $1.byteCount } + (old?.byteCount ?? 0)
         guard total <= remaining else { throw Failure.libraryLimit }
 
@@ -401,16 +448,30 @@ final class NativePersonalModLibrary {
             collisionRecords.append(record)
             progress(clumps.count + dictionaries.count + index + 1, resourceCount)
         }
+        var handlingRecords: [HandlingFile] = []
+        for (index, entry) in handlingFiles.enumerated() {
+            if isCancelled() { throw Failure.cancelled }
+            guard entry.size <= NativeOriginalVehicleHandling.personalFileLimit else { throw Failure.libraryLimit }
+            let data = try zip.contents(of: entry)
+            let identifiers: [String]
+            do { identifiers = try NativeOriginalVehicleHandling.personalBaseRows(data).keys.sorted() }
+            catch { throw Failure.incompatible(entry.path, "Invalid or duplicate base vehicle handling rows.") }
+            let record = HandlingFile(id: UUID(), path: entry.path, member: Self.record(data), identifiers: identifiers)
+            try data.write(to: Self.memberURL(record.id, "cfg", in: folder), options: .withoutOverwriting)
+            handlingRecords.append(record)
+            progress(clumps.count + dictionaries.count + collisionFiles.count + index + 1, resourceCount)
+        }
         if isCancelled() { throw Failure.cancelled }
         let installedFiles = records.count * 2 + vehicleRecords.reduce(0) { $0 + ($1.dictionary == nil ? 1 : 2) }
-            + textureRecords.count + collisionRecords.count
+            + textureRecords.count + collisionRecords.count + handlingRecords.count
         guard installedFiles > 0 else { throw Failure.noPairs }
         let name = String(source.deletingPathExtension().lastPathComponent.prefix(160))
         let package = Package(id: id ?? UUID(), generation: generation, name: name, pairs: records,
                               skippedFiles: candidates.count - installedFiles,
                               textureOverrides: textureRecords.isEmpty ? nil : textureRecords,
                               collisionArchives: collisionRecords.isEmpty ? nil : collisionRecords,
-                              vehicleModels: vehicleRecords.isEmpty ? nil : vehicleRecords)
+                              vehicleModels: vehicleRecords.isEmpty ? nil : vehicleRecords,
+                              handlingFiles: handlingRecords.isEmpty ? nil : handlingRecords)
         if let oldIndex { catalogue.packages[oldIndex] = package }
         else { catalogue.packages.append(package) }
         try write(catalogue)
@@ -493,7 +554,9 @@ final class NativePersonalModLibrary {
         let names = Set(model.frames.compactMap { $0.name?.lowercased() })
         let anchors: Set<String> = ["ped_frontseat", "wheel_front", "static_rotor", "static_prop", "engine",
                                     "bogie_front", "trailer_attach", "wheel_rf1_dummy"]
+        let isBoat = names.contains("ped_frontseat") && (names.contains("boat") || names.contains("boat_hi"))
         return names.contains("chassis_dummy") ||
+            isBoat ||
             (names.contains("chassis") && !names.isDisjoint(with: anchors.union(NativeRenderWareDFF.roadWheelHubs)))
     }
 
@@ -565,8 +628,10 @@ final class NativePersonalModLibrary {
                   priority.isSubset(of: Set(catalogue.packages.map(\.id))) else { throw Failure.damaged }
         }
         for package in catalogue.packages {
-            let ids = package.pairs.map(\.id) + package.dictionaries.map(\.id) + package.collisionFiles.map(\.id) + package.vehicles.map(\.id)
-            let paths = package.pairs.map(\.path) + package.dictionaries.map(\.path) + package.collisionFiles.map(\.path) + package.vehicles.map(\.path)
+            let ids = package.pairs.map(\.id) + package.dictionaries.map(\.id) + package.collisionFiles.map(\.id)
+                + package.vehicles.map(\.id) + package.handling.map(\.id)
+            let paths = package.pairs.map(\.path) + package.dictionaries.map(\.path) + package.collisionFiles.map(\.path)
+                + package.vehicles.map(\.path) + package.handling.map(\.path)
             guard (1...Self.maximumPairs).contains(ids.count), package.name.count <= 160,
                   (0...4096).contains(package.skippedFiles),
                   Set(ids).count == ids.count, Set(paths).count == paths.count,
@@ -574,15 +639,26 @@ final class NativePersonalModLibrary {
                   package.pairs.allSatisfy({ $0.path.hasSuffix(".dff") }),
                   package.vehicles.allSatisfy({ $0.path.hasSuffix(".dff") && !$0.targetName.isEmpty }),
                   package.dictionaries.allSatisfy({ $0.path.hasSuffix(".txd") && !$0.targetName.isEmpty }),
+                  package.handling.allSatisfy({ file in
+                      file.path.split(separator: "/").last == "handling.cfg" &&
+                          file.member.byteCount <= NativeOriginalVehicleHandling.personalFileLimit &&
+                          (1...512).contains(file.identifiers.count) && Set(file.identifiers).count == file.identifiers.count &&
+                          file.identifiers.allSatisfy(NativeOriginalVehicleHandling.isPersonalIdentifier)
+                  }),
                   package.collisionFiles.allSatisfy({ file in
                       file.path.hasSuffix(".col") && file.member.byteCount <= Self.collisionFileLimit &&
                           (1...Self.collisionModelLimit).contains(file.models.count) &&
                           Set(file.models).count == file.models.count &&
                           file.models.allSatisfy { (1...24).contains($0.utf8.count) && $0 == $0.lowercased() }
                   }) else { throw Failure.damaged }
-            let members = package.pairs.flatMap { [$0.model, $0.dictionary] }
-                + package.dictionaries.map(\.dictionary) + package.collisionFiles.map(\.member)
-                + package.vehicles.flatMap { [$0.model] + ($0.dictionary.map { [$0] } ?? []) }
+            var members = package.pairs.flatMap { [$0.model, $0.dictionary] }
+            members.append(contentsOf: package.dictionaries.map(\.dictionary))
+            members.append(contentsOf: package.collisionFiles.map(\.member))
+            for vehicle in package.vehicles {
+                members.append(vehicle.model)
+                if let dictionary = vehicle.dictionary { members.append(dictionary) }
+            }
+            members.append(contentsOf: package.handling.map(\.member))
             guard members.allSatisfy({ (1...NativeModZIP.maximumMemberSize).contains($0.byteCount) && $0.sha256.count == 32 })
             else { throw Failure.damaged }
         }

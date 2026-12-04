@@ -36,6 +36,38 @@ import simd
             fatalError("A malformed replacement vehicle was accepted")
         } catch NativeRenderWareDFF.Failure.malformed {}
         print("PASS alternate original vehicle mesh, stock handling and replacement rig; paged DFF-only original texture dependencies")
+
+        let dinghy = try installed.resident[473] ?? installed.pages[473]!.load()
+        let squalo = try archive.sourcePair(modelName: "squalo", textureName: "squalo", cancellation: cancellation)
+        let boat = try dinghy.replacingModel(squalo.dff, dictionary: squalo.txd)!
+        let boatSource = boat.physicsInputs!
+        let boatModel = try NativeRenderWareDFF.decode(boatSource.dff)
+        let hull = try NativeOriginalCarPhysics.make(ide: boatSource.ide, dff: boatSource.dff, handling: boatSource.handling,
+            decodedModel: boatModel, modelID: boat.modelID, boatParameters: boat.boatParameters, modelOrigin: .personalReplacement)
+        precondition(boat.isPersonalReplacement && boat.modelID == 473 && boatSource.dff == squalo.dff)
+        precondition(boat.plan.geometries.map(\.indices) != dinghy.plan.geometries.map(\.indices))
+        precondition(hull["kind"] as? String == "boat" && (hull["wheels"] as? [[String: Any]])?.isEmpty == true)
+        let seat = boatModel.frames.first { $0.name == "ped_frontseat" }!.worldTransform.columns.3
+        precondition(hull["seatPositions"] as? [SIMD3<Float>] == [SIMD3(seat.x, seat.y, seat.z)])
+        precondition((hull["boat"] as? [String: Any])?["moveRes"] as? [Double] == dinghy.boatParameters!["moveRes"] as? [Double])
+        print("PASS original replacement boat hull, driver seat and buoyancy handling")
+
+        var fields = source.handling.row.split(separator: " ").map(String.init)
+        fields[13] = "45"
+        fields[31] = "0"
+        fields[35] = "99"
+        let handling = try NativeOriginalVehicleHandling.personalBaseRows(Data(fields.joined(separator: " ").utf8))
+        let tuned = mod.applyingHandling(handling[mod.handlingIdentifier.lowercased()]!)!
+        let tunedSource = tuned.physicsInputs!
+        let tunedPhysics = try NativeOriginalCarPhysics.make(ide: tunedSource.ide, dff: tunedSource.dff, handling: tunedSource.handling,
+            decodedModel: dff, modelID: tuned.modelID, modelOrigin: .personalReplacement)
+        let tunedTable = tunedPhysics["table"] as! [String: Any]
+        precondition(tunedTable["acceleration"] as? Double == 45 && mass == tunedTable["mass"] as? Double)
+        precondition(physical["seatPositions"] as? [SIMD3<Float>] == tunedPhysics["seatPositions"] as? [SIMD3<Float>])
+        precondition(tunedSource.handling.animationGroup == source.handling.animationGroup &&
+                     tunedSource.handling.values["modelFlags"] as? Int == source.handling.values["modelFlags"] as? Int)
+        precondition(stock.physicsInputs!.handling.values["acceleration"] as? Double != 45)
+        print("PASS handled vehicle pack changes solver parameters with original animation binding and immutable stock source")
     }
 
     static func checkTextureOverrides(_ installed: NativeISOVehicleInstallation.Installed) throws {

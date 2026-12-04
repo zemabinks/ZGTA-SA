@@ -14,10 +14,13 @@ from tests.resources.smoke_native_renderware_dff import chunk, pack
 from tests.resources.test_native_renderware_txd import native, txd
 
 
-def model(texture, frame_name=None):
-    frame = pack('I12fiI', 1, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, -1, 0)
-    name = chunk(0x253f2fe, frame_name + b'\0') if frame_name else b''
-    frames = chunk(14, chunk(1, frame) + chunk(3, name))
+def model(texture, frame_names=(None,)):
+    frame_table = pack('I', len(frame_names))
+    extensions = []
+    for index, name in enumerate(frame_names):
+        frame_table += pack('12fiI', 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, -1 if index == 0 else 0, 0)
+        extensions.append(chunk(3, chunk(0x253f2fe, name + b'\0') if name else b''))
+    frames = chunk(14, chunk(1, frame_table) + b''.join(extensions))
     material_texture = chunk(6, chunk(1, pack('I', 0x1102)) + chunk(2, texture + b'\0') + chunk(2, b'\0') + chunk(3))
     material = chunk(7, chunk(1, pack('I4BII3f', 0, 255, 255, 255, 255, 0, 1, 1, 1, 1)) + material_texture + chunk(3))
     materials = chunk(8, chunk(1, pack('Ii', 1, -1)) + material)
@@ -74,11 +77,23 @@ def fixtures(folder):
             archive.writestr("ModLoader/Scenery/shared.COL", collision(b"marker", top) + collision(b"other", 1))
     with zipfile.ZipFile(folder / "Duplicate Collision.zip", "w") as archive:
         archive.writestr("shared.col", collision(b"marker", 2) + collision(b"MARKER", 3))
-    vehicle = model(texture_name.encode(), frame_name=b'chassis_dummy')
+    vehicle = model(texture_name.encode(), (b'chassis_dummy',))
     with zipfile.ZipFile(folder / "Vehicle Pack.zip", "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("ModLoader/City Fleet/Infernus.DFF", vehicle)
         archive.writestr("ModLoader/City Fleet/Infernus.TXD", replacement)
         archive.writestr("ModLoader/City Fleet/Landstal.DFF", vehicle)
+        archive.writestr("ModLoader/Harbor/Dinghy.DFF", model(texture_name.encode(), (b'boat_hi', b'ped_frontseat')))
+        archive.writestr("ModLoader/Harbor/Dock.DFF", model(texture_name.encode(), (b'boat_hi',)))
+        archive.writestr("ModLoader/Harbor/Dock.TXD", texture)
+    handling_row = "{name} 1700 3800 2 0 0 -0.1 80 0.9 0.8 0.5 5 170 {accel} 10 R P 9 0.6 0 33 1.2 0.1 0 0.25 -0.15 0.5 0.2 0.1 0.4 32000 0 0 0 1 4"
+    first = handling_row.format(name="TESTCAR", accel=22)
+    other = handling_row.format(name="TESTBOAT", accel=5)
+    second = handling_row.format(name="testcar", accel=35)
+    for label, rows in [("Handling Pack", first + "\n" + other), ("Handling Update", second),
+                        ("Handling Duplicate", first + "\n" + second),
+                        ("Handling Invalid", handling_row.format(name="TESTCAR", accel="nan"))]:
+        with zipfile.ZipFile(folder / (label + ".zip"), "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("ModLoader/Performance/Data/HANDLING.CFG", rows + "\n")
     with zipfile.ZipFile(folder / "Stored.zip", "w", zipfile.ZIP_STORED) as archive:
         archive.writestr("models/marker.dff", mesh)
         archive.writestr("models/marker.txd", texture)
@@ -103,6 +118,7 @@ def main():
     binary = args.out / "test-mod-library"
     subprocess.run(["xcrun", "swiftc", "-j", "1", "-swift-version", "5", "-module-cache-path", str(args.out / "modules"),
                     *[str(app / (name + ".swift")) for name in source_names],
+                    str(ROOT / "native-installer/swift/NativeOriginalVehicleHandling.swift"),
                     str(Path(__file__).with_suffix(".swift")), "-o", str(binary)], check=True)
     subprocess.run([binary, args.out], check=True)
 

@@ -352,14 +352,24 @@ final class NativeInstalledWorldSection {
     private struct VehicleModProfile {
         let resources: NativePersonalModLibrary.OfflineResources
         let shared: [String: NativeRenderWareTXD.Texture]
+        let handling: [String: NativeOriginalVehicleHandling]
 
         init(_ resources: NativePersonalModLibrary.OfflineResources) {
             self.resources = resources
             shared = (try? resources.textureSource(for: "models/generic/vehicle.txd")?.textures()) ?? [:]
+            handling = resources.vehicleHandlingRows()
         }
 
         static func cost(_ asset: NativeISOVehicleInstallation.Asset) -> Int {
             (asset.plan.meshByteCount + asset.plan.textureByteCount) * 2 + (asset.physicsInputs?.dff.count ?? 0)
+        }
+
+        private func bind(_ asset: NativeISOVehicleInstallation.Asset, device: MTLDevice) throws -> NativeInstalledRoadCar {
+            if let row = handling[asset.handlingIdentifier.lowercased()], let tuned = asset.applyingHandling(row),
+               let car = try? NativeInstalledRoadCar(source: tuned, device: device), car.physics != nil, car.warning == nil {
+                return car
+            }
+            return try NativeInstalledRoadCar(source: asset, device: device)
         }
 
         func upload(_ stock: NativeISOVehicleInstallation.Asset, device: MTLDevice,
@@ -373,18 +383,18 @@ final class NativeInstalledWorldSection {
                let modified = try? stock.replacingModel(input.model, dictionary: input.dictionary,
                                                         ownOverrides: own, sharedOverrides: shared),
                Self.cost(modified) <= overrideBudget,
-               let car = try? NativeInstalledRoadCar(source: modified, device: device),
+               let car = try? bind(modified, device: device),
                car.physics != nil, car.warning == nil {
                 return (car, Self.cost(modified))
             }
             if fixedBytes < overrideBudget {
                 let available = (overrideBudget - fixedBytes) / 2
                 if let modified = stock.replacingTextures(own: own, shared: shared, maximumTextureBytes: available),
-                   let car = try? NativeInstalledRoadCar(source: modified, device: device) {
+                   let car = try? bind(modified, device: device) {
                     return (car, Self.cost(modified))
                 }
             }
-            return (try NativeInstalledRoadCar(source: stock, device: device), stockBytes)
+            return (try bind(stock, device: device), stockBytes)
         }
     }
     private var streamedVehicles: [String: Int] = [:]

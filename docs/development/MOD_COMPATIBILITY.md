@@ -31,7 +31,16 @@ dictionaries. The replacement uses its own mesh, pivots, seat locations and
 embedded collision with the installed vehicle's identity and handling table.
 If texture resolution or native vehicle binding fails, the installed model
 stays available. This applies to resident and streamed vehicles in offline
-play.
+play. Compatible boat models use their replacement hull and seat markers with
+the installed vehicle's buoyancy parameters.
+
+A ZIP can include a full or partial `handling.cfg` with supported base vehicle
+rows. The offline profile selects rows by handling identifier, including when
+several stock models share one identifier. This changes supported driving
+parameters such as mass, acceleration, steering and suspension. The installed
+vehicle supplies its animation group and class-specific handling. The chosen
+model supplies the geometry. If the modified setup cannot bind to the vehicle's
+native physics, the game uses its installed handling.
 
 ZIPs can also contain COL archives. Named collision entries replace matching
 installed scenery collision in offline play. The game uses the original
@@ -41,14 +50,14 @@ Safe mode restores the installed collision, including in interiors.
 Import starts with a package disabled. Where several active packages target
 the same scenery, the highest-priority package with a unique match wins. Open
 a package and choose **Move to highest priority** to change the order. The
-offline **Safe Mode** control temporarily skips personal scenery while keeping
-the saved order. Multiplayer uses its own resource pipeline.
+offline **Safe Mode** control temporarily skips personal modifications while
+keeping the saved order. Multiplayer uses its own resource pipeline.
 
 | Area | Current boundary | Remaining |
 | --- | --- | --- |
 | DFF/TXD | Files import validates static pairs, vehicle models and standalone dictionaries. Offline play supports compatible vehicle DFF replacements, static scenery models and texture overrides for paged scenery, named distant models and installed vehicles. Missing, oversized or damaged replacements fall back to installed resources. | Shared dictionaries across folders, old distant records without dictionary names, more animated model classes, character replacements and new placements. |
 | COL, IDE/IPL, IMG and IFP | Offline ZIP packs can replace named collision from COL archives. Existing native readers support selected original world and animation paths. | New collision placements, IDE/IPL and IMG replacement packs, and IFP animation overrides. |
-| Audio and configuration | Original installation has selected audio, handling and environment readers. | Validated per-profile overrides and compatible mod-pack layouts. |
+| Audio and configuration | Offline ZIP packs can override supported base `handling.cfg` rows. The original installation provides selected audio and environment readers. | Class-specific handling overrides and per-profile audio and environment configuration. |
 | Standard server downloads | Build 455 on iPhone 12 Pro joined the owned open.mp 0.3.DL server and visibly switched authored models across worlds 1 → 2 → 1. The Mac native client also exercised eviction under a one-world cache limit. | Larger servers, broader custom resource support and complete profile switching. |
 | Independent server scenery | Build 457 on iPhone 12 Pro joined an access-code-protected room using its installed map. Both authored props rendered on two separate launches. The first downloaded two DFFs and one shared TXD. The second authenticated and checked the current manifest with zero asset downloads. The Mac native client also verified single-file corruption recovery and incremental downloads. The production browser route authenticated, verified and visibly rendered the same two textured props. See [hosting instructions](../../HOSTING.md#sharing-decorative-scenery-on-the-independent-server). | The compatible browser renderer uses a bounded static subset and a page-session cache. Persistent browser caching, wider format coverage and other resource families remain open. |
 | Native Mod Library | Files-selected ZIP import, progress, persistent storage, model preview, transactional replacement, removal, and an offline profile with priority and safe mode. | Per-server profiles and server-authorized manual archives. |
@@ -68,7 +77,7 @@ removing an override must reveal the previous compatible resource without
 rewriting the base. This general resolver is still implementation work.
 
 The ZIP reader bounds archive paths, file counts, expansion sizes and resource
-budgets. It installs verified model pairs and standalone TXDs, and skips other ZIP members.
+budgets. It installs supported resources and skips unmatched ZIP members.
 Replacement commits after every selected resource passes validation. Shared physics,
 collision, damage, movement and visibility changes must follow server rules.
 Personal visual overrides must not silently replace server-required resources.
