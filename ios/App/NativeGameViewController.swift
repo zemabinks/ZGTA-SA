@@ -31,7 +31,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var installedServerPlaced = false
     private enum ClassScenery { case waiting, placed, unavailable }
     private var legacyClassScenery = ClassScenery.waiting
-    private var pendingLegacySpawn: (id: UUID, point: SIMD3<Float>, heading: Float?)?
+    private var pendingLegacySpawn: (id: UUID, point: SIMD3<Float>, heading: Float?, ground: Bool)?
     private var offlineVehicles: [RemoteVehicle] = []
     private var offlineParkingFocus: SIMD3<Float>?
     private var offlineParkingVehicleGeneration: Int?
@@ -739,27 +739,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             self.updateRadioControl()
         }
         network.onTeleport = { [weak self] point, heading in
-            guard let self else{return}
-            if self.network.positionAcknowledgements {
-                // The server has already revoked occupancy. An ordinary Exit
-                // would emit stale reports and choose a different foot offset.
-                self.renderer?.revokeVehicleForServerPlacement()
-                self.currentVehicle=nil;self.setDrivingControls(false)
-                self.vehicleButton.setTitle("ENTER CAR",for:.normal)
-                self.gameHUD.updateVehicle(name:nil,speed:0);self.radio.stop()
-                self.previousAudioPosition=nil
-            }else if self.renderer?.isPassenger==true {
-                self.network.sendPassengerExit(point,heading:heading ?? self.renderer?.direction ?? 0,notifyLegacyExit:false)
-                self.renderer?.revokePassenger(at:point);self.currentVehicle=nil;self.setDrivingControls(false)
-                self.vehicleButton.setTitle("ENTER CAR",for:.normal);self.gameHUD.updateVehicle(name:nil,speed:0);self.radio.stop()
-            }
-            self.resetControls()
-            self.audio.cancelReload()
-            if self.installedWorld == .multiplayer, let legacy = self.network.legacy as? NativeSAMPWorldConnection {
-                self.placeLegacyServerPlayer(at: point, heading: heading, client: legacy.client)
-            } else {
-                _ = self.placeServerPlayer(at: point, heading: heading)
-            }
+            self?.receiveNetworkPosition(point, heading: heading, ground: false)
+        }
+        network.onGroundTeleport = { [weak self] point, heading in
+            self?.receiveNetworkPosition(point, heading: heading, ground: true)
         }
         network.onEnvironment = { [weak self] weather, shift, hold in
             guard let self else{return}
@@ -1095,14 +1078,38 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         renderer.remoteVehicles = registeredCars
     }
 
-    private func placeLegacyServerPlayer(at point: SIMD3<Float>, heading: Float?, client: NativeSAMPClient) {
+    private func receiveNetworkPosition(_ point: SIMD3<Float>, heading: Float?, ground: Bool) {
+        let legacySeat = network.legacy is NativeSAMPWorldConnection && currentVehicle != nil
+        if network.positionAcknowledgements || legacySeat {
+            // The server has already revoked occupancy. An ordinary Exit
+            // would emit stale reports and choose a different foot offset.
+            renderer?.revokeVehicleForServerPlacement()
+            currentVehicle=nil;setDrivingControls(false)
+            vehicleButton.setTitle("ENTER CAR",for:.normal)
+            gameHUD.updateVehicle(name:nil,speed:0);radio.stop()
+            previousAudioPosition=nil
+        }else if renderer?.isPassenger==true {
+            network.sendPassengerExit(point,heading:heading ?? renderer?.direction ?? 0,notifyLegacyExit:false)
+            renderer?.revokePassenger(at:point);currentVehicle=nil;setDrivingControls(false)
+            vehicleButton.setTitle("ENTER CAR",for:.normal);gameHUD.updateVehicle(name:nil,speed:0);radio.stop()
+        }
+        resetControls()
+        audio.cancelReload()
+        if installedWorld == .multiplayer, let legacy = network.legacy as? NativeSAMPWorldConnection {
+            placeLegacyServerPlayer(at: point, heading: heading, client: legacy.client, ground: ground)
+        } else {
+            _ = placeServerPlayer(at: point, heading: heading, ground: ground)
+        }
+    }
+
+    private func placeLegacyServerPlayer(at point: SIMD3<Float>, heading: Float?, client: NativeSAMPClient, ground: Bool = false) {
         guard let renderer else { return }
         let area = renderer.networkInterior ?? 0
         pendingLegacySpawn = nil
         if client.state == .selecting || client.state == .spawning {
             // SetPlayerPos during class selection stages the preview, before admission.
             do {
-                try renderer.placeInstalledNetworkPlayer(at: point, heading: heading, interior: area)
+                try renderer.placeInstalledNetworkPlayer(at: point, heading: heading, interior: area, ground: ground)
                 legacyClassScenery = .placed
             } catch {
                 legacyClassScenery = .unavailable
@@ -1119,16 +1126,16 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             // Stock servers can change the interior in OnPlayerSpawn after sending
             // the class spawn point. Keep the requested position until then.
             let id = UUID()
-            pendingLegacySpawn = (id, point, heading)
+            pendingLegacySpawn = (id, point, heading, ground)
             worldLoading.show(title: "JOINING MULTIPLAYER", detail: "Waiting for the server’s spawn interior…")
             DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
                 guard let self, !self.gameStopped, self.pendingLegacySpawn?.id == id else { return }
                 self.pendingLegacySpawn = nil
-                _ = self.placeServerPlayer(at: point, heading: heading)
+                _ = self.placeServerPlayer(at: point, heading: heading, ground: ground)
             }
             return
         }
-        _ = placeServerPlayer(at: point, heading: heading)
+        _ = placeServerPlayer(at: point, heading: heading, ground: ground)
     }
 
     private func placeServerPlayer(at point: SIMD3<Float>, heading: Float?, ground: Bool = false) -> Bool {
@@ -2164,7 +2171,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         renderer?.networkInterior = interior
         if let arrival = pendingLegacySpawn, let interior, previous != interior {
             pendingLegacySpawn = nil
-            _ = placeServerPlayer(at: arrival.point, heading: arrival.heading)
+            _ = placeServerPlayer(at: arrival.point, heading: arrival.heading, ground: arrival.ground)
             return
         }
         if let client = (network.legacy as? NativeSAMPWorldConnection)?.client,

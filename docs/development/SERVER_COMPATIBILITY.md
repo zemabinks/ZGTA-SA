@@ -1,5 +1,21 @@
 # Existing SA-MP, open.mp and original browser servers
 
+### Server placement while seated
+
+Both stock profiles now discard local vehicle ownership when a server moves an
+occupied player. The next on-foot update uses the server destination. Queued
+boarding, an old driver position and a pending rider exit cannot move the player
+back into the vehicle. The normal iOS game routes exact-height and ground-finding
+placements separately. The ground request uses the installed collision at the
+destination, including when a spawn is waiting for its interior.
+
+Two native clients exercised both commands on an owned open.mp server with
+0.3.7 and 0.3.DL. The observing client received the new position and on-foot
+state. The server recorded no voluntary exit callback for either relocation.
+See the open.mp documentation for [SetPlayerPos](https://open.mp/docs/scripting/functions/SetPlayerPos)
+and [SetPlayerPosFindZ](https://open.mp/docs/scripting/functions/SetPlayerPosFindZ).
+
+
 Core104 continues the physical-device and asset-identity acceptance. It is an independent Swift/Metal
 client with separate adapters for our own HTTP/WebSocket server, legacy SA-MP
 UDP, and the original browser world's versioned WebSocket protocol. Full server

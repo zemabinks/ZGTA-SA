@@ -218,7 +218,7 @@ final class Peer {
  var vehicles=["car":Vehicle(id:"car")],usesClientOwnedWeapons=false,positionAcknowledgements=false
  var usesOriginalWorldProtocol=false,originalRespawnWasDead=false,inventoryConnection:String?="peer"
  var onEnter:((String,Bool)->Void)?,onPassengerEnter:((String,Int,Bool)->Void)?
- var onTeleport:((SIMD3<Float>,Float?)->Void)?,onVitals:((Int,Int)->Void)?
+ var onGroundTeleport:((SIMD3<Float>,Float?)->Void)?,onTeleport:((SIMD3<Float>,Float?)->Void)?,onVitals:((Int,Int)->Void)?
  var onInventoryConnection:((String?)->Void)?
  func sendPassengerExit(_ point:SIMD3<Float>,heading:Float,notifyLegacyExit:Bool=true){}
  func cancelOriginalFatal(){}
@@ -249,12 +249,12 @@ final class Controller {
  enum ClassScenery { case waiting, placed }
  var legacyClassScenery = ClassScenery.waiting
  var legacyPlacements = 0
- func placeLegacyServerPlayer(at point:SIMD3<Float>,heading:Float?,client:NativeSAMPClient){legacyPlacements+=1}
+ func placeLegacyServerPlayer(at point:SIMD3<Float>,heading:Float?,client:NativeSAMPClient,ground:Bool=false){legacyPlacements+=1}
  var offlineDamageRemainder:Double=0.25
  var offlineSaveCount=0
  func saveOfflinePosition(){offlineSaveCount+=1}
  func admitInstalledSeat(_ vehicle:Vehicle,seat:Int)->Bool{true}
- @discardableResult func placeServerPlayer(at point:SIMD3<Float>,heading:Float?)->Bool{
+ @discardableResult func placeServerPlayer(at point:SIMD3<Float>,heading:Float?,ground:Bool=false)->Bool{
      renderer?.teleport(x:point.x,y:point.y,z:point.z,direction:heading);return true
  }
  let audio=Audio(),weapons=OwnedWeapons(),network=Peer(),gameplay=Actions(),weaponCycle=WeaponCycle()
@@ -358,10 +358,14 @@ def gvc_carrier(vc):
                  '        network.onEnter =', '        network.onPassengerEnter =',
                  '        network.onTeleport =', '        network.onVitals =',
                  '        renderer?.onReloadTaskCancelled =']
+    if '        network.onGroundTeleport =' in vc:
+        callbacks.append('        network.onGroundTeleport =')
     observers = '\n'.join(declaration(vc, item) for item in callbacks)
     markers = [
         '    private func enterAsDriver(', '    @objc private func reload()', '    private func leaveForOriginalTeleport()',
         '    private func finishRespawn()']
+    if '    private func receiveNetworkPosition(' in vc:
+        markers.append('    private func receiveNetworkPosition(')
     if '    private func cancelTrafficApproach()' in vc:
         markers.append('    private func cancelTrafficApproach()')
     methods = '\n'.join(declaration(vc, item).replace('@objc ', '').replace('private ', '') for item in markers)

@@ -119,6 +119,16 @@ public OnPlayerCommandText(playerid, cmdtext[])
         RemovePlayerFromVehicle(playerid);
         return 1;
     }
+    if (!strcmp(cmdtext, "/qa_ground"))
+    {
+        SetPlayerPosFindZ(playerid, 1512.0, -1718.0, 40.0);
+        return 1;
+    }
+    if (!strcmp(cmdtext, "/qa_relocate"))
+    {
+        SetPlayerPos(playerid, 1512.0, -1718.0, 13.5);
+        return 1;
+    }
     if (!strcmp(cmdtext, "/qa_far"))
     {
         SetPlayerPos(playerid, 2500.0, -1720.0, 13.5);

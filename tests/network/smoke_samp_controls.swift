@@ -39,7 +39,7 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
     }
     observer.onClass={_ in observer.requestSpawn()}
     observer.onSpawn={observerPoint=$0.position}
-    observer.onPosition={point,_ in observerPoint=point}
+    observer.onPosition={point,_,_ in observerPoint=point}
     observer.onStatus={notes.append("observer:"+$0)}
     observer.onPlayers={players in
         // Use the subject's actual server-assigned identity. Stream-out/in may
@@ -243,6 +243,41 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
                 "The task-clear command must release exactly one local seat")
     transmit(0.35) { foot(.init()) }
     try wait(4, until: { observer.players[targetID]?.occupancy == .onFoot })
+    for isDriver in [false, true] {
+        let role = isDriver ? "driver" : "passenger"
+        try begin("teleport_" + role + "_seat")
+        if isDriver {
+            multiplayer.requestEnter(car)
+            transmit(0.55) { drive(.init()) }
+            try wait(4, until: { observer.players[targetID]?.occupancy == .driving(vehicle: passengerVehicle) })
+            try require(wire.lastQueuedCar?.id == passengerVehicle, "Missing pre-teleport driver")
+        } else {
+            multiplayer.sendChat("/qa_passenger")
+            try wait(4, until: { multiplayer.passengerSeat?.vehicle == car.id })
+            transmit(0.55) {
+                multiplayer.sendPassengerPosition(NativeSAMPPedCoordinates.feet(seatPoint),
+                                                  heading: 0, action: 0, velocity: .zero, paused: false)
+            }
+            try wait(4, until: { observer.players[targetID]?.occupancy == .seated(vehicle: passengerVehicle, seat: 1) })
+        }
+        try begin("teleport_" + role)
+        var groundedTarget: SIMD3<Float>?
+        multiplayer.onGroundTeleport = { point, _ in groundedTarget = point }
+        multiplayer.sendChat(isDriver ? "/qa_relocate" : "/qa_ground")
+        try wait(4, until: { events.contains { $0["phase"] as? String == phase && $0["event"] as? String == "position" } })
+        try require(isDriver ? groundedTarget == nil : groundedTarget == subjectPoint,
+                    "Server ground-placement mode was lost or applied to an exact position")
+        multiplayer.onGroundTeleport = nil
+        try require(multiplayer.passengerSeat == nil && wire.lastQueuedCar == nil, "Server relocation retained seat ownership")
+        transmit(0.45) {
+            multiplayer.sendPassengerPosition(NativeSAMPPedCoordinates.feet(seatPoint), heading: 0, action: 0, velocity: .zero, paused: false)
+            multiplayer.sendPosition(subjectPoint, heading: 0, moving: false, running: false, weapon: 24)
+        }
+        try wait(4, until: {
+            guard let peer = observer.players[targetID] else { return false }
+            return peer.occupancy == .onFoot && abs(peer.position.x - 1512) < 0.02 && abs(peer.position.y + 1718) < 0.02
+        })
+    }
     try require(presence.last?["count"]as?Int==2,"Full-server roster lost the local or observer player")
     try require((presence.last?["names"]as?[String])?.filter{$0==nickname}.count==1,"Local roster member duplicated")
     phase="stream_far";multiplayer.sendChat("/qa_far")

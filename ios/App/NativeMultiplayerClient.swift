@@ -551,6 +551,7 @@ final class NativeMultiplayerClient {
     var pendingVehicleEntry:NativeVehicleSeatSession.Entry?{vehicleSeats.pending}
     var passengerSeat:NativeVehicleSeatSession.Seat?{vehicleSeats.passenger}
     var onTeleport: ((SIMD3<Float>, Float?) -> Void)?
+    var onGroundTeleport: ((SIMD3<Float>, Float?) -> Void)?
     var onEnvironment: ((Int?, Double?, Double?) -> Void)?
     var onInventory: (([String: Any]) -> Void)?
     var onProjectiles: (([[String: Any]]) -> Void)?
@@ -647,7 +648,12 @@ final class NativeMultiplayerClient {
             case "roster":
                 if let names=message["players"]as?[String:String]{self.legacyHasRoster=true;self.legacyRoster=names;self.onPresence?(names.count,names.keys.sorted().compactMap{names[$0]})}
             case "chat":if let line=message["text"]as?String{self.chatMessages.append(line);self.chatMessages=Array(self.chatMessages.suffix(50));self.onChat?(self.chatMessages)}
-            case "position":if let p=message["point"]as?SIMD3<Float>{self.onTeleport?(p,message["heading"]as?Float)}
+            case "position":
+                if let point = message["point"] as? SIMD3<Float> {
+                    self.vehicleSeats.clearOccupancy()
+                    let place = message["findGround"] as? Bool == true ? self.onGroundTeleport ?? self.onTeleport : self.onTeleport
+                    place?(point, message["heading"] as? Float)
+                }
             case "vehicleCondition":
                 if let id = message["id"] as? String {
                     self.onVehicleCondition?(id,(message["health"] as? NSNumber)?.floatValue,message["damage"] as? String)

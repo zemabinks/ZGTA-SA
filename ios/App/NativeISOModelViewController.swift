@@ -517,11 +517,12 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
             self?.peopleOnline = count
             self?.updateHostedLabel()
         }
-        client.onTeleport = { [weak self, weak client] feet, facing in
+        let place: (SIMD3<Float>, Float?, Bool) -> Void = { [weak self, weak client] feet, facing, ground in
             guard let self, let client, self.network === client, let world = self.world else { return }
             do {
-                self.recoverHostedFoot()
-                self.walkOrigin = try world.beginInstalledWalk(serverFeet: feet, serverHeading: facing)
+                if world.driving { world.revokeVehicleForServerPlacement() }
+                self.recoverHostedFoot(restorePosition: false)
+                self.walkOrigin = try world.beginInstalledWalk(serverFeet: feet, serverHeading: facing, ground: ground)
                 self.placedByHost = true
                 self.nextReport = 0
                 if client.isReady { self.showWalkControls(); self.updateHostedLabel() }
@@ -531,6 +532,8 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
                 self.status.text = Self.describe(error)
             }
         }
+        client.onTeleport = { place($0, $1, false) }
+        client.onGroundTeleport = { place($0, $1, true) }
         client.onConnectionState = { [weak self, weak client] state in
             guard let self, let client, self.network === client else { return }
             switch state {

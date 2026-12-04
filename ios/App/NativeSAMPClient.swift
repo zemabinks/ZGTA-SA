@@ -136,7 +136,7 @@ final class NativeSAMPClient {
     /// respawn a live actor. Keep this separate from accepted RPC128 classes.
     var onSpawnInfo:((NativeSAMPProtocol.Spawn)->Void)?
     var onSpawn:((NativeSAMPProtocol.Spawn)->Void)?
-    var onPosition:((SIMD3<Float>,Float?)->Void)?
+    var onPosition: ((SIMD3<Float>, Float?, Bool) -> Void)?
     var onHeading:((Float)->Void)?
     var onPlayers:(([Player])->Void)?
     var onRemoteBullet: ((NativeSAMPCombatSync.Remote<NativeSAMPCombatSync.Bullet>, Bool) -> Void)?
@@ -564,7 +564,13 @@ final class NativeSAMPClient {
             }
             guard result==1 && spawnRequested || result==2,let info=spawnInfo else{return}
             _=acceptServerSpawn(info)
-        case 12,13:onPosition?(try r.vector(),nil)
+        case 12, 13:
+            let position = try r.vector()
+            let generation = gameplayGeneration
+            let wasDriving = lastQueuedCar != nil
+            lastQueuedCar = nil
+            onPosition?(position, nil, rpc.id == 13)
+            if wasDriving && generation == gameplayGeneration && state == .spawned { publishedVehicles() }
         case 19:onHeading?(-(try r.float()) * .pi/180)
         case 29:onEnvironment?(Int(try r.integer(1)),Int(try r.integer(1)),nil,nil)
         case 30:onEnvironment?(nil,nil,nil,try r.integer(1) != 0)

@@ -160,8 +160,9 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
             guard self.client.gameplayGeneration==generation,self.client.state == .spawned else{return}
             self.client.onPlayers?(self.client.players.values.sorted{$0.id<$1.id})
         }
-        client.onPosition = { [weak self] point, heading in
-            var event: [String: Any] = ["t": "position", "point": NativeSAMPPedCoordinates.feet(point)]
+        client.onPosition = { [weak self] point, heading, findGround in
+            self?.pendingServerEnter = nil
+            var event: [String: Any] = ["t": "position", "point": NativeSAMPPedCoordinates.feet(point), "findGround": findGround]
             if let heading { event["heading"] = heading }
             self?.onEvent?(event)
         }

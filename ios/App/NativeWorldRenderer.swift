@@ -1457,18 +1457,21 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                      interior: interior, exteriorDoor: exteriorDoor, interiorRoom: installedSection?.activeRoom)
     }
 
-    func beginInstalledWalk(resuming saved: NativeInstalledWalkResume? = nil, serverFeet: SIMD3<Float>? = nil, serverHeading: Float? = nil) throws -> SIMD3<Float> {
+    func beginInstalledWalk(resuming saved: NativeInstalledWalkResume? = nil, serverFeet: SIMD3<Float>? = nil, serverHeading: Float? = nil, ground: Bool = false) throws -> SIMD3<Float> {
         guard let collision = installedSectionCollision, let character else {
             throw NativeRenderWareCollisionWorld.Failure.invalid("install a map section with original collision first")
         }
         let excluded: Set<UInt64> = [character.queries.walker, character.queries.probe]
-        if usesInstalledGameplay, let saved, collision.containsMappedPosition(saved.feet) {
-            try collision.stream(near: saved.feet, retaining: installedSection?.startingPoint, force: true)
+        if usesInstalledGameplay, let destination = serverFeet ?? saved?.feet,
+           collision.containsMappedPosition(destination) {
+            try collision.stream(near: destination, retaining: installedSection?.startingPoint, force: true)
         }
         let restoredFeet = saved.flatMap { collision.restoredFeet(near: $0.feet, excluding: excluded) }
         let spawn: SIMD3<Float>
         if let serverFeet {
-            guard let supported = collision.restoredFeet(near: serverFeet, excluding: excluded) else {
+            let support = ground ? collision.networkPlacement(at: serverFeet, excluding: excluded, ground: true)?.feet
+                : collision.restoredFeet(near: serverFeet, excluding: excluded)
+            guard let supported = support else {
                 throw NativeRenderWareCollisionWorld.Failure.invalid("the server placed you outside the supported ground in your installed streets")
             }
             spawn = supported
