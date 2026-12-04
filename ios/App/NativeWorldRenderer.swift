@@ -1429,6 +1429,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private(set) var installedGameplayFrameCompleted = false
     private var lastInstalledStreamIssue: String?
     var installedSpawnIssue: String? { installedGameplayFrameCompleted ? nil : installedSection?.streamIssue }
+    var submittedPersonalScenery: Set<Int> { installedSection?.submittedPersonalModelIDs ?? [] }
+
     var installedResidency: (models: Int, placements: Int, bodies: Int) {
         (installedSection?.residentModelCount ?? 0, installedSection?.residentPlacementCount ?? 0,
          installedSectionCollision?.owner.instanceCount ?? 0)

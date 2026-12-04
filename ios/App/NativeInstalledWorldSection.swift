@@ -116,6 +116,7 @@ final class NativeInstalledWorldSection {
     var streamIssue: String? { geometry.streamIssue }
     var residentModelCount: Int { geometry.residentModelCount }
     var residentPlacementCount: Int { geometry.residentPlacementCount }
+    var submittedPersonalModelIDs: Set<Int> { geometry.submittedPersonalModelIDs }
     func trafficSignalLamps(eye: SIMD3<Float>, forward: SIMD3<Float>, matrix: simd_float4x4,
                             hour: Float, time: TimeInterval) -> [NativeInstalledWorldGeometry.SignalLamp] {
         geometry.trafficSignalLamps(eye: eye, forward: forward, matrix: matrix, hour: hour, time: time)
@@ -367,6 +368,7 @@ final class NativeInstalledWorldSection {
     init(region: NativeISORegionInstallation.Region, device: MTLDevice, streaming: Bool = false,
          interiors: [String: NativeISORegionInstallation.Region] = [:], updatedEngineSounds: NativeOriginalVehicleSFX.Library? = nil,
          deferExteriorUpload: Bool = false,
+         personalModels: NativePersonalModLibrary.OfflineModels = .empty,
          cancellation: NativeISOExtraction.Cancellation? = nil) throws {
         try cancellation?.check()
         self.installedVehicleSFX = updatedEngineSounds ?? region.installedVehicleSFX
@@ -406,7 +408,7 @@ final class NativeInstalledWorldSection {
         if let issue = region.footSoundIssue { warnings.append("Original footsteps unavailable: " + issue) }
         if let issue = region.vehicleSoundIssue { warnings.append("Original vehicle audio unavailable: " + issue) }
         exteriorGeometry = try NativeInstalledWorldGeometry(region: region, device: device, pipelines: pipelines,
-            streaming: streaming, deferInitialUpload: deferExteriorUpload, cancellation: cancellation)
+            streaming: streaming, deferInitialUpload: deferExteriorUpload, personalModels: personalModels, cancellation: cancellation)
         interiorRegions = interiors
         exteriorDoorways = interiors.keys.sorted().flatMap { room -> [Doorway] in
             guard let doors = interiors[room]?.interiorDoors else { return [] }
@@ -414,7 +416,8 @@ final class NativeInstalledWorldSection {
         }
         interiorGeometry = try interiors.mapValues {
             try NativeInstalledWorldGeometry(region: $0, device: device, pipelines: modelPipelines,
-                                             streaming: true, deferInitialUpload: true, cancellation: cancellation)
+                                             streaming: true, deferInitialUpload: true,
+                                             personalModels: personalModels, cancellation: cancellation)
         }
         let filename = region.exteriorTileStartIndex == nil ? URL(fileURLWithPath: region.placementPath).lastPathComponent : "San Andreas exterior"
         let physicalCount = region.collisions.values.filter(\.hasCollisionVolumes).count + region.collisionPages.values.filter { $0.bounds != nil }.count

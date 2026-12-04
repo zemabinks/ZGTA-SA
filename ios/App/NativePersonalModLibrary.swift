@@ -14,6 +14,11 @@ final class NativePersonalModLibrary {
         let id: UUID
         let path: String
         let model, dictionary: Member
+
+        var targetName: String {
+            let filename = path.split(separator: "/").last ?? ""
+            return String(filename.dropLast(4)).lowercased()
+        }
     }
 
     struct Package: Codable {
@@ -25,6 +30,37 @@ final class NativePersonalModLibrary {
         var byteCount: Int {
             pairs.reduce(0) { $0 + $1.model.byteCount + $1.dictionary.byteCount }
         }
+    }
+
+    struct OfflineProfile: Codable, Equatable {
+        var priority: [UUID] = []
+        var safeMode = false
+    }
+
+    struct ModelSource {
+        fileprivate let folder: URL
+        fileprivate let pair: Pair
+
+        func plan() throws -> NativeRenderWareModel.Plan {
+            try NativePersonalModLibrary.readModel(pair, in: folder)
+        }
+    }
+
+    /// One immutable selection per world session. Inactive and ambiguous
+    /// entries never reach the world renderer.
+    struct OfflineModels {
+        private let models: [String: ModelSource]
+        let conflicts: Set<String>
+
+        static let empty = OfflineModels(models: [:], conflicts: [])
+        var isEmpty: Bool { models.isEmpty }
+
+        fileprivate init(models: [String: ModelSource], conflicts: Set<String>) {
+            self.models = models
+            self.conflicts = conflicts
+        }
+
+        func source(named name: String) -> ModelSource? { models[name.lowercased()] }
     }
 
     enum Failure: LocalizedError {
@@ -45,6 +81,7 @@ final class NativePersonalModLibrary {
     private struct Catalogue: Codable {
         let version: Int
         var packages: [Package]
+        var offline: OfflineProfile? = nil
     }
 
     private static let maximumPackages = 32
@@ -60,6 +97,73 @@ final class NativePersonalModLibrary {
     func packages() throws -> [Package] {
         try prepare()
         return try readCatalogue().packages
+    }
+
+    func setOfflineEnabled(_ enabled: Bool, for id: UUID) throws {
+        var catalogue = try readCatalogue()
+        guard catalogue.packages.contains(where: { $0.id == id }) else { throw Failure.missingPackage }
+        var profile = catalogue.offline ?? .init()
+        if enabled {
+            if !profile.priority.contains(id) { profile.priority.append(id) }
+        } else {
+            profile.priority.removeAll { $0 == id }
+        }
+        catalogue.offline = profile
+        try write(catalogue)
+    }
+
+    func moveToHighestOfflinePriority(_ id: UUID) throws {
+        var catalogue = try readCatalogue()
+        guard var profile = catalogue.offline, let old = profile.priority.firstIndex(of: id) else {
+            throw Failure.missingPackage
+        }
+        profile.priority.remove(at: old)
+        profile.priority.insert(id, at: 0)
+        catalogue.offline = profile
+        try write(catalogue)
+    }
+
+    func setOfflineSafeMode(_ enabled: Bool) throws {
+        try prepare()
+        var catalogue = try readCatalogue()
+        var profile = catalogue.offline ?? .init()
+        profile.safeMode = enabled
+        catalogue.offline = profile
+        try write(catalogue)
+    }
+
+    func offlineModels() throws -> OfflineModels {
+        try offlineModels(in: readCatalogue())
+    }
+
+    struct Overview {
+        let packages: [Package]
+        let offline: OfflineProfile
+        let conflicts: Set<String>
+    }
+
+    func overview() throws -> Overview {
+        try prepare()
+        let catalogue = try readCatalogue()
+        return Overview(packages: catalogue.packages, offline: catalogue.offline ?? .init(), conflicts: offlineModels(in: catalogue).conflicts)
+    }
+
+    private func offlineModels(in catalogue: Catalogue) -> OfflineModels {
+        guard let profile = catalogue.offline, !profile.safeMode else { return .empty }
+        let packages = Dictionary(uniqueKeysWithValues: catalogue.packages.map { ($0.id, $0) })
+        var models: [String: ModelSource] = [:]
+        var conflicts: Set<String> = []
+        for id in profile.priority {
+            guard let package = packages[id] else { continue }
+            for (name, pairs) in Dictionary(grouping: package.pairs, by: \.targetName) where !name.isEmpty {
+                guard pairs.count == 1, models[name] == nil else {
+                    conflicts.insert(name)
+                    continue
+                }
+                models[name] = ModelSource(folder: folder(package.generation), pair: pairs[0])
+            }
+        }
+        return OfflineModels(models: models, conflicts: conflicts)
     }
 
     @discardableResult
@@ -101,8 +205,8 @@ final class NativePersonalModLibrary {
             catch { throw Failure.incompatible(pair.0.path, String(describing: error)) }
             let pairID = UUID()
             let record = Pair(id: pairID, path: pair.0.path, model: Self.record(model), dictionary: Self.record(dictionary))
-            try model.write(to: memberURL(pairID, "dff", in: folder), options: .withoutOverwriting)
-            try dictionary.write(to: memberURL(pairID, "txd", in: folder), options: .withoutOverwriting)
+            try model.write(to: Self.memberURL(pairID, "dff", in: folder), options: .withoutOverwriting)
+            try dictionary.write(to: Self.memberURL(pairID, "txd", in: folder), options: .withoutOverwriting)
             records.append(record)
             progress(index + 1, pairs.count)
         }
@@ -122,6 +226,7 @@ final class NativePersonalModLibrary {
         var catalogue = try readCatalogue()
         guard let index = catalogue.packages.firstIndex(where: { $0.id == id }) else { throw Failure.missingPackage }
         let package = catalogue.packages.remove(at: index)
+        catalogue.offline?.priority.removeAll { $0 == id }
         try write(catalogue)
         try? files.removeItem(at: folder(package.generation))
     }
@@ -129,11 +234,14 @@ final class NativePersonalModLibrary {
     func model(package id: UUID, pair pairID: UUID) throws -> NativeRenderWareModel.Plan {
         guard let package = try readCatalogue().packages.first(where: { $0.id == id }),
               let pair = package.pairs.first(where: { $0.id == pairID }) else { throw Failure.missingPackage }
-        let folder = self.folder(package.generation)
+        return try Self.readModel(pair, in: folder(package.generation))
+    }
+
+    private static func readModel(_ pair: Pair, in folder: URL) throws -> NativeRenderWareModel.Plan {
         let values = try folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
         guard values.isDirectory == true, values.isSymbolicLink != true else { throw Failure.damaged }
-        let model = try readMember(pair.model, at: memberURL(pairID, "dff", in: folder))
-        let dictionary = try readMember(pair.dictionary, at: memberURL(pairID, "txd", in: folder))
+        let model = try readMember(pair.model, at: memberURL(pair.id, "dff", in: folder))
+        let dictionary = try readMember(pair.dictionary, at: memberURL(pair.id, "txd", in: folder))
         return try Self.prepareModel(model, dictionary)
     }
 
@@ -153,7 +261,7 @@ final class NativePersonalModLibrary {
         guard !plan.draws.isEmpty, !plan.textures.isEmpty, !plan.diagnostics.contains(where: {
             if case .omittedMipTail = $0 { return false }
             return true
-        }) else { throw NativeRenderWareModel.Failure.unsupported("the model requires textures or geometry that this preview cannot load") }
+        }) else { throw NativeRenderWareModel.Failure.unsupported("the model requires textures or geometry that cannot be loaded") }
         _ = try NativeRenderWareModel.Bounds(plan: plan)
         return plan
     }
@@ -162,7 +270,7 @@ final class NativePersonalModLibrary {
         .init(byteCount: bytes.count, sha256: Data(SHA256.hash(data: bytes)))
     }
 
-    private func readMember(_ member: Member, at url: URL) throws -> Data {
+    private static func readMember(_ member: Member, at url: URL) throws -> Data {
         let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true, values.fileSize == member.byteCount else {
             throw Failure.damaged
@@ -174,7 +282,7 @@ final class NativePersonalModLibrary {
 
     private func folder(_ id: UUID) -> URL { root.appendingPathComponent(id.uuidString, isDirectory: true) }
 
-    private func memberURL(_ id: UUID, _ suffix: String, in folder: URL) -> URL {
+    private static func memberURL(_ id: UUID, _ suffix: String, in folder: URL) -> URL {
         folder.appendingPathComponent(id.uuidString).appendingPathExtension(suffix)
     }
 
@@ -204,6 +312,11 @@ final class NativePersonalModLibrary {
         guard catalogue.version == 1, catalogue.packages.count <= Self.maximumPackages,
               Set(catalogue.packages.map(\.id)).count == catalogue.packages.count,
               Set(catalogue.packages.map(\.generation)).count == catalogue.packages.count else { throw Failure.damaged }
+        if let offline = catalogue.offline {
+            let priority = Set(offline.priority)
+            guard priority.count == offline.priority.count,
+                  priority.isSubset(of: Set(catalogue.packages.map(\.id))) else { throw Failure.damaged }
+        }
         for package in catalogue.packages {
             guard (1...Self.maximumPairs).contains(package.pairs.count), package.name.count <= 160,
                   (0...4096).contains(package.skippedFiles),

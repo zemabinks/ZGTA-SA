@@ -59,6 +59,10 @@ def fixtures(folder):
     with zipfile.ZipFile(folder / "Stored.zip", "w", zipfile.ZIP_STORED) as archive:
         archive.writestr("models/marker.dff", mesh)
         archive.writestr("models/marker.txd", texture)
+    with zipfile.ZipFile(folder / "Ambiguous.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+        for variant in ["First", "Second"]:
+            archive.writestr(variant + "/marker.dff", mesh)
+            archive.writestr(variant + "/marker.txd", texture)
     raw = (folder / "Stored.zip").read_bytes()
     start = raw.index(mesh)
     (folder / "Corrupt.zip").write_bytes(raw[:start] + bytes([mesh[0] ^ 1]) + raw[start + 1:])

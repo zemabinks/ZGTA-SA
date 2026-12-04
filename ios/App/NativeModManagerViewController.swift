@@ -7,6 +7,8 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
     private static let library = NativePersonalModLibrary(root: NativeResourceProfile.current.root(.personalMods))
     private let packageID: UUID?
     private var packages: [NativePersonalModLibrary.Package] = []
+    private var offline = NativePersonalModLibrary.OfflineProfile()
+    private var conflicts: Set<String> = []
     private var package: NativePersonalModLibrary.Package? { packages.first { $0.id == packageID } }
     private var operation: NativeISOExtraction.Cancellation?
     private var busy = true
@@ -32,7 +34,7 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
     private func reloadLibrary() {
         setBusy(true)
         Self.worker.async { [weak self] in
-            let result = Result { try Self.library.packages() }
+            let result = Result { try Self.library.overview() }
             DispatchQueue.main.async {
                 guard let self, self.operation == nil else { return }
                 self.setBusy(false)
@@ -81,7 +83,7 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
         navigationItem.prompt = "Reading ZIP…"
         Self.worker.async { [weak self, packageID] in
             var notice: String?
-            let result = Result { () throws -> [NativePersonalModLibrary.Package] in
+            let result = Result { () throws -> NativePersonalModLibrary.Overview in
                 let library = Self.library
                 let installed = try NativeISOExtraction.withCoordinatedRead(of: source) { url in
                     try library.install(url, replacing: packageID, isCancelled: { job.isCancelled }) { completed, total in
@@ -93,7 +95,7 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
                 }
                 let summary = "Imported \(installed.pairs.count) model pairs."
                 notice = installed.skippedFiles == 0 ? summary : summary + " Skipped \(installed.skippedFiles) unmatched or unsupported files."
-                return try library.packages()
+                return try library.overview()
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.operation === job else { return }
@@ -105,19 +107,40 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
         }
     }
 
-    private func apply(_ result: Result<[NativePersonalModLibrary.Package], Error>, notice: String? = nil) {
+    private func apply(_ result: Result<NativePersonalModLibrary.Overview, Error>, notice: String? = nil) {
         switch result {
-        case .success(let items):
-            packages = items
+        case .success(let snapshot):
+            show(snapshot)
             if let package { title = package.name }
             setBusy(false)
             if packageID != nil, let list = navigationController?.viewControllers.first as? NativeModManagerViewController, list !== self {
-                list.packages = items
-                list.tableView.reloadData()
+                list.show(snapshot)
             }
             if let notice { UIAccessibility.post(notification: .announcement, argument: notice) }
         case .failure(let error):
             showMessage(error.localizedDescription)
+        }
+    }
+
+    private func show(_ snapshot: NativePersonalModLibrary.Overview) {
+        packages = snapshot.packages
+        offline = snapshot.offline
+        conflicts = snapshot.conflicts
+        tableView.reloadData()
+    }
+
+    private func changeOffline(_ action: @escaping (NativePersonalModLibrary) throws -> Void) {
+        setBusy(true)
+        Self.worker.async { [weak self] in
+            let result = Result {
+                try action(Self.library)
+                return try Self.library.overview()
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.setBusy(false)
+                self.apply(result)
+            }
         }
     }
 
@@ -127,23 +150,36 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
         present(alert, animated: true)
     }
 
-    override func numberOfSections(in tableView: UITableView) -> Int { package == nil ? 1 : 2 }
+    private enum PackageAction { case toggleOffline, raisePriority, remove }
+
+    private var packageActions: [PackageAction] {
+        guard let id = packageID else { return [] }
+        return offline.priority.contains(id) && offline.priority.first != id
+            ? [.toggleOffline, .raisePriority, .remove] : [.toggleOffline, .remove]
+    }
+
+    override func numberOfSections(in tableView: UITableView) -> Int { 2 }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        if let package { return section == 0 ? package.pairs.count : 1 }
-        return max(1, packages.count)
+        if let package { return section == 0 ? package.pairs.count : packageActions.count }
+        if packageID != nil { return 0 }
+        return section == 0 ? max(1, packages.count) : 1
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        packageID == nil ? "Local model previews" : nil
+        packageID == nil ? (section == 0 ? "Personal packages" : "Offline play") : nil
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        guard section == 0 else { return nil }
+        if section == 1 {
+            if packageID != nil { return "Changes take effect when you start offline play again." }
+            return conflicts.isEmpty ? "Safe mode skips all personal models." :
+                "\(conflicts.count) conflicting model names. The highest-priority unambiguous package wins."
+        }
         if let package {
             return package.skippedFiles == 0 ? nil : "Skipped \(package.skippedFiles) unmatched or unsupported files."
         }
-        return "Import a ZIP with matching static DFF and TXD files. Tap a package to preview its models."
+        return "Import matching static DFF and TXD files. Enabled packages replace supported scenery by model name in offline play."
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -156,9 +192,20 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
                 cell.textLabel?.text = package.pairs[indexPath.row].path
                 cell.accessoryType = .disclosureIndicator
             } else {
-                cell.textLabel?.text = "Remove package"
-                cell.textLabel?.textColor = .systemRed
+                switch packageActions[indexPath.row] {
+                case .toggleOffline:
+                    cell.textLabel?.text = offline.priority.contains(package.id) ? "Disable in offline play" : "Enable in offline play"
+                    cell.accessibilityIdentifier = "modLibrary.toggleOffline"
+                case .raisePriority:
+                    cell.textLabel?.text = "Move to highest priority"
+                case .remove:
+                    cell.textLabel?.text = "Remove package"
+                    cell.textLabel?.textColor = .systemRed
+                }
             }
+        } else if indexPath.section == 1 {
+            cell.textLabel?.text = offline.safeMode ? "Turn safe mode off" : "Turn safe mode on"
+            cell.accessibilityIdentifier = "modLibrary.safeMode"
         } else if packages.isEmpty {
             cell.textLabel?.text = busy ? "Loading library…" : "No imported packages"
             cell.selectionStyle = .none
@@ -166,7 +213,8 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
             let item = packages[indexPath.row]
             cell.textLabel?.text = item.name
             let size = ByteCountFormatter.string(fromByteCount: Int64(item.byteCount), countStyle: .file)
-            cell.detailTextLabel?.text = "\(item.pairs.count) models · \(size)"
+            let activation = offline.priority.firstIndex(of: item.id).map { "Offline priority \($0 + 1)" } ?? "Disabled"
+            cell.detailTextLabel?.text = "\(item.pairs.count) models · \(size) · \(activation)"
             cell.accessoryType = .disclosureIndicator
         }
         return cell
@@ -184,8 +232,19 @@ final class NativeModManagerViewController: UITableViewController, UIDocumentPic
                 preview.modalPresentationStyle = .fullScreen
                 present(preview, animated: true)
             } else {
-                confirmRemoval(package)
+                switch packageActions[indexPath.row] {
+                case .toggleOffline:
+                    let enabled = !offline.priority.contains(package.id)
+                    changeOffline { try $0.setOfflineEnabled(enabled, for: package.id) }
+                case .raisePriority:
+                    changeOffline { try $0.moveToHighestOfflinePriority(package.id) }
+                case .remove:
+                    confirmRemoval(package)
+                }
             }
+        } else if indexPath.section == 1 {
+            let enabled = !offline.safeMode
+            changeOffline { try $0.setOfflineSafeMode(enabled) }
         } else if packages.indices.contains(indexPath.row) {
             navigationController?.pushViewController(NativeModManagerViewController(packageID: packages[indexPath.row].id), animated: true)
         }

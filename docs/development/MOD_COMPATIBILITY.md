@@ -4,16 +4,24 @@ Open **Game → Mod Library → Import ZIP** to add local static models. Put eac
 DFF beside a same-named TXD anywhere inside the ZIP. Names are matched without
 regard to case. The library lists package size and opens each model in the
 native Metal preview. Use **Replace ZIP** or **Remove package** to manage it.
-The installed files live in a separate Application Support directory.
-Gameplay overrides and profiles remain pending.
+The installed files live in a separate Application Support directory. To use
+a package in the world, open it and choose **Enable in offline play**. The next
+offline session matches compatible static scenery by model filename. It uses
+the original placement, collision and level-of-detail rules.
+
+Import starts with a package disabled. Where several active packages target
+the same scenery, the highest-priority package with a unique match wins. Open
+a package and choose **Move to highest priority** to change the order. The
+offline **Safe Mode** control temporarily skips personal scenery while keeping
+the saved order. Multiplayer uses its own resource pipeline.
 
 | Area | Current boundary | Remaining |
 | --- | --- | --- |
-| DFF/TXD | Files import validates same-folder pairs and their texture dependencies. Static pairs use the native mesh and texture decoders. Unmatched and unsupported files are counted. | Shared dictionaries across folders, animated models and gameplay replacements or additions. |
+| DFF/TXD | Files import validates same-folder pairs and their texture dependencies. Static pairs use the native mesh and texture decoders. Matching offline scenery uses a separate GPU texture namespace. Missing, oversized or damaged replacements fall back to installed scenery. | Shared dictionaries across folders, animated models, vehicle and character replacements, and new placements. |
 | COL, IDE/IPL, IMG and IFP | Existing native readers support selected original world, collision and animation paths. | Connect compatible mod resources to the corresponding runtime systems and verify actual modified gameplay. |
 | Audio and configuration | Original installation has selected audio, handling and environment readers. | Validated per-profile overrides and compatible mod-pack layouts. |
 | Standard server downloads | Selected owned open.mp/DL catalogue, checksum, size, native import and rendering trials are recorded in [server compatibility](SERVER_COMPATIBILITY.md). | Physical/large-server coverage, broader supported custom resources and complete profile switching. |
-| Native Mod Library | Files-selected ZIP import, progress, persistent storage, model preview, transactional replacement and removal. | Per-profile activation, ordering, conflicts and safe mode. |
+| Native Mod Library | Files-selected ZIP import, progress, persistent storage, model preview, transactional replacement, removal, and an offline profile with priority and safe mode. | Per-server profiles and server-authorized manual archives. |
 | Windows plugins and scripts | No general ASI/DLL/CLEO execution support. | Investigate safe, useful native equivalents or restricted interfaces; do not execute incompatible Windows payloads on iOS. |
 
 ## Required integration design

@@ -19,6 +19,12 @@ import Foundation
             precondition(plan.draws.count == 1 && plan.textures.first?.name == "teal_grid")
             return Array(plan.textures.first!.mipLevels.first!.rgba8!.prefix(4))
         }
+        func offlinePixel() throws -> [UInt8]? {
+            let reopened = NativePersonalModLibrary(root: root)
+            guard let source = try reopened.offlineModels().source(named: "MARKER") else { return nil }
+            let plan = try source.plan()
+            return Array(plan.textures.first!.mipLevels.first!.rgba8!.prefix(4))
+        }
         let empty = try library.packages()
         precondition(empty.isEmpty)
         var progress: [Int] = []
@@ -27,6 +33,11 @@ import Foundation
         precondition(imported.pairs[0].path == "modloader/teal grid/marker.dff")
         let first = try pixel(imported)
         precondition(first == [20, 80, 160, 255])
+        let beforeActivation = try offlinePixel()
+        precondition(beforeActivation == nil)
+        try library.setOfflineEnabled(true, for: imported.id)
+        let enabled = try offlinePixel()
+        precondition(enabled == first)
         for bad in ["Corrupt", "Incomplete", "Wrong Texture"] {
             do {
                 try library.install(archive(bad), replacing: imported.id)
@@ -47,7 +58,29 @@ import Foundation
         precondition(replacement.id == imported.id && replacement.generation != imported.generation && newPixel == [230, 210, 12, 255])
         let other = try library.install(archive("Stored"))
         precondition(other.id != replacement.id)
+        try library.setOfflineEnabled(true, for: other.id)
+        let competing = try library.offlineModels()
+        let preservedPriority = try offlinePixel()
+        precondition(competing.conflicts == ["marker"] && preservedPriority == newPixel)
+        try library.moveToHighestOfflinePriority(other.id)
+        let reordered = try offlinePixel()
+        precondition(reordered == first)
+        try library.setOfflineSafeMode(true)
+        let safe = try offlinePixel()
+        precondition(safe == nil)
+        try library.setOfflineSafeMode(false)
+        try library.setOfflineEnabled(false, for: other.id)
+        let next = try offlinePixel()
+        precondition(next == newPixel)
+        let ambiguous = try library.install(archive("Ambiguous"))
+        try library.setOfflineEnabled(true, for: ambiguous.id)
+        try library.moveToHighestOfflinePriority(ambiguous.id)
+        let ambiguousFallback = try offlinePixel()
+        precondition(ambiguousFallback == newPixel)
+        try library.remove(ambiguous.id)
         try library.remove(replacement.id)
+        let afterRemoval = try library.overview()
+        precondition(afterRemoval.offline.priority.isEmpty && !afterRemoval.offline.safeMode)
         let abandoned = root.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: abandoned, withIntermediateDirectories: false)
         let final = try NativePersonalModLibrary(root: root).packages()
@@ -55,6 +88,6 @@ import Foundation
         let finalPixel = try pixel(other)
         let base = try Data(contentsOf: baseResource)
         precondition(final.map(\.id) == [other.id] && finalPixel == first && base == sentinel)
-        print("PASS ZIP import, cancellation, verified texture decode, atomic replacement, reopen and removal")
+        print("PASS ZIP import, transactional updates, verified texture decode, offline priority, conflicts, safe mode and removal")
     }
 }

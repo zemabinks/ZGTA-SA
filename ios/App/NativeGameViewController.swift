@@ -828,6 +828,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
               let device = renderer.view.device else { return }
         let operation = NativeISOExtraction.Cancellation()
         let store = NativeResourceStore.shared
+        let usePersonalScenery = installedWorld == .offline
         let updateSounds = updateEngineSoundsFromDisc
         let updateCharacters = updateCharactersFromDisc
         let installsFullWorld = !updateCharacters && !updateSounds
@@ -920,8 +921,19 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     sounds = NativeISOGeographicSection.updatedEngineSounds(for:region.installedVehicleSFX,in:store.root)
                 }
                 progress("Preparing nearby scenery and character models…")
+                var personalModels = NativePersonalModLibrary.OfflineModels.empty
+                if usePersonalScenery {
+                    do {
+                        let library = NativePersonalModLibrary(root: NativeResourceProfile.current.root(.personalMods))
+                        personalModels = try library.offlineModels()
+                    } catch {
+                        let issue = "Could not read the offline mod profile. Using installed scenery."
+                        warning = [warning, issue].compactMap { $0 }.joined(separator: "\n")
+                    }
+                }
                 let section = try NativeInstalledWorldSection(region: region, device: device, streaming: true,
-                    interiors: interiors, updatedEngineSounds: sounds, deferExteriorUpload: true, cancellation: operation)
+                    interiors: interiors, updatedEngineSounds: sounds, deferExteriorUpload: true,
+                    personalModels: personalModels, cancellation: operation)
                 try operation.check()
                 let avatar = try NativeInstalledWalkAvatar(source: actor, device: device, cancellation: operation)
                 return (section, avatar, warning)
@@ -3579,6 +3591,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 }
                 if installedWorld == .offline {
                     renderer.view.accessibilityValue? += " civilianTrace=\(renderer.installedCivilianTrace) unarmedStrikes=\(isolatedUnarmedStrikes) trafficTrace=\(renderer.installedTrafficTrace) pickupModel=\(renderer.installedPickupModel ?? 0)"
+                    renderer.view.accessibilityValue? += " personalScenery=\(renderer.submittedPersonalScenery.sorted().map(String.init).joined(separator: ","))"
                     if let vehicle = currentVehicle {
                         renderer.view.accessibilityValue? += " localVehicleID=\(vehicle.id) localVehicleModel=\(vehicle.code.split(separator: ".").first ?? "")"
                     }

@@ -98,11 +98,25 @@ final class NativeInstalledWorldGeometry {
         var solid: [Draw] = []
         var transparent: [Draw] = []
         var trafficSignals: [TrafficSignal] = []
+        var replacements: [Int: AppliedReplacement] = [:]
+        var replacementPlacementBounds: [Int: NativeRenderWareModel.Bounds] = [:]
+    }
+
+    private struct Replacement {
+        let source: NativePersonalModLibrary.ModelSource
+        let originalBounds: NativeRenderWareModel.Bounds
+    }
+
+    private struct AppliedReplacement {
+        let bounds: NativeRenderWareModel.Bounds
+        let bytes: Int
     }
     private let placements: [Placement]
     private let sectors: NativeInstalledSectorIndex
     private let lodPages: [Int: NativeISOLODInstallation.MeshPage]
     private let textureIDs: [Int: String]
+    private let replacements: [Int: Replacement]
+    private static let replacementBudget = 48 * 1024 * 1024
     let lodPlacementCount: Int
     private let streaming: Bool
     private let device: MTLDevice
@@ -118,6 +132,7 @@ final class NativeInstalledWorldGeometry {
     var residentModelCount: Int { scene.models.count }
     var residentPlacementCount: Int { scene.indices.count }
     var residentIndices: Set<Int> { scene.indices }
+    private(set) var submittedPersonalModelIDs: Set<Int> = []
 
     func hasScene(near point: SIMD3<Float>, waterDrawnAtFocus: Bool) -> Bool {
         guard !scene.indices.isEmpty || waterDrawnAtFocus else { return false }
@@ -139,7 +154,9 @@ final class NativeInstalledWorldGeometry {
     let pipelines: NativeRenderWareModel.Pipelines
 
     init(region: NativeISORegionInstallation.Region, device: MTLDevice, pipelines: NativeRenderWareModel.Pipelines,
-         streaming: Bool, deferInitialUpload: Bool = false, cancellation: NativeISOExtraction.Cancellation? = nil) throws {
+         streaming: Bool, deferInitialUpload: Bool = false,
+         personalModels: NativePersonalModLibrary.OfflineModels = .empty,
+         cancellation: NativeISOExtraction.Cancellation? = nil) throws {
         try cancellation?.check()
         self.region = region
         self.device = device
@@ -181,6 +198,19 @@ final class NativeInstalledWorldGeometry {
         }
         for row in region.instances { try append(row) }
         totalModelCount = localBounds.count
+        var replacements: [Int: Replacement] = [:]
+        if !personalModels.isEmpty {
+            let proxyModels = Set(region.lodBySource.values.map(\.modelID))
+            var seen = Set<Int>()
+            for row in region.instances where seen.insert(row.modelID).inserted {
+                let id = row.modelID
+                guard !proxyModels.contains(id), !region.tagModelIDs.contains(id), region.rigidAnimations[id] == nil,
+                      let name = row.modelName?.lowercased(), !TrafficSignal.models.contains(name),
+                      let bounds = localBounds[id], let source = personalModels.source(named: name) else { continue }
+                replacements[id] = Replacement(source: source, originalBounds: bounds)
+            }
+        }
+        self.replacements = replacements
         if streaming {
             var geometryIDs = region.geometryIDs
             func appendDistant(_ asset: NativeISOLODInstallation.Asset, children: [NearDetail]) throws -> Int {
@@ -254,7 +284,8 @@ final class NativeInstalledWorldGeometry {
             let focus = streaming ? region.cells.first?.center : nil
             let initial = focus.map { Self.select(placements, sectors: sectors, near: $0, resident: []) } ?? Set(placements.indices)
             scene = try Self.prepare(initial, reusing: Scene(), placements: placements, region: region,
-                                     lodPages: lodPages, textureIDs: textureIDs, device: device, cancellation: cancellation)
+                                     lodPages: lodPages, textureIDs: textureIDs, replacements: replacements,
+                                     device: device, cancellation: cancellation)
             lastFocus = focus
             sceneFocus = focus
         }
@@ -271,12 +302,15 @@ final class NativeInstalledWorldGeometry {
 
     private static func prepare(_ indices: Set<Int>, reusing previous: Scene,
                                 placements: [Placement], region: NativeISORegionInstallation.Region, lodPages: [Int: NativeISOLODInstallation.MeshPage],
-                                textureIDs: [Int: String], device: MTLDevice, cancellation: NativeISOExtraction.Cancellation? = nil) throws -> Scene {
+                                textureIDs: [Int: String], replacements: [Int: Replacement],
+                                device: MTLDevice, cancellation: NativeISOExtraction.Cancellation? = nil) throws -> Scene {
         try cancellation?.check()
         var next = Scene(indices: indices)
         let required = Set(indices.map { placements[$0].model })
         next.models = previous.models.filter { required.contains($0.key) }
         next.distantAnimations = previous.distantAnimations.filter { required.contains($0.key) }
+        next.replacements = previous.replacements.filter { required.contains($0.key) }
+        var replacementBytes = next.replacements.values.reduce(0) { $0 + $1.bytes }
         var dictionaries: [String: [String: MTLTexture]] = [:]
         func remember(_ model: NativeRenderWareModel.Uploaded, id: Int) {
             guard let digest = textureIDs[id] else { return }
@@ -284,13 +318,21 @@ final class NativeInstalledWorldGeometry {
                 dictionaries[digest, default: [:]][source.lookupName] = texture
             }
         }
-        for (id, model) in previous.models { remember(model, id: id) }
+        for (id, model) in previous.models where previous.replacements[id] == nil { remember(model, id: id) }
         var dictionaryCache = NativeISOModelInstallation.DictionaryCache()
         for index in indices.sorted() {
             try cancellation?.check()
             let row = placements[index]
             let model: NativeRenderWareModel.Uploaded
             if let reused = next.models[row.model] { model = reused }
+            else if let replacement = replacements[row.model],
+                    let (uploaded, applied) = uploadReplacement(replacement, device: device, availableBytes: replacementBudget - replacementBytes) {
+                try cancellation?.check()
+                model = uploaded
+                next.models[row.model] = uploaded
+                next.replacements[row.model] = applied
+                replacementBytes += applied.bytes
+            }
             else {
                 let plan: NativeRenderWareModel.Plan
                 if let page = region.modelPages[row.model] {
@@ -311,6 +353,12 @@ final class NativeInstalledWorldGeometry {
                 remember(model, id: row.model)
             }
             let plan = model.plan
+            let modified = next.replacements[row.model]
+            if let modified {
+                var worldBounds = NativeRenderWareModel.Bounds()
+                worldBounds.extend(to: modified.bounds, transformedBy: row.transform)
+                next.replacementPlacementBounds[index] = worldBounds
+            }
             if let signal = TrafficSignal(placement: index, row: row, plan: plan) {
                 next.trafficSignals.append(signal)
             }
@@ -318,12 +366,27 @@ final class NativeInstalledWorldGeometry {
                 let geometry = plan.geometries[plan.instances[part.instance].geometry]
                 let material = geometry.parts[part.part].material
                 guard region.showsInitialMaterial(material, of: row.model) else { continue }
-                let draw = Draw(model: model, index: partIndex, transform: row.transform, center: row.center, placement: index)
+                let center = next.replacementPlacementBounds[index]?.center ?? row.center
+                let draw = Draw(model: model, index: partIndex, transform: row.transform, center: center, placement: index)
                 if geometry.materials[material].usesBlending { next.transparent.append(draw) }
                 else { next.solid.append(draw) }
             }
         }
         return next
+    }
+
+    private static func uploadReplacement(_ replacement: Replacement, device: MTLDevice,
+                                          availableBytes: Int) -> (NativeRenderWareModel.Uploaded, AppliedReplacement)? {
+        guard availableBytes > 0, let plan = try? replacement.source.plan() else { return nil }
+        let bytes = plan.meshByteCount + plan.textureByteCount
+        // The original placement drives sector admission and collision.
+        // A visual replacement must stay near that placement.
+        let original = replacement.originalBounds
+        guard bytes <= availableBytes, let bounds = try? NativeRenderWareModel.Bounds(plan: plan),
+              bounds.radius <= max(2, original.radius * 4),
+              simd_distance(bounds.center, original.center) <= max(2, original.radius * 2),
+              let uploaded = try? NativeRenderWareModel.Uploaded(plan: plan, device: device) else { return nil }
+        return (uploaded, AppliedReplacement(bounds: bounds, bytes: bytes))
     }
 
     /// Keep the current scene drawable while the next neighborhood uploads.
@@ -348,10 +411,11 @@ final class NativeInstalledWorldGeometry {
         }
         let operation = NativeISOExtraction.Cancellation()
         upload = operation
-        Self.uploadQueue.async { [weak self, placements, region, lodPages, textureIDs, device, previous = scene] in
+        Self.uploadQueue.async { [weak self, placements, region, lodPages, textureIDs, replacements, device, previous = scene] in
             let result = Result {
                 try Self.prepare(wanted, reusing: previous, placements: placements, region: region,
-                                 lodPages: lodPages, textureIDs: textureIDs, device: device, cancellation: operation)
+                                 lodPages: lodPages, textureIDs: textureIDs, replacements: replacements,
+                                 device: device, cancellation: operation)
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.upload === operation else { return }
@@ -387,6 +451,7 @@ final class NativeInstalledWorldGeometry {
         queuedFocus = nil
         retryAfter = 0
         streamIssue = nil
+        submittedPersonalModelIDs.removeAll()
     }
 
     deinit { upload?.cancel() }
@@ -414,6 +479,7 @@ final class NativeInstalledWorldGeometry {
                 textureAnimationSeconds: Float = 0,
                 environment: NativeRenderWareModel.Environment = .init(),
                 submitted: ((Int) -> Void)? = nil) throws {
+        submittedPersonalModelIDs.removeAll(keepingCapacity: true)
         var poses: [Int:[simd_float4x4]] = [:]
         let nightShare = NativeWorldEnvironment.nightShare(hour: hour)
         func encode(_ draw: Draw) throws {
@@ -430,6 +496,7 @@ final class NativeInstalledWorldGeometry {
             }
             try draw.model.encode(drawIndex: draw.index, encoder: encoder, pipelines: pipelines,
                                   viewProjection: matrix, modelTransform: draw.transform, overrides: overrides, environment: environment)
+            if scene.replacements[id] != nil { submittedPersonalModelIDs.insert(id) }
             submitted?(draw.placement)
         }
         let frustum = NativeRenderWareModel.Frustum(matrix)
@@ -443,8 +510,11 @@ final class NativeInstalledWorldGeometry {
         })
         for i in scene.indices {
             let placement = placements[i]
+            let replacementBounds = scene.replacementPlacementBounds[i]
+            let center = replacementBounds?.center ?? placement.center
+            let halfExtent = replacementBounds.map { ($0.high - $0.low) * 0.5 } ?? placement.halfExtent
             guard placement.hours?.contains(hour) ?? true, region.isVisible(modelID: placement.model, atHour: hour),
-                  frustum.intersects(center: placement.center, halfExtent: placement.halfExtent) else { continue }
+                  frustum.intersects(center: center, halfExtent: halfExtent) else { continue }
             switch placement.detail {
             case .ordinary: visible[i] = true
             case .near(_, let proxy): visible[i] = !distant.contains(proxy)

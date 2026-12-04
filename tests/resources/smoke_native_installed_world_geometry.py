@@ -34,7 +34,9 @@ def main():
     destination.mkdir(parents=True, exist_ok=True)
     files, links = host_inputs(True, True)
     files.extend(["ios/App/NativeCharacterMotor.swift", "ios/App/NativeRapierCharacterQueries.swift",
-                  "ios/App/NativeCharacterController.swift", "ios/App/NativeInstalledWorldGeometry.swift", "tests/resources/smoke_native_installed_world_geometry.swift"])
+                  "ios/App/NativeCharacterController.swift", "ios/App/NativeInstalledWorldGeometry.swift",
+                  "ios/App/NativePersonalModLibrary.swift", "ios/App/NativeModZIP.swift",
+                  "tests/resources/smoke_native_installed_world_geometry.swift"])
     with tempfile.TemporaryDirectory(dir=destination, prefix="host-") as temp:
         temp = Path(temp)
         # The installer constructor prepares its working subdirectories. Keep

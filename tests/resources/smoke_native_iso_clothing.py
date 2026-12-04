@@ -23,7 +23,8 @@ def main():
     output = ROOT / "local-only/research/original-clothing" / str(time.time_ns())
     output.mkdir(parents=True)
     files, links = host_inputs(True, True)
-    files += ["ios/App/NativeInstalledWorldGeometry.swift", "ios/App/NativeInstalledWalkResume.swift"]
+    files += ["ios/App/NativeInstalledWorldGeometry.swift", "ios/App/NativeInstalledWalkResume.swift",
+              "ios/App/NativePersonalModLibrary.swift", "ios/App/NativeModZIP.swift"]
     probe = Path(__file__).with_suffix(".swift")
     inputs = {name: (ROOT / name).read_bytes() for name in files}
     inputs[str(probe.relative_to(ROOT))] = probe.read_bytes()

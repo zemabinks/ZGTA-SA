@@ -49,6 +49,7 @@ def main():
                         '-num-threads', '1', '-module-cache-path', str(ROOT / 'local-only/research/iso-model-install/modules'),
                         '-D', 'ZGTA_ISO_SECTION', '-D', 'ZGTA_ISO_PHYSICS', '-I', 'native-installer/include',
                         '-I', 'native-physics/include', *sources, 'ios/App/NativeInstalledWorldGeometry.swift',
+                        'ios/App/NativePersonalModLibrary.swift', 'ios/App/NativeModZIP.swift',
                         'tests/resources/smoke_native_original_lod_sources.swift', *links, '-o', binary],
                        cwd=ROOT, check=True)
         subprocess.run([*launch, binary, *inputs[:2], temporary, *inputs[2:]], cwd=ROOT, env=environment, check=True)
