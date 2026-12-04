@@ -82,6 +82,12 @@ references during bounded cache eviction; unlimited active models and large RP
 server acceptance are not established. Stale downloads/imports cannot
 complete a later connection generation.
 
+The per-server DL disk cache makes room for checksum-verified downloads by
+removing older files that the current world no longer needs. It keeps shared
+textures and waits for active model imports to finish before reclaiming their
+files. A local HTTP test exercised two authored worlds under a one-world
+cache limit, including a failed checksum that left the previous files intact.
+
 Core103's owner-local IMG index provides18,108 exact DFF/TXD resources without
 bulk extraction. Four ambiguous dictionary names and25 unsupported UV-animation
 dictionary carriers remain explicit omissions. The stock COL catalog covers
