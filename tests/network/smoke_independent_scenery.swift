@@ -34,7 +34,8 @@ func authenticate(_ session: URLSession, origin: ServerAddress) async throws {
         break
     }
     guard revision == expected else { throw NativeServerScenery.Failure.catalogue }
-    let loader = NativeServerScenery.Loader(server: origin, configuration: configuration)
+    let loader = NativeServerScenery.Loader(server: origin, configuration: configuration,
+                                            cacheRoot: URL(fileURLWithPath: CommandLine.arguments[3]))
     let pack = try await withCheckedThrowingContinuation { (reply: CheckedContinuation<NativeServerScenery.Prepared, Error>) in
         loader.load(expected) { reply.resume(with: $0) }
     }

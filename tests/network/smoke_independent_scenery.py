@@ -7,6 +7,7 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import socket
 import subprocess
@@ -69,21 +70,68 @@ def main():
             reservation.bind(("127.0.0.1", 0))
             port = reservation.getsockname()[1]
         code = "qa-authored-scene-room"
+        request_log = temp / "requests.jsonl"
+        boot = temp / "qa-host.js"
+        boot.write_text("""'use strict';
+const fs = require('node:fs');
+const http = require('node:http');
+const createServer = http.createServer;
+http.createServer = (...args) => {
+  const server = createServer(...args);
+  server.prependListener('request', (req) => {
+    if (req.url.startsWith('/api/local/scenery'))
+      fs.appendFileSync(process.env.QA_SCENERY_REQUEST_LOG, JSON.stringify([req.method, req.url]) + '\\n');
+  });
+  return server;
+};
+require('./serve_local');
+""")
         env = dict(os.environ, ZGTA_SELFHOST="1", ZGTA_CONNECTED="0", ZGTA_SERVER_SCENERY="1",
-                   PORT=str(port), BIND_HOST="127.0.0.1", ZGTA_JOIN_CODE=code)
+                   PORT=str(port), BIND_HOST="127.0.0.1", ZGTA_JOIN_CODE=code,
+                   QA_SCENERY_REQUEST_LOG=str(request_log))
+        origin = f"http://127.0.0.1:{port}"
+        cache = temp / "client-cache"
+
+        def scenery_gets():
+            return [route for method, route in map(json.loads, request_log.read_text().splitlines()) if method == "GET"]
+
+        def native_join(cookie, revision):
+            before = len(scenery_gets())
+            result = subprocess.run([str(binary), origin, revision, str(cache)],
+                                    env=dict(os.environ, ZGTA_QA_SCENERY_COOKIE=cookie),
+                                    capture_output=True, text=True, timeout=40)
+            print(result.stdout + result.stderr, end="")
+            result.check_returncode()
+            return scenery_gets()[before:]
+
+        def stop(child):
+            if child.poll() is not None:
+                return
+            child.terminate()
+            try: child.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait(timeout=5)
+
+        def start(log):
+            child = subprocess.Popen(["node", str(boot)], cwd=temp, env=env, stdout=log, stderr=subprocess.STDOUT)
+            timeout = time.monotonic() + 10
+            while True:
+                try:
+                    assert request(port, "/api/local/scenery")[0] == 401
+                    return child
+                except OSError:
+                    if child.poll() is not None or time.monotonic() > timeout:
+                        stop(child)
+                        raise RuntimeError("Independent host did not start")
+                    time.sleep(.15)
+                except AssertionError:
+                    stop(child)
+                    raise
+
         with (out / "host.log").open("w") as log:
-            server = subprocess.Popen(["node", "serve_local.js"], cwd=temp, env=env, stdout=log, stderr=subprocess.STDOUT)
+            server = start(log)
             try:
-                timeout = time.monotonic() + 10
-                while True:
-                    try:
-                        unauthenticated = request(port, "/api/local/scenery")[0]
-                        break
-                    except OSError:
-                        if server.poll() is not None or time.monotonic() > timeout:
-                            raise RuntimeError("Independent host did not start")
-                        time.sleep(.15)
-                assert unauthenticated == 401
                 status, headers, _ = request(port, "/api/local/join", "POST", body=json.dumps({"code": code}))
                 assert status == 200
                 cookie = headers["Set-Cookie"].split(";", 1)[0]
@@ -106,19 +154,32 @@ def main():
                 assert request(port, blob, cookie=cookie)[2] == texture
                 (scene / "shared.txd").write_bytes(b"edited on the host")
                 assert request(port, blob, cookie=cookie)[2] == texture
-                result = subprocess.run([str(binary), f"http://127.0.0.1:{port}", revision],
-                                        env=dict(os.environ, ZGTA_QA_SCENERY_COOKIE=cookie),
-                                        capture_output=True, text=True, timeout=40)
-                print(result.stdout + result.stderr, end="")
-                result.check_returncode()
+
+                fresh = native_join(cookie, revision)
+                assert fresh[0] == pinned and len(set(fresh)) == 4, fresh
+                assert native_join(cookie, revision) == [pinned]
+                cache_file = cache / "ServerScenery-v1" / (hashlib.sha256(origin.encode()).hexdigest() + ".plist")
+                stored = plistlib.loads(cache_file.read_bytes())
+                corrupt = bytearray(stored[dictionary["sha256"]])
+                corrupt[-1] ^= 1
+                stored[dictionary["sha256"]] = bytes(corrupt)
+                cache_file.write_bytes(plistlib.dumps(stored, fmt=plistlib.FMT_BINARY))
+                assert native_join(cookie, revision) == [pinned, blob]
+
+                stop(server)
+                replacement, _ = assets(width=1.8)
+                (scene / "marker.dff").write_bytes(replacement)
+                (scene / "shared.txd").write_bytes(texture)
+                server = start(log)
+                updated_manifest = request(port, route, cookie=cookie)[2]
+                updated_revision = hashlib.sha256(updated_manifest).hexdigest()
+                assert updated_revision != revision
+                updated = route + "/" + updated_revision
+                assert native_join(cookie, updated_revision) == [updated, updated + "/" + hashlib.sha256(replacement).hexdigest()]
             finally:
-                server.terminate()
-                try:
-                    server.wait(timeout=8)
-                except subprocess.TimeoutExpired:
-                    server.kill()
-                    server.wait(timeout=5)
+                stop(server)
         print("PASS join-code protected HTTP, content-pinned catalogue, shared TXD and immutable live pack.")
+        print("PASS warm relaunch, single-file corruption recovery and one changed model fetched across revisions.")
 
 
 if __name__ == "__main__":

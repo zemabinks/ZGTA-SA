@@ -186,7 +186,9 @@ Restart the host to apply an updated pack. Place only resources intended for
 everyone who can join the room in this directory.
 
 The native client checks the pack identity and each file's SHA-256 using the
-same host and access session as multiplayer. The objects are decorative and
+same host and access session as multiplayer. It keeps up to four hosts' latest
+packs in the app cache and fetches only missing or changed files after
+checking the current catalogue. The objects are decorative and
 have no collision or gameplay effects. Older clients can still join the room.
 Browser rendering of these packs is pending.
 
