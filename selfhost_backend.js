@@ -1189,7 +1189,7 @@ class LocalGame {
     // ammunition, damage, range, visibility or one-use ticket authority.
     const admittedPiece=authorized?.ordinaryPiece;
     const piece=Number.isInteger(admittedPiece)&&admittedPiece>=3&&admittedPiece<=9?admittedPiece:3;
-    if(this.population.damage(message.to,damage,{weapon,from:[from.x,from.y,from.z],now,piece})){
+    if(this.population.damage(message.to,damage,{weapon,from:[from.x,from.y,from.z],now,piece,melee})){
       this.setWanted(peer.player,Math.max(1,peer.player.wanted+1));this.publishPopulation(now,false);this.save();
     }
   }
