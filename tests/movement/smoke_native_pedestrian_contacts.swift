@@ -55,6 +55,7 @@ import simd
         let probe = NativePedestrianVehicleContact(world: world)!
         let body = world.addBody(kind: .dynamic, position: SIMD3(0, 0.6, 0))!
         let hull = world.addBox(halfExtents: SIMD3(1, 0.45, 0.7), body: body)!
+        precondition(world.setColliderGroups(hull, collision: 0x0004_ffef, solver: 0xfdff_ffff))
         let pedestrian = NativePedestrianVehicleContact.Pedestrian(id: 1, feet: SIMD3(1.16, 0, 0))
         func impact(_ speed: Float, pedestrians: [NativePedestrianVehicleContact.Pedestrian]) -> [NativePedestrianVehicleContact.Impact] {
             var state = world.bodyState(body)!

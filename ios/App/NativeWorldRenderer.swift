@@ -5714,7 +5714,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                                                     excluding: excluded) else { return nil }
                 if installedOffline, !vehicles.isEmpty, let world = groundVehicle?.world {
                     let center = SwiftRapierWorld.gtaToRapier(floor + SIMD3(0, 0, 0.86))
-                    let overlaps = world.intersections(center: center, halfHeight: 0.53, radius: 0.24, groups: 0xffff0082)
+                    let overlaps = world.intersections(center: center, halfHeight: 0.53, radius: 0.24)
                     if overlaps.contains(where: { vehicles.contains($0.id) }) { return nil }
                 }
                 return SIMD3<Double>(floor)

@@ -89,7 +89,7 @@ final class NativePedestrianVehicleContact {
             let center = SwiftRapierWorld.gtaToRapier(SIMD3<Float>(pedestrian.feet) + SIMD3(0, 0, 0.85))
             guard simd_distance_squared(state.position, center) < 20 * 20,
                   world.setColliderTranslation(capsule, position: center) else { continue }
-            let candidates = world.intersections(center: center, halfHeight: 0.53, radius: 0.26, groups: 0xffff0082)
+            let candidates = world.intersections(center: center, halfHeight: 0.53, radius: 0.26)
             var closingSpeed: Float = 0
             for candidate in candidates where candidate.body == body && chassis.contains(candidate.id) {
                 guard let contact = world.contact(capsule, candidate.id, prediction: 0), contact.distance < 0 else { continue }
