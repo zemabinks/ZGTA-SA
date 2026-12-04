@@ -53,11 +53,11 @@ def main():
     world_initializer = world_loader.split('let section = try NativeInstalledWorldSection(', 1)[1].split('try operation.check()', 1)[0]
     assert 'deferExteriorUpload: true' in world_initializer
     assert 'cancellation: operation' in world_initializer
-    assert 'personalModels: personalModels' in world_initializer
+    assert 'personalResources: personalResources' in world_initializer
     assert 'let usePersonalScenery = installedWorld == .offline' in world_loader
-    assert 'NativePersonalModLibrary.OfflineModels.empty' in world_loader
-    assert 'library.offlineModels()' in block(world_loader, 'if usePersonalScenery {')
-    assert world_loader.count('library.offlineModels()') == 1
+    assert 'NativePersonalModLibrary.OfflineResources.empty' in world_loader
+    assert 'library.offlineResources()' in block(world_loader, 'if usePersonalScenery {')
+    assert world_loader.count('library.offlineResources()') == 1
     assert 'if let scenery = installedSceneryFocus { installedSection?.stream(near: scenery) }' in block(draw, '    func move(forward:')
     assert 'let focus = installedSceneryFocus {' in block(draw, '    func draw(in view: MTKView)')
     assert 'try collision.stream(near: focus)' in block(draw, '    func move(forward:')
