@@ -3532,3 +3532,11 @@ ownership and exclusion of hosted players and seated drivers. The damage
 curve is shared with this project's existing civilian response. Matched
 retail damage values and rendered hardware acceptance remain open. The
 damage cause uses the [documented vehicle identifier](https://open.mp/docs/scripting/resources/weaponids#vehicle).
+
+Offline drivers use pedestrian positions to set a braking target. A pedestrian
+who enters the lane inside the stopping distance can still meet the moving
+chassis. Stop lines, lane ends and queued vehicles retain their travel limits.
+The host regression checks an early stop, brake release and a late crossing
+at 15, 30, 60 and 120 Hz. The exact retail braking distance and rendered
+contact remain open. The [community traffic controller reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/CarCtrl.cpp#L3668-L3699)
+documents speed changes over time.

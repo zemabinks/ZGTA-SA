@@ -153,7 +153,7 @@ final class NativeInstalledTrafficPopulation {
     }
 
     func advance(at time: Double, near viewer: SIMD3<Double>, hour: Double, weekend: Bool,
-                 active: Bool, obstacles: [SIMD3<Double>], length: (UInt16) -> Double?,
+                 active: Bool, obstacles: [SIMD3<Double>], pedestrians: [SIMD3<Double>], length: (UInt16) -> Double?,
                  ground: (SIMD3<Double>) -> SIMD3<Double>?,
                  ray: @escaping NativeAmbientTrafficPresentation.DownRay) -> [NativeAmbientTrafficScene.Frame] {
         defer { lastTime = active ? time : nil }
@@ -181,20 +181,15 @@ final class NativeInstalledTrafficPopulation {
                 ?? next?.distanceToRedLight(at: time, travelled: 0, vehicleLength: length).map { remaining + $0 }
             if let redDistance { available = min(available, redDistance) }
             let nearby = obstacles + traffic.filter { $0.0 != car.id }.map(\.1)
-            for point in nearby {
-                let offset = point - car.position
-                let ahead = offset.x * forward.x + offset.y * forward.y
-                let side = abs(offset.x * forward.y - offset.y * forward.x)
-                if ahead > 0, side < 2.3, abs(offset.z) < 1.6 { available = min(available, max(0, ahead - length)) }
-            }
+            available = min(available, Self.clearance(aheadOf: car.position, along: forward, points: nearby, gap: length))
+            let pedestrianClearance = Self.clearance(aheadOf: car.position, along: forward,
+                                                     points: pedestrians, gap: length * 0.5 + 0.85)
             let limit = car.link.highway ? 17.0 : 9.0
-            let wanted = min(limit, sqrt(max(0, available - 0.25) * 7))
-            let braking = wanted + 0.2 < car.speed || redDistance.map { $0 <= 0.35 } == true
-            car.speed += min(2.1 * delta, max(-3.5 * delta, wanted - car.speed))
-            let advance = min(available, car.speed * delta)
-            // The body's speed, wheel motion and contact velocity have to
-            // agree when a stop line or an occupied lane clips this step.
-            if delta > 0 { car.speed = advance / delta }
+            let step = Self.travel(speed: car.speed, delta: delta, limit: limit, laneClearance: available,
+                                   pedestrianClearance: pedestrianClearance)
+            let advance = step.distance
+            car.speed = step.speed
+            let braking = step.braking || redDistance.map { $0 <= 0.35 } == true
             let segment: NativeOriginalPathGraph.VehicleLink
             let ending: Double
             if let next, advance > remaining {
@@ -227,6 +222,30 @@ final class NativeInstalledTrafficPopulation {
             cars[index] = car
         }
         return visible
+    }
+
+    static func clearance(aheadOf origin: SIMD3<Double>, along forward: SIMD2<Double>,
+                          points: [SIMD3<Double>], gap: Double) -> Double {
+        var available = Double.infinity
+        for point in points {
+            let offset = point - origin
+            let ahead = offset.x * forward.x + offset.y * forward.y
+            let side = abs(offset.x * forward.y - offset.y * forward.x)
+            if ahead > 0, side < 2.3, abs(offset.z) < 1.6 { available = min(available, max(0, ahead - gap)) }
+        }
+        return available
+    }
+
+    static func travel(speed: Double, delta: Double, limit: Double, laneClearance: Double,
+                       pedestrianClearance: Double) -> (distance: Double, speed: Double, braking: Bool) {
+        let brakingRate = 3.5
+        let speedClearance = min(laneClearance, pedestrianClearance)
+        let wanted = min(limit, sqrt(max(0, speedClearance - 0.25) * 2 * brakingRate))
+        let steppedSpeed = speed + min(2.1 * delta, max(-brakingRate * delta, wanted - speed))
+        // A late pedestrian can enter the car's braking distance. Preserve
+        // the residual motion so the physical chassis can resolve contact.
+        let distance = min(laneClearance, steppedSpeed * delta)
+        return (distance, delta > 0 ? distance / delta : steppedSpeed, wanted + 0.2 < speed)
     }
 
     private func continuation(after link: NativeOriginalPathGraph.VehicleLink,

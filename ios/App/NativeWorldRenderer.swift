@@ -6262,10 +6262,26 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             excluded.formUnion(groundVehicle?.chassisColliders ?? [])
             excluded.formUnion(ambientTrafficBodies?.colliders ?? [])
             if let queries = character?.queries { excluded.formUnion([queries.walker, queries.probe]) }
-            let obstacles = [SIMD3<Double>(position)] + remoteVehicles.map { SIMD3<Double>($0.position) }
+            var obstacles = remoteVehicles.map { SIMD3<Double>($0.position) }
+            var pedestrians: [SIMD3<Double>] = []
+            if installedOffline && !driving {
+                if characterActive, health > 0, !swimController.on, !personalFlight.on, climb == nil, let character {
+                    pedestrians.append(SIMD3<Double>(character.state.feet))
+                }
+            } else {
+                obstacles.append(SIMD3<Double>(position))
+            }
+            if installedOffline, let population = installedCivilianPopulation {
+                pedestrians += population.walkers.compactMap { walker in
+                    guard walker.health > 0, !walker.isDown,
+                          let model = pedModels[String(walker.model)], installedActors[model] != nil else { return nil }
+                    return walker.feet
+                }
+            }
             presentedAmbientTraffic = population.advance(at: installedOffline ? installedPopulationSeconds : time,
                 near: SIMD3<Double>(position),
-                hour: Double(gameHour), weekend: gameWeekend, active: active, obstacles: obstacles, length: { model in
+                hour: Double(gameHour), weekend: gameWeekend, active: active, obstacles: obstacles,
+                pedestrians: pedestrians, length: { model in
                     section.roadCars[String(model)]?.physics?.length
                 }, ground: { point in
                     ground.support(near: SIMD3<Float>(point), above: 0.9, below: 1.6, excluding: excluded,

@@ -33,6 +33,50 @@ import simd
     }
     static func presented(_ scene:NativeAmbientTrafficScene,_ frame:NativeAmbientTrafficScene.Frame){scene.didPresent(frame.identity.id,generation:frame.generation)}
     static func main(){do{try run()}catch{print("FAIL \(error)");exit(1)}}
+
+    #if !HISTORICAL_TRAFFIC_SCENE
+    static func checkPedestrianBraking() throws {
+        typealias Drivers = NativeInstalledTrafficPopulation
+        let forward = SIMD2<Double>(1, 0)
+        let gap = 3.35
+        let outsideLane = [SIMD3<Double>(2, 2.4, 0), SIMD3(3, 0, 3), SIMD3(-2, 0, 0)]
+        try check(Drivers.clearance(aheadOf: .zero, along: forward, points: outsideLane, gap: gap).isInfinite,
+                  "Nearby nonblocking pedestrians do not slow traffic")
+        for fps in [15, 30, 60, 120] {
+            let delta = 1.0 / Double(fps)
+            let earlyPedestrian = SIMD3<Double>(24, 0, 0)
+            var origin = SIMD3<Double>.zero
+            var speed = 9.0
+            for _ in 0..<(5 * fps) {
+                let gapAhead = Drivers.clearance(aheadOf: origin, along: forward, points: [earlyPedestrian], gap: gap)
+                let step = Drivers.travel(speed: speed, delta: delta, limit: 9, laneClearance: 100,
+                                          pedestrianClearance: gapAhead)
+                speed = step.speed
+                origin.x += step.distance
+            }
+            try check(speed < 0.08 && (3...4).contains(earlyPedestrian.x - origin.x),
+                      "Early pedestrian detection should bring the car to a safe stop at \(fps) Hz")
+            let released = Drivers.travel(speed: speed, delta: delta, limit: 9, laneClearance: 100,
+                                          pedestrianClearance: .infinity)
+            try check(released.speed > speed && released.distance > 0 && !released.braking,
+                      "Clearing the lane should release the brakes at \(fps) Hz")
+
+            let latePedestrian = SIMD3<Double>(3, 0, 0)
+            let lateClearance = Drivers.clearance(aheadOf: .zero, along: forward, points: [latePedestrian], gap: gap)
+            try check(lateClearance == 0, "Late pedestrian must be inside the stopping margin")
+            let late = Drivers.travel(speed: 9, delta: delta, limit: 9, laneClearance: 100,
+                                      pedestrianClearance: lateClearance)
+            try check(late.braking && late.distance > 0 && abs(late.speed - (9 - 3.5 * delta)) < 1e-8,
+                      "Late crossing preserves residual chassis motion at \(fps) Hz")
+
+            let hardStop = Drivers.travel(speed: 9, delta: delta, limit: 9, laneClearance: 0.01,
+                                          pedestrianClearance: lateClearance)
+            try check(hardStop.distance == 0.01 && abs(hardStop.speed * delta - 0.01) < 1e-8,
+                      "Lane boundaries still limit travel and collision speed at \(fps) Hz")
+        }
+    }
+    #endif
+
     static func run()throws {
         let geometry=try graph(),scene=NativeAmbientTrafficScene()
         _=scene.configure(level:1,roads:geometry.crc32,source:"lane");_=scene.install(geometry)
@@ -47,6 +91,9 @@ import simd
         try check(result[0].flags==0,"Presentation changed authoritative metadata flags")
         let expected=try NativeAmbientTrafficMotion.position(predicted,geometry:geometry).heading+atan(0.15)
         try check(abs(atan2(sin(result[0].body.heading-expected),cos(result[0].body.heading-expected)))<1e-8,"Lane body used authoritative flags instead of predicted lane flags")
-        print("PASS native traffic lane bridge: \(checks) checks; authored geometry and actual prediction/scene/body code, no UI or retail acceptance")
+        #if !HISTORICAL_TRAFFIC_SCENE
+        try checkPedestrianBraking()
+        #endif
+        print("PASS native traffic scene: \(checks) checks; no UI or retail acceptance")
     }
 }
