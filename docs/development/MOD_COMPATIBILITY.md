@@ -1,16 +1,19 @@
 # Native mods and server resources
 
-The target is compatible PC 1.0 US resource modifications through a native ZIP
-Mod Manager. This interface and general personal-mod profiles are not yet
-implemented. Prepared resource folders and ISO import are separate workflows.
+Open **Game → Mod Library → Import ZIP** to add local static models. Put each
+DFF beside a same-named TXD anywhere inside the ZIP. Names are matched without
+regard to case. The library lists package size and opens each model in the
+native Metal preview. Use **Replace ZIP** or **Remove package** to manage it.
+The installed files live in a separate Application Support directory.
+Gameplay overrides and profiles remain pending.
 
 | Area | Current boundary | Remaining |
 | --- | --- | --- |
-| DFF/TXD | Native decoding, bounded Metal import and selected original/custom-model tests exist. Embedded original firearm flashes reuse retained source data. | Native ZIP recognition, dependency resolution and general personal replacements/additions. |
+| DFF/TXD | Files import validates same-folder pairs and their texture dependencies. Static pairs use the native mesh and texture decoders. Unmatched and unsupported files are counted. | Shared dictionaries across folders, animated models and gameplay replacements or additions. |
 | COL, IDE/IPL, IMG and IFP | Existing native readers support selected original world, collision and animation paths. | Connect compatible mod resources to the corresponding runtime systems and verify actual modified gameplay. |
 | Audio and configuration | Original installation has selected audio, handling and environment readers. | Validated per-profile overrides and compatible mod-pack layouts. |
 | Standard server downloads | Selected owned open.mp/DL catalogue, checksum, size, native import and rendering trials are recorded in [server compatibility](SERVER_COMPATIBILITY.md). | Physical/large-server coverage, broader supported custom resources and complete profile switching. |
-| Native Mod Manager | Missing. | Files-selected ZIP import, automatic layout recognition, progress, enable/disable, ordering, conflicts, updates, removal and safe mode. |
+| Native Mod Library | Files-selected ZIP import, progress, persistent storage, model preview, transactional replacement and removal. | Per-profile activation, ordering, conflicts and safe mode. |
 | Windows plugins and scripts | No general ASI/DLL/CLEO execution support. | Investigate safe, useful native equivalents or restricted interfaces; do not execute incompatible Windows payloads on iOS. |
 
 ## Required integration design
@@ -26,9 +29,9 @@ imports or GPU caches cannot cross a server or profile change. Disabling or
 removing an override must reveal the previous compatible resource without
 rewriting the base. This general resolver is still implementation work.
 
-Bound archive paths, file counts, expansion sizes and resource budgets; reject
-unsafe extraction and executable payloads. A supported subset of a mixed pack
-may be offered only when its dependencies remain valid. Shared physics,
+The ZIP reader bounds archive paths, file counts, expansion sizes and resource
+budgets. It installs verified model pairs and skips other ZIP members.
+Replacement commits after every selected pair passes validation. Shared physics,
 collision, damage, movement and visibility changes must follow server rules.
 Personal visual overrides must not silently replace server-required resources.
 

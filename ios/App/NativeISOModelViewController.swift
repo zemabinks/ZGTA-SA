@@ -84,6 +84,7 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
     private var awaitingFrame = false
     private var heading: Float = -0.85
     private var elevation: Float = 0.24
+    private var personalPreview: (name: String, load: () throws -> NativeRenderWareModel.Plan)?
     private enum Display {
         case model(InstalledModelScene)
         case region(NativeInstalledWorldSection, NativeInstalledWalkAvatar?, String?)
@@ -98,6 +99,10 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
     }
     convenience init(showsRegion: Bool = false) {
         self.init(destination: showsRegion ? .map : .model)
+    }
+    convenience init(personalModel name: String, load: @escaping () throws -> NativeRenderWareModel.Plan) {
+        self.init(destination: .model)
+        personalPreview = (name, load)
     }
     required init?(coder: NSCoder) { fatalError("Programmatic installation screen") }
 
@@ -123,7 +128,7 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
         if !showsRegion { canvas.delegate = self }
         canvas.isAccessibilityElement = true
         canvas.accessibilityIdentifier = "\(identifier).render"
-        canvas.accessibilityLabel = showsRegion ? "East Los Santos map section" : "Original model"
+        canvas.accessibilityLabel = personalPreview?.name ?? (showsRegion ? "East Los Santos map section" : "Original model")
         canvas.accessibilityTraits = .image
         canvas.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(orbit(_:))))
         if showsRegion { canvas.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(zoom(_:)))) }
@@ -135,6 +140,7 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
         choose.setTitle(showsRegion ? "Select map ISO" : "Select model ISO", for: .normal)
         choose.accessibilityIdentifier = "\(identifier).choose"
         choose.isEnabled = false
+        choose.isHidden = personalPreview != nil
         choose.addAction(UIAction { [weak self] _ in self?.showPicker() }, for: .touchUpInside)
         cancel.accessibilityIdentifier = "\(identifier).cancel"
         cancel.setTitle("Cancel import", for: .normal)
@@ -306,6 +312,7 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
         let device = canvas.device
         let region = showsRegion
         let needsPlayableRegion = onExploreInstalledWorld != nil
+        let preview = personalPreview
         Self.worker.async { [weak self, store] in
             let progress: (String) -> Void = { [weak self] text in
                 DispatchQueue.main.async { [weak self] in
@@ -314,6 +321,12 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
                 }
             }
             let result = Result { () throws -> Display? in
+                if let preview {
+                    let plan = try preview.load()
+                    guard !operation.isCancelled else { throw NativeISOExtraction.Failure.cancelled }
+                    guard let device else { throw NativeRenderWareModel.Failure.gpu("Metal is unavailable on this device") }
+                    return .model(try InstalledModelScene(plan: plan, name: preview.name, device: device))
+                }
                 if region {
                     let installed: NativeISORegionInstallation.Region
                     let avatar: Result<NativeISOAvatarInstallation.Avatar?, Error>
@@ -1114,11 +1127,16 @@ private final class InstalledModelScene {
     private let center: SIMD3<Float>
     private let radius: Float
 
-    init(asset: NativeISOModelInstallation.Asset, device: MTLDevice) throws {
-        let plan = asset.plan
+    convenience init(asset: NativeISOModelInstallation.Asset, device: MTLDevice) throws {
+        let filename = URL(fileURLWithPath: asset.manifest.modelPath).lastPathComponent
+        let dictionary = URL(fileURLWithPath: asset.manifest.texturePath).lastPathComponent
+        try self.init(plan: asset.plan, name: "\(filename) · \(dictionary)", device: device)
+    }
+
+    init(plan: NativeRenderWareModel.Plan, name: String, device: MTLDevice) throws {
         guard !plan.textures.isEmpty, !plan.draws.isEmpty,
               !plan.diagnostics.contains(where: { if case .missingTexture = $0 { return true }; return false }) else {
-            throw NativeRenderWareModel.Failure.malformed("the installed material has no matching original texture")
+            throw NativeRenderWareModel.Failure.malformed("the installed material has no matching texture")
         }
         guard let library = device.makeDefaultLibrary(), let commands = device.makeCommandQueue() else {
             throw NativeRenderWareModel.Failure.gpu("the app shader library or command queue is unavailable")
@@ -1136,10 +1154,8 @@ private final class InstalledModelScene {
             else { opaque.append(index) }
         }
         drawOrder = opaque + blended
-        let filename = URL(fileURLWithPath: asset.manifest.modelPath).lastPathComponent
-        let dictionary = URL(fileURLWithPath: asset.manifest.texturePath).lastPathComponent
         let textures = plan.textures.map(\.name).joined(separator: ", ")
-        summary = "Rendered \(filename) · \(dictionary) · \(textures)"
+        summary = "Rendered \(name) · \(textures)"
     }
 
     func camera(aspect: Float, heading: Float, elevation: Float) -> simd_float4x4 {

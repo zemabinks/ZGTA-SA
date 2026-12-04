@@ -298,6 +298,9 @@
 		FE3490CBED7FE80B8B3F7F80 /* NativeRawResourceSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40DC6B5F5F8B025EE59B06E7 /* NativeRawResourceSelection.swift */; };
 		FEEE0106520E8068D6D1E2B2 /* WorldShaders.metal in Sources */ = {isa = PBXBuildFile; fileRef = 1AF69E8CCF1AC866E1B91582 /* WorldShaders.metal */; };
 		FF07CD1478228E170C6657A2 /* NativeCJRuntimeModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CB1F3D44BDA55B4DF8395AD /* NativeCJRuntimeModel.swift */; };
+		5032F26C6B5DBE5E4F5E8328 /* NativePersonalModLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5930C95FF5A76DDB75A11930 /* NativePersonalModLibrary.swift */; };
+		7F5DA7812DB5DCAA034DF16D /* NativeModManagerViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18E868540523065DD3FF86B5 /* NativeModManagerViewController.swift */; };
+		81E860667D9D17AE717A8424 /* NativeModZIP.swift in Sources */ = {isa = PBXBuildFile; fileRef = E11F3DD592F66269BAEFFF55 /* NativeModZIP.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -594,6 +597,9 @@
 		FB7AD54B37E4C86B0B7ED1D6 /* NativeOriginalGameplayHUD.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeOriginalGameplayHUD.swift; sourceTree = "<group>"; };
 		FE7334A48CDD530946D30BD0 /* NativeGameInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeGameInput.swift; sourceTree = "<group>"; };
 		FFC2396B7BFB625F6486B4A9 /* NativeISOWeaponModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeISOWeaponModels.swift; sourceTree = "<group>"; };
+		18E868540523065DD3FF86B5 /* NativeModManagerViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeModManagerViewController.swift; sourceTree = "<group>"; };
+		5930C95FF5A76DDB75A11930 /* NativePersonalModLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePersonalModLibrary.swift; sourceTree = "<group>"; };
+		E11F3DD592F66269BAEFFF55 /* NativeModZIP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeModZIP.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -683,6 +689,9 @@
 				D814DFE5896243282CE57780 /* NativeGameFilesViewController.swift */,
 				0260B8C458933E996D829557 /* NativeGameHUD.swift */,
 				FE7334A48CDD530946D30BD0 /* NativeGameInput.swift */,
+				18E868540523065DD3FF86B5 /* NativeModManagerViewController.swift */,
+				E11F3DD592F66269BAEFFF55 /* NativeModZIP.swift */,
+				5930C95FF5A76DDB75A11930 /* NativePersonalModLibrary.swift */,
 				0D964C2804332F19C2A462E4 /* NativeGameManagementController.swift */,
 				770FA821A40A2262BBDB5DB2 /* NativeGameplayClient.swift */,
 				08EEB36A34394868F8298F8A /* NativeGameplayIdleTimer.swift */,
@@ -1098,6 +1107,9 @@
 				6539704B80776C292A532C26 /* NativeGameFilesViewController.swift in Sources */,
 				37A8D93437783ADD0FEC8E7E /* NativeGameHUD.swift in Sources */,
 				E89C33D4C32F48F433EF6ACB /* NativeGameInput.swift in Sources */,
+				7F5DA7812DB5DCAA034DF16D /* NativeModManagerViewController.swift in Sources */,
+				81E860667D9D17AE717A8424 /* NativeModZIP.swift in Sources */,
+				5032F26C6B5DBE5E4F5E8328 /* NativePersonalModLibrary.swift in Sources */,
 				8E2971A26FB902E66D2C20A5 /* NativeGameManagementController.swift in Sources */,
 				0F583B6771C415C8EB48F279 /* NativeGameSourceInspector.swift in Sources */,
 				F1D979C09EB7DE115E37A5A5 /* NativeGameViewController+OriginalResources.swift in Sources */,

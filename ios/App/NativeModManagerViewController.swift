@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import UIKit
+import UniformTypeIdentifiers
+
+final class NativeModManagerViewController: UITableViewController, UIDocumentPickerDelegate {
+    private static let worker = DispatchQueue(label: "org.zgtasa.personal-model-mods", qos: .userInitiated)
+    private static let library = NativePersonalModLibrary(root: NativeResourceProfile.current.root(.personalMods))
+    private let packageID: UUID?
+    private var packages: [NativePersonalModLibrary.Package] = []
+    private var package: NativePersonalModLibrary.Package? { packages.first { $0.id == packageID } }
+    private var operation: NativeISOExtraction.Cancellation?
+    private var busy = true
+
+    init(packageID: UUID? = nil) {
+        self.packageID = packageID
+        super.init(style: .insetGrouped)
+    }
+    required init?(coder: NSCoder) { fatalError("Programmatic mod library") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = packageID == nil ? "Mod Library" : "Models"
+        view.accessibilityIdentifier = "modLibrary.screen"
+        if packageID == nil {
+            navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in
+                self?.dismiss(animated: true)
+            })
+        }
+        reloadLibrary()
+    }
+
+    private func reloadLibrary() {
+        setBusy(true)
+        Self.worker.async { [weak self] in
+            let result = Result { try Self.library.packages() }
+            DispatchQueue.main.async {
+                guard let self, self.operation == nil else { return }
+                self.setBusy(false)
+                self.apply(result)
+            }
+        }
+    }
+
+    private func setBusy(_ value: Bool) {
+        busy = value
+        navigationItem.leftBarButtonItem?.isEnabled = !value
+        navigationItem.hidesBackButton = value && packageID != nil
+        navigationController?.interactivePopGestureRecognizer?.isEnabled = !value
+        navigationItem.rightBarButtonItem = nil
+        if let operation {
+            navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in
+                operation.cancel()
+                self?.navigationItem.prompt = "Cancelling import…"
+                self?.navigationItem.rightBarButtonItem?.isEnabled = false
+            })
+        } else if !value {
+            let item = UIBarButtonItem(title: packageID == nil ? "Import ZIP" : "Replace ZIP", primaryAction: UIAction { [weak self] _ in
+                self?.chooseArchive()
+            })
+            item.accessibilityIdentifier = "modLibrary.import"
+            item.isEnabled = packageID == nil || package != nil
+            navigationItem.rightBarButtonItem = item
+        }
+        tableView.allowsSelection = !value
+        tableView.reloadData()
+    }
+
+    private func chooseArchive() {
+        guard !busy, presentedViewController == nil else { return }
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.zip], asCopy: false)
+        picker.allowsMultipleSelection = false
+        picker.delegate = self
+        present(picker, animated: true)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard !busy, let source = urls.first else { return }
+        let job = NativeISOExtraction.Cancellation()
+        operation = job
+        setBusy(true)
+        navigationItem.prompt = "Reading ZIP…"
+        Self.worker.async { [weak self, packageID] in
+            var notice: String?
+            let result = Result { () throws -> [NativePersonalModLibrary.Package] in
+                let library = Self.library
+                let installed = try NativeISOExtraction.withCoordinatedRead(of: source) { url in
+                    try library.install(url, replacing: packageID, isCancelled: { job.isCancelled }) { completed, total in
+                        DispatchQueue.main.async { [weak self] in
+                            guard let self, self.operation === job, !job.isCancelled else { return }
+                            self.navigationItem.prompt = "Checking models \(completed) of \(total)…"
+                        }
+                    }
+                }
+                let summary = "Imported \(installed.pairs.count) model pairs."
+                notice = installed.skippedFiles == 0 ? summary : summary + " Skipped \(installed.skippedFiles) unmatched or unsupported files."
+                return try library.packages()
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.operation === job else { return }
+                self.operation = nil
+                self.navigationItem.prompt = nil
+                self.setBusy(false)
+                self.apply(result, notice: notice)
+            }
+        }
+    }
+
+    private func apply(_ result: Result<[NativePersonalModLibrary.Package], Error>, notice: String? = nil) {
+        switch result {
+        case .success(let items):
+            packages = items
+            if let package { title = package.name }
+            setBusy(false)
+            if packageID != nil, let list = navigationController?.viewControllers.first as? NativeModManagerViewController, list !== self {
+                list.packages = items
+                list.tableView.reloadData()
+            }
+            if let notice { UIAccessibility.post(notification: .announcement, argument: notice) }
+        case .failure(let error):
+            showMessage(error.localizedDescription)
+        }
+    }
+
+    private func showMessage(_ text: String) {
+        let alert = UIAlertController(title: "Mod Library", message: text, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        present(alert, animated: true)
+    }
+
+    override func numberOfSections(in tableView: UITableView) -> Int { package == nil ? 1 : 2 }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        if let package { return section == 0 ? package.pairs.count : 1 }
+        return max(1, packages.count)
+    }
+
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        packageID == nil ? "Local model previews" : nil
+    }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        guard section == 0 else { return nil }
+        if let package {
+            return package.skippedFiles == 0 ? nil : "Skipped \(package.skippedFiles) unmatched or unsupported files."
+        }
+        return "Import a ZIP with matching static DFF and TXD files. Tap a package to preview its models."
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+        cell.textLabel?.numberOfLines = 0
+        cell.textLabel?.adjustsFontForContentSizeCategory = true
+        cell.detailTextLabel?.adjustsFontForContentSizeCategory = true
+        if let package {
+            if indexPath.section == 0 {
+                cell.textLabel?.text = package.pairs[indexPath.row].path
+                cell.accessoryType = .disclosureIndicator
+            } else {
+                cell.textLabel?.text = "Remove package"
+                cell.textLabel?.textColor = .systemRed
+            }
+        } else if packages.isEmpty {
+            cell.textLabel?.text = busy ? "Loading library…" : "No imported packages"
+            cell.selectionStyle = .none
+        } else {
+            let item = packages[indexPath.row]
+            cell.textLabel?.text = item.name
+            let size = ByteCountFormatter.string(fromByteCount: Int64(item.byteCount), countStyle: .file)
+            cell.detailTextLabel?.text = "\(item.pairs.count) models · \(size)"
+            cell.accessoryType = .disclosureIndicator
+        }
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        guard !busy else { return }
+        if let package {
+            if indexPath.section == 0 {
+                let pair = package.pairs[indexPath.row]
+                let preview = NativeISOModelViewController(personalModel: pair.path) {
+                    try Self.worker.sync { try Self.library.model(package: package.id, pair: pair.id) }
+                }
+                preview.modalPresentationStyle = .fullScreen
+                present(preview, animated: true)
+            } else {
+                confirmRemoval(package)
+            }
+        } else if packages.indices.contains(indexPath.row) {
+            navigationController?.pushViewController(NativeModManagerViewController(packageID: packages[indexPath.row].id), animated: true)
+        }
+    }
+
+    private func confirmRemoval(_ package: NativePersonalModLibrary.Package) {
+        let alert = UIAlertController(title: "Remove \(package.name)?", message: nil, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Remove", style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            self.setBusy(true)
+            Self.worker.async { [weak self] in
+                let result = Result { try Self.library.remove(package.id) }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    switch result {
+                    case .success:
+                        (self.navigationController?.viewControllers.first as? NativeModManagerViewController)?.reloadLibrary()
+                        self.navigationController?.popViewController(animated: true)
+                    case .failure(let error):
+                        self.setBusy(false)
+                        self.showMessage(error.localizedDescription)
+                    }
+                }
+            }
+        })
+        present(alert, animated: true)
+    }
+}
