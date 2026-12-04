@@ -1653,6 +1653,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if driving { revokeVehicleForServerPlacement() }
         section.activateInterior(room, via: exteriorDoor, warmStreet: installedOffline)
         if installedOffline, room != nil { retireInstalledStreetTraffic() }
+        if installedCivilianPopulation != nil { ambientBodies?.removeAll() }
         installedCivilianPopulation?.enterArea(section.activeInterior, at: installedPopulationSeconds)
         installedSectionCollision = collision
         let feet = placement.feet
@@ -1935,6 +1936,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         desiredInstalledPedestrians.removeAll()
         installedPedestrianLoad = nil
         sampSkinCatalog = nil
+        if installedCivilianPopulation != nil { ambientBodies?.removeAll() }
         installedCivilianPopulation = nil
         installedTrafficPopulation = nil
     }
@@ -5702,6 +5704,16 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 guard let name = pedModels[String(id)], let actor = installedActors[name]?.source else { return nil }
                 return actor.library.duration(of: actor.locomotion.crossingClip)
             })
+            if ambientBodies == nil, let world = groundVehicle?.world {
+                ambientBodies = NativeAmbientPedestrianBodies(world: world)
+            }
+            let actors = civilians.walkers.compactMap { walker -> (id: UInt64, feet: SIMD3<Double>)? in
+                guard walker.health > 0, let name = pedModels[String(walker.model)], installedActors[name] != nil else { return nil }
+                return (walker.id, walker.feet)
+            }
+            ambientBodies?.synchronizeInstalled(actors, near: position, enabled: active && !driving)
+            character?.otherColliders = (groundVehicle?.otherColliders ?? []).union(ambientBodies?.colliders ?? [])
+                .union(ambientTrafficBodies?.colliders ?? [])
             return
         }
         // A transient graph transfer/verification failure must not disable
