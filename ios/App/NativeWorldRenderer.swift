@@ -4388,6 +4388,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if health>0 && footSprintPace < 1 {stamina.restForLocomotion(ticks:50*delta,ratio:locomotion.ratio)}
         pendingSprintTap = false
         var animation = NativeFootAnimation.Input()
+        animation.alignKnockRecoveryToPose = usesClassicPlayerMovement
         animation.fly=personalFlightAnimationInput;animation.position=SIMD3<Double>(state.feet);animation.heading=Double(actorHeading)
         animation.ratio = locomotion.ratio;animation.sprint = footSprintPace >= 1 && locomotion.pushing && !wholeBodyAim
         animation.pace = animation.sprint ? footSprintPace : 1

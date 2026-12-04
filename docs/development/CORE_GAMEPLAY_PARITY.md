@@ -3507,3 +3507,11 @@ resident geometry to a verified lower floor, take landing damage, and find a
 path at the landing level. Recovery rechecks standing clearance while the
 actor gets up. Matched original PC motion and damage measurements, water
 landings, and multiplayer impact authority remain open.
+
+The installed classic player chooses the get-up clip whose opening root
+orientation is closest to the finished knockdown. In the owned installation,
+the previous front and rear selections differed by almost 180° at the clip
+boundary. The measured matches are within 2.5° for front, rear and both spin
+knockdowns. The production animation controller selects these clips in the
+owned-track regression at 30, 60 and 120 Hz. This check covers the transition
+in the animation controller. It does not measure rendered retail timing.

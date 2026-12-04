@@ -96,6 +96,7 @@ final class NativeFootAnimation {
         /// Sampled on contact by the installed offline on-foot task. Other
         /// destinations and special activities keep their own landing timing.
         var originalLandingSprintHeld: Bool?
+        var alignKnockRecoveryToPose = false
         var crouch = false
         var strafe: SIMD2<Double>?
         var look: Double = 0
@@ -465,6 +466,22 @@ final class NativeFootAnimation {
         action = Action(kind: kind, clip: clip, weight: action?.weight ?? 0)
         return duration(clip)
     }
+
+    private func knockRecovery(after current: Action, alignToPose: Bool) -> String {
+        let fallback = ["koSkidFront", "floorHitF", "fallFront"].contains(current.kind) && named("getUpFront") != nil
+            ? "getUpFront" : "getUp"
+        // The labels alone do not describe the terminal orientation of a
+        // stock knockdown or the initial orientation of a compatible mod.
+        guard alignToPose, let back = named("getUp"), let front = named("getUpFront"),
+              let end = library.originalDoubleSamples(current.clip, at: duration(current.clip)).first(where: { $0.bone == 0 }),
+              let backStart = library.originalDoubleSamples(back, at: 0).first(where: { $0.bone == 0 }),
+              let frontStart = library.originalDoubleSamples(front, at: 0).first(where: { $0.bone == 0 }) else { return fallback }
+        let terminal = simd_normalize(end.turn)
+        let backMatch = abs(simd_dot(terminal, simd_normalize(backStart.turn)))
+        let frontMatch = abs(simd_dot(terminal, simd_normalize(frontStart.turn)))
+        guard abs(backMatch - frontMatch) > 0.0001 else { return fallback }
+        return backMatch > frontMatch ? "getUp" : "getUpFront"
+    }
     @discardableResult func launch() -> Double {
         airWeights.w=0;airTimes.w=0
         // Use the last evaluated gait associations. Idle/random initialization
@@ -679,7 +696,10 @@ final class NativeFootAnimation {
         if let current = action, let down = current.down, current.time >= duration(current.clip) {
             action?.down = down - dt
             if down - dt <= 0 {
-                if death != nil || start(["koSkidFront","floorHitF","fallFront"].contains(current.kind) && named("getUpFront") != nil ? "getUpFront" : "getUp") <= 0 { action?.down = nil; action?.ending = true }
+                if death != nil || start(knockRecovery(after: current, alignToPose: input.alignKnockRecoveryToPose)) <= 0 {
+                    action?.down = nil
+                    action?.ending = true
+                }
             }
         }
         if var current = action {
