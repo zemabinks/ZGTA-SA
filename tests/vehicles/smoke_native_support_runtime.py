@@ -14,18 +14,21 @@ ROOT=Path(__file__).resolve().parents[2]
 OUT=ROOT/'local-only/native-physics/tests/support-runtime'
 def main():
     OUT.mkdir(parents=True,exist_ok=True)
-    names=[n for n in NAMES if not n.startswith('NativeAmbient')]+['NativeAmbientTrafficBodies','NativeRenderWareCollision','NativeRenderWareCollisionWorld','NativeSAMPObjectSimulationClock','NativeVehicleTread','NativeMovingSupport','NativeVehicleSupportScene','NativeFootLocomotion','NativeHeadingContinuity','NativeCharacterMotor','NativeRapierCharacterQueries','NativeCharacterController']
+    names=[n for n in NAMES if not n.startswith('NativeAmbient')]+['NativeAmbientTrafficBodies','NativeRenderWareCollision','NativeRenderWareCollisionWorld','NativeSAMPObjectSimulationClock','NativeSAMPProtocol','NativeVehicleTread','NativeMovingSupport','NativeVehicleSupportScene','NativeFootLocomotion','NativeHeadingContinuity','NativeCharacterMotor','NativeRapierCharacterQueries','NativeCharacterController','NativeOriginalPathQuery']
     subprocess.run(['python3',str(ROOT/'native-physics/source_stamp.py'),'check',str(ROOT/('local-only/native-physics/macos-'+platform.machine()))],check=True)
-    paths=[f'ios/App/{name}.swift' for name in names]+['ios/App/NativeWorldRenderer.swift','tests/vehicles/smoke_native_support_runtime.swift','tests/vehicles/smoke_native_support_runtime.py','tests/vehicles/smoke_native_parked_phase.py']
+    paths=[f'ios/App/{name}.swift' for name in names]+['ios/App/NativeWorldRenderer.swift','ios/App/NativeSAMPWorldConnection.swift','native-installer/swift/NativeOriginalZoneInitialization.swift','tests/vehicles/smoke_native_support_runtime.swift','tests/vehicles/smoke_native_support_runtime.py','tests/vehicles/smoke_native_parked_phase.py']
     snapshot={p:(ROOT/p).read_bytes() for p in paths}
     renderer=snapshot['ios/App/NativeWorldRenderer.swift'].decode()
-    methods='\n'.join(function(renderer,marker) for marker in ['private func configureMovingSupport(','private func synchronizeMovingSupport(','private func remoteSupportPosition(','var footWireSupport:','private func climbBodyResolver('])
+    methods='\n'.join(function(renderer,marker) for marker in ['private func configureMovingSupport(','private func synchronizeMovingSupport(','private func remoteSupportPosition(','func legacySupportedObjectRoot(','var footWireSupport:','private func climbBodyResolver('])
+    ped_coordinates=function(snapshot['ios/App/NativeSAMPWorldConnection.swift'].decode(),'enum NativeSAMPPedCoordinates {')
     kinematic_callback=function(renderer,'groundVehicle?.onKinematicStep =')
     with tempfile.TemporaryDirectory(prefix='snapshot-',dir=OUT) as temp:
         work=Path(temp);sources=[]
         for name in names:
             p=work/(name+'.swift');p.write_bytes(snapshot[f'ios/App/{name}.swift']);sources.append(str(p))
-        main=work/'main.swift';main.write_text(snapshot['tests/vehicles/smoke_native_support_runtime.swift'].decode().replace('// ACTUAL_CALLBACKS',methods).replace('// ACTUAL_KINEMATIC_CALLBACK',kinematic_callback));sources.append(str(main))
+        zone='native-installer/swift/NativeOriginalZoneInitialization.swift'
+        (work/'NativeOriginalZoneInitialization.swift').write_bytes(snapshot[zone]);sources.append(str(work/'NativeOriginalZoneInitialization.swift'))
+        main=work/'main.swift';main.write_text(ped_coordinates+'\n'+snapshot['tests/vehicles/smoke_native_support_runtime.swift'].decode().replace('// ACTUAL_CALLBACKS',methods).replace('// ACTUAL_KINEMATIC_CALLBACK',kinematic_callback));sources.append(str(main))
         compiled=subprocess.run(['xcrun','swiftc','-parse-as-library','-whole-module-optimization','-num-threads','1','-j','1','-target',platform.machine()+'-apple-macosx13.0','-module-cache-path',str(OUT/'modules'),'-I',str(ROOT/'native-physics/include'),*sources,'-L',str(ROOT/('local-only/native-physics/macos-'+platform.machine())),'-lzgtasa_native_physics','-framework','Security','-framework','CoreFoundation','-o',str(work/'verify')],capture_output=True,text=True)
         (OUT/'compile.log').write_text(compiled.stdout+compiled.stderr)
         if compiled.returncode:print(compiled.stdout+compiled.stderr);compiled.check_returncode()

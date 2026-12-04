@@ -17,9 +17,11 @@ final class NativeMovingSupport {
         var handle:UInt64,id:String,vehicle:String?,position:V,rotation:simd_quatd
         var origin=0.0,kind="car",driver:String?,standing=false
         var velocity:V?,spin:V?
+        var additionalBodies: Set<UInt64> = []
         init(handle:UInt64,id:String,vehicle:String?,position:V,rotation:simd_quatd){
             self.handle=handle;self.id=id;self.vehicle=vehicle;self.position=position;self.rotation=rotation
         }
+        func owns(_ body: UInt64) -> Bool { handle == body || additionalBodies.contains(body) }
     }
     struct Ray {let body:UInt64,distance:Double}
     protocol Scene:AnyObject {
@@ -51,11 +53,11 @@ final class NativeMovingSupport {
     var held:Bool{ride?.held ?? false}
     var afloat:Bool{ride?.entry?.kind=="boat"}
     var attachment:Attachment? {
-        guard let ride,let entry=ride.entry else{return nil}
+        guard let ride,let entry=ride.entry, !entry.standing || scene.body(ride.handle) != nil else{return nil}
         return .init(id:entry.standing ? entry.id:entry.vehicle,at:V(ride.local.x,-ride.local.z,ride.local.y-entry.origin))
     }
     var drawnAt:V? {
-        guard let ride,let entry=ride.entry else{return nil}
+        guard let ride,let entry=ride.entry, !entry.standing || scene.body(ride.handle) != nil else{return nil}
         return entry.rotation.act(ride.local)+entry.position
     }
     func drop(){ride=nil;free=false}
@@ -84,9 +86,9 @@ final class NativeMovingSupport {
         if let velocity,free{freeVelocity=velocity;freeVelocity.y=0}
     }
     private func findEntry(_ body:Body,_ entries:[Entry])->Entry? {
-        if let exact=entries.first(where:{$0.handle==body.id}){return exact}
+        if let exact=entries.first(where:{$0.owns(body.id)}){return exact}
         var nearest:Entry?,distance=4.0
-        for entry in entries {
+        for entry in entries where !entry.standing {
             let gap=simd_distance(entry.position,body.position)
             if gap<distance && !(nearest?.velocity != nil && entry.velocity==nil && gap>0.01){nearest=entry;distance=gap}
         }
@@ -206,7 +208,13 @@ final class NativeMovingSupport {
             return
         }
         flatGround=false
-        if ride?.handle != body.id{ride=Ride(body:body)}
+        if ride?.handle != body.id {
+            if let ride, let entry=ride.entry, entry.standing, entry.owns(body.id) {
+                ride.handle=body.id
+            } else {
+                ride=Ride(body:body)
+            }
+        }
         if feet.y-surface<0.3{head.y += surface+0.02-feet.y;feet.y=surface+0.02;actor.stand()}
         ride!.local=body.rotation.conjugate.act(feet-body.position)
     }

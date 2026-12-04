@@ -3893,11 +3893,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         supportScene.otherColliders=groundVehicle.otherColliders
         let objects=legacyCollisionHandles.sorted(by:{$0.key<$1.key}).compactMap { id,handles -> NativeVehicleSupportScene.ObjectFrame? in
-            guard let handle=handles.first,let motion=legacyCollisionWorld?.motion(entityID:handle.entityID)else{return nil}
+            guard let legacyCollisionWorld,let handle=handles.first,
+                  let motion=legacyCollisionWorld.motion(entityID:handle.entityID) else{return nil}
             let q=motion.transform.rotation
+            let additionalBodies=Set(handles.dropFirst().compactMap { legacyCollisionWorld.bodyID(for:$0.entityID) })
             return .init(id:"object:\(id)",body:motion.bodyID,position:SIMD3<Double>(SwiftRapierWorld.gtaToRapier(motion.transform.position)),
                 rotation:simd_quatd(ix:Double(q.imag.x),iy:Double(q.imag.z),iz:Double(-q.imag.y),r:Double(q.real)),
-                velocity:SIMD3<Double>(SwiftRapierWorld.gtaToRapier(motion.linearVelocity)),spin:SIMD3<Double>(SwiftRapierWorld.gtaToRapier(motion.angularVelocity)))
+                velocity:SIMD3<Double>(SwiftRapierWorld.gtaToRapier(motion.linearVelocity)),spin:SIMD3<Double>(SwiftRapierWorld.gtaToRapier(motion.angularVelocity)),
+                additionalBodies:additionalBodies)
         }
         supportScene.synchronize(groundVehicle.supportFrames(),drivers:drivers,objects:objects)
     }

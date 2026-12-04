@@ -5,12 +5,13 @@ final class SupportAnimatorProbe {
  func knock(_ value:String)->Bool{knocks.append(value);return true}
 }
 struct SupportModeProbe {var on=false}
-struct RemotePlayer {let id:String,vehicleID:String?;var velocity=SIMD3<Float>.zero,angularVelocity=SIMD3<Float>.zero;var ridingVehicleID:String?,supportVehicleID:String?,supportOffset=SIMD3<Float>.zero}
+struct RemotePlayer {let id:String,vehicleID:String?;var velocity=SIMD3<Float>.zero,angularVelocity=SIMD3<Float>.zero;var ridingVehicleID:String?,supportVehicleID:String?,supportOffset=SIMD3<Float>.zero;var legacyFootSupport:NativeSAMPProtocol.FootSupport?,packetReceivedAt=Double.infinity}
 final class SupportRuntime {
  let groundVehicle:NativeGroundVehicle?,character:NativeCharacterController?
  let supportScene:NativeVehicleSupportScene?,movingSupport:NativeMovingSupport?
  lazy var legacyCollisionWorld=groundVehicle.flatMap{try?NativeRenderWareCollisionWorld(world:$0.world)}
  var legacyCollisionHandles:[UInt16:[NativeRenderWareCollisionWorld.Handle]]=[:]
+ var legacyObjectCreatedAt:[UInt16:Double]=[:]
  var ambientTrafficBodies:NativeAmbientTrafficBodies?
  var legacyObjectClock=NativeSAMPObjectSimulationClock()
  var stepProbeHandle:NativeRenderWareCollisionWorld.Handle?,stepProbeOrigin:Double?
@@ -38,21 +39,24 @@ final class SupportRuntime {
  }
  func remoteAt(_ player:RemotePlayer)->SIMD3<Float>?{remoteSupportPosition(player)}
  func boundClimbBody(_ body:UInt64)->(()->UInt64?)?{climbBodyResolver(for:body)}
- func installAuthoredObject(_ id:UInt16=900)throws->NativeRenderWareCollisionWorld.Handle {
+ func installAuthoredObject(_ id:UInt16=900,localX:Float=0)throws->NativeRenderWareCollisionWorld.Handle {
   let surface=NativeRenderWareCollision.Surface(material:0,flags:nil,brightness:nil,lighting:255)
-  let mesh=NativeRenderWareCollision.Mesh(vertices:[SIMD3(-4,-4,0),SIMD3(4,-4,0),SIMD3(4,4,0),SIMD3(-4,4,0)],
+  let mesh=NativeRenderWareCollision.Mesh(vertices:[SIMD3(localX-4,-4,0),SIMD3(localX+4,-4,0),SIMD3(localX+4,4,0),SIMD3(localX-4,4,0)],
    faces:[.init(a:0,b:1,c:2,surface:surface),.init(a:0,b:2,c:3,surface:surface)])
   let model=NativeRenderWareCollision.Model(version:.col3,name:"own_support_fixture",modelID:0,
-   bounds:.init(minimum:SIMD3(-4,-4,0),maximum:SIMD3(4,4,0),center:.zero,radius:6),flags:2,
+   bounds:.init(minimum:SIMD3(localX-4,-4,0),maximum:SIMD3(localX+4,4,0),center:SIMD3(localX,0,0),radius:6),flags:2,
    spheres:[],boxes:[],mesh:mesh,faceGroups:[],shadowMesh:nil)
-  let handle=try legacyCollisionWorld!.insert(.init(id:UInt64(id)<<32,model:model,transform:.init(position:SIMD3(0,0,3)),cameraCollision:false))
-  legacyCollisionHandles[id]=[handle]
+  let part=UInt64(legacyCollisionHandles[id]?.count ?? 0)
+  let handle=try legacyCollisionWorld!.insert(.init(id:UInt64(id)<<32 | part,model:model,transform:.init(position:SIMD3(0,0,3)),cameraCollision:false))
+  legacyCollisionHandles[id,default:[]].append(handle)
+  legacyObjectCreatedAt[id]=0
   precondition(groundVehicle!.world.step());synchronizeMovingSupport();return handle
  }
  func moveAuthoredObject(_ handle:NativeRenderWareCollisionWorld.Handle,x:Float,yaw:Float)throws {
   try legacyCollisionWorld!.move(handle,to:.init(position:SIMD3(x,0,3),rotation:simd_quatf(angle:yaw,axis:SIMD3(0,0,1))))
  }
  func removeAuthoredObject(_ id:UInt16=900) {
+  legacyObjectCreatedAt.removeValue(forKey:id)
   for handle in legacyCollisionHandles.removeValue(forKey:id) ?? []{precondition(legacyCollisionWorld!.remove(handle))}
   synchronizeMovingSupport()
  }
@@ -180,6 +184,30 @@ final class SupportRuntime {
   for _ in 0..<6{_ = objectApp.tick()}
   check(objectSupport.riding && objectSupport.through==objectWorld.bodyID(for:replacement.entityID),"Reused object ID did not acquire its fresh native body")
   objectApp.removeAuthoredObject()
+  do {
+   let app=try SupportRuntime(root),character=app.character!,world=app.legacyCollisionWorld!
+   let unrelated=try app.installAuthoredObject(899,localX:-15)
+   let firstPart=try app.installAuthoredObject(localX:8)
+   let secondPart=try app.installAuthoredObject()
+   let support=app.movingSupport!,body=world.bodyID(for:secondPart.entityID)!
+   character.reset(feet:SIMD3(0.75,0.25,3.02),grounded:true)
+   for _ in 0..<6 {_ = app.tick()}
+   check(support.through==body,"Fixture did not stand on the second collision body")
+   check(app.footWireSupport?.id=="object:900","Rider published a different object's ID from an adjacent collision origin")
+   try app.moveAuthoredObject(unrelated,x:3,yaw:0.2)
+   try app.moveAuthoredObject(firstPart,x:0.1,yaw:0)
+   try app.moveAuthoredObject(secondPart,x:0.1,yaw:0)
+   for _ in 0..<5 {_ = app.tick()}
+   check(app.footWireSupport?.id=="object:900","Moving an unrelated object stole the rider's attachment")
+   check(character.supportFeet.map{simd_distance($0,character.state.feet)<0.0001} == true,"Rider is drawn at the unrelated object's position")
+   app.removeAuthoredObject()
+   _ = try app.installAuthoredObject(localX:20)
+   check(app.footWireSupport==nil && support.drawnAt==nil,"Reused object ID inherited the previous attachment before the next simulation tick")
+   _ = app.tick()
+   check(app.footWireSupport==nil,"A replacement object that the rider cannot touch kept an attachment")
+   app.removeAuthoredObject(899)
+   app.removeAuthoredObject()
+  }
   for rate in [15,20,30,60,90,120,144] {
    let stepped=try SupportRuntime(root),handle=try stepped.installAuthoredObject(),ground=stepped.groundVehicle!
    stepped.configureObjectStepProbe(handle)
