@@ -578,6 +578,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         (network.legacy as? NativeSAMPWorldConnection)?.onRequestedVehicleExit = { [weak self] release in
             self?.renderer?.requestServerVehicleExit(release) ?? false
         }
+        (network.legacy as? NativeSAMPWorldConnection)?.supportedObjectRoot = { [weak self] id in
+            self?.renderer?.legacySupportedObjectRoot(id)
+        }
         network.onLegacyEvent = { [weak self] in self?.receiveLegacyEvent($0) }
         network.onOriginalVehicleHit = { [weak self] in _ = self?.renderer?.receiveOriginalVehicleHit($0) }
         network.onOriginalHit = { [weak self] in self?.receiveOriginalHit($0) }

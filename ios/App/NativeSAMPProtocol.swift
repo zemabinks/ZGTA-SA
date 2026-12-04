@@ -222,24 +222,36 @@ enum NativeSAMPProtocol {
         }
     }
 
-    /// Legacy offsets are world-axis differences from the vehicle model root.
-    /// open.mp core.hpp foot sync and NPC/npc.cpp both use vehicle position + offset.
+    /// Foot sync stores vehicle and object attachments in one ID range.
+    /// See open.mp Shared/NetCode/core.hpp and the SDK pool sizes.
     struct FootSupport: Equatable {
         let id: UInt16
         let offset: SIMD3<Float>
-        var vehicleID: UInt16? { (1..<2000).contains(id) ? id : nil }
+        private static let objectBase: UInt16 = 2000
+        private static let objectCount: UInt16 = 2000
+        var vehicleID: UInt16? { (1..<Self.objectBase).contains(id) ? id : nil }
+        var objectID: UInt16? {
+            (Self.objectBase..<(Self.objectBase + Self.objectCount)).contains(id) ? id - Self.objectBase : nil
+        }
 
-        func root(vehicleRoot: SIMD3<Float>) -> SIMD3<Float>? {
-            let result = vehicleRoot + offset
+        static func wireObjectID(_ id: UInt16) -> UInt16? {
+            id < objectCount ? objectBase + id : nil
+        }
+
+        func root(supportRoot: SIMD3<Float>) -> SIMD3<Float>? {
+            let result = supportRoot + offset
             return result.x.isFinite && result.y.isFinite && result.z.isFinite ? result : nil
         }
+
+        func root(vehicleRoot: SIMD3<Float>) -> SIMD3<Float>? { root(supportRoot: vehicleRoot) }
     }
 
     /// Parse the entire optional tail before committing a new live player pose.
     static func footExtras(from reader: inout Reader) throws -> (animation: (id: UInt16, flags: UInt16), support: FootSupport?) {
         let support: FootSupport?
         if try reader.bit() {
-            support = FootSupport(id: UInt16(try reader.integer(2)), offset: try reader.vector())
+            let attachment = FootSupport(id: UInt16(try reader.integer(2)), offset: try reader.vector())
+            support = attachment.vehicleID != nil || attachment.objectID != nil ? attachment : nil
         } else {
             support = nil
         }

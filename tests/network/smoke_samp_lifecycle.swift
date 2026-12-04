@@ -170,13 +170,24 @@ do {
             w.integer(1,size:1); w.integer(1,size:1); w.float(900)
         }
         let roofOffset = SIMD3<Float>(2,-3,1.5)
-        for id: UInt16 in [1, 0, 2001, .max] {
+        for id: UInt16 in [1, 0, 2000, 2001, 3999, 4000, .max] {
             try client.receive(remoteFoot(17,SIMD3(104,205,310),animation:1195,surfing:true,supportID:id,supportOffset:roofOffset,velocity:SIMD3(0.3,0,0)))
             check(visible.first?.supportVehicleID == (id == 1 ? "1" : nil), "Object or absent vehicle surfing became a native car attachment")
-            check(id != 1 || visible.first?.movementRatio == 0, "A stationary roof rider started running with the platform")
-            check(id != 1 || visible.first?.legacyFootSupport?.offset == roofOffset, "Stock world-axis support offset was rotated or discarded")
+            let object = (2000..<4000).contains(id) ? id - 2000 : nil
+            check(client.players[17]?.footSupport?.objectID == object, "Object support ID used the wrong pool")
+            if let object {
+                check(NativeSAMPProtocol.FootSupport.wireObjectID(object) == id, "Object support encoded into a different pool")
+            }
+            if id == 1 || object != nil {
+                check(visible.first?.movementRatio == 0, "A stationary rider started running with the platform")
+                check(visible.first?.legacyFootSupport?.id == id && visible.first?.legacyFootSupport?.offset == roofOffset,
+                      "Stock world-axis support offset was rotated or discarded")
+            } else {
+                check(visible.first?.legacyFootSupport == nil, "An invalid support ID survived decoding")
+            }
             check(client.players[17]?.footAnimation.id == 1195, "The support tail hid the following animation")
         }
+        check(NativeSAMPProtocol.FootSupport.wireObjectID(2000) == nil, "Out-of-pool object support was encoded")
         try client.receive(remoteFoot(17,SIMD3(104,205,310),animation:1195,surfing:true,supportID:1,supportOffset:roofOffset))
         try client.receive(remoteFoot(17,SIMD3(104,205,310),surfing:true,supportID:1,supportOffset:roofOffset,velocity:SIMD3(0.3,0,0),axes:SIMD2(-128,64)))
         check(client.players[17]?.footAxes == SIMD2(-128,64) && (visible.first?.movementRatio ?? 0)>0,

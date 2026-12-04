@@ -23,6 +23,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
     var onVehicles:(([RemoteVehicle])->Void)?
     var onEvent:(([String:Any])->Void)?
     var onRequestedVehicleExit: ((@escaping () -> Void) -> Bool)?
+    var supportedObjectRoot: ((UInt16) -> SIMD3<Float>?)?
     private var desired=false,active=true
     private var retryAt:Double?,failures=0
     private var trailerLinks: [NativeCouplingLink]?
@@ -281,11 +282,15 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 row.vehicleDamage = vehicle?.damage.nativeAppearance ?? ""
                 row.crouching = vehicleID == nil && p.action == 1
                 if vehicleID == nil, !p.serverReportedDeath, p.health > 0, p.action != 2,
-                   let support = p.footSupport, let id = support.vehicleID, self.client.vehicles[id] != nil {
-                    row.supportVehicleID = String(id)
-                    row.legacyFootSupport = (support.id,support.offset)
+                   let support = p.footSupport {
+                    if let id = support.vehicleID, self.client.vehicles[id] != nil {
+                        row.supportVehicleID = String(id)
+                        row.legacyFootSupport = (support.id, support.offset)
+                    } else if support.objectID != nil {
+                        row.legacyFootSupport = (support.id, support.offset)
+                    }
                     // Carry motion belongs to the platform. A stationary rider keeps the idle pose.
-                    if p.footAxes == .zero { row.movementRatio = 0 }
+                    if row.legacyFootSupport != nil && p.footAxes == .zero { row.movementRatio = 0 }
                 }
                 // Stock sync identifies a worn jetpack but has no nozzle or thrust state.
                 // Use the ordinary equipped pose and keep the peer's transmitted motion.
@@ -556,10 +561,16 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 foot.animation = air.rawValue
             }
             if foot.health > 0, swim == nil, !(60...62).contains(action),
-               let support = message["on"] as? [String: Any], let text = support["v"] as? String,
-               let id = UInt16(text), (1..<2000).contains(id), let vehicle = client.vehicles[id] {
-                foot.support = id
-                foot.supportOffset = foot.position - vehicle.position
+               let support = message["on"] as? [String: Any], let text = support["v"] as? String {
+                if let id = UInt16(text), (1..<2000).contains(id), let vehicle = client.vehicles[id] {
+                    foot.support = id
+                    foot.supportOffset = foot.position - vehicle.position
+                } else if text.hasPrefix("object:"), let id = UInt16(text.dropFirst("object:".count)),
+                          let wireID = NativeSAMPProtocol.FootSupport.wireObjectID(id),
+                          let root = supportedObjectRoot?(id) {
+                    foot.support = wireID
+                    foot.supportOffset = foot.position - root
+                }
             }
             if swim == nil, message["crouch"]as?Bool==true{foot.action=1}
             if (60...62).contains(action){foot.action=2}

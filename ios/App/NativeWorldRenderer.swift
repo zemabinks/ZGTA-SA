@@ -284,6 +284,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private lazy var legacyCollisionWorld=groundVehicle.flatMap{try?NativeRenderWareCollisionWorld(world:$0.world)}
     private var legacyCollisionHandles:[UInt16:[NativeRenderWareCollisionWorld.Handle]]=[:]
     private var legacyCollisionKinds:[UInt16:Int32]=[:]
+    private var legacyObjectCreatedAt: [UInt16: Double] = [:]
     private var legacyCollisionSerial:UInt64=1
     private var legacySpectatorAccumulator=0.0
     private var legacyObjectClock=NativeSAMPObjectSimulationClock()
@@ -6408,14 +6409,27 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }.resume()
     }
 
+    func legacySupportedObjectRoot(_ id: UInt16, receivedAt: Double = .infinity) -> SIMD3<Float>? {
+        guard let createdAt = legacyObjectCreatedAt[id], receivedAt >= createdAt,
+              let handle = legacyCollisionHandles[id]?.first,
+              let motion = legacyCollisionWorld?.motion(entityID: handle.entityID) else { return nil }
+        return motion.transform.position
+    }
+
     private func remoteSupportPosition(_ player:RemotePlayer)->SIMD3<Float>? {
-        guard player.vehicleID==nil,player.ridingVehicleID==nil,let id=player.supportVehicleID else{return nil}
+        guard player.vehicleID==nil,player.ridingVehicleID==nil else{return nil}
+        let legacy = player.legacyFootSupport.map { NativeSAMPProtocol.FootSupport(id: $0.id, offset: $0.offset) }
+        if let legacy, let object = legacy.objectID {
+            guard let root = legacySupportedObjectRoot(object, receivedAt: player.packetReceivedAt) else { return nil }
+            return legacy.root(supportRoot: root).map(NativeSAMPPedCoordinates.feet)
+        }
+        guard let id = player.supportVehicleID else { return nil }
         let transform:simd_float4x4?
         if driving,currentVehicleID==id,groundVehicle?.active==true {transform=groundVehicle?.modelTransform}
         else{transform=groundVehicle?.otherVehicle(id)?.transform}
         guard let transform else{return nil}
-        if let legacy = player.legacyFootSupport {
-            return NativeSAMPProtocol.FootSupport(id:legacy.id,offset:legacy.offset).root(vehicleRoot: SIMD3(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z))
+        if let legacy {
+            return legacy.root(supportRoot: SIMD3(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z))
                 .map(NativeSAMPPedCoordinates.feet)
         }
         let at=transform*SIMD4(player.supportOffset,1)
@@ -6866,8 +6880,17 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         return .init(focus:focus,normal:frame.map{.init(eye:$0.source,target:$0.target)},normalProvenance:.nativeGameCameraAdapter)
     }
     func receiveLegacyObject(_ event:NativeSAMPObjects.Event) throws {
-        switch event{case .create(let value):removeLegacyObjectCollision(value.id);case .destroy(let id):removeLegacyObjectCollision(id);default:break}
-        try legacyObjects.apply(event,at:ProcessInfo.processInfo.systemUptime)
+        let now = ProcessInfo.processInfo.systemUptime
+        try legacyObjects.apply(event, at: now)
+        switch event {
+        case .create(let value):
+            removeLegacyObjectCollision(value.id)
+            legacyObjectCreatedAt[value.id] = now
+        case .destroy(let id):
+            removeLegacyObjectCollision(id)
+            legacyObjectCreatedAt.removeValue(forKey: id)
+        default: break
+        }
         refreshLegacyStockReferences()
     }
     private enum LegacyStockMetadata {
@@ -7355,6 +7378,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
     func clearLegacyWorld() {
         legacyNetworkCamera = nil
+        legacyObjectCreatedAt.removeAll()
         clearLegacyModels();legacyObjects.reset();legacyVirtualWorld=0;legacyLocalPlayerID=nil
     }
     /// Called only with protocol-verified cache receipts. Parsing remains off
@@ -8241,7 +8265,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private func recordRemoteFootPackets() {
         let now=ProcessInfo.processInfo.systemUptime
         let feet=remotePlayers.filter {
-            Self.remoteAppearanceIsFoot(code:$0.code,ridingVehicleID:$0.ridingVehicleID) && $0.supportVehicleID==nil
+            Self.remoteAppearanceIsFoot(code:$0.code,ridingVehicleID:$0.ridingVehicleID) &&
+                $0.supportVehicleID == nil && remoteSupportPosition($0) == nil
         }
         let live=Set(feet.map(\.id))
         remoteFootMotions=remoteFootMotions.filter{live.contains($0.key)}

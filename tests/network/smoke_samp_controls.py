@@ -100,6 +100,12 @@ def validate_trailer_server(lines,cases):
     for row in cases:
         assert row['scriptedAttachDetach'] and row['driverAttachDetach'] and row['driverExitReleasedControl']
         assert row['observedMetres']==8
+        if row['cab'] == 403:
+            assert row['observedObjectAttachMoveRelease']
+            samples = [line.split('ZGTA_PLATFORM ', 1)[1].split() for line in lines.splitlines() if 'ZGTA_PLATFORM ' in line]
+            assert any(sample[0] == 'TowViewer_' + row['profile']
+                       and all(abs(float(a) - b) < 0.002 for a, b in zip(sample[2:], (0.6, -0.75, 2)))
+                       for sample in samples), (row['profile'], 'No matching server object support offset')
         driver=('TowHook_' if row['cab']==525 else 'TowDriver_')+row['profile']
         # Player IDs may be reused when the second pair joins. Scope the
         # server coordinates to this specific driver's connected lifetime.
@@ -188,7 +194,8 @@ def main():
         out=ROOT/('local-only/research/samp-controls-catalog'if metadata is not None else'local-only/research/samp-controls')
         witness='tests/network/smoke_samp_controls.swift'
     out.mkdir(parents=True,exist_ok=True)
-    paths=[f'ios/App/{n}.swift'for n in NAMES]+['ios/App/NativeActorAnimation.swift',
+    names = NAMES + (['NativeSAMPObjects', 'NativeSAMPTextCodec'] if options.trailers else [])
+    paths=[f'ios/App/{n}.swift'for n in names]+['ios/App/NativeActorAnimation.swift',
            'tests/network/smoke_samp_controls.py',witness,fixture]
     before={p:(ROOT/p).read_bytes()for p in paths}
     image='zgtasa-controls-qa:'+uuid.uuid4().hex[:10];name='zgtasa-controls-qa-'+uuid.uuid4().hex[:10]
@@ -198,7 +205,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=out,prefix='snapshot-')as temp:
         work=Path(temp);work.chmod(0o777)
         sources=[]
-        for n in NAMES:
+        for n in names:
             p=work/(n+'.swift');p.write_bytes(before[f'ios/App/{n}.swift']);sources.append(str(p))
         actor=before['ios/App/NativeActorAnimation.swift'].decode()
         motion=actor[actor.index('struct NativePedestrianMotion {'):actor.index('struct NativeWeaponAnimation {')]
