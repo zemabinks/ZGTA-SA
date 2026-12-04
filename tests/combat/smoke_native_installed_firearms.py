@@ -55,7 +55,7 @@ def main():
     start = model.index('    private static let names =')
     end = model.index('    private static func dictionary(', start)
     # The dictionary literal has no braces; include its full wrapped line.
-    constants = model[start:end] + model[model.index('    private static let weaponByModel ='):model.index('\n\n    static func firearmID')]
+    constants = model[start:end] + model[model.index('    private static let projectileInventoryIDs:'):model.index('\n\n    static func firearmID')]
     constants += '\n    private static let tableLimit = 64 << 10\n'
     body = constants + declaration(model, '    struct Firearm {')
     body += '\n' + declaration(model, '    static func decodeFirearms(')
