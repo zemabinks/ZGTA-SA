@@ -96,6 +96,15 @@ final class NativeCharacterController {
         get { motor.otherColliders }
         set { motor.otherColliders = newValue }
     }
+    /// Check the standing volume above the committed feet without moving the
+    /// live capsule. The lower margin leaves ordinary support outside it.
+    func hasStandingClearance(feet: SIMD3<Float>) -> Bool {
+        guard Self.finite(feet) else { return false }
+        let center = SwiftRapierWorld.gtaToRapier(feet) + SIMD3<Float>(0, 1.05, 0)
+        return world.intersections(center: center, halfHeight: 0.55, radius: 0.35,
+                                   flags: 1 << 3, excludingColliders: [queries.walker, queries.probe]).isEmpty
+    }
+
     /// Check launch clearance at the committed feet, after a possible climb
     /// has been admitted. The normal pedestrian's three body spheres are
     /// raised .75 from its origin, which is one unit above our feet anchor.

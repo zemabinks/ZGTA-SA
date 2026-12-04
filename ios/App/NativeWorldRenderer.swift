@@ -1403,6 +1403,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private(set) var installedCiviliansEncoded = 0
     private(set) var installedFleeingCiviliansEncoded = 0
     private(set) var installedVehiclePedestrianImpactTrace = ""
+    private(set) var installedLocalTrafficImpactTrace = ""
     var installedCivilianTrace: String {
         guard let walker = installedCivilianPopulation?.walkers.first(where: { $0.walkBlend > 0.5 }) else { return "" }
         return String(format: "%llu,%d,%.3f,%.3f", walker.id, walker.model, walker.feet.x, walker.feet.y)
@@ -1947,6 +1948,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedCivilianPopulation = nil
         installedPedestrianVehicleContact = nil
         installedVehiclePedestrianImpactTrace = ""
+        installedLocalTrafficImpactTrace = ""
         installedTrafficPopulation = nil
     }
 
@@ -2834,21 +2836,59 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         guard installedOffline else { return }
         installedCivilianPopulation?.hearGunfire(from: SIMD3<Double>(muzzle), at: installedPopulationSeconds)
     }
+    private func localTrafficPedestrian() -> NativePedestrianVehicleContact.Pedestrian? {
+        guard installedOffline, !driving, characterActive, health > 0, !swimController.on,
+              !personalFlight.on, climb == nil, let character, let animator = footAnimator, !animator.floored else { return nil }
+        let velocity = character.stepVelocity
+        // Offline civilian IDs start at one. Use zero for the local player.
+        return .init(id: 0, feet: SIMD3<Double>(character.state.feet), velocity: SIMD3(velocity.x, -velocity.z, velocity.y))
+    }
+
+    private func applyLocalTrafficImpact(_ hit: NativePedestrianVehicleContact.Impact, damage: Double) {
+        guard let animator = footAnimator, health > 0 else { return }
+        let direction = simd_normalize(SIMD3(hit.direction.x, 0, -hit.direction.y))
+        let impulse = direction * min(12, 0.6 * hit.speed)
+        let side = NativeFootLocomotion.supportKnockSide(velocity: impulse, heading: Double(actorHeading))
+        let kind = ["koSkidBack", "koSpinR", "koSkidFront", "koSpinL"][side]
+        if let onLocalDamage { onLocalDamage(damage, 49) }
+        else {
+            health = max(0, health - Int(damage.rounded(.up)))
+            onLocalHealth?(health)
+        }
+        crouching = false
+        cancelWeaponInput()
+        footLocomotion.setKnockMomentum(impulse)
+        if health > 0 { _ = animator.knock(kind) }
+        else {
+            footDeathKind = kind
+            animator.die(kind, correctExisting: true)
+        }
+    }
+
     private func applyInstalledPedestrianVehicleImpacts(chassis: [UInt64: Set<UInt64>]) {
         guard installedOffline, offlinePresentationActive,
-              let population = installedCivilianPopulation, let library = skeletalLibrary,
               let groundVehicle, !chassis.isEmpty || installedPedestrianVehicleContact != nil else { return }
         if installedPedestrianVehicleContact == nil {
             installedPedestrianVehicleContact = NativePedestrianVehicleContact(world: groundVehicle.world)
         }
-        let pedestrians = population.walkers.compactMap { walker -> NativePedestrianVehicleContact.Pedestrian? in
+        let population = installedCivilianPopulation
+        var pedestrians = population?.walkers.compactMap { walker -> NativePedestrianVehicleContact.Pedestrian? in
             guard walker.health > 0, !walker.isDown,
                   let model = pedModels[String(walker.model)], installedActors[model] != nil else { return nil }
             return .init(id: walker.id, feet: walker.feet, velocity: walker.walkingVelocity)
-        }
+        } ?? []
+        if let player = localTrafficPedestrian() { pedestrians.append(player) }
         let hits = installedPedestrianVehicleContact?.impacts(chassisByBody: chassis, pedestrians: pedestrians) ?? []
         for hit in hits {
             let damage = min(100, (hit.speed - 2) * 8)
+            if hit.id == 0 {
+                applyLocalTrafficImpact(hit, damage: damage)
+                if recordIsolatedDrawing {
+                    installedLocalTrafficImpactTrace = String(format: "%.3f,%d", hit.speed, health)
+                }
+                continue
+            }
+            guard let population, let library = skeletalLibrary else { continue }
             let impact = NativeInstalledCivilianPopulation.VehicleImpact(body: hit.body, speed: hit.speed, direction: hit.direction)
             let applied = population.receiveDamage(id: hit.id, from: hit.approach, damage: damage, at: installedPopulationSeconds,
                                                    vehicleImpact: impact, duration: library.duration(of:))
@@ -4389,6 +4429,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         pendingSprintTap = false
         var animation = NativeFootAnimation.Input()
         animation.alignKnockRecoveryToPose = usesClassicPlayerMovement
+        if usesClassicPlayerMovement, animator.awaitingKnockRecovery {
+            animation.canStartKnockRecovery = !airborne && character?.hasStandingClearance(feet: state.feet) != false
+        }
         animation.fly=personalFlightAnimationInput;animation.position=SIMD3<Double>(state.feet);animation.heading=Double(actorHeading)
         animation.ratio = locomotion.ratio;animation.sprint = footSprintPace >= 1 && locomotion.pushing && !wholeBodyAim
         animation.pace = animation.sprint ? footSprintPace : 1

@@ -3515,3 +3515,20 @@ boundary. The measured matches are within 2.5° for front, rear and both spin
 knockdowns. The production animation controller selects these clips in the
 owned-track regression at 30, 60 and 120 Hz. This check covers the transition
 in the animation controller. It does not measure rendered retail timing.
+
+The classic player waits for ground contact and standing clearance before
+starting the get-up clip. Its terminal knockdown pose continues while the
+space is blocked. Once it clears, the finished wait is carried forward.
+The [community get-up task reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskSimpleGetUp.cpp)
+describes the car-clearance check. The native implementation queries its own
+standing capsule against solid geometry and vehicles.
+
+Offline exterior traffic checks the local player through the same chassis
+contact path as civilians. A confirmed hit applies local health damage,
+selects the knockdown by contact direction, and transfers horizontal
+momentum to the foot motor. The host regression uses a real 6 m/s kinematic
+chassis and verifies the surviving and fatal cases, including recovery
+ownership and exclusion of hosted players and seated drivers. The damage
+curve is shared with this project's existing civilian response. Matched
+retail damage values and rendered hardware acceptance remain open. The
+damage cause uses the [documented vehicle identifier](https://open.mp/docs/scripting/resources/weaponids#vehicle).

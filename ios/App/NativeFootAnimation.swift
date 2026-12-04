@@ -97,6 +97,7 @@ final class NativeFootAnimation {
         /// destinations and special activities keep their own landing timing.
         var originalLandingSprintHeld: Bool?
         var alignKnockRecoveryToPose = false
+        var canStartKnockRecovery = true
         var crouch = false
         var strafe: SIMD2<Double>?
         var look: Double = 0
@@ -291,6 +292,10 @@ final class NativeFootAnimation {
     }
     var rolling: Bool { action.map { !$0.ending && ["rollL","rollR"].contains($0.kind) } == true }
     var floored: Bool { action.map { Self.floorKinds.contains($0.kind) || ["getUp","getUpFront"].contains($0.kind) } == true }
+    var awaitingKnockRecovery: Bool {
+        guard let action, action.down != nil else { return false }
+        return action.time >= duration(action.clip)
+    }
     var reportedDown:Int {floored ? lastKnockCode:0}
     var dead: Bool { death != nil }
     var fallen: Bool { death.map { $0.time >= duration($0.clip) } == true }
@@ -694,8 +699,9 @@ final class NativeFootAnimation {
             if let clip = named(airKinds[index]), airWeights[index] > 0 { add(clip, min(airTimes[index], duration(clip)), airWeights[index], replace: true) }
         }
         if let current = action, let down = current.down, current.time >= duration(current.clip) {
-            action?.down = down - dt
-            if down - dt <= 0 {
+            let remaining = max(0, down - dt)
+            action?.down = remaining
+            if remaining == 0, input.canStartKnockRecovery {
                 if death != nil || start(knockRecovery(after: current, alignToPose: input.alignKnockRecoveryToPose)) <= 0 {
                     action?.down = nil
                     action?.ending = true
