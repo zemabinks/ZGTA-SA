@@ -168,6 +168,12 @@ through the original entry animation and switch to seat sync upon reaching the
 seat. An explicit server placement takes effect immediately. The initial phone
 capture and the corrected client checks are separate results.
 
+On the stock adapter, players entering the driver's seat also report their
+animated foot position until they reach the seat. A server-directed placement
+seats the player immediately, including when a script completes an entry
+already in progress. Remotely controlled vehicles have no boarding character.
+The host regression exercises these transitions and repeated seat assignments.
+
 ## Original browser world
 
 The original adapter preserves its own binary snapshots/deltas, protocol/build

@@ -92,7 +92,7 @@ def carrier(renderer, historical=None):
     assert '        discardOwnedVehicle()' in reset
     revoke = block(renderer, '    func revokeVehicleForServerPlacement()')
     assert 'discardOwnedVehicle()' in revoke
-    enter = block(renderer, '    func enter(_ source: RemoteVehicle, kind: String)')
+    enter = block(renderer, '    func enter(_ source: RemoteVehicle, kind: String,')
     enter_reset = next(line for line in enter.splitlines() if 'vehicleExitSerial &+= 1' in line)
     passenger_enter = block(renderer, '    @discardableResult func enterPassenger(')
     passenger_reset = next(line for line in passenger_enter.splitlines() if 'vehicleExitSerial &+= 1' in line)
@@ -171,7 +171,11 @@ final class RendererCarrier {
     var remoteServerTimeOffsetMilliseconds:Double?=1
     var driving=true,pendingVehicleExit:(()->Void)?,pendingExitPlacement:(()->Void)?
     var vehicleExitSerial:UInt64=0,currentVehicleID:String?="same-id"
-    var ownRiderPlayback:NativeRiderPlayback?,ownRiderFeet:Int?,ownRiderSide = -1
+    struct Feet { let position: SIMD3<Float> }
+    var ownRiderPlayback:NativeRiderPlayback?,ownRiderFeet:Feet?,ownRiderSide = -1
+    var entryOrigin = SIMD3<Float>(10,20,5), entryStarted: Double = 0, controllingRCVehicle = false
+    var usesInstalledGameplay = false
+    func advanceDriverBoarding(delta: Double) {}
     var ownRiderCapture:Int?,ownRiderPrevious:Int?,ownRiderAnimation:Int?
     var passengerAccumulator:Double=0,drivingSpeed:Float=0,flightVerticalSpeed:Float=0
     var vehiclePitch:Float=0,vehicleFallbackRoll:Float=0,activeModelOrigin:Float=0,pendingVehicleSnapshot:Int?
@@ -184,7 +188,7 @@ final class RendererCarrier {
     var vehicleCoupling:Coupling?=Coupling()
     var riderDefinitions:NativeRiderDefinitions?,activeVehicleModel="invented",passengerSeat:Int?
     var isPassenger:Bool{passengerSeat != nil}
-    var passengerPlacedByServer = false
+    var seatPlacedByServer = false
     var passengerFrame:Shared?,groundVehicle:Ground?=Ground()
     var remoteRiderPlayback:[String:(String,NativeRiderPlayback)]=[:],remoteRiderActions:[String:Int]=[:]
     var remoteRiderCapture:[String:Int]=[:],remoteRiderPrevious:[String:Int]=[:]
@@ -195,6 +199,7 @@ final class RendererCarrier {
     func resetRemoteFootPresentation(){remoteRootClockResets+=1}
     init(){riderMonotonicNow = {[unowned self] in self.now}}
     static func sharedDoorOpen(_ part:Int?,damage:String)->Bool{false}
+''' + block(renderer, '    var driverBoardingFeet:') + '\n' + block(renderer, '    func finishServerSeatPlacement(') + r'''
 ''' + block(renderer, '    var riderWireAction:Int') + '\n' + block(renderer, '    func deferVehicleExit(') + '\n' + block(renderer, '    func resetDisplayClock()') + '\n' + block(renderer, '    @discardableResult func beginVehicleExit(') + '\n' + old_begin + '\n' + block(renderer,'    private func discardOwnedVehicle()') + '\n' + revoke + r'''
     func resetOwnerForTest(){
 ''' + next(line for line in reset.splitlines() if line.strip()=='discardOwnedVehicle()') + r'''

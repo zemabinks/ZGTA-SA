@@ -699,8 +699,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 self.status.text = "VEHICLE ACCESS DENIED"
                 return
             }
+            let placed = self.network.serverPlacingLegacyDriver
+            if placed, self.renderer?.finishServerSeatPlacement(vehicle: id, seat: 0) == true { return }
             guard self.admitInstalledSeat(vehicle, seat: 0) else { return }
-            self.enterAsDriver(vehicle)
+            if placed, self.currentVehicle != nil { self.renderer?.revokeVehicleForServerPlacement() }
+            self.enterAsDriver(vehicle, serverPlacement: placed)
         }
         network.onPassengerEnter = { [weak self] id,seat,accepted in
             guard let self,let renderer=self.renderer else{return}
@@ -711,6 +714,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 }
                 self.status.text="PASSENGER SEAT UNAVAILABLE";return
             }
+            if self.network.serverPlacedLegacyPassenger,
+               renderer.finishServerSeatPlacement(vehicle: id, seat: seat) { return }
             guard let vehicle = self.network.vehicles[id], self.admitInstalledSeat(vehicle, seat: seat) else { return }
             if self.network.legacy != nil, self.currentVehicle != nil {
                 renderer.revokeVehicleForServerPlacement()
@@ -2869,13 +2874,13 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         return false
     }
 
-    private func enterAsDriver(_ vehicle: RemoteVehicle) {
+    private func enterAsDriver(_ vehicle: RemoteVehicle, serverPlacement: Bool = false) {
         saveOfflinePosition()
         cancelTrafficApproach()
         currentVehicle = vehicle
         audio.cancelReload()
         let kind = vehicleModelType(vehicle)
-        renderer?.enter(vehicle, kind: kind)
+        renderer?.enter(vehicle, kind: kind, serverPlacement: serverPlacement)
         vehicleButton.setTitle(kind == "bicycle" ? "DISMOUNT" : kind == "boat" ? "EXIT BOAT" : "EXIT CAR", for: .normal)
         let modelName = vehicleModelName(vehicle)
         status.text = kind == "plane" ? "PILOTING \(modelName.uppercased()) · RIGHT STICK UP TO CLIMB" :
@@ -2944,7 +2949,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 boardingFeet:renderer.passengerBoardingFeet)
             return
         }
-            network.sendPosition(currentVehicle == nil ? renderer.position : renderer.vehicleWirePosition, heading: renderer.direction, moving: moving,
+        if network.legacy != nil, let feet = renderer.driverBoardingFeet {
+            network.sendPosition(feet, heading: renderer.direction, moving: false, running: false,
+                                 weapon: renderer.effectiveWireWeapon, paused: paused)
+            return
+        }
+        network.sendPosition(currentVehicle == nil ? renderer.position : renderer.vehicleWirePosition, heading: renderer.direction, moving: moving,
                                  running: running,
                                  vehicle: currentVehicle, speed: renderer.drivingSpeed,
                                  steer: renderer.steeringInput,

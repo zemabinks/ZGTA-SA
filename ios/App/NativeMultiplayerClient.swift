@@ -74,8 +74,10 @@ struct NativeVehicleSeatSession {
         guard Self.validID(vehicle), (1...15).contains(seat) else { return false }
         let assignment = Seat(vehicle: vehicle, index: seat)
         guard passenger != assignment else {
-            if !playerInitiated { finishLegacyBoarding() }
-            return false
+            // A server placement can complete an entry already in progress.
+            guard !playerInitiated, awaitingLegacyBoarding else { return false }
+            finishLegacyBoarding()
+            return true
         }
         pending = nil
         passenger = assignment
@@ -543,6 +545,7 @@ final class NativeMultiplayerClient {
     var onVehicleCondition:((String,Float?,String?)->Void)?
     var onVehicleRemoved: ((String) -> Void)?
     var onEnter: ((String, Bool) -> Void)?
+    private(set) var serverPlacingLegacyDriver = false
     var onPassengerEnter:((String,Int,Bool)->Void)?
     private var vehicleSeats=NativeVehicleSeatSession()
     var pendingVehicleEntry:NativeVehicleSeatSession.Entry?{vehicleSeats.pending}
@@ -657,6 +660,8 @@ final class NativeMultiplayerClient {
                    self.isReady, self.vehicles[id] != nil {
                     if seat == 0 {
                         self.vehicleSeats.clearOccupancy()
+                        self.serverPlacingLegacyDriver = true
+                        defer { self.serverPlacingLegacyDriver = false }
                         self.onEnter?(id, true)
                     } else if self.vehicleSeats.setLegacyPassenger(vehicle: id, seat: seat) {
                         self.onPassengerEnter?(id, seat, true)

@@ -1081,11 +1081,17 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private struct SharedVehicleFrame {let vehicle:RemoteVehicle;let transform:simd_float4x4;let speed:Float;let velocity:SIMD3<Float>;var angularVelocity=SIMD3<Float>.zero}
     private var passengerFrame:SharedVehicleFrame?
     private var passengerAccumulator=0.0
-    private var passengerPlacedByServer = false
+    private var seatPlacedByServer = false
     var passengerBoardingFeet: SIMD3<Float>? {
-        guard isPassenger, !passengerPlacedByServer,
+        guard isPassenger, !seatPlacedByServer,
               ownRiderPlayback == nil || ownRiderPlayback?.state == .entering else { return nil }
         return ownRiderFeet?.position ?? entryOrigin
+    }
+    var driverBoardingFeet: SIMD3<Float>? {
+        guard driving, !isPassenger, !controllingRCVehicle, !seatPlacedByServer else { return nil }
+        let entering = ownRiderPlayback.map { $0.state == .entering } ??
+            (riderMonotonicNow() - entryStarted < 1)
+        return entering ? ownRiderFeet?.position ?? entryOrigin : nil
     }
     var passengerWirePosition:SIMD3<Float>{
         if let feet=ownRiderFeet{return feet.position}
@@ -1094,6 +1100,20 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let at=frame.transform*SIMD4(point,1);return SIMD3(at.x,at.y,at.z)
     }
     var passengerVelocity:SIMD3<Float>{passengerFrame?.velocity ?? .zero}
+    func finishServerSeatPlacement(vehicle: String, seat: Int) -> Bool {
+        guard driving, currentVehicleID == vehicle, (passengerSeat ?? 0) == seat else { return false }
+        seatPlacedByServer = true
+        guard ownRiderPlayback?.inside != true || pendingVehicleExit != nil || pendingExitPlacement != nil else { return true }
+        pendingVehicleExit = nil
+        pendingExitPlacement = nil
+        vehicleExitSerial &+= 1
+        ownRiderPlayback?.sit(at: riderMonotonicNow())
+        if seat == 0, usesInstalledGameplay { advanceDriverBoarding(delta: 0) }
+        ownRiderCapture = nil
+        ownRiderPrevious = nil
+        ownRiderFeet = nil
+        return true
+    }
     var nativeWorldGravity:Double?{groundVehicle?.world.verticalGravityAcceleration}
     var vehicleRoll: Float { groundVehicle?.active == true ? groundVehicle!.roll : vehicleFallbackRoll }
     func vehicleModelOrigin(_ code: String) -> Float {
@@ -4826,7 +4846,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         footAnimator?.rest(cut:true);footAnimationFrame=nil;footLaunchRemaining=nil
         character?.setActive(false);characterActive=false;pendingNativeJump=0
         entryOrigin=camera;entryStarted=ProcessInfo.processInfo.systemUptime
-        passengerPlacedByServer = serverPlacement
+        seatPlacedByServer = serverPlacement
         passengerSeat=seat;passengerFrame=nil;passengerAccumulator=0;currentVehicleID=source.id
         activeVehicleModel=model;activeModelOrigin=Float(definition.origin);vehicleKind=kind;driving=true
         ownRiderPlayback=nil;ownRiderCapture=nil;ownRiderPrevious=nil;ownRiderFeet=nil;pendingVehicleExit=nil;pendingExitPlacement=nil;vehicleExitSerial &+= 1
@@ -4841,7 +4861,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let feet=point ?? passengerWirePosition
         discardOwnedVehicle();teleport(x:feet.x,y:feet.y,z:feet.z)
     }
-    func enter(_ source: RemoteVehicle, kind: String) {
+    func enter(_ source: RemoteVehicle, kind: String, serverPlacement: Bool = false) {
+        seatPlacedByServer = serverPlacement
         pendingLegacyVehicleMotion=nil
         fallbackRadarSpeed = 0
         pullingTrafficDriver=source.driverID==nil && (source.trafficDriver?.action==0 || source.trafficDriver?.action==50)
@@ -4885,7 +4906,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         vehicleKind = kind
         waterHeight = vehicle.position.z
         driving = true
-        if !controllingRCVehicle { pedestrian.perform("car_getin_lhs", duration: 1.0) }
+        if !controllingRCVehicle, !serverPlacement { pedestrian.perform("car_getin_lhs", duration: 1.0) }
         crouching = false
         currentVehicleID = vehicle.id
         advanceDriverBoarding(delta: 0)
@@ -4910,7 +4931,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             ownRiderSide = (car.inverse * SIMD4(entryOrigin, 1)).x < 0 ? -1 : 1
             if pullingTrafficDriver,seat.side != 0 { ownRiderSide=seat.side }
             let doorOpen = Self.sharedDoorOpen(seat.door, damage: activeVehicleDamage)
-            playback.enter(side: ownRiderSide, jack: pullingTrafficDriver, doorOpen: doorOpen ? 1 : 0)
+            if seatPlacedByServer { playback.sit() }
+            else { playback.enter(side: ownRiderSide, jack: pullingTrafficDriver, doorOpen: doorOpen ? 1 : 0) }
             ownRiderPlayback = playback
         }
         if let release = ownRiderPlayback?.advanceSimulation(delta: delta, input: driverRiderInput),
@@ -8236,7 +8258,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 let sourceSeat=definition.seats[seat]
                 if ownRiderPlayback==nil,let playback=NativeRiderPlayback(definition:definition,seat:seat,library:library) {
                     ownRiderSide=sourceSeat.side==0 ? 1:sourceSeat.side
-                    if passengerPlacedByServer {
+                    if seatPlacedByServer {
                         playback.sit(at: riderTime)
                     } else {
                         playback.enter(at: riderTime, side: ownRiderSide,
@@ -8271,7 +8293,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     let definition = seating?.models[activeVehicleModel]
                     let entry = definition?.clip("entry") ?? "ped/car_getin_lhs"
                     let duration = skeletalLibrary?.duration(of: entry) ?? 1
-                    let entering = time < duration
+                    let entering = !seatPlacedByServer && time < duration
                     let seated = definition?.clip(abs(drivingSpeed) < 0.5 ? "still" : "sit") ?? "ped/car_sit"
                     let clip = entering ? entry : seated
                     let elapsed = entering ? time : ownClipTime
@@ -8298,7 +8320,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                                 let near=car.inverse*SIMD4(entryOrigin,1);ownRiderSide=near.x<0 ? -1:1
                                 if pullingTrafficDriver,sourceSeat.side != 0 {ownRiderSide=sourceSeat.side}
                                 let door=sourceSeat.door.map{groundVehicle?.damageController?.state.isOpen($0) ?? false} ?? false
-                                if time>3{playback.sit(at:riderTime)}else{playback.enter(at:riderTime,side:ownRiderSide,jack:pullingTrafficDriver,doorOpen:door ? 1:0)}
+                                if seatPlacedByServer || time>3{playback.sit(at:riderTime)}else{playback.enter(at:riderTime,side:ownRiderSide,jack:pullingTrafficDriver,doorOpen:door ? 1:0)}
                                 ownRiderPlayback=playback
                             }
                         }

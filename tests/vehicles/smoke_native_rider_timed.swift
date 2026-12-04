@@ -288,13 +288,28 @@ import Darwin
         var s=local.successfulDraw()
         let driver=local.ownDriver(s.2,at:s.0,age:0.2,definition:f.0,library:f.1)!
         try near(driver.sample.pose.time,0,"new local driver cannot consume precreation time")
+        try check(local.driverBoardingFeet == local.entryOrigin, "first driver sync stays at original foot position")
+        let foot = SIMD3<Float>(12,19,4)
+        local.ownRiderFeet = .init(position:foot)
+        try check(local.driverBoardingFeet == foot, "driver entry follows the animated feet")
+        local.controllingRCVehicle=true
+        try check(local.driverBoardingFeet == nil, "remote-controlled vehicles have no boarding ped")
+        local.controllingRCVehicle=false
+        try check(!local.finishServerSeatPlacement(vehicle:"other",seat:0) && local.driverBoardingFeet == foot, "unrelated placement changed the active car")
+        try check(local.finishServerSeatPlacement(vehicle:"same-id",seat:0) && local.driverBoardingFeet == nil && local.ownRiderPlayback?.inside == true,
+                  "server placement resolves in-progress driver entry without a second door animation")
+        local.seatPlacedByServer=false
         local.ownRiderPlayback=nil;local.passengerSeat=1;local.now=1.4;s=local.successfulDraw()
         let passenger=local.ownPassenger(s.2,at:s.0,definition:f.0,library:f.1)!
         try near(passenger.sample.pose.time,0,"new local passenger cannot consume precreation time")
         try check(passenger.state == .entering, "player-initiated entry begins outside")
-        local.ownRiderPlayback=nil;local.passengerPlacedByServer=true
+        local.ownRiderPlayback=nil;local.seatPlacedByServer=true
         let placed=local.ownPassenger(s.2,at:s.0,definition:f.0,library:f.1)!
         try check(placed.state == .inside && placed.doorPart == nil, "server placement is immediately seated")
+        local.ownRiderPlayback=nil;local.passengerSeat=nil
+        try check(local.ownDriver(s.2,at:s.0,age:0,definition:f.0,library:f.1)!.state == .inside,
+                  "server-placed driver is seated on the first frame")
+        local.seatPlacedByServer=false
 
         local.ownRiderPlayback=nil;local.now=1.6;s=local.successfulDraw()
         try check(local.ownDriver(s.2,at:s.0,age:4,definition:f.0,library:f.1)!.state == .inside,"old-entry sit policy preserved")
