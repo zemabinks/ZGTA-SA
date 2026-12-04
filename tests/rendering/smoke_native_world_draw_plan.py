@@ -63,6 +63,7 @@ final class FrameCarrier {
  func encodeTransparentVehicles(_ rows:[Int],encoder:Encoder){events.append("standalone-vehicle");receivedVehicles=rows}
  func drawInstalledWeaponPickups(eye:SIMD3<Float>,matrix:simd_float4x4,encoder:Encoder){events.append("world-pickups")}
  func drawLegacyObjects(encoder:Encoder,matrix:simd_float4x4,eye:SIMD3<Float>){events.append("legacy-solid")}
+ func drawHostedScenery(encoder:Encoder,matrix:simd_float4x4,eye:SIMD3<Float>){events.append("hosted-scenery")}
  func encodeWorldAndVehicleSurfaces(vehicles:[Int],encoder:Encoder){precondition(deferredWorldSurfaces==[11]);events.append("surface-pass");receivedVehicles=vehicles}
  func waterSurface(at focus:SIMD3<Float>)->Float?{nil}
  func drawWater(eye:SIMD3<Float>,matrix:simd_float4x4,encoder:Encoder){installedWaterEncoded=true}
@@ -71,7 +72,7 @@ final class FrameCarrier {
  }
 }
 let frame=FrameCarrier();frame.run();precondition(frame.vehicleThermalHot.isEmpty && !frame.installedWaterEncoded)
-precondition(frame.events==["world-solid","actor-solid","world-pickups","legacy-solid","surface-pass"])
+precondition(frame.events==["world-solid","actor-solid","world-pickups","legacy-solid","hosted-scenery","surface-pass"])
 precondition(frame.receivedVehicles==[5] && frame.deferredVehicleSurfaces==nil && frame.deferredWorldSurfaces.isEmpty)
 let standalone=FrameCarrier();standalone.drawActors(encoder:FrameCarrier.Encoder(),matrix:matrix_identity_float4x4);precondition(standalone.receivedVehicles==[5] && standalone.events==["actor-solid","standalone-vehicle"])
 func installedFrame(failEncode:Bool,gpuError:Error?) {
@@ -85,7 +86,7 @@ func installedFrame(failEncode:Bool,gpuError:Error?) {
  var received:[Result<Void,Error>]=[]
  frame.installedSectionCompletion={received.append($0)}
  frame.run()
- precondition(frame.events==["world-solid","original-section","actor-solid","world-pickups","legacy-solid","surface-pass"])
+ precondition(frame.events==["world-solid","original-section","actor-solid","world-pickups","legacy-solid","hosted-scenery","surface-pass"])
  precondition(frame.encoder.pipelines==[99,frame.pipeline] && frame.encoder.depthWrites==[frame.depth,99,frame.depth])
  precondition(frame.installedSectionCompletion==nil && frame.receivedVehicles==[5])
  if failEncode {
