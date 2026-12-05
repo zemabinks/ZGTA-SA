@@ -3625,7 +3625,9 @@ Offline grenades, tear gas, Molotovs and satchel charges draw the next item
 from reserve when the existing recovery timer finishes. Older saves with an
 empty hand and reserve ammunition restore a usable stack. Host checks verify
 one round per accepted throw, the delay between throws, finite reserves and
-preservation of rocket launcher reload behavior.
+preservation of rocket launcher reload behavior. Using only the Fire control
+on iPhone 12 Pro, build 519 threw two grenades in succession and moved reserve
+from two to one to zero, with the next grenade ready in hand each time.
 
 On an iPhone 12 Pro, a normal throw from isolated inventory turned the same
 original parked car from an undamaged kinematic body into a burning dynamic
