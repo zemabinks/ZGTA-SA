@@ -3800,9 +3800,16 @@ police cruiser with a seated officer closed from 43.7 to 39.8 metres after
 the player drove away in an Infernus. A second iPhone run verified advancing
 playback of the installed patrol siren while the cruiser approached. The
 audio regression covers voice continuity after collision and release when
-the pursuit ends. Direct retail timing comparisons,
-crew exit and arrest from a patrol car, roadblocks and higher-tier
-response units remain open.
+the pursuit ends.
+
+A nearby patrol can stop in an adjacent lane, hand the stopped vehicle to
+physics and use the resident driver exit animation. Collision and ground
+checks run before the same officer joins the foot pursuit. The iPhone 12 Pro
+trace verified the seated Los Santos officer, the completed transfer to a
+single rendered officer on foot and a closing distance from 9.84 to 2.46
+metres while the player's car was stopped. The trace missed the intermediate
+exit frames. An arrest attributed to the transferred officer, direct retail
+timing comparisons, roadblocks and higher-tier response units remain open.
 [Community police restart reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Restart.cpp)
 [Community foot pursuit reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskComplexPolicePursuit.cpp)
 
