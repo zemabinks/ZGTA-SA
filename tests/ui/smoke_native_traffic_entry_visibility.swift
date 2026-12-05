@@ -24,6 +24,9 @@ final class NativeWorldRenderer {
     var wearingJetpack=false
     var position=SIMD3<Float>.zero
     var presentedAmbientTraffic:[NativeAmbientTrafficScene.Frame]=[]
+    var stoppedAmbientTrafficForEntry: NativeAmbientTrafficScene.Frame?
+    var offlineDriverDoorClear = true
+    func prepareOfflineDriverEntry(_ vehicle: RemoteVehicle) -> Bool { offlineDriverDoorClear }
     func predictedVehicle(_ vehicle: RemoteVehicle) -> RemoteVehicle { vehicle }
     func registeredVehicleReadyForEntry(_ vehicle: RemoteVehicle) -> Bool { vehicle.eligible }
     func availablePassengerSeat(vehicle: RemoteVehicle) -> Int? { vehicle.freeSeat }
@@ -100,6 +103,21 @@ final class Harness {
         }
         if VERIFY_INSTALLED_FILTER {
             h.installedWorld = .offline
+            h.renderer!.stoppedAmbientTrafficForEntry = frame(17, SIMD3(101,200,5))
+            h.update()
+            check(h.nearbyTrafficVehicleForEntry?.id == 17 && !h.vehicleButton.isHidden,
+                  "A stopped offline traffic target was hidden without network permission")
+            h.renderer!.stoppedAmbientTrafficForEntry = nil
+            #if EXPLICIT_PASSENGER_ENTRY
+            let offlineExample = RemoteVehicle(position: h.renderer!.position)
+            h.renderer!.offlineDriverDoorClear = false
+            h.requestRegisteredVehicle(offlineExample)
+            check(h.currentVehicle == nil, "A blocked offline driver door transferred the vehicle")
+            h.renderer!.offlineDriverDoorClear = true
+            h.requestRegisteredVehicle(offlineExample)
+            check(h.currentVehicle?.id == offlineExample.id, "A clear offline driver door lost the entry path")
+            h.currentVehicle = nil
+            #endif
             h.renderer!.wearingJetpack = true
             h.network.orderedVehicles = [.init(position:h.renderer!.position)]
             h.update();check(h.vehicleButton.isHidden,"Nearby vehicle exposed an unavailable enter action while wearing the pack")

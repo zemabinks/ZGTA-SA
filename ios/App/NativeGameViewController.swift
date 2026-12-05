@@ -3082,7 +3082,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     }
 
     private var nearbyTrafficVehicleForEntry:NativeAmbientTrafficScene.Frame? {
-        guard network.canRequestTrafficVehicle,let renderer else{return nil}
+        guard let renderer else { return nil }
+        if installedWorld == .offline { return renderer.stoppedAmbientTrafficForEntry }
+        guard network.canRequestTrafficVehicle else { return nil }
         return renderer.presentedAmbientTraffic.filter {
             simd_distance(SIMD3<Float>($0.body.position),renderer.position)<=8
         }.min {
@@ -3111,6 +3113,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         if let traffic=nearbyTrafficVehicleForEntry {
             let distance = registered.map { simd_distance($0.position, renderer.position) } ?? .infinity
             if simd_distance(SIMD3<Float>(traffic.body.position),renderer.position)<distance {
+                if installedWorld == .offline {
+                    if let vehicle = renderer.promoteStoppedTrafficForEntry(traffic) { requestRegisteredVehicle(vehicle) }
+                    else { status.text = "MOVE BESIDE THE DRIVER'S DOOR" }
+                    return
+                }
                 if trafficVehicleEntry.request(traffic.identity.id,at:ProcessInfo.processInfo.systemUptime) {
                     if network.requestTrafficVehicle(traffic.identity.id){status.text="APPROACHING VEHICLE"}
                     else{trafficVehicleEntry.cancel();status.text="VEHICLE REQUEST COULD NOT BE SENT"}

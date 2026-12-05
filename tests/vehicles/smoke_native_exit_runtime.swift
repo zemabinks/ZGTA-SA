@@ -444,7 +444,7 @@ do {
 }
 print("PASS offline pedal handoff with retained damage, same Rapier body, and driver release: \(checks) total")
 
-do {
+for stoppedTransition: NativeOtherVehicles.OfflineTrafficTransition in [.parkedPatrol, .stoppedForEntry] {
  let app = try instance("420")
  let vehicle = app.groundVehicle!, world = vehicle.world
  let point = SIMD3<Float>(25, 10, 0)
@@ -453,7 +453,7 @@ do {
  let source = NativeOtherVehicles.Pose(id: "offline-parked-patrol", code: "420.0.0.0.", position: point, heading: 0,
                                        pitch: 0, roll: 0, health: 923, offlineDamage: true)
  func park(release: Bool) -> Bool {
-     vehicle.others.displaceOfflineTraffic(source, wheelPhase: 1.4, colliders: [roadHull], transition: .parkedPatrol,
+     vehicle.others.displaceOfflineTraffic(source, wheelPhase: 1.4, colliders: [roadHull], transition: stoppedTransition,
                                             roadDriver: { _, _, _, _ in nil }) {
          release && world.removeBody(roadBody)
      }

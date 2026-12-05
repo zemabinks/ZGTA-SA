@@ -3427,7 +3427,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             point = SwiftRapierWorld.rapierToGTA(state.position)
             angles = NativeUnattendedVehicle.euler(NativeUnattendedVehicle.quaternion(state.rotation))
             leavesAfterBlast = false
-        case .parkedPatrol, .gunfire, .driverHit:
+        case .parkedPatrol, .stoppedForEntry, .gunfire, .driverHit:
             point = SIMD3<Float>(frame.body.position)
             angles = (frame.body.pitch, -frame.body.heading, 0)
             leavesAfterBlast = false
@@ -3469,7 +3469,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             case .collision(let state):
                 isolatedTrafficCollision = String(format: "%@,%llu,%u,%.3f,%.3f", id, generation, frame.identity.model,
                     simd_length(state.linearVelocity), groundVehicle.otherVehicle(id).map { simd_length($0.velocity) } ?? -1)
-            case .parkedPatrol, .gunfire, .driverHit:
+            case .parkedPatrol, .stoppedForEntry, .gunfire, .driverHit:
                 break
             }
         }
@@ -5950,6 +5950,52 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         return hull
     }
 
+    private func ambientTrafficModel(_ frame: NativeAmbientTrafficScene.Frame) -> simd_float4x4 {
+        Self.translation(SIMD3<Float>(frame.body.position)) * Self.rotationZ(Float(-frame.body.heading)) *
+            Self.rotationX(Float(frame.body.pitch)) * Self.translation(SIMD3(0, 0, vehicleModelOrigin(frame.code)))
+    }
+
+    var stoppedAmbientTrafficForEntry: NativeAmbientTrafficScene.Frame? {
+        guard installedOffline, installedGameplayArea == 0, !driving, character?.state.grounded == true,
+              let ambientTrafficBodies else { return nil }
+        return presentedAmbientTraffic.filter { frame in
+            let model = String(frame.identity.model)
+            return frame.driverSkin != nil && (frame.crewCount ?? 1) == 1 && frame.deadSeats == 0 &&
+                frame.health >= 250 && simd_length(frame.velocity) < 0.35 &&
+                abs(frame.body.pitch) < 0.5 && simd_distance_squared(SIMD3<Float>(frame.body.position), position) < 16 &&
+                vehicleType(model: model) == "car" &&
+                !ambientTrafficBodies.colliderIDs(id: frame.identity.id, generation: frame.generation).isEmpty
+        }.min {
+            simd_distance_squared(SIMD3<Float>($0.body.position), position) <
+                simd_distance_squared(SIMD3<Float>($1.body.position), position)
+        }
+    }
+
+    func promoteStoppedTrafficForEntry(_ frame: NativeAmbientTrafficScene.Frame) -> RemoteVehicle? {
+        guard let current = stoppedAmbientTrafficForEntry, current.identity.id == frame.identity.id,
+              current.generation == frame.generation, let model = riderDefinitions?.models[String(current.identity.model)],
+              let library = skeletalLibrary, let playback = NativeRiderPlayback(definition: model, library: library),
+              let skin = current.driverSkin, let name = pedModels[String(skin)], installedActors[name] != nil else { return nil }
+        let transform = ambientTrafficModel(current)
+        playback.sit()
+        guard let access = playback.driverArrestAccess(model: transform),
+              playerCanReachDriverDoor(access, transform: transform, colliders: ambientTrafficBodies?.colliderIDs(
+                  id: current.identity.id, generation: current.generation) ?? []) else { return nil }
+        // A stopped car can acquire a physics owner without damage. If its
+        // landing is blocked, the original driver keeps the existing road route.
+        guard let id = displaceInstalledTraffic(current, transition: .stoppedForEntry),
+              let driver = installedTrafficDrivers[id] else { return nil }
+        driver.playback = playback
+        return remoteVehicles.first { $0.id == id }
+    }
+
+    private func playerCanReachDriverDoor(_ access: (feet: SIMD3<Float>, side: Int),
+                                          transform: simd_float4x4, colliders: Set<UInt64>) -> Bool {
+        let approach = transform.inverse * SIMD4(position, 1)
+        return approach.x * Float(access.side) > 0 && simd_distance(position, access.feet) < 1.8 &&
+            crawlExitPathClear(from: position, to: access.feet, excluding: colliders)
+    }
+
     func prepareOfflineDriverEntry(_ source: RemoteVehicle) -> Bool {
         guard installedOffline, let driver = installedTrafficDrivers[source.id] else { return true }
         guard character?.state.grounded == true,
@@ -5959,10 +6005,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
               let seatPosition = seat.position, let library = skeletalLibrary,
               let name = pedModels[String(driver.skin)], let civilianLibrary = installedActors[name]?.source.library,
               let civilians = installedCivilianPopulation, let section = installedSectionCollision else { return false }
-        let approach = hull.transform.inverse * SIMD4(position, 1)
         let colliders = groundVehicle?.shotVehicleColliders(id: source.id) ?? []
-        guard approach.x * Float(access.side) > 0, simd_distance(position, access.feet) < 1.8,
-              crawlExitPathClear(from: position, to: access.feet, excluding: colliders),
+        guard playerCanReachDriverDoor(access, transform: hull.transform, colliders: colliders),
               let ejection = NativeRiderDefinitions.DriverEjection(definition: definition, side: access.side,
                   doorOpen: Self.sharedDoorOpen(seat.door, damage: hull.damage), duration: library.duration(of:), root: library.rootPosition(_:at:)),
               civilianLibrary.duration(of: ejection.clip) != nil,
@@ -10640,8 +10684,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 trafficRiderOwners[seat.targetID]=owner
             }
             let position=SIMD3<Float>(car.body.position)
-            let transform=Self.translation(position) * Self.rotationZ(Float(-car.body.heading)) * Self.rotationX(Float(car.body.pitch)) *
-                Self.translation(SIMD3(0,0,vehicleModelOrigin(car.code)))
+            let transform=ambientTrafficModel(car)
             guard let output=owner.update(interval:riderPoseInterval,model:transform,origin:vehicleModelOrigin(car.code),
                 input:.init(speed:car.speed,steer:car.body.steering,dead:seat.dead))else{continue}
             appendPed(name,position,Float(car.body.heading),0,"",0,0,pose:output.pose,transform:output.model,original:true,identity:seat.targetID,

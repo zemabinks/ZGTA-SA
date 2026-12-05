@@ -52,6 +52,7 @@ final class NativeOtherVehicles {
         case gunfire(velocity: SIMD3<Float>, yawRate: Double, hull: Double, tyres: Set<Int>, owner: String)
         case driverHit(velocity: SIMD3<Float>, yawRate: Double)
         case parkedPatrol
+        case stoppedForEntry
     }
     private final class Entry {
         let id:String,model:String
@@ -531,7 +532,7 @@ final class NativeOtherVehicles {
             linear = V(SwiftRapierWorld.gtaToRapier(velocity))
             angular = V(0, yawRate, 0)
             blast = nil
-        case .parkedPatrol:
+        case .parkedPatrol, .stoppedForEntry:
             pose = Self.pose(source)
             linear = .zero
             angular = .zero
