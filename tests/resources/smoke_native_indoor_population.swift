@@ -171,6 +171,50 @@ import simd
         }
         print("PASS visible nightstick combo, blocked marker consumption and capture from the last strike at 15/30/60/120 Hz")
 
+        for hz in [15, 30, 60, 120] {
+            let local = try NativeInstalledCivilianPopulation(graph: graph(), tables: tables(model: "fixture", police: 70),
+                                                              models: officerModels, pedestrianTypes: types)
+            step(local, at: 0, suspect: focus)
+            let officer = local.walkers[0]
+            let at = officer.feet - SIMD3(9, 0, 0)
+            let target = NativeMeleeTargeting.Candidate(id: "offline-player", feet: SIMD3<Float>(at))
+            let profile: (Int) -> NativeInstalledCivilianPopulation.PoliceSidearm? = { model in
+                guard model == officer.model else { return nil }
+                return .init(fireClip: "fixture/aimFire", loopStart: 0.1, fireTime: 0.2, loopEnd: 0.5,
+                             reloadClip: "fixture/reload", reloadDuration: 0.8, capacity: 2, targetRange: 25)
+            }
+            local.reportPlayerOffence(at, at: 0, loaded: { _ in true }, visible: { _, _ in true })
+            step(local, at: 0.5, suspect: at, blocked: true)
+            precondition(local.advancePoliceSidearms(at: 0.5, target: target, profile: { _ in nil },
+                                                     visible: { _, _ in true }).isEmpty)
+            precondition(local.advancePoliceSidearms(at: 0.5,
+                target: .init(id: target.id, feet: target.feet - SIMD3(70, 0, 0)),
+                profile: profile, visible: { _, _ in true }).isEmpty)
+            precondition(!local.walkers[0].hasSidearmVisible, "Unsupported or out-of-range target entered aim")
+            var fired: [Double] = []
+            var reloading = false
+            for frame in 0...(3 * hz) {
+                let time = 0.5 + Double(frame) / Double(hz)
+                step(local, at: time, suspect: at, blocked: true)
+                let shots = local.advancePoliceSidearms(at: time, target: target, profile: profile,
+                                                       visible: { _, _ in time < 0.6 || time >= 0.95 })
+                if local.walkers[0].reaction?.clip == "fixture/reload" { reloading = true }
+                precondition(shots.count <= 1 && shots.allSatisfy { $0.officer == officer.id && $0.target.id == target.id })
+                if !shots.isEmpty { fired.append(time) }
+            }
+            precondition(fired.count >= 3 && fired[0] >= 1.15 - 1e-8 && reloading,
+                         "Cover replayed a canceled gunshot or the original magazine did not refill at \(hz) Hz")
+            precondition(fired[2] - fired[1] > 0.9, "Reload did not separate the two magazines")
+            let downed = officer.feet - SIMD3(1, 0, 0)
+            precondition(local.beginArrest(near: downed, at: 3.5, visible: { _, _ in true },
+                                           clipDuration: { _, _ in 2.0 / 3.0 }))
+            precondition(local.hasActiveArrest && !local.walkers[0].hasSidearmVisible)
+            precondition(local.advancePoliceSidearms(at: 3.5, target: target, profile: profile,
+                                                     visible: { _, _ in true }).isEmpty)
+            precondition(local.hasActiveArrest, "Weapon switch cleared the custody pose")
+        }
+        print("PASS police sidearm admission, cover, magazines and custody handoff at 15/30/60/120 Hz")
+
         // The two nearest endpoint candidates form their own disconnected link.
         // The direct shortcut on the connected graph goes through a wall.
         let street = try graph(points: [SIMD2(29, 0), SIMD2(39, 0), SIMD2(39, 6), SIMD2(26, 6), SIMD2(26, 0),

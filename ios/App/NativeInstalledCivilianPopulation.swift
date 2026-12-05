@@ -77,6 +77,30 @@ final class NativeInstalledCivilianPopulation {
         let knockdown: Bool
     }
 
+    struct PoliceSidearm {
+        let fireClip: String
+        let loopStart: Double
+        let fireTime: Double
+        let loopEnd: Double
+        let reloadClip: String
+        let reloadDuration: Double
+        let capacity: Int
+        let targetRange: Float
+    }
+
+    struct SidearmShot {
+        let officer: UInt64
+        let feet: SIMD3<Double>
+        let heading: Double
+        let target: NativeMeleeTargeting.Candidate
+    }
+
+    fileprivate struct SidearmAction {
+        let clip: String
+        let reloading: Bool
+        var markerPending: Bool
+    }
+
     struct Walker {
         let id: UInt64
         let model: Int
@@ -97,6 +121,9 @@ final class NativeInstalledCivilianPopulation {
         var nightstickStrike: NightstickStrike?
         fileprivate var nightstickContactPending = false
         fileprivate var nextNightstickStrike = 0
+        fileprivate var sidearmAction: SidearmAction?
+        fileprivate var sidearmRounds: Int?
+        var hasSidearmVisible: Bool { sidearmAction != nil }
         var threat: Threat?
         var escapedVehicle = false
         var diedAt: Double?
@@ -329,6 +356,9 @@ final class NativeInstalledCivilianPopulation {
         for index in walkers.indices where walkers[index].nightstickStrike != nil {
             endNightstickStrike(at: index, advanceCombo: false)
         }
+        for index in walkers.indices where walkers[index].sidearmAction != nil {
+            endSidearmAction(&walkers[index])
+        }
         wantedLevel = 0
         reportDue = nil
         lastPoliceContact = -.infinity
@@ -348,8 +378,10 @@ final class NativeInstalledCivilianPopulation {
             let distance = simd_length_squared(direction)
             let finishedSwing = walker.nightstickStrike?.clip == walker.reaction?.clip &&
                 walker.nightstickStrike != nil && !walker.nightstickContactPending
+            let holdingSidearm = walker.sidearmAction?.clip == walker.reaction?.clip && walker.sidearmAction != nil
             guard distance <= 9, abs(direction.z) <= 2, distance < (chosen?.distance ?? .infinity),
-                  isPolice(walker), walker.health > 0, walker.reaction == nil || finishedSwing, walker.slide == nil, !walker.burning,
+                  isPolice(walker), walker.health > 0, walker.reaction == nil || finishedSwing || holdingSidearm,
+                  walker.slide == nil, !walker.burning,
                   let duration = clipDuration(walker.model, Self.arrestClip), duration.isFinite, duration > 0,
                   visible(SIMD3<Float>(walker.feet) + SIMD3(0, 0, 1.4), SIMD3<Float>(feet) + SIMD3(0, 0, 0.3))
             else { continue }
@@ -358,6 +390,7 @@ final class NativeInstalledCivilianPopulation {
         guard let chosen else { return false }
         endNightstickStrike(at: chosen.index, advanceCombo: false)
         var walker = walkers[chosen.index]
+        endSidearmAction(&walker)
         let toward = feet - walker.feet
         if hypot(toward.x, toward.y) > 0.001 { walker.heading = atan2(toward.x, toward.y) }
         walker.pursuitRoute = nil
@@ -452,6 +485,66 @@ final class NativeInstalledCivilianPopulation {
         walker.nightstickStrike = nil
         walker.nightstickContactPending = false
         walkers[index] = walker
+    }
+
+    func advancePoliceSidearms(at time: Double, target: NativeMeleeTargeting.Candidate?,
+                               profile: (Int) -> PoliceSidearm?,
+                               visible: (SIMD3<Float>, SIMD3<Float>) -> Bool) -> [SidearmShot] {
+        guard activeArea == 0, time.isFinite else { return [] }
+        var shots: [SidearmShot] = []
+        for index in walkers.indices where isPolice(walkers[index]) {
+            var walker = walkers[index]
+            defer { walkers[index] = walker }
+            guard wantedLevel == 1, arrestingOfficer == nil, let target,
+                  walker.health > 0, !walker.burning, walker.slide == nil, walker.nightstickStrike == nil,
+                  let settings = profile(walker.model) else {
+                endSidearmAction(&walker)
+                continue
+            }
+            let feet = SIMD3<Float>(walker.feet)
+            let offset = target.feet - feet
+            guard abs(offset.z) <= 4, simd_length_squared(offset) <= settings.targetRange * settings.targetRange,
+                  visible(feet + SIMD3(0, 0, 1.4), target.feet + SIMD3(0, 0, target.crouching ? 0.75 : 1.2)) else {
+                endSidearmAction(&walker)
+                continue
+            }
+            var loopTime = 0.0
+            if var action = walker.sidearmAction {
+                guard let reaction = walker.reaction, reaction.clip == action.clip else {
+                    endSidearmAction(&walker)
+                    continue
+                }
+                if action.markerPending, reaction.elapsed >= settings.fireTime {
+                    action.markerPending = false
+                    walker.sidearmAction = action
+                    walker.sidearmRounds = max(0, (walker.sidearmRounds ?? settings.capacity) - 1)
+                    let heading = atan2(Double(offset.x), Double(offset.y))
+                    walker.heading = heading
+                    shots.append(.init(officer: walker.id, feet: walker.feet, heading: heading, target: target))
+                }
+                guard reaction.elapsed >= reaction.duration else { continue }
+                if action.reloading { walker.sidearmRounds = settings.capacity }
+                else { loopTime = settings.loopStart }
+                endSidearmAction(&walker)
+            }
+            guard walker.reaction == nil else { continue }
+            let reload = walker.sidearmRounds == 0
+            let clip = reload ? settings.reloadClip : settings.fireClip
+            let duration = reload ? settings.reloadDuration : settings.loopEnd
+            walker.heading = atan2(Double(offset.x), Double(offset.y))
+            walker.pursuitRoute = nil
+            walker.walkingVelocity = .zero
+            walker.sidearmAction = .init(clip: clip, reloading: reload, markerPending: !reload)
+            walker.reaction = .init(clip: clip, duration: duration, elapsed: reload ? 0 : loopTime,
+                                    startedAt: time, holdsPose: true)
+        }
+        return shots
+    }
+
+    private func endSidearmAction(_ walker: inout Walker) {
+        guard let action = walker.sidearmAction else { return }
+        if walker.reaction?.clip == action.clip { walker.reaction = nil }
+        walker.sidearmAction = nil
     }
 
     private func policeCanSee(_ point: SIMD3<Double>, loaded: (Int) -> Bool,

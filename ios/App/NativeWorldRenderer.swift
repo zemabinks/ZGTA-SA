@@ -750,6 +750,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         guard seconds > 0, seconds <= 0.5 else { return }
         offlineWorldClock?.advance(by: seconds)
         installedPopulationSeconds += seconds
+        installedPoliceShots.advance(seconds: seconds, aimState: armedForPoliceResponse && offlineWantedLevel == 1)
     }
     func setWeather(_ id: Int) {
         guard (0..<23).contains(id) else { return }
@@ -2187,11 +2188,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         try completeInstalledRestart(at: station.position, facing: -station.headingDegrees * .pi / 180)
     }
 
+    private var armedForPoliceResponse: Bool {
+        guard let use = footWeaponDefinitions[equippedWeapon]?.use else { return false }
+        return use == "gun" || use == "launch" || use == "throw"
+    }
+
     private func advanceOfflineNightsticks(_ civilians: NativeInstalledCivilianPopulation) {
-        let held = footWeaponDefinitions[equippedWeapon]?.use
-        let carriesFirearm = held == "gun" || held == "launch" || held == "throw"
         let target: NativeMeleeTargeting.Candidate?
-        if !carriesFirearm, installedWalkGrounded, let pedestrian = localTrafficPedestrian() {
+        if !armedForPoliceResponse, installedWalkGrounded, let pedestrian = localTrafficPedestrian() {
             target = .init(id: "offline-player", feet: SIMD3<Float>(pedestrian.feet), heading: actorHeading, crouching: crouching)
         } else {
             target = nil
@@ -2230,6 +2234,105 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 animator.flinch(["hitFront", "hitR", "hitBack", "hitL"][side], stun: true)
             }
         }
+    }
+
+    private let installedPoliceShots = NativeLocalShots()
+
+    private func policeSidearmProfile(_ row: NativeISOWeaponModels.Firearm, model: Int)
+        -> NativeInstalledCivilianPopulation.PoliceSidearm? {
+        guard row.targetRange > 0, row.damage > 0,
+              let name = pedModels[String(model)], let library = installedActors[name]?.source.library,
+              let clips = row.animationClips(duration: library.duration(of:)),
+              let fire = clips["fire"], let reload = clips["reload"],
+              let reloadDuration = library.duration(of: reload), reloadDuration > 0 else { return nil }
+        let times = SIMD3<Double>(row.loopFrames) / 30
+        return .init(fireClip: fire, loopStart: times.x, fireTime: times.z, loopEnd: times.y,
+                     reloadClip: reload, reloadDuration: max(reloadDuration, row.originalReloadDelay),
+                     capacity: row.capacity, targetRange: min(row.range, row.targetRange))
+    }
+
+    private func advanceOfflineSidearms(_ civilians: NativeInstalledCivilianPopulation) {
+        let weapon = 22
+        let row = installedSection?.installedFirearms[weapon]?.first { $0.skill == 3 && $0.animationGroup == "colt_cop" }
+        let target: NativeMeleeTargeting.Candidate?
+        if armedForPoliceResponse, let pedestrian = localTrafficPedestrian(), row != nil, heldWeaponMeshReady(weapon) {
+            target = .init(id: "offline-player", feet: SIMD3<Float>(pedestrian.feet), heading: actorHeading, crouching: crouching)
+        } else { target = nil }
+        let shots = civilians.advancePoliceSidearms(at: installedPopulationSeconds, target: target, profile: { [self] model in
+            guard let row else { return nil }
+            return policeSidearmProfile(row, model: model)
+        }, visible: hasClearShot)
+        guard let row else { return }
+        for shot in shots where health > 0 {
+            guard let officer = civilians.walkers.first(where: { $0.id == shot.officer }),
+                  let name = pedModels[String(officer.model)], let avatar = installedActors[name],
+                  let clip = row.animationClips(duration: avatar.source.library.duration(of:))?["fire"] else { continue }
+            let actor = avatar.gpu.actor
+            let blend = NativeSkeletalBlend(clip: clip, time: Double(row.loopFrames.z) / 30, weight: 1, zeroSide: true)
+            let pose = actor.originalPose(blends: [blend], library: avatar.source.library)
+            let feet = SIMD3<Float>(shot.feet)
+            let heldPose = NativeWeaponMuzzle.Pose(weapon: weapon, feet: feet,
+                actorToWorld: Self.translation(feet) * Self.rotationZ(-Float(shot.heading)),
+                rightHand: actor.transform(bone: NativeWeaponAttachment.rightHandBone, in: pose), leftHand: nil)
+            let definition = NativeWeaponMuzzle.Definition(weapon: weapon, skill: row.skill, offset: row.offset,
+                                                          twin: false, kind: row.fireKind, range: row.range)
+            guard let muzzle = NativeWeaponMuzzle.sample(weapon: weapon, left: false, feet: feet, definition: definition, pose: heldPose),
+                  muzzle.posed, hasClearShot(from: muzzle.safetyOrigin, to: muzzle.origin) else { continue }
+            resolveOfflinePoliceShot(shot, row: row, muzzle: muzzle, shooter: name, civilians: civilians)
+        }
+    }
+
+    private func resolveOfflinePoliceShot(_ shot: NativeInstalledCivilianPopulation.SidearmShot,
+                                         row: NativeISOWeaponModels.Firearm, muzzle: NativeWeaponMuzzle.Sample,
+                                         shooter: String, civilians: NativeInstalledCivilianPopulation) {
+        let origin = SIMD3<Double>(muzzle.origin)
+        let target = SIMD3<Double>(shot.target.feet) + SIMD3(0, 0, shot.target.crouching ? 0.75 : 1.2)
+        let aim = target - origin
+        guard simd_length_squared(aim) > 0.0001 else { return }
+        let direction = simd_normalize(aim)
+        let input = NativeLocalShots.Input(weapon: row.id, range: Double(row.range), pellets: 1,
+            accuracy: row.accuracy, damage: Double(row.damage), feet: shot.feet, heading: shot.heading,
+            crouched: false, camera: origin, forward: direction, up: SIMD3(0, 0, 1), verticalFov: 0, aspect: 1,
+            muzzle: origin, hipOrigin: nil, scoped: false, hip: false, milliseconds: installedPopulationSeconds * 1000)
+        var excluded = ambientBodies?.colliders ?? []
+        if let queries = character?.queries { excluded.formUnion([queries.walker, queries.probe]) }
+        var people: [NativeLocalShots.Person] = [.init(id: shot.target.id, feet: SIMD3<Double>(shot.target.feet),
+            heading: Double(shot.target.heading), crouched: shot.target.crouching)]
+        for walker in civilians.walkers where walker.id != shot.officer && walker.health > 0 && !walker.isDown {
+            people.append(.init(id: "offline-civilian/" + String(walker.id), feet: walker.feet,
+                                heading: walker.heading, crouched: false))
+        }
+        guard let bullet = installedPoliceShots.fire(input, people: people, world: { [self] ray in
+            switch worldRay(from: SIMD3<Float>(ray.origin), direction: SIMD3<Float>(ray.direction), distance: Float(ray.range),
+                            groups: 0xffff0083, excluding: excluded) {
+            case .clear: return .clear
+            case .hit(let contact): return .hit(Double(contact.distance))
+            case .unavailable(let distance): return .unavailable(Double(distance))
+            }
+        })?.pellets.first else { return }
+        let identity = "offline-civilian/" + String(shot.officer)
+        weaponFlashes.fire(identity: identity, weapon: row.id, left: false, twin: false,
+                           at: weaponFlashTime, model: shooter, ready: weaponFlashReady(row.id))
+        ordinaryShotEffects.particles = particleEffects
+        ordinaryShotEffects.eye = SIMD3<Double>(audioEar)
+        ordinaryShotEffects.shot(bullet.event, gunsmoke: true)
+        ordinaryShotEffects.casing(weapon: row.id, at: origin, direction: direction)
+        onSpatialWeaponShot?(row.id, origin)
+        guard let hit = bullet.target else { return }
+        let damage = Double(row.damage)
+        if hit.id != shot.target.id {
+            let prefix = "offline-civilian/"
+            guard hit.id.hasPrefix(prefix), let id = UInt64(hit.id.dropFirst(prefix.count)),
+                  let walker = civilians.walkers.first(where: { $0.id == id }),
+                  let model = pedModels[String(walker.model)], let avatar = installedActors[model] else { return }
+            _ = civilians.receiveDamage(id: id, from: shot.feet, damage: damage, at: installedPopulationSeconds,
+                                         duration: avatar.source.library.duration(of:))
+            return
+        }
+        if let onLocalDamage { onLocalDamage(damage, row.id) }
+        else { health = max(0, health - Int(damage.rounded(.up))); onLocalHealth?(health) }
+        let impact = NativeOriginalWorldVitals.Hit(damage: damage, weapon: row.id, point: origin, piece: hit.piece)
+        receiveHit(.init(original: impact, result: .init(), health: health, wasAlive: true))
     }
 
     func enableInstalledUnarmedMelee() {
@@ -6421,7 +6524,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 guard let name = pedModels[String(id)] else { return nil }
                 return installedActors[name]?.source.library.duration(of: clip)
             })
-            if installedOffline { advanceOfflineNightsticks(civilians) }
+            if installedOffline, active {
+                advanceOfflineSidearms(civilians)
+                advanceOfflineNightsticks(civilians)
+            }
             if ambientBodies == nil, let world = groundVehicle?.world {
                 ambientBodies = NativeAmbientPedestrianBodies(world: world)
             }
@@ -9463,7 +9569,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 }
                 let arresting = civilians.arrestingOfficer == walker.id && walker.reaction?.holdsPose == true
                 let heldWeapon: Int
-                if arresting { heldWeapon = 22 }
+                if arresting || walker.hasSidearmVisible { heldWeapon = 22 }
                 else { heldWeapon = walker.nightstickStrike != nil ? 3 : 0 }
                 appendPed(name, SIMD3<Float>(walker.feet), Float(walker.heading), 0, appearance.walk, walker.animationTime, heldWeapon,
                           pose: appearance.pose, original: true, identity: identity,

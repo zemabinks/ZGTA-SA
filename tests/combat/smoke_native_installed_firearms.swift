@@ -217,6 +217,9 @@ if CommandLine.arguments.count > 1 {
     require(binder.footWeaponDefinitions[38]!.flags?["heavy"] == true, "Original heavy locomotion gate")
     require(binder.footWeaponDefinitions[38]!.forbidsOriginalCrouch, "Original minigun crouch restriction")
     require(!binder.footWeaponDefinitions[22]!.forbidsOriginalCrouch, "Original pistol crouch capability")
+    let policePistol = owned[22]!.first { $0.skill == 3 }!
+    require(policePistol.targetRange == 30 && policePistol.range == 35 && policePistol.capacity == 17,
+            "Original police pistol range and magazine are preserved")
     var streamMarkers: [Int:Int] = [:]
     for id in [37,41,42] {
         require(owned[id]!.first { $0.skill == 1 }!.originalReloadDelay == 0.4,

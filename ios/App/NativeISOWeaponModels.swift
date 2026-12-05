@@ -67,6 +67,7 @@ enum NativeISOWeaponModels {
             return rows.filter { $0.skill < 3 && $0.requiredStat <= stat }.max { $0.skill < $1.skill } ?? standard
         }
         let range: Float
+        let targetRange: Float
         let offset: SIMD3<Float>
         let capacity: Int
         let damage: Float
@@ -450,6 +451,7 @@ enum NativeISOWeaponModels {
             guard fields.count >= 26, let skill = Int(fields[14]), (0...3).contains(skill),
                   let requiredStat = Int(fields[15]), (0...Int(UInt16.max)).contains(requiredStat),
                   let slot = Int(fields[7]), (1..<13).contains(slot),
+                  let targetRange = Float(fields[3]), (0...500).contains(targetRange),
                   let range = Float(fields[4]), (1...500).contains(range),
                   let capacity = Int(fields[9]), (1...9_999).contains(capacity),
                   let damage = Float(fields[10]), (0...1_000).contains(damage),
@@ -477,7 +479,7 @@ enum NativeISOWeaponModels {
             guard reloadDelay <= 60 else { throw invalid }
             let name = fields[1].split(separator: "_").map { $0.capitalized }.joined(separator: " ")
             rows[id, default: []].append(.init(id: id, name: name, model: model, animationGroup: String(fields[8]), slot: slot, skill: skill, requiredStat: requiredStat, range: range,
-                                               offset: SIMD3(x, y, z), capacity: capacity, damage: damage, accuracy: accuracy,
+                                               targetRange: targetRange, offset: SIMD3(x, y, z), capacity: capacity, damage: damage, accuracy: accuracy,
                                                loopFrames: SIMD3(start, end, fire), crouchFrames: SIMD3(crouchStart, crouchEnd, crouchFire),
                                                breakoutFrame: breakout, moveSpeed: moveSpeed, flags: flags,
                                                fireKind: expectedKind, originalReloadDelay: reloadDelay))
