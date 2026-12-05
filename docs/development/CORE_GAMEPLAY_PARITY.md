@@ -303,6 +303,22 @@ after boarding. Live server damage continues through the server.
 
 [Vehicle bullet impact reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Weapon.cpp)
 
+Offline gunfire can also hit the seated driver of resident road traffic. The
+posed body and vehicle mesh are evaluated together, with opaque metal
+shielding the driver. Chassis, tyre and driver damage remain separate for
+mixed pellet hits. Incapacitated drivers lose driving control while their
+physical cars retain momentum. Wounded civilians can brake, use a clear
+seat-side exit and flee with their remaining health. A hit on a seated officer
+reports the offence through the offline wanted system. Host checks covered
+opaque and transparent surfaces, current actor identity, the Rapier handoff
+and health carried into the pedestrian simulation.
+On iPhone 12 Pro, a normal scoped shot in build 527 hit a seated civilian
+through the windshield after an earlier chassis hit. The same vehicle kept
+its 852 chassis health while the driver went from 100 health to zero. This
+phone run exercised a stopped road vehicle. The moving handoff and a wounded
+driver's retreat have host coverage. Direct retail timing and an on-device
+moving-driver hit remain open.
+
 A subsequent physical build-425 control trial reproduced crouching surviving a
 Sprint request. The original PlayerControlDucked task clears duck on that input,
 even when another restriction prevents sprinting. The fixed foot simulation now

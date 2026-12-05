@@ -532,6 +532,18 @@ import simd
         escape.enterArea(0, at: 0)
         let doorway = SIMD3<Double>(34, 0.6, 1000)
         let danger = SIMD3<Double>(29, 0.6, 1000)
+        let reported = try population("cop")
+        reported.enterArea(0, at: 0)
+        reported.reportSeatedDriverShot(generation: 17, officer: true, from: danger, at: 0, loaded: { _ in true },
+                                         visible: { _, _ in false })
+        let score = reported.wantedScore
+        precondition(score > 0, "A seated officer hit should be reported immediately")
+        reported.reportSeatedDriverShot(generation: 17, officer: true, from: danger, at: 0.1, loaded: { _ in true },
+                                         visible: { _, _ in false })
+        precondition(reported.wantedScore == score, "One road driver should not report the same offence again")
+        reported.reportSeatedDriverShot(generation: 18, officer: true, from: danger, at: 0.2, loaded: { _ in true },
+                                         visible: { _, _ in false })
+        precondition(reported.wantedScore > score, "A different road driver should retain a distinct offence")
         precondition(escape.adoptEscapedDriver(model: 37, feet: doorway, heading: .pi / 2, danger: danger, at: 0, ground: { _ in nil }) == nil,
                      "Missing verified geometry must leave the driver with the vehicle")
         precondition(escape.adoptEscapedDriver(model: 37, feet: doorway, heading: .pi / 2, danger: danger, at: 0,
