@@ -3751,8 +3751,11 @@ down because the ground probe reached the lower surface before the capsule
 cleared the curb edge. The physics step now lets the trailing footprint
 support the pedestrian for that part of the horizontal stride. The actor
 can descend once the capsule fits on the lower surface. The Rapier test
-checks curb ascent, descent, step length, and overhead blocking at 15, 30,
-60 and 120 Hz.
+checks curb ascent, straight and diagonal descent, step length, and overhead
+blocking at 15, 30, 60 and 120 Hz. The diagonal case checks support under the
+side of the capsule as it clears the curb. In the iPhone rerun with the
+first descent fix, the same officer crossed the road and climbed the
+opposite sidewalk, closing from 23.6 metres to the 1.4 metre stopping distance.
 
 Offline occupants now use the installed `ped/car_crawloutrhs` clip when the
 selected car exit requires a crawl. The player can request the exit, and a

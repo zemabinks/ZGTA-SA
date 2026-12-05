@@ -285,10 +285,18 @@ final class NativePedestrianVehicleContact {
         let travel = SIMD3(destination.x - feet.x, destination.y - feet.y, 0)
         let distance = simd_length(travel)
         guard source == nil, ordinary.supported, (0.025...0.3).contains(feet.z - ordinary.feet.z),
-              distance > 0.0001,
-              let edge = placement(destination - travel * (radius / distance)), edge.supported,
-              abs(edge.feet.z - feet.z) <= 0.025 else { return nil }
+              distance > 0.0001 else { return nil }
         let supportedFeet = SIMD3(destination.x, destination.y, feet.z)
-        return fits(supportedFeet) ? .init(feet: supportedFeet) : nil
+        guard fits(supportedFeet) else { return nil }
+        let back = -travel / distance
+        let side = SIMD3(-back.y, back.x, 0)
+        // A diagonal crossing can leave the curb under the side of the
+        // capsule even after the point directly behind it has lost support.
+        let rim = [back, side, -side, simd_normalize(back + side), simd_normalize(back - side)]
+        let stillOnCurb = rim.contains { direction in
+            guard let edge = placement(destination + direction * radius), edge.supported else { return false }
+            return abs(edge.feet.z - feet.z) <= 0.025
+        }
+        return stillOnCurb ? .init(feet: supportedFeet) : nil
     }
 }
