@@ -52,6 +52,94 @@ import simd
         try check(Drivers.chooseDriver(from: groups, available: [:]) == nil, "Missing driver model pages cannot introduce a fallback character")
     }
 
+    static func pursuitRoads() throws -> NativeOriginalPathGraph {
+        let points = [SIMD2(38, 100), SIMD2(58, 100), SIMD2(80, 100), SIMD2(100, 100),
+                      SIMD2(117, 100), SIMD2(80, 118), SIMD2(103, 118)]
+        let adjacencies = [[1], [2], [3, 5], [4], [], [6], []]
+        let edges = adjacencies.reduce(0) { $0 + $1.count }
+        let navis = 20 + points.count * 28
+        let addresses = navis + edges * 14
+        let packed = addresses + (edges + 192) * 4
+        let lengths = packed + edges * 2
+        var data = Data(count: lengths + (edges + 192) * 2)
+        func put16(_ offset: Int, _ value: Int) {
+            data.replaceSubrange(offset..<offset + 2, with: bytes([UInt16(truncatingIfNeeded: value)]))
+        }
+        func put32(_ offset: Int, _ value: Int) {
+            data.replaceSubrange(offset..<offset + 4, with: bytes([UInt32(value)]))
+        }
+        for (index, count) in [points.count, points.count, 0, edges, edges].enumerated() {
+            put32(index * 4, count)
+        }
+        var edge = 0
+        for (index, point) in points.enumerated() {
+            let node = 20 + index * 28
+            put16(node + 8, point.x * 8)
+            put16(node + 10, point.y * 8)
+            put16(node + 16, edge)
+            put16(node + 18, 36)
+            put16(node + 20, index)
+            put32(node + 24, adjacencies[index].count)
+            for destination in adjacencies[index] {
+                let navi = navis + edge * 14
+                put16(navi + 4, 36)
+                put16(navi + 6, destination)
+                data[navi + 8] = points[destination].x == point.x ? 0 : 100
+                data[navi + 9] = points[destination].y == point.y ? 0 : 100
+                put32(navi + 10, 1 << 11)
+                put16(addresses + edge * 4, 36)
+                put16(addresses + edge * 4 + 2, destination)
+                put16(packed + edge * 2, 36 << 10 | edge)
+                data[lengths + edge] = 20
+                edge += 1
+            }
+        }
+        return try .init(areas: [.init(data: data, expectedArea: 36)])
+    }
+
+    static func checkRoadPursuit() throws {
+        typealias Drivers = NativeInstalledTrafficPopulation
+        let roads = try pursuitRoads()
+        let tables = try JSONDecoder().decode(NativeOriginalPopulationTables.self, from: Data("""
+            {"pedestrianGroups":[],"vehicleGroups":[],"cycleRows":[],"zones":[],"mapZones":[
+              {"key":"CITY","minimum":[0,0,-10],"maximum":[500,500,10],"populationType":0,"level":1}
+            ]}
+            """.utf8))
+        let viewer = SIMD3<Double>(100, 100, 0)
+        let suspect = SIMD3<Double>(103, 118, 0)
+        let dispatch = Drivers.Pursuit(lastSeen: suspect, level: 2)
+        for hz in [15, 30, 60, 120] {
+            let population = Drivers(graph: roads, tables: tables, models: ["copcarla": 596], driverModels: ["lapd1": 280])
+            func tick(_ time: Double, pursuit: Drivers.Pursuit? = dispatch, ready: Bool = true,
+                      displaced: Int = 0, obstacles: [SIMD3<Double>] = []) -> [NativeAmbientTrafficScene.Frame] {
+                population.advance(at: time, near: viewer, hour: 12, weekend: false, active: true,
+                    obstacles: obstacles, pedestrians: [], pursuit: pursuit, displacedPolice: displaced,
+                    policeReady: { _, _ in ready }, length: { _ in 4 },
+                    ground: { $0 }, ray: { origin, _ in origin.z })
+            }
+            try check(tick(0, pursuit: nil).isEmpty, "A session without a dispatch cannot create a police car")
+            try check(tick(0.1, displaced: 1).isEmpty, "A physically displaced patrol still occupies the wanted-level quota")
+            try check(tick(2.7, obstacles: [SIMD3(48, 100, 0)]).isEmpty, "A unit cannot spawn on an occupied road")
+            try check(tick(5.3, ready: false).isEmpty && population.cars.count == 1,
+                      "A dispatched car must wait for both installed meshes before appearing")
+            var north: NativeAmbientTrafficScene.Frame?
+            for frame in 1...(13 * hz) {
+                let result = tick(5.3 + Double(frame) / Double(hz), obstacles: [suspect])
+                if let unit = result.first, unit.body.position.y > 112 {
+                    north = unit
+                    break
+                }
+            }
+            guard let unit = north else { throw NSError(domain: "Police failed to follow the connected turn toward the observation", code: hz) }
+            try check(unit.police && unit.identity.model == 596 && unit.driverSkin == 280,
+                      "Road pursuit lost its regional vehicle and driver pairing")
+            try check(population.cars.count == 1 && population.collisionRoute(id: unit.identity.id, generation: unit.generation)?.police == true,
+                      "The street unit and physics handoff must share its one pursuit role")
+            try check(population.collisionRoute(id: unit.identity.id, generation: unit.generation + 1) == nil,
+                      "A stale traffic frame cannot acquire the pursuit")
+        }
+    }
+
     static func checkCollisionRecovery() throws {
         typealias Drivers = NativeInstalledTrafficPopulation
         typealias Link = NativeOriginalPathGraph.VehicleLink
@@ -157,6 +245,7 @@ import simd
         #if !HISTORICAL_TRAFFIC_SCENE
         try checkPedestrianBraking()
         try checkInstalledDriverSelection()
+        try checkRoadPursuit()
         try checkCollisionRecovery()
         try check(result[0].driverSkin == nil, "A hosted traffic row must not acquire an offline driver")
         #endif

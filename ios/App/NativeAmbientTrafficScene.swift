@@ -15,6 +15,7 @@ final class NativeAmbientTrafficScene {
         var braking=false
         var velocity=SIMD3<Double>.zero
         var driverSkin: Int?
+        var police = false
         var code:String{"\(identity.model).\(identity.first).\(identity.second).0."}
     }
     private struct Pending {let event:Wire.Event,now:Double,received:Double}
@@ -125,11 +126,18 @@ final class NativeAmbientTrafficScene {
 /// Local drivers use the installed road graph and population tables. The
 /// existing presentation and chassis owners consume the resulting poses.
 final class NativeInstalledTrafficPopulation {
+    struct Pursuit {
+        let lastSeen: SIMD3<Double>
+        let level: Int
+        var vehicleLimit: Int { level < 2 ? 0 : level == 2 ? 1 : 2 }
+    }
+
     struct Car {
         let id: UInt16
         let generation: UInt64
         let model: UInt16
         let driverSkin: Int?
+        var police = false
         var link: NativeOriginalPathGraph.VehicleLink
         var distance: Double
         var position: SIMD3<Double>
@@ -137,13 +145,24 @@ final class NativeInstalledTrafficPopulation {
         var speed = 0.0
         var stoppedFor = 0.0
         var presentation = NativeAmbientTrafficPresentation()
+        var junction = Junction()
     }
 
     struct CollisionRoute {
         var link: NativeOriginalPathGraph.VehicleLink
+        let police: Bool
+        fileprivate var junction = Junction()
         fileprivate var steadyTime = 0.0
         fileprivate var nextSearch = 0.0
-        init(link: NativeOriginalPathGraph.VehicleLink) { self.link = link }
+        init(link: NativeOriginalPathGraph.VehicleLink, police: Bool = false) {
+            self.link = link
+            self.police = police
+        }
+    }
+
+    struct Junction {
+        var next: NativeOriginalPathGraph.VehicleLink?
+        var refresh = 0.0
     }
 
     struct RoadControls {
@@ -158,13 +177,14 @@ final class NativeInstalledTrafficPopulation {
     private var serial: UInt64 = 0
     private var lastTime: Double?
     private var nextAdmission = 0.0
+    private var nextDispatch = 0.0
     private var frame = 0
     private(set) var cars: [Car] = []
     static let displacedVehiclePrefix = "zgta-displaced-traffic/"
 
     func collisionRoute(id: UInt16, generation: UInt64) -> CollisionRoute? {
         cars.first { $0.id == id && $0.generation == generation && $0.driverSkin != nil }
-            .map { CollisionRoute(link: $0.link) }
+            .map { CollisionRoute(link: $0.link, police: $0.police) }
     }
 
     /// Only the car that produced the frame can relinquish its road route.
@@ -200,29 +220,43 @@ final class NativeInstalledTrafficPopulation {
     }
 
     func advance(at time: Double, near viewer: SIMD3<Double>, hour: Double, weekend: Bool,
-                 active: Bool, obstacles: [SIMD3<Double>], pedestrians: [SIMD3<Double>], length: (UInt16) -> Double?,
+                 active: Bool, obstacles: [SIMD3<Double>], pedestrians: [SIMD3<Double>],
+                 pursuit: Pursuit? = nil, displacedPolice: Int = 0,
+                 policeReady: (UInt16, Int) -> Bool = { _, _ in true }, length: (UInt16) -> Double?,
                  ground: (SIMD3<Double>) -> SIMD3<Double>?,
                  ray: @escaping NativeAmbientTrafficPresentation.DownRay) -> [NativeAmbientTrafficScene.Frame] {
         defer { lastTime = active ? time : nil }
         guard active, time.isFinite else { return [] }
         let delta = min(0.075, max(0, time - (lastTime ?? time)))
         frame = frame == Int.max ? 0 : frame + 1
-        cars.removeAll { simd_distance_squared($0.position, viewer) > 100 * 100 || $0.stoppedFor > 12 }
+        cars.removeAll {
+            let range = simd_distance_squared($0.position, viewer)
+            return range > 100 * 100 || ($0.stoppedFor > 12 && (!$0.police || range > 25 * 25))
+        }
         if time >= nextAdmission {
             nextAdmission = time + 1.8
             admit(near: viewer, hour: hour, weekend: weekend, ground: ground)
+        }
+        if let pursuit, time >= nextDispatch {
+            nextDispatch = time + 2.5
+            if cars.lazy.filter(\.police).count + displacedPolice < pursuit.vehicleLimit {
+                admitPolice(near: viewer, lastSeen: pursuit.lastSeen, occupied: obstacles + pedestrians, ground: ground)
+            }
         }
         let traffic = cars.map { ($0.id, $0.position) }
         var visible: [NativeAmbientTrafficScene.Frame] = []
         for index in cars.indices {
             var car = cars[index]
-            guard let length = length(car.model), length.isFinite, length > 0 else {
+            guard let length = length(car.model), length.isFinite, length > 0,
+                  !car.police || car.driverSkin.map({ policeReady(car.model, $0) }) == true else {
                 cars[index].stoppedFor += delta
                 continue
             }
             let forward = car.link.direction
             let remaining = car.link.length - car.distance
-            let next = remaining < 14 ? continuation(after: car.link, ground: ground) : nil
+            let suspect = car.police ? pursuit?.lastSeen : nil
+            let next = remaining < 14 ? continuation(after: car.link, toward: suspect, time: time,
+                                                     junction: &car.junction, ground: ground) : nil
             var available = remaining + (next?.length ?? 0)
             let redDistance = car.link.distanceToRedLight(at: time, travelled: car.distance, vehicleLength: length)
                 ?? next?.distanceToRedLight(at: time, travelled: 0, vehicleLength: length).map { remaining + $0 }
@@ -231,7 +265,7 @@ final class NativeInstalledTrafficPopulation {
             available = min(available, Self.clearance(aheadOf: car.position, along: forward, points: nearby, gap: length))
             let pedestrianClearance = Self.clearance(aheadOf: car.position, along: forward,
                                                      points: pedestrians, gap: length * 0.5 + 0.85)
-            let limit = car.link.highway ? 17.0 : 9.0
+            let limit = Self.roadLimit(highway: car.link.highway, pursuing: suspect != nil)
             let step = Self.travel(speed: car.speed, delta: delta, limit: limit, laneClearance: available,
                                    pedestrianClearance: pedestrianClearance)
             let advance = step.distance
@@ -248,6 +282,7 @@ final class NativeInstalledTrafficPopulation {
             }
             let raw = segment.start + (segment.end - segment.start) * (ending / segment.length)
             if let floor = ground(raw) {
+                if segment.to != car.link.to { car.junction = .init() }
                 car.link = segment
                 car.distance = ending
                 car.position = floor
@@ -264,7 +299,8 @@ final class NativeInstalledTrafficPopulation {
                 visible.append(.init(identity: .init(id: car.id, model: car.model, first: 0, second: 0),
                     generation: car.generation, body: body, speed: car.speed, health: 1000,
                     flags: 0, crewCount: nil, deadSeats: 0, plate: nil, braking: braking,
-                    velocity: SIMD3(car.direction.x * car.speed, car.direction.y * car.speed, 0), driverSkin: car.driverSkin))
+                    velocity: SIMD3(car.direction.x * car.speed, car.direction.y * car.speed, 0),
+                    driverSkin: car.driverSkin, police: car.police))
             }
             cars[index] = car
         }
@@ -298,6 +334,11 @@ final class NativeInstalledTrafficPopulation {
         min(limit, sqrt(max(0, clearance - 0.25) * 7))
     }
 
+    private static func roadLimit(highway: Bool, pursuing: Bool) -> Double {
+        if pursuing { return highway ? 23 : 15 }
+        return highway ? 17 : 9
+    }
+
     static func reachableCollisionLink(from candidates: [NativeOriginalPathGraph.VehicleLink], position: SIMD3<Double>,
                                        forward: SIMD2<Double>, prior: SIMD2<Double>, length: Double,
                                        ground: (SIMD3<Double>) -> SIMD3<Double>?,
@@ -327,6 +368,7 @@ final class NativeInstalledTrafficPopulation {
     /// existing lane and feed steering and pedals to the live vehicle solver.
     func collisionControls(route: inout CollisionRoute, position: SIMD3<Double>, forward: SIMD2<Double>,
                            speed: Double, stable: Bool, time: Double, delta: Double, length: Double,
+                           pursuit: Pursuit? = nil,
                            ground: (SIMD3<Double>) -> SIMD3<Double>?,
                            clearance: (SIMD2<Double>, Double) -> Double) -> RoadControls? {
         let hold = RoadControls(steer: 0, pedals: SIMD2(0, 0.75))
@@ -340,8 +382,11 @@ final class NativeInstalledTrafficPopulation {
         }
         var link = route.link
         var progress = along(link)
-        if progress >= link.length, let next = continuation(after: link, ground: ground) {
+        let suspect = route.police ? pursuit?.lastSeen : nil
+        if progress >= link.length, let next = continuation(after: link, toward: suspect, time: time,
+                                                             junction: &route.junction, ground: ground) {
             route.link = next
+            route.junction = .init()
             link = next
             progress = along(link)
         }
@@ -354,13 +399,15 @@ final class NativeInstalledTrafficPopulation {
                 position: position, forward: forward, prior: link.direction, length: length,
                 ground: ground, clearance: clearance) {
                 route.link = alternative
+                route.junction = .init()
             }
         }
         guard simd_distance_squared(projection, position) < 8 * 8 else { recoverNearby(); return hold }
 
         let remaining = link.length - travelled
         let look = min(12, max(5, abs(speed) * 0.65 + 4))
-        let next = remaining < 14 ? continuation(after: link, ground: ground) : nil
+        let next = remaining < 14 ? continuation(after: link, toward: suspect, time: time,
+                                                 junction: &route.junction, ground: ground) : nil
         let target: SIMD3<Double>
         if look > remaining, let next {
             target = next.start + (next.end - next.start) * min(1, (look - remaining) / next.length)
@@ -377,7 +424,7 @@ final class NativeInstalledTrafficPopulation {
         let stop = link.distanceToRedLight(at: time, travelled: travelled, vehicleLength: length)
             ?? next?.distanceToRedLight(at: time, travelled: 0, vehicleLength: length).map { remaining + $0 }
         if let stop { available = min(available, stop) }
-        let limit = (link.highway ? 17.0 : 9.0) * max(0.32, cos(headingError))
+        let limit = Self.roadLimit(highway: link.highway, pursuing: suspect != nil) * max(0.32, cos(headingError))
         let wanted = Self.targetSpeed(limit: limit, clearance: min(available, clearance(forward, length)))
         guard wanted > 0.08 else { return hold }
         let error = wanted - speed
@@ -387,7 +434,15 @@ final class NativeInstalledTrafficPopulation {
     }
 
     private func continuation(after link: NativeOriginalPathGraph.VehicleLink,
+                              toward suspect: SIMD3<Double>?, time: Double, junction: inout Junction,
                               ground: (SIMD3<Double>) -> SIMD3<Double>?) -> NativeOriginalPathGraph.VehicleLink? {
+        if let suspect {
+            if time >= junction.refresh {
+                let next = Self.pursuitTurn(after: link, toward: suspect, outgoing: graph.vehicleLinks(from:), ground: ground)
+                junction = .init(next: next, refresh: time + 0.6)
+            }
+            return junction.next
+        }
         let forward = link.direction
         let next = graph.vehicleLinks(from: link.to).filter {
             $0.to != link.from && simd_dot($0.direction, forward) > 0.5 &&
@@ -399,11 +454,88 @@ final class NativeInstalledTrafficPopulation {
                      signal: next.signal, highway: next.highway)
     }
 
+    /// Explore a short window of directed links to avoid committing to the
+    /// closest dead end. The first turn still needs a supported road surface.
+    static func pursuitTurn(after link: NativeOriginalPathGraph.VehicleLink, toward suspect: SIMD3<Double>,
+                            outgoing: (NativeOriginalPathGraph.Address) -> [NativeOriginalPathGraph.VehicleLink],
+                            ground: (SIMD3<Double>) -> SIMD3<Double>?) -> NativeOriginalPathGraph.VehicleLink? {
+        typealias Link = NativeOriginalPathGraph.VehicleLink
+        struct Branch {
+            let first: Link
+            let tail: Link
+            let travelled: Double
+            let visited: Set<NativeOriginalPathGraph.Address>
+        }
+        func joins(after previous: Link) -> [Link] {
+            outgoing(previous.to).filter {
+                $0.from == previous.to && $0.to != previous.from && simd_dot(previous.direction, $0.direction) > -0.5 &&
+                    simd_distance_squared($0.start, previous.end) <= 5.5 * 5.5 &&
+                    simd_distance_squared($0.end, previous.end) >= 3 * 3
+            }
+        }
+        var frontier = joins(after: link).compactMap { next -> Branch? in
+            let entry = link.end + (next.end - link.end) * min(0.5, 6 / next.length)
+            guard ground(link.end) != nil, ground(entry) != nil else { return nil }
+            let joined = Link(from: next.from, to: next.to, start: link.end, end: next.end,
+                              signal: next.signal, highway: next.highway)
+            return Branch(first: joined, tail: next, travelled: 0, visited: [link.from, link.to, next.to])
+        }
+        func score(_ branch: Branch) -> Double {
+            let offset = suspect - branch.tail.start
+            let along = simd_dot(SIMD2(offset.x, offset.y), branch.tail.direction)
+            let ratio = min(1, max(0, along / branch.tail.length))
+            let nearest = branch.tail.start + (branch.tail.end - branch.tail.start) * ratio
+            return simd_distance(suspect, nearest) + (branch.travelled + ratio * branch.tail.length) * 0.18
+        }
+        var best: Branch?
+        for _ in 0..<3 {
+            let candidates = frontier.sorted { score($0) < score($1) }.prefix(8)
+            if let candidate = candidates.first, best.map({ score(candidate) < score($0) }) ?? true {
+                best = candidate
+            }
+            frontier = candidates.flatMap { branch in
+                joins(after: branch.tail).filter { !branch.visited.contains($0.to) }.map {
+                    Branch(first: branch.first, tail: $0, travelled: branch.travelled + branch.tail.length,
+                           visited: branch.visited.union([$0.to]))
+                }
+            }
+        }
+        return best?.first
+    }
+
+    private func admitPolice(near viewer: SIMD3<Double>, lastSeen: SIMD3<Double>, occupied: [SIMD3<Double>],
+                             ground: (SIMD3<Double>) -> SIMD3<Double>?) {
+        let city = tables.mapZones.first { $0.contains(SIMD3<Float>(lastSeen)) }?.level
+        let names: (car: String, driver: String)
+        switch city {
+        case 1: names = ("copcarla", "lapd1")
+        case 2: names = ("copcarsf", "sfpd1")
+        case 3: names = ("copcarvg", "lvpd1")
+        default: names = ("copcarru", "csher")
+        }
+        guard let model = models[names.car], let driver = driverModels[names.driver] else { return }
+        let lanes = graph.vehicleLinks(near: viewer, range: 34...76)
+        for link in lanes {
+            let middle = (link.start + link.end) * 0.5
+            let distance = simd_distance_squared(middle, lastSeen)
+            guard simd_distance_squared(link.end, lastSeen) < distance,
+                  cars.allSatisfy({ simd_distance_squared($0.position, middle) >= 10 * 10 }),
+                  occupied.allSatisfy({ simd_distance_squared($0, middle) >= 10 * 10 }),
+                  let feet = ground(middle), ground(link.end) != nil else { continue }
+            serial &+= 1
+            let id = UInt16(truncatingIfNeeded: serial)
+            guard !cars.contains(where: { $0.id == id }) else { return }
+            cars.append(.init(id: id, generation: serial, model: model, driverSkin: driver, police: true,
+                              link: link, distance: link.length * 0.5, position: feet, direction: link.direction))
+            return
+        }
+    }
+
     private func admit(near viewer: SIMD3<Double>, hour: Double, weekend: Bool,
                        ground: (SIMD3<Double>) -> SIMD3<Double>?) {
         let focus = SIMD3<Float>(viewer)
         guard let cycle = tables.cycle(at: focus, hour: hour, weekend: weekend),
-              cars.count < min(4, Int(cycle[1]) * Int(cycle[5]) / 100) else { return }
+              cars.lazy.filter({ !$0.police }).count < min(4, Int(cycle[1]) * Int(cycle[5]) / 100) else { return }
         let rows = tables.civilianVehicleGroups(at: focus, hour: hour, weekend: weekend).compactMap { group -> ([UInt16], Int)? in
             let available = group.models.compactMap { models[$0] }
             return available.isEmpty ? nil : (available, Int(group.weight))

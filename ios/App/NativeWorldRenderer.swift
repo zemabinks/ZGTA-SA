@@ -1374,6 +1374,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let skin: Int
         let vehicleModel: String
         let leavesAfterBlast: Bool
+        let police: Bool
         var playback: NativeRiderPlayback?
         var previousPose: NativeSkeletalActor.Pose?
         var capturedPose: NativeSkeletalActor.Pose?
@@ -1383,11 +1384,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         var exitSide: Int?
         var dead = false
 
-        init(generation: UInt64, skin: Int, vehicleModel: String, leavesAfterBlast: Bool) {
+        init(generation: UInt64, skin: Int, vehicleModel: String, leavesAfterBlast: Bool, police: Bool) {
             self.generation = generation
             self.skin = skin
             self.vehicleModel = vehicleModel
             self.leavesAfterBlast = leavesAfterBlast
+            self.police = police
         }
     }
     private var installedTrafficDrivers: [String: InstalledTrafficDriver] = [:]
@@ -1482,6 +1484,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private(set) var installedRoadVehiclesEncoded = 0
     private(set) var installedTrafficTrace = ""
     private(set) var isolatedMovingTraffic: [String] = []
+    private(set) var isolatedRoadPursuit: [String] = []
     private(set) var isolatedTrafficBlast = ""
     private(set) var isolatedTrafficCollision = ""
     private(set) var isolatedOfflineTrafficDriverDraws: Set<String> = []
@@ -1954,6 +1957,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             if let occupant=registeredTrafficDrivers[vehicle.id],!occupant.finished{candidates.append(occupant.skin)}
         }
         if installedOffline {
+            candidates += (installedTrafficPopulation?.cars ?? []).compactMap { $0.police ? $0.driverSkin : nil }
             candidates += installedTrafficDrivers.keys.sorted().compactMap { installedTrafficDrivers[$0]?.skin }
         }
         if let civilianDemand { candidates += civilianDemand.nearby }
@@ -2147,6 +2151,31 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     var offlineWantedLevel: Int { installedOffline ? installedCivilianPopulation?.wantedLevel ?? 0 : 0 }
+
+    private var installedRoadPursuit: NativeInstalledTrafficPopulation.Pursuit? {
+        guard installedOffline, installedGameplayArea == 0, health > 0,
+              let civilians = installedCivilianPopulation, let target = civilians.roadPursuitObservation else { return nil }
+        return .init(lastSeen: target, level: civilians.wantedLevel)
+    }
+
+    private func roadPoliceSeeing(_ suspect: SIMD3<Double>) -> SIMD3<Double>? {
+        guard installedRoadPursuit != nil else { return nil }
+        let mounted = presentedAmbientTraffic.compactMap { frame -> (SIMD3<Double>, Set<UInt64>)? in
+            guard frame.police else { return nil }
+            let hull = ambientTrafficBodies?.colliderIDs(id: frame.identity.id, generation: frame.generation) ?? []
+            return (frame.body.position, hull)
+        }
+        let displaced = installedTrafficDrivers.compactMap { id, driver -> (SIMD3<Double>, Set<UInt64>)? in
+            guard driver.police, !driver.dead, driver.exitSide == nil, let groundVehicle,
+                  let body = groundVehicle.otherVehicle(id), body.health > 0, body.burning != true else { return nil }
+            return (SIMD3<Double>(body.position), groundVehicle.shotVehicleColliders(id: id))
+        }
+        return (mounted + displaced).filter { point, hull in
+            abs(point.z - suspect.z) < 8 && simd_distance_squared(point, suspect) <= 52 * 52
+                && hasClearShot(from: SIMD3<Float>(point) + SIMD3(0, 0, 1.15),
+                                to: SIMD3<Float>(suspect) + SIMD3(0, 0, 1), excluding: hull)
+        }.min { simd_distance_squared($0.0, suspect) < simd_distance_squared($1.0, suspect) }?.0
+    }
 
     private var arrestStation: NativeOriginalZoneInitialization.RestartPoint?
     private var attemptedArrestDuringKnockdown = false
@@ -3257,7 +3286,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             if let queries = self.character?.queries { excluded.formUnion([queries.walker, queries.probe]) }
             let controls = population.collisionControls(route: &route, position: SIMD3<Double>(point),
                 forward: heading, speed: speed, stable: stable, time: self.installedPopulationSeconds,
-                delta: delta, length: length, ground: { part in
+                delta: delta, length: length, pursuit: self.installedRoadPursuit, ground: { part in
                     ground.support(near: SIMD3<Float>(part), above: 0.9, below: 1.6, excluding: excluded,
                                    requiresDrivingSurface: true).map { SIMD3<Double>($0) }
                 }, clearance: { direction, length in
@@ -3322,7 +3351,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         trafficOccupantSeats.removeAll { $0.id == trafficID && $0.generation == generation }
         if let skin = frame.driverSkin {
             let rider = InstalledTrafficDriver(generation: generation, skin: skin, vehicleModel: String(frame.identity.model),
-                                               leavesAfterBlast: leavesAfterBlast)
+                                               leavesAfterBlast: leavesAfterBlast, police: frame.police)
             rider.previousPose = trafficRiderOwners["c\(trafficID).0"]?.heldOutput?.pose
             installedTrafficDrivers[id] = rider
         }
@@ -5434,8 +5463,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     func hasClearShot(from start: SIMD3<Float>, to finish: SIMD3<Float>) -> Bool {
+        hasClearShot(from: start, to: finish, excluding: [])
+    }
+
+    private func hasClearShot(from start: SIMD3<Float>, to finish: SIMD3<Float>, excluding hull: Set<UInt64>) -> Bool {
         guard let vehicle=groundVehicle else { return false }
         var excluded=driving ? vehicle.chassisColliders:Set<UInt64>()
+        excluded.formUnion(hull)
         // Candidate geometry owns actor hits; this query checks intervening
         // world/vehicle cover. An NPC must not occlude its own torso endpoint.
         excluded.formUnion(ambientBodies?.colliders ?? [])
@@ -6660,6 +6694,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     }.map { .init(feet: SIMD3<Double>($0.feet), supported: $0.supported) }
                 }
             }, policeSuspect: suspect, policeVehicleDoor: offlineVehicleArrestAccess.map { SIMD3<Double>($0.feet) },
+               policeRoadObserver: suspect.flatMap(roadPoliceSeeing),
                policeModelLoaded: installedCivilianModelLoaded, policeSight: hasClearShot,
                gravity: groundVehicle?.world.verticalGravityAcceleration ?? 20, walkSpeed: { [self] id in
                 guard let name = pedModels[String(id)], let actor = installedActors[name]?.source else { return nil }
@@ -7095,7 +7130,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             presentedAmbientTraffic = population.advance(at: installedOffline ? installedPopulationSeconds : time,
                 near: SIMD3<Double>(position),
                 hour: Double(gameHour), weekend: gameWeekend, active: active, obstacles: obstacles,
-                pedestrians: pedestrians, length: { model in
+                pedestrians: pedestrians, pursuit: installedRoadPursuit,
+                displacedPolice: installedTrafficDrivers.values.lazy.filter { $0.police && !$0.dead && $0.exitSide == nil }.count,
+                policeReady: { model, skin in
+                    riderDefinitions?.models[String(model)] != nil && installedCivilianModelLoaded(skin)
+                }, length: { model in
                     section.roadCars[String(model)]?.physics?.length
                 }, ground: { point in
                     ground.support(near: SIMD3<Float>(point), above: 0.9, below: 1.6, excluding: excluded,
@@ -9538,6 +9577,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedRoadVehiclesEncoded = 0
         installedTrafficTrace = ""
         isolatedMovingTraffic.removeAll(keepingCapacity: true)
+        isolatedRoadPursuit.removeAll(keepingCapacity: true)
         legacyCustomSkinsEncoded.removeAll(keepingCapacity: true)
         installedHeldWeaponsEncoded.removeAll(keepingCapacity: true)
         pedAtlasDemand.removeAll(keepingCapacity:true)
@@ -10206,6 +10246,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         isolatedMovingTraffic.append(String(format: "%llu,%.3f,%.3f,%.3f,%u,%.3f,%.3f,%.3f",
                             traffic.generation, point.x, point.y, point.z, traffic.identity.model,
                             traffic.speed, traffic.velocity.x, traffic.velocity.y))
+                        if traffic.police, installedRoadPursuit != nil {
+                            isolatedRoadPursuit.append(String(format: "%llu,%u,%.3f,%.3f,%.3f,%.3f",
+                                traffic.generation, traffic.identity.model, point.x, point.y, point.z, traffic.speed))
+                        }
                         if traffic.speed > 0.5, installedTrafficTrace.isEmpty {
                             installedTrafficTrace = String(format: "%llu,%d,%.3f,%.3f", traffic.generation,
                                                            Int(traffic.identity.model), position.x, position.y)

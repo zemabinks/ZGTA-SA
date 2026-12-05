@@ -397,6 +397,7 @@ final class NativeInstalledCivilianPopulation {
     private(set) var walkers: [Walker] = []
     private var wanted = NativeOfflineWanted()
     var wantedLevel: Int { wanted.level }
+    var roadPursuitObservation: SIMD3<Double>? { wantedLevel >= 2 ? lastKnownSuspect : nil }
     private(set) var arrestingOfficer: UInt64?
     private static let arrestClip = "ped/arrestgun"
     private var arrestActionClip: String?
@@ -706,21 +707,23 @@ final class NativeInstalledCivilianPopulation {
         if witnessed { lastKnownSuspect = point }
     }
 
-    private func updatePolice(at time: Double, suspect: SIMD3<Double>?, vehicleDoor: SIMD3<Double>?, loaded: (Int) -> Bool,
+    private func updatePolice(at time: Double, suspect: SIMD3<Double>?, vehicleDoor: SIMD3<Double>?,
+                              roadObserver: SIMD3<Double>?, loaded: (Int) -> Bool,
                               visible: (SIMD3<Float>, SIMD3<Float>) -> Bool) {
         guard let suspect else { return }
         let previousLevel = wantedLevel
-        let nearby = activeArea == 0 && walkers.contains {
+        let roadOfficerNearby = roadObserver.map { simd_distance_squared($0, suspect) <= 18 * 18 } ?? false
+        let nearby = activeArea == 0 && (roadOfficerNearby || walkers.contains {
             isPolice($0) && $0.health > 0 && !$0.isDown && !$0.burning && loaded($0.model) &&
                 simd_distance_squared($0.feet, suspect) <= 18 * 18
-        }
+        })
         wanted.advance(to: time, policeNearby: nearby, sheltered: activeArea != 0)
         if previousLevel > 0, wantedLevel == 0 { lastKnownSuspect = nil }
         guard wantedLevel > 0, time >= nextPoliceScan else { return }
         nextPoliceScan = time + 0.1
         if activeArea == 0, let vehicleDoor, policeCanSee(vehicleDoor, loaded: loaded, visible: visible) {
             lastKnownSuspect = vehicleDoor
-        } else if activeArea == 0, policeCanSee(suspect, loaded: loaded, visible: visible) {
+        } else if activeArea == 0, roadObserver != nil || policeCanSee(suspect, loaded: loaded, visible: visible) {
             lastKnownSuspect = suspect
         }
     }
@@ -874,6 +877,7 @@ final class NativeInstalledCivilianPopulation {
               active: Bool, ground: (SIMD3<Double>) -> SIMD3<Double>?, displaced: Displacement? = nil,
               policeSuspect: SIMD3<Double>? = nil,
               policeVehicleDoor: SIMD3<Double>? = nil,
+              policeRoadObserver: SIMD3<Double>? = nil,
               policeModelLoaded: (Int) -> Bool = { _ in false },
               policeSight: (SIMD3<Float>, SIMD3<Float>) -> Bool = { _, _ in false },
               gravity: Double = 20,
@@ -892,7 +896,8 @@ final class NativeInstalledCivilianPopulation {
             simd_distance_squared($0.feet, focus) > 85 * 85 ||
                 ($0.diedAt.map { time - $0 >= 12 } ?? false)
         }
-        updatePolice(at: time, suspect: policeSuspect, vehicleDoor: policeVehicleDoor, loaded: policeModelLoaded, visible: policeSight)
+        updatePolice(at: time, suspect: policeSuspect, vehicleDoor: policeVehicleDoor, roadObserver: policeRoadObserver,
+                     loaded: policeModelLoaded, visible: policeSight)
         if time >= nextAdmission {
             nextAdmission = time + 1.5
             admit(at: focus, hour: hour, weekend: weekend, area: area, withPolice: policeSuspect != nil,

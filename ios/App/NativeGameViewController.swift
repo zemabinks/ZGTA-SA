@@ -3774,6 +3774,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     if !renderer.isolatedMovingTraffic.isEmpty {
                         renderer.view.accessibilityValue? += " movingTraffic=\(renderer.isolatedMovingTraffic.joined(separator: "|"))"
                     }
+                    if !renderer.isolatedRoadPursuit.isEmpty {
+                        renderer.view.accessibilityValue? += " roadPursuit=\(renderer.isolatedRoadPursuit.joined(separator: "|"))"
+                    }
                     if !renderer.isolatedTrafficBlast.isEmpty {
                         renderer.view.accessibilityValue? += " trafficBlast=\(renderer.isolatedTrafficBlast)"
                     }
