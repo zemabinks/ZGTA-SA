@@ -605,7 +605,7 @@ final class NativeGroundVehicle {
         guard let train = definition.trainConfiguration else { return true }
         return tracks != nil && train.carriages.allSatisfy { definitions[String($0)]?.trainConfiguration != nil }
     }
-    func exitPosition(wanted:SIMD3<Float>?,seat:SIMD3<Double>?,side:Int,requireClearance:Bool,animatedExit:Bool=false,
+    func exitPosition(wanted:SIMD3<Float>?,seat:SIMD3<Double>?,side:Int,requireClearance:Bool,animatedExit:Bool=false,occupiedDoorOnly:Bool=false,
                       below:(SIMD3<Double>,Double)throws->Double?,
                       along:(SIMD3<Double>,SIMD3<Double>,Double)throws->Double?,
                       fits:(SIMD3<Double>,Double,UInt64)throws->Bool) throws -> SIMD3<Float>? {
@@ -614,7 +614,7 @@ final class NativeGroundVehicle {
         let feet=try NativeVehicleExitPlanner.place(geometry:geometry,
             pose:.init(position:SIMD3<Double>(state.position),rotation:simd_quatd(ix:Double(q.imag.x),iy:Double(q.imag.y),iz:Double(q.imag.z),r:Double(q.real))),
             seat:seat,side:side,wanted:wanted.map{SIMD3<Double>(SwiftRapierWorld.gtaToRapier($0))},
-            requireClearance:requireClearance,animatedExit:animatedExit,below:below,along:along,fits:{try fits($0,$1,rigid)})
+            requireClearance:requireClearance,animatedExit:animatedExit,occupiedDoorOnly:occupiedDoorOnly,below:below,along:along,fits:{try fits($0,$1,rigid)})
         return SwiftRapierWorld.rapierToGTA(SIMD3<Float>(feet))
     }
     func modelOrigin(_ model: String) -> Float? { definitions[model].map { Float($0.configuration.origin) } }
@@ -1119,7 +1119,7 @@ enum NativeVehicleExitPlanner {
     private struct Candidate {var start:V,direction:V}
     /// Streamed queries throw for missing geometry. Server-directed exits can
     /// also require a clear capsule before using any candidate near the vehicle.
-    static func place(geometry g:Geometry,pose:Pose,seat:V?,side:Int,wanted:V?,aboard:Bool=false,requireClearance:Bool=false,animatedExit:Bool=false,
+    static func place(geometry g:Geometry,pose:Pose,seat:V?,side:Int,wanted:V?,aboard:Bool=false,requireClearance:Bool=false,animatedExit:Bool=false,occupiedDoorOnly:Bool=false,
                       below:(V,Double)throws->Double?,along:(V,V,Double)throws->Double?,
                       fits:(V,Double)throws->Bool) throws -> V {
         func rotate(_ value:V,_ q:simd_quatd)->V {
@@ -1200,16 +1200,15 @@ enum NativeVehicleExitPlanner {
             }
             return nil
         }
+        // A door animation takes precedence over a wider spot farther away.
+        // A voluntary exit can require this route before and after the clip.
+        if (animatedExit || occupiedDoorOnly), !airborne, horizontal(sides[0]),
+           let feet = try search(0, false, using: [(sides[0], near)]) { return feet }
+        if occupiedDoorOnly { throw QueryError.noClearance }
         if let feet=try standingAboard(){return feet}
         if airborne {
             if let feet=try search(0.2,true,using:routes) ?? search(0,true,using:routes) ?? aboveDoor(){return feet}
         } else {
-            // A completed door animation should keep the player beside that door
-            // if the standard capsule fits. Preserve the wider search as a fallback.
-            if animatedExit, horizontal(sides[0]) {
-                let sameDoor = [(sides[0], near)]
-                if let feet = try search(0.2, false, using: sameDoor) ?? search(0, false, using: sameDoor) { return feet }
-            }
             if let feet=try search(0.2,false,using:routes) ?? search(0,false,using:routes) ?? aboveDoor() ?? search(0,true,using:routes){return feet}
         }
         if requireClearance { throw QueryError.noClearance }

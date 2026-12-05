@@ -6021,17 +6021,42 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     /// Keep ownership while the public get-out/door-close queue plays. Forced
     /// exits may still call exitVehicle directly (death/teleport/disconnect).
-    @discardableResult func beginVehicleExit(onStart:(()->Void)?=nil,onReady:@escaping()->Void)->Bool {
+    @discardableResult func beginVehicleExit(onStart:(()->Void)?=nil,onBlocked:(()->Void)?=nil,onReady:@escaping()->Void)->Bool {
         if driving, let state = ownRiderPlayback?.state, state == .leaving || state == .stood { return true }
         guard driving,pendingVehicleExit==nil,pendingExitPlacement==nil,let playback=ownRiderPlayback,playback.inside else{return pendingVehicleExit != nil || pendingExitPlacement != nil}
         let seats=riderDefinitions?.models[activeVehicleModel]?.seats
         let part=seats.flatMap{$0.indices.contains(passengerSeat ?? 0) ? $0[passengerSeat ?? 0].door:nil}
         let leaveOpen=isPassenger ? Self.sharedDoorOpen(part,damage:passengerFrame?.vehicle.damage ?? "") : part.map{groundVehicle?.damageController?.state.isOpen($0) ?? false} ?? false
+        let side = ownRiderExitSide
+        let doorTarget: SIMD3<Float>?
+        if installedOffline, !isPassenger, vehicleKind == "car", abs(drivingSpeed) < 1,
+           let vehicle = nativeVehicleTransform, vehicle.columns.2.z > 0.75 {
+            doorTarget = playback.doorExitFeet(side: side, model: vehicle)
+        } else {
+            doorTarget = nil
+        }
+        if let doorTarget {
+            guard case .ready(.some) = resolveVehicleExit(wanted: doorTarget, side: side, occupiedDoorOnly: true) else {
+                onBlocked?()
+                return true
+            }
+        }
         if usesInstalledGameplay, let seated = playback.simulationFrame(in: .inside) { captureInstalledExitPose(seated) }
         guard startLocalExitPlayback(playback, leaveOpen: leaveOpen) else { return true }
         let serial=vehicleExitSerial
         pendingVehicleExit = { [weak self,weak playback] in
             guard let self,let playback,self.vehicleExitSerial==serial,self.driving,self.ownRiderPlayback === playback else{return}
+            if let doorTarget {
+                guard case .ready(let feet?) = self.resolveVehicleExit(wanted: self.ownRiderFeet?.position ?? doorTarget,
+                                                                      side: side, occupiedDoorOnly: true) else {
+                    playback.sit()
+                    self.advanceDriverBoarding(delta: 0)
+                    self.ownRiderFeet = nil
+                    onBlocked?()
+                    return
+                }
+                self.ownRiderFeet = (feet, self.ownRiderFeet?.heading ?? self.actorHeading)
+            }
             onReady()
         }
         ownRiderFeet=nil
@@ -6092,7 +6117,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             retry()
         }
     }
-    private func resolveVehicleExit(wanted:SIMD3<Float>?,requireClearance:Bool=false,side:Int?=nil,animatedExit:Bool=false,
+    private func resolveVehicleExit(wanted:SIMD3<Float>?,requireClearance:Bool=false,side:Int?=nil,animatedExit:Bool=false,occupiedDoorOnly:Bool=false,
                                     traffic: (id: String, model: String, seat: SIMD3<Double>, side: Int)? = nil)->NativeVehicleExitPlanner.Placement {
         guard let groundVehicle,(traffic != nil || groundVehicle.active || isPassenger),let character else {
             return traffic == nil ? .ready(wanted) : .unavailable
@@ -6122,7 +6147,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     requireClearance:requireClearance,animatedExit:animatedExit,below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,fits:fits)
             } else {
                 feet=try groundVehicle.exitPosition(wanted:wanted,seat:seat,side:side ?? ownRiderExitSide,
-                    requireClearance:requireClearance,animatedExit:animatedExit,below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,fits:fits)
+                    requireClearance:requireClearance,animatedExit:animatedExit,occupiedDoorOnly:occupiedDoorOnly,below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,fits:fits)
             }
             guard let feet else{return .unavailable}
             return .ready(feet)

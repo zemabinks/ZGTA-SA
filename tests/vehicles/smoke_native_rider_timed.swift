@@ -343,7 +343,7 @@ import Darwin
         try near(driver.sample.pose.time,0,"new local driver cannot consume precreation time")
         try check(local.driverBoardingFeet == local.entryOrigin, "first driver sync stays at original foot position")
         let foot = SIMD3<Float>(12,19,4)
-        local.ownRiderFeet = .init(position:foot)
+        local.ownRiderFeet = (foot, 0)
         try check(local.driverBoardingFeet == foot, "driver entry follows the animated feet")
         local.controllingRCVehicle=true
         try check(local.driverBoardingFeet == nil, "remote-controlled vehicles have no boarding ped")
@@ -366,7 +366,7 @@ import Darwin
             installed.advancePassengerForTest(0)
             try check(installed.passengerBoardingFeet == installed.entryOrigin && installed.boardingFacing == installed.entryFacing,
                       "Passenger entry lost its initial on-foot pose before any draw")
-            installed.ownRiderFeet = .init(position:foot, heading:-0.8)
+            installed.ownRiderFeet = (foot, -0.8)
             try check(installed.boardingFacing == -0.8, "An animated pedestrian used the vehicle facing")
             for tick in 1...(rate * 8) {
                 installed.now = Double(tick) / Double(rate)
@@ -377,7 +377,7 @@ import Darwin
             var began = 0, finished = 0
             try check(installed.beginVehicleExit(onStart:{began+=1},onReady:{finished+=1}), "Seated passenger could not leave")
             try check(installed.exitCaptureCount == 1, "Exit lost the previous seated pose while Metal was skipped")
-            if rate >= 60 { installed.installedFeetForTest = .init(position:foot, heading:1.75) }
+            if rate >= 60 { installed.installedFeetForTest = (foot, 1.75) }
             var queued = 0
             for _ in 0..<(rate * 8) {
                 installed.advancePassengerForTest(1 / Double(rate))
@@ -450,6 +450,37 @@ import Darwin
         try near(delta(cleared.2),0,"literal multiplayer reset clears pose history")
         try near(cleared.1,0,"existing shared clock reset preserved")
         try check(local.remoteServerTimeOffsetMilliseconds==nil,"existing server clock reset preserved")
+    }
+
+    static func blockedDoorOwnershipChecks() throws {
+        let owner = RendererCarrier(), playback = try F.playback(F.fixture(F.authored))
+        owner.installedOffline = true
+        owner.usesInstalledGameplay = true
+        owner.nativeVehicleTransform = matrix_identity_float4x4
+        owner.ownRiderPlayback = playback
+        playback.sit()
+        var begins = 0, releases = 0, blocks = 0
+        let start = { begins += 1 }, ready = { releases += 1 }, blocked = { blocks += 1 }
+        func requestExit() -> Bool { owner.beginVehicleExit(onStart: start, onBlocked: blocked, onReady: ready) }
+        func completeAnimation() throws {
+            for _ in 0..<90 { playback.advanceSimulation(delta: 1.0 / 60, input: .init()) }
+            try check(owner.checkInstalledExitForTest(), "Animation did not reach placement")
+            DispatchQueue.main.flush()
+        }
+        try check(requestExit() && blocks == 1 && begins == 0 && playback.inside,
+                  "A blocked door started the exit before its clearance check")
+        owner.exitGround = SIMD3(-1.5, 0, 0)
+        try check(requestExit() && begins == 1, "The cleared door did not start its animation")
+        owner.exitGround = nil
+        try completeAnimation()
+        try check(blocks == 2 && releases == 0 && playback.inside && owner.ownRiderFeet == nil,
+                  "A newly blocked door released the seat instead of restoring it")
+        let landing = SIMD3<Float>(-1.6, 0.1, 0)
+        owner.exitGround = landing
+        try check(requestExit() && begins == 2, "A retried exit did not start")
+        try completeAnimation()
+        try check(releases == 1 && owner.ownRiderFeet?.position == landing && blocks == 2,
+                  "The validated door landing did not reach the foot handoff")
     }
 
     static func groundedCrawlOwnershipChecks() throws {
@@ -625,7 +656,7 @@ import Darwin
     static func main() {
         do {
             try clockChecks();try exactSingleCallChecks();try wrapperChecks();try rejectedChecks()
-            try rateChecks();try rendererOwnershipChecks();try groundedCrawlOwnershipChecks();try remoteChecks();try remoteExitPlacementChecks();try queuedExitOwnershipChecks()
+            try rateChecks();try rendererOwnershipChecks();try blockedDoorOwnershipChecks();try groundedCrawlOwnershipChecks();try remoteChecks();try remoteExitPlacementChecks();try queuedExitOwnershipChecks()
             let result:[String:Any]=["status":"PASS","checks":checks,"fixtureChecks":F.checks,
                 "authoredRateWitnesses":negativeWitnesses,
                 "literalHistoricalWitnesses":historicalExecuted ? negativeWitnesses:[],"actualPlaybackAndCLP1":true,

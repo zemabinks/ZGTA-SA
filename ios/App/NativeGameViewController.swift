@@ -3040,6 +3040,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             if [1,3,5,6].contains(renderer.riderWireAction) {status.text="ENTERING VEHICLE";return}
             var announced = false
             if renderer.beginVehicleExit(onStart: { announced = self.network.beginLegacyVehicleExit(car.id) },
+                                         onBlocked: { [weak self] in self?.status.text = "NO ROOM TO EXIT AT THIS DOOR" },
                                          onReady: { [weak self] in self?.completeVehicleExit(notifyLegacyExit: !announced) }) {return}
             completeVehicleExit();return
         }

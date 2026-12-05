@@ -179,7 +179,7 @@ final class RendererCarrier {
     var remoteServerTimeOffsetMilliseconds:Double?=1
     var driving=true,pendingVehicleExit:(()->Void)?,pendingExitPlacement:(()->Void)?
     var vehicleExitSerial:UInt64=0,currentVehicleID:String?="same-id"
-    struct Feet { let position: SIMD3<Float>; var heading: Float = 0 }
+    typealias Feet = (position: SIMD3<Float>, heading: Float)
     var ownRiderPlayback:NativeRiderPlayback?,ownRiderFeet:Feet?,ownRiderSide = -1
     var entryOrigin = SIMD3<Float>(10,20,5), entryStarted: Double = 0, controllingRCVehicle = false
     var usesInstalledGameplay = false
@@ -188,8 +188,9 @@ final class RendererCarrier {
     var exitGround: SIMD3<Float>?
     var crawlClear = true
     enum ExitPlacement {case ready(SIMD3<Float>?),unavailable}
-    func resolveVehicleExit(wanted:SIMD3<Float>?,requireClearance:Bool,side:Int?=nil)->ExitPlacement {
-        requireClearance ? .ready(exitGround) : .unavailable
+    func resolveVehicleExit(wanted:SIMD3<Float>?,requireClearance:Bool=false,side:Int?=nil,occupiedDoorOnly:Bool=false)->ExitPlacement {
+        if occupiedDoorOnly { return exitGround.map { .ready($0) } ?? .unavailable }
+        return requireClearance ? .ready(exitGround) : .unavailable
     }
     func supportedCrawlLanding(_ feet:SIMD3<Float>)->SIMD3<Float>? { feet }
     func crawlExitPathClear(from:SIMD3<Float>,to:SIMD3<Float>,excluding:Set<UInt64>=[])->Bool { crawlClear }
@@ -197,7 +198,7 @@ final class RendererCarrier {
     var exitCaptureCount=0
     func captureInstalledExitPose(_ frame:NativeRiderPlayback.Frame){exitCaptureCount+=1}
     func installedExitFeet(_ frame:NativeRiderPlayback.Frame)->Feet?{installedFeetForTest}
-    var entryFacing: Float = 0, health = 100
+    var entryFacing: Float = 0, actorHeading: Float = 0, health = 100
     var skeletalLibrary: NativeSkeletalAnimationLibrary?
     func advanceDriverBoarding(delta: Double) {}
     func cancelOfflineVehicleCapture() {}

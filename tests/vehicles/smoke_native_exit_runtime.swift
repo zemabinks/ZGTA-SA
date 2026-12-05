@@ -122,9 +122,9 @@ for side in [-1, 1] {
     let seat = riders.models["411"]!.seats[side == -1 ? 0 : 1].position.map(SIMD3<Double>.init)
     let door = transform * SIMD4<Float>(Float(side) * 1.65, 0, 0, 1)
     let wanted = SIMD3(door.x, door.y, 0)
-    func place(animated: Bool, sealed: Bool) throws -> Float {
+    func place(animated: Bool, sealed: Bool, occupiedDoorOnly: Bool = false) throws -> Float {
         let feet = try vehicle.exitPosition(wanted: wanted, seat: seat, side: side,
-                                           requireClearance: true, animatedExit: animated,
+                                           requireClearance: true, animatedExit: animated, occupiedDoorOnly: occupiedDoorOnly,
                                            below: { point, limit in (0...limit).contains(point.y) ? point.y : nil },
                                            along: { _, _, _ in nil },
                                            fits: { point, widening, _ in
@@ -139,6 +139,34 @@ for side in [-1, 1] {
     check(generic < -0.9, "The wide generic candidate should select the open side")
     check(animated > 0.9, "The animated exit crossed the car despite a safe gap beside its door")
     check(blocked < -0.9, "The animated exit did not recover from a fully blocked door")
+    let strict = try place(animated: false, sealed: false, occupiedDoorOnly: true)
+    check(strict > 0.9, "The occupied door skipped a narrow but walkable gap")
+    do {
+        _ = try place(animated: false, sealed: true, occupiedDoorOnly: true)
+        check(false, "A strictly blocked exit still selected the opposite door")
+    } catch NativeVehicleExitPlanner.QueryError.noClearance {
+        check(true, "A clear opposite door does not permit a blocked occupied door exit")
+    }
+}
+do {
+    let app = try instance("411")
+    let vehicle = app.groundVehicle!, world = vehicle.world
+    let transform = vehicle.modelTransform
+    guard case .ready(let open?) = app.resolve(wanted: nil, occupiedDoorOnly: true) else {
+        fatalError("The stock driver door should open onto clear ground")
+    }
+    let centre = transform * SIMD4<Float>(-2.8, 0, 0, 1)
+    let wall = world.addBox(halfExtents: SIMD3(1.4, 3, 5),
+                            position: SwiftRapierWorld.gtaToRapier(SIMD3(centre.x, centre.y, 1)))!
+    world.setColliderGroups(wall, collision: 131071, solver: 0xffffffff)
+    if case .unavailable = app.resolve(wanted: open, occupiedDoorOnly: true) {} else {
+        check(false, "The selected exit crossed a real wall or picked a different door")
+    }
+    guard case .ready(let fallback?) = app.resolve(wanted: open) else { fatalError("Missing unrestricted fallback") }
+    check((transform.inverse * SIMD4(fallback, 1)).x > 0.9, "Wall fixture did not leave the passenger side open")
+    _ = world.removeCollider(wall)
+    guard case .ready(let clear?) = app.resolve(wanted: open, occupiedDoorOnly: true) else { fatalError("The cleared door should reopen") }
+    check(simd_distance(clear, open) < 0.01, "Retry did not reuse the original driver door landing")
 }
 print("PASS actual native exit runtime: \(checks) checks; real Rapier walls/floors, ten models with/without rider metadata, normal/crash/wreck/water deferred exits, stale identities and capsule-cell edges")
 // A delayed normal exit can become a wreck before geometry arrives. Resolve

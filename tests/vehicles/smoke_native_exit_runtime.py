@@ -53,7 +53,9 @@ def main():
    world.raycast(origin:SwiftRapierWorld.gtaToRapier(p),direction:SwiftRapierWorld.gtaToRapier(way),distance:d,excludingColliders:excluding,groups:groups).map{onHit?($0);return .init(distance:$0.distance,normal:SwiftRapierWorld.rapierToGTA($0.normal))}
   }
  }
- func resolve(wanted:SIMD3<Float>?)->NativeVehicleExitPlanner.Placement{resolveVehicleExit(wanted:wanted)}
+ func resolve(wanted:SIMD3<Float>?,occupiedDoorOnly:Bool=false)->NativeVehicleExitPlanner.Placement {
+  resolveVehicleExit(wanted:wanted,occupiedDoorOnly:occupiedDoorOnly)
+ }
  func resolveTraffic(id: String, model: String, seat: SIMD3<Double>, side: Int) -> NativeVehicleExitPlanner.Placement {
   resolveVehicleExit(wanted: nil, requireClearance: true, traffic: (id, model, seat, side))
  }
