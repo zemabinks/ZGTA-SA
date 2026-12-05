@@ -28,11 +28,15 @@ def main():
     registered = method(controller, "    private var registeredCars:")
     starter = method(renderer, "    func makeInstalledParkedVehicles(")
     hide = method(renderer, "    func hideInstalledExteriorParking(") if "func hideInstalledExteriorParking(" in renderer else ""
+    parked_state = method(renderer, "    func installedParkedState(")
+    traffic = (ROOT / "ios/App/NativeAmbientTrafficScene.swift").read_text()
+    displaced_prefix = next(line for line in traffic.splitlines() if "static let displacedVehiclePrefix" in line)
     section = (ROOT / "ios/App/NativeInstalledWorldSection.swift").read_text()
     warmup = section[section.index("    private var parkingWarmup:"):section.index("    func parkedVehicleChoice(")]
     source = (ROOT / "tests/vehicles/smoke_offline_parking_areas.swift").read_text()
     for marker, value in [("WARMUP", warmup), ("START", setup), ("DOOR", transition), ("REFRESH", refresh),
-                          ("REGISTERED", registered), ("MAKE", starter), ("HIDE", hide)]:
+                          ("REGISTERED", registered), ("MAKE", starter), ("HIDE", hide),
+                          ("PARKED_STATE", parked_state), ("DISPLACED_PREFIX", displaced_prefix)]:
         source = source.replace("// " + marker + "\n", value + "\n")
     output = ROOT / "local-only/research/parking-areas"
     output.mkdir(parents=True, exist_ok=True)
