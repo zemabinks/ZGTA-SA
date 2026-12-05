@@ -3621,8 +3621,18 @@ and raised wanted from zero to two stars. A player-owned Molotov flame or
 flamethrower stream now retains its source after the affected pedestrian
 moves away. An injury from the initial impact and the ensuing fire counts
 once for the same actor. Host tests verified fatal burn attribution and
-preserved unrelated fire ownership at four update rates. Higher wanted
-levels, retail blast timing and moving traffic damage remain open.
+preserved unrelated fire ownership at four update rates. Build 520 reproduced
+an officer taking sustained damage from the Fire button and wanted rising
+from zero to two stars without any explosion. The regular save was restored.
+
+Wanted decay counts nearby living officers even while they are injured or
+burning. A nearby occupied police vehicle also pauses decay when visibility
+is blocked. Pursuit tracking still needs a sighting. The behavior reference
+checks police presence separately from sight, and the host regression verifies
+both cases. [Community wanted system research](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Wanted.cpp)
+
+Live higher wanted levels, direct retail comparison and moving traffic blast
+damage remain open.
 
 Offline grenades, tear gas, Molotovs and satchel charges draw the next item
 from reserve when the existing recovery timer finishes. Older saves with an

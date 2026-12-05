@@ -355,12 +355,12 @@ import simd
     static func explosiveWanted() throws {
         let player = SIMD3<Double>(20, 1, 1000)
         let blast = SIMD3<Float>(28, 1, 1000.9)
-        func population() throws -> NativeInstalledCivilianPopulation {
+        func population(officerPositions: [Double] = [24, 27, 30]) throws -> NativeInstalledCivilianPopulation {
             let value = try NativeInstalledCivilianPopulation(graph: graph(segments: [22, 38, 51]),
                 tables: tables(model: "missing", police: 0), models: ["lapd1": 280, "fixture": 7],
                 pedestrianTypes: [280: "COP", 7: "CIVMALE"])
             value.enterArea(0, at: 0)
-            for (index, x) in [24.0, 27.0, 30.0].enumerated() {
+            for (index, x) in officerPositions.enumerated() {
                 precondition(value.adoptPatrolDriver(generation: UInt64(index + 1), model: 280,
                     feet: SIMD3(x, 1, 1000), heading: 0, at: 0, ground: { $0 }) != nil)
             }
@@ -435,6 +435,31 @@ import simd
             }
         }
         print("PASS ground and stream ignition ownership, delayed lethal damage, no duplicate impact credit and no takeover of existing fire at 15/30/60/120 Hz")
+
+        let injured = try population(officerPositions: [24])
+        let unseen = try population(officerPositions: [45])
+        explode(injured, owner: player, time: 0) { _ in 15 }
+        explode(unseen, owner: player, time: 0) { _ in 15 }
+        injured.applyFireStream(weapon: 37, elapsed: 0.1, source: localOwner) { _ in true }
+        for tick in 0...180 {
+            let time = Double(tick) / 60
+            for scene in [injured, unseen] {
+                scene.step(time: time, focus: player, hour: 12, weekend: false, active: true, ground: { _ in nil },
+                    policeSuspect: player, roadPolice: .init(nearby: scene === unseen && time < 2),
+                    policeModelLoaded: { _ in true }, policeSight: { _, _ in false }, walkSpeed: { _ in 0 },
+                    runSpeed: { _ in 0 }, lookDuration: { _ in nil },
+                    hazardContact: { _ in .init(flame: false, gas: false, submerged: false) })
+            }
+            if tick == 105 {
+                precondition(injured.walkers[0].burning && injured.wantedScore == 180,
+                             "A nearby living officer must prevent decay while occupied by a fire reaction")
+                precondition(unseen.wantedScore == 180 && unseen.roadPursuitObservation == nil,
+                             "An occluded cruiser must prevent decay without giving away the player's position")
+            }
+        }
+        precondition(injured.wantedScore == 180 && unseen.wantedScore < 180,
+                     "Wanted decay should resume when the last nearby officer or cruiser leaves")
+        print("PASS nearby living officers and occluded cruisers stop decay without creating a sighting")
     }
 
     static func patrolHandoff() throws {

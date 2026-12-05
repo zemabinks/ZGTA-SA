@@ -95,6 +95,10 @@ final class NativeInstalledCivilianPopulation {
     static let playerAttackOwner = "offline-player"
     enum PlayerAttack { case weapon(Int), vehicle }
     private enum BurnDamage { case injury, fatal }
+    struct RoadPoliceContact {
+        var seesPlayer = false
+        var nearby = false
+    }
     struct VehicleImpact {
         let body: UInt64
         let speed: Double
@@ -767,13 +771,13 @@ final class NativeInstalledCivilianPopulation {
     }
 
     private func updatePolice(at time: Double, suspect: SIMD3<Double>?, vehicleDoor: SIMD3<Double>?,
-                              roadObserver: SIMD3<Double>?, loaded: (Int) -> Bool,
+                              roadPolice: RoadPoliceContact, loaded: (Int) -> Bool,
                               visible: (SIMD3<Float>, SIMD3<Float>) -> Bool) {
         guard let suspect else { return }
         let previousLevel = wantedLevel
-        let roadOfficerNearby = roadObserver.map { simd_distance_squared($0, suspect) <= 18 * 18 } ?? false
-        let nearby = activeArea == 0 && (roadOfficerNearby || walkers.contains {
-            canRespond($0) && $0.health > 0 && !$0.isDown && !$0.burning && loaded($0.model) &&
+        // A living officer can prevent decay while unable to fight or see the player.
+        let nearby = activeArea == 0 && (roadPolice.nearby || walkers.contains {
+            isPolice($0) && $0.health > 0 && loaded($0.model) &&
                 simd_distance_squared($0.feet, suspect) <= 18 * 18
         })
         wanted.advance(to: time, policeNearby: nearby, sheltered: activeArea != 0)
@@ -782,7 +786,7 @@ final class NativeInstalledCivilianPopulation {
         nextPoliceScan = time + 0.1
         if activeArea == 0, let vehicleDoor, policeCanSee(vehicleDoor, respondingOnly: true, loaded: loaded, visible: visible) {
             lastKnownSuspect = vehicleDoor
-        } else if activeArea == 0, roadObserver != nil || policeCanSee(suspect, respondingOnly: true, loaded: loaded, visible: visible) {
+        } else if activeArea == 0, roadPolice.seesPlayer || policeCanSee(suspect, respondingOnly: true, loaded: loaded, visible: visible) {
             lastKnownSuspect = suspect
         }
     }
@@ -972,7 +976,7 @@ final class NativeInstalledCivilianPopulation {
               active: Bool, ground: (SIMD3<Double>) -> SIMD3<Double>?, displaced: Displacement? = nil,
               policeSuspect: SIMD3<Double>? = nil,
               policeVehicleDoor: SIMD3<Double>? = nil,
-              policeRoadObserver: SIMD3<Double>? = nil,
+              roadPolice: RoadPoliceContact = .init(),
               policeModelLoaded: (Int) -> Bool = { _ in false },
               policeSight: (SIMD3<Float>, SIMD3<Float>) -> Bool = { _, _ in false },
               gravity: Double = 20,
@@ -991,7 +995,7 @@ final class NativeInstalledCivilianPopulation {
             simd_distance_squared($0.feet, focus) > 85 * 85 ||
                 ($0.diedAt.map { time - $0 >= 12 } ?? false)
         }
-        updatePolice(at: time, suspect: policeSuspect, vehicleDoor: policeVehicleDoor, roadObserver: policeRoadObserver,
+        updatePolice(at: time, suspect: policeSuspect, vehicleDoor: policeVehicleDoor, roadPolice: roadPolice,
                      loaded: policeModelLoaded, visible: policeSight)
         if time >= nextAdmission {
             nextAdmission = time + 1.5

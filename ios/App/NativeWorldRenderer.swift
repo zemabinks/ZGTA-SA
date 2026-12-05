@@ -2221,24 +2221,31 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
     }
 
-    private func roadPoliceSeeing(_ suspect: SIMD3<Double>) -> SIMD3<Double>? {
-        guard let pursuit = installedRoadPursuit else { return nil }
-        let mounted = presentedAmbientTraffic.compactMap { frame -> (SIMD3<Double>, Set<UInt64>)? in
-            guard frame.police, frame.flags & 2 != 0, pursuit.admits(model: frame.identity.model) else { return nil }
-            let hull = ambientTrafficBodies?.colliderIDs(id: frame.identity.id, generation: frame.generation) ?? []
-            return (frame.body.position, hull)
+    private func roadPoliceContact(at suspect: SIMD3<Double>) -> NativeInstalledCivilianPopulation.RoadPoliceContact {
+        let pursuit = installedRoadPursuit
+        var contact = NativeInstalledCivilianPopulation.RoadPoliceContact()
+        func check(_ point: SIMD3<Double>, following: Bool, hull: () -> Set<UInt64>) {
+            let distance = simd_distance_squared(point, suspect)
+            if distance <= 18 * 18 { contact.nearby = true }
+            guard !contact.seesPlayer, following, distance <= 52 * 52, abs(point.z - suspect.z) < 8 else { return }
+            contact.seesPlayer = hasClearShot(from: SIMD3<Float>(point) + SIMD3(0, 0, 1.15),
+                                             to: SIMD3<Float>(suspect) + SIMD3(0, 0, 1), excluding: hull())
         }
-        let displaced = installedTrafficDrivers.compactMap { id, driver -> (SIMD3<Double>, Set<UInt64>)? in
-            guard driver.police, !driver.dead, driver.exitSide == nil,
-                  let model = UInt16(driver.vehicleModel), pursuit.admits(model: model), let groundVehicle,
-                  let body = groundVehicle.otherVehicle(id), body.health > 0, body.burning != true else { return nil }
-            return (SIMD3<Double>(body.position), groundVehicle.shotVehicleColliders(id: id))
+        for frame in presentedAmbientTraffic where frame.police && frame.health > 0 {
+            check(frame.body.position, following: frame.flags & 2 != 0 && pursuit?.admits(model: frame.identity.model) == true) {
+                ambientTrafficBodies?.colliderIDs(id: frame.identity.id, generation: frame.generation) ?? []
+            }
         }
-        return (mounted + displaced).filter { point, hull in
-            abs(point.z - suspect.z) < 8 && simd_distance_squared(point, suspect) <= 52 * 52
-                && hasClearShot(from: SIMD3<Float>(point) + SIMD3(0, 0, 1.15),
-                                to: SIMD3<Float>(suspect) + SIMD3(0, 0, 1), excluding: hull)
-        }.min { simd_distance_squared($0.0, suspect) < simd_distance_squared($1.0, suspect) }?.0
+        if let groundVehicle {
+            for (id, driver) in installedTrafficDrivers where driver.police && !driver.dead && driver.exitSide == nil {
+                guard let model = UInt16(driver.vehicleModel), let body = groundVehicle.otherVehicle(id),
+                      body.health > 0, body.burning != true else { continue }
+                check(SIMD3<Double>(body.position), following: pursuit?.admits(model: model) == true) {
+                    groundVehicle.shotVehicleColliders(id: id)
+                }
+            }
+        }
+        return contact
     }
 
     private var arrestStation: NativeOriginalZoneInitialization.RestartPoint?
@@ -6785,7 +6792,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     }.map { .init(feet: SIMD3<Double>($0.feet), supported: $0.supported) }
                 }
             }, policeSuspect: suspect, policeVehicleDoor: offlineVehicleArrestAccess.map { SIMD3<Double>($0.feet) },
-               policeRoadObserver: suspect.flatMap(roadPoliceSeeing),
+               roadPolice: suspect.map { roadPoliceContact(at: $0) } ?? .init(),
                policeModelLoaded: installedCivilianModelLoaded, policeSight: hasClearShot,
                gravity: groundVehicle?.world.verticalGravityAcceleration ?? 20, walkSpeed: { [self] id in
                 guard let name = pedModels[String(id)], let actor = installedActors[name]?.source else { return nil }
