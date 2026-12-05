@@ -26,7 +26,8 @@ attack_start=vc.index('        if NativeGameBindings.shouldRequestAttack(')
 attack_end=vc.index('\n',vc.index('        lastAttackButton = gamepadAttacking',attack_start))
 attack_block=vc[attack_start:attack_end]
 raw_trigger=next(line.strip() for line in vc.splitlines() if line.strip().startswith('renderer?.weaponTriggerHeld = canFight'))
-touch_held=next(line.strip() for line in vc.splitlines() if line.strip().startswith('if acceptsInput && firePressed &&'))
+touch_start=vc.index('        if acceptsInput && firePressed &&')
+touch_held=vc[touch_start:vc.index('\n        if stick.value',touch_start)]
 attack_methods='''
     func pollAttack(_ held:Bool) {
         let gamepadAttacking=held,canFight=true,firePressed=false
@@ -113,6 +114,7 @@ class FakeView {var window:Int?=1}
 struct FakeOfflineRecovery {var arrestPending=false}
 class Harness:FakeResponder {
     let offlineDeathRecovery=FakeOfflineRecovery()
+    var canUseDriverDriveBy = false
  var legacyMeleeAlternateUntil:Double=0
     enum InstalledWorld { case offline, multiplayer }
     var installedWorld:InstalledWorld?, installedWorldReady=false, waitingForInstalledPlay=false, installedServerPlaced=false

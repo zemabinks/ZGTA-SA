@@ -16,6 +16,7 @@ enum NativeGameBindings {
         var hasCoupling = false
         var passenger = false
         var passengerEntry = false
+        var driverDriveBy = false
         var driving: Bool { if case .vehicle = mode { return true };return false }
         var controlsVehicle: Bool { driving && !passenger }
         var jumpBlocksMelee: Bool { mode == .foot && melee && guarding && meleeBlock }
@@ -36,6 +37,7 @@ enum NativeGameBindings {
         var moving=false,steeringKeys=false,pitchKeys=false
         var sprint=false,walk=false,jump=false,attack=false,aim=false,handbrake=false,horn=false,flightBrake=false,hop=false
         var look:String?,nozzle:Float=0,working:Float=0
+        var driveByFire = false
     }
     static func keyAction(_ raw:Int,context c:Context)->Action? {
         guard let k=Key(rawValue:raw) else{return nil}
@@ -76,6 +78,7 @@ enum NativeGameBindings {
         f.horn = c.driving && held(.h,.caps)
         f.flightBrake = c.mode == .jetpack && held(.c)
         if c.driving {
+            f.driveByFire = c.driverDriveBy && held(.control,.alt)
             // Original INTRO1 tutorial names VEHICLE_FIREWEAPON_ALT: the
             // PC manual's secondary-fire keys, not jump or handbrake.
             f.hop = c.mode == .vehicle("bicycle") && held(.control,.keypadZero)
@@ -189,6 +192,7 @@ enum NativeGameBindings {
             if c.working {return "NUM8 / DELETE: WORKING -   NUM2 / END: WORKING +\nTOUCH / D-PAD UP/DOWN: RAISE / LOWER\nX / D-PAD RIGHT: UNHITCH WHEN COUPLED - F / Y: EXIT"}
             if kind=="bicycle" {return "W/S OR RT/LT: PEDAL / REVERSE - X: BRAKE\nHOLD / RELEASE CTRL, KEYPAD 0 OR PAD A: BUNNY HOP\nF / RETURN / PAD Y: EXIT - ESC / MENU: PAUSE"}
             if c.aircraft {return "ARROWS / LEFT STICK: PITCH / ROLL\nA/D OR LB/RB: RUDDER - W/S OR RT/LT: THRUST\nF / PAD Y: EXIT - ESC / MENU: PAUSE"}
+            if c.driverDriveBy {return "W/S OR RT/LT: GAS / BRAKE - ARROWS: STEER\nQ/E OR LB/RB: LOOK - CTRL / MOUSE / PAD B: DRIVE-BY FIRE\nSPACE / PAD X: HANDBRAKE - F / RETURN / PAD Y: EXIT"}
             return "W/S OR RT/LT: GAS / BRAKE - ARROWS: STEER\nSPACE / PAD X: HANDBRAKE - Q/E OR LB/RB: LOOK\nF / RETURN / PAD Y: EXIT - ESC / MENU: PAUSE"
         case .foot:
             let passengerHint = c.passengerEntry ? "\nG / D-PAD DOWN / HOLD ENTER ON TOUCH: RIDE AS PASSENGER" : ""

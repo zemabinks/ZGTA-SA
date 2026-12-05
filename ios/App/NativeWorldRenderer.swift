@@ -470,6 +470,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var riderDefinitions: NativeRiderDefinitions?
     private var ownRiderAnimation: NativeRiderAnimation?
     private var ownRiderPlayback:NativeRiderPlayback?
+    private var driverDriveByAnimation: (library: ObjectIdentifier, animation: NativeDriveByAnimation)?
+    private var driverDriveByTime = 0.0
+    private var driverDriveBySamples: [NativeDriveByAnimation.Sample] = []
     private var ownRiderCapture:NativeSkeletalActor.Pose?
     private var ownRiderPrevious:NativeSkeletalActor.Pose?
     private var ownRiderSide = -1
@@ -3565,10 +3568,17 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     func resolveLocalShot(_ input:NativeLocalShots.Input)->NativeLocalShots.Frame? {
         let targetDistance=input.weapon==34 && input.scoped ? (NativeLocalShots.scopedRange(camera:input.camera,feet:input.feet).map{$0+2} ?? 130):130
-        let submittedVehicles = currentLocalShotVehicleFrames()
+        if let source = input.firingVehicle {
+            guard installedOffline, driving, !isPassenger, source == currentVehicleID else { return nil }
+        }
+        let ownChassis = input.firingVehicle == nil ? [] : groundVehicle?.chassisColliders ?? []
+        let submittedVehicles = currentLocalShotVehicleFrames().filter { frame in
+            guard let source = input.firingVehicle else { return true }
+            return frame.key != "vehicle:\(source)"
+        }
         let vehicleFrames = submittedVehicles.filter { $0.mesh != nil }
         let pendingVehicles = submittedVehicles.filter { $0.mesh == nil }
-        var excluded=ambientBodies?.colliders ?? []
+        var excluded=(ambientBodies?.colliders ?? []).union(ownChassis)
         for frame in vehicleFrames {
             switch frame.owner {
             case .player(let id,_):
@@ -3611,7 +3621,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 case .unavailable(let at):return .unavailable(Double(at))
                 }
             }
-            let world=trace(0xffff0001)
+            let world=trace(0xffff0001,excluding:ownChassis)
             let physicalCover = NativeLocalShots.cover(world:world,unresolved:hasUnresolvedVehicleCover ? trace(0xffff0082,excluding:excluded):nil)
             let pendingCover = pendingVehicles.lazy.compactMap {
                 NativeLocalShots.pendingVehicleCover(ray: ray, body: $0.body, low: $0.low, high: $0.high)
@@ -3719,7 +3729,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         ordinaryShotEffects.particles=particleEffects;ordinaryShotEffects.eye=SIMD3<Double>(audioEar)
         weaponFlashes.fire(identity:"own",weapon:input.weapon,left:left,
-            twin:weaponMuzzleCatalog?.definition(weapon:input.weapon,skill:footWeaponDefinitions[input.weapon]?.skill)?.twin == true,
+            twin:input.firingVehicle == nil && weaponMuzzleCatalog?.definition(weapon:input.weapon,skill:footWeaponDefinitions[input.weapon]?.skill)?.twin == true,
             at:weaponFlashTime,model:pedModels[String(localSkin)],ready:weaponFlashReady(input.weapon))
         beforePellets()
         for (index,pellet)in frame.pellets.prefix(5).enumerated() {
@@ -6181,15 +6191,111 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     private func localRiderPose(_ frame: NativeRiderPlayback.Frame, actor: NativeSkeletalActor,
-                                library: NativeSkeletalAnimationLibrary) -> NativeSkeletalActor.Pose {
+                                library: NativeSkeletalAnimationLibrary,
+                                driveBy: [NativeDriveByAnimation.Sample] = []) -> NativeSkeletalActor.Pose {
         if let capture = frame.capture {
             switch capture {
             case .current: ownRiderCapture = ownRiderPrevious
             case .sample(let sample): ownRiderCapture = actor.riderPose(frame: sample.pose, library: library, figurePosition: SIMD3<Float>(sample.anchor))
             }
         }
-        return actor.riderPose(frame: frame.sample.pose, library: library, figurePosition: SIMD3<Float>(frame.sample.anchor),
+        var pose = frame.sample.pose
+        pose.mixes.append(contentsOf: driveBy.map { .init(clip: $0.clip, time: $0.time, weight: $0.weight) })
+        return actor.riderPose(frame: pose, library: library, figurePosition: SIMD3<Float>(frame.sample.anchor),
                                figureTurn: Float(frame.turn), previous: frame.transitioning ? ownRiderCapture : nil, transition: frame.transition)
+    }
+
+    var canDriverDriveBy: Bool {
+        guard installedOffline, offlinePresentationActive, vehicleKind == "car", driving, !isPassenger,
+              !controllingRCVehicle, health > 0, vehicleHealth > 0, currentVehicleID != nil,
+              !offlineVehicleCapturePending, ownRiderPlayback?.inside == true,
+              pendingVehicleExit == nil, pendingExitPlacement == nil,
+              let vehicle = nativeVehicleTransform, vehicle.columns.2.z > 0.3,
+              NativeDriveByResources.permitsDriverWeapon(equippedWeapon), heldWeaponMeshReady(equippedWeapon),
+              let definition = riderDefinitions?.models[activeVehicleModel], !definition.astride,
+              let seat = definition.seats.first, seat.side != 0,
+              NativeDriveByResources.permitsLeanOut(kind: vehicleKind, animationGroup: definition.originalVehicleAnimationGroup, seat: 0),
+              let library = skeletalLibrary else { return false }
+        return [NativeDriveByResources.Side.left, .right].allSatisfy { side in
+            guard let clip = NativeDriveByResources.clip(family: .car, seatSide: seat.side, vehicleHeading: 0,
+                                                          cameraFront: side.forward(vehicleHeading: 0)),
+                  let duration = library.duration(of: clip) else { return false }
+            return duration.isFinite && duration > NativeDriveByAnimation.loopEnd
+        }
+    }
+
+    var driverDriveByClip: String? { driverDriveBySamples.last?.clip }
+
+    func cancelDriverDriveBy() {
+        driverDriveByAnimation = nil
+        driverDriveByTime = 0
+        driverDriveBySamples.removeAll(keepingCapacity: true)
+    }
+
+    /// Gameplay advances the seated firing association after moving the car.
+    /// The draw path consumes its last pose and never emits a shot.
+    func advanceDriverDriveBy(delta: Double, side: NativeDriveByResources.Side?, firing: Bool,
+                              weapon: NativeWeaponState.Weapon, ready: Bool,
+                              emit: (NativeLocalShots.Input, NativeShotTargeting.Ray) -> Bool) {
+        guard canDriverDriveBy, delta.isFinite, delta >= 0, weapon.id == equippedWeapon, weapon.fireKind == "INSTANT_HIT",
+              let library = skeletalLibrary, let playback = ownRiderPlayback,
+              let frame = playback.simulationFrame(in: .inside), !frame.transitioning,
+              let model = nativeVehicleTransform, let vehicle = currentVehicleID,
+              let seat = riderDefinitions?.models[activeVehicleModel]?.seats.first else {
+            cancelDriverDriveBy()
+            return
+        }
+        guard side != nil || driverDriveByAnimation != nil else { return }
+        let libraryID = ObjectIdentifier(library)
+        if driverDriveByAnimation?.library != libraryID {
+            driverDriveByAnimation = (libraryID, NativeDriveByAnimation(duration: library.duration(of:)))
+        }
+        let forward = side?.forward(vehicleHeading: Double(heading))
+        let clip = forward.flatMap {
+            NativeDriveByResources.clip(family: .car, seatSide: seat.side, vehicleHeading: Double(heading), cameraFront: $0)
+        }
+        driverDriveByTime += delta
+        let result = driverDriveByAnimation?.animation.update(at: driverDriveByTime, presentationActive: true,
+            identity: "\(vehicleExitSerial):\(weapon.id)", clip: clip, allowed: true, aiming: clip != nil, firing: firing, ready: ready) {
+            guard firing, let clip, let forward,
+                  let name = pedModels[String(localSkin)], let actor = skeletalActors[name],
+                  let input = captureDriverShot(weapon: weapon, clip: clip, frame: frame, actor: actor, library: library,
+                                                model: model, vehicle: vehicle, forward: forward),
+                  let muzzle = input.muzzle,
+                  let ray = NativeShotTargeting.Ray(origin: SIMD3<Float>(muzzle), direction: SIMD3<Float>(forward),
+                                                    range: weapon.range) else { return false }
+            return emit(input, ray)
+        }
+        driverDriveBySamples = result?.samples ?? []
+        if side == nil, driverDriveBySamples.isEmpty { cancelDriverDriveBy() }
+    }
+
+    private func captureDriverShot(weapon: NativeWeaponState.Weapon, clip: String, frame: NativeRiderPlayback.Frame,
+                                   actor: NativeSkeletalActor, library: NativeSkeletalAnimationLibrary,
+                                   model: simd_float4x4, vehicle: String, forward: SIMD3<Double>) -> NativeLocalShots.Input? {
+        let marker = NativeDriveByAnimation.Sample(clip: clip, time: NativeDriveByAnimation.fireTime, weight: 1)
+        let pose = localRiderPose(frame, actor: actor, library: library, driveBy: [marker])
+        let root = SIMD3(model.columns.3.x, model.columns.3.y, model.columns.3.z)
+        let source = NativeWeaponMuzzle.Pose(weapon: weapon.id, feet: root, actorToWorld: model,
+            rightHand: actor.transform(bone: NativeWeaponAttachment.rightHandBone, in: pose), leftHand: nil)
+        let definition = weaponMuzzleCatalog?.definition(weapon: weapon.id, skill: footWeaponDefinitions[weapon.id]?.skill)
+        guard let muzzle = NativeWeaponMuzzle.sample(weapon: weapon.id, left: false, feet: root,
+                                                     definition: definition, pose: source),
+              muzzle.posed, let hand = muzzle.handOrigin else { return nil }
+        let barrel = muzzle.origin - hand
+        let length = simd_length(barrel)
+        if length > 0.0001 {
+            guard case .clear = worldRay(from: hand, direction: barrel / length, distance: length, groups: 0xffff0083,
+                                         excluding: groundVehicle?.chassisColliders ?? []) else { return nil }
+        }
+        let point = SIMD3<Double>(muzzle.origin)
+        var input = NativeLocalShots.Input(weapon: weapon.id, range: Double(weapon.range), pellets: weapon.pellets,
+            accuracy: weapon.accuracy, damage: Double(weapon.damage ?? 0), feet: SIMD3<Double>(root),
+            heading: atan2(forward.x, forward.y), crouched: false, camera: point, forward: forward, up: SIMD3(0, 0, 1),
+            verticalFov: 50, aspect: 1, muzzle: point, hipOrigin: point, scoped: false, hip: true,
+            milliseconds: riderMonotonicNow() * 1000)
+        input.firingVehicle = vehicle
+        return input
     }
 
     private func captureInstalledExitPose(_ frame: NativeRiderPlayback.Frame) {
@@ -9882,6 +9988,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     let elapsed = entering ? time : ownClipTime
                     var layers: [NativeSkeletalLayer] = []
                     var driverModel: simd_float4x4?
+                    var driveByWeapon = 0
                     if !entering,let definition {
                         let weight = min(1,abs(steeringInput))
                         let steerClip = definition.clip(steeringInput < 0 ? "left" : "right")
@@ -9910,7 +10017,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         }
                         let sampled = usesInstalledGameplay ? ownRiderPlayback?.consumeSimulationPose() : ownRiderPlayback?.update(interval:riderPoseInterval,input:input)
                         if let frame = sampled {
-                            driverPose=localRiderPose(frame, actor:actor, library:library)
+                            let driveBy = frame.state == .inside && canDriverDriveBy ? driverDriveBySamples : []
+                            driverPose=localRiderPose(frame, actor:actor, library:library, driveBy:driveBy)
+                            if !driveBy.isEmpty { driveByWeapon = equippedWeapon }
                             ownRiderPrevious=driverPose
                             let model = ownRiderPlayback?.riderModel(car, frame: frame) ?? car
                             driverModel = model
@@ -9940,7 +10049,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         if originalDriver,let pose=driverPose,let actor=skeletalActors[ped],let head=actor.transform(bone:5,in:pose),let eye=gameCameraFrame?.source {
                             let world=transform*head.columns.3;riderVisible=simd_distance(SIMD3(world.x,world.y,world.z),eye)>0.45
                         }
-                        if riderVisible{appendPed(ped,at,heading,0,clip,elapsed,0,pose:driverPose,transform:transform,original:originalDriver,seatedDriver:originalDriver && (ownRiderPlayback?.inside ?? !entering) && pendingVehicleExit == nil)}
+                        if riderVisible{appendPed(ped,at,heading,0,clip,elapsed,driveByWeapon,pose:driverPose,transform:transform,original:originalDriver,
+                            identity:driveByWeapon > 0 ? "own" : nil,
+                            weaponSkill:footWeaponDefinitions[driveByWeapon]?.skill,
+                            seatedDriver:originalDriver && (ownRiderPlayback?.inside ?? !entering) && pendingVehicleExit == nil)}
                     }
                 }
             }
@@ -10763,7 +10875,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         try section.encodeWeaponFlash(heldWeapon, encoder: encoder, matrix: matrix,
                             transform: transform * attachment, opacity: opacity)
                     }
-                    if heldMuzzle?.twin == true, let pose,
+                    if heldMuzzle?.twin == true, queued?.seatedDriver != true, let pose,
                        let actor = skeletalActors[name], let left = actor.transform(bone:34,in:pose) {
                         try section.encodeHeldWeapon(heldWeapon, encoder: encoder, matrix: matrix,
                             transform: transform * left * NativeWeaponMuzzle.attachment(left:true), opacity: opacity)

@@ -112,6 +112,7 @@ final class NativeLocalShots {
         /// Retain native body-to-barrel cover protection when the posed gun
         /// crosses geometry. This optional safety policy is not a browser claim.
         var coverOrigin:V?=nil
+        var firingVehicle: String? = nil
     }
     struct Frame {
         let pellets:[Pellet],claims:[Claim]

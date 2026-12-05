@@ -14,7 +14,8 @@ private struct NPC {
  let targetID:String,position:SIMD3<Double>,heading:Double,dead:Bool,state:State?
 }
 private final class Bodies {
- let colliders=Set<UInt64>(),otherColliders=Set<UInt64>(),chassisColliders=Set<UInt64>()
+ let colliders=Set<UInt64>(),otherColliders=Set<UInt64>()
+ var chassisColliders=Set<UInt64>()
  func shotVehicleColliders(id:String)->Set<UInt64>{[]}
  func colliderIDs(id:UInt16,generation:UInt64)->Set<UInt64>{[]}
 }
@@ -23,10 +24,15 @@ private final class Renderer {
  struct VehicleFrame {
   enum Owner {case player(String,String),registered(String,String),traffic(UInt16,UInt64)}
   let owner: Owner, mesh: Int?, body: simd_double4x4, low: SIMD3<Double>, high: SIMD3<Double>
+  var key: String {
+   if case .registered(let id, _) = owner { return "vehicle:\(id)" }
+   return ""
+  }
  }
  var shotVehicles: [VehicleFrame] = []
  enum World {struct Hit{let distance:Float};case clear,hit(Hit),unavailable(Float)}
  var equippedWeapon=34,gameCameraFrame:Frame?=Frame(),shotFeet=SIMD3<Float>.zero
+ var installedOffline=false,driving=false,isPassenger=false,currentVehicleID:String?
  var camera=SIMD3<Float>.zero,scenePosition=SIMD3<Float>.zero
  var presentedRemotePlayers:[Person]=[],presentedAmbientPedestrians:[NPC]=[]
  var skeletalActors=["authored":1],pedModels=["7":"authored"]
@@ -68,7 +74,11 @@ private final class Renderer {
  func remoteSupportPosition(_ person:Person)->SIMD3<Float>?{nil}
  func currentLocalShotVehicleFrames()->[VehicleFrame]{shotVehicles}
  func localVehicleShotHits(_ ray:NativeLocalShots.Ray,frames:[VehicleFrame])->[NativeLocalShots.Hit]{[]}
- func worldRay(from:SIMD3<Float>,direction:SIMD3<Float>,distance:Float,groups:UInt32,excluding:Set<UInt64>)->World{.clear}
+ var bulletCover: World = .clear
+ var rayExclusions: [Set<UInt64>] = []
+ func worldRay(from:SIMD3<Float>,direction:SIMD3<Float>,distance:Float,groups:UInt32,excluding:Set<UInt64>)->World{
+  rayExclusions.append(excluding);return bulletCover
+ }
  // ACTUAL_FOOT_ROLE
  // ACTUAL_DRAW_RADIUS
  // ACTUAL_PASSIVE_ADMISSION
@@ -93,6 +103,28 @@ private final class Renderer {
   renderer.shotVehicles=[.init(owner:.registered("test","411"),mesh:nil,body:matrix_identity_double4x4,low:SIMD3(-1,5,0),high:SIMD3(1,8,2))]
   let waiting=renderer.resolveLocalShot(input())
   check(waiting?.collisionComplete==false && waiting?.claims.allSatisfy{$0.target==nil}==true,"An unresolved installed hull allowed a fabricated hit or miss")
+  do {
+   let muzzle = SIMD3<Double>(0, 0, 1.6)
+   var seated = NativeLocalShots.Input(weapon:29,range:25,pellets:1,accuracy:1,damage:25,feet:.zero,
+       heading:0,crouched:false,camera:muzzle,forward:SIMD3(0,1,0),up:SIMD3(0,0,1),verticalFov:50,
+       aspect:1,muzzle:muzzle,hipOrigin:muzzle,scoped:false,hip:true,milliseconds:1000)
+   seated.firingVehicle = "test"
+   check(renderer.resolveLocalShot(seated) == nil, "Client outside the owned offline seat admitted a drive-by")
+   renderer.installedOffline = true;renderer.driving = true;renderer.currentVehicleID = "test"
+   renderer.groundVehicle = Bodies();renderer.groundVehicle?.chassisColliders = [12]
+   renderer.presentedRemotePlayers = [Person(id:"other",position:SIMD3(0,9,0))]
+   let shot = renderer.resolveLocalShot(seated)
+   check(shot?.collisionComplete == true && shot?.claims.first?.target?.id == "other" &&
+         shot?.pellets.first?.ray.origin == muzzle, "Own hull shielded a shot from the admitted seated muzzle")
+   check(renderer.rayExclusions.last == [12], "The drive-by road ray must exclude only the firing chassis here")
+   renderer.bulletCover = .hit(.init(distance:3))
+   check(renderer.resolveLocalShot(seated)?.pellets.first?.world == true, "Excluding the firing car also removed a wall")
+   renderer.bulletCover = .clear
+   renderer.isPassenger = true
+   check(renderer.resolveLocalShot(seated) == nil, "Passenger acquired offline driver shot authority")
+   renderer.isPassenger = false;renderer.driving = false;renderer.installedOffline = false;renderer.currentVehicleID = nil
+   renderer.groundVehicle = nil
+  }
   renderer.shotVehicles.removeAll()
   for distance in [Float(150),500,799] {
    renderer.presentedRemotePlayers=[Person(id:"far",position:SIMD3(0,distance,0))]

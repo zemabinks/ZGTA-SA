@@ -47,4 +47,15 @@ for front in [SIMD3<Double>.zero,SIMD3(0,0,1),SIMD3(.nan,1,0),SIMD3(1,.infinity,
     check(NativeDriveByResources.clip(family:.car,seatSide:1,vehicleHeading:0,cameraFront:front)==nil,"Invalid camera direction acquired a pose")
 }
 check(NativeDriveByResources.clip(family:.car,seatSide:1,vehicleHeading:.nan,cameraFront:SIMD3(0,1,0))==nil,"Invalid vehicle orientation acquired a pose")
+for heading in [-3.1,-1.2,0,1.5,3.1] {
+    let left = NativeDriveByResources.Side.left.forward(vehicleHeading: heading)
+    let right = NativeDriveByResources.Side.right.forward(vehicleHeading: heading)
+    check(left == -right && abs(left.x * sin(heading) + left.y * cos(heading)) < 1e-10,
+          "Driver ray must point across the current vehicle heading")
+    check(NativeDriveByResources.clip(family:.car,seatSide:-1,vehicleHeading:heading,cameraFront:left)?.hasSuffix("/gang_drivebylhs")==true,
+          "Left driver aim must select the left-door pose")
+    check(NativeDriveByResources.clip(family:.car,seatSide:-1,vehicleHeading:heading,cameraFront:right)?.hasSuffix("/gang_drivebytop_lhs")==true,
+          "Right driver aim must select the cross-car pose")
+}
+check((0...46).filter(NativeDriveByResources.permitsDriverWeapon) == [28, 29, 32], "Driver firearm class escaped SMG eligibility")
 print("PASS \(checks) original drive-by association, heading conversion, seat-side and invalid-input checks")

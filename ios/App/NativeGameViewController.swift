@@ -159,6 +159,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var guardWeapon:Int?
     private var pauseEscapeHandoff:NativeModalKeyHandoff?
     private var firePressed = false
+    private var touchDriveBySide: NativeDriveByResources.Side?
     private var lastCrouchButton = false
     private var lastGamepadAim = false
     private var lastCameraButton = false
@@ -296,6 +297,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         run = false; gasPressed = false; brakePressed = false; handbrakePressed = false
         autoReloadWeapon=nil
         hornPressed = false; bunnyHopPressed=false; nozzleUpPressed = false; nozzleDownPressed = false; firePressed = false
+        touchDriveBySide = nil
+        renderer?.cancelDriverDriveBy()
         lastVehicleButton = false; lastJobsButton = false; lastGearButton = false; lastLightsButton = false
         lastJumpButton = false; lastAttackButton = false; lastWeaponButton = false; lastReloadButton = false
         lastCrouchButton = false; lastGamepadAim = false; lastCameraButton = false
@@ -357,7 +360,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                      working:driver && renderer?.hasVehicleWorkingControls == true,
                      workingIsTow:driver && renderer?.vehicleWorkingIsTow == true,
                      hasCoupling:driver && renderer?.canUnhitchVehicle == true,passenger:passenger,
-                     passengerEntry:mode == .foot && network.legacy != nil)
+                     passengerEntry:mode == .foot && network.legacy != nil,driverDriveBy:canUseDriverDriveBy)
     }
     private func performBinding(_ action:NativeGameBindings.Action) {
         if action == .pause {if canNavigateMenus {openPause()};return}
@@ -2027,7 +2030,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     }
 
     private func updateWeaponHUD() {
-        guard currentVehicle == nil else { return }
+        guard currentVehicle == nil else {
+            if canUseDriverDriveBy {
+                gameHUD.updateWeapon(id: weapons.selected, name: weapons.current.name, magazine: magazine, reserve: reserve)
+            }
+            return
+        }
         weaponButton.setTitle(weapons.current.name.uppercased(), for: .normal)
         weaponButton.accessibilityLabel = "Choose weapon. \(weapons.current.name) equipped"
         reloadButton.isHidden = currentVehicle != nil || !usingPistol ||
@@ -2117,6 +2125,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             renderer?.vehicleWorkingControl=0;renderer?.vehicleJetControl=0
         }
         let dead=network.health<=0
+        weaponButton.accessibilityTraits = .button
+        reloadButton.accessibilityTraits = .button
         if renderer?.isPassenger==true {
             weaponButton.isHidden=true;reloadButton.isHidden=true;aimButton.isHidden=true;crouchButton.isHidden=true
             attackButton.isHidden = !dead
@@ -2125,22 +2135,32 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         }
         if driving {
             let bicycle=renderer?.vehicleKind == "bicycle",unhitch=renderer?.canUnhitchVehicle == true
-            weaponButton.isHidden = !working && !nozzle
-            reloadButton.isHidden = !working && !nozzle
+            let driveBy = !dead && canUseDriverDriveBy
+            let firingFromSeat = driveBy && driverDriveBySide != nil
+            weaponButton.isHidden = !working && !nozzle && !driveBy
+            reloadButton.isHidden = !working && !nozzle && !driveBy
             aimButton.isHidden = bicycle
             crouchButton.isHidden = !unhitch && renderer?.hasLandingGear != true
-            attackButton.isHidden = !dead && !bicycle && renderer?.hasVehicleHorn != true
+            attackButton.isHidden = !dead && !bicycle && !firingFromSeat && renderer?.hasVehicleHorn != true
             styleControl(crouchButton,icon:nil,fallback:unhitch ? "link":"airplane.circle",
                          accessibility:unhitch ? "Unhitch vehicle":"Toggle landing gear")
             styleControl(aimButton,icon:nil,fallback:"light.max",accessibility:"Toggle vehicle lights")
-            styleControl(attackButton,icon:nil,fallback:dead ? "arrow.clockwise":bicycle ? "arrow.up.circle.fill":"speaker.wave.2.fill",
-                         accessibility:dead ? "Respawn":bicycle ? "Hold and release bunny hop":"Hold horn")
+            styleControl(attackButton,icon:firingFromSeat ? "Touch_fire" : nil,
+                         fallback:dead ? "arrow.clockwise":bicycle ? "arrow.up.circle.fill":firingFromSeat ? "scope":"speaker.wave.2.fill",
+                         accessibility:dead ? "Respawn":bicycle ? "Hold and release bunny hop":firingFromSeat ? "Hold drive-by fire":"Hold horn")
             if working {
                 styleControl(weaponButton,icon:nil,fallback:"arrow.up",accessibility:tow ? "Hold to raise tow bar":"Hold to raise working part")
                 styleControl(reloadButton,icon:nil,fallback:"arrow.down",accessibility:tow ? "Hold to lower tow bar":"Hold to lower working part")
             } else if nozzle {
                 styleControl(weaponButton,icon:nil,fallback:"arrow.up.right",accessibility:"Hold to rotate jets forward")
                 styleControl(reloadButton,icon:nil,fallback:"arrow.down",accessibility:"Hold to rotate jets downward")
+            } else if driveBy {
+                styleControl(reloadButton,icon:nil,fallback:"arrow.left",accessibility:"Aim drive-by left")
+                styleControl(weaponButton,icon:nil,fallback:"arrow.right",accessibility:"Aim drive-by right")
+                reloadButton.backgroundColor = UIColor.black.withAlphaComponent(touchDriveBySide == .left ? 0.7 : 0.3)
+                weaponButton.backgroundColor = UIColor.black.withAlphaComponent(touchDriveBySide == .right ? 0.7 : 0.3)
+                reloadButton.accessibilityTraits = touchDriveBySide == .left ? [.button, .selected] : .button
+                weaponButton.accessibilityTraits = touchDriveBySide == .right ? [.button, .selected] : .button
             }
             return
         }
@@ -2569,6 +2589,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
 
     @objc private func toggleWeapon() {
         guard !offlineDeathRecovery.arrestPending else { return }
+        if canUseDriverDriveBy { toggleTouchDriveBy(.right); return }
         if weapons.usesClientOwnedInventory {
             guard currentVehicle==nil,presentedViewController==nil else{return};resetControls()
             let menu=UIAlertController(title:"WEAPONS",message:nil,preferredStyle:.actionSheet)
@@ -2641,10 +2662,30 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private func reconcileAimOwnership() {
         if aiming && renderer?.canMaintainFootAim != true {setAiming(false)}
     }
+    private var canUseDriverDriveBy: Bool {
+        installedWorld == .offline && currentVehicle != nil && !network.passive && network.health > 0 &&
+            renderer?.hasVehicleWorkingControls != true && renderer?.hasJetNozzle != true && renderer?.canDriverDriveBy == true
+    }
+
+    private var driverDriveBySide: NativeDriveByResources.Side? {
+        (renderer?.cameraLookDirection ?? touchDriveBySide?.rawValue).flatMap(NativeDriveByResources.Side.init(rawValue:))
+    }
+
+    private func toggleTouchDriveBy(_ side: NativeDriveByResources.Side) {
+        guard acceptsHeldInput else { return }
+        firePressed = false
+        hornPressed = false
+        touchDriveBySide = touchDriveBySide == side ? nil : side
+        renderer?.cameraLookDirection = touchDriveBySide?.rawValue
+        updateAuxiliaryControls()
+    }
+
     @objc private func pressFire() {
         guard acceptsHeldInput else { return }
         if currentVehicle != nil && network.health>0 {
-            if renderer?.vehicleKind == "bicycle" {bunnyHopPressed=true}else{hornPressed = true}
+            if canUseDriverDriveBy && driverDriveBySide != nil { firePressed = true }
+            else if renderer?.vehicleKind == "bicycle" { bunnyHopPressed = true }
+            else { hornPressed = true }
             return
         }
         firePressed = true;attack()
@@ -2657,6 +2698,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
 
     @objc private func reload() {
         guard acceptsHeldInput else{return}
+        if canUseDriverDriveBy { toggleTouchDriveBy(.left); return }
         guard currentVehicle == nil,renderer?.isClimbing != true,renderer?.swimming != true,renderer?.isChuting != true else { return }
         if weapons.selected == 39 { detonateSatchels(); return }
         guard usingPistol, weapons.permitsManualReload else { return }
@@ -2926,6 +2968,27 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private struct CapturedWeaponShot {
         let ray:NativeShotTargeting.Ray
         let ordinary:NativeLocalShots.Input?
+    }
+
+    private func advanceDriverCombat(delta: Double, side: NativeDriveByResources.Side?, firing: Bool) {
+        guard let renderer else { return }
+        guard canUseDriverDriveBy, acceptsHeldInput, !weaponCycle.busy else {
+            touchDriveBySide = nil
+            renderer.cancelDriverDriveBy()
+            return
+        }
+        let weapon = weapons.current
+        if firing && magazine == 0 && reserve > 0 && !weapons.reloading,
+           weapons.reloadOriginal() {
+            audio.reload(weapon: weapon.id)
+            updateWeaponHUD()
+        }
+        renderer.advanceDriverDriveBy(delta: delta, side: side, firing: firing, weapon: weapon, ready: weapons.canFire) { input, ray in
+            NativeWeaponShotDelivery.deliver(weapon: weapon.id, left: false, inventory: weapons,
+                readiness: { _ in }, emission: { [self] weapon, left in
+                    emitWeaponShot(weapon: weapon, left: left, ticket: nil, ray: .init(ray: ray, ordinary: input))
+                })
+        }
     }
     private func currentShotRay(weapon:Int,left:Bool)->CapturedWeaponShot? {
         guard let renderer,let muzzle=renderer.weaponMuzzle(weapon:weapon,left:left),
@@ -3405,7 +3468,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         // Over-full-screen panels leave the game visible, so UIKit does not
         // always repeat viewDidAppear when keyboard input should resume.
         if acceptsInput,view.window != nil,!isFirstResponder { becomeFirstResponder() }
-        if acceptsInput && firePressed && weapons.selected != 40 && renderer?.hasNativeFootWeaponTiming != true && renderer?.hasNativeFootMeleeTiming != true { attack() }
+        if acceptsInput && firePressed && weapons.selected != 40 && renderer?.hasNativeFootWeaponTiming != true &&
+            renderer?.hasNativeFootMeleeTiming != true && currentVehicle == nil { attack() }
         if stick.value != .zero { footMovementFromStick = true }
         var forward = Float(-stick.value.y)
         var sideways = Float(stick.value.x)
@@ -3541,6 +3605,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             gamepadJumping = false; gamepadAttacking = false;gamepadHop=false
             renderer?.cameraLookDirection=nil
         }
+        let driveBySide = acceptsInput && canUseDriverDriveBy ? driverDriveBySide : nil
+        if let driveBySide { renderer?.cameraLookDirection = driveBySide.rawValue }
+        let driveByFiring = driveBySide != nil && (firePressed || keyboard.driveByFire ||
+            (controllerAllowed && controller?.buttonB.isPressed == true) || availableMouseInput?.leftButton.isPressed == true)
         // Pad jump edges are dispatched by padActions; keyboard edges by pressesBegan.
         lastJumpButton = gamepadJumping
         let hornVehicle=currentVehicle.flatMap { network.vehicles[$0.id] }
@@ -3638,6 +3706,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                            turn: steering, delta: Float(step), running: running,
                            lookVertical: lookVertical, lift: lift, roadPedals: roadPedals, surfaceSwimStick: surfaceSwimStick)
             reconcileAimOwnership()
+            if currentVehicle != nil { advanceDriverCombat(delta: step, side: driveBySide, firing: driveByFiring) }
         }
         if acceptsInput, installedWorld == .offline {
             if currentVehicle == nil, let renderer {
@@ -3708,7 +3777,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 renderer.view.accessibilityValue = String(format: "%@ %.3f %.3f %.3f speed=%.3f airborneFrames=%d",
                                                            mode, p.x, p.y, p.z, renderer.drivingSpeed, airborneFrames)
                 if renderer.driving {
-                    renderer.view.accessibilityValue? += " riderAction=\(renderer.riderWireAction)"
+                    renderer.view.accessibilityValue? += " riderAction=\(renderer.riderWireAction) driverAim=\(renderer.driverDriveByClip ?? "none") driverAmmo=\(magazine),\(reserve)"
                 } else {
                     let facing = renderer.installedFootHeadings
                     renderer.view.accessibilityValue? += String(format: " actorYaw=%.5f cameraYaw=%.5f cameraPitch=%.5f", facing.actor, facing.camera, facing.pitch)

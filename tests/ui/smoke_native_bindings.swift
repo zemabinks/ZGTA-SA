@@ -62,6 +62,12 @@ check(B.keyboard(keys(.a),context:plane).steering==0,"aircraft rudder is not rol
 check(B.keyboard(keys(.q),context:car).look=="left","Q vehicle look left")
 check(B.keyboard(keys(.e),context:car).look=="right","E vehicle look right")
 check(B.keyboard(keys(.q,.e),context:car).look=="behind","Q+E vehicle look behind")
+let armedCar=B.Context(mode:.vehicle("car"),driverDriveBy:true)
+let armedInput=B.keyboard(keys(.control,.q,.space,.w),context:armedCar)
+check(armedInput.driveByFire && armedInput.look=="left" && armedInput.handbrake && armedInput.accelerate,
+      "Drive-by trigger must coexist with side look and driving inputs")
+check(!B.keyboard(keys(.control),context:car).driveByFire && !B.keyboard(keys(.control),context:foot).driveByFire,
+      "Ineligible seats and foot combat cannot request drive-by fire")
 check(B.keyboard(keys(.keypadOne),context:foot).look=="behind","PC on-foot keypad1 look behind")
 check(B.keyAction(K.r.rawValue,context:car)==B.Action.radioPrevious,"vehicle R previous radio")
 check(B.keyAction(K.r.rawValue,context:foot)==B.Action.reload,"foot R native reload extension")
