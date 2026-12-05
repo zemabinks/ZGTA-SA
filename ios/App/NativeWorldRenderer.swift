@@ -527,15 +527,6 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let work:Double,rotor:Double,gearUp:Bool,dynamic:Bool
         let frontSpin:Double,rearSpin:Double,offsets:[Double]
     }
-    private enum HeadlightOwner: Equatable {
-        case localDriver
-        case registered(String)
-        case traffic(UInt16, UInt64)
-    }
-    private struct InstalledHeadlight {
-        let owner: HeadlightOwner
-        let light: NativeRenderWareModel.Headlight
-    }
     private struct VehicleDrawContext {
         enum Source {
             case own(OwnVehicleDrawSnapshot)
@@ -553,15 +544,25 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         var traffic:NativeAmbientTrafficScene.Frame? {if case .traffic(let value)=source{return value};return nil}
         var isCarriage:Bool {if case .carriage=source{return true};return false}
         var carriageSpeed:Float {if case .carriage(let value)=source{return value};return 0}
-        var headlightOwner: HeadlightOwner? {
-            switch source {
+    }
+    private enum HeadlightOwner: Equatable {
+        case localDriver
+        case registered(String)
+        case traffic(UInt16, UInt64)
+
+        static func of(_ context: VehicleDrawContext) -> HeadlightOwner? {
+            switch context.source {
             case .own: return .localDriver
-            case .remote(let player): return player.vehicleID.map(HeadlightOwner.registered)
+            case .remote(let player): return player.vehicleID.map(Self.registered)
             case .parked(let vehicle, _): return .registered(vehicle.id)
             case .traffic(let vehicle): return .traffic(vehicle.identity.id, vehicle.generation)
             case .carriage: return nil
             }
         }
+    }
+    private struct InstalledHeadlight {
+        let owner: HeadlightOwner
+        let light: NativeRenderWareModel.Headlight
     }
     private var lastRiderDraw: Double = 0
     private var riderPoseClock=NativeRiderPoseClock()
@@ -10860,7 +10861,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         vehicleRigFrame(position: position, modelTransform: transform, rig: $0.rig, context: context)
                     }
                     var roadCarScene = environment
-                    if let owner = context.headlightOwner, headlights.contains(where: { $0.owner == owner }) {
+                    if let owner = HeadlightOwner.of(context), headlights.contains(where: { $0.owner == owner }) {
                         roadCarScene.setHeadlights(headlights.compactMap { $0.owner == owner ? nil : $0.light })
                     }
                     let submitted = try originalCar.encode(appearance: context.appearanceCode, transform: transform, matrix: matrix,

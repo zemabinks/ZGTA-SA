@@ -76,7 +76,9 @@ off again.
 The Metal regression moves a lit headlight closer to a wall and then points
 it away. It verifies that the wall receives the beam while lit, geometry
 behind it stays dark, and the original wall darkens when the lamp turns.
-Wall occlusion uses one collision plane per lamp.
+Wall occlusion uses one collision plane per lamp. Build 534 repeated the
+stationary comparison on the iPhone 12 Pro, then rendered the headlight
+footprint through a 36-degree turn at 71 km/h with the browser driving.
 
 On the installed map, the driver's lights default to automatic outdoors
 while the engine runs. They turn on in darkness or sufficiently wet weather.
