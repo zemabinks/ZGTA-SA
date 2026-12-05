@@ -337,8 +337,9 @@ final class NativeWeaponState {
             guard let arsenal=originalArsenal, synchronized, arsenal.selectedID==weapon, arsenal.ready else { return false }
             if current.isMelee { return true }
             guard current.isGun, (arsenal.ammo?.clip ?? 0)>0 else { return false }
+            let rearmFromReserve = usesOriginalStreamFuel || (policy == .installedOffline && arsenal.definition(for: weapon)?.isHandThrown == true)
             arsenal.spend()
-            if usesOriginalStreamFuel, arsenal.dry, arsenal.beginDeferredReload() {
+            if rearmFromReserve, arsenal.dry, arsenal.beginDeferredReload() {
                 let now = clock()
                 if now.isFinite { reloadUntil = now + arsenal.cooldownRemaining }
             }

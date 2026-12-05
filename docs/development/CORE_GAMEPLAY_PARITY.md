@@ -3615,9 +3615,17 @@ keeps the initial ignition's owner through the secondary explosion. A witness
 must see both the player and impact before police record the player's position.
 Host tests cover unrelated blasts, cover, delayed civilian incidents, and
 separate officer injuries. An iPhone 12 Pro run confirmed build 517 installed
-and equipped a grenade, then ended in arrest before it could verify a damaging
-throw. Sustained fire attribution, device wanted escalation, retail blast
-timing, and moving traffic damage still require verification.
+and equipped a grenade. Build 518 verified an officer hit from an ordinary
+throw on the iPhone. The blast moved the offline wanted score from 0 to 180
+and raised wanted from zero to two stars. Sustained fire attribution, higher
+wanted levels, retail blast timing, and moving traffic damage still require
+verification.
+
+Offline grenades, tear gas, Molotovs and satchel charges draw the next item
+from reserve when the existing recovery timer finishes. Older saves with an
+empty hand and reserve ammunition restore a usable stack. Host checks verify
+one round per accepted throw, the delay between throws, finite reserves and
+preservation of rocket launcher reload behavior.
 
 On an iPhone 12 Pro, a normal throw from isolated inventory turned the same
 original parked car from an undamaged kinematic body into a burning dynamic
@@ -3861,7 +3869,10 @@ seat targets, exit action timing, and collision placement. When an animated
 exit finishes beside a tight gap, the placement checks the standard character
 capsule at that door before using the opposite side. Both sides passed the
 narrow-gap test. A fully obstructed door still uses the collision-checked
-fallback and can move the player away from the animation endpoint.
+fallback and can move the player away from the animation endpoint. Build 518
+repeated the stationary Infernus test on iPhone 12 Pro with normal touch.
+QuickTime captured the left door and the trace placed the final grounded
+player 1.58 metres left of the car.
 
 Offline occupants now use the installed `ped/car_crawloutrhs` clip when the
 selected car exit requires a crawl. The player can request the exit, and a

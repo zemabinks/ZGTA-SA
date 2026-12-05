@@ -72,6 +72,34 @@ final class FixtureTask:NativeResourceTask {func resume(){};func cancel(){}}
           "Offline throw marker consumes one charge without a server ticket")
     satchelInventory.restoreOfflineRounds([(39, 1, 0)], selected: 40)
     check(satchelInventory.ownsOfflineWeapon(40) && satchelInventory.selected == 40, "Offline reload restores the paired detonator")
+    // The animation marker empties a one-round stack. The next throwable is
+    // ready from the carried reserve after the existing recovery period.
+    for id in [16, 17, 18, 39, 35] {
+        var now = 60.0
+        let weapon = NativeWeaponState.Weapon(id: id, name: "Fixture projectile", model: "fixture-projectile",
+            range: 40, capacity: 1, interval: 0.8, animation: "fixture-throw", fireKind: "PROJECTILE")
+        let inventory = NativeWeaponState(catalog: [weapon], policy: .installedOffline, originalDefinitions: [
+            .init(id: id, slot: id == 35 ? 7 : 8, capacity: 1, kind: "PROJECTILE", wait: 0, reload: 0.8)
+        ], clock: { now })
+        inventory.setClientWeaponReady(true)
+        check(inventory.collectOfflineWeapon(id, amount: 2), "Stack is available from a normal offline pickup")
+        check(inventory.consumeAnimationShot(weapon: id) && inventory.rounds == 0 && inventory.reserve == 1,
+              "Only the first round is consumed at its animation marker")
+        now += 0.79
+        check(!inventory.consumeAnimationShot(weapon: id), "Thrown reserve is unavailable until recovery finishes")
+        now += 0.03
+        inventory.tick()
+        if id == 35 {
+            check(inventory.rounds == 0 && inventory.reserve == 1, "Launcher retains its existing reload")
+        } else {
+            check(inventory.rounds == 1 && inventory.reserve == 0, "One reserved item comes into hand without a manual reload")
+            check(inventory.consumeAnimationShot(weapon: id) && !inventory.ownsOfflineWeapon(id),
+                  "A second accepted marker spends the final item and clears the exhausted stack")
+        }
+        inventory.restoreOfflineRounds([(id, 0, 3)], selected: id)
+        check(inventory.rounds == (id == 35 ? 0 : 1) && inventory.rounds + inventory.reserve == 3,
+              "Older empty-stack saves preserve ammo while restoring usable hand-thrown items")
+    }
     let section=FixtureSection(installedFirearms:rows),renderer=FixtureRenderer(Set(rows.keys))
     let game=FixtureGame(.legacySAMP);game.weapons.setClientWeaponReady(true)
     check(game.weapons.giveClientWeapon(22,amount:17),"Server grant not queued before metadata")

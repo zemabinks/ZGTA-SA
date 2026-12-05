@@ -10,6 +10,7 @@ final class NativeOriginalWorldArsenal {
         let kind: String
         let wait: Double, reload: Double
         var usesAmmo: Bool { kind != "MELEE" && capacity > 0 }
+        var isHandThrown: Bool { kind == "PROJECTILE" && [16, 17, 18, 39].contains(id) }
     }
     struct Item {
         let id: Int, slot: Int
@@ -91,7 +92,10 @@ final class NativeOriginalWorldArsenal {
                   row.clip + row.reserve > 0,
                   definition.usesAmmo || (definition.kind == "MELEE" && row.clip == 0 && row.reserve == 1) else { continue }
             guard restored[definition.slot] == nil else { return }
-            restored[definition.slot] = Item(id: row.id, slot: definition.slot, clip: row.clip, reserve: row.reserve)
+            // The save stores counts but has no in-flight throw recovery timer.
+            let replenished = definition.isHandThrown && row.clip == 0 ? min(definition.capacity, row.reserve) : 0
+            restored[definition.slot] = Item(id: row.id, slot: definition.slot, clip: row.clip + replenished,
+                                             reserve: row.reserve - replenished)
         }
         clear()
         slots = restored
