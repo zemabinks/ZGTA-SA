@@ -8,6 +8,13 @@ final class NativeRemoteFootAnimation {
     struct Strike {
         let weapon:Int,origin:SIMD3<Double>,piece:Int?,atMilliseconds:Double
     }
+    struct Support {
+        let vehicle: String
+        let offset: SIMD3<Double>
+        let transform: simd_float4x4
+        let receivedAt: Double
+        let serial: Double
+    }
     struct StreamPresentation {
         let effect: String
         let direction: SIMD3<Double>
@@ -52,6 +59,7 @@ final class NativeRemoteFootAnimation {
         var meleeKeys:UInt16?
         var meleeStyle:UInt8=4
         var struck:Strike?
+        var support: Support?
     }
     private struct Flight { var at: Double;var jumped: Bool;var fell = false;var fastest: Double = 0 }
     let animator: NativeFootAnimation
@@ -72,6 +80,8 @@ final class NativeRemoteFootAnimation {
     private var displayTime: Double?
     private var displaySnapshot: Snapshot?
     private var displayFrame: NativeFootAnimation.Frame?
+    private var previousSupport: Support?
+    private var localSupportVelocity = SIMD3<Double>.zero
     private var streamWeapon: Int?
     private var streamCounterFloor = 0
     private var streamObservedShots: Int?
@@ -92,7 +102,39 @@ final class NativeRemoteFootAnimation {
     func resetDisplayClock() {
         displayTime = nil
         displaySnapshot = nil
+        previousSupport = nil
         resetStream()
+    }
+
+    private func locomotionVelocity(_ state: Snapshot, at time: Double) -> SIMD3<Double> {
+        guard let support = state.support, !state.airborne, !state.paused, state.life > 0 else {
+            previousSupport = nil
+            return state.velocity
+        }
+        guard (0...0.5).contains(time - support.receivedAt),
+              support.offset.x.isFinite, support.offset.y.isFinite, support.offset.z.isFinite else {
+            previousSupport = nil
+            return .zero
+        }
+        if let previous = previousSupport, previous.vehicle == support.vehicle {
+            if support.serial != previous.serial && support.receivedAt > previous.receivedAt {
+                let interval = support.receivedAt - previous.receivedAt
+                let travel = support.offset - previous.offset
+                // Ignore discontinuities when the peer is corrected or resumes.
+                localSupportVelocity = interval <= 0.5 && simd_length(travel) <= 15 * interval + 0.05
+                    ? travel / interval : .zero
+                previousSupport = support
+            }
+        } else {
+            previousSupport = support
+            localSupportVelocity = .zero
+        }
+        guard let last = previousSupport, time - last.receivedAt <= 0.5 else { return .zero }
+        // A direction uses the current vehicle orientation without inheriting
+        // its displacement or its movement around the turn.
+        let local = SIMD3<Float>(localSupportVelocity)
+        let direction = support.transform * SIMD4(local, 0)
+        return SIMD3(Double(direction.x), Double(direction.y), Double(direction.z))
     }
 
     private func resetStream() {
@@ -141,15 +183,18 @@ final class NativeRemoteFootAnimation {
         streamPresentation = .init(effect: effect, direction: direction, delta: delta, clock: streamHeld)
     }
 
-    func update(at time: Double, active: Bool, snapshot state: Snapshot) -> NativeFootAnimation.Frame? {
+    func update(at time: Double, active: Bool, snapshot observed: Snapshot) -> NativeFootAnimation.Frame? {
         guard active, time.isFinite, (time*1000).isFinite else {
             resetDisplayClock()
             return heldDisplayFrame()
         }
         let before = displayTime, previous = displaySnapshot
+        let elapsed = before.map { time - $0 } ?? 0
+        if elapsed < 0 || elapsed > 0.5 { previousSupport = nil }
+        var state = observed
+        state.velocity = locomotionVelocity(observed, at: time)
         displayTime = time; displaySnapshot = state
         streamPresentation = nil
-        let elapsed = before.map { time - $0 } ?? 0
         let milliseconds = time * 1000
         // A real discontinuity observes the current state at zero elapsed;
         // it cannot replay background time, shots or old flight velocity.

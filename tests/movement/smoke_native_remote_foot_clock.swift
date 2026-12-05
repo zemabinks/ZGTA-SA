@@ -23,6 +23,7 @@ func fixture()throws->NativeSkeletalAnimationLibrary {
         "parachute/para_open_o","parachute/para_float_o","parachute/para_land_o"]
     names += ["fall_skydive","fall_skydive_accel","fall_skydive_l","fall_skydive_r","para_open","para_float","para_decel","para_steerl","para_steerr"].map{"parachute/"+$0}
     names += ["tread","breast","crawl","dive_under","under","glide","jumpout"].map { "swim/swim_" + $0 }
+    names += ["fwd", "bwd", "l", "r"].map { "ped/gunmove_" + $0 }
     for i in 0..<14 {names += ["invented/walk\(i)","invented/run\(i)","invented/sprint\(i)"]}
     names=Array(Set(names)).sorted()
     var data=Data();[UInt32(0x31504c43),UInt32(names.count),0,1].forEach{word($0,&data)}
@@ -80,6 +81,47 @@ func advance(_ owner:DrawOwner,_ state:NativeRemoteFootAnimation.Snapshot,_ sche
     return(travel,steps,final)
 }
 #if LEGACY_AIR_ANIMATION
+func checkMovingRoofPoses(_ library: NativeSkeletalAnimationLibrary) throws {
+    let rider = DrawOwner(engine(library))
+    var state = NativeRemoteFootAnimation.Snapshot(velocity: SIMD3(0, -16, 0), movement: 1, weapon: 22, aim: 0)
+    let turn = simd_float4x4(simd_quatf(angle: .pi / 2, axis: SIMD3<Float>(0, 0, 1)))
+    func report(_ owner: String, _ distance: Double, _ sequence: Double, _ time: Double,
+                _ transform: simd_float4x4) {
+        state.support = .init(vehicle: owner, offset: SIMD3(distance, 0, 1),
+                              transform: transform, receivedAt: time, serial: sequence)
+    }
+    func has(_ frame: NativeFootAnimation.Frame?, _ clip: String) -> Bool {
+        frame?.blends.contains { $0.clip == clip && $0.weight > 0.05 } == true
+    }
+    report("car", 0, 1, 50, matrix_identity_float4x4)
+    _ = rider.sample(50, true, state)
+    report("car", 0, 2, 50.1, turn)
+    let standing = rider.sample(50.1, true, state)
+    try check(!has(standing, "ped/gunmove_bwd"), "Car displacement supplied a standing rider's aim strafe")
+    for tick in 2...6 {
+        let time = 50 + Double(tick) * 0.1
+        report("car", Double(tick - 1) * 0.12, Double(tick + 1), time, turn)
+        let frame = rider.sample(time, true, state)
+        if tick == 6 {
+            try check(has(frame, "ped/gunmove_fwd") && !has(frame, "ped/gunmove_bwd"),
+                      "Rider aim strafe didn't turn with the roof-local direction")
+        }
+    }
+    // Same packet identity, new envelope. It cannot keep the last stride alive.
+    for tick in 7...24 {
+        let time = 50 + Double(tick) * 0.1
+        report("car", 0.6, 7, time, turn)
+        let frame = rider.sample(time, true, state)
+        if tick == 24 { try check(!has(frame, "ped/gunmove_fwd"), "Duplicate snapshots kept a stale roof stride") }
+    }
+    report("other-car", 2, 8, 52.5, turn)
+    let switched = rider.sample(52.5, true, state)
+    try check(!has(switched, "ped/gunmove_fwd"), "Switching supports manufactured travel")
+    state.support = nil
+    let detached = rider.sample(52.7, true, state)
+    try check(has(detached, "ped/gunmove_bwd"), "Detaching did not restore world-space movement")
+}
+
 func checkStockAirPoses(_ library: NativeSkeletalAnimationLibrary) throws {
     // At the apex, velocity alone cannot identify the original air association.
     for (wire, clip) in [("ped/jump_glide/l/1", "ped/jump_glide"), ("ped/fall_glide/l/1", "ped/fall_glide"), ("ped/fall_fall/h/0", "ped/fall_fall")] {
@@ -203,6 +245,9 @@ do {
     }
     #endif
     let historical=CommandLine.arguments[1]=="historical"
+    #if LEGACY_AIR_ANIMATION
+    try checkMovingRoofPoses(library)
+    #endif
     var steady=NativeRemoteFootAnimation.Snapshot();steady.movement=1;steady.velocity=SIMD3(0,1,0)
     // Independent canonical one-sixtieth updates, without the display adapter.
     let baseline=engine(library);_ = baseline.update(delta:0,nowMilliseconds:10000,snapshot:steady)

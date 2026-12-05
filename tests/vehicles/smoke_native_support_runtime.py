@@ -19,7 +19,7 @@ def main():
     paths=[f'ios/App/{name}.swift' for name in names]+['ios/App/NativeWorldRenderer.swift','ios/App/NativeSAMPWorldConnection.swift','native-installer/swift/NativeOriginalZoneInitialization.swift','tests/vehicles/smoke_native_support_runtime.swift','tests/vehicles/smoke_native_support_runtime.py','tests/vehicles/smoke_native_parked_phase.py']
     snapshot={p:(ROOT/p).read_bytes() for p in paths}
     renderer=snapshot['ios/App/NativeWorldRenderer.swift'].decode()
-    methods='\n'.join(function(renderer,marker) for marker in ['private func configureMovingSupport(','private func synchronizeMovingSupport(','private func remoteSupportPosition(','func legacySupportedObjectRoot(','var footWireSupport:','private func climbBodyResolver('])
+    methods='\n'.join(function(renderer,marker) for marker in ['private func configureMovingSupport(','private func synchronizeMovingSupport(','private func remoteSupportTransform(','private func remoteSupportPosition(','func legacySupportedObjectRoot(','var footWireSupport:','private func climbBodyResolver('])
     ped_coordinates=function(snapshot['ios/App/NativeSAMPWorldConnection.swift'].decode(),'enum NativeSAMPPedCoordinates {')
     kinematic_callback=function(renderer,'groundVehicle?.onKinematicStep =')
     with tempfile.TemporaryDirectory(prefix='snapshot-',dir=OUT) as temp:

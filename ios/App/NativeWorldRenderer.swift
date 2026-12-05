@@ -8210,6 +8210,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         return motion.transform.position
     }
 
+    private func remoteSupportTransform(_ id: String) -> simd_float4x4? {
+        // The visible roof follows its driver's presented pose. The
+        // independently predicted collision body can be ahead of that pose.
+        let isLocalSupport = driving && currentVehicleID == id && groundVehicle?.active == true
+        return sharedVehicleFrame(id: id)?.transform ??
+            (isLocalSupport ? groundVehicle?.modelTransform : groundVehicle?.otherVehicle(id)?.transform)
+    }
+
     private func remoteSupportPosition(_ player:RemotePlayer)->SIMD3<Float>? {
         guard player.vehicleID==nil,player.ridingVehicleID==nil else{return nil}
         let legacy = player.legacyFootSupport.map { NativeSAMPProtocol.FootSupport(id: $0.id, offset: $0.offset) }
@@ -8217,12 +8225,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             guard let root = legacySupportedObjectRoot(object, receivedAt: player.packetReceivedAt) else { return nil }
             return legacy.root(supportRoot: root).map(NativeSAMPPedCoordinates.feet)
         }
-        guard let id = player.supportVehicleID else { return nil }
-        // The visible roof follows its driver's presented pose. The
-        // independently predicted collision body can be ahead of that pose.
-        let isLocalSupport = driving && currentVehicleID == id && groundVehicle?.active == true
-        guard let transform = sharedVehicleFrame(id: id)?.transform ??
-            (isLocalSupport ? groundVehicle?.modelTransform : groundVehicle?.otherVehicle(id)?.transform) else { return nil }
+        guard let id = player.supportVehicleID, let transform = remoteSupportTransform(id) else { return nil }
         if let legacy {
             return legacy.root(supportRoot: SIMD3(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z))
                 .map(NativeSAMPPedCoordinates.feet)
@@ -10482,6 +10485,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         humanShots.clearStrike(player.id)
                         remoteFootAnimations[player.id]=(name,animator)
                     }
+                    let support = player.supportVehicleID.flatMap { id -> NativeRemoteFootAnimation.Support? in
+                        // Independent offsets are local to the body. Stock
+                        // SA-MP offsets are world-aligned and follow a different rule.
+                        guard player.legacyFootSupport == nil, let transform = remoteSupportTransform(id) else { return nil }
+                        let at = player.packetReceivedAt
+                        return .init(vehicle: id, offset: SIMD3<Double>(player.supportOffset), transform: transform,
+                                     receivedAt: at, serial: player.packetClockMilliseconds > 0 ? player.packetClockMilliseconds : at)
+                    }
                     let groundContext=NativeRemoteMeleeContext.nearFlooredTarget(attackerID:player.id,
                         position:SIMD3<Double>(player.position),heading:Double(player.heading),
                         own:.init(id:"own",position:SIMD3<Double>(camera),walking:!driving,
@@ -10496,7 +10507,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         usesOriginalSwimPitch:usesClassicPlayerMovement,roll:Double(player.roll),script:player.scriptAnimation,legacyAirClip:player.legacyAirClip,legacyStream:player.legacyStream,
                         nearFlooredTarget:groundContext,meleeKeys:player.legacyMeleeKeys,meleeStyle:player.legacyFightingStyle,struck:humanShots.recentStrike(player.id,at:riderTime).map{
                             .init(weapon:$0.weapon,origin:$0.origin,piece:$0.piece,atMilliseconds:$0.atMilliseconds)
-                        })
+                        }, support: support)
                     sampledRemoteFootIDs.insert(player.id)
                     let wasHeadless=animator.animator.lostHead
                     if let frame=animator.update(at:riderTime,
