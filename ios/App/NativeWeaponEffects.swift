@@ -166,10 +166,11 @@ final class NativeWeaponEffects {
 
     @discardableResult
     func lob(weapon: Int, from origin: SIMD3<Float>, direction: SIMD3<Float>,
-             owner: String? = nil) -> UInt64? {
+             owner: String? = nil, charge: Float? = nil) -> UInt64? {
         guard [16, 17, 18, 39].contains(weapon), let model = Self.model(for: weapon),
-              let direction = Self.unit(direction), Self.valid(origin) else { return nil }
-        var velocity = direction * Self.throwSpeed + SIMD3<Float>(0, 0, Self.throwLift)
+              let direction = Self.unit(direction), Self.valid(origin), charge?.isFinite != false else { return nil }
+        let strength = charge.map { 0.6 + 0.8 * min(1, max(0, $0)) } ?? 1
+        var velocity = (direction * Self.throwSpeed + SIMD3<Float>(0, 0, Self.throwLift)) * strength
         if weapon == 39 { velocity *= 0.6 }
         let lifetime: Float = weapon == 16 ? 2 : weapon == 17 ? 20 : weapon == 39 ? 120 : 6
         let id = allocateID()

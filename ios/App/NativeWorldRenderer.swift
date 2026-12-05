@@ -1386,6 +1386,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var collectedWeaponPickups: [Int: TimeInterval] = [:]
     private(set) var installedPickupModel: Int?
     private(set) var installedBlastTrace = "none"
+    private(set) var installedThrowTrace = "none"
     private let installedPedestrianLoader = DispatchQueue(label: "zgtasa.installed-pedestrians", qos: .userInitiated)
     private var nextInstalledPedestrianStream: TimeInterval = 0
     private var streamedPedestrians = Set<Int>()
@@ -1533,9 +1534,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         guard let collision = try section.registerCollision(in: groundVehicle?.world, streaming: true), character != nil else {
             throw NativeRenderWareCollisionWorld.Failure.invalid("this map has no installed walkable collision")
         }
+        installedPlayerMode = playerMode
         bindInstalledSection(section, avatar: avatar, collision: collision)
         usesInstalledGameplay = true
-        installedPlayerMode = playerMode
         let offline = installedOffline
         character?.queries.usesInstalledGroundMaterials = offline
         offlinePresentationActive = false
@@ -2201,6 +2202,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             weaponEffects.clear()
             installedWeaponExposure.reset()
             installedBlastTrace = "none"
+            installedThrowTrace = "none"
             setOriginalActorEffects(burning: false, coughing: false)
         }
         installedPlayerMode = nil
@@ -2723,8 +2725,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             weaponEffects.launch(weapon: weapon, from: ray.origin, direction: ray.direction,
                                  owner: Self.installedProjectileOwner)
         } else {
-            weaponEffects.lob(weapon: weapon, from: ray.origin, direction: ray.direction,
-                              owner: Self.installedProjectileOwner)
+            let charge = footAnimationFrame?.throwCharge
+            if weaponEffects.lob(weapon: weapon, from: ray.origin, direction: ray.direction,
+                                 owner: Self.installedProjectileOwner, charge: charge) != nil,
+               recordIsolatedDrawing, let projectile = weaponEffects.projectiles.last {
+                installedThrowTrace = String(format: "%d,%.3f,%.3f", weapon, charge ?? -1, projectile.speed)
+            }
         }
     }
 
@@ -3545,10 +3551,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedWeaponAnimations.removeAll()
         for (id, variants) in firearms {
             for row in variants where row.skill < 3 {
-                guard let clips = row.animationClips(duration: library.duration(of:)) else { continue }
+                guard var clips = row.animationClips(duration: library.duration(of:)) else { continue }
+                if !installedOffline { clips.removeValue(forKey: "throwStart") }
                 var standing = loop(row.loopFrames)
                 if row.use == "throw", let clip = clips["fire"], let duration = library.duration(of: clip) {
-                    standing.end = min(standing.end, duration)
+                    if clips["throwStart"] != nil {
+                        standing = .init(start: 0, end: duration, fire: Double(row.crouchFrames.z) / 30)
+                    } else { standing.end = min(standing.end, duration) }
                 }
                 installedWeaponAnimations[id, default: [:]][row.skill] = .init(
                     id: id, skill: row.skill, loop: standing, crouched: row.fireKind == "PROJECTILE" ? nil : loop(row.crouchFrames),
@@ -4406,7 +4415,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 let context=combatEligibility(grounded:state.grounded)
                 animation.gun = .init(pitch:Double(cameraPitch),yaw:min(1.4,max(-1.4,NativeHeadingContinuity.difference(Double(actorHeading),from:Double(heading)))))
                 animator.control(.init(fire:weaponTriggerHeld && context.canRequestFire,aim:aiming && context.canAim,
-                    held:context.heldTrigger(weaponTriggerHeld),ready:weaponReady && !weaponReloading))
+                    held:context.heldTrigger(weaponTriggerHeld),ready:weaponReady && !weaponReloading,throwEligible:false))
             }
             if health<=0 && !animator.dead {animator.die(footDeathKind ?? "koFront")}
             let frame=animator.update(delta:delta,input:animation)
@@ -4551,7 +4560,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         animation.gun = effectiveAim ? .init(pitch:aiming ? Double(cameraPitch) : 0,yaw:min(1.4,max(-1.4,NativeHeadingContinuity.difference(Double(actorHeading),from:Double(heading))))) : nil
         let fireContext=combatEligibility(grounded:!airborne)
         animator.control(.init(fire:weaponTriggerHeld && fireContext.canRequestFire,aim:aiming && fireContext.canAim,
-            held:fireContext.heldTrigger(weaponTriggerHeld),pushed:locomotion.pushing,ready:weaponReady && !weaponReloading))
+            held:fireContext.heldTrigger(weaponTriggerHeld),pushed:locomotion.pushing,ready:weaponReady && !weaponReloading,
+            throwEligible:fireContext.canAim))
         if airborne {
             footAirTime += delta;footJumped = footJumped || jumping;footAirFall = max(footAirFall,-state.rising)
             if !climbJump && state.rising < -5 {

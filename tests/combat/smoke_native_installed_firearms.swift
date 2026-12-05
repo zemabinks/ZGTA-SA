@@ -6,6 +6,7 @@ final class ClipDurations {
     func duration(of name: String) -> Double? { values[name] }
 }
 final class Binding {
+    var installedOffline = true
     var installedWeaponAnimations: [Int: [Int: NativeFootWeaponAnimation]] = [:]
     struct Section { var installedFirearms: [Int: [NativeISOWeaponModels.Firearm]] }
     var installedSection: Section?
@@ -93,6 +94,50 @@ for clips in [[:], ["flame/flame_fire":0.1]] as [[String:Double]] {
     let binder = Binding(clips); binder.installOriginalFirearmAnimations(rows)
     require(binder.footWeaponDefinitions[38] == nil, "Missing/truncated original clip rejects binding")
 }
+// Authored row supplies distinct high and normal throw markers.
+let throwRow = Data("$ INVENTED_THROW PROJECTILE 20 30 342 -1 8 grenade 1 50 0 0 0 1 0 1 1 0 20 8 0 20 12 0 0\n".utf8)
+let throwsRows = try NativeISOWeaponModels.decodeFirearms(throwRow, installed: [16])
+let throwBinder = Binding(["grenade/weapon_throw": 0.9, "grenade/weapon_start_throw": 0.2])
+throwBinder.installOriginalFirearmAnimations(throwsRows)
+let configuredThrow = throwBinder.footWeaponDefinitions[16]!
+require(configuredThrow.clip("throwStart") == "grenade/weapon_start_throw", "Installed wind-up uses the source clip")
+require(configuredThrow.loop?.fire == 0.4 && configuredThrow.loop?.end == 0.9, "Normal release uses the second table marker and plays recovery")
+throwBinder.installedOffline = false
+throwBinder.installOriginalFirearmAnimations(throwsRows)
+require(throwBinder.footWeaponDefinitions[16]?.clip("throwStart") == nil &&
+        throwBinder.footWeaponDefinitions[16]?.loop?.fire == 8.0/30, "Hosted projectile retains its existing animation dispatch")
+let fallbackThrow = Binding(["grenade/weapon_throw": 0.9])
+fallbackThrow.installOriginalFirearmAnimations(throwsRows)
+require(fallbackThrow.footWeaponDefinitions[16]?.clip("throwStart") == nil, "An older local pack retains its playable release")
+
+let throwTiming = NativeThrowAnimation.Configuration(windup: 0.2, release: 0.4, recovery: 0.9)
+for rate in [15, 30, 60, 120] {
+    let delta = 1 / Double(rate)
+    for secondsHeld in [0.0, 0.2, 1.0] {
+        var task = NativeThrowAnimation()
+        require(task.request() && !task.request(), "One throw owns each trigger press")
+        var charges: [Float] = []
+        var releaseAt = 0.0
+        var sawWindup = false
+        for index in 0..<(rate * 2) {
+            // The chosen touch intervals are exact multiples of all test clocks.
+            if let frame = task.step(delta: delta, held: Double(index) * delta < secondsHeld, configuration: throwTiming) {
+                sawWindup = sawWindup || frame.windingUp
+                if let charge = frame.charge { charges.append(charge); releaseAt = Double(index + 1) * delta }
+            }
+        }
+        require(sawWindup && charges.count == 1 && !task.active, "One release after wind-up with no automatic repeat")
+        require(abs(releaseAt - 0.6) <= delta + 1e-8, "Release uses the clip marker at \(rate) Hz")
+        let expected = min(0.533, secondsHeld) / 0.533
+        require(abs(Double(charges[0]) - expected) < 1e-5, "Early release freezes charge, held charge caps at the source time")
+    }
+}
+var interruptedThrow = NativeThrowAnimation()
+require(interruptedThrow.request(), "Cancel fixture starts one throw")
+_ = interruptedThrow.step(delta: 0.15, held: true, configuration: throwTiming)
+interruptedThrow.cancel()
+require(interruptedThrow.step(delta: 1, held: false, configuration: throwTiming) == nil,
+        "Cancellation during startup retires the pending release marker")
 let unknown = try NativeISOWeaponModels.decodeFirearms(row("238",group:"unknown"),installed:[38])
 let unavailable = Binding(["flame/flame_fire":1]); unavailable.installOriginalFirearmAnimations(unknown)
 require(unavailable.footWeaponDefinitions[38] == nil, "Unknown association cannot use a generic pistol fallback")

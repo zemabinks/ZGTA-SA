@@ -99,8 +99,13 @@ enum NativeISOWeaponModels {
             switch animationGroup {
             case "grenade" where fireKind == "PROJECTILE":
                 let clip = "grenade/weapon_throw"
-                guard (duration(clip) ?? 0) > Double(loopFrames.z) / 30 else { return nil }
-                return ["fire": clip]
+                let windup = "grenade/weapon_start_throw"
+                let hasWindup = (duration(windup) ?? 0) > 0
+                // For the normal throw, the second weapon marker applies to
+                // the release clip. The first is for the targeted high throw.
+                let marker = hasWindup ? crouchFrames.z : loopFrames.z
+                guard (duration(clip) ?? 0) > Double(marker) / 30 else { return nil }
+                return hasWindup ? ["fire": clip, "throwStart": windup] : ["fire": clip]
             case "rocket" where fireKind == "PROJECTILE":
                 let clip = "rocket/rocketfire"
                 guard (duration(clip) ?? 0) >= Double(loopFrames.y) / 30 else { return nil }

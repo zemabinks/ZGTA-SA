@@ -1582,7 +1582,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         styleControl(attackButton, icon: nil, fallback: "hand.raised.fingers.spread.fill", accessibility: "Hit")
         attackButton.translatesAutoresizingMaskIntoConstraints = false
         attackButton.addTarget(self, action: #selector(pressFire), for: .touchDown)
-        attackButton.addTarget(self, action: #selector(releaseFire), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        attackButton.addTarget(self, action: #selector(releaseFire), for: [.touchUpInside, .touchUpOutside])
+        attackButton.addTarget(self, action: #selector(cancelFirePress), for: .touchCancel)
         view.addSubview(attackButton)
         aimButton.translatesAutoresizingMaskIntoConstraints = false
         styleControl(aimButton, icon: nil, fallback: "viewfinder", accessibility: "Toggle aim")
@@ -2620,6 +2621,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         firePressed = true;attack()
     }
     @objc private func releaseFire() { firePressed = false;hornPressed = false;bunnyHopPressed=false }
+    @objc private func cancelFirePress() {
+        releaseFire()
+        if installedWorld == .offline, [16, 17, 18, 39].contains(weapons.selected) { renderer?.cancelWeaponInput() }
+    }
 
     @objc private func reload() {
         guard acceptsHeldInput else{return}
@@ -3662,7 +3667,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                         renderer.view.accessibilityValue? += " localVehicleID=\(vehicle.id) localVehicleModel=\(vehicle.code.split(separator: ".").first ?? "")"
                     }
                     renderer.view.accessibilityValue? += " localAmmo=\(weapons.selected),\(magazine),\(reserve)"
-                    renderer.view.accessibilityValue? += " localVitals=\(network.health),\(network.armour) actorEffects=\(renderer.footWireAction) blast=\(renderer.installedBlastTrace)"
+                    renderer.view.accessibilityValue? += " localVitals=\(network.health),\(network.armour) actorEffects=\(renderer.footWireAction) blast=\(renderer.installedBlastTrace) throwLaunch=\(renderer.installedThrowTrace)"
                 } else if network.legacy != nil {
                     renderer.view.accessibilityValue? += " originalRemoteSeats=\(renderer.installedRemoteSeatDraws.sorted().joined(separator: ","))"
                     renderer.view.accessibilityValue? += " originalDriveBy=\(renderer.installedRemoteDriveByDraws.sorted().joined(separator: ","))"

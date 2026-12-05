@@ -85,4 +85,19 @@ do {
     check(!effect.detonateSatchels(owner: "local") && effect.projectiles.map(\.owner) == ["other"],
           "Repeated detonation leaves other owners' charges in place")
 }
+do {
+    cases += 1
+    let effect = NativeWeaponEffects()
+    let direction = SIMD3<Float>(0, 1, 0)
+    for charge: Float? in [0, nil, 1] {
+        check(effect.lob(weapon: 16, from: .zero, direction: direction, charge: charge) != nil,
+              "Finite offline throw charge produces one projectile")
+    }
+    let speeds = effect.projectiles.map { simd_length($0.velocity) }
+    check(speeds[0] < speeds[1] && speeds[1] < speeds[2], "A held offline throw travels faster than a tap")
+    check(abs(speeds[1] - hypot(NativeWeaponEffects.throwSpeed, NativeWeaponEffects.throwLift)) < 0.0001,
+          "Ordinary projectile callers retain the default throw impulse")
+    check(effect.lob(weapon: 16, from: .zero, direction: direction, charge: .nan) == nil,
+          "Invalid input cannot create a projectile")
+}
 print("Projectile clock PASS \(checks) checks / \(cases) cases; no live damage or rendering claim")

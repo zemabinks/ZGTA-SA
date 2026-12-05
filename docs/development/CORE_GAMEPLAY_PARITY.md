@@ -3557,9 +3557,16 @@ the detonator, and both animation groups. Build 477 restored the missing clips
 through Files, reopened offline on an iPhone 12 Pro, and used normal touch
 controls to pick up and throw a grenade. The original throw clip played and
 20 rounds became 19. Host tests cover ammunition, solid cover, projectile
-fuses, and charge ownership. Flight curves and blast falloff still use the
-existing browser-compatible values. Measured PC trajectories and held-button
-throw strength remain open. [Community weapon reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Weapon.cpp)
+fuses, and charge ownership. Blast falloff follows the existing
+browser-compatible values. [Community weapon reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Weapon.cpp)
+
+With the original wind-up clip installed, each new offline throw starts the
+0.20-second wind-up and releases a single projectile at the weapon table's
+normal release marker. Releasing the control stops the charge timer, which
+also stops at the release marker or the original 533 ms cap. The installed-clip
+regression covers four update rates and interruptions before release. Launch
+speed scales with held time using native tuning. Exact PC trajectories still
+require a retail comparison. [Community projectile throw task](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskSimpleThrowProjectile.cpp)
 
 Offline tear gas now causes coughing and exposure damage while a settled
 canister has a clear path to the player. A nearby flame can ignite a player
