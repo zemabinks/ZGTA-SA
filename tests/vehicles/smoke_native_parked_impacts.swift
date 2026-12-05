@@ -20,7 +20,7 @@ import simd
             "bounds":["box":["min":[-0.7,-1.3,-0.32],"max":[0.7,1.3,0.32]]]]
         return NativeGroundVehicle.Definition(row)!
     }
-    static func checkOfflineBlast() {
+    static func checkOfflineBlast(owner: String?) {
         let world = SwiftRapierWorld(gravity: SIMD3(0, -18, 0))!
         world.enableArchivedStepping()
         let floor = world.addBox(halfExtents: SIMD3(50, 0.1, 50), position: SIMD3(0, -0.1, 0), friction: 0.8)!
@@ -37,7 +37,7 @@ import simd
         pool.synchronize(cars, excluding: nil, near: .zero, now: 0)
         check(cars.allSatisfy { pool.snapshot($0.id)?.dynamic == false }, "Parked blast fixtures must start kinematic")
         var castTargets: [SIMD3<Float>] = []
-        pool.applyOfflineBlast(centre: SIMD3(2, 0, 1.1), radius: 9) { target, excluded in
+        pool.applyOfflineBlast(centre: SIMD3(2, 0, 1.1), radius: 9, owner: owner) { target, excluded in
             check(!excluded.isEmpty, "A target's own chassis must be excluded from its cover cast")
             castTargets.append(target)
             return target.x < 1
@@ -46,9 +46,9 @@ import simd
         check(pool.snapshot("exposed")?.dynamic == true, "Accepted blast did not promote the exposed parked body")
         let body = pool.bodyID("exposed")!
         check(simd_length(world.bodyState(body)!.angularVelocity) > 0, "Accepted blast did not transfer angular impulse")
-        var wrecks = 0
+        var wrecks: [String?] = []
         var terminalConditionPublished = false
-        pool.onOfflineWreck = { _ in wrecks += 1 }
+        pool.onOfflineWreck = { _, cause in wrecks.append(cause) }
         pool.onMove = { id, packet in
             if id == "exposed", packet["hp"] as? Int == 0 { terminalConditionPublished = true }
         }
@@ -59,10 +59,12 @@ import simd
             pool.afterStep(delta: 1 / 60)
             if frame == 0 {
                 check(pool.snapshot("exposed")?.burning == true, "A critical hit must start the engine fire")
+                pool.applyOfflineBlast(centre: SIMD3(2, 0, 1.1), radius: 9,
+                    owner: owner == nil ? "fixture-player" : nil, visible: { target, _ in target.x < 1 })
             }
         }
-        check(wrecks == 1 && terminalConditionPublished && pool.snapshot("exposed")?.health == 0,
-              "Engine fire must complete exactly one wreck and publish the terminal condition")
+        check(wrecks == [owner] && terminalConditionPublished && pool.snapshot("exposed")?.health == 0,
+              "Engine fire must publish one wreck with the original ignition owner")
         check(cars.dropFirst().allSatisfy { pool.snapshot($0.id)?.health == 1000 },
               "Cover, replica authority, and distance must protect the other cars")
         pool.clear()
@@ -78,11 +80,12 @@ import simd
         let velocity = SIMD3<Float>(3, 10, 0.4)
         var releases = 0
         func attempt(centre: SIMD3<Float>, uncovered: Bool = true, canRelease: Bool = true) -> Bool {
-            pool.displaceOfflineTraffic(source, velocity: velocity, yawRate: 0.35, wheelPhase: -7.25,
-                                        colliders: [chassis], centre: centre, radius: 9, visible: { _, excluded in
-                check(excluded == [chassis], "Cover must exclude exactly the traffic chassis")
-                return uncovered
-            }, releaseTraffic: {
+            pool.displaceOfflineTraffic(source, wheelPhase: -7.25, colliders: [chassis],
+                transition: .blast(velocity: velocity, yawRate: 0.35, centre: centre, radius: 9,
+                                  owner: "fixture-player", visible: { _, excluded in
+                    check(excluded == [chassis], "Cover must exclude exactly the traffic chassis")
+                    return uncovered
+                }), releaseTraffic: {
                 releases += 1
                 if canRelease { world.removeBody(trafficBody) }
                 return canRelease
@@ -170,7 +173,8 @@ import simd
             check(collided, "The fix suppressed real rigid-body collision damage")
             rig.dispose()
         }
-        checkOfflineBlast()
+        checkOfflineBlast(owner: "fixture-player")
+        checkOfflineBlast(owner: nil)
         checkMovingTrafficBlast()
         print("PASS \(checks) actual Rapier contact, parked blast, and terminal damage checks; authored geometry, no retail or hardware claim")
     }

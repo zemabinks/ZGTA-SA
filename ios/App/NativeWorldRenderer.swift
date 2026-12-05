@@ -3091,9 +3091,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         configureMovingSupport()
         groundVehicle?.onOtherMove = {[weak self] id,state in self?.onVehicleMove?(id,state)}
-        groundVehicle?.others.onOfflineWreck = { [weak self] point in
+        groundVehicle?.others.onOfflineWreck = { [weak self] point, owner in
             guard let self, self.installedOffline, self.offlinePresentationActive else { return }
-            let event = NativeWeaponEffects.blast(weapon: 16, position: point, owner: Self.installedProjectileOwner)
+            let event = NativeWeaponEffects.blast(weapon: 16, position: point, owner: owner)
             self.applyInstalledDetonation(event, large: true)
         }
         groundVehicle?.onCouplingStep = {[weak self] _ in self?.updateVehicleCoupling()}
@@ -3244,6 +3244,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     private static let installedProjectileOwner = "offline-player"
+    private(set) var isolatedBlastWanted = ""
 
     private func projectileWorldRay(from origin: SIMD3<Float>, direction: SIMD3<Float>,
                                     distance: Float) -> NativeWorldRay.Result {
@@ -3299,24 +3300,25 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             // Process existing physical vehicles first. A just-displaced car
             // already receives this same blast during the ownership transfer.
             let radius = Double(event.radius)
-            groundVehicle.others.applyOfflineBlast(centre: event.position, radius: radius, visible: visible)
-            displaceInstalledTraffic(near: event.position, radius: radius, visible: visible)
+            groundVehicle.others.applyOfflineBlast(centre: event.position, radius: radius, owner: event.owner, visible: visible)
+            displaceInstalledTraffic(near: event.position, radius: radius, owner: event.owner, visible: visible)
         }
         guard let civilians = installedCivilianPopulation, let library = skeletalLibrary else { return }
-        for walker in civilians.walkers where walker.health > 0 {
-            let damage = event.damage(atFeet: SIMD3<Float>(walker.feet), visible: hasClearShot)
-            if damage > 0 {
-                _ = civilians.receiveDamage(id: walker.id, from: SIMD3<Double>(event.position), damage: Double(damage),
-                                            at: installedPopulationSeconds, duration: library.duration(of:))
-            }
+        let player = event.owner == Self.installedProjectileOwner && health > 0 ? SIMD3<Double>(playerFeet) : nil
+        let wantedBefore = civilians.wantedScore
+        civilians.applyExplosion(at: event.position, player: player, time: installedPopulationSeconds,
+            damage: { event.damage(atFeet: $0, visible: hasClearShot) }, loaded: installedCivilianModelLoaded,
+            visible: hasClearShot, duration: library.duration(of:))
+        if recordIsolatedDrawing {
+            isolatedBlastWanted = "\(event.weapon),\(player == nil ? 0 : 1),\(wantedBefore),\(civilians.wantedScore)"
         }
     }
 
-    private func displaceInstalledTraffic(near centre: SIMD3<Float>, radius: Double,
+    private func displaceInstalledTraffic(near centre: SIMD3<Float>, radius: Double, owner: String?,
                                           visible: @escaping (SIMD3<Float>, Set<UInt64>) -> Bool) {
         for frame in presentedAmbientTraffic {
             displaceInstalledTraffic(frame, transition: .blast(velocity: SIMD3<Float>(frame.velocity),
-                yawRate: frame.body.spin, centre: centre, radius: radius, visible: visible))
+                yawRate: frame.body.spin, centre: centre, radius: radius, owner: owner, visible: visible))
         }
     }
 

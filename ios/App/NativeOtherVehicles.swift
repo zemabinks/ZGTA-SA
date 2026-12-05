@@ -46,6 +46,7 @@ final class NativeOtherVehicles {
     }
     enum OfflineTrafficTransition {
         case blast(velocity: SIMD3<Float>, yawRate: Double, centre: SIMD3<Float>, radius: Double,
+                   owner: String? = nil,
                    visible: (SIMD3<Float>, Set<SwiftRapierWorld.ColliderID>) -> Bool)
         case collision(SwiftRapierWorld.BodyState)
         case parkedPatrol
@@ -76,6 +77,7 @@ final class NativeOtherVehicles {
         var frontSpin=0.0,rearSpin=0.0
         var railPosition:NativeTrainDynamics.RailPosition?
         var roadDriver: NativeUnattendedVehicle.RoadDriver?
+        var offlineIgnitionOwner: String?
         init(_ source:Pose,model:String,definition:NativeGroundVehicle.Definition,pose:Pose3){
             id=source.id;self.model=model;self.definition=definition;self.source=source;lastRaw=source
             self.pose=pose;target=pose;health=source.health;damage=source.damage;work=source.work
@@ -111,7 +113,7 @@ final class NativeOtherVehicles {
         return result
     }
     var onMove:((String,[String:Any])->Void)?
-    var onOfflineWreck: ((SIMD3<Float>) -> Void)?
+    var onOfflineWreck: ((SIMD3<Float>, String?) -> Void)?
     var onCollidersChanged:(()->Void)?
     var waterLevel:((V)->Double?)?
     var waterWave:((V)->NativeVehicleBuoyancy.Wave)?
@@ -203,7 +205,10 @@ final class NativeOtherVehicles {
                 let relinquished = entry.rig != nil && (source.occupied || source.kept || source.foreignAI ||
                     (entry.source.offlineDamage && !source.offlineDamage))
                 entry.source=source
-                if source.occupied || source.kept || source.foreignAI || !source.offlineDamage { entry.roadDriver = nil }
+                if source.occupied || source.kept || source.foreignAI || !source.offlineDamage {
+                    entry.roadDriver = nil
+                    entry.offlineIgnitionOwner = nil
+                }
                 // Release local simulation before applying the authoritative
                 // occupied pose. Demoting afterwards overwrote that target
                 // with the old parked position; a stationary remote driver
@@ -217,7 +222,10 @@ final class NativeOtherVehicles {
                     if healthChanged || relinquished { entry.health=source.health }
                     if damageChanged || relinquished { entry.damage=source.damage }
                     if let rig=entry.rig {
-                        if healthChanged { rig.damage.observeHealth(Double(source.health)) }
+                        if healthChanged {
+                            rig.damage.observeHealth(Double(source.health))
+                            if !rig.damage.burning { entry.offlineIgnitionOwner = nil }
+                        }
                         if damageChanged {
                             rig.damage.observeAppearance(source.damage)
                             rig.car?.setTyres(rig.damage.wheels);rig.bike?.setTyres(rig.damage.wheels)
@@ -394,7 +402,7 @@ final class NativeOtherVehicles {
         }
     }
     func afterStep(delta:Double){
-        var newWrecks: [SIMD3<Float>] = []
+        var newWrecks: [(SIMD3<Float>, String?)] = []
         for id in order {guard let entry=entries[id],let rig=entry.rig else{continue}
             let blewUp = rig.afterStep(delta:delta,reference:entry.reference ?? entry.pose,resolveTerminalDamage:entry.source.offlineDamage)
             if blewUp { entry.health = 0 }
@@ -403,10 +411,11 @@ final class NativeOtherVehicles {
             if let state=rig.state{entry.pose = .init(position:V(state.position),rotation:NativeUnattendedVehicle.quaternion(state.rotation));entry.target=entry.pose}
             if blewUp {
                 onMove?(entry.id, packet(entry))
-                newWrecks.append(SwiftRapierWorld.rapierToGTA(SIMD3<Float>(entry.pose.position)))
+                newWrecks.append((SwiftRapierWorld.rapierToGTA(SIMD3<Float>(entry.pose.position)), entry.offlineIgnitionOwner))
             }
+            if !rig.damage.burning { entry.offlineIgnitionOwner = nil }
         }
-        for point in newWrecks { onOfflineWreck?(point) }
+        for (point, owner) in newWrecks { onOfflineWreck?(point, owner) }
     }
 
     private func offlineBlast(_ source: Pose, definition: NativeGroundVehicle.Definition, pose: Pose3,
@@ -425,7 +434,7 @@ final class NativeOtherVehicles {
         return effect
     }
 
-    func applyOfflineBlast(centre: SIMD3<Float>, radius: Double,
+    func applyOfflineBlast(centre: SIMD3<Float>, radius: Double, owner: String? = nil,
                            visible: (SIMD3<Float>, Set<SwiftRapierWorld.ColliderID>) -> Bool) {
         let blast = V(SwiftRapierWorld.gtaToRapier(centre))
         for id in order {
@@ -433,13 +442,17 @@ final class NativeOtherVehicles {
                   let effect = offlineBlast(entry.source, definition: entry.definition, pose: entry.pose,
                     centre: blast, radius: radius, excluding: entry.colliderIDs, visible: visible) else { continue }
             if entry.rig == nil { promote(entry) }
-            applyOfflineBlast(effect, to: entry)
+            applyOfflineBlast(effect, to: entry, owner: owner)
         }
     }
 
-    private func applyOfflineBlast(_ effect: NativeVehicleDamage.Explosion, to entry: Entry) {
+    private func applyOfflineBlast(_ effect: NativeVehicleDamage.Explosion, to entry: Entry, owner: String?) {
         guard let rig = entry.rig else { return }
+        let burning = rig.damage.burning
         rig.applyBlast(effect)
+        // The hit that starts the current engine fire supplies its owner.
+        // Further damage to an already burning hull cannot replace that cause.
+        if !burning && rig.damage.burning { entry.offlineIgnitionOwner = owner }
         entry.shovedAt = now
         entry.rest = 0
     }
@@ -454,16 +467,16 @@ final class NativeOtherVehicles {
               entries[source.id] == nil, source.health > 0, !colliders.isEmpty, wheelPhase.isFinite,
               let definition = definitions[model] else { return false }
         let pose: Pose3, linear: V, angular: V
-        let blast: NativeVehicleDamage.Explosion?
+        let blast: (effect: NativeVehicleDamage.Explosion, owner: String?)?
         switch transition {
-        case let .blast(velocity, yawRate, centre, radius, visible):
+        case let .blast(velocity, yawRate, centre, radius, owner, visible):
             pose = Self.pose(source)
             linear = V(SwiftRapierWorld.gtaToRapier(velocity))
             angular = V(0, yawRate, 0)
             guard let effect = offlineBlast(source, definition: definition, pose: pose,
                 centre: V(SwiftRapierWorld.gtaToRapier(centre)), radius: radius,
                 excluding: colliders, visible: visible) else { return false }
-            blast = effect
+            blast = (effect, owner)
         case .collision(let state):
             pose = .init(position: V(state.position), rotation: NativeUnattendedVehicle.quaternion(state.rotation))
             linear = V(state.linearVelocity)
@@ -488,7 +501,7 @@ final class NativeOtherVehicles {
         guard releaseTraffic() else { entry.rig?.dispose(); return false }
         entries[source.id] = entry
         order.append(source.id)
-        if let blast { applyOfflineBlast(blast, to: entry) }
+        if let blast { applyOfflineBlast(blast.effect, to: entry, owner: blast.owner) }
         else { entry.shovedAt = now }
         applyWorkingCollisionPose(entry)
         updateTrailerSupport(entry)

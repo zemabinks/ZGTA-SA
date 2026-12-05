@@ -352,6 +352,52 @@ import simd
         print("PASS deduplicated incidents, gradual evasion, and live two-star reinforcements at 15/30/60/120 Hz")
     }
 
+    static func explosiveWanted() throws {
+        let player = SIMD3<Double>(20, 1, 1000)
+        let blast = SIMD3<Float>(28, 1, 1000.9)
+        func population() throws -> NativeInstalledCivilianPopulation {
+            let value = try NativeInstalledCivilianPopulation(graph: graph(segments: [22, 38, 51]),
+                tables: tables(model: "missing", police: 0), models: ["lapd1": 280, "fixture": 7],
+                pedestrianTypes: [280: "COP", 7: "CIVMALE"])
+            value.enterArea(0, at: 0)
+            for (index, x) in [24.0, 27.0, 30.0].enumerated() {
+                precondition(value.adoptPatrolDriver(generation: UInt64(index + 1), model: 280,
+                    feet: SIMD3(x, 1, 1000), heading: 0, at: 0, ground: { $0 }) != nil)
+            }
+            return value
+        }
+        func explode(_ world: NativeInstalledCivilianPopulation, owner: SIMD3<Double>?, time: Double,
+                     sees: Bool = false, damage: (SIMD3<Float>) -> Float) {
+            world.applyExplosion(at: blast, player: owner, time: time, damage: damage, loaded: { _ in true },
+                visible: { _, _ in sees }, duration: { _ in 0.3 })
+        }
+
+        let unrelated = try population()
+        explode(unrelated, owner: nil, time: 0, sees: true) { _ in 20 }
+        precondition(unrelated.walkers.allSatisfy { $0.health == 80 } && unrelated.wantedLevel == 0,
+                     "An unrelated explosion must retain world damage without assigning a player offence")
+        explode(unrelated, owner: player, time: 0.1, sees: true) { _ in 0 }
+        precondition(unrelated.wantedLevel == 0, "A blast behind cover or outside its victim range should not be credited")
+
+        let covert = try population()
+        for index in 0..<4 {
+            explode(covert, owner: player, time: Double(index) * 0.1) { $0.x == 24 ? 15 : 0 }
+        }
+        precondition(covert.walkers[0].health == 40 && covert.wantedLevel == 2 && covert.roadPursuitObservation == nil,
+                     "Repeated injury must keep one offence and an unseen player must not be tracked from the blast")
+        explode(covert, owner: player, time: 0.4) { $0.x == 27 ? 105 : 0 }
+        precondition(covert.wantedLevel == 2 && covert.walkers[1].health == 0, "A distinct fatal offence should count after damage")
+        explode(covert, owner: player, time: 0.5) { $0.x == 30 ? 105 : 0 }
+        precondition(covert.wantedLevel == 3 && covert.roadPursuitObservation == nil,
+                     "Distinct explosive offences should escalate without inventing a sighting")
+
+        let witnessed = try population()
+        explode(witnessed, owner: player, time: 0, sees: true) { $0.x == 27 ? 20 : 0 }
+        precondition(witnessed.wantedLevel == 2 && witnessed.roadPursuitObservation == player,
+                     "Dispatch should use the observed thrower position instead of the detonation location")
+        print("PASS explosive damage ownership, cover, distinct offences, deduplication and separate suspect position")
+    }
+
     static func patrolHandoff() throws {
         let population = try NativeInstalledCivilianPopulation(graph: graph(segments: [22, 38]),
             tables: tables(model: "fixture", police: 70), models: ["lapd1": 280, "swat": 285, "fixture": 7],
@@ -396,6 +442,7 @@ import simd
     }
 
     static func main() throws {
+        try explosiveWanted()
         try patrolHandoff()
         try policeResponse()
         try wantedEscalation()

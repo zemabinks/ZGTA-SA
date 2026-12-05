@@ -7,6 +7,7 @@ import simd
 struct NativeOfflineWanted {
     enum Offence: Hashable {
         case gunfire, injury, officerInjury, stabbing, officerStabbing, fatalCollision, fatalOfficerCollision
+        case blastInjury, fatalBlast, officerBlastInjury, fatalOfficerBlast
 
         var points: Int {
             switch self {
@@ -17,6 +18,10 @@ struct NativeOfflineWanted {
             case .officerStabbing: return 100
             case .fatalCollision: return 18
             case .fatalOfficerCollision: return 80
+            case .blastInjury: return 25
+            case .fatalBlast: return 45
+            case .officerBlastInjury: return 175
+            case .fatalOfficerBlast: return 220
             }
         }
     }
@@ -42,6 +47,8 @@ struct NativeOfflineWanted {
         let minimumScore: Int
         switch offence {
         case .officerStabbing: minimumScore = 200
+        case .officerBlastInjury: minimumScore = 180
+        case .fatalOfficerBlast: minimumScore = 220
         case .officerInjury, .fatalOfficerCollision: minimumScore = 70
         default: minimumScore = witnessed ? 70 : 0
         }
@@ -398,6 +405,7 @@ final class NativeInstalledCivilianPopulation {
     private(set) var walkers: [Walker] = []
     private var wanted = NativeOfflineWanted()
     var wantedLevel: Int { wanted.level }
+    var wantedScore: Int { wanted.score }
     var roadPursuitObservation: SIMD3<Double>? { wantedLevel >= 2 ? lastKnownSuspect : nil }
     var dismountedPatrolSkins: [Int] {
         walkers.compactMap { $0.roadPatrol != nil && $0.health > 0 ? $0.model : nil }
@@ -715,6 +723,37 @@ final class NativeInstalledCivilianPopulation {
         let witnessed = officer || policeCanSee(point, range: 14, loaded: loaded, visible: visible)
         wanted.record(offence, actor: victim, at: time, witnessed: witnessed, immediate: witnessed)
         if witnessed { lastKnownSuspect = point }
+    }
+
+    /// Resolve pedestrian damage before recording an offence. The blast and
+    /// the thrower's last visible position are separate observations.
+    func applyExplosion(at incident: SIMD3<Float>, player: SIMD3<Double>?, time: Double,
+                        damage: (SIMD3<Float>) -> Float, loaded: (Int) -> Bool,
+                        visible: (SIMD3<Float>, SIMD3<Float>) -> Bool, duration: (String) -> Double?) {
+        let suspect = player.flatMap { point in
+            activeArea == 0 && time.isFinite && (timestamp.map { time >= $0 } ?? true)
+                && [point.x, point.y, point.z].allSatisfy(\.isFinite) ? point : nil
+        }
+        let witnessed = suspect.map { point in
+            policeCanSee(point, loaded: loaded, visible: { eye, target in
+                visible(eye, target) && visible(eye, incident)
+            })
+        } ?? false
+        for index in walkers.indices where walkers[index].health > 0 {
+            let walker = walkers[index]
+            let impact = Double(damage(SIMD3<Float>(walker.feet)))
+            guard receiveDamage(id: walker.id, from: SIMD3<Double>(incident), damage: impact,
+                                at: time, duration: duration),
+                  let suspect, loaded(walker.model) else { continue }
+            let officer = isPolice(walker)
+            let fatal = walkers[index].health == 0
+            let offence: NativeOfflineWanted.Offence
+            if officer { offence = fatal ? .fatalOfficerBlast : .officerBlastInjury }
+            else { offence = fatal ? .fatalBlast : .blastInjury }
+            wanted.record(offence, actor: walker.id, at: time,
+                          witnessed: officer || witnessed, immediate: officer || witnessed)
+            if witnessed { lastKnownSuspect = suspect }
+        }
     }
 
     private func updatePolice(at time: Double, suspect: SIMD3<Double>?, vehicleDoor: SIMD3<Double>?,
