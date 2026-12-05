@@ -3698,6 +3698,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     if !renderer.isolatedTrafficCollision.isEmpty {
                         renderer.view.accessibilityValue? += " trafficCollision=\(renderer.isolatedTrafficCollision)"
                     }
+                    let trafficRecovery = renderer.isolatedTrafficRoadDrivers
+                    if !trafficRecovery.isEmpty { renderer.view.accessibilityValue? += " trafficRoadDrivers=\(trafficRecovery)" }
                     if !renderer.isolatedOfflineTrafficDriverDraws.isEmpty {
                         renderer.view.accessibilityValue? += " trafficDrivers=\(renderer.isolatedOfflineTrafficDriverDraws.sorted().joined(separator: "|"))"
                     }

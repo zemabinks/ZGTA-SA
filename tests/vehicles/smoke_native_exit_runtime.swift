@@ -282,3 +282,37 @@ do {
        "Driver exit must use the original ground and retain the same chassis")
 }
 print("PASS passenger exit keeps shared chassis and publishes foot/seat release only: \(checks) total actual runtime checks")
+
+// A transferred driver can drive the same damaged chassis once its wheels
+// have settled, and relinquishes pedals when the seat owner is removed.
+do {
+ let app = try instance("420")
+ let vehicle = app.groundVehicle!, world = vehicle.world
+ let point = SIMD3<Float>(25, 10, 0)
+ let initial = SwiftRapierWorld.gtaToRapier(point)
+ let roadBody = world.addBody(kind: .kinematicPosition, position: initial)!
+ let roadHull = world.addBox(halfExtents: SIMD3(1, 0.4, 2), body: roadBody)!
+ let source = NativeOtherVehicles.Pose(id: "offline-contact", code: "420.0.0.0.", position: point, heading: 0,
+                                       pitch: 0, roll: 0, health: 875, offlineDamage: true)
+ var pedalSteps = 0
+ let accepted = vehicle.others.displaceOfflineTraffic(source, wheelPhase: 1.4, colliders: [roadHull],
+     transition: .collision(world.bodyState(roadBody)!), roadDriver: { _, _, stable, _ in
+         guard stable else { return nil }
+         pedalSteps += 1
+         return .init(throttle: 0.42, steer: 0, handbrake: false, pedals: SIMD2(0.42, 0))
+     }) { world.removeBody(roadBody) }
+ check(accepted, "The original road chassis was not handed to the driver")
+ let replacement = vehicle.others.bodyID(source.id)!
+ for _ in 0..<230 { world.step() }
+ let recovered = vehicle.otherVehicle(source.id)!
+ check(pedalSteps > 30 && recovered.position.y > point.y + 3 && recovered.followingRoad,
+       "A stable driver did not accelerate its own chassis through the physical solver")
+ check(vehicle.others.bodyID(source.id) == replacement && recovered.health == 875,
+       "Road recovery replaced the chassis or reset its collision damage")
+ vehicle.others.releaseOfflineDriver(id: source.id)
+ let beforeRelease = pedalSteps
+ for _ in 0..<3 { world.step() }
+ check(pedalSteps == beforeRelease && vehicle.otherVehicle(source.id)?.followingRoad == false,
+       "An exited driver retained vehicle control")
+}
+print("PASS offline pedal handoff with retained damage, same Rapier body, and driver release: \(checks) total")

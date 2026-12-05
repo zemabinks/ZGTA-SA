@@ -52,6 +52,38 @@ import simd
         try check(Drivers.chooseDriver(from: groups, available: [:]) == nil, "Missing driver model pages cannot introduce a fallback character")
     }
 
+    static func checkCollisionRecovery() throws {
+        typealias Drivers = NativeInstalledTrafficPopulation
+        typealias Link = NativeOriginalPathGraph.VehicleLink
+        let empty = Data("""
+            {"pedestrianGroups":[],"vehicleGroups":[],"cycleRows":[],"zones":[],"mapZones":[]}
+            """.utf8)
+        let tables = try JSONDecoder().decode(NativeOriginalPopulationTables.self, from: empty)
+        let population = Drivers(graph: try .init(areas: []), tables: tables, models: [:])
+        let link = Link(from: .init(area: 0, node: 1), to: .init(area: 0, node: 2), start: .zero,
+                        end: SIMD3(50, 0, 0), signal: .init(axis: 1, position: SIMD2(12, 0)), highway: false)
+        for rate in [15, 30, 60, 120] {
+            var route = Drivers.CollisionRoute(link: link)
+            let delta = 1 / Double(rate)
+            func tick(stable: Bool = true, time: Double = 4, room: Double = 30,
+                      floor: Bool = true, speed: Double = 0) -> Drivers.RoadControls? {
+                population.collisionControls(route: &route, position: SIMD3(9.9, -1.2, 0), forward: SIMD2(1, 0),
+                    speed: speed, stable: stable, time: time, delta: delta, length: 4,
+                    ground: { floor ? $0 : nil }, clearance: { _, _ in room })
+            }
+            try check(tick(stable: false) == nil, "An unsettled body keeps its collision response at \(rate) Hz")
+            try check(tick()?.pedals.x == 0, "A fresh road owner waits for stable wheel contact at \(rate) Hz")
+            for _ in 0..<rate { _ = tick() }
+            let recovered = tick()
+            try check(recovered?.pedals.x ?? 0 > 0.3 && (recovered?.steer ?? 0) < -0.3,
+                      "Resume the original lane with throttle and the correct corrective steer at \(rate) Hz")
+            try check(tick(time: 11)?.pedals == SIMD2(0, 0.75) && tick(room: 0)?.pedals == SIMD2(0, 0.75),
+                      "The recovered driver stops at signals and physical obstructions at \(rate) Hz")
+            try check(tick(floor: false)?.pedals.x == 0 && tick(speed: -1)?.pedals == SIMD2(0, 0.5),
+                      "Keep braking with missing road collision or backwards momentum at \(rate) Hz")
+        }
+    }
+
     static func checkPedestrianBraking() throws {
         typealias Drivers = NativeInstalledTrafficPopulation
         let forward = SIMD2<Double>(1, 0)
@@ -111,6 +143,7 @@ import simd
         #if !HISTORICAL_TRAFFIC_SCENE
         try checkPedestrianBraking()
         try checkInstalledDriverSelection()
+        try checkCollisionRecovery()
         try check(result[0].driverSkin == nil, "A hosted traffic row must not acquire an offline driver")
         #endif
         print("PASS native traffic scene: \(checks) checks; no UI or retail acceptance")

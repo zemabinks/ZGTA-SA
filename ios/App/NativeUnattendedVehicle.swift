@@ -94,11 +94,27 @@ final class NativeUnattendedVehicle {
         input.pedals=SIMD2(0,brake);input.drive = .init(throttle:0,steer:0,handbrake:false,pedals:SIMD2(0,brake));input.wetness=wetness
         return input
     }
-    func beforeStep(delta:Double,wetness:Double=0,held:Bool=false) {
+    typealias RoadDriver = (SwiftRapierWorld.BodyState, SwiftRapierWorld.BodyID, Bool, Double) -> NativeVehicleDynamics.Input.Drive?
+    private(set) var followingRoad = false
+
+    func beforeStep(delta:Double,wetness:Double=0,held:Bool=false,roadDriver:RoadDriver?=nil) {
         guard let current=state else{return}
         car?.setTyres(damage.wheels);bike?.setTyres(damage.wheels)
         speedWas=V(current.linearVelocity)
         var input=Self.controls(velocity:speedWas!,wetness:wetness,held:held,fallen:fallen)
+        followingRoad = false
+        if let roadDriver, !held, !damage.wrecked, !damage.burning, damage.health > 0 {
+            let groundedWheels = output?.wheels.filter { $0.compression < 1 }.count ?? 0
+            let stable = !fallen && current.rotation.act(SIMD3(0, 1, 0)).y > 0.75
+                && groundedWheels >= (bike == nil ? 2 : 1)
+                && simd_length(current.angularVelocity) < 1.8 && abs(current.linearVelocity.y) < 1.3
+            if let drive = roadDriver(current, body, stable, delta) {
+                followingRoad = true
+                input.nobody = false
+                input.abandoned = false
+                input.drive = drive
+            }
+        }
         if held,let towingBody,let parent=world.bodyState(towingBody) {
             input.movingTow=parent.linearVelocity != .zero
         }

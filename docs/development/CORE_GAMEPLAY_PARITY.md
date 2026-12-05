@@ -3675,4 +3675,17 @@ Rapier solve the contact with both vehicle masses. The driver and its seated
 animation remain attached to the same car. Fire can trigger the grounded exit.
 Actual Rapier tests measure momentum exchange and cover a separating pair and
 the hosted traffic gate. Retail response timing and resumption of AI driving
-after a minor collision remain open. [Community simple-car collision reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Entity/Physical.cpp#L230-L250)
+after a minor collision were outside that host check. Build 488 verified the
+vehicle collision using normal controls on an iPhone 12 Pro. The struck car
+kept its original driver and received damage. A separate blast still let its
+driver leave and run 23.9 metres. [Community simple-car collision reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Entity/Physical.cpp#L230-L250)
+
+The collision handoff now retains the local driver's directed road link. Once
+the grounded chassis settles, the driver uses the vehicle's normal steering,
+accelerator and brake to recover the lane. The route applies the existing
+traffic phases and brakes for blocked or unavailable road. The native
+regressions verify controls across 15–120 Hz and drive the same damaged
+Rapier body with the original health still in place. The seat release stops
+the driver's input. The retail steering routine is still an original-binary
+call in the community reference, so matching retail decisions and timing
+remain open. [Community physical path-following entry point](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/CarCtrl.cpp#L894-L897)

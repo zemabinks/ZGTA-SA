@@ -139,6 +139,17 @@ final class NativeInstalledTrafficPopulation {
         var presentation = NativeAmbientTrafficPresentation()
     }
 
+    struct CollisionRoute {
+        var link: NativeOriginalPathGraph.VehicleLink
+        fileprivate var steadyTime = 0.0
+        init(link: NativeOriginalPathGraph.VehicleLink) { self.link = link }
+    }
+
+    struct RoadControls {
+        let steer: Double
+        let pedals: SIMD2<Double>
+    }
+
     private let graph: NativeOriginalPathGraph
     private let tables: NativeOriginalPopulationTables
     private let models: [String: UInt16]
@@ -149,6 +160,11 @@ final class NativeInstalledTrafficPopulation {
     private var frame = 0
     private(set) var cars: [Car] = []
     static let displacedVehiclePrefix = "zgta-displaced-traffic/"
+
+    func collisionRoute(id: UInt16, generation: UInt64) -> CollisionRoute? {
+        cars.first { $0.id == id && $0.generation == generation && $0.driverSkin != nil }
+            .map { CollisionRoute(link: $0.link) }
+    }
 
     /// Only the car that produced the frame can relinquish its road route.
     func removeForPhysics(id: UInt16, generation: UInt64) -> Bool {
@@ -269,13 +285,70 @@ final class NativeInstalledTrafficPopulation {
     static func travel(speed: Double, delta: Double, limit: Double, laneClearance: Double,
                        pedestrianClearance: Double) -> (distance: Double, speed: Double, braking: Bool) {
         let brakingRate = 3.5
-        let speedClearance = min(laneClearance, pedestrianClearance)
-        let wanted = min(limit, sqrt(max(0, speedClearance - 0.25) * 2 * brakingRate))
+        let wanted = targetSpeed(limit: limit, clearance: min(laneClearance, pedestrianClearance))
         let steppedSpeed = speed + min(2.1 * delta, max(-brakingRate * delta, wanted - speed))
         // A late pedestrian can enter the car's braking distance. Preserve
         // the residual motion so the physical chassis can resolve contact.
         let distance = min(laneClearance, steppedSpeed * delta)
         return (distance, delta > 0 ? distance / delta : steppedSpeed, wanted + 0.2 < speed)
+    }
+
+    private static func targetSpeed(limit: Double, clearance: Double) -> Double {
+        min(limit, sqrt(max(0, clearance - 0.25) * 7))
+    }
+
+    /// Keep a road mission after the chassis becomes physical. Project onto its
+    /// existing lane and feed steering and pedals to the live vehicle solver.
+    func collisionControls(route: inout CollisionRoute, position: SIMD3<Double>, forward: SIMD2<Double>,
+                           speed: Double, stable: Bool, time: Double, delta: Double, length: Double,
+                           ground: (SIMD3<Double>) -> SIMD3<Double>?,
+                           clearance: (SIMD2<Double>, Double) -> Double) -> RoadControls? {
+        let hold = RoadControls(steer: 0, pedals: SIMD2(0, 0.75))
+        guard stable else { route.steadyTime = 0; return nil }
+        route.steadyTime = min(0.45, route.steadyTime + delta)
+        guard route.steadyTime >= 0.45 else { return hold }
+
+        let location = SIMD2(position.x, position.y)
+        func along(_ link: NativeOriginalPathGraph.VehicleLink) -> Double {
+            simd_dot(location - SIMD2(link.start.x, link.start.y), link.direction)
+        }
+        var link = route.link
+        var progress = along(link)
+        if progress >= link.length, let next = continuation(after: link, ground: ground) {
+            route.link = next
+            link = next
+            progress = along(link)
+        }
+        let travelled = min(link.length, max(0, progress))
+        let projection = link.start + (link.end - link.start) * (travelled / link.length)
+        guard simd_distance_squared(projection, position) < 8 * 8 else { return nil }
+
+        let remaining = link.length - travelled
+        let look = min(12, max(5, abs(speed) * 0.65 + 4))
+        let next = remaining < 14 ? continuation(after: link, ground: ground) : nil
+        let target: SIMD3<Double>
+        if look > remaining, let next {
+            target = next.start + (next.end - next.start) * min(1, (look - remaining) / next.length)
+        } else {
+            target = link.start + (link.end - link.start) * min(1, (travelled + look) / link.length)
+        }
+        let offset = SIMD2(target.x, target.y) - location
+        let ahead = simd_dot(offset, forward)
+        guard abs(target.z - position.z) < 3, ground(target) != nil, ahead > 0.25 else { return hold }
+        let side = offset.x * forward.y - offset.y * forward.x
+        let headingError = atan2(side, ahead)
+        let steer = max(-0.9, min(0.9, headingError * 2.1))
+        var available = remaining + (next?.length ?? 0)
+        let stop = link.distanceToRedLight(at: time, travelled: travelled, vehicleLength: length)
+            ?? next?.distanceToRedLight(at: time, travelled: 0, vehicleLength: length).map { remaining + $0 }
+        if let stop { available = min(available, stop) }
+        let limit = (link.highway ? 17.0 : 9.0) * max(0.32, cos(headingError))
+        let wanted = Self.targetSpeed(limit: limit, clearance: min(available, clearance(forward, length)))
+        guard wanted > 0.08 else { return hold }
+        let error = wanted - speed
+        let pedals = speed < -0.25 ? SIMD2(0, 0.5)
+            : SIMD2(min(0.63, max(0, error * 0.15)), min(0.8, max(0, -error * 0.24)))
+        return .init(steer: steer, pedals: pedals)
     }
 
     private func continuation(after link: NativeOriginalPathGraph.VehicleLink,

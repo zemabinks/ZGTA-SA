@@ -1451,6 +1451,15 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                           snapshot.health, snapshot.dynamic ? 1 : 0, snapshot.burning == true ? 1 : 0)
         }.prefix(12).joined(separator: "|")
     }
+
+    var isolatedTrafficRoadDrivers: String {
+        guard recordIsolatedDrawing, installedOffline, let groundVehicle else { return "" }
+        return installedTrafficDrivers.keys.sorted().compactMap { id -> String? in
+            guard let car = groundVehicle.otherVehicle(id), car.followingRoad else { return nil }
+            return String(format: "%@,%.3f,%.3f,%.3f,%.3f,%d",
+                          id, car.position.x, car.position.y, car.position.z, simd_length(car.velocity), car.health)
+        }.joined(separator: "|")
+    }
     var isolatedTearGasPositions: String {
         guard recordIsolatedDrawing, installedOffline else { return "" }
         return weaponEffects.projectiles.lazy.filter { $0.weapon == 17 }.prefix(8).map { projectile in
@@ -2865,6 +2874,50 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
     }
 
+    private func collisionRoadDriver(population: NativeInstalledTrafficPopulation,
+                                     frame: NativeAmbientTrafficScene.Frame, length: Double)
+        -> NativeUnattendedVehicle.RoadDriver? {
+        guard var route = population.collisionRoute(id: frame.identity.id, generation: frame.generation) else { return nil }
+        return { [weak self, weak population] state, body, stable, delta in
+            guard let self, let population, self.installedOffline, self.offlinePresentationActive,
+                  self.installedGameplayArea == 0, self.installedTrafficPopulation === population,
+                  let ground = self.installedSectionCollision, let playerVehicle = self.groundVehicle else { return nil }
+            let point = SwiftRapierWorld.rapierToGTA(state.position)
+            guard simd_distance_squared(point, self.position) < 90 * 90 else { return nil }
+            let forward = state.rotation.act(SIMD3<Float>(0, 0, -1))
+            let facing = SwiftRapierWorld.rapierToGTA(forward)
+            let horizontal = SIMD2<Double>(Double(facing.x), Double(facing.y))
+            let heading = simd_length_squared(horizontal) > 0.001 ? simd_normalize(horizontal) : .zero
+            let speed = Double(simd_dot(state.linearVelocity, forward))
+            var excluded = playerVehicle.otherColliders.union(playerVehicle.chassisColliders)
+            excluded.formUnion(self.ambientTrafficBodies?.colliders ?? [])
+            if let queries = self.character?.queries { excluded.formUnion([queries.walker, queries.probe]) }
+            let controls = population.collisionControls(route: &route, position: SIMD3<Double>(point),
+                forward: heading, speed: speed, stable: stable, time: self.installedPopulationSeconds,
+                delta: delta, length: length, ground: { part in
+                    ground.support(near: SIMD3<Float>(part), above: 0.9, below: 1.6, excluding: excluded,
+                                   requiresDrivingSurface: true).map { SIMD3<Double>($0) }
+                }, clearance: { direction, length in
+                    let cast = SIMD3<Float>(Float(direction.x), 0, Float(-direction.y))
+                    let range = Float(max(length + 4, min(32, speed * speed / 7 + length + 4)))
+                    let origin = state.position + SIMD3(0, 0.4, 0)
+                    let obstacle = playerVehicle.world.queryRay(origin: origin, direction: cast, distance: range,
+                        groups: 0xffff0083, flags: 8, excludingBodies: [body])
+                    let solid = obstacle.map { max(0, Double($0.distance) - length * 0.5 - 0.6) } ?? .infinity
+                    var pedestrians = self.installedCivilianPopulation?.walkers.compactMap {
+                        $0.health > 0 && !$0.isDown ? $0.feet : nil
+                    } ?? []
+                    if !self.driving, self.characterActive, self.health > 0, let foot = self.character?.state.feet {
+                        pedestrians.append(SIMD3<Double>(foot))
+                    }
+                    return min(solid, NativeInstalledTrafficPopulation.clearance(aheadOf: SIMD3<Double>(point),
+                        along: direction, points: pedestrians, gap: length * 0.5 + 0.85))
+                })
+            guard let controls else { return nil }
+            return .init(throttle: controls.pedals.x, steer: controls.steer, handbrake: false, pedals: controls.pedals)
+        }
+    }
+
     private func displaceInstalledTraffic(_ frame: NativeAmbientTrafficScene.Frame,
                                           transition: NativeOtherVehicles.OfflineTrafficTransition) {
         guard installedOffline, installedGameplayArea == 0, let population = installedTrafficPopulation,
@@ -2890,8 +2943,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                    point.x, point.y, point.z, angles.heading, angles.pitch, angles.roll, Int(frame.health)]) else { return }
         let source = NativeOtherVehicles.Pose(id: id, code: vehicle.code, position: vehicle.position,
             heading: vehicle.heading, pitch: vehicle.pitch, roll: vehicle.roll, health: vehicle.health, offlineDamage: true)
+        let roadDriver = leavesAfterBlast ? nil : car.physics.flatMap {
+            collisionRoadDriver(population: population, frame: frame, length: $0.length)
+        }
         let accepted = groundVehicle.others.displaceOfflineTraffic(source, wheelPhase: frame.body.wheelPhase,
-            colliders: oldChassis, transition: transition) {
+            colliders: oldChassis, transition: transition, roadDriver: roadDriver) {
             guard population.removeForPhysics(id: trafficID, generation: generation) else { return false }
             let retired = colliders.remove(id: trafficID, generation: generation)
             character?.motor.installedTrafficColliders.subtract(retired)
@@ -6717,6 +6773,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     section.support(near: SIMD3<Float>(point), above: 1, below: 1.5, excluding: excluded).map { SIMD3<Double>($0) }
                 }) else { continue }
             installedTrafficDrivers[id] = nil
+            groundVehicle.others.releaseOfflineDriver(id: id)
             if recordIsolatedDrawing {
                 isolatedEscapedTrafficDriver = String(format: "%llu,%d,%llu,%.3f,%.3f,%.3f",
                     driver.generation, driver.skin, civilianID, feet.x, feet.y, feet.z)

@@ -42,6 +42,7 @@ final class NativeOtherVehicles {
         var burning:Bool?=nil
         var velocity=SIMD3<Float>.zero
         var railPosition:NativeTrainDynamics.RailPosition?=nil
+        var followingRoad = false
     }
     enum OfflineTrafficTransition {
         case blast(velocity: SIMD3<Float>, yawRate: Double, centre: SIMD3<Float>, radius: Double,
@@ -73,6 +74,7 @@ final class NativeOtherVehicles {
         var rotor=0.0,gearUp=false
         var frontSpin=0.0,rearSpin=0.0
         var railPosition:NativeTrainDynamics.RailPosition?
+        var roadDriver: NativeUnattendedVehicle.RoadDriver?
         init(_ source:Pose,model:String,definition:NativeGroundVehicle.Definition,pose:Pose3){
             id=source.id;self.model=model;self.definition=definition;self.source=source;lastRaw=source
             self.pose=pose;target=pose;health=source.health;damage=source.damage;work=source.work
@@ -200,6 +202,7 @@ final class NativeOtherVehicles {
                 let relinquished = entry.rig != nil && (source.occupied || source.kept || source.foreignAI ||
                     (entry.source.offlineDamage && !source.offlineDamage))
                 entry.source=source
+                if source.occupied || source.kept || source.foreignAI || !source.offlineDamage { entry.roadDriver = nil }
                 // Release local simulation before applying the authoritative
                 // occupied pose. Demoting afterwards overwrote that target
                 // with the old parked position; a stationary remote driver
@@ -310,7 +313,8 @@ final class NativeOtherVehicles {
                 let localBurn = entry.source.offlineDamage && rig.damage.burning
                 entry.rest=slow && (far || (wreck && entry.source.offlineDamage)) ? entry.rest+delta:0
                 let fell=far && below(entry.pose.position,400)==nil
-                if (wreck && !entry.source.offlineDamage) || (!localBurn && !entry.hauled && (entry.rest>1.5 || fell)) {
+                let idle = !rig.followingRoad && entry.rest > 1.5
+                if (wreck && !entry.source.offlineDamage) || (!localBurn && !entry.hauled && (idle || fell)) {
                     demote(entry);onMove?(entry.id,packet(entry))
                 }else if now-entry.sentAt>100 {
                     entry.sentAt=now;onMove?(entry.id,packet(entry))
@@ -370,7 +374,8 @@ final class NativeOtherVehicles {
         for id in order {guard let entry=entries[id] else{continue}
             applyWorkingCollisionPose(entry)
             if let rig=entry.rig {
-                entry.reference=entry.pose;rig.beforeStep(delta:delta,wetness:wetness,held:entry.hauled)
+                entry.reference=entry.pose
+                rig.beforeStep(delta:delta,wetness:wetness,held:entry.hauled,roadDriver:entry.roadDriver)
                 if let press=entry.press{rig.shove(direction:press.direction,point:press.point,speed:press.speed)}
             }else if let body=entry.body {
                 world.setNextKinematicPose(body,position:SIMD3<Float>(entry.pose.position),rotation:simd_quatf(vector:SIMD4<Float>(entry.pose.rotation.vector)))
@@ -433,6 +438,7 @@ final class NativeOtherVehicles {
     /// Stage the new chassis and publish it only once the road owner releases its generation.
     func displaceOfflineTraffic(_ source: Pose, wheelPhase: Double, colliders: Set<SwiftRapierWorld.ColliderID>,
                                 transition: OfflineTrafficTransition,
+                                roadDriver: NativeUnattendedVehicle.RoadDriver? = nil,
                                 releaseTraffic: () -> Bool) -> Bool {
         let model = String(source.code.prefix { $0 != "." })
         guard source.offlineDamage, !source.occupied, !source.foreignAI, !source.kept,
@@ -460,6 +466,7 @@ final class NativeOtherVehicles {
                pose.rotation.imag.y, pose.rotation.imag.z].allSatisfy(\.isFinite) else { return false }
 
         let entry = Entry(source, model: model, definition: definition, pose: pose)
+        entry.roadDriver = roadDriver
         entry.floorAligned = true
         entry.frontSpin = wheelPhase * 0.36 / (definition.bikeConfiguration?.front.radius ?? 0.36)
         entry.rearSpin = wheelPhase * 0.36 / (definition.bikeConfiguration?.rear.radius ?? 0.36)
@@ -482,6 +489,7 @@ final class NativeOtherVehicles {
     }
 
     func claimOfflineDamage(id: String) { entries[id]?.source.offlineDamage = true }
+    func releaseOfflineDriver(id: String) { entries[id]?.roadDriver = nil }
     func shove(body:SwiftRapierWorld.BodyID,direction:SIMD2<Double>,point:V,speed:Double){
         guard let entry=order.compactMap({entries[$0]}).first(where:{$0.bodyID==body}),entry.health>0,
               !entry.source.occupied,!entry.source.foreignAI,!entry.source.kept,entry.definition.configuration.kind != "train" else{return}
@@ -584,7 +592,7 @@ final class NativeOtherVehicles {
             health:entry.health,damage:entry.damage,work:entry.work,dynamic:entry.rig != nil,frontSpin:entry.rig?.frontSpin ?? entry.frontSpin,rearSpin:entry.rig?.rearSpin ?? entry.rearSpin,offsets:offsets,
             rotor:entry.rig?.rotor ?? entry.rotor,gearUp:entry.rig?.gearUp ?? entry.gearUp,
             burning:entry.rig?.damage.burning,velocity:entry.bodyID.flatMap{world.bodyState($0)}.map{SwiftRapierWorld.rapierToGTA($0.linearVelocity)} ?? .zero,
-            railPosition:entry.railPosition)
+            railPosition:entry.railPosition,followingRoad:entry.rig?.followingRoad == true)
     }
     func movePacket(_ id:String)->[String:Any]? {
         guard let entry=entries[id] else{return nil}
