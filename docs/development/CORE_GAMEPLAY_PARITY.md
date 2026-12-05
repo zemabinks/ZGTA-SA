@@ -3566,7 +3566,14 @@ canister has a clear path to the player. A nearby flame can ignite a player
 on foot. The burn continues for five seconds after ignition and ends early
 when swimming. Local armour absorbs combat damage before health. Falling and
 drowning bypass it. Fractional armour survives saving and reopening, and
-older saves start with their stored whole-number armour. Controller regressions
-cover this at 15, 30, 60 and 120 Hz. The gas volume follows existing tuning.
-Rendered gas exposure, vehicle and NPC fire behavior, and measured retail
-hazard timings remain open. [Community player fire task](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskSimplePlayerOnFire.cpp#L24-L37) [Community damage calculator](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/PedDamageResponseCalculator.cpp#L68-L148)
+older saves start with their stored whole-number armour. Exposure regressions
+cover 15, 30, 60 and 120 Hz, and a save round-trip verifies fractional armour.
+The gas volume follows existing tuning. [Community player fire task](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskSimplePlayerOnFire.cpp#L24-L37) [Community damage calculator](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/PedDamageResponseCalculator.cpp#L68-L148)
+
+Build 478 reopened offline on an iPhone 12 Pro. A normally collected grenade
+registered 64 points of blast damage, spending 10 armour before leaving the
+player at 46 health. In an isolated save with test inventory, the original
+tear gas played the coughing animation and consumed armour. The original
+Molotov produced a visible fire and registered its initial blast. Sustained
+burn damage is verified in the renderer regression. Physical sustained burn,
+vehicle and NPC fire behavior, and measured retail timings remain open.

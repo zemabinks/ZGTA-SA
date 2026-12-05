@@ -28,6 +28,9 @@ private final class SceneOwner {
     func recordRemoteAnimationPackets(){}
     func ensureFixedCJ(){}
     // ACTUAL_SCENE
+    func projectileTargets() -> [NativeWeaponEffects.Target] {
+        // ACTUAL_PROJECTILE_TARGETS
+    }
     func drawnFeet(_ id:String)->SIMD3<Float>?{
         guard let player=presentedRemotePlayers.first(where:{$0.id==id})else{return nil}
         // ACTUAL_DRAW
@@ -96,6 +99,9 @@ private struct KernelReference:Decodable {
             try check((ground?.id=="walk")==((life<=0)),"Protected fallen body lost the ground-strike selection")
             if let scene=owner.renderer {
                 try check(scene.presentedRemotePlayers.count==1,"Interaction protection hid the rendered actor")
+                let expectedProjectileTargets = !passive && life > 0 ? ["walk"] : []
+                try check(scene.projectileTargets().map(\.id) == expectedProjectileTargets,
+                          "Projectile targets must exclude protected and dead remote actors")
                 if passive {
                     try check(scene.nonPassiveRemotePlayers.isEmpty && owner.instant().isEmpty && owner.stream().isEmpty,"Corpse admission leaked back into living shot queries")
                 }
