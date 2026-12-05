@@ -382,5 +382,24 @@ do {
  }
  check(abs(feet.z) < 0.02 && simd_distance(feet, burning.position) < 4,
        "The overturned car's selected landing is outside the near pavement")
+ let hull = vehicle.shotVehicleColliders(id: source.id)
+ // Query a path crossing the original hull and compare with its car excluded.
+ let shape = world.colliderInfo(hull.sorted().first!)!
+ let acrossHull = SwiftRapierWorld.rapierToGTA(shape.translation) - SIMD3(0, 0, 0.4)
+ check(!app.clearCrawl(from: acrossHull, to: acrossHull + SIMD3(2, 0, 0), excluding: []),
+       "The crawl ray failed to recognize the original vehicle collision group")
+ check(app.clearCrawl(from: acrossHull, to: acrossHull + SIMD3(2, 0, 0), excluding: hull),
+       "The overturned car blocked its own occupant's crawl")
+ // A different vehicle clip can cross the original's 1.27 m crawl
+ // without occupying the final landing.
+ let crawlStart = feet + SIMD3(-1.265625, 0, 0)
+ let blockAt = feet + SIMD3(-0.65, 0, 0.4)
+ let doorBlocker = world.addBox(halfExtents: SIMD3(0.06, 0.25, 0.24), position: SwiftRapierWorld.gtaToRapier(blockAt))!
+ world.setColliderGroups(doorBlocker, collision: 8454127, solver: 0xffffffff)
+ check(!app.clearCrawl(from: crawlStart, to: feet, excluding: hull),
+       "Ignoring the original chassis also ignored an independent obstacle")
+ world.removeCollider(doorBlocker)
+ app.geometryReady = false
+ check(!app.clearCrawl(from: crawlStart, to: feet, excluding: hull), "The crawl crossed unavailable geometry")
 }
 print("PASS inverted body, delayed fire and collision-checked exit ground: \(checks) total")

@@ -5573,7 +5573,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             let side = (vehicle.inverse * SIMD4(landing, 1)).x < 0 ? -1 : 1
             ownRiderSide = side
             if playback.needsGroundedCrawl(vehicle: vehicle, side: side) {
-                return playback.crawlOut(vehicle: vehicle, side: side, landing: landing, clear: crawlExitPathClear)
+                guard let groundVehicle else { return false }
+                let hull = isPassenger ? currentVehicleID.map(groundVehicle.shotVehicleColliders) ?? [] : groundVehicle.chassisColliders
+                return playback.crawlOut(vehicle: vehicle, side: side, landing: landing) {
+                    crawlExitPathClear(from: $0, to: $1, excluding: hull)
+                }
             }
         }
         playback.leave(at: riderMonotonicNow(), side: ownRiderSide, leaveOpen: leaveOpen)
@@ -5647,13 +5651,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }catch{return .unavailable}
     }
 
-    private func crawlExitPathClear(from start: SIMD3<Float>, to finish: SIMD3<Float>) -> Bool {
+    private func crawlExitPathClear(from start: SIMD3<Float>, to finish: SIMD3<Float>, excluding hull: Set<UInt64>) -> Bool {
         let travel = finish - start
         let distance = simd_length(travel)
         guard distance.isFinite else { return false }
         if distance < 0.001 { return true }
         let origin = start + SIMD3(0, 0, 0.4)
-        switch worldRay(from: origin, direction: travel / distance, distance: distance, groups: 0xffff0001) {
+        switch worldRay(from: origin, direction: travel / distance, distance: distance, groups: 0xffff0081, excluding: hull) {
         case .clear: return true
         case .hit, .unavailable: return false
         }
@@ -6832,9 +6836,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     let local = car.transform.inverse * SIMD4(landing, 1)
                     let side = local.x < 0 ? -1 : 1
                     if playback.needsGroundedCrawl(vehicle: car.transform, side: side) {
-                        guard let crawlLanding = supportedCrawlLanding(landing),
-                              playback.crawlOut(vehicle: car.transform, side: side, landing: crawlLanding,
-                                                clear: crawlExitPathClear) else { continue }
+                        guard let crawlLanding = supportedCrawlLanding(landing) else { continue }
+                        let hull = groundVehicle.shotVehicleColliders(id: id)
+                        let started = playback.crawlOut(vehicle: car.transform, side: side, landing: crawlLanding) {
+                            crawlExitPathClear(from: $0, to: $1, excluding: hull)
+                        }
+                        guard started else { continue }
                     } else {
                         playback.leave(side: side, leaveOpen: true)
                     }

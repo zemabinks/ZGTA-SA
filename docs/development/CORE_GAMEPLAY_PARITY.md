@@ -3752,5 +3752,10 @@ original PC animation bank and played its 1.27 metres of lateral root travel.
 On the host, a damaged original vehicle stayed on its roof until the fire
 delay expired and then found nearby pavement through the actual Rapier exit
 queries. The playback regression checks a blocked crawl, the transformed root,
-continuous timing, and completion at the selected ground. Device animation
-and direct retail behavior remain to be verified.
+continuous timing, and completion at the selected ground. The crawl path
+ignores the occupant’s own hull but checks other vehicles and world geometry.
+A Rapier regression checks this with an original Bravura hull, a second
+vehicle collision shape, and unavailable geometry. The landing still needs
+standing clearance from all vehicles. Two isolated iPhone drives did not
+produce a rollover, so the complete on-device exit and retail comparison
+remain open.

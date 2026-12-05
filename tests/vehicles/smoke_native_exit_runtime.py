@@ -24,6 +24,12 @@ def main():
  source+='\n'+before['ios/App/NativePassiveCameraTrace.swift'].decode()
  harness=before['tests/vehicles/smoke_native_bike_exit.swift'].decode().split('let root=URL(')[0]
  harness=harness.replace(' func resolveVehicleExit(wanted:SIMD3<Float>?)->NativeVehicleExitPlanner.Placement{.ready(wanted)}',function(renderer,'    private func resolveVehicleExit('))
+ harness=harness.replace(' func dispatch(){dispatchOwnedVehicleExit()}', ' func dispatch(){dispatchOwnedVehicleExit()}\n'
+    + function(renderer, '    private func crawlExitPathClear(') + '''
+ func clearCrawl(from start:SIMD3<Float>, to finish:SIMD3<Float>, excluding hull:Set<UInt64>) -> Bool {
+    crawlExitPathClear(from: start, to: finish, excluding: hull)
+ }
+ ''')
  harness=harness.replace(' func deferVehicleExit(_ retry:@escaping()->Void){pendingExitPlacement=retry}',function(renderer,'    func deferVehicleExit('))
  harness=harness.replace(' // ACTUAL_RENDERER_EXIT','\n'.join(function(renderer,m) for m in ['    func exitVehicle(','    private func dispatchOwnedVehicleExit(','    private func discardOwnedVehicle(','    func releaseServerVehicle(','    private func releaseServerSeat(','    func clearLegacyActorTasks()','    func clearAction(cut:','    func cancelReloadAnimation()'])+'\n func discard(){discardOwnedVehicle()}')
  harness=harness.replace('// ACTUAL_CONTROLLER_EXIT',function(vc,'    private func completeVehicleExit('))
