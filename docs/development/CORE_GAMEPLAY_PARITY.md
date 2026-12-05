@@ -3609,8 +3609,15 @@ native blast solver. The parked body checks world cover, takes damage and can
 continue burning after the player moves away. Its final fire event produces one
 wreck and updates the car's condition in the offline session. The Rapier fixture
 checks chassis promotion, angular impulse, shielding, terminal damage and
-preservation of server-owned replicas. Vehicle-specific retail blast timing and
-moving traffic damage still require verification.
+preservation of server-owned replicas. Offline pedestrian blast damage now
+uses the wanted ledger when the blast belongs to the player. A parked wreck
+keeps the initial ignition's owner through the secondary explosion. A witness
+must see both the player and impact before police record the player's position.
+Host tests cover unrelated blasts, cover, delayed civilian incidents, and
+separate officer injuries. An iPhone 12 Pro run confirmed build 517 installed
+and equipped a grenade, then ended in arrest before it could verify a damaging
+throw. Sustained fire attribution, device wanted escalation, retail blast
+timing, and moving traffic damage still require verification.
 
 On an iPhone 12 Pro, a normal throw from isolated inventory turned the same
 original parked car from an undamaged kinematic body into a burning dynamic
@@ -3850,7 +3857,11 @@ entered a stopped Infernus through the right front passenger door, moved into
 the driver's seat, and used the left door to exit. Rendered frames and the
 gameplay trace showed an approach 1.39 metres right of the car and a grounded
 landing 1.58 metres left of it. Host checks covered the driver and passenger
-seat targets, exit action timing, and collision placement.
+seat targets, exit action timing, and collision placement. When an animated
+exit finishes beside a tight gap, the placement checks the standard character
+capsule at that door before using the opposite side. Both sides passed the
+narrow-gap test. A fully obstructed door still uses the collision-checked
+fallback and can move the player away from the animation endpoint.
 
 Offline occupants now use the installed `ped/car_crawloutrhs` clip when the
 selected car exit requires a crawl. The player can request the exit, and a

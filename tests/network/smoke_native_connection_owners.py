@@ -64,6 +64,8 @@ final class Renderer {
    lastPlacementGround=ground;placedPoint=point;teleport(x:point.x,y:point.y,z:point.z,direction:heading);return point
  }
  enum ExitPlacement {case ready(SIMD3<Float>?),unavailable}
+ var offlineCaptureCancels=0
+ func cancelOfflineVehicleCapture(){offlineCaptureCancels+=1}
  var entryOrigin=SIMD3<Float>(5,6,7),installedWalkSafeFeet:SIMD3<Float>?,nextExit = ExitPlacement.unavailable,exitQueries=0
  func resolveVehicleExit(wanted:SIMD3<Float>?,requireClearance:Bool,animatedExit:Bool=false)->ExitPlacement {
    precondition(driving && requireClearance)
@@ -338,6 +340,7 @@ for passenger in [false,true] {
   var oldExit=false;rider.deferVehicleExit{oldExit=true};let queued=rider.pendingExitPlacement
   rider.releaseServerVehicle();queued?();rider.releaseServerVehicle()
   check(rider.camera==(hasClearance ? side:safe),"Server release missed the checked position")
+  check(rider.offlineCaptureCancels==1,"Server release retained the offline arrest task")
   check(rider.exitQueries==1 && !rider.driving && !oldExit,"Server release replayed a seat transition")
   check(rider.remoteVehicles.count==2 && rider.groundVehicle!.otherIDs.contains("old-car"),"Server release deleted a streamed vehicle")
  }
