@@ -616,6 +616,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 if weapon == 54, self.renderer?.wearingJetpack == true { return }
                 let bypassArmour = weapon == 53 || weapon == 54
                 self.applyOfflineVitals(self.currentOfflineVitals.damaging(amount, bypassArmour: bypassArmour))
+                if weapon == 3 { self.audio.meleeHit(weapon: weapon) }
             }
         } else if network.usesOriginalWorldProtocol {
             renderer?.onLocalDamage = { [weak self] damage,weapon in

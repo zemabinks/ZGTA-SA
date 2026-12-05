@@ -2210,6 +2210,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }, visible: hasClearShot)
         for impact in impacts {
             guard health > 0, let animator = footAnimator, !animator.floored else { break }
+            if canParryOriginalHit(.init(damage: impact.damage, weapon: 3, point: impact.origin)) { continue }
             let offset = SIMD3<Double>(position) - impact.origin
             let side = NativeFootLocomotion.supportKnockSide(velocity: SIMD3(offset.x, 0, -offset.y), heading: Double(actorHeading))
             let kind = ["koSkidBack", "koSpinR", "koSkidFront", "koSpinL"][side]
