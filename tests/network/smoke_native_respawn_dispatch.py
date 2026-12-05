@@ -124,6 +124,7 @@ final class Game {
     var recordIsolatedGameplay=false,isolatedPlacementCount=0,installedWorldReady=true
     var previousAudioPosition:SIMD3<Float>? = .zero
     var offlineDamageRemainder=0.25
+    var offlineArmourDamageRemainder: Double?
     var offlineSaves:[NativeInstalledWalkResume.Vitals]=[]
     func refreshInstalledParking(_ renderer:Renderer) {}
     func saveOfflinePosition(){

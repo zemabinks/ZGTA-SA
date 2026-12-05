@@ -29,8 +29,18 @@ final class NativeOriginalWorldEffects {
     private(set) var fireSource:String?,gasSource:String?
     var burning:Bool {fireRemaining>0}
     var coughing:Bool {gasRemaining>0}
-    @discardableResult func light(by source:String?=nil)->Bool {
-        guard !burning else{return false};fireRemaining=2.333;fireStrength=1;fireSource=source;return true
+    @discardableResult func light(by source: String? = nil, duration: Double = 2.333) -> Bool {
+        guard !burning, duration.isFinite, duration > 0 else { return false }
+        fireRemaining = duration; fireStrength = 1; fireSource = source
+        return true
+    }
+
+    func stepInstalledExposure(delta: Double, touchesFlame: Bool, inhalesGas: Bool, swimming: Bool) -> [Damage] {
+        guard delta.isFinite, delta > 0 else { return [] }
+        if swimming { extinguish() }
+        else if touchesFlame { light(duration: 5) }
+        if inhalesGas { whiff(volume: true) }
+        return step(delta: delta)
     }
     func extinguish(){fireRemaining=0;fireElapsed=0}
     func douse(_ amount:Double){guard amount.isFinite,amount>=0,burning else{return};fireStrength-=2*amount;if fireStrength<=0{extinguish()}}

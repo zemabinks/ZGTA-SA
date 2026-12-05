@@ -80,20 +80,40 @@ struct NativeInstalledWalkResume: Codable, Equatable {
         let health: Int
         let armour: Int
         let damageRemainder: Double
+        // Older saves decode with integral armour.
+        var armourDamageRemainder: Double? = nil
+
+        private var fractionalArmour: Double { Double(armour) - (armourDamageRemainder ?? 0) }
 
         var isValid: Bool {
             (0...100).contains(health) && (0...100).contains(armour) &&
-                (-0.5...0.5).contains(damageRemainder) && (health > 0 || damageRemainder == 0)
+                (-0.5...0.5).contains(damageRemainder) && (health > 0 || damageRemainder == 0) &&
+                (-0.5...0.5).contains(armourDamageRemainder ?? 0) && (0...100).contains(fractionalArmour)
+        }
+
+        func damaging(_ amount: Double, bypassArmour: Bool) -> Self {
+            guard isValid, health > 0, amount.isFinite, amount > 0 else { return self }
+            let absorbed = bypassArmour ? 0 : min(fractionalArmour, amount)
+            let remainingArmour = fractionalArmour - absorbed
+            let roundedArmour = Int(remainingArmour.rounded())
+            let lostHealth = amount - absorbed
+            let remainingHealth = max(0, Double(health) - damageRemainder - lostHealth)
+            let injuredHealth = remainingHealth < 1 ? 0 : min(100, Int(remainingHealth.rounded()))
+            let roundedHealth = lostHealth == 0 ? health : injuredHealth
+            let armourRemainder = Double(roundedArmour) - remainingArmour
+            return .init(health: roundedHealth, armour: roundedArmour,
+                         damageRemainder: roundedHealth == 0 ? 0 : Double(roundedHealth) - remainingHealth,
+                         armourDamageRemainder: armourRemainder == 0 ? nil : armourRemainder)
         }
 
         /// The installed runtime currently caps both vitals at 100. Pickups
         /// refill that existing capacity; a full or dead actor consumes none.
         func restoringHealth() -> Self? {
             guard isValid, health > 0, Double(health) - damageRemainder <= 99.8 else { return nil }
-            return .init(health: 100, armour: armour, damageRemainder: 0)
+            return .init(health: 100, armour: armour, damageRemainder: 0, armourDamageRemainder: armourDamageRemainder)
         }
         func restoringArmour() -> Self? {
-            guard isValid, health > 0, armour < 100 else { return nil }
+            guard isValid, health > 0, fractionalArmour < 100 else { return nil }
             return .init(health: health, armour: 100, damageRemainder: damageRemainder)
         }
     }

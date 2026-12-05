@@ -67,6 +67,7 @@ final class PickupController {
     }
     var installedWorld:World? = .offline,installedWorldReady=true,acceptsHeldInput=true
     var network=Network(),offlineDamageRemainder=0.0,audio=Audio(),weapons=Weapons(),offlineActionTime=Clock()
+    var offlineArmourDamageRemainder: Double?
     func applyOfflineVitals(_ value:NativeInstalledWalkResume.Vitals){network.health=value.health;network.armour=value.armour;offlineDamageRemainder=value.damageRemainder}
     // ACTUAL_PICKUP_BRIDGES
 }

@@ -3552,10 +3552,21 @@ the detonator, which triggers charges belonging to that player. World cover
 blocks radial player and pedestrian damage, and a nearby blast can affect the
 occupied vehicle through its existing damage and impulse controller.
 
-The owned PC data contains the six handheld projectile definitions, the
-detonator and both animation groups. Host tests exercise ammo, cover, fuses
-and charge ownership. The native flight curves and damage falloff still use
-the project's existing browser-compatible tuning. Measured retail trajectories,
-held-button throw strength, gas and sustained fire injuries, and in-game
-acceptance on iPhone remain open. The [community weapon reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Weapon.cpp)
-describes the launch obstruction check and the original use of held throw input.
+The supplied PC data contains six handheld projectile weapon definitions,
+the detonator, and both animation groups. Build 477 restored the missing clips
+through Files, reopened offline on an iPhone 12 Pro, and used normal touch
+controls to pick up and throw a grenade. The original throw clip played and
+20 rounds became 19. Host tests cover ammunition, solid cover, projectile
+fuses, and charge ownership. Flight curves and blast falloff still use the
+existing browser-compatible values. Measured PC trajectories and held-button
+throw strength remain open. [Community weapon reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Weapon.cpp)
+
+Offline tear gas now causes coughing and exposure damage while a settled
+canister has a clear path to the player. A nearby flame can ignite a player
+on foot. The burn continues for five seconds after ignition and ends early
+when swimming. Local armour absorbs combat damage before health. Falling and
+drowning bypass it. Fractional armour survives saving and reopening, and
+older saves start with their stored whole-number armour. Controller regressions
+cover this at 15, 30, 60 and 120 Hz. The gas volume follows existing tuning.
+Rendered gas exposure, vehicle and NPC fire behavior, and measured retail
+hazard timings remain open. [Community player fire task](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskSimplePlayerOnFire.cpp#L24-L37) [Community damage calculator](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/PedDamageResponseCalculator.cpp#L68-L148)

@@ -37,6 +37,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var offlineParkingVehicleGeneration: Int?
     private var relocatedOfflineVehicles: [String: RemoteVehicle] = [:]
     private var offlineDamageRemainder: Double = 0
+    private var offlineArmourDamageRemainder: Double?
     private var offlineDeathRecovery = NativeInstalledWalkResume.DeathRecovery.alive
     private let offlineDeathFade = UIView()
     private var installationIssue: String?
@@ -596,10 +597,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 guard let self, amount.isFinite, amount > 0, self.network.health > 0 else { return }
                 // The original jetpack task remains equipped on the ground and rejects fall injuries until dropped.
                 if weapon == 54, self.renderer?.wearingJetpack == true { return }
-                let remaining = max(0, Double(self.network.health) - self.offlineDamageRemainder - amount)
-                let next = remaining < 1 ? 0 : Int(remaining.rounded())
-                self.offlineDamageRemainder = next == 0 ? 0 : Double(next) - remaining
-                if next != self.network.health { self.network.reportLocalHealth(next) }
+                let bypassArmour = weapon == 53 || weapon == 54
+                self.applyOfflineVitals(self.currentOfflineVitals.damaging(amount, bypassArmour: bypassArmour))
             }
         } else if network.usesOriginalWorldProtocol {
             renderer?.onLocalDamage = { [weak self] damage,weapon in
@@ -1328,7 +1327,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         guard installedWorld == .offline, installedWorldReady, offlineSaveState == .ready, let renderer else { return }
         let grounded = !renderer.driving && renderer.installedWalkGrounded ? renderer.installedWalkResume : nil
         let rounds = weapons.offlineRounds.map { NativeInstalledWalkResume.Inventory.Rounds(id: $0.id, clip: $0.clip, reserve: $0.reserve) }
-        let vitals = NativeInstalledWalkResume.Vitals(health: network.health, armour: network.armour, damageRemainder: offlineDamageRemainder)
+        let vitals = currentOfflineVitals
         guard let saved = NativeInstalledWalkResume.checkpoint(grounded: grounded, previous: lastWrittenPosition,
                     rounds: rounds, selected: weapons.selected, pickups: renderer.installedPickupCooldowns, vitals: vitals,
                     worldClockMilliseconds: renderer.offlineClockMilliseconds),
@@ -1337,8 +1336,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         catch { status.text = "Could not save offline progress. " + error.localizedDescription }
     }
 
+    private var currentOfflineVitals: NativeInstalledWalkResume.Vitals {
+        .init(health: network.health, armour: network.armour, damageRemainder: offlineDamageRemainder,
+              armourDamageRemainder: offlineArmourDamageRemainder)
+    }
+
     private func applyOfflineVitals(_ vitals: NativeInstalledWalkResume.Vitals) {
         offlineDamageRemainder = vitals.damageRemainder
+        offlineArmourDamageRemainder = vitals.armourDamageRemainder
         network.syncVitals(from: ["health": NSNumber(value: vitals.health), "armour": NSNumber(value: vitals.armour)])
     }
 
@@ -1350,8 +1355,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
 
     private func collectOfflineGoodie(_ kind: NativeOriginalZoneInitialization.Goodie) -> Bool {
         guard installedWorld == .offline, installedWorldReady, acceptsHeldInput else { return false }
-        let current = NativeInstalledWalkResume.Vitals(health: network.health, armour: network.armour,
-                                                       damageRemainder: offlineDamageRemainder)
+        let current = currentOfflineVitals
         let restored = kind == .health ? current.restoringHealth() : current.restoringArmour()
         guard let restored else { return false }
         applyOfflineVitals(restored)
@@ -3466,7 +3470,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         if !acceptsInput {
             forward = 0;sideways = 0;steering = 0;lookVertical = 0;lift = 0;cameraLookX = 0;cameraLookY = 0
         }
-        if network.usesOriginalWorldProtocol,renderer?.originalCoughing==true{forward=0;sideways=0;gamepadJumping=false;gamepadAttacking=false}
+        if renderer?.originalCoughing == true { forward = 0; sideways = 0; gamepadJumping = false; gamepadAttacking = false }
         let walking = abs(forward) + abs(sideways) > 0.05
         if jetpackTouchControls, acceptsInput {
             let cameraActive = stick.value != .zero || lookStick.value != .zero || gasPressed || brakePressed || handbrakePressed ||
@@ -3658,6 +3662,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                         renderer.view.accessibilityValue? += " localVehicleID=\(vehicle.id) localVehicleModel=\(vehicle.code.split(separator: ".").first ?? "")"
                     }
                     renderer.view.accessibilityValue? += " localAmmo=\(weapons.selected),\(magazine),\(reserve)"
+                    renderer.view.accessibilityValue? += " localVitals=\(network.health),\(network.armour) actorEffects=\(renderer.footWireAction) blast=\(renderer.installedBlastTrace)"
                 } else if network.legacy != nil {
                     renderer.view.accessibilityValue? += " originalRemoteSeats=\(renderer.installedRemoteSeatDraws.sorted().joined(separator: ","))"
                     renderer.view.accessibilityValue? += " originalDriveBy=\(renderer.installedRemoteDriveByDraws.sorted().joined(separator: ","))"

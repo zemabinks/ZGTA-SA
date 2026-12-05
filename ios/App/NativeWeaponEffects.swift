@@ -316,11 +316,12 @@ final class NativeWeaponEffects {
 
     /// Tear gas uses the public client's rectangular volume while a settled
     /// canister is active. It expires without an explosion at20seconds.
-    func gassed(atFeet feet: SIMD3<Float>) -> Bool {
+    func gassed(atFeet feet: SIMD3<Float>, visible: ((SIMD3<Float>, SIMD3<Float>) -> Bool)? = nil) -> Bool {
         projectiles.contains { value in
             value.weapon == 17 && value.lying &&
                 abs(value.position.x - feet.x) < 6 && abs(value.position.y - feet.y) < 6 &&
-                abs(value.position.z - feet.z) < 5
+                abs(value.position.z - feet.z) < 5 &&
+                visible?(value.position + SIMD3(0, 0, 0.1), feet + SIMD3(0, 0, 1)) != false
         }
     }
 
@@ -331,6 +332,18 @@ final class NativeWeaponEffects {
             if fire.burst > 0 && abs(fire.position.x - feet.x) < extent &&
                 abs(fire.position.y - feet.y) < extent && abs(fire.position.z - centre.z) < 5 { return true }
             return fire.flames.contains { $0.strength > 0 && simd_distance($0.position, centre) < sqrt(1.2) }
+        }
+    }
+
+    /// Offline ignition needs a nearby individual flame, with a clear path
+    /// to the actor. The instant blast and its damage are handled separately.
+    func flameTouches(atFeet feet: SIMD3<Float>, visible: (SIMD3<Float>, SIMD3<Float>) -> Bool) -> Bool {
+        let centre = feet + SIMD3<Float>(0, 0, 1)
+        return fires.contains { fire in
+            fire.flames.contains { flame in
+                flame.strength > 0 && simd_length_squared(flame.position - centre) < 1.2 &&
+                    visible(flame.position + SIMD3(0, 0, 0.1), centre)
+            }
         }
     }
 

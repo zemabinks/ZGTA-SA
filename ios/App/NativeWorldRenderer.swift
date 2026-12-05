@@ -558,6 +558,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var objectiveMarker: Mesh?
     private var waterMesh: Mesh?
     private let weaponEffects = NativeWeaponEffects()
+    private let installedWeaponExposure = NativeOriginalWorldEffects()
     private let ordinaryShotEffects=NativeOrdinaryShotEffects()
     private let localShots=NativeLocalShots()
     private var localShotKindsReported=Set<Int>()
@@ -1384,6 +1385,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var installedGoodiePickups: [NativeOriginalZoneInitialization.GoodiePickup] = []
     private var collectedWeaponPickups: [Int: TimeInterval] = [:]
     private(set) var installedPickupModel: Int?
+    private(set) var installedBlastTrace = "none"
     private let installedPedestrianLoader = DispatchQueue(label: "zgtasa.installed-pedestrians", qos: .userInitiated)
     private var nextInstalledPedestrianStream: TimeInterval = 0
     private var streamedPedestrians = Set<Int>()
@@ -2164,6 +2166,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         // Keep the entries so the normal distance check still governs revival.
         collectedWeaponPickups = collectedWeaponPickups.mapValues { $0 - Double(NativeInstalledWalkResume.WorldClock.hospitalStayMinutes) }
         droppedJetpacks.removeAll()
+        installedWeaponExposure.reset()
+        setOriginalActorEffects(burning: false, coughing: false)
         section.stream(near: feet)
         return atHospital
     }
@@ -2195,6 +2199,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if installedOffline {
             retireInstalledStreetTraffic()
             weaponEffects.clear()
+            installedWeaponExposure.reset()
+            installedBlastTrace = "none"
+            setOriginalActorEffects(burning: false, coughing: false)
         }
         installedPlayerMode = nil
         character?.queries.usesInstalledGroundMaterials = false
@@ -2731,6 +2738,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         onInstalledBlast?(event.weapon, event.position)
         let playerFeet = driving ? position : character?.state.feet ?? position
         let playerDamage = event.damage(atFeet: playerFeet, visible: hasClearShot)
+        if recordIsolatedDrawing {
+            installedBlastTrace = String(format: "%d,%.3f,%.3f,%.3f,%.3f", event.weapon,
+                                         event.position.x, event.position.y, event.position.z, playerDamage)
+        }
         if driving, playerDamage > 0 { groundVehicle?.applyBlast(centre: event.position) }
         if health > 0 && playerDamage > 0 { onLocalDamage?(Double(playerDamage), 51) }
         guard let civilians = installedCivilianPopulation, let library = skeletalLibrary else { return }
@@ -2741,6 +2752,25 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                                             at: installedPopulationSeconds, duration: library.duration(of:))
             }
         }
+    }
+
+    private func advanceInstalledWeaponExposure(delta: Double) {
+        guard installedOffline, offlinePresentationActive else { return }
+        guard health > 0 else {
+            installedWeaponExposure.reset()
+            setOriginalActorEffects(burning: false, coughing: false)
+            return
+        }
+        let feet = character?.state.feet ?? position
+        let exposed = !driving && !swimming
+        let touchesFlame = exposed && weaponEffects.flameTouches(atFeet: feet, visible: hasClearShot)
+        let inhalesGas = exposed && weaponEffects.gassed(atFeet: feet, visible: hasClearShot)
+        for damage in installedWeaponExposure.stepInstalledExposure(delta: delta, touchesFlame: touchesFlame,
+                                                                     inhalesGas: inhalesGas, swimming: swimming) {
+            onLocalDamage?(damage.amount, damage.weapon)
+        }
+        setOriginalActorEffects(burning: installedWeaponExposure.burning && health > 0,
+                               coughing: installedWeaponExposure.coughing)
     }
 
     func streamWeapon(_ weapon: Int?, delta: Float) {
@@ -4081,6 +4111,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
         }
         weaponEffects.advance(delta: Double(delta), people: projectilePeople, vehicles: projectileVehicles)
+        advanceInstalledWeaponExposure(delta: Double(delta))
     }
 
     private func synchronizeOtherVehiclePhysics(delta:Double) {
