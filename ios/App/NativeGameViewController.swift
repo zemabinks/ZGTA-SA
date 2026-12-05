@@ -3029,7 +3029,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             renderer.presentLocalShot(frame,input:input,left:left,beforePellets:{[audio]in
                 if weapon == 38 { audio.acceptedMinigunShot() } else { audio.shot(weapon:weapon) }
             })
-            if installedWorld == .offline { renderer.applyInstalledCivilianShots(frame, input: input) }
+            if installedWorld == .offline { renderer.applyInstalledShots(frame, input: input) }
             else { network.sendOrdinaryShotBatch(weapon:weapon,claims:frame.claims,ticket:ticket) }
             return
         }
@@ -3884,7 +3884,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     if !tearGas.isEmpty { renderer.view.accessibilityValue? += " tearGas=\(tearGas)" }
                     renderer.view.accessibilityValue? += " personalScenery=\(renderer.submittedPersonalScenery.sorted().map(String.init).joined(separator: ","))"
                     if let vehicle = currentVehicle {
-                        renderer.view.accessibilityValue? += " localVehicleID=\(vehicle.id) localVehicleModel=\(vehicle.code.split(separator: ".").first ?? "")"
+                        let tyres = NativeVehicleDamage.decode(renderer.vehicleDamage)?.wheels.map(String.init).joined() ?? "0000"
+                        renderer.view.accessibilityValue? += " localVehicleID=\(vehicle.id) localVehicleModel=\(vehicle.code.split(separator: ".").first ?? "") localVehicleHealth=\(renderer.vehicleHealth) localVehicleTyres=\(tyres)"
                     }
                     renderer.view.accessibilityValue? += " localAmmo=\(weapons.selected),\(magazine),\(reserve)"
                     renderer.view.accessibilityValue? += " localVitals=\(network.health),\(network.armour) actorEffects=\(renderer.footWireAction) blast=\(renderer.installedBlastTrace) throwLaunch=\(renderer.installedThrowTrace)"

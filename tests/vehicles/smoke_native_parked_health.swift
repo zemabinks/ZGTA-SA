@@ -93,9 +93,72 @@ import Darwin
         var fresh=source("fresh-lifetime",249);let first=try park(pool,fresh);tick(first.damage,120);pool.remove(fresh.id);fresh.health=230;let second=try park(pool,fresh)
         try require(try clock(second.damage)==0 && second.damage.wheels.allSatisfy{$0==0} && !second.damage.isOpen(2),"new vehicle lifetime inherited condition")
     }
+    static func offlineGunfire() throws {
+        guard let world = SwiftRapierWorld(gravity: .zero) else { throw Failure(text: "world") }
+        let pool = NativeOtherVehicles(world: world)
+        pool.load(["900":try definition()])
+        pool.random = { 0.37 }
+        defer { pool.clear() }
+        var target = source("gunfire-parked", 280)
+        target.offlineDamage = true
+        pool.synchronize([target], excluding: nil, near: target.position, promoteNear: nil, delta: 0, now: 2100)
+        try require(pool.snapshot(target.id)?.dynamic == false,"Expected a parked hull before the bullet")
+        try require(!pool.applyOfflineGunfire(id: target.id, hull: .nan, tyres: [], owner: "first"),
+                    "Invalid damage mutated a parked body")
+        try require(pool.applyOfflineGunfire(id: target.id, hull: 30, tyres: [0,2], owner: "first"),
+                    "The supported registered hull rejected its first hit")
+        try require(pool.snapshot(target.id)?.health == 250 && pool.snapshot(target.id)?.burning == false,
+                    "Snapshot before the next physics step did not retain the hit or used the wrong fire threshold")
+        try require(NativeVehicleDamage.decode(pool.snapshot(target.id)!.damage)?.wheels == [1,0,1,0],
+                    "The two hit wheels did not carry distinct damage flags")
+        try require(!pool.applyOfflineGunfire(id: target.id, hull: 0, tyres: [0], owner: "first") &&
+                    pool.snapshot(target.id)?.health == 250, "A repeated tyre hit added chassis damage")
+        let boarded = pool.take(target.id)
+        try require(boarded?.health == 250 && NativeVehicleDamage.decode(boarded!.damage)?.wheels == [1,0,1,0] &&
+                    pool.bodyID(target.id) == nil,"Boarding lost the damage snapshot or left a parked body behind")
+        target.health = 250
+        target.damage = boarded!.damage
+        pool.park(target)
+        var credited: [String?] = []
+        pool.onOfflineWreck = { _, owner in credited.append(owner) }
+        try require(pool.applyOfflineGunfire(id: target.id, hull: 20, tyres: [], owner: "ignition") &&
+                    pool.snapshot(target.id)?.burning == true,"Sub-threshold hull damage did not ignite")
+        try require(pool.applyOfflineGunfire(id: target.id, hull: 10, tyres: [], owner: "followup"),
+                    "Follow-up hull damage was not accepted")
+        for _ in 0..<650 { pool.afterStep(delta: 1.0/60) }
+        try require(credited == ["ignition"] && pool.snapshot(target.id)?.health == 0,
+                    "The first fire owner did not survive until one terminal explosion")
+
+        var peer = source("remote-car", 1000)
+        peer.occupied = true
+        pool.park(peer)
+        try require(!pool.applyOfflineGunfire(id: peer.id, hull: 90, tyres: [0], owner: "first") &&
+                    pool.snapshot(peer.id)?.health == 1000,"A peer-owned body accepted local bullet damage")
+
+        var moving = source("road-transfer", 1000)
+        moving.offlineDamage = true
+        let roadBody = world.addBody(kind: .kinematicPosition, position: SIMD3(25,2,0))!
+        let roadCollider = world.addBox(halfExtents: SIMD3(1,0.5,2), body: roadBody)!
+        let hit = NativeOtherVehicles.OfflineTrafficTransition.gunfire(velocity: SIMD3(0,7,0), yawRate: 0.12,
+            hull: 70, tyres: [1], owner: "first")
+        try require(!pool.displaceOfflineTraffic(moving, wheelPhase: 1, colliders: [roadCollider], transition: hit) { false } &&
+                    pool.snapshot(moving.id) == nil && world.bodyState(roadBody) != nil,
+                    "A refused road transfer published a damaged secondary hull")
+        try require(pool.displaceOfflineTraffic(moving, wheelPhase: 1, colliders: [roadCollider], transition: hit,
+            roadDriver: { _, _, _, _ in nil }) {
+                world.removeBody(roadBody)
+                return true
+            }, "The accepted moving shot failed to transfer the road body")
+        let transferred = pool.snapshot(moving.id)!
+        try require(transferred.health == 930 && transferred.dynamic && transferred.velocity == SIMD3(0,7,0) &&
+                    NativeVehicleDamage.decode(transferred.damage)?.wheels == [0,1,0,0] &&
+                    pool.offlineDriverDiagnostics(id: moving.id)?.attached == true && world.bodyState(roadBody) == nil,
+                    "The moving shot lost momentum, tyre state, or its single driving owner")
+    }
+
     static func main(){do {
         if CommandLine.arguments.count==2{try witness(CommandLine.arguments[1])}
-        else{for name in ["clock","appearance","door","appearance-health"]{try witness(name)};try cadence();try thresholdsAndOwnership()}
+        else{for name in ["clock","appearance","door","appearance-health"]{try witness(name)};try cadence();try thresholdsAndOwnership();try offlineGunfire()}
         print("PASS \(checks) actual parked health/appearance ownership checks; fixed60Hz damage with15/30/60/120Hz observations. Authored data and read-only introspection; no App, contact, parked explosion delivery or retail claim.")
     }catch{print("FAIL \(error)");exit(42)}}
 }

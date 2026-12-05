@@ -31,7 +31,7 @@ final class FixtureRenderer {
     func resolveLocalShot(_ input:NativeLocalShots.Input)->NativeLocalShots.Frame? {localResolver.fire(input,people:localPeople,world:{_ in self.localWorld})}
     func presentLocalShot(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input,left:Bool,beforePellets:()->Void){beforePellets();localFrames.append(frame)}
     var installedCivilianFrames: [NativeLocalShots.Frame] = []
-    func applyInstalledCivilianShots(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input) { installedCivilianFrames.append(frame) }
+    func applyInstalledShots(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input) { installedCivilianFrames.append(frame) }
     var civilianGunfire: [SIMD3<Float>] = []
     func alertInstalledCivilians(from muzzle: SIMD3<Float>) { civilianGunfire.append(muzzle) }
     var installedProjectiles: [Int] = []

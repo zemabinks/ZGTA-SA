@@ -80,7 +80,7 @@ final class NativeWorldRenderer {
  func captureLocalShot(weapon:Int,left:Bool,range:Float,pellets:Int,accuracy:Double,damage:Double,muzzle:Muzzle,barrelClear:Bool)->NativeLocalShots.Input?{nil}
  func resolveLocalShot(_ input:NativeLocalShots.Input)->NativeLocalShots.Frame?{preconditionFailure("Separate local-shot gate")}
  func presentLocalShot(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input,left:Bool,beforePellets:()->Void){preconditionFailure("Separate local-shot gate")}
- func applyInstalledCivilianShots(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input){preconditionFailure("Separate local-shot gate")}
+ func applyInstalledShots(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input){preconditionFailure("Separate local-shot gate")}
  func alertInstalledCivilians(from muzzle: SIMD3<Float>) { civilianAlerts += 1 }
  func fireInstalledProjectile(weapon: Int, ray: NativeShotTargeting.Ray) { preconditionFailure("Separate projectile launch gate") }
  func detonateInstalledSatchels() { satchelDetonations += 1 }

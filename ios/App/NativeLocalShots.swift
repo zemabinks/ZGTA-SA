@@ -35,10 +35,15 @@ final class NativeLocalShots {
         let id:String,feet:V,heading:Double,crouched:Bool
         var posed: [BodySphere]? = nil
     }
+    enum OfflineVehicle: Hashable {
+        case parked(id: String, incarnation: UInt64)
+        case traffic(id: UInt16, generation: UInt64)
+    }
     struct Target:Equatable {
         let id:String,kind:Int
         var piece:Int? = nil
         var wheel:Int? = nil
+        var offlineVehicle: OfflineVehicle? = nil
     }
     struct Hit {let distance:Double,target:Target}
     struct Tyre {let index:Int,center:V,radius:Double}
@@ -119,6 +124,36 @@ final class NativeLocalShots {
         /// Missing collision cells shorten all claims at the coverage boundary.
         /// They never become a fabricated WORLD impact or a through-wall hit.
         let collisionComplete:Bool
+
+        struct VehicleDamage {
+            let vehicle: OfflineVehicle
+            var hull = 0.0
+            var tyres: Set<Int> = []
+        }
+
+        /// Online claims combine pellets by entity. Locally, each wheel hit
+        /// must survive aggregation separately from hits on the metal hull.
+        func offlineVehicleDamage(perPellet damage: Double) -> [VehicleDamage] {
+            guard damage.isFinite, damage > 0 else { return [] }
+            var impacts: [VehicleDamage] = []
+            var indexes: [OfflineVehicle: Int] = [:]
+            for pellet in pellets {
+                guard !pellet.world, let target = pellet.target, target.kind == 3,
+                      let vehicle = target.offlineVehicle else { continue }
+                let index = indexes[vehicle] ?? impacts.count
+                if index == impacts.count {
+                    indexes[vehicle] = index
+                    impacts.append(.init(vehicle: vehicle))
+                }
+                if let wheel = target.wheel {
+                    guard (0...3).contains(wheel) else { continue }
+                    impacts[index].tyres.insert(wheel)
+                } else {
+                    impacts[index].hull += damage
+                }
+            }
+            return impacts.filter { $0.hull.isFinite && ($0.hull > 0 || !$0.tyres.isEmpty) }
+        }
     }
     private(set) var recoil=0.0
     private let random:()->Double

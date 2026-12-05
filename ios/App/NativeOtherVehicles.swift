@@ -49,6 +49,7 @@ final class NativeOtherVehicles {
                    owner: String? = nil,
                    visible: (SIMD3<Float>, Set<SwiftRapierWorld.ColliderID>) -> Bool)
         case collision(SwiftRapierWorld.BodyState)
+        case gunfire(velocity: SIMD3<Float>, yawRate: Double, hull: Double, tyres: Set<Int>, owner: String)
         case parkedPatrol
     }
     private final class Entry {
@@ -457,6 +458,40 @@ final class NativeOtherVehicles {
         entry.rest = 0
     }
 
+    @discardableResult
+    func applyOfflineGunfire(id: String, hull: Double, tyres: Set<Int>, owner: String) -> Bool {
+        guard let entry = entries[id], entry.health > 0, entry.bodyID != nil,
+              entry.source.offlineDamage, !entry.source.occupied, !entry.source.foreignAI, !entry.source.kept,
+              entry.definition.configuration.kind != "train", Self.validGunfire(hull: hull, tyres: tyres) else { return false }
+        if entry.rig == nil { promote(entry) }
+        guard applyOfflineGunfire(to: entry, hull: hull, tyres: tyres, owner: owner) else { return false }
+        onMove?(id, packet(entry))
+        return true
+    }
+
+    private static func validGunfire(hull: Double, tyres: Set<Int>) -> Bool {
+        hull.isFinite && hull >= 0 && tyres.allSatisfy { (0...3).contains($0) } && (hull > 0 || !tyres.isEmpty)
+    }
+
+    private func applyOfflineGunfire(to entry: Entry, hull: Double, tyres: Set<Int>, owner: String) -> Bool {
+        guard let damage = entry.rig?.damage else { return false }
+        let burning = damage.burning
+        let oldHealth = damage.health
+        if hull > 0 { damage.inflict(hull) }
+        var punctured = false
+        for tyre in tyres.sorted() {
+            if damage.burst(tyre) { punctured = true }
+        }
+        guard damage.health != oldHealth || punctured else { return false }
+        if !burning && damage.burning { entry.offlineIgnitionOwner = owner }
+        // Boarding may take the snapshot before the next physics step.
+        entry.health = max(1, min(entry.health, Int(damage.health.rounded())))
+        entry.damage = damage.text()
+        entry.shovedAt = now
+        entry.rest = 0
+        return true
+    }
+
     /// Stage the new chassis and publish it only once the road owner releases its generation.
     func displaceOfflineTraffic(_ source: Pose, wheelPhase: Double, colliders: Set<SwiftRapierWorld.ColliderID>,
                                 transition: OfflineTrafficTransition,
@@ -468,6 +503,7 @@ final class NativeOtherVehicles {
               let definition = definitions[model] else { return false }
         let pose: Pose3, linear: V, angular: V
         let blast: (effect: NativeVehicleDamage.Explosion, owner: String?)?
+        var gunfire: (hull: Double, tyres: Set<Int>, owner: String)? = nil
         switch transition {
         case let .blast(velocity, yawRate, centre, radius, owner, visible):
             pose = Self.pose(source)
@@ -482,6 +518,13 @@ final class NativeOtherVehicles {
             linear = V(state.linearVelocity)
             angular = V(state.angularVelocity)
             blast = nil
+        case let .gunfire(velocity, yawRate, hull, tyres, owner):
+            guard definition.configuration.kind != "train", Self.validGunfire(hull: hull, tyres: tyres) else { return false }
+            pose = Self.pose(source)
+            linear = V(SwiftRapierWorld.gtaToRapier(velocity))
+            angular = V(0, yawRate, 0)
+            blast = nil
+            gunfire = (hull, tyres, owner)
         case .parkedPatrol:
             pose = Self.pose(source)
             linear = .zero
@@ -498,6 +541,10 @@ final class NativeOtherVehicles {
         entry.frontSpin = wheelPhase * 0.36 / (definition.bikeConfiguration?.front.radius ?? 0.36)
         entry.rearSpin = wheelPhase * 0.36 / (definition.bikeConfiguration?.rear.radius ?? 0.36)
         guard beginUnattendedPhysics(entry, linear: linear, angular: angular) else { return false }
+        if let gunfire, !applyOfflineGunfire(to: entry, hull: gunfire.hull, tyres: gunfire.tyres, owner: gunfire.owner) {
+            entry.rig?.dispose()
+            return false
+        }
         guard releaseTraffic() else { entry.rig?.dispose(); return false }
         entries[source.id] = entry
         order.append(source.id)

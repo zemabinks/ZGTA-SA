@@ -30,6 +30,35 @@ import simd
         }
         let person=S.Person(id:"p7",feet:SIMD3(0,8,0),heading:0,crouched:false)
         let gun=S(random:{0.5})
+        do {
+            let parked = S.OfflineVehicle.parked(id: "car", incarnation: 4)
+            let traffic = S.OfflineVehicle.traffic(id: 5, generation: 18)
+            let targets: [S.Target] = [
+                .init(id: "car", kind: 3, wheel: 0, offlineVehicle: parked),
+                .init(id: "car", kind: 3, wheel: 2, offlineVehicle: parked),
+                .init(id: "car", kind: 3, wheel: 0, offlineVehicle: parked),
+                .init(id: "car", kind: 3, offlineVehicle: parked),
+                .init(id: "t5", kind: 3, offlineVehicle: traffic),
+                .init(id: "server-car", kind: 3, wheel: 1)
+            ]
+            var next = 0
+            let batch = gun.fire(input(25,pellets:targets.count), people: [], world: {_ in .clear}, vehicles: {_ in
+                defer { next += 1 }
+                return [.init(distance: 5, target: targets[next])]
+            })!
+            let impacts = batch.offlineVehicleDamage(perPellet: 30)
+            check(impacts.count == 2 && impacts[0].vehicle == parked && impacts[1].vehicle == traffic,
+                  "Only the accepted locally owned vehicle entities take offline damage")
+            check(impacts[0].tyres == [0,2] && impacts[0].hull == 30 && impacts[1].hull == 30,
+                  "Multiple wheel pellets stay distinct and do not damage the chassis")
+            check(batch.offlineVehicleDamage(perPellet: .infinity).isEmpty,"Invalid damage did not fail closed")
+            let blocked = gun.fire(input(), people: [], world: {_ in .hit(3)},
+                vehicles: {_ in [.init(distance: 5, target: targets[0])]})!
+            let unloaded = gun.fire(input(), people: [], world: {_ in .unavailable(3)},
+                vehicles: {_ in [.init(distance: 5, target: targets[0])]})!
+            check(blocked.offlineVehicleDamage(perPellet: 30).isEmpty && unloaded.offlineVehicleDamage(perPellet: 30).isEmpty,
+                  "Near walls and missing cells prevent application of wheel damage")
+        }
         let hit=gun.fire(input(),people:[person],world:{_ in .clear})!
         check(hit.claims.count==1 && hit.claims[0].kind==1 && hit.claims[0].target?.id=="p7","typed NPC head claim")
         check(hit.claims[0].target?.piece==9,"actual capsule endpoint head piece")
