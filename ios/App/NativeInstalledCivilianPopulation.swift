@@ -141,6 +141,27 @@ final class NativeInstalledCivilianPopulation {
             return (route.start + vector * (along / length), along)
         }
 
+        mutating func followSuspect(at point: SIMD3<Double>, elapsed: Double, pace: Double,
+                                   running: Bool, turningRate: Double, move: Displacement) {
+            crossingLookTime = nil
+            let delta = SIMD3(point.x - feet.x, point.y - feet.y, 0)
+            let distance = hypot(delta.x, delta.y)
+            guard distance > 0.001 else { blendMotion(elapsed: elapsed, moving: false, running: false); return }
+            let targetHeading = atan2(delta.x, delta.y)
+            let error = atan2(sin(targetHeading - heading), cos(targetHeading - heading))
+            heading += min(turningRate * elapsed, max(-turningRate * elapsed, error))
+            let step = min(pace * elapsed, max(0, distance - 1.4))
+            var travel = 0.0
+            if step > 0, abs(error) < 0.65, let next = move(feet, delta * (step / distance), .standing),
+               next.supported {
+                travel = hypot(next.feet.x - feet.x, next.feet.y - feet.y)
+                feet = next.feet
+                displacedFromRoute = displacedFromRoute || travel > 0.00001
+            }
+            animationTime += travel / pace
+            blendMotion(elapsed: elapsed, moving: travel > 0.00001, running: running)
+        }
+
         /// Returns whether an attempted step failed to make progress toward the link.
         mutating func rejoinRoute(elapsed: Double, pace: Double, turningRate: Double, running: Bool,
                                   move: Displacement) -> Bool {
@@ -228,6 +249,11 @@ final class NativeInstalledCivilianPopulation {
     private var timestamp: Double?
     private var nextAdmission = 0.0
     private(set) var walkers: [Walker] = []
+    private(set) var wantedLevel = 0
+    private var reportDue: Double?
+    private var lastPoliceContact = -Double.infinity
+    private var lastKnownSuspect: SIMD3<Double>?
+    private var nextPoliceScan = 0.0
 
     init(graph: NativeOriginalPathGraph, tables: NativeOriginalPopulationTables, models: [String: Int],
          pedestrianTypes: [Int: String] = [:]) {
@@ -252,7 +278,59 @@ final class NativeInstalledCivilianPopulation {
         walkers.removeAll(keepingCapacity: true)
         activeArea = area
         nextAdmission = time
+        lastKnownSuspect = nil
+        nextPoliceScan = time
         timestamp = nil
+    }
+
+    func clearWantedLevel() {
+        wantedLevel = 0
+        reportDue = nil
+        lastPoliceContact = -.infinity
+        lastKnownSuspect = nil
+    }
+
+    func isPolice(_ walker: Walker) -> Bool {
+        pedestrianTypes[walker.model]?.lowercased() == "cop"
+    }
+
+    private func policeCanSee(_ point: SIMD3<Double>, loaded: (Int) -> Bool,
+                              visible: (SIMD3<Float>, SIMD3<Float>) -> Bool) -> Bool {
+        walkers.contains { walker in
+            let offset = point - walker.feet
+            return isPolice(walker) && walker.health > 0 && !walker.isDown && !walker.burning &&
+                abs(offset.z) <= 4 && simd_length_squared(offset) <= 28 * 28 && loaded(walker.model) &&
+                visible(SIMD3<Float>(walker.feet) + SIMD3(0, 0, 1.5), SIMD3<Float>(point) + SIMD3(0, 0, 1))
+        }
+    }
+
+    func reportPlayerOffence(_ point: SIMD3<Double>, at time: Double, victim: UInt64? = nil,
+                             loaded: (Int) -> Bool, visible: (SIMD3<Float>, SIMD3<Float>) -> Bool) {
+        guard activeArea == 0, time.isFinite, timestamp.map({ time >= $0 }) ?? true,
+              [point.x, point.y, point.z].allSatisfy(\.isFinite) else { return }
+        let attackedOfficer = victim.map { id in
+            walkers.contains { $0.id == id && isPolice($0) && loaded($0.model) }
+        } ?? false
+        guard attackedOfficer || policeCanSee(point, loaded: loaded, visible: visible) else { return }
+        if wantedLevel == 0, reportDue == nil { reportDue = time + 0.5 }
+        lastPoliceContact = time
+        lastKnownSuspect = point
+    }
+
+    private func updatePolice(at time: Double, suspect: SIMD3<Double>?, loaded: (Int) -> Bool,
+                              visible: (SIMD3<Float>, SIMD3<Float>) -> Bool) {
+        if let reportDue, time >= reportDue {
+            wantedLevel = 1
+            self.reportDue = nil
+        }
+        guard wantedLevel > 0, time >= nextPoliceScan else { return }
+        nextPoliceScan = time + 0.1
+        if activeArea == 0, let suspect, policeCanSee(suspect, loaded: loaded, visible: visible) {
+            lastPoliceContact = time
+            lastKnownSuspect = suspect
+        } else if time - lastPoliceContact >= 30 {
+            clearWantedLevel()
+        }
     }
 
     /// Transfer the driver to the same grounded pedestrian simulation used by
@@ -291,7 +369,7 @@ final class NativeInstalledCivilianPopulation {
     func hearGunfire(from origin: SIMD3<Double>, at time: Double) {
         guard activeArea != nil, time.isFinite, timestamp.map({ time >= $0 }) ?? true,
               origin.x.isFinite, origin.y.isFinite, origin.z.isFinite else { return }
-        for index in walkers.indices where walkers[index].health > 0 {
+        for index in walkers.indices where walkers[index].health > 0 && !isPolice(walkers[index]) {
             let offset = walkers[index].feet - origin
             guard abs(offset.z) <= 8, offset.x * offset.x + offset.y * offset.y <= 35 * 35 else { continue }
             walkers[index].threat = Threat(origin: origin, expires: time + 5)
@@ -315,7 +393,7 @@ final class NativeInstalledCivilianPopulation {
 
     func strike(_ event: NativeMeleeEvent, damage: Double, at time: Double, loaded: (Int) -> Bool,
                 visible: (SIMD3<Float>, SIMD3<Float>) -> Bool,
-                duration: (String) -> Double?) -> Bool {
+                reportOffence: Bool = false, duration: (String) -> Double?) -> Bool {
         guard damage.isFinite, damage > 0 else { return false }
         let candidates = walkers.filter { $0.health > 0 && loaded($0.model) }.map { walker in
             NativeMeleeTargeting.Candidate(id: String(walker.id), feet: SIMD3<Float>(walker.feet),
@@ -328,9 +406,12 @@ final class NativeInstalledCivilianPopulation {
 
         let incident = SIMD3<Double>(target.point)
         let attacker = SIMD3<Double>(event.feet)
+        if reportOffence {
+            reportPlayerOffence(attacker, at: time, victim: id, loaded: loaded, visible: visible)
+        }
         for index in walkers.indices {
             let witness = walkers[index]
-            guard witness.id != id, witness.health > 0, !witness.isDown, loaded(witness.model),
+            guard witness.id != id, witness.health > 0, !witness.isDown, !isPolice(witness), loaded(witness.model),
                   abs(witness.feet.z - attacker.z) <= 3,
                   Self.distanceSquared(witness.feet, incident) <= 12 * 12,
                   visible(SIMD3<Float>(witness.feet) + SIMD3(0, 0, 1.5), target.point) else { continue }
@@ -399,6 +480,9 @@ final class NativeInstalledCivilianPopulation {
 
     func step(time: Double, focus: SIMD3<Double>, hour: Double, weekend: Bool, area: Int = 0,
               active: Bool, ground: (SIMD3<Double>) -> SIMD3<Double>?, displaced: Displacement? = nil,
+              policeSuspect: SIMD3<Double>? = nil,
+              policeModelLoaded: (Int) -> Bool = { _ in false },
+              policeSight: (SIMD3<Float>, SIMD3<Float>) -> Bool = { _, _ in false },
               gravity: Double = 20,
               walkSpeed: (Int) -> Double?,
               runSpeed: (Int) -> Double? = { _ in nil },
@@ -415,9 +499,11 @@ final class NativeInstalledCivilianPopulation {
             simd_distance_squared($0.feet, focus) > 85 * 85 ||
                 ($0.diedAt.map { time - $0 >= 12 } ?? false)
         }
+        updatePolice(at: time, suspect: policeSuspect, loaded: policeModelLoaded, visible: policeSight)
         if time >= nextAdmission {
             nextAdmission = time + 1.5
-            admit(at: focus, hour: hour, weekend: weekend, area: area, ground: ground, move: displaced)
+            admit(at: focus, hour: hour, weekend: weekend, area: area, withPolice: policeSuspect != nil,
+                  ground: ground, move: displaced)
         }
         guard elapsed > 0 else { return }
         for index in walkers.indices {
@@ -467,10 +553,17 @@ final class NativeInstalledCivilianPopulation {
                 let travel = walker.feet - before
                 walker.walkingVelocity = SIMD3(travel.x, travel.y, 0) / elapsed
             }
+            let turn = turningRate(walker.model) ?? 4
+            if policeSuspect != nil, wantedLevel > 0, !walker.burning, isPolice(walker),
+               let target = lastKnownSuspect, abs(target.z - walker.feet.z) <= 4, let displaced {
+                let run = runSpeed(walker.model).flatMap { (0.2...8).contains($0) ? $0 : nil }
+                walker.followSuspect(at: target, elapsed: elapsed, pace: run ?? pace, running: run != nil,
+                                     turningRate: turn, move: displaced)
+                continue
+            }
             let origin = walker.burning ? focus : walker.threat?.origin
             if let origin { turnAway(&walker, from: origin) }
             let run = origin.flatMap { _ in runSpeed(walker.model) }.flatMap { (0.2...8).contains($0) ? $0 : nil }
-            let turn = turningRate(walker.model) ?? 4
             if walker.displacedFromRoute, let displaced {
                 if !Self.isSameFloor(walker.projection(on: walker.link).point, as: walker.feet, ground: ground) {
                     if time >= walker.nextRouteSearch {
@@ -590,11 +683,30 @@ final class NativeInstalledCivilianPopulation {
         walker.continueOn(reverse, at: max(0, reverse.length - walker.travelled))
     }
 
-    private func admit(at focus: SIMD3<Double>, hour: Double, weekend: Bool, area: Int,
+    private func patrolModel(at point: SIMD3<Float>, cycle: [UInt8]) -> Int? {
+        guard cycle[4] > 0, !walkers.contains(where: { isPolice($0) && $0.health > 0 }) else { return nil }
+        let city = tables.mapZones.first { $0.contains(point) }?.level
+        let name: String
+        switch city {
+        case 1: name = "lapd1"
+        case 2: name = "sfpd1"
+        case 3: name = "lvpd1"
+        default: name = "csher"
+        }
+        guard let id = models[name], pedestrianTypes[id]?.lowercased() == "cop" else { return nil }
+        return id
+    }
+
+    private func admit(at focus: SIMD3<Double>, hour: Double, weekend: Bool, area: Int, withPolice: Bool,
                        ground: (SIMD3<Double>) -> SIMD3<Double>?, move: Displacement?) {
-        guard let row = tables.cycle(at: SIMD3<Float>(focus), hour: hour, weekend: weekend),
-              walkers.count < min(5, Int(row[0]) * Int(row[5]) / 100) else { return }
-        let groups = tables.civilianGroups(at: SIMD3<Float>(focus), hour: hour, weekend: weekend).compactMap { group -> ([Int], Int)? in
+        let point = SIMD3<Float>(focus)
+        guard let row = tables.cycle(at: point, hour: hour, weekend: weekend) else { return }
+        let quota = min(5, Int(row[0]))
+        guard walkers.count < quota else { return }
+        let patrol = area == 0 && withPolice ? patrolModel(at: point, cycle: row) : nil
+        if let patrol, placeWalker(model: patrol, near: focus, ground: ground, move: move) { return }
+        guard walkers.count < min(quota, Int(row[0]) * Int(row[5]) / 100) else { return }
+        let groups = tables.civilianGroups(at: point, hour: hour, weekend: weekend).compactMap { group -> ([Int], Int)? in
             let installed = group.models.compactMap { models[$0] }
                 .filter { area == 0 || Self.permitsInterior(type: pedestrianTypes[$0]) }.prefix(21)
             return installed.isEmpty ? nil : (Array(installed), Int(group.weight))
@@ -606,6 +718,11 @@ final class NativeInstalledCivilianPopulation {
             defer { remaining -= group.1 }
             return remaining < group.1
         }), let model = group.0.randomElement() else { return }
+        _ = placeWalker(model: model, near: focus, ground: ground, move: move)
+    }
+
+    private func placeWalker(model: Int, near focus: SIMD3<Double>,
+                             ground: (SIMD3<Double>) -> SIMD3<Double>?, move: Displacement?) -> Bool {
         for link in graph.pedestrianLinks(near: focus, minimumRange: 22).shuffled().prefix(12) {
             let point = (link.start + link.end) * 0.5
             guard walkers.allSatisfy({ simd_distance_squared($0.feet, point) > 7 * 7 }),
@@ -614,7 +731,8 @@ final class NativeInstalledCivilianPopulation {
             nextID &+= 1
             walkers.append(.init(id: nextID, model: model, feet: feet, heading: link.heading,
                                  link: link, travelled: link.length * 0.5))
-            break
+            return true
         }
+        return false
     }
 }

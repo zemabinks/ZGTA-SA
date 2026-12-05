@@ -3687,6 +3687,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     if !renderer.isolatedCivilianHazards.isEmpty {
                         renderer.view.accessibilityValue? += " civilianHazards=\(renderer.isolatedCivilianHazards.joined(separator: "|"))"
                     }
+                    renderer.view.accessibilityValue? += " offlineWanted=\(renderer.offlineWantedLevel) policeDraws=\(renderer.isolatedPoliceDraws.joined(separator: "|"))"
                     let parkedConditions = renderer.isolatedParkedConditions
                     if !parkedConditions.isEmpty { renderer.view.accessibilityValue? += " parkedConditions=\(parkedConditions)" }
                     if !renderer.isolatedMovingTraffic.isEmpty {
@@ -3745,6 +3746,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             gameHUD.radar.vehicles = registeredCars.map { SIMD2($0.position.x, $0.position.y) }
             gameHUD.updateVehicle(name: currentVehicle.map(vehicleModelName), speed: renderer.drivingSpeed)
             gameHUD.updateClock(hour: renderer.gameHour)
+            if installedWorld == .offline { gameHUD.updateWanted(renderer.offlineWantedLevel) }
             gameHUD.updateBreath(renderer.swimmingBreath)
             updateAuxiliaryControls()
             if currentVehicle != nil, contextActionShown != nil {

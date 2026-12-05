@@ -1430,6 +1430,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private(set) var installedCiviliansEncoded = 0
     private(set) var installedFleeingCiviliansEncoded = 0
     private(set) var isolatedCivilianHazards: [String] = []
+    private(set) var isolatedPoliceDraws: [String] = []
     private(set) var installedVehiclePedestrianImpactTrace = ""
     private(set) var installedLocalTrafficImpactTrace = ""
     var installedCivilianTrace: String {
@@ -2135,10 +2136,16 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     func strikeInstalledCivilian(_ event: NativeMeleeEvent) -> Bool {
         guard let library = skeletalLibrary,
               let blow = activeMeleeDefinition?.blow(swing: event.attack - 1, aside: event.aside) else { return false }
-        return installedCivilianPopulation?.strike(event, damage: blow.damage, at: installedPopulationSeconds, loaded: { id in
-            self.pedModels[String(id)].flatMap { self.installedActors[$0] } != nil
-        }, visible: hasClearShot, duration: library.duration(of:)) == true
+        return installedCivilianPopulation?.strike(event, damage: blow.damage, at: installedPopulationSeconds,
+            loaded: installedCivilianModelLoaded, visible: hasClearShot, reportOffence: installedOffline && offlinePresentationActive,
+            duration: library.duration(of:)) == true
     }
+
+    private func installedCivilianModelLoaded(_ id: Int) -> Bool {
+        pedModels[String(id)].flatMap { installedActors[$0] } != nil
+    }
+
+    var offlineWantedLevel: Int { installedOffline ? installedCivilianPopulation?.wantedLevel ?? 0 : 0 }
 
     func enableInstalledUnarmedMelee() {
         guard let melee = installedSection?.installedUnarmedMelee, let library = skeletalLibrary,
@@ -3158,18 +3165,24 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         },vehicles:{[weak self] ray in self?.localVehicleShotHits(ray,frames:vehicleFrames) ?? []})
     }
     func applyInstalledCivilianShots(_ frame: NativeLocalShots.Frame, input: NativeLocalShots.Input) {
-        guard let civilians = installedCivilianPopulation, let library = skeletalLibrary else { return }
+        guard installedOffline, offlinePresentationActive,
+              let civilians = installedCivilianPopulation, let library = skeletalLibrary else { return }
         let prefix = "offline-civilian/"
         for claim in frame.claims {
             guard claim.kind == 1, let target = claim.target?.id, target.hasPrefix(prefix),
                   let id = UInt64(target.dropFirst(prefix.count)) else { continue }
-            _ = civilians.receiveDamage(id: id, from: input.feet, damage: input.damage * Double(claim.pellets), at: installedPopulationSeconds,
-                                        duration: library.duration(of:))
+            if civilians.receiveDamage(id: id, from: input.feet, damage: input.damage * Double(claim.pellets),
+                                       at: installedPopulationSeconds, duration: library.duration(of:)) {
+                civilians.reportPlayerOffence(input.feet, at: installedPopulationSeconds, victim: id,
+                                              loaded: installedCivilianModelLoaded, visible: hasClearShot)
+            }
         }
     }
     func alertInstalledCivilians(from muzzle: SIMD3<Float>) {
-        guard installedOffline else { return }
+        guard installedOffline, offlinePresentationActive else { return }
         installedCivilianPopulation?.hearGunfire(from: SIMD3<Double>(muzzle), at: installedPopulationSeconds)
+        installedCivilianPopulation?.reportPlayerOffence(SIMD3<Double>(shotFeet), at: installedPopulationSeconds,
+                                                        loaded: installedCivilianModelLoaded, visible: hasClearShot)
     }
     private func localTrafficPedestrian() -> NativePedestrianVehicleContact.Pedestrian? {
         guard installedOffline, !driving, characterActive, health > 0, !swimController.on,
@@ -3227,10 +3240,16 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             let impact = NativeInstalledCivilianPopulation.VehicleImpact(body: hit.body, speed: hit.speed, direction: hit.direction)
             let applied = population.receiveDamage(id: hit.id, from: hit.approach, damage: damage, at: installedPopulationSeconds,
                                                    vehicleImpact: impact, duration: library.duration(of:))
-            if applied && recordIsolatedDrawing {
+            if applied {
                 let playerOwned = chassis[hit.body] == groundVehicle.chassisColliders
-                installedVehiclePedestrianImpactTrace = String(format: "%llu,%d,%.3f,%d", hit.id,
-                                                               playerOwned ? 1 : 0, hit.speed, hit.betweenSteps ? 1 : 0)
+                if playerOwned {
+                    population.reportPlayerOffence(hit.approach, at: installedPopulationSeconds, victim: hit.id,
+                                                   loaded: installedCivilianModelLoaded, visible: hasClearShot)
+                }
+                if recordIsolatedDrawing {
+                    installedVehiclePedestrianImpactTrace = String(format: "%llu,%d,%.3f,%d", hit.id,
+                                                                   playerOwned ? 1 : 0, hit.speed, hit.betweenSteps ? 1 : 0)
+                }
             }
         }
     }
@@ -6177,6 +6196,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     func advanceAmbientPedestrians(at time:Double,active:Bool) {
         if let civilians = installedCivilianPopulation, let collision = installedSectionCollision {
             if installedOffline && !active { return }
+            if installedOffline && health <= 0 { civilians.clearWantedLevel() }
+            let suspect = installedOffline && health > 0 ? SIMD3<Double>(position) : nil
             if installedOffline, installedPedestrianVehicleContact == nil, let world = groundVehicle?.world {
                 installedPedestrianVehicleContact = NativePedestrianVehicleContact(world: world)
             }
@@ -6230,7 +6251,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         return .init(feet: point, supported: false)
                     }.map { .init(feet: SIMD3<Double>($0.feet), supported: $0.supported) }
                 }
-            }, gravity: groundVehicle?.world.verticalGravityAcceleration ?? 20, walkSpeed: { [self] id in
+            }, policeSuspect: suspect, policeModelLoaded: installedCivilianModelLoaded, policeSight: hasClearShot,
+               gravity: groundVehicle?.world.verticalGravityAcceleration ?? 20, walkSpeed: { [self] id in
                 guard let name = pedModels[String(id)], let actor = installedActors[name]?.source else { return nil }
                 return actor.locomotion.pathSpeed(in: actor.library)
             }, runSpeed: { [self] id in
@@ -9081,6 +9103,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedCiviliansEncoded = 0
         installedFleeingCiviliansEncoded = 0
         isolatedCivilianHazards.removeAll(keepingCapacity: true)
+        isolatedPoliceDraws.removeAll(keepingCapacity: true)
         installedRoadVehiclesEncoded = 0
         installedTrafficTrace = ""
         isolatedMovingTraffic.removeAll(keepingCapacity: true)
@@ -9129,6 +9152,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         var driveByPoseClips:[String:String]=[:]
         var fleeingCivilianDraws=Set<String>()
         var civilianHazardDraws: [String: String] = [:]
+        var policeDraws: [String: String] = [:]
         var nextShotVehicles:[LocalShotVehicleFrame]=[]
         var nextShotOccupants:[String:[LocalShotOccupantFrame]]=[:]
         func appendPed(_ name:String,_ at:SIMD3<Float>,_ heading:Float,_ pitch:Float,_ clip:String,_ elapsed:Double,_ weapon:Int,
@@ -9249,7 +9273,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 guard let appearance = installedCivilianPose(for: walker, avatar: actor,
                                                               time: installedOffline ? installedPopulationSeconds : riderTime) else { continue }
                 let identity = "offline-civilian/" + String(walker.id)
-                if recordIsolatedDrawing, appearance.fleeing { fleeingCivilianDraws.insert(identity) }
+                if recordIsolatedDrawing {
+                    if civilians.isPolice(walker) {
+                        policeDraws[identity] = String(format: "%llu,%d,%.3f,%.3f,%.3f,%.3f",
+                            walker.id, walker.model, walker.feet.x, walker.feet.y, walker.feet.z, walker.runBlend)
+                    } else if appearance.fleeing { fleeingCivilianDraws.insert(identity) }
+                }
                 if recordIsolatedDrawing, let clip = appearance.sampledClip,
                    walker.burning || clip == "ped/gas_cwr" {
                     civilianHazardDraws[identity] = String(format: "%llu,%d,%.3f,%@,%d,%d",
@@ -9837,6 +9866,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                             installedCiviliansEncoded += 1
                             if fleeingCivilianDraws.contains(id) { installedFleeingCiviliansEncoded += 1 }
                             if let hazard = civilianHazardDraws[id] { isolatedCivilianHazards.append(hazard) }
+                            if let patrol = policeDraws[id] { isolatedPoliceDraws.append(patrol) }
                         }
                         else if queued?.identity != nil {
                             installedRemoteAvatarsEncoded += 1

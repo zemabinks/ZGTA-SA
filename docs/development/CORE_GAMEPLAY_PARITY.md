@@ -3698,3 +3698,21 @@ The native driver now checks nearby directed road links when it cannot
 approach the retained lane. Host cases cover blocked approaches, an upper
 road, opposite-direction lanes and missing collision support. A driver
 relinquishes the pedals when the door-exit animation starts.
+
+Build 490 preserved the original car and driver through a collision on the
+iPhone 12 Pro. The truck resumed applying road controls briefly and then
+stopped. Its health stayed at 1000, and the final diagnostic recorded zero
+grounded wheels. Recovery after a damaging collision still needs a physical
+acceptance run.
+
+Offline play now admits street officers using the installed population table,
+the current region, and its original pedestrian models. A confirmed hit on an
+officer or an offence a nearby officer can see queues the first wanted star. The officer runs
+toward the last observed position through the normal standing collision
+solver. Losing sight eventually clears wanted. Native regressions cover
+regional models, obstructed and unloaded witnesses, the report delay, collision
+and losing the officer at 15, 30, 60 and 120 Hz. This first response supports
+one star and foot pursuit. Arrests, escalation, police vehicles, measured
+retail timing and physical acceptance remain open.
+[Community police occupation reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Population.cpp)
+[Community crime-queue reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Wanted.cpp#L207-L221)

@@ -27,18 +27,85 @@ import simd
         }
         return try NativeOriginalPathGraph(areas:[.init(data:data,expectedArea:36)])
     }
-    static func tables(model: String) throws -> NativeOriginalPopulationTables {
+    static func tables(model: String, police: Int = 0, cityLevel: Int = 1) throws -> NativeOriginalPopulationTables {
         let world: [String:Any] = ["key":"SAN_AND","minimum":[-3000,-3000,-2000],"maximum":[3000,3000,2000],"populationType":0,"level":0]
         let room: [String:Any] = ["key":"ROOM","minimum":[-100,-100,900],"maximum":[100,100,1100],"populationType":0,"level":0]
-        let city: [String:Any] = ["key":"LA","minimum":[-3000,-3000,-2000],"maximum":[3000,3000,2000],"populationType":0,"level":1]
-        var row=[Int](repeating:0,count:24);row[0]=5;row[5]=100;row[6]=100
+        let city: [String:Any] = ["key":"CITY","minimum":[-3000,-3000,-2000],"maximum":[3000,3000,2000],"populationType":0,"level":cityLevel]
+        var row=[Int](repeating:0,count:24);row[0]=5;row[4]=police;row[5]=100;row[6]=100
         let value:[String:Any] = ["pedestrianGroups":Array(repeating:[model],count:57),
             "vehicleGroups":Array(repeating:["fixture"],count:34),"cycleRows":Array(repeating:row,count:480),
             "zones":[world,room],"mapZones":[city]]
         let result=try JSONDecoder().decode(NativeOriginalPopulationTables.self,from:JSONSerialization.data(withJSONObject:value))
         try result.validate();return result
     }
+
+    static func policeResponse() throws {
+        let officerModels = ["fixture": 7, "lapd1": 280, "sfpd1": 281, "lvpd1": 282]
+        let types = [7: "CIVMALE", 280: "COP", 281: "COP", 282: "COP"]
+        let focus = SIMD3<Double>(0, 0, 1000)
+        func step(_ population: NativeInstalledCivilianPopulation, at time: Double, suspect: SIMD3<Double>?,
+                  area: Int = 0, active: Bool = true, seen: Bool = true, blocked: Bool = false) {
+            population.step(time: time, focus: focus, hour: 12, weekend: false, area: area, active: active,
+                ground: { $0 }, displaced: { feet, motion, _ in .init(feet: blocked ? feet : feet + motion) },
+                policeSuspect: suspect, policeModelLoaded: { _ in true }, policeSight: { _, _ in seen },
+                walkSpeed: { _ in 1.25 }, runSpeed: { _ in 3 }, lookDuration: { _ in 0 })
+        }
+        for city in 1...3 {
+            let population = try NativeInstalledCivilianPopulation(graph: graph(), tables: tables(model: "fixture", police: 70, cityLevel: city),
+                                                                  models: officerModels, pedestrianTypes: types)
+            step(population, at: 0, suspect: focus)
+            precondition(population.walkers.first?.model == 279 + city, "The patrol ignored the installed regional model")
+        }
+        for area in [0, 18] {
+            let disabled = try NativeInstalledCivilianPopulation(graph: graph(), tables: tables(model: "fixture", police: area == 0 ? 0 : 70),
+                                                                models: officerModels, pedestrianTypes: types)
+            step(disabled, at: 0, suspect: focus, area: area)
+            precondition(disabled.walkers.first?.model == 7, "Police were admitted outside the active population policy")
+        }
+        let external = try NativeInstalledCivilianPopulation(graph: graph(), tables: tables(model: "fixture", police: 70),
+                                                            models: officerModels, pedestrianTypes: types)
+        step(external, at: 0, suspect: nil)
+        precondition(external.walkers.first?.model == 7, "An external population acquired a native patrol")
+
+        for hz in [15, 30, 60, 120] {
+            let rate = Double(hz)
+            let local = try NativeInstalledCivilianPopulation(graph: graph(), tables: tables(model: "fixture", police: 70),
+                                                             models: officerModels, pedestrianTypes: types)
+            step(local, at: 0, suspect: focus)
+            let patrol = local.walkers[0]
+            let suspect = patrol.feet - SIMD3(8, 0, 0)
+            local.reportPlayerOffence(suspect, at: 0, loaded: { _ in true }, visible: { _, _ in false })
+            local.reportPlayerOffence(suspect, at: 0, loaded: { _ in false }, visible: { _, _ in true })
+            step(local, at: 0.6, suspect: suspect)
+            precondition(local.wantedLevel == 0, "A world obstruction or an unloaded officer raised wanted")
+
+            local.reportPlayerOffence(suspect, at: 1, loaded: { _ in true }, visible: { _, _ in true })
+            step(local, at: 1.49, suspect: suspect)
+            precondition(local.wantedLevel == 0, "The report took effect before the delay")
+            step(local, at: 1.5, suspect: suspect, blocked: true)
+            precondition(local.wantedLevel == 1, "The witnessed event did not raise wanted")
+            let blockedFeet = local.walkers.first { $0.id == patrol.id }!.feet
+            for frame in 1...hz {
+                step(local, at: 1.5 + Double(frame) / rate, suspect: suspect, blocked: true)
+            }
+            precondition(local.walkers.first { $0.id == patrol.id }!.feet == blockedFeet,
+                         "The pursuit crossed a blocked walking capsule")
+            for frame in 1...(2 * hz) {
+                step(local, at: 2.5 + Double(frame) / rate, suspect: suspect)
+            }
+            let pursuing = local.walkers.first { $0.id == patrol.id }!
+            precondition(pursuing.feet.x < blockedFeet.x - 4 && pursuing.runBlend > 0.8 &&
+                         simd_distance(pursuing.feet, suspect) >= 1.399, "The officer did not run toward the last seen player")
+            step(local, at: 35, suspect: suspect, active: false, seen: false)
+            precondition(local.wantedLevel == 1, "Pausing advanced the wanted timer")
+            step(local, at: 35, suspect: suspect, seen: false)
+            precondition(local.wantedLevel == 0, "Thirty seconds out of sight failed to clear wanted")
+        }
+        print("PASS regional offline patrol admission, delayed witnessed offence, blocked pursuit and evasion at 15/30/60/120 Hz")
+    }
+
     static func main() throws {
+        try policeResponse()
         // Population.cpp at community reference353a8eee: interior eligibility,
         // not retail execution, shop staffing or the complete population AI.
         let denied=["cop","gang1","gang2","gang3","gang4","gang5","gang6","gang7","gang8","gang9","gang10","dealer","medic","fireman","criminal","bum","prostitute"]
