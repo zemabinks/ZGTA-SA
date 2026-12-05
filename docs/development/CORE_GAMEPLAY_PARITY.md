@@ -3603,3 +3603,11 @@ extinguisher puts out an actor's fire after enough direct exposure. Both use
 the active weapon's range and check intervening geometry. Host tests cover a
 miss, blocked and unavailable geometry, ignition, and sustained extinguishing
 at four update rates. Retail stream timing still requires comparison.
+
+Offline grenade, satchel and rocket blasts can now reach parked cars through the
+native blast solver. The parked body checks world cover, takes damage and can
+continue burning after the player moves away. Its final fire event produces one
+wreck and updates the car's condition in the offline session. The Rapier fixture
+checks chassis promotion, angular impulse, shielding, terminal damage and
+preservation of server-owned replicas. Vehicle-specific retail blast timing and
+moving traffic damage still require verification.

@@ -20,6 +20,53 @@ import simd
             "bounds":["box":["min":[-0.7,-1.3,-0.32],"max":[0.7,1.3,0.32]]]]
         return NativeGroundVehicle.Definition(row)!
     }
+    static func checkOfflineBlast() {
+        let world = SwiftRapierWorld(gravity: SIMD3(0, -18, 0))!
+        world.enableArchivedStepping()
+        let floor = world.addBox(halfExtents: SIMD3(50, 0.1, 50), position: SIMD3(0, -0.1, 0), friction: 0.8)!
+        world.setColliderGroups(floor, collision: 131071, solver: 0xffffffff)
+        let pool = NativeOtherVehicles(world: world)
+        pool.load(["900": definition()])
+        pool.random = { 0.37 }
+        let cars: [NativeOtherVehicles.Pose] = [
+            .init(id: "exposed", code: "900", position: SIMD3(0, 0, 0.55), heading: 0, pitch: 0, roll: 0, offlineDamage: true),
+            .init(id: "covered", code: "900", position: SIMD3(6, 0, 0.55), heading: 0, pitch: 0, roll: 0, offlineDamage: true),
+            .init(id: "replica", code: "900", position: SIMD3(-5, 0, 0.55), heading: 0, pitch: 0, roll: 0),
+            .init(id: "far", code: "900", position: SIMD3(17, 0, 0.55), heading: 0, pitch: 0, roll: 0, offlineDamage: true)
+        ]
+        pool.synchronize(cars, excluding: nil, near: .zero, now: 0)
+        check(cars.allSatisfy { pool.snapshot($0.id)?.dynamic == false }, "Parked blast fixtures must start kinematic")
+        var castTargets: [SIMD3<Float>] = []
+        pool.applyOfflineBlast(centre: SIMD3(2, 0, 1.1), radius: 9) { target, excluded in
+            check(!excluded.isEmpty, "A target's own chassis must be excluded from its cover cast")
+            castTargets.append(target)
+            return target.x < 1
+        }
+        check(castTargets.count == 2, "Only in-range owned cars should reach the cover test")
+        check(pool.snapshot("exposed")?.dynamic == true, "Accepted blast did not promote the exposed parked body")
+        let body = pool.bodyID("exposed")!
+        check(simd_length(world.bodyState(body)!.angularVelocity) > 0, "Accepted blast did not transfer angular impulse")
+        var wrecks = 0
+        var terminalConditionPublished = false
+        pool.onOfflineWreck = { _ in wrecks += 1 }
+        pool.onMove = { id, packet in
+            if id == "exposed", packet["hp"] as? Int == 0 { terminalConditionPublished = true }
+        }
+        for frame in 0..<420 {
+            pool.synchronize(cars, excluding: nil, near: .zero, delta: 1 / 60, now: Double(frame) * 1000 / 60)
+            pool.beforeStep(delta: 1 / 60)
+            check(world.step(), "Parked blast Rapier step failed")
+            pool.afterStep(delta: 1 / 60)
+            if frame == 0 {
+                check(pool.snapshot("exposed")?.burning == true, "A critical hit must start the engine fire")
+            }
+        }
+        check(wrecks == 1 && terminalConditionPublished && pool.snapshot("exposed")?.health == 0,
+              "Engine fire must complete exactly one wreck and publish the terminal condition")
+        check(cars.dropFirst().allSatisfy { pool.snapshot($0.id)?.health == 1000 },
+              "Cover, replica authority, and distance must protect the other cars")
+        pool.clear()
+    }
     static func main() {
         let gravities: [Float?] = [nil,0,0.008,-0.008]
         for gravity in gravities {
@@ -73,6 +120,7 @@ import simd
             check(collided, "The fix suppressed real rigid-body collision damage")
             rig.dispose()
         }
-        print("PASS \(checks) actual Rapier free-force/contact damage checks; authored geometry, no retail or hardware claim")
+        checkOfflineBlast()
+        print("PASS \(checks) actual Rapier contact, parked blast, and terminal damage checks; authored geometry, no retail or hardware claim")
     }
 }

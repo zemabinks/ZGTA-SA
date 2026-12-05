@@ -20,6 +20,7 @@ final class NativeOtherVehicles {
         var foreignAI = false
         var kept = false
         var railSpawn = false
+        var offlineDamage = false
     }
     struct Snapshot {
         let physicalPose:Pose3
@@ -102,6 +103,7 @@ final class NativeOtherVehicles {
         return result
     }
     var onMove:((String,[String:Any])->Void)?
+    var onOfflineWreck: ((SIMD3<Float>) -> Void)?
     var onCollidersChanged:(()->Void)?
     var waterLevel:((V)->Double?)?
     var waterWave:((V)->NativeVehicleBuoyancy.Wave)?
@@ -167,7 +169,7 @@ final class NativeOtherVehicles {
     }
     func clear(){for id in Array(order){remove(id)};entries.removeAll();order.removeAll();rebuildColliders()}
     private func rawEqual(_ a:Pose,_ b:Pose)->Bool {
-        a.position==b.position && a.heading==b.heading && a.pitch==b.pitch && a.roll==b.roll && a.health==b.health && a.damage==b.damage && a.work==b.work && a.occupied==b.occupied && a.foreignAI==b.foreignAI && a.kept==b.kept && a.railSpawn==b.railSpawn
+        a.position==b.position && a.heading==b.heading && a.pitch==b.pitch && a.roll==b.roll && a.health==b.health && a.damage==b.damage && a.work==b.work && a.occupied==b.occupied && a.foreignAI==b.foreignAI && a.kept==b.kept && a.railSpawn==b.railSpawn && a.offlineDamage==b.offlineDamage
     }
     func synchronize(_ poses:[Pose],excluding:String?,near viewer:SIMD3<Float>,promoteNear:SIMD3<Float>? = nil,delta:Double=0,now:Double=ProcessInfo.processInfo.systemUptime*1000){
         self.now=now
@@ -190,13 +192,14 @@ final class NativeOtherVehicles {
                 let changed = !rawEqual(entry.lastRaw,source)
                 let healthChanged = entry.lastRaw.health != source.health
                 let damageChanged = entry.lastRaw.damage != source.damage
-                let relinquished = entry.rig != nil && (source.occupied || source.kept || source.foreignAI)
+                let relinquished = entry.rig != nil && (source.occupied || source.kept || source.foreignAI ||
+                    (entry.source.offlineDamage && !source.offlineDamage))
                 entry.source=source
                 // Release local simulation before applying the authoritative
                 // occupied pose. Demoting afterwards overwrote that target
                 // with the old parked position; a stationary remote driver
                 // then never supplied another changed packet to correct it.
-                if entry.rig != nil && (source.occupied || source.kept || source.foreignAI) { entry.hauled=false;demote(entry) }
+                if relinquished { entry.hauled=false;demote(entry) }
                 if changed {
                     entry.work=source.work
                     // A pose, working-part or ownership observation does not
@@ -298,9 +301,11 @@ final class NativeOtherVehicles {
             if let rig=entry.rig,let state=rig.state {
                 let slow=simd_length(state.linearVelocity)<0.15
                 let far=now-entry.shovedAt>=400 && (near.map{simd_distance(entry.pose.position,$0)>radius+11} ?? true)
-                entry.rest=slow && far ? entry.rest+delta:0
+                let wreck = entry.health <= 0
+                let localBurn = entry.source.offlineDamage && rig.damage.burning
+                entry.rest=slow && (far || (wreck && entry.source.offlineDamage)) ? entry.rest+delta:0
                 let fell=far && below(entry.pose.position,400)==nil
-                if entry.health<=0 || !entry.hauled && (entry.rest>1.5 || fell) {
+                if (wreck && !entry.source.offlineDamage) || (!localBurn && !entry.hauled && (entry.rest>1.5 || fell)) {
                     demote(entry);onMove?(entry.id,packet(entry))
                 }else if now-entry.sentAt>100 {
                     entry.sentAt=now;onMove?(entry.id,packet(entry))
@@ -358,13 +363,48 @@ final class NativeOtherVehicles {
         }
     }
     func afterStep(delta:Double){
+        var newWrecks: [SIMD3<Float>] = []
         for id in order {guard let entry=entries[id],let rig=entry.rig else{continue}
-            rig.afterStep(delta:delta,reference:entry.reference ?? entry.pose)
-            if entry.health>0{entry.health=max(1,min(entry.health,Int(floor(rig.damage.health+0.5))))}
+            let blewUp = rig.afterStep(delta:delta,reference:entry.reference ?? entry.pose,resolveTerminalDamage:entry.source.offlineDamage)
+            if blewUp { entry.health = 0 }
+            else if entry.health>0 { entry.health=max(1,min(entry.health,Int(floor(rig.damage.health+0.5)))) }
             entry.damage=rig.damage.text()
             if let state=rig.state{entry.pose = .init(position:V(state.position),rotation:NativeUnattendedVehicle.quaternion(state.rotation));entry.target=entry.pose}
+            if blewUp {
+                onMove?(entry.id, packet(entry))
+                newWrecks.append(SwiftRapierWorld.rapierToGTA(SIMD3<Float>(entry.pose.position)))
+            }
+        }
+        for point in newWrecks { onOfflineWreck?(point) }
+    }
+
+    func applyOfflineBlast(centre: SIMD3<Float>, radius: Double,
+                           visible: (SIMD3<Float>, Set<SwiftRapierWorld.ColliderID>) -> Bool) {
+        guard radius.isFinite, radius > 0 else { return }
+        let blast = V(SwiftRapierWorld.gtaToRapier(centre))
+        let radius = min(radius, 9)
+        for id in order {
+            guard let entry = entries[id], entry.source.offlineDamage, entry.health > 0, entry.bodyID != nil,
+                  !entry.source.occupied, !entry.source.foreignAI, !entry.source.kept,
+                  entry.definition.configuration.kind != "train" else { continue }
+            let rotation = entry.pose.rotation, up = rotation.act(V(0, 1, 0))
+            let point = entry.pose.position + up * entry.definition.configuration.origin
+            guard simd_length_squared(point - blast) < radius * radius else { continue }
+            let body = NativeVehicleDamage.Body(position: point, right: rotation.act(V(1, 0, 0)),
+                forward: rotation.act(V(0, 0, -1)), up: up, move: .zero, turn: .zero)
+            guard let effect = NativeVehicleDamage.explosion(body: body, minimum: entry.definition.blastMinimum,
+                maximum: entry.definition.blastMaximum, mass: entry.definition.configuration.table.mass,
+                centre: blast, radius: radius),
+                visible(SwiftRapierWorld.rapierToGTA(SIMD3<Float>(point)), entry.colliderIDs) else { continue }
+            if entry.rig == nil { promote(entry) }
+            guard let rig = entry.rig else { continue }
+            rig.applyBlast(effect)
+            entry.shovedAt = now
+            entry.rest = 0
         }
     }
+
+    func claimOfflineDamage(id: String) { entries[id]?.source.offlineDamage = true }
     func shove(body:SwiftRapierWorld.BodyID,direction:SIMD2<Double>,point:V,speed:Double){
         guard let entry=order.compactMap({entries[$0]}).first(where:{$0.bodyID==body}),entry.health>0,
               !entry.source.occupied,!entry.source.foreignAI,!entry.source.kept,entry.definition.configuration.kind != "train" else{return}

@@ -1418,6 +1418,23 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             String(format: "%llu,%.3f,%.3f,%.3f", walker.id, walker.feet.x, walker.feet.y, walker.feet.z)
         }.joined(separator: "|") ?? ""
     }
+    var isolatedParkedConditions: String {
+        guard recordIsolatedDrawing, installedOffline, let groundVehicle else { return "" }
+        return remoteVehicles.lazy.compactMap { [self] vehicle -> String? in
+            guard let snapshot = groundVehicle.otherVehicle(vehicle.id),
+                  simd_distance_squared(snapshot.position, position) < 225 else { return nil }
+            let point = snapshot.position
+            return String(format: "%@,%.3f,%.3f,%.3f,%d,%d,%d", vehicle.id, point.x, point.y, point.z,
+                          snapshot.health, snapshot.dynamic ? 1 : 0, snapshot.burning == true ? 1 : 0)
+        }.prefix(12).joined(separator: "|")
+    }
+    var isolatedTearGasPositions: String {
+        guard recordIsolatedDrawing, installedOffline else { return "" }
+        return weaponEffects.projectiles.lazy.filter { $0.weapon == 17 }.prefix(8).map { projectile in
+            String(format: "%llu,%.3f,%.3f,%.3f,%d", projectile.id, projectile.position.x,
+                   projectile.position.y, projectile.position.z, projectile.lying ? 1 : 0)
+        }.joined(separator: "|")
+    }
     private(set) var installedRoadVehiclesEncoded = 0
     private(set) var installedTrafficTrace = ""
     private(set) var installedHeldWeaponsEncoded: Set<Int> = []
@@ -1706,6 +1723,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         // Omitting a rolling parked car from a stream intentionally keeps its body alive.
         groundVehicle?.clearOtherVehicles()
         return moving
+    }
+
+    func installedParkedState(for id: String) -> RemoteVehicle? {
+        guard installedOffline, let original = remoteVehicles.first(where: { $0.id == id }),
+              let snapshot = groundVehicle?.otherVehicle(id) else { return nil }
+        return applying(snapshot, to: original)
     }
 
     /// The independent free-roam session parks vehicles inside installed exterior coverage.
@@ -2567,6 +2590,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         configureMovingSupport()
         groundVehicle?.onOtherMove = {[weak self] id,state in self?.onVehicleMove?(id,state)}
+        groundVehicle?.others.onOfflineWreck = { [weak self] point in
+            guard let self, self.installedOffline, self.offlinePresentationActive else { return }
+            let event = NativeWeaponEffects.blast(weapon: 16, position: point, owner: Self.installedProjectileOwner)
+            self.applyInstalledDetonation(event, large: true)
+        }
         groundVehicle?.onCouplingStep = {[weak self] _ in self?.updateVehicleCoupling()}
         groundVehicle?.onOtherCollidersChanged = {[weak self] in
             guard let self else{return}
@@ -2740,17 +2768,32 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         weaponEffects.detonateSatchels(owner: Self.installedProjectileOwner)
     }
 
-    private func applyInstalledDetonation(_ event: NativeWeaponEffects.Detonation) {
-        showBlast(weapon: event.weapon, position: event.position, deduplicate: false)
-        onInstalledBlast?(event.weapon, event.position)
+    private func applyInstalledDetonation(_ event: NativeWeaponEffects.Detonation, large: Bool = false) {
+        showBlast(weapon: event.weapon, position: event.position, large: large, deduplicate: false)
+        onInstalledBlast?(large ? 51 : event.weapon, event.position)
         let playerFeet = driving ? position : character?.state.feet ?? position
         let playerDamage = event.damage(atFeet: playerFeet, visible: hasClearShot)
-        if recordIsolatedDrawing {
+        if recordIsolatedDrawing, !large {
             installedBlastTrace = String(format: "%d,%.3f,%.3f,%.3f,%.3f", event.weapon,
                                          event.position.x, event.position.y, event.position.z, playerDamage)
         }
         if driving, playerDamage > 0 { groundVehicle?.applyBlast(centre: event.position) }
         if health > 0 && playerDamage > 0 { onLocalDamage?(Double(playerDamage), 51) }
+        if event.weapon != 18 {
+            groundVehicle?.others.applyOfflineBlast(centre: event.position, radius: Double(event.radius)) { target, chassis in
+                let offset = target - event.position
+                let distance = simd_length(offset)
+                if distance < 0.0001 { return true }
+                var excluded = chassis.union(ambientBodies?.colliders ?? [])
+                if let queries = character?.queries { excluded.formUnion([queries.walker, queries.probe]) }
+                switch worldRay(from: event.position, direction: offset / distance, distance: distance,
+                                groups: 0xffff0083, excluding: excluded) {
+                case .clear: return true
+                case .hit(let hit): return hit.distance >= distance
+                case .unavailable: return false
+                }
+            }
+        }
         guard let civilians = installedCivilianPopulation, let library = skeletalLibrary else { return }
         for walker in civilians.walkers where walker.health > 0 {
             let damage = event.damage(atFeet: SIMD3<Float>(walker.feet), visible: hasClearShot)
@@ -4138,7 +4181,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         for vehicle in remoteVehicles {
             order.append(vehicle.id)
             poses[vehicle.id] = .init(id:vehicle.id,code:vehicle.code,position:vehicle.position,
-                heading:vehicle.heading,pitch:vehicle.pitch,roll:vehicle.roll,health:vehicle.health,damage:vehicle.damage,work:vehicle.work,kept:vehicle.externallyTowed,railSpawn:vehicle.legacyRailSpawn)
+                heading:vehicle.heading,pitch:vehicle.pitch,roll:vehicle.roll,health:vehicle.health,damage:vehicle.damage,work:vehicle.work,kept:vehicle.externallyTowed,railSpawn:vehicle.legacyRailSpawn,offlineDamage:installedOffline)
         }
         for player in remotePlayers {
             guard let id=player.vehicleID else {continue}
@@ -5463,6 +5506,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             let work=groundVehicle?.workingValue ?? remoteVehicles.first{$0.id==id}?.work ?? 0
             activeVehicleDamage=vehicleDamage
             groundVehicle?.parkCurrentVehicle(id:id,code:code,health:vehicleHealth,damage:activeVehicleDamage,work:work)
+            if installedOffline { groundVehicle?.others.claimOfflineDamage(id: id) }
         } else if !isPassenger{groundVehicle?.exit()}
         passengerSeat=nil;passengerFrame=nil;passengerAccumulator=0
         driving = false

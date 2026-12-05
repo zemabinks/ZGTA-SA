@@ -529,7 +529,17 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             self.audio.land(water: true)
         }
         renderer?.onVehicleExplosion = { [weak self] _ in self?.audio.explosion(weapon:51) }
-        renderer?.onVehicleMove = { [weak self] id,state in self?.network.sendVehicleMove(id,state:state) }
+        renderer?.onVehicleMove = { [weak self] id, state in
+            guard let self else { return }
+            if self.installedWorld == .offline {
+                guard let moved = self.renderer?.installedParkedState(for: id),
+                      let index = self.offlineVehicles.firstIndex(where: { $0.id == id }) else { return }
+                self.offlineVehicles[index] = moved
+                if id.hasPrefix("zgta-original-parked/") { self.relocatedOfflineVehicles[id] = moved }
+            } else {
+                self.network.sendVehicleMove(id, state: state)
+            }
+        }
         renderer?.onContactAudio = { [weak self] collisions,body in self?.audio.vehicleContacts(collisions,body:body) }
         renderer?.onLocalImpact = { [weak self] value in self?.network.reportImpactDamage(value) }
         renderer?.onLocalHealth = { [weak self] value in self?.network.reportLocalHealth(value) }
@@ -3665,6 +3675,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     if !renderer.isolatedCivilianHazards.isEmpty {
                         renderer.view.accessibilityValue? += " civilianHazards=\(renderer.isolatedCivilianHazards.joined(separator: "|"))"
                     }
+                    let parkedConditions = renderer.isolatedParkedConditions
+                    if !parkedConditions.isEmpty { renderer.view.accessibilityValue? += " parkedConditions=\(parkedConditions)" }
+                    let tearGas = renderer.isolatedTearGasPositions
+                    if !tearGas.isEmpty { renderer.view.accessibilityValue? += " tearGas=\(tearGas)" }
                     renderer.view.accessibilityValue? += " personalScenery=\(renderer.submittedPersonalScenery.sorted().map(String.init).joined(separator: ","))"
                     if let vehicle = currentVehicle {
                         renderer.view.accessibilityValue? += " localVehicleID=\(vehicle.id) localVehicleModel=\(vehicle.code.split(separator: ".").first ?? "")"
