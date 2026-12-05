@@ -55,6 +55,11 @@ final class NativeInstalledCivilianPopulation {
         let submerged: Bool
     }
 
+    struct PursuitRoute {
+        let target: SIMD3<Double>
+        var points: ArraySlice<SIMD3<Double>>
+    }
+
     struct Walker {
         let id: UInt64
         let model: Int
@@ -71,6 +76,7 @@ final class NativeInstalledCivilianPopulation {
         var walkingVelocity = SIMD3<Double>.zero
         var displacedFromRoute = false
         var nextRouteSearch = 0.0
+        var pursuitRoute: PursuitRoute?
         var threat: Threat?
         var escapedVehicle = false
         var diedAt: Double?
@@ -141,25 +147,37 @@ final class NativeInstalledCivilianPopulation {
             return (route.start + vector * (along / length), along)
         }
 
-        mutating func followSuspect(at point: SIMD3<Double>, elapsed: Double, pace: Double,
-                                   running: Bool, turningRate: Double, move: Displacement) {
+        enum PursuitStep { case moving, arrived, obstructed }
+
+        mutating func followSuspect(at point: SIMD3<Double>, stop: Double, elapsed: Double, pace: Double,
+                                    running: Bool, turningRate: Double, move: Displacement) -> PursuitStep {
             crossingLookTime = nil
             let delta = SIMD3(point.x - feet.x, point.y - feet.y, 0)
             let distance = hypot(delta.x, delta.y)
-            guard distance > 0.001 else { blendMotion(elapsed: elapsed, moving: false, running: false); return }
+            guard distance > stop + 0.001 else {
+                blendMotion(elapsed: elapsed, moving: false, running: false)
+                return .arrived
+            }
             let targetHeading = atan2(delta.x, delta.y)
             let error = atan2(sin(targetHeading - heading), cos(targetHeading - heading))
             heading += min(turningRate * elapsed, max(-turningRate * elapsed, error))
-            let step = min(pace * elapsed, max(0, distance - 1.4))
-            var travel = 0.0
-            if step > 0, abs(error) < 0.65, let next = move(feet, delta * (step / distance), .standing),
-               next.supported {
-                travel = hypot(next.feet.x - feet.x, next.feet.y - feet.y)
-                feet = next.feet
-                displacedFromRoute = displacedFromRoute || travel > 0.00001
+            guard abs(error) < 0.65 else {
+                blendMotion(elapsed: elapsed, moving: false, running: false)
+                return .moving
             }
+            let step = min(pace * elapsed, distance - stop)
+            let direction = delta / distance
+            guard let next = move(feet, direction * step, .standing), next.supported else {
+                blendMotion(elapsed: elapsed, moving: false, running: false)
+                return .obstructed
+            }
+            let offset = next.feet - feet
+            let travel = hypot(offset.x, offset.y)
+            feet = next.feet
+            displacedFromRoute = displacedFromRoute || travel > 0.00001
             animationTime += travel / pace
             blendMotion(elapsed: elapsed, moving: travel > 0.00001, running: running)
+            return simd_dot(offset, direction) > step * 0.2 ? .moving : .obstructed
         }
 
         /// Returns whether an attempted step failed to make progress toward the link.
@@ -557,10 +575,11 @@ final class NativeInstalledCivilianPopulation {
             if policeSuspect != nil, wantedLevel > 0, !walker.burning, isPolice(walker),
                let target = lastKnownSuspect, abs(target.z - walker.feet.z) <= 4, let displaced {
                 let run = runSpeed(walker.model).flatMap { (0.2...8).contains($0) ? $0 : nil }
-                walker.followSuspect(at: target, elapsed: elapsed, pace: run ?? pace, running: run != nil,
-                                     turningRate: turn, move: displaced)
+                pursue(&walker, target: target, at: time, elapsed: elapsed, pace: run ?? pace, running: run != nil,
+                        turningRate: turn, ground: ground, move: displaced)
                 continue
             }
+            walker.pursuitRoute = nil
             let origin = walker.burning ? focus : walker.threat?.origin
             if let origin { turnAway(&walker, from: origin) }
             let run = origin.flatMap { _ in runSpeed(walker.model) }.flatMap { (0.2...8).contains($0) ? $0 : nil }
@@ -606,6 +625,88 @@ final class NativeInstalledCivilianPopulation {
                 }
             }
         }
+    }
+
+    private func pursue(_ walker: inout Walker, target: SIMD3<Double>, at time: Double, elapsed: Double,
+                         pace: Double, running: Bool, turningRate: Double,
+                         ground: (SIMD3<Double>) -> SIMD3<Double>?, move: Displacement) {
+        if let route = walker.pursuitRoute, Self.distanceSquared(route.target, target) > 4 {
+            walker.pursuitRoute = nil
+        }
+        let waypoint = walker.pursuitRoute?.points.first
+        switch walker.followSuspect(at: waypoint ?? target, stop: waypoint == nil ? 1.4 : 0.18,
+                                    elapsed: elapsed, pace: pace, running: running, turningRate: turningRate, move: move) {
+        case .moving:
+            break
+        case .arrived:
+            walker.pursuitRoute?.points.removeFirst()
+            if walker.pursuitRoute?.points.isEmpty == true { walker.pursuitRoute = nil }
+        case .obstructed:
+            walker.pursuitRoute = nil
+            guard time >= walker.nextRouteSearch else { return }
+            walker.nextRouteSearch = time + 0.6
+            if let points = pursuitDetour(from: walker.feet, to: target, ground: ground, move: move) {
+                walker.pursuitRoute = PursuitRoute(target: target, points: points[...])
+            }
+        }
+    }
+
+    private func pursuitDetour(from feet: SIMD3<Double>, to target: SIMD3<Double>,
+                                ground: (SIMD3<Double>) -> SIMD3<Double>?, move: Displacement) -> [SIMD3<Double>]? {
+        typealias Address = NativeOriginalPathGraph.Address
+        func passable(_ start: SIMD3<Double>, _ finish: SIMD3<Double>) -> Bool {
+            let offset = SIMD3(finish.x - start.x, finish.y - start.y, 0)
+            guard abs(start.z - finish.z) < 1.5 else { return false }
+            if simd_length_squared(offset) < 0.01 { return true }
+            guard let resolved = move(start, offset, .standing), resolved.supported else { return false }
+            return simd_distance_squared(resolved.feet, finish) < 0.18 * 0.18
+        }
+        var supported: [Address: SIMD3<Double>] = [:]
+        func floor(_ address: Address, _ position: SIMD3<Double>) -> SIMD3<Double>? {
+            if let cached = supported[address] { return cached }
+            guard let point = ground(position), abs(point.z - position.z) < 1 else { return nil }
+            supported[address] = point
+            return point
+        }
+        func joins(near point: SIMD3<Double>, exiting: Bool) -> [(Address, Double)] {
+            var seen = Set<Address>()
+            var matches: [(Address, Double)] = []
+            let candidates = graph.pedestrianLinks(near: point, minimumRange: 0, maximumRange: 15).prefix(8)
+                .flatMap { [($0.from, $0.start), ($0.to, $0.end)] }
+                .sorted { Self.distanceSquared($0.1, point) < Self.distanceSquared($1.1, point) }
+            for (address, position) in candidates {
+                guard seen.insert(address).inserted, let bound = floor(address, position) else { continue }
+                let length = simd_distance(point, bound)
+                guard length < 18, exiting ? passable(bound, point) : passable(point, bound) else { continue }
+                matches.append((address, length))
+                if matches.count == 2 { break }
+            }
+            return matches
+        }
+        var best: [SIMD3<Double>]?
+        var shortest = 45.0
+        let starts = joins(near: feet, exiting: false)
+        guard !starts.isEmpty else { return nil }
+        let ends = joins(near: target, exiting: true)
+        var tested: [Address: [Address: Bool]] = [:]
+        for (start, approach) in starts {
+            for (end, finish) in ends {
+                let route = try? graph.route(from: start, to: end, kind: .ped, maximumExpandedNodes: 32,
+                                             maximumReturnedNodes: 12, withinLoadedAreas: true) { from, to in
+                    if let passable = tested[from.address]?[to.address] { return passable }
+                    guard let a = floor(from.address, from.position), let b = floor(to.address, to.position) else { return false }
+                    let clear = passable(a, b)
+                    tested[from.address, default: [:]][to.address] = clear
+                    return clear
+                }
+                guard let route, approach + route.distance + finish < shortest else { continue }
+                let points = route.addresses.compactMap { supported[$0] }
+                guard points.count == route.addresses.count else { continue }
+                shortest = approach + route.distance + finish
+                best = points
+            }
+        }
+        return best
     }
 
     private static func applyHazards(to walker: inout Walker, contact: HazardContact, time: Double,
@@ -704,7 +805,7 @@ final class NativeInstalledCivilianPopulation {
         let quota = min(5, Int(row[0]))
         guard walkers.count < quota else { return }
         let patrol = area == 0 && withPolice ? patrolModel(at: point, cycle: row) : nil
-        if let patrol, placeWalker(model: patrol, near: focus, ground: ground, move: move) { return }
+        if let patrol, placeWalker(model: patrol, near: focus, preferNearby: true, ground: ground, move: move) { return }
         guard walkers.count < min(quota, Int(row[0]) * Int(row[5]) / 100) else { return }
         let groups = tables.civilianGroups(at: point, hour: hour, weekend: weekend).compactMap { group -> ([Int], Int)? in
             let installed = group.models.compactMap { models[$0] }
@@ -721,12 +822,15 @@ final class NativeInstalledCivilianPopulation {
         _ = placeWalker(model: model, near: focus, ground: ground, move: move)
     }
 
-    private func placeWalker(model: Int, near focus: SIMD3<Double>,
+    private func placeWalker(model: Int, near focus: SIMD3<Double>, preferNearby: Bool = false,
                              ground: (SIMD3<Double>) -> SIMD3<Double>?, move: Displacement?) -> Bool {
-        for link in graph.pedestrianLinks(near: focus, minimumRange: 22).shuffled().prefix(12) {
+        let links = graph.pedestrianLinks(near: focus, minimumRange: 22)
+        let choices = preferNearby ? links : links.shuffled()
+        for link in choices.prefix(12) {
             let point = (link.start + link.end) * 0.5
             guard walkers.allSatisfy({ simd_distance_squared($0.feet, point) > 7 * 7 }),
-                  let feet = ground(point), ground(link.end) != nil else { continue }
+                  let feet = ground(point), ground(link.end) != nil,
+                  !preferNearby || abs(feet.z - focus.z) < 3 else { continue }
             if let move, move(feet, .zero, .standing)?.supported != true { continue }
             nextID &+= 1
             walkers.append(.init(id: nextID, model: model, feet: feet, heading: link.heading,

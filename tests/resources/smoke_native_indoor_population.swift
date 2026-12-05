@@ -11,19 +11,38 @@ import simd
         for i in 0..<4 { data[at+i] = UInt8(truncatingIfNeeded:value >> (i*8)) }
     }
     static func graph(segments: [Int] = [30]) throws -> NativeOriginalPathGraph {
-        let nodes = 2 * segments.count
+        let points = segments.flatMap { [SIMD2($0, 0), SIMD2($0 + 10, 0)] }
+        return try graph(points: points, links: points.indices.map { [$0 ^ 1] })
+    }
+
+    static func graph(points: [SIMD2<Int>], links: [[Int]]) throws -> NativeOriginalPathGraph {
+        let nodes = points.count
+        let edges = links.reduce(0) { $0 + $1.count }
         let addresses = 20 + nodes * 28
-        let packed = addresses + (nodes + 192) * 4
-        let lengths = packed + nodes * 2
-        var data = Data(count: lengths + (nodes + 192) * 2)
-        for (i,value) in [nodes,0,nodes,0,nodes].enumerated() { put32(&data,i*4,UInt32(value)) }
-        for i in 0..<nodes {
-            let at=20+i*28
-            put16(&data,at+8,UInt16((segments[i/2]+(i%2)*10)*8)); put16(&data,at+12,8000)
-            put16(&data,at+16,UInt16(i));put16(&data,at+18,36);put16(&data,at+20,UInt16(i))
-            data[at+22]=8;put32(&data,at+24,1)
-            put16(&data,addresses+i*4,36);put16(&data,addresses+i*4+2,UInt16(i ^ 1))
-            put16(&data,packed+i*2,36 << 10);data[lengths+i]=10
+        let packed = addresses + (edges + 192) * 4
+        let lengths = packed + edges * 2
+        var data = Data(count: lengths + (edges + 192) * 2)
+        for (i, value) in [nodes, 0, nodes, 0, edges].enumerated() {
+            put32(&data, i * 4, UInt32(value))
+        }
+        var edge = 0
+        for (i, point) in points.enumerated() {
+            let at = 20 + i * 28
+            put16(&data, at + 8, UInt16(bitPattern: Int16(point.x * 8)))
+            put16(&data, at + 10, UInt16(bitPattern: Int16(point.y * 8)))
+            put16(&data, at + 12, 8000)
+            put16(&data, at + 16, UInt16(edge))
+            put16(&data, at + 18, 36)
+            put16(&data, at + 20, UInt16(i))
+            data[at + 22] = 8
+            put32(&data, at + 24, UInt32(links[i].count))
+            for next in links[i] {
+                put16(&data, addresses + edge * 4, 36)
+                put16(&data, addresses + edge * 4 + 2, UInt16(next))
+                put16(&data, packed + edge * 2, 36 << 10)
+                data[lengths + edge] = 10
+                edge += 1
+            }
         }
         return try NativeOriginalPathGraph(areas:[.init(data:data,expectedArea:36)])
     }
@@ -102,6 +121,56 @@ import simd
             precondition(local.wantedLevel == 0, "Thirty seconds out of sight failed to clear wanted")
         }
         print("PASS regional offline patrol admission, delayed witnessed offence, blocked pursuit and evasion at 15/30/60/120 Hz")
+
+        // The short graph link goes through a wall. The other links take the officer around its end.
+        let street = try graph(points: [SIMD2(29, 0), SIMD2(39, 0), SIMD2(39, 6), SIMD2(26, 6), SIMD2(26, 0)],
+                               links: [[1, 4], [0, 2], [1, 3], [2, 4], [3, 0]])
+        let lastSeen = SIMD3<Double>(24, 0, 1000)
+        let hidden = SIMD3<Double>(23, -10, 1000)
+        func crossesWall(_ from: SIMD3<Double>, _ to: SIMD3<Double>) -> Bool {
+            let wall = 27.5
+            guard (from.x > wall) != (to.x > wall) else { return false }
+            let crossing = (wall - from.x) / (to.x - from.x)
+            return from.y + (to.y - from.y) * crossing < 4
+        }
+        for hz in [15, 30, 60, 120] {
+            let local = try NativeInstalledCivilianPopulation(graph: street, tables: tables(model: "fixture", police: 70),
+                                                              models: officerModels, pedestrianTypes: types)
+            var rejected = 0
+            func update(_ time: Double, suspect: SIMD3<Double>, seen: Bool, seedOfficer: Bool = false) {
+                local.step(time: time, focus: focus, hour: 12, weekend: false, area: 0, active: true,
+                    ground: { point in !seedOfficer || (point.x >= 29 && point.y == 0) ? point : nil },
+                    displaced: { feet, motion, _ in
+                        let proposed = feet + motion
+                        if crossesWall(feet, proposed) {
+                            rejected += 1
+                            return .init(feet: feet)
+                        }
+                        return .init(feet: proposed)
+                    }, policeSuspect: suspect, policeModelLoaded: { _ in true }, policeSight: { _, _ in seen },
+                    walkSpeed: { _ in 1.25 }, runSpeed: { _ in 3 }, lookDuration: { _ in 0 })
+            }
+            update(0, suspect: lastSeen, seen: true, seedOfficer: true)
+            let patrol = local.walkers[0]
+            precondition(patrol.model == 280 && patrol.feet == SIMD3(34, 0, 1000))
+            local.reportPlayerOffence(lastSeen, at: 0, loaded: { _ in true }, visible: { _, _ in true })
+            update(0.5, suspect: lastSeen, seen: true)
+            precondition(local.wantedLevel == 1)
+            var previous = patrol.feet
+            var furthestY = 0.0
+            for frame in 1...(22 * hz) {
+                update(0.5 + Double(frame) / Double(hz), suspect: hidden, seen: false)
+                let feet = local.walkers.first { $0.id == patrol.id }!.feet
+                precondition(!crossesWall(previous, feet), "The pursuing officer crossed a wall at \(hz) Hz")
+                precondition(simd_distance(previous, feet) < 0.23, "An officer jumped to a path node")
+                furthestY = max(furthestY, feet.y)
+                previous = feet
+            }
+            precondition(rejected > 0 && furthestY > 4 && simd_distance(previous, lastSeen) < 1.45 &&
+                         simd_distance(previous, hidden) > 8,
+                         "The officer at \(previous) failed to reach the last known point via the detour at \(hz) Hz")
+        }
+        print("PASS obstacle-aware officer pursuit of the last known position at 15/30/60/120 Hz")
     }
 
     static func main() throws {

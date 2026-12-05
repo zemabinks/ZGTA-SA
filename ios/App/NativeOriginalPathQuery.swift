@@ -487,7 +487,8 @@ struct NativeOriginalPathGraph: Sendable {
     // clip the query to the loaded areas.
     func route(from start: Address, to goal: Address, kind: Area.Kind,
                maximumExpandedNodes: Int = 4096, maximumReturnedNodes: Int = 2048,
-               withinLoadedAreas: Bool = false) throws -> Route? {
+               withinLoadedAreas: Bool = false,
+               canFollow: (Area.Node, Area.Node) -> Bool = { _, _ in true }) throws -> Route? {
         guard (1...50_000).contains(maximumExpandedNodes), (1...50_000).contains(maximumReturnedNodes) else {
             throw NativeOriginalPathFailure.queryBudget
         }
@@ -512,7 +513,7 @@ struct NativeOriginalPathGraph: Sendable {
             let current = try node(item.address)
             for edge in try resolvedLinks(from: item.address, withinLoadedAreas: withinLoadedAreas) {
                 let cost = item.cost + max(0.001, Self.distance(current.position, edge.target.position))
-                if cost >= costs[edge.target.address, default: .infinity] { continue }
+                guard cost < costs[edge.target.address, default: .infinity], canFollow(current, edge.target) else { continue }
                 costs[edge.target.address] = cost; previous[edge.target.address] = item.address
                 heap.push(.init(priority: cost + Self.distance(edge.target.position, target.position), cost: cost, address: edge.target.address))
             }

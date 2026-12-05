@@ -3730,6 +3730,16 @@ retail timing and physical acceptance remain open.
 [Community police occupation reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Population.cpp)
 [Community crime-queue reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Wanted.cpp#L207-L221)
 
+When a wall or vehicle blocks the direct approach, the offline officer can
+detour using the installed pedestrian graph. The route checks standing
+clearance and floor support, rejects blocked links, and remains tied to the
+last witnessed position until the officer sees the player again. A native
+regression with a blocked shortcut verifies continuous movement around the
+wall and arrival at the last witnessed location at 15, 30, 60 and 120 Hz.
+This only covers local foot pursuit. Original retail route selection and
+on-device pursuit through world geometry still need comparison.
+[Community pursuit obstacle reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Events/EventHandler.cpp)
+
 Offline occupants now use the installed `ped/car_crawloutrhs` clip when the
 selected car exit requires a crawl. The player can request the exit, and a
 local traffic driver starts it when the existing vehicle fire logic calls for
