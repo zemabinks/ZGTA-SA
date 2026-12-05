@@ -3970,7 +3970,23 @@ alternate landing. The rider and Rapier regressions exercised a blockage
 before and during the clip, a moving chassis, and all four doors of an
 imported SUV. Build 528 repeated the right-door entry and left-door exit on
 the iPhone 12 Pro, with QuickTime captures for both the stopped and rolling
-Infernus. Rendered multiplayer verification is pending.
+Infernus.
+
+On the independent LAN server, build 530 rode 21.84 metres as the front
+passenger while the browser drove. The iPhone landed 1.58 metres to the right
+of the same Infernus, and the browser kept driving authority and received the
+on-foot update. After the browser parked, the iPhone approached the same car
+from the right, moved into the driver's seat, and exited 1.74 metres to the
+left. The browser received the entry, seated, exit and on-foot states and
+observed the same parked car at 1,000 hull health. Touch input, both rendered
+clients, and the host's seat history were checked. Live multiplayer exits
+with a blocked door or with the chassis moving during dismount remain open.
+
+Installed gameplay now projects the final standing pose when the queued seat
+release runs. A newer chassis position is reflected in the landing point and
+its clearance check. The rider regression reproduced stale placement before
+the change and now exercises the simulation and render paths at four frame
+rates.
 
 A stopped, upright offline traffic car with an existing physics body now
 allows entry at the driver's door. The player pulls the occupant out before

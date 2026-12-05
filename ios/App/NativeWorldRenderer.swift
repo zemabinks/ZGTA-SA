@@ -6523,11 +6523,18 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     private func finishInstalledVehicleExit() -> Bool {
-        guard usesInstalledGameplay, let ready = pendingVehicleExit, let frame = ownRiderPlayback?.simulationFrame(in: .stood) else { return false }
-        // A missing actor falls back to the same collision-checked door placement as an undrawn rig.
-        ownRiderFeet = installedExitFeet(frame)
+        guard usesInstalledGameplay, let ready = pendingVehicleExit, let playback = ownRiderPlayback,
+              let frame = playback.simulationFrame(in: .stood) else { return false }
+        let serial = vehicleExitSerial
         pendingVehicleExit = nil
-        DispatchQueue.main.async(execute: ready)
+        DispatchQueue.main.async { [weak self, weak playback] in
+            guard let self, let playback, self.driving, self.vehicleExitSerial == serial,
+                  self.ownRiderPlayback === playback, playback.state == .stood else { return }
+            // Project the final pose onto the chassis used by the clearance
+            // check and seat release. The car can move while this is queued.
+            self.ownRiderFeet = self.installedExitFeet(frame)
+            ready()
+        }
         return true
     }
 
@@ -10233,7 +10240,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     ownRiderPrevious=pose;ownRiderFeet=localRiderFeet(pose,actor:actor,model:model,origin:Float(definition.origin))
                     if let id=currentVehicleID,let part=sample.doorPart{riderDoorHolds[id,default:[:]][part]=sample.doorOpen}
                     appendPed(ped,frame.vehicle.position,frame.vehicle.heading,0,"",0,0,pose:pose,transform:model,original:true,seatedPassenger:sample.state == .inside && pendingVehicleExit == nil)
-                    if sample.state == .stood,let ready=pendingVehicleExit{pendingVehicleExit=nil;DispatchQueue.main.async(execute:ready)}
+                    if !usesInstalledGameplay, sample.state == .stood, let ready = pendingVehicleExit {
+                        pendingVehicleExit = nil
+                        DispatchQueue.main.async(execute: ready)
+                    }
                 }
             }
         }else if driving && !legacySpectating {
@@ -10293,8 +10303,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                             if let part=frame.doorPart{riderDoorHolds[currentVehicleID ?? "own",default:[:]][part]=frame.doorOpen}
                             if let release=frame.releasedDoor,let damage=groundVehicle?.damageController?.state,damage.doors.indices.contains(release.0){damage.letGo(release.0,angle:damage.doors[release.0].open*release.1)}
                             if let driverPose{ownRiderFeet=localRiderFeet(driverPose,actor:actor,model:model,origin:Float(definition.origin))}
-                            if frame.state == .stood,let ready=pendingVehicleExit {
-                                pendingVehicleExit=nil;DispatchQueue.main.async(execute:ready)
+                            if !usesInstalledGameplay, frame.state == .stood, let ready = pendingVehicleExit {
+                                pendingVehicleExit = nil
+                                DispatchQueue.main.async(execute: ready)
                             }
                             originalDriver=true
                         } else if let frame=ownRiderAnimation?.update(interval:riderPoseInterval,configuration:definition.configuration(),input:input) {

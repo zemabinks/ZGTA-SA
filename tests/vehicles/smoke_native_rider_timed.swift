@@ -375,18 +375,29 @@ import Darwin
             try check(installed.passengerBoardingFeet == nil && installed.ownRiderPlayback?.consumeSimulationPose()?.state == .inside,
                       "Skipping Metal draws stalled passenger occupancy")
             var began = 0, finished = 0
-            try check(installed.beginVehicleExit(onStart:{began+=1},onReady:{finished+=1}), "Seated passenger could not leave")
+            var releasedFeet: RendererCarrier.Feet?
+            try check(installed.beginVehicleExit(onStart:{began+=1},onReady:{
+                finished+=1
+                releasedFeet=installed.ownRiderFeet
+            }), "Seated passenger could not leave")
             try check(installed.exitCaptureCount == 1, "Exit lost the previous seated pose while Metal was skipped")
             if rate >= 60 { installed.installedFeetForTest = (foot, 1.75) }
             var queued = 0
             for _ in 0..<(rate * 8) {
                 installed.advancePassengerForTest(1 / Double(rate))
+                if queued == 0, let stood = installed.ownRiderPlayback?.simulationFrame(in: .stood) {
+                    installed.consumePassenger(stood)
+                    try check(installed.pendingVehicleExit != nil, "A rendered frame took over the installed exit")
+                }
                 if installed.checkInstalledExitForTest() { queued += 1 }
             }
             try check(queued == 1 && began == 1 && finished == 0, "A skipped Metal draw blocked or duplicated exit placement")
-            try check(installed.ownRiderFeet?.heading == installed.installedFeetForTest?.heading, "Exit placement used stale feet from entry")
+            if rate >= 60 { installed.installedFeetForTest = (foot + SIMD3(0, 0.4, 0), 1.8) }
             try check(installed.beginVehicleExit(onStart:{began+=1},onReady:{finished+=100}), "Queued placement did not consume a repeated button press")
             DispatchQueue.main.flush()
+            try check(releasedFeet?.position == installed.installedFeetForTest?.position &&
+                      releasedFeet?.heading == installed.installedFeetForTest?.heading,
+                      "Queued exit placement ignored a newer vehicle pose or reused feet from entry")
             try check(finished == 1 && began == 1, "The queued exit completed twice or echoed its announcement")
         }
         let delayed = RendererCarrier()

@@ -77,8 +77,8 @@ def carrier(renderer, historical=None):
     local_passenger = block(draw, '        if driving,isPassenger,!legacySpectating,')
     own_passenger = block(local_passenger, '                if !usesInstalledGameplay {')
     own_driver = block(draw, '                        if ownRiderPlayback==nil,let playback=NativeRiderPlayback(definition:definition,library:library) {')
-    completion_driver = block(draw, '                            if frame.state == .stood,let ready=pendingVehicleExit {')
-    completion_passenger = block(draw, '                    if sample.state == .stood,let ready=pendingVehicleExit{')
+    completion_driver = block(draw, '                            if !usesInstalledGameplay, frame.state == .stood,')
+    completion_passenger = block(draw, '                    if !usesInstalledGameplay, sample.state == .stood,')
     release = block(draw, '                            if let release=frame.releasedDoor,let damage=')
     old_begin=old_clock=''
     if historical is not None:
