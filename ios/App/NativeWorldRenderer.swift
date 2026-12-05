@@ -5023,7 +5023,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             self.synchronizeMovingSupport()
             let value=support.carry(delta:delta,actor:actor(motor),head:&head)
             self.character?.supportAfloat=support.afloat
-            return .init(displacement:value.move,body:support.through,yaw:value.yaw,thrown:value.thrown)
+            return .init(displacement:value.move,body:support.excludedFromMotor,yaw:value.yaw,thrown:value.thrown)
         }
         character.onSupportMotion = {[weak self] yaw,thrown in
             guard let self else{return}
@@ -5041,7 +5041,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 self?.movingSupport?.drop();return
             }
             support.settle(actor:actor(motor),head:&head,jumping:input.jump>0 || (input.verticalOverride ?? 0)>0,
-                moving:simd_length_squared(input.displacement)>0)
+                moving:simd_length_squared(input.displacement)>0,groundContactBody:motor.groundContactBody)
         }
         character.afterSupportUpdate = {[weak self] in
             guard let self else{return}

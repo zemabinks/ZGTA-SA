@@ -38,8 +38,8 @@ final class SupportRuntime {
   groundVehicle!.synchronizeOtherVehicles(poses,excluding:nil,near:SIMD3(x,0,3),delta:1/60)
   character!.otherColliders=groundVehicle!.otherColliders;synchronizeMovingSupport()
  }
- func tick(_ delta:Double=1/60,jump:Double=0,ready:Bool=true)->NativeCharacterController.Output {
-  character!.update(delta:delta,displacement:.zero,jump:jump,geometryReady:ready)
+ func tick(_ delta:Double=1/60,displacement:SIMD3<Float> = .zero,jump:Double=0,ready:Bool=true)->NativeCharacterController.Output {
+  character!.update(delta:delta,displacement:displacement,jump:jump,geometryReady:ready)
  }
  func remoteAt(_ player:RemotePlayer)->SIMD3<Float>?{remoteSupportPosition(player)}
  func boundClimbBody(_ body:UInt64)->(()->UInt64?)?{climbBodyResolver(for:body)}
@@ -85,6 +85,44 @@ final class SupportRuntime {
  static func main() throws {
   let root=URL(fileURLWithPath:CommandLine.arguments[1]);var checks=0
   func check(_ ok:Bool,_ message:String){checks+=1;precondition(ok,message)}
+  for model in ["411","429","541"] {
+   let app=try SupportRuntime(root),ground=app.groundVehicle!,character=app.character!,support=app.movingSupport!
+   app.remotePlayers=[.init(id:"driver",vehicleID:"hood")]
+   app.sync("hood",model:model)
+   let body=ground.supportFrames().first!.body
+   let floor=ground.world.addBox(halfExtents:SIMD3(30,0.1,30),position:SIMD3(0,2.9,0))!
+   ground.world.setColliderGroups(floor,collision:131071,solver:0xffffffff)
+   precondition(ground.world.step())
+   character.reset(feet:SIMD3(1.62,0,3.015),grounded:true)
+   _ = app.tick()
+   check(app.footWireSupport==nil,"Standing next to model \(model) acquired vehicle support from the road")
+   character.reset(feet:SIMD3(1.62,0,3.015),grounded:true)
+   var groundedContact=false
+   for frame in 0..<48 {
+    _ = app.tick(displacement:frame<17 ? SIMD3(-0.06,0,0):.zero,jump:frame==0 ? 6.07:0)
+    groundedContact = groundedContact || character.motor.groundContactBody==body
+    if app.footWireSupport != nil{break}
+   }
+   check(app.footWireSupport?.id=="hood" && support.through==body,
+         "A ground jump never acquired model \(model); grounded on chassis: \(groundedContact)")
+   if model=="429" {
+    check(groundedContact && support.excludedFromMotor==nil,"Banshee edge did not use the actual capsule ground contact")
+   }
+   let acquired=character.state.feet
+   let startBody=ground.supportFrames().first!.position
+   let startOffset=app.footWireSupport!.offset
+   for step in 1...27 {
+    app.sync("hood",model:model,x:Float(step)/60,heading:Float(step)/240)
+    _ = app.tick()
+    check(app.footWireSupport?.id=="hood" && character.state.grounded,"Model \(model) dropped the rider during a turn")
+   }
+   let bodyTravel=simd_distance(ground.supportFrames().first!.position,startBody)
+   check(bodyTravel>0.05 && simd_distance(character.state.feet,acquired)>0.05,
+         "Model \(model) body and rider did not both move: \(bodyTravel), \(acquired), \(character.state.feet)")
+   check(simd_distance(app.footWireSupport!.offset,startOffset)<0.075,"Standing actor drifted on model \(model)")
+   _ = app.tick(displacement:SIMD3(0.08,0,0),jump:6.07)
+   check(app.footWireSupport==nil && character.state.rising>0,"Jump away from model \(model) kept its attachment")
+  }
   for rate in [20,30,60,90,120] {
    let app=try SupportRuntime(root),ground=app.groundVehicle!,character=app.character!,scene=app.supportScene!,support=app.movingSupport!
    app.remotePlayers=[.init(id:"driver",vehicleID:"truck",velocity:SIMD3(1,0,0))]

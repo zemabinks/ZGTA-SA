@@ -1,5 +1,23 @@
 ## Standalone acceptance and retail comparison
 
+### Landing at vehicle edges
+
+When a jump ends on the rounded edge of a vehicle, the character controller's
+walkable ground contact can identify the chassis even when the narrow tread
+rays miss. The native rider now follows that exact tracked chassis. The
+character controller keeps querying the collider until the tread rays find a
+surface or the rider leaves. Jumping away clears the support sent to peers.
+
+A native Rapier test reproduced the missing attachment after a jump from the
+street onto the Banshee. The updated test lands on the Banshee, Infernus and
+Bullet, carries the rider through a turn and clears the attachment on takeoff.
+The test uses the game's character controller and local vehicle geometry.
+An independent run on iPhone 12 Pro build 539 used ordinary inputs to jump
+from the street onto the Infernus. The browser driver turned 52° and traveled
+18 metres while the native rider stayed attached, then the rider jumped back
+to the street. That run covers the existing Infernus route. The new
+Banshee collision path and direct retail comparison still need device tests.
+
 ### Definitive Edition title reference
 
 The retail mobile title screen and ZGTA:SA were captured on the same iPhone
