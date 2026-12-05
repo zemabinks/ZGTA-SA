@@ -3783,10 +3783,13 @@ tests run at 15, 30, 60 and 120 Hz.
 Stopped-car arrests use the occupied driver's seat to choose the approach,
 door animation, pullout and collision-checked landing. Host tests cover entry
 through the passenger door followed by a driver-side pullout, safe
-cancellation and station dispatch. The first iPhone run reached an upright
-stopped car and exposed the approach using the passenger door. The revised
-door selection needs an on-device retest. Direct retail timing comparisons,
-moving vehicle pursuit, roadblocks and higher-tier units remain open.
+cancellation and station dispatch. The iPhone 12 Pro reached the driver door
+of a stopped Infernus and declined the pullout while the exit route was
+blocked. The player drove 15 metres and stopped. The officer opened the
+driver's door, pulled the player out, and arrested them after the grounded
+knockdown. The station restart cleared the wanted star and confiscated the
+carried pistol. Direct retail timing comparisons, moving vehicle pursuit,
+roadblocks and higher-tier units remain open.
 [Community police restart reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Restart.cpp)
 [Community foot pursuit reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskComplexPolicePursuit.cpp)
 
