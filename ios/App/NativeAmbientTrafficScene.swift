@@ -16,6 +16,7 @@ final class NativeAmbientTrafficScene {
         var velocity=SIMD3<Double>.zero
         var driverSkin: Int?
         var police = false
+        var roadblock = false
         var code:String{"\(identity.model).\(identity.first).\(identity.second).0."}
     }
     private struct Pending {let event:Wire.Event,now:Double,received:Double}
@@ -142,10 +143,16 @@ final class NativeInstalledTrafficPopulation {
         Reinforcement(rawValue: model)?.assignment.level ?? 2
     }
 
+    struct RoadblockApproach {
+        let heading: SIMD2<Double>
+        let speed: Double
+    }
+
     struct Pursuit {
         let lastSeen: SIMD3<Double>
         let level: Int
         var stopNear: SIMD3<Double>?
+        var roadblockApproach: RoadblockApproach?
 
         func admits(model: UInt16) -> Bool {
             level >= NativeInstalledTrafficPopulation.wantedLevelRequired(for: model)
@@ -153,6 +160,12 @@ final class NativeInstalledTrafficPopulation {
     }
     static let dismountRange = 20.0
     static let dismountSpeed = 0.6
+
+    fileprivate struct Roadblock {
+        let stop: Double
+        let expires: Double
+        var released = false
+    }
 
     static func pursuitStopClearance(from origin: SIMD3<Double>, along forward: SIMD2<Double>,
                                     near stop: SIMD3<Double>?) -> Double? {
@@ -184,6 +197,9 @@ final class NativeInstalledTrafficPopulation {
         var stoppedFor = 0.0
         var presentation = NativeAmbientTrafficPresentation()
         var junction = Junction()
+        fileprivate var roadblock: Roadblock?
+
+        var blockingLane: Bool { roadblock?.released == false }
     }
 
     struct CollisionRoute {
@@ -218,6 +234,7 @@ final class NativeInstalledTrafficPopulation {
     private var lastTime: Double?
     private var nextAdmission = 0.0
     private var nextDispatch = 0.0
+    private var nextRoadblock = 0.0
     private var frame = 0
     private(set) var cars: [Car] = []
     static let displacedVehiclePrefix = "zgta-displaced-traffic/"
@@ -264,6 +281,7 @@ final class NativeInstalledTrafficPopulation {
                  pursuit: Pursuit? = nil, otherPatrols: [Int] = [],
                  policeReady: (UInt16, Int) -> Bool = { _, _ in true }, length: (UInt16) -> Double?,
                  ground: (SIMD3<Double>) -> SIMD3<Double>?,
+                 roadblockClear: (SIMD3<Double>, SIMD3<Double>) -> Bool = { _, _ in false },
                  ray: @escaping NativeAmbientTrafficPresentation.DownRay) -> [NativeAmbientTrafficScene.Frame] {
         defer { lastTime = active ? time : nil }
         guard active, time.isFinite else { return [] }
@@ -271,7 +289,7 @@ final class NativeInstalledTrafficPopulation {
         frame = frame == Int.max ? 0 : frame + 1
         cars.removeAll {
             let range = simd_distance_squared($0.position, viewer)
-            return range > 100 * 100 || ($0.stoppedFor > 12 && (!$0.police || range > 25 * 25))
+            return range > 100 * 100 || (!$0.blockingLane && $0.stoppedFor > 12 && (!$0.police || range > 25 * 25))
         }
         if time >= nextAdmission {
             nextAdmission = time + 1.8
@@ -279,14 +297,26 @@ final class NativeInstalledTrafficPopulation {
         }
         if let pursuit, pursuit.level >= 2, time >= nextDispatch {
             nextDispatch = time + 2.5
-            let assigned = cars.lazy.filter(\.police).compactMap(\.driverSkin)
+            let assigned = cars.lazy.filter { $0.police && $0.roadblock == nil }.compactMap(\.driverSkin)
             admitPolice(near: viewer, pursuit: pursuit, assigned: Array(assigned) + otherPatrols,
                         occupied: obstacles + pedestrians, ground: ground)
+        }
+        if let pursuit, pursuit.level >= 3, let approach = pursuit.roadblockApproach,
+           time >= nextRoadblock, !cars.contains(where: { $0.roadblock != nil }) {
+            nextRoadblock = time + 2.5
+            if admitRoadblock(at: time, pursuit: pursuit, approach: approach,
+                              occupied: obstacles + pedestrians + cars.map(\.position),
+                              policeReady: policeReady, length: length, ground: ground, clear: roadblockClear) {
+                nextRoadblock = time + 22
+            }
         }
         let traffic = cars.map { ($0.id, $0.position) }
         var visible: [NativeAmbientTrafficScene.Frame] = []
         for index in cars.indices {
             var car = cars[index]
+            if let block = car.roadblock, time >= block.expires || (pursuit?.level ?? 0) < 3 {
+                car.roadblock?.released = true
+            }
             guard let length = length(car.model), length.isFinite, length > 0,
                   !car.police || car.driverSkin.map({ policeReady(car.model, $0) }) == true else {
                 cars[index].stoppedFor += delta
@@ -294,14 +324,16 @@ final class NativeInstalledTrafficPopulation {
             }
             let forward = car.link.direction
             let remaining = car.link.length - car.distance
-            let dispatch = car.police && pursuit?.admits(model: car.model) == true ? pursuit : nil
-            let suspect = dispatch?.lastSeen
-            let next = remaining < 14 ? continuation(after: car.link, toward: suspect, time: time,
+            let dispatch = car.police && car.roadblock?.released != true && pursuit?.admits(model: car.model) == true ? pursuit : nil
+            let stopAt = car.blockingLane ? car.roadblock?.stop : nil
+            let suspect = stopAt == nil ? dispatch?.lastSeen : nil
+            let next = remaining < 14 && stopAt == nil ? continuation(after: car.link, toward: suspect, time: time,
                                                      junction: &car.junction, ground: ground) : nil
             var available = remaining + (next?.length ?? 0)
             let redDistance = car.link.distanceToRedLight(at: time, travelled: car.distance, vehicleLength: length)
                 ?? next?.distanceToRedLight(at: time, travelled: 0, vehicleLength: length).map { remaining + $0 }
             if let redDistance { available = min(available, redDistance) }
+            if let stopAt { available = min(available, max(0, stopAt - car.distance)) }
             let nearby = obstacles + traffic.filter { $0.0 != car.id }.map(\.1)
             available = min(available, Self.clearance(aheadOf: car.position, along: forward, points: nearby, gap: length))
             if let stop = Self.pursuitStopClearance(from: car.position, along: forward, near: dispatch?.stopNear) {
@@ -309,12 +341,13 @@ final class NativeInstalledTrafficPopulation {
             }
             let pedestrianClearance = Self.clearance(aheadOf: car.position, along: forward,
                                                      points: pedestrians, gap: length * 0.5 + 0.85)
-            let limit = Self.roadLimit(highway: car.link.highway, pursuing: suspect != nil)
+            let limit = stopAt == nil ? Self.roadLimit(highway: car.link.highway, pursuing: suspect != nil) : 5
             let step = Self.travel(speed: car.speed, delta: delta, limit: limit, laneClearance: available,
                                    pedestrianClearance: pedestrianClearance)
             let advance = step.distance
             car.speed = step.speed
             let braking = step.braking || redDistance.map { $0 <= 0.35 } == true
+                || stopAt.map { $0 - car.distance <= 0.35 } == true
             let segment: NativeOriginalPathGraph.VehicleLink
             let ending: Double
             if let next, advance > remaining {
@@ -342,9 +375,9 @@ final class NativeInstalledTrafficPopulation {
             if let body = try? car.presentation.update(input, ray: ray) {
                 visible.append(.init(identity: .init(id: car.id, model: car.model, first: 0, second: 0),
                     generation: car.generation, body: body, speed: car.speed, health: 1000,
-                    flags: suspect == nil ? 0 : 2, crewCount: nil, deadSeats: 0, plate: nil, braking: braking,
+                    flags: dispatch == nil ? 0 : 2, crewCount: nil, deadSeats: 0, plate: nil, braking: braking,
                     velocity: SIMD3(car.direction.x * car.speed, car.direction.y * car.speed, 0),
-                    driverSkin: car.driverSkin, police: car.police))
+                    driverSkin: car.driverSkin, police: car.police, roadblock: car.blockingLane))
             }
             cars[index] = car
         }
@@ -571,8 +604,8 @@ final class NativeInstalledTrafficPopulation {
         }
     }
 
-    private func nextPoliceAssignment(pursuit: Pursuit, assigned: [Int]) -> (UInt16, Int)? {
-        let city = tables.mapZones.first { $0.contains(SIMD3<Float>(pursuit.lastSeen)) }?.level
+    private func regionalPatrol(near point: SIMD3<Double>) -> (UInt16, Int)? {
+        let city = tables.mapZones.first { $0.contains(SIMD3<Float>(point)) }?.level
         let names: (car: String, driver: String)
         switch city {
         case 1: names = ("copcarla", "lapd1")
@@ -580,7 +613,12 @@ final class NativeInstalledTrafficPopulation {
         case 3: names = ("copcarvg", "lvpd1")
         default: names = ("copcarru", "csher")
         }
-        let regional = models[names.car].flatMap { model in driverModels[names.driver].map { (model, $0) } }
+        guard let model = models[names.car], let driver = driverModels[names.driver] else { return nil }
+        return (model, driver)
+    }
+
+    private func nextPoliceAssignment(pursuit: Pursuit, assigned: [Int]) -> (UInt16, Int)? {
+        let regional = regionalPatrol(near: pursuit.lastSeen)
         let specialistSkins = Set(Reinforcement.allCases.compactMap { driverModels[$0.assignment.driver] })
         let regionalCount = assigned.filter { !specialistSkins.contains($0) }.count
         if regionalCount == 0, let regional { return regional }
@@ -591,6 +629,72 @@ final class NativeInstalledTrafficPopulation {
             return (reinforcement.rawValue, driver)
         }
         return regionalCount < (pursuit.level == 2 ? 1 : 2) ? regional : nil
+    }
+
+    private func admitRoadblock(at time: Double, pursuit: Pursuit, approach: RoadblockApproach, occupied: [SIMD3<Double>],
+                                policeReady: (UInt16, Int) -> Bool, length: (UInt16) -> Double?,
+                                ground: (SIMD3<Double>) -> SIMD3<Double>?,
+                                clear: (SIMD3<Double>, SIMD3<Double>) -> Bool) -> Bool {
+        let heading = approach.heading
+        guard abs(simd_length_squared(heading) - 1) <= 0.01, approach.speed.isFinite, approach.speed > 5,
+              let (model, driver) = regionalPatrol(near: pursuit.lastSeen), policeReady(model, driver),
+              let length = length(model), (3...8).contains(length) else { return false }
+        let sighting = pursuit.lastSeen
+        let lead = min(68, max(48, approach.speed * 2.7 + 4))
+        func offset(_ from: SIMD3<Double>, _ to: SIMD3<Double>) -> SIMD2<Double> {
+            SIMD2(to.x - from.x, to.y - from.y)
+        }
+        func along(_ point: SIMD3<Double>) -> Double { simd_dot(offset(sighting, point), heading) }
+        func projected(_ link: NativeOriginalPathGraph.VehicleLink, _ distance: Double) -> SIMD3<Double> {
+            link.start + (link.end - link.start) * (distance / link.length)
+        }
+        let lanes = graph.vehicleLinks(near: sighting, range: 0...65)
+        let matched = lanes.compactMap { link -> (NativeOriginalPathGraph.VehicleLink, Double)? in
+            guard simd_dot(link.direction, heading) >= 0.78 else { return nil }
+            let nearest = projected(link, min(link.length, max(0, simd_dot(offset(link.start, sighting), link.direction))))
+            let distance = simd_distance_squared(nearest, sighting)
+            guard distance < 5 * 5, abs(nearest.z - sighting.z) <= 2 else { return nil }
+            return (link, distance)
+        }.min { $0.1 < $1.1 }?.0
+        guard var link = matched else { return false }
+        var visited = Set([link.from, link.to])
+        for _ in 0..<12 {
+            let alignment = simd_dot(link.direction, heading)
+            let margin = length * 0.5 + 2
+            let start = max(margin, (lead - along(link.start)) / alignment)
+            let stop = start + 8
+            if link.signal == nil, stop + margin <= link.length, along(projected(link, stop)) <= min(94, lead + 30) {
+                let raw = projected(link, start)
+                let zoneStart = projected(link, start - length * 0.5)
+                let zoneEnd = projected(link, stop + length * 0.5)
+                let blocked = occupied.contains { point in
+                    let distance = simd_dot(offset(zoneStart, point), link.direction)
+                    let nearest = zoneStart + (zoneEnd - zoneStart) * (min(stop - start + length, max(0, distance)) / (stop - start + length))
+                    return simd_distance_squared(nearest, point) < 3 * 3
+                }
+                if !blocked, let floor = ground(raw),
+                   let begin = ground(zoneStart), let end = ground(zoneEnd), ground((zoneStart + zoneEnd) * 0.5) != nil,
+                   ground(projected(link, stop)) != nil, clear(begin, end) {
+                    serial &+= 1
+                    let id = UInt16(truncatingIfNeeded: serial)
+                    guard !cars.contains(where: { $0.id == id }) else { return false }
+                    var car = Car(id: id, generation: serial, model: model, driverSkin: driver, police: true,
+                                  link: link, distance: start, position: floor, direction: link.direction)
+                    car.roadblock = .init(stop: stop, expires: time + 15)
+                    cars.append(car)
+                    return true
+                }
+            }
+            guard along(link.end) < min(90, lead + 27),
+                  let next = graph.vehicleLinks(from: link.to).filter({
+                      !visited.contains($0.to) && simd_dot($0.direction, heading) >= 0.86
+                          && simd_dot($0.direction, link.direction) >= 0.90
+                          && simd_distance_squared($0.start, link.end) < 2.5 * 2.5
+                  }).max(by: { simd_dot($0.direction, heading) < simd_dot($1.direction, heading) }) else { return false }
+            visited.insert(next.to)
+            link = next
+        }
+        return false
     }
 
     private func admit(near viewer: SIMD3<Double>, hour: Double, weekend: Bool,

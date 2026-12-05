@@ -2211,7 +2211,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         guard let pursuit = installedRoadPursuit, let stop = pursuit.stopNear, let body = ambientTrafficBodies,
               installedPopulationSeconds >= nextPatrolStopCheck else { return }
         nextPatrolStopCheck = installedPopulationSeconds + 0.2
-        for frame in presentedAmbientTraffic where frame.police && frame.health > 0 && pursuit.admits(model: frame.identity.model) {
+        for frame in presentedAmbientTraffic where frame.police && !frame.roadblock && frame.flags & 2 != 0
+            && frame.health > 0 && pursuit.admits(model: frame.identity.model) {
             let hull = body.colliderIDs(id: frame.identity.id, generation: frame.generation)
             guard patrolCanExit(generation: frame.generation, from: SIMD3<Float>(frame.body.position), speed: frame.speed,
                                 stoppingNear: stop, excluding: hull) else { continue }
@@ -2223,7 +2224,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private func roadPoliceSeeing(_ suspect: SIMD3<Double>) -> SIMD3<Double>? {
         guard let pursuit = installedRoadPursuit else { return nil }
         let mounted = presentedAmbientTraffic.compactMap { frame -> (SIMD3<Double>, Set<UInt64>)? in
-            guard frame.police, pursuit.admits(model: frame.identity.model) else { return nil }
+            guard frame.police, frame.flags & 2 != 0, pursuit.admits(model: frame.identity.model) else { return nil }
             let hull = ambientTrafficBodies?.colliderIDs(id: frame.identity.id, generation: frame.generation) ?? []
             return (frame.body.position, hull)
         }
@@ -7187,6 +7188,42 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             installedTrafficDrivers.removeAll()
         }
     }
+
+    var isolatedRoadblock: String? {
+        guard recordIsolatedDrawing, let block = presentedAmbientTraffic.first(where: \.roadblock),
+              ambientTrafficBodies?.colliderIDs(id: block.identity.id, generation: block.generation).isEmpty == false else { return nil }
+        let point = block.body.position
+        return String(format: "%llu,%u,%.3f,%.3f,%.3f,%.3f", block.generation, block.identity.model,
+                      point.x, point.y, point.z, block.speed)
+    }
+
+    private func roadblockApproach(for pursuit: NativeInstalledTrafficPopulation.Pursuit)
+        -> NativeInstalledTrafficPopulation.RoadblockApproach? {
+        guard pursuit.level >= 3, driving, !isPassenger, vehicleKind == "car",
+              let groundVehicle, groundVehicle.active, !groundVehicle.lostInWater,
+              groundVehicle.speed > 5, groundVehicle.modelTransform.columns.2.z > 0.75,
+              simd_distance_squared(SIMD3<Double>(position), pursuit.lastSeen) < 4 * 4 else { return nil }
+        let linear = groundVehicle.nativeLinearVelocity
+        let velocity = SIMD2(Double(linear.x), Double(linear.y))
+        let magnitude = simd_length(velocity)
+        guard magnitude.isFinite, magnitude > 5 else { return nil }
+        return .init(heading: velocity / magnitude, speed: magnitude)
+    }
+
+    private func roadblockLaneClear(from start: SIMD3<Double>, to end: SIMD3<Double>) -> Bool {
+        let horizontal = SIMD2<Double>(end.x - start.x, end.y - start.y)
+        let distance = simd_length(horizontal)
+        guard distance > 1, distance.isFinite else { return false }
+        let side = SIMD3<Double>(horizontal.y, -horizontal.x, 0) / distance
+        for lateral in [-1.25, 0, 1.25] {
+            for height in [0.55, 1.2] {
+                let offset = side * lateral + SIMD3(0, 0, height)
+                guard hasClearShot(from: SIMD3<Float>(start + offset), to: SIMD3<Float>(end + offset)) else { return false }
+            }
+        }
+        return true
+    }
+
     func advanceAmbientTraffic(at time:Double,active:Bool) {
         if installedOffline && installedGameplayArea != 0 { return }
         if let population = installedTrafficPopulation, let section = installedSection,
@@ -7216,10 +7253,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             let respondingUnits = installedTrafficDrivers.values.compactMap { driver in
                 driver.police && !driver.dead ? driver.skin : nil
             } + (civilians?.dismountedPatrolSkins ?? [])
+            var pursuit = installedRoadPursuit
+            if let current = pursuit { pursuit?.roadblockApproach = roadblockApproach(for: current) }
             presentedAmbientTraffic = population.advance(at: installedOffline ? installedPopulationSeconds : time,
                 near: SIMD3<Double>(position),
                 hour: Double(gameHour), weekend: gameWeekend, active: active, obstacles: obstacles,
-                pedestrians: pedestrians, pursuit: installedRoadPursuit,
+                pedestrians: pedestrians, pursuit: pursuit,
                 otherPatrols: respondingUnits,
                 policeReady: { model, skin in
                     riderDefinitions?.models[String(model)] != nil && installedCivilianModelLoaded(skin)
@@ -7228,7 +7267,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 }, ground: { point in
                     ground.support(near: SIMD3<Float>(point), above: 0.9, below: 1.6, excluding: excluded,
                                    requiresDrivingSurface: true).map { SIMD3<Double>($0) }
-                }, ray: { point, maximum in
+                }, roadblockClear: roadblockLaneClear(from:to:), ray: { point, maximum in
                     let probe = SIMD3<Float>(point - SIMD3(0,0,2.2))
                     return ground.support(near: probe, above: 1, below: Float(maximum - 2.2), excluding: excluded).map {
                         point.z - Double($0.z)

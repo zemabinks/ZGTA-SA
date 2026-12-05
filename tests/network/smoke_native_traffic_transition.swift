@@ -52,10 +52,14 @@ import simd
         try check(Drivers.chooseDriver(from: groups, available: [:]) == nil, "Missing driver model pages cannot introduce a fallback character")
     }
 
-    static func pursuitRoads() throws -> NativeOriginalPathGraph {
-        let points = [SIMD2(38, 100), SIMD2(58, 100), SIMD2(80, 100), SIMD2(100, 100),
-                      SIMD2(117, 100), SIMD2(80, 118), SIMD2(103, 118)]
-        let adjacencies = [[1], [2], [3, 5], [4], [], [6], []]
+    static func pursuitRoads(roadblock: Bool = false) throws -> NativeOriginalPathGraph {
+        let points = roadblock
+            ? [SIMD2(75, 100), SIMD2(100, 100), SIMD2(125, 100), SIMD2(155, 100), SIMD2(185, 100), SIMD2(215, 100),
+               SIMD2(125, 112), SIMD2(155, 112), SIMD2(185, 112)]
+            : [SIMD2(38, 100), SIMD2(58, 100), SIMD2(80, 100), SIMD2(100, 100),
+               SIMD2(117, 100), SIMD2(80, 118), SIMD2(103, 118)]
+        let adjacencies = roadblock ? [[1], [2], [3], [4], [5], [], [7], [8], []]
+            : [[1], [2], [3, 5], [4], [], [6], []]
         let edges = adjacencies.reduce(0) { $0 + $1.count }
         let navis = 20 + points.count * 28
         let addresses = navis + edges * 14
@@ -225,6 +229,63 @@ import simd
         try check(ordinary.map(\.identity.model) == [596], "An older install without specialist resources lost its regional response")
     }
 
+    static func checkRoadblock() throws {
+        typealias Drivers = NativeInstalledTrafficPopulation
+        let roads = try pursuitRoads(roadblock: true)
+        let tables = try JSONDecoder().decode(NativeOriginalPopulationTables.self, from: Data("""
+            {"pedestrianGroups":[],"vehicleGroups":[],"cycleRows":[],"zones":[],"mapZones":[
+              {"key":"CITY","minimum":[0,0,-10],"maximum":[500,500,10],"populationType":0,"level":1}
+            ]}
+            """.utf8))
+        let sighting = SIMD3<Double>(101, 100, 0)
+        for hz in [30, 60, 120] {
+            let drivers = Drivers(graph: roads, tables: tables, models: ["copcarla": 596], driverModels: ["lapd1": 280])
+            func tick(_ time: Double, level: Int = 3, heading: SIMD2<Double>? = SIMD2(1, 0), speed: Double = 10,
+                      clear: Bool = true, occupied: [SIMD3<Double>] = [],
+                      supported: Bool = true) -> [NativeAmbientTrafficScene.Frame] {
+                drivers.advance(at: time, near: sighting, hour: 12, weekend: false, active: true,
+                    obstacles: occupied, pedestrians: [],
+                    pursuit: .init(lastSeen: sighting, level: level, roadblockApproach: heading.map { .init(heading: $0, speed: speed) }),
+                    otherPatrols: [280, 280], length: { _ in 5.5 },
+                    ground: { supported || abs($0.x - 164) > 4 ? $0 : nil },
+                    roadblockClear: { start, end in clear && start.y == 100 && end.y == 100 },
+                    ray: { start, _ in start.z })
+            }
+            try check(tick(0, level: 2).isEmpty, "A low wanted tier should not reserve a roadblock")
+            try check(tick(0.1, heading: nil).isEmpty, "An old sighting without a driving heading should not close a lane")
+            try check(tick(0.2, heading: SIMD2(-1, 0)).isEmpty, "The roadblock cannot select a wrong-way lane")
+            try check(tick(2.8, clear: false).isEmpty, "Unavailable swept clearance must veto the roadblock")
+            try check(tick(5.4, occupied: [SIMD3(164, 100, 0)]).isEmpty, "A roadblock cannot overlap another vehicle")
+            try check(tick(8.0, supported: false).isEmpty, "Missing ground on the approach must veto the roadblock")
+            guard let approaching = tick(10.6, speed: hz == 120 ? 27 : 10).first else {
+                throw NSError(domain: "A clear directed lane ahead of the sighting was not reserved", code: hz)
+            }
+            try check(approaching.roadblock && approaching.police && approaching.identity.model == 596
+                        && approaching.driverSkin == 280 && approaching.flags & 2 != 0
+                        && approaching.body.position.x > 150 && approaching.body.position.y == 100,
+                      "The blockade did not enter the connected, occupied direction of the road")
+            if hz == 120 {
+                try check(approaching.body.position.x >= 169, "A faster observed approach should stage the roadblock farther ahead")
+            }
+            var stationary = approaching
+            for step in 1...(7 * hz) {
+                let frames = tick(10.6 + Double(step) / Double(hz))
+                try check(frames.count == 1, "The roadblock duplicated a traffic actor")
+                if let frame = frames.first { stationary = frame }
+            }
+            try check(stationary.generation == approaching.generation && stationary.roadblock && stationary.braking
+                        && stationary.speed < 0.05 && stationary.body.position.x - approaching.body.position.x > 7,
+                      "The response vehicle did not drive to the reserved point and hold its lane")
+            try check(drivers.collisionRoute(id: stationary.identity.id, generation: stationary.generation)?.police == true
+                        && drivers.collisionRoute(id: stationary.identity.id, generation: stationary.generation + 1) == nil,
+                      "A hit on the roadblock must transfer the correct physical car")
+            let release = hz == 120 ? tick(25.65).first : tick(17.65, level: 2).first
+            try check(release?.generation == stationary.generation && release?.roadblock == false && release?.flags == 0
+                        && (release?.speed ?? 0) > stationary.speed,
+                      "Expiry or de-escalation must let the same vehicle drive away")
+        }
+    }
+
     static func checkCollisionRecovery() throws {
         typealias Drivers = NativeInstalledTrafficPopulation
         typealias Link = NativeOriginalPathGraph.VehicleLink
@@ -332,6 +393,7 @@ import simd
         try checkInstalledDriverSelection()
         try checkRoadPursuit()
         try checkReinforcementDispatch()
+        try checkRoadblock()
         try checkCollisionRecovery()
         try check(result[0].driverSkin == nil, "A hosted traffic row must not acquire an offline driver")
         #endif
