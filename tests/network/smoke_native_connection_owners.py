@@ -65,7 +65,7 @@ final class Renderer {
  }
  enum ExitPlacement {case ready(SIMD3<Float>?),unavailable}
  var entryOrigin=SIMD3<Float>(5,6,7),installedWalkSafeFeet:SIMD3<Float>?,nextExit = ExitPlacement.unavailable,exitQueries=0
- func resolveVehicleExit(wanted:SIMD3<Float>?,requireClearance:Bool)->ExitPlacement {
+ func resolveVehicleExit(wanted:SIMD3<Float>?,requireClearance:Bool,animatedExit:Bool=false)->ExitPlacement {
    precondition(driving && requireClearance)
    exitQueries+=1;return nextExit
  }

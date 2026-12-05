@@ -57,7 +57,7 @@ final class BikeExitRenderer {
  var direction:Float{driving ? heading:actorHeading};var vehicleNose:Float{vehiclePitch};var vehicleRoll:Float{vehicleFallbackRoll}
  func prepareFootAnimation(){}
  func finishInstalledVehicleExit()->Bool{false}
- func resolveVehicleExit(wanted:SIMD3<Float>?)->NativeVehicleExitPlanner.Placement{.ready(wanted)}
+ func resolveVehicleExit(wanted:SIMD3<Float>?,animatedExit:Bool=false)->NativeVehicleExitPlanner.Placement{.ready(wanted)}
  func deferVehicleExit(_ retry:@escaping()->Void){pendingExitPlacement=retry}
  func cancelGameplayInput(){cancelled=true;footAnimator?.cancelInput();footAnimator?.cancelMeleeInput()}
  init(root:URL,model:String,library:NativeSkeletalAnimationLibrary,profile:NativeFootWeaponAnimation)throws {

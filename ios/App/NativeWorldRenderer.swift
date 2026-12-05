@@ -6084,7 +6084,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             retry()
         }
     }
-    private func resolveVehicleExit(wanted:SIMD3<Float>?,requireClearance:Bool=false,side:Int?=nil,
+    private func resolveVehicleExit(wanted:SIMD3<Float>?,requireClearance:Bool=false,side:Int?=nil,animatedExit:Bool=false,
                                     traffic: (id: String, model: String, seat: SIMD3<Double>, side: Int)? = nil)->NativeVehicleExitPlanner.Placement {
         guard let groundVehicle,(traffic != nil || groundVehicle.active || isPassenger),let character else {
             return traffic == nil ? .ready(wanted) : .unavailable
@@ -6111,10 +6111,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     requireClearance:requireClearance,below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,fits:fits)
             } else if isPassenger,let id=currentVehicleID {
                 feet=try groundVehicle.passengerExitPosition(id:id,model:activeVehicleModel,wanted:wanted,seat:seat,side:side ?? ownRiderExitSide,
-                    requireClearance:requireClearance,below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,fits:fits)
+                    requireClearance:requireClearance,animatedExit:animatedExit,below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,fits:fits)
             } else {
                 feet=try groundVehicle.exitPosition(wanted:wanted,seat:seat,side:side ?? ownRiderExitSide,
-                    requireClearance:requireClearance,below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,fits:fits)
+                    requireClearance:requireClearance,animatedExit:animatedExit,below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,fits:fits)
             }
             guard let feet else{return .unavailable}
             return .ready(feet)
@@ -6228,7 +6228,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             guard let grounded = supportedCrawlLanding(landing) else { return false }
             placedFeet = grounded
         } else {
-            switch resolveVehicleExit(wanted:wanted) {
+            switch resolveVehicleExit(wanted:wanted, animatedExit: !forced && exactFeet != nil) {
             case .unavailable:return false
             case .ready(let feet):placedFeet=feet
             }
@@ -6342,7 +6342,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         // Resolve the exit before relinquishing the occupied hull to the server.
         let recovery = installedWalkSafeFeet ?? entryOrigin
         let standing = useStandingPose && ownRiderPlayback?.state == .stood ? ownRiderFeet : nil
-        if case .ready(let feet?) = resolveVehicleExit(wanted: standing?.position, requireClearance: true) {
+        if case .ready(let feet?) = resolveVehicleExit(wanted: standing?.position, requireClearance: true, animatedExit: standing != nil) {
             releaseServerSeat(at: feet, facing: standing?.heading)
         } else {
             releaseServerSeat(at: recovery)

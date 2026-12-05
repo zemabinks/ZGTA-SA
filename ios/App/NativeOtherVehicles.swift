@@ -410,10 +410,10 @@ final class NativeOtherVehicles {
             entry.damage=rig.damage.text()
             if let state=rig.state{entry.pose = .init(position:V(state.position),rotation:NativeUnattendedVehicle.quaternion(state.rotation));entry.target=entry.pose}
             if blewUp {
-                onMove?(entry.id, packet(entry))
                 newWrecks.append((SwiftRapierWorld.rapierToGTA(SIMD3<Float>(entry.pose.position)), entry.offlineIgnitionOwner))
             }
             if !rig.damage.burning { entry.offlineIgnitionOwner = nil }
+            if blewUp { onMove?(entry.id, packet(entry)) }
         }
         for (point, owner) in newWrecks { onOfflineWreck?(point, owner) }
     }

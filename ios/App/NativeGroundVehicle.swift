@@ -605,7 +605,7 @@ final class NativeGroundVehicle {
         guard let train = definition.trainConfiguration else { return true }
         return tracks != nil && train.carriages.allSatisfy { definitions[String($0)]?.trainConfiguration != nil }
     }
-    func exitPosition(wanted:SIMD3<Float>?,seat:SIMD3<Double>?,side:Int,requireClearance:Bool,
+    func exitPosition(wanted:SIMD3<Float>?,seat:SIMD3<Double>?,side:Int,requireClearance:Bool,animatedExit:Bool=false,
                       below:(SIMD3<Double>,Double)throws->Double?,
                       along:(SIMD3<Double>,SIMD3<Double>,Double)throws->Double?,
                       fits:(SIMD3<Double>,Double,UInt64)throws->Bool) throws -> SIMD3<Float>? {
@@ -614,7 +614,7 @@ final class NativeGroundVehicle {
         let feet=try NativeVehicleExitPlanner.place(geometry:geometry,
             pose:.init(position:SIMD3<Double>(state.position),rotation:simd_quatd(ix:Double(q.imag.x),iy:Double(q.imag.y),iz:Double(q.imag.z),r:Double(q.real))),
             seat:seat,side:side,wanted:wanted.map{SIMD3<Double>(SwiftRapierWorld.gtaToRapier($0))},
-            requireClearance:requireClearance,below:below,along:along,fits:{try fits($0,$1,rigid)})
+            requireClearance:requireClearance,animatedExit:animatedExit,below:below,along:along,fits:{try fits($0,$1,rigid)})
         return SwiftRapierWorld.rapierToGTA(SIMD3<Float>(feet))
     }
     func modelOrigin(_ model: String) -> Float? { definitions[model].map { Float($0.configuration.origin) } }
@@ -624,7 +624,7 @@ final class NativeGroundVehicle {
     func modelLength(_ model:String)->Double? {definitions[model]?.length}
     func chassisShapes(_ model:UInt16)->[Definition.Shape]? {definitions[String(model)]?.chassis}
     /// Query another peer's existing chassis without acquiring or parking it.
-    func passengerExitPosition(id:String,model:String,wanted:SIMD3<Float>?,seat:SIMD3<Double>?,side:Int,requireClearance:Bool,
+    func passengerExitPosition(id:String,model:String,wanted:SIMD3<Float>?,seat:SIMD3<Double>?,side:Int,requireClearance:Bool,animatedExit:Bool=false,
                               below:(SIMD3<Double>,Double)throws->Double?,
                               along:(SIMD3<Double>,SIMD3<Double>,Double)throws->Double?,
                               fits:(SIMD3<Double>,Double,UInt64)throws->Bool)throws->SIMD3<Float>? {
@@ -633,7 +633,7 @@ final class NativeGroundVehicle {
         let feet=try NativeVehicleExitPlanner.place(geometry:geometry,
             pose:.init(position:SIMD3<Double>(state.position),rotation:simd_quatd(ix:Double(q.imag.x),iy:Double(q.imag.y),iz:Double(q.imag.z),r:Double(q.real))),
             seat:seat,side:side,wanted:wanted.map{SIMD3<Double>(SwiftRapierWorld.gtaToRapier($0))},
-            requireClearance:requireClearance,below:below,along:along,fits:{try fits($0,$1,body)})
+            requireClearance:requireClearance,animatedExit:animatedExit,below:below,along:along,fits:{try fits($0,$1,body)})
         return SwiftRapierWorld.rapierToGTA(SIMD3<Float>(feet))
     }
     func modelFlags(_ model:String)->Int {definitions[model]?.configuration.table.modelFlags ?? 0}
@@ -1119,7 +1119,7 @@ enum NativeVehicleExitPlanner {
     private struct Candidate {var start:V,direction:V}
     /// Streamed queries throw for missing geometry. Server-directed exits can
     /// also require a clear capsule before using any candidate near the vehicle.
-    static func place(geometry g:Geometry,pose:Pose,seat:V?,side:Int,wanted:V?,aboard:Bool=false,requireClearance:Bool=false,
+    static func place(geometry g:Geometry,pose:Pose,seat:V?,side:Int,wanted:V?,aboard:Bool=false,requireClearance:Bool=false,animatedExit:Bool=false,
                       below:(V,Double)throws->Double?,along:(V,V,Double)throws->Double?,
                       fits:(V,Double)throws->Bool) throws -> V {
         func rotate(_ value:V,_ q:simd_quatd)->V {
@@ -1175,8 +1175,8 @@ enum NativeVehicleExitPlanner {
         let lateral=([sides[0]]+raised+[sides[1]]).filter(horizontal)
         let near=[0.0,0.15,0.3,0.45,0.6,0.8,1],far=[1.3,1.6,2.0,2.5,3]
         let routes=lateral.map{($0,near)}+lateral.map{($0,far)}+ends.filter(horizontal).map{($0,near+far)}
-        func search(_ widening:Double,_ allowAir:Bool)throws->V? {
-            for (path,distances) in routes {for distance in distances {
+        func search(_ widening:Double,_ allowAir:Bool,using paths: [(Candidate, [Double])])throws->V? {
+            for (path,distances) in paths {for distance in distances {
                 if let feet=try candidate(path.start+path.direction*distance,widening,allowAir){return feet}
             }}
             return nil
@@ -1202,9 +1202,15 @@ enum NativeVehicleExitPlanner {
         }
         if let feet=try standingAboard(){return feet}
         if airborne {
-            if let feet=try search(0.2,true) ?? search(0,true) ?? aboveDoor(){return feet}
+            if let feet=try search(0.2,true,using:routes) ?? search(0,true,using:routes) ?? aboveDoor(){return feet}
         } else {
-            if let feet=try search(0.2,false) ?? search(0,false) ?? aboveDoor() ?? search(0,true){return feet}
+            // A completed door animation should keep the player beside that door
+            // if the standard capsule fits. Preserve the wider search as a fallback.
+            if animatedExit, horizontal(sides[0]) {
+                let sameDoor = [(sides[0], near)]
+                if let feet = try search(0.2, false, using: sameDoor) ?? search(0, false, using: sameDoor) { return feet }
+            }
+            if let feet=try search(0.2,false,using:routes) ?? search(0,false,using:routes) ?? aboveDoor() ?? search(0,true,using:routes){return feet}
         }
         if requireClearance { throw QueryError.noClearance }
         let distance=try below(door,14)
