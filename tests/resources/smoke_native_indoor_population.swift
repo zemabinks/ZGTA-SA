@@ -151,6 +151,36 @@ import simd
                      "A missing run clip should preserve safe movement with the actor's walking gait")
         print("PASS indoor admission, area lifetime, and civilian gunfire reactions at 15/30/60/120 Hz")
 
+        for hz in [15, 30, 60, 120] {
+            let pop = try population("civilian")
+            func advance(_ tick: Int, flame: Bool = false, gas: Bool = false, submerged: Bool = false) {
+                pop.step(time: Double(tick) / Double(hz), focus: SIMD3(0, 0, 1000), hour: 23, weekend: false,
+                         active: true, ground: { $0 }, walkSpeed: { _ in 1 }, runSpeed: { _ in 3 },
+                         lookDuration: { _ in nil }, hazardContact: { _ in .init(flame: flame, gas: gas, submerged: submerged) },
+                         reactionDuration: { _, name in ["ped/gas_cwr": 0.8, "ped/ko_shot_front": 0.9][name] })
+            }
+            advance(0)
+            let id = pop.walkers[0].id
+            func walker() -> NativeInstalledCivilianPopulation.Walker { pop.walkers.first { $0.id == id }! }
+            let start = walker().feet
+            for tick in 1...hz { advance(tick, gas: true) }
+            precondition(walker().reaction?.clip == "ped/gas_cwr" && walker().health < 100)
+            precondition(simd_distance(start, walker().feet) <= 1 / Double(hz))
+            advance(hz + 1, flame: true, gas: true)
+            precondition(walker().burning && walker().reaction == nil)
+            let beforeFire = walker().health
+            for tick in (hz + 2)...(2 * hz) { advance(tick) }
+            precondition(walker().burning && walker().runBlend > 0.5)
+            precondition((beforeFire - walker().health) > 18)
+            let beforeWater = walker().health
+            for tick in (2 * hz + 1)...(3 * hz) { advance(tick, flame: true, gas: true, submerged: true) }
+            precondition(!walker().burning && walker().reaction == nil && walker().health == beforeWater)
+            for tick in (3 * hz + 1)...(8 * hz) { advance(tick, flame: true) }
+            precondition(walker().health == 0 && !walker().burning && walker().isDown)
+            precondition(walker().reaction?.clip == "ped/ko_shot_front" && walker().threat == nil)
+        }
+        print("PASS civilian choking, moving fire damage, water extinguishing and death at 15/30/60/120 Hz")
+
         let witnesses = try NativeInstalledCivilianPopulation(graph: graph(segments: [24, 34, 44, 56]),
             tables: tables(model: "fixture"), models: ["fixture": 7])
         for time in [0.0, 1.5, 3.0, 4.5] {

@@ -35,12 +35,13 @@ final class NativeOriginalWorldEffects {
         return true
     }
 
-    func stepInstalledExposure(delta: Double, touchesFlame: Bool, inhalesGas: Bool, swimming: Bool) -> [Damage] {
+    func stepInstalledExposure(delta: Double, touchesFlame: Bool, inhalesGas: Bool, swimming: Bool,
+                               fireDamagePerSecond: Double = 8.25) -> [Damage] {
         guard delta.isFinite, delta > 0 else { return [] }
         if swimming { extinguish() }
         else if touchesFlame { light(duration: 5) }
         if inhalesGas { whiff(volume: true) }
-        return step(delta: delta)
+        return step(delta: delta, fireDamagePerSecond: fireDamagePerSecond)
     }
     func extinguish(){fireRemaining=0;fireElapsed=0}
     func douse(_ amount:Double){guard amount.isFinite,amount>=0,burning else{return};fireStrength-=2*amount;if fireStrength<=0{extinguish()}}
@@ -52,12 +53,12 @@ final class NativeOriginalWorldEffects {
     }
     func clearGas(){gasRemaining=0;gasElapsed=0;gasVolumePending=false}
     func reset(){extinguish();clearGas();fireSource=nil;gasSource=nil}
-    func step(delta:Double)->[Damage] {
+    func step(delta:Double, fireDamagePerSecond: Double = 8.25)->[Damage] {
         guard delta.isFinite,delta>0 else{return []};var hits:[Damage]=[]
         if fireRemaining>0 {
             let elapsed=min(delta,fireRemaining);fireRemaining-=elapsed;fireElapsed+=elapsed
             if fireRemaining<=0 || fireElapsed>=0.25 {
-                hits.append(Damage(amount:8.25*fireElapsed,weapon:37,source:fireSource));fireElapsed=0
+                hits.append(Damage(amount:fireDamagePerSecond*fireElapsed,weapon:37,source:fireSource));fireElapsed=0
             }
         }
         if gasRemaining>0 {

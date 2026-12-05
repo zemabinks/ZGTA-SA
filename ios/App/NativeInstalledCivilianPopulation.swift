@@ -49,6 +49,12 @@ final class NativeInstalledCivilianPopulation {
         let expires: Double
     }
 
+    struct HazardContact {
+        let flame: Bool
+        let gas: Bool
+        let submerged: Bool
+    }
+
     struct Walker {
         let id: UInt64
         let model: Int
@@ -67,6 +73,8 @@ final class NativeInstalledCivilianPopulation {
         var nextRouteSearch = 0.0
         var threat: Threat?
         var diedAt: Double?
+        fileprivate let exposure = NativeOriginalWorldEffects()
+        var burning: Bool { health > 0 && exposure.burning }
         var isDown: Bool { reaction?.isDown == true }
         private var crossingWait = 0.0
         private(set) var crossingLookTime: Double?
@@ -342,7 +350,9 @@ final class NativeInstalledCivilianPopulation {
               gravity: Double = 20,
               walkSpeed: (Int) -> Double?,
               runSpeed: (Int) -> Double? = { _ in nil },
-              turningRate: (Int) -> Double? = { _ in nil }, lookDuration: (Int) -> Double?) {
+              turningRate: (Int) -> Double? = { _ in nil }, lookDuration: (Int) -> Double?,
+              hazardContact: ((SIMD3<Double>) -> HazardContact)? = nil,
+              reactionDuration: (Int, String) -> Double? = { _, _ in nil }) {
         guard time.isFinite, (0...255).contains(area) else { timestamp = nil; return }
         enterArea(area, at: time)
         guard active else { timestamp = nil; return }
@@ -365,6 +375,10 @@ final class NativeInstalledCivilianPopulation {
             defer { walkers[index] = walker }
             if let threat = walker.threat, time >= threat.expires { walker.threat = nil }
             if let displaced { walker.slideAfterImpact(at: time, elapsed: elapsed, gravity: gravity, move: displaced) }
+            if let hazardContact, walker.health > 0 {
+                Self.applyHazards(to: &walker, contact: hazardContact(walker.feet),
+                                  time: time, elapsed: elapsed, duration: reactionDuration)
+            }
             if var reaction = walker.reaction {
                 let increment = reaction.startedAt.map { min(elapsed, max(0, time - $0)) } ?? elapsed
                 if walker.slide?.verticalSpeed != nil {
@@ -401,7 +415,7 @@ final class NativeInstalledCivilianPopulation {
                 let travel = walker.feet - before
                 walker.walkingVelocity = SIMD3(travel.x, travel.y, 0) / elapsed
             }
-            let origin = walker.threat?.origin
+            let origin = walker.burning ? focus : walker.threat?.origin
             if let origin { turnAway(&walker, from: origin) }
             let run = origin.flatMap { _ in runSpeed(walker.model) }.flatMap { (0.2...8).contains($0) ? $0 : nil }
             let turn = turningRate(walker.model) ?? 4
@@ -439,6 +453,36 @@ final class NativeInstalledCivilianPopulation {
                     walker.continueOn(nextLink)
                 }
             }
+        }
+    }
+
+    private static func applyHazards(to walker: inout Walker, contact: HazardContact, time: Double,
+                                     elapsed: Double, duration: (Int, String) -> Double?) {
+        guard contact.flame || contact.gas || walker.exposure.burning || walker.exposure.coughing else { return }
+        if contact.submerged { walker.exposure.clearGas() }
+        let hits = walker.exposure.stepInstalledExposure(delta: elapsed, touchesFlame: contact.flame,
+            inhalesGas: contact.gas && !contact.submerged, swimming: contact.submerged, fireDamagePerSecond: 25)
+        walker.health = max(0, walker.health - hits.reduce(0) { $0 + $1.amount })
+        if walker.health == 0 {
+            walker.exposure.reset()
+            walker.threat = nil
+            walker.diedAt = time
+            if let prior = walker.reaction?.priorPose {
+                walker.reaction = Reaction(clip: prior.clip, duration: prior.duration, elapsed: prior.duration, isDown: true)
+            } else if !walker.isDown {
+                let clip = "ped/ko_shot_front"
+                walker.reaction = duration(walker.model, clip).flatMap { length in
+                    length.isFinite && length > 0 ? Reaction(clip: clip, duration: length, isDown: true, startedAt: time) : nil
+                }
+            }
+            return
+        }
+        let cough = "ped/gas_cwr"
+        if walker.burning || contact.submerged {
+            if walker.reaction?.clip == cough { walker.reaction = nil }
+        } else if walker.exposure.coughing, walker.reaction == nil,
+                  let length = duration(walker.model, cough), length.isFinite, length > 0 {
+            walker.reaction = Reaction(clip: cough, duration: length, startedAt: time)
         }
     }
 

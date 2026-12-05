@@ -3568,6 +3568,11 @@ regression covers four update rates and interruptions before release. Launch
 speed scales with held time using native tuning. Exact PC trajectories still
 require a retail comparison. [Community projectile throw task](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskSimpleThrowProjectile.cpp)
 
+Build 479 used the normal Fire control after picking up a grenade on an iPhone
+12 Pro. An 80 ms tap launched at 11.1 m/s and a 750 ms hold launched at 20.0 m/s.
+Each throw played the original release clip and consumed one grenade. Both runs
+used the previously installed original resources in an isolated offline save.
+
 Offline tear gas now causes coughing and exposure damage while a settled
 canister has a clear path to the player. A nearby flame can ignite a player
 on foot. The burn continues for five seconds after ignition and ends early
@@ -3583,4 +3588,12 @@ player at 46 health. In an isolated save with test inventory, the original
 tear gas played the coughing animation and consumed armour. The original
 Molotov produced a visible fire and registered its initial blast. Sustained
 burn damage is verified in the renderer regression. Physical sustained burn,
-vehicle and NPC fire behavior, and measured retail timings remain open.
+vehicle fire behavior, and measured retail timings remain open.
+
+Offline ambient pedestrians now cough in tear gas and flee when nearby flame
+ignites them. Occluding geometry screens both effects. Fire travels with the
+pedestrian, causes ongoing damage and extinguishes on submersion. Death ends
+the active reaction and plays the installed collapse clip where available.
+The host regression covers the movement, damage and extinguishing transitions
+at 15, 30, 60 and 120 Hz. Physical rendering and retail timings still require
+comparison. [Community civilian fire task](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskComplexOnFire.cpp) [Community choking task](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskSimpleChoking.cpp)

@@ -21,6 +21,7 @@ def main():
         'ios/App/NativeOriginalPathQuery.swift',
         'native-installer/swift/NativeOriginalZoneInitialization.swift',
         'ios/App/NativeGunAnimation.swift', 'ios/App/NativeMelee.swift', 'ios/App/NativeFallDamage.swift',
+        'ios/App/NativeOriginalWorldEffects.swift',
         'ios/App/NativeInstalledCivilianPopulation.swift',
         'tests/resources/smoke_native_indoor_population.swift',
     ]]

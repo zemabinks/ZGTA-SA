@@ -5941,6 +5941,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 .union(ambientTrafficBodies?.colliders ?? [])
             var excluded = vehicles
             if let character { excluded.formUnion([character.queries.walker, character.queries.probe]) }
+            let hazardContact: ((SIMD3<Double>) -> NativeInstalledCivilianPopulation.HazardContact)? = installedOffline ? { [self] point in
+                let feet = SIMD3<Float>(point)
+                let water = worldWater?.height(x: feet.x, y: feet.y, z: feet.z)
+                let submerged = water.map { $0 > feet.z + 1 } ?? false
+                return .init(flame: !submerged && weaponEffects.flameTouches(atFeet: feet, visible: hasClearShot),
+                             gas: !submerged && weaponEffects.gassed(atFeet: feet, visible: hasClearShot), submerged: submerged)
+            } : nil
             civilians.step(time: installedOffline ? installedPopulationSeconds : time,
                             focus: SIMD3<Double>(position), hour: Double(gameHour), weekend: gameWeekend, area: installedGameplayArea,
                             active: active, ground: { point in
@@ -5992,6 +5999,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }, lookDuration: { [self] id in
                 guard let name = pedModels[String(id)], let actor = installedActors[name]?.source else { return nil }
                 return actor.library.duration(of: actor.locomotion.crossingClip)
+            }, hazardContact: hazardContact, reactionDuration: { [self] id, clip in
+                guard let name = pedModels[String(id)] else { return nil }
+                return installedActors[name]?.source.library.duration(of: clip)
             })
             if ambientBodies == nil, let world = groundVehicle?.world {
                 ambientBodies = NativeAmbientPedestrianBodies(world: world)
@@ -8908,7 +8918,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 let identity = "offline-civilian/" + String(walker.id)
                 if recordIsolatedDrawing, appearance.fleeing { fleeingCivilianDraws.insert(identity) }
                 appendPed(name, SIMD3<Float>(walker.feet), Float(walker.heading), 0, appearance.walk, walker.animationTime, 0,
-                          pose: appearance.pose, original: true, identity: identity)
+                          pose: appearance.pose, original: true, identity: identity,
+                          actorFire: walker.burning, actorFireLowered: walker.isDown)
             }
         }
         for player in presentedRemotePlayers {
