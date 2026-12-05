@@ -237,14 +237,42 @@ final class NativePedestrianVehicleContact {
             }
         }
         var destination = feet
+        var settings = SwiftRapierWorld.CharacterSettings()
+        settings.queryFlags = ignoreSensors
         if simd_length_squared(desired) > 0.00000001 {
-            var settings = SwiftRapierWorld.CharacterSettings()
-            settings.queryFlags = ignoreSensors
             guard let motion = world.characterMovement(collider: probe, desired: desired, settings: settings,
                                                        excludingColliders: excluded) else { return nil }
             destination += SwiftRapierWorld.rapierToGTA(motion.translation)
         }
-        guard let next = placement(destination) else { return nil }
+        guard let ordinary = placement(destination) else { return nil }
+        func standingStep() -> DisplacedPosition? {
+            let horizontal = SIMD3(offset.x, offset.y, 0)
+            let distance = simd_length(horizontal)
+            guard distance > 0.0001 else { return nil }
+            let direction = horizontal / distance
+            let stopped = simd_dot(destination - feet, direction) < distance - 0.001
+            guard stopped || ordinary.feet.z < feet.z - 0.025,
+                  let top = placement(destination + direction * radius), top.supported,
+                  top.feet.z > ordinary.feet.z + 0.025 else { return nil }
+
+            // The standing footprint reaches a curb before the center ray
+            // does. Sweep upward for headroom and then apply the same stride.
+            let lift = top.feet.z - feet.z
+            let vertical = SIMD3<Float>(0, lift, 0)
+            guard (-0.025...0.3).contains(lift),
+                  let rise = world.characterMovement(collider: probe, desired: vertical,
+                                                     settings: settings, excludingColliders: excluded),
+                  abs(rise.translation.y - lift) <= 0.002,
+                  world.setColliderTranslation(probe, position: center + vertical),
+                  let crossed = world.characterMovement(collider: probe, desired: desired,
+                                                        settings: settings, excludingColliders: excluded) else { return nil }
+            let raisedFeet = feet + SwiftRapierWorld.rapierToGTA(vertical + crossed.translation)
+            guard simd_dot(raisedFeet - feet, direction) >= distance - 0.002,
+                  let under = placement(raisedFeet + direction * radius), under.supported,
+                  abs(under.feet.z - raisedFeet.z) <= 0.025 else { return nil }
+            return .init(feet: SIMD3(raisedFeet.x, raisedFeet.y, under.feet.z))
+        }
+        let next = (source == nil ? standingStep() : nil) ?? ordinary
         let end = SwiftRapierWorld.gtaToRapier(next.feet + centerOffset)
         guard world.intersections(center: end, halfHeight: halfHeight, radius: radius, flags: ignoreSensors,
                                   excludingColliders: excluded).isEmpty else { return nil }

@@ -50,6 +50,7 @@ import simd
         testVehicleContact()
         testBetweenStepVehicleContact()
         testLedgeSweep()
+        testStandingCurb()
         testInstalledTrafficContact()
     }
 
@@ -172,6 +173,40 @@ import simd
         let landed = probe.displacedFeet(from: airborne.feet, by: SIMD3(0,0,-4), awayFrom: 1, excluding: [], placement: floor)!
         precondition(landed.supported && abs(landed.feet.z) < 0.001, "A swept downed actor penetrated the floor below the ledge")
         print("PASS actual Rapier ledge sweep and lower-floor contact")
+    }
+
+    static func testStandingCurb() {
+        let world = SwiftRapierWorld(gravity: .zero)!
+        let probe = NativePedestrianVehicleContact(world: world)!
+        precondition(world.addBox(halfExtents: SIMD3(3, 0.1, 2), position: SIMD3(-3, -0.1, 0)) != nil)
+        precondition(world.addBox(halfExtents: SIMD3(3, 0.2, 2), position: SIMD3(3, -0.05, 0)) != nil)
+        precondition(world.step())
+        func floor(_ point: SIMD3<Float>) -> NativePedestrianVehicleContact.DisplacedPosition? {
+            let ray = SwiftRapierWorld.gtaToRapier(point + SIMD3(0, 0, 0.3))
+            guard let hit = world.queryRay(origin: ray, direction: SIMD3(0, -1, 0), distance: 0.75) else { return nil }
+            return .init(feet: SwiftRapierWorld.rapierToGTA(hit.point))
+        }
+        for rate in [15, 30, 60, 120] {
+            var feet = SIMD3<Float>(-0.8, 0, 0)
+            let advance = 1.8 / Float(rate)
+            for _ in 0..<rate {
+                let next = probe.displacedFeet(from: feet, by: SIMD3(advance, 0, 0), awayFrom: nil,
+                                               excluding: [], placement: floor)?.feet ?? feet
+                precondition(next.x - feet.x <= advance + 0.005, "A curb must not increase horizontal speed")
+                feet = next
+            }
+            precondition(feet.x > 0.75 && abs(feet.z - 0.15) < 0.001,
+                         "The standing capsule stalled at a walkable curb at \(rate) Hz: \(feet)")
+        }
+        precondition(world.addBox(halfExtents: SIMD3(1.3, 0.1, 2), position: SIMD3(0, 1.78, 0)) != nil)
+        precondition(world.step())
+        var blocked = SIMD3<Float>(-0.8, 0, 0)
+        for _ in 0..<60 {
+            blocked = probe.displacedFeet(from: blocked, by: SIMD3(0.03, 0, 0), awayFrom: nil,
+                                          excluding: [], placement: floor)?.feet ?? blocked
+        }
+        precondition(blocked.x < 0 && abs(blocked.z) < 0.001, "A curb step crossed an overhead obstruction")
+        print("PASS standing curb, preserved stride at 15/30/60/120 Hz, and overhead obstruction")
     }
 
     static func testInstalledTrafficContact() {

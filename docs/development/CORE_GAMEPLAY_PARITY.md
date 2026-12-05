@@ -3647,10 +3647,21 @@ their threat response, and remaining civilians are requested by distance.
 Host tests verify the priority survives the ownership transfer and expires
 with the threat. On an iPhone 12 Pro, build 485 drew the escaped driver in
 41 on-foot samples. The driver moved 0.33 metres from the checked exit point
-before stalling. Sustained escape movement still requires handset verification.
+before stalling.
 
 An escaping driver now checks alternate original pedestrian links when the
 standing capsule cannot reach the first pavement. Candidates require same-floor
 support and a clear initial sweep. The driver moves through the regular
 collision and animation update. A host regression covers a blocked first path
 and a reachable alternative at 15, 30, 60 and 120 Hz.
+
+On the iPhone 12 Pro, build 486 rendered the same driver through seating,
+exit and 14.4 metres of on-foot travel. The car retained its measured speed
+at the handoff and became a wreck. The native app restored its regular session
+after the isolated test. Retail path choices and hazard timing remain open.
+
+A separate Rapier regression identified a standing capsule that stopped on a
+15-centimetre curb. The standing sweep now checks support within the foot
+radius and verifies headroom before taking the existing stride at the raised
+height. Actual Rapier contacts verify the curb at 15, 30, 60 and 120 Hz, and
+block the step when an overhead obstruction takes up the available room.
