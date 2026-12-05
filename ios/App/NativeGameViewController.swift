@@ -3325,7 +3325,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             renderer?.advanceOfflineClock(by: timing.delta)
         }
         renderer?.advanceRemoteFootPresentation(at:ProcessInfo.processInfo.systemUptime,active:active)
-        renderer?.advanceAmbientPedestrians(at:ProcessInfo.processInfo.systemUptime,active:populationActive)
+        renderer?.advanceAmbientPedestrians(at: ProcessInfo.processInfo.systemUptime, active: populationActive,
+                                            offlineDelta: timing.delta)
         renderer?.advanceAmbientTraffic(at:ProcessInfo.processInfo.systemUptime,active:populationActive)
         if offline, populationActive { advanceOfflineArrest(at: offlineActionTime.seconds) }
         if offline {

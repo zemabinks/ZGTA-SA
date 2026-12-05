@@ -97,12 +97,12 @@ import simd
                 model == patrol.model && clip == "ped/arrestgun" ? 2.0 / 3.0 : nil
             }
             precondition(!local.beginArrest(near: patrol.feet, at: 0, visible: { _, _ in true }, clipDuration: arrestDuration))
-            local.reportPlayerOffence(suspect, at: 0, loaded: { _ in true }, visible: { _, _ in false })
-            local.reportPlayerOffence(suspect, at: 0, loaded: { _ in false }, visible: { _, _ in true })
+            local.reportPlayerGunfire(suspect, at: 0, loaded: { _ in true }, visible: { _, _ in false })
+            local.reportPlayerGunfire(suspect, at: 0, loaded: { _ in false }, visible: { _, _ in true })
             step(local, at: 0.6, suspect: suspect)
             precondition(local.wantedLevel == 0, "A world obstruction or an unloaded officer raised wanted")
 
-            local.reportPlayerOffence(suspect, at: 1, loaded: { _ in true }, visible: { _, _ in true })
+            local.reportPlayerGunfire(suspect, at: 1, loaded: { _ in true }, visible: { _, _ in true })
             step(local, at: 1.49, suspect: suspect)
             precondition(local.wantedLevel == 0, "The report took effect before the delay")
             step(local, at: 1.5, suspect: suspect, blocked: true)
@@ -147,7 +147,7 @@ import simd
             let officer = local.walkers[0]
             let at = officer.feet - SIMD3(1.5, 0, 0)
             let target = NativeMeleeTargeting.Candidate(id: "offline-player", feet: SIMD3<Float>(at))
-            local.reportPlayerOffence(at, at: 0, loaded: { _ in true }, visible: { _, _ in true })
+            local.reportPlayerGunfire(at, at: 0, loaded: { _ in true }, visible: { _, _ in true })
             var hits: [NativeInstalledCivilianPopulation.NightstickImpact] = []
             var arrestStarted = false
             for frame in 0...(3 * hz) {
@@ -183,7 +183,7 @@ import simd
                 return .init(fireClip: "fixture/aimFire", loopStart: 0.1, fireTime: 0.2, loopEnd: 0.5,
                              reloadClip: "fixture/reload", reloadDuration: 0.8, capacity: 2, targetRange: 25)
             }
-            local.reportPlayerOffence(at, at: 0, loaded: { _ in true }, visible: { _, _ in true })
+            local.reportPlayerGunfire(at, at: 0, loaded: { _ in true }, visible: { _, _ in true })
             step(local, at: 0.5, suspect: at, blocked: true)
             precondition(local.advancePoliceSidearms(at: 0.5, target: target, profile: { _ in nil },
                                                      visible: { _, _ in true }).isEmpty)
@@ -248,7 +248,7 @@ import simd
             update(0, suspect: lastSeen, seen: true, seedOfficer: true)
             let patrol = local.walkers[0]
             precondition(patrol.model == 280 && patrol.feet == SIMD3(34, 0, 1000))
-            local.reportPlayerOffence(lastSeen, at: 0, loaded: { _ in true }, visible: { _, _ in true })
+            local.reportPlayerGunfire(lastSeen, at: 0, loaded: { _ in true }, visible: { _, _ in true })
             update(0.5, suspect: lastSeen, seen: true)
             precondition(local.wantedLevel == 1)
             var previous = patrol.feet
@@ -268,8 +268,71 @@ import simd
         print("PASS obstacle-aware officer pursuit of the last known position at 15/30/60/120 Hz")
     }
 
+    static func wantedEscalation() throws {
+        var wanted = NativeOfflineWanted()
+        wanted.record(.gunfire, at: 0, witnessed: true, immediate: false)
+        wanted.advance(to: 0.49, policeNearby: false, sheltered: false)
+        precondition(wanted.level == 0)
+        wanted.advance(to: 0.5, policeNearby: false, sheltered: false)
+        precondition(wanted.level == 1 && wanted.score == 70)
+        wanted.record(.injury, actor: 1, at: 1, witnessed: false, immediate: false)
+        wanted.record(.injury, actor: 1, at: 1.2, witnessed: true, immediate: true)
+        wanted.record(.injury, actor: 1, at: 1.3, witnessed: true, immediate: true)
+        wanted.advance(to: 1.5, policeNearby: true, sheltered: false)
+        precondition(wanted.score == 75, "An upgraded report was counted again at its original deadline")
+        for id: UInt64 in 2...4 { wanted.record(.officerInjury, actor: id, at: 2, witnessed: true, immediate: true) }
+        precondition(wanted.level == 2 && wanted.score == 210 && wanted.pursuitLimit == 3)
+        wanted.advance(to: 30, policeNearby: true, sheltered: false)
+        precondition(wanted.score == 210, "Nearby police allowed the wanted score to decay")
+        wanted.advance(to: 31, policeNearby: false, sheltered: false)
+        precondition(wanted.score == 209)
+        wanted.advance(to: 60, policeNearby: false, sheltered: true)
+        precondition(wanted.level == 1 && wanted.score == 151)
+        wanted.advance(to: 111, policeNearby: false, sheltered: true)
+        precondition(wanted.level == 0)
+
+        for hz in [15, 30, 60, 120] {
+            let local = try NativeInstalledCivilianPopulation(graph: graph(segments: [24, 35, 46]),
+                tables: tables(model: "fixture", police: 70), models: ["lapd1": 280, "fixture": 7],
+                pedestrianTypes: [280: "COP", 7: "CIVMALE"])
+            let focus = SIMD3<Double>(0, 0, 1000)
+            func tick(_ time: Double, suspect: SIMD3<Double>, area: Int = 0) {
+                local.step(time: time, focus: focus, hour: 12, weekend: false, area: area, active: true,
+                    ground: { $0 }, displaced: { feet, _, _ in .init(feet: feet) }, policeSuspect: suspect,
+                    policeModelLoaded: { _ in true }, policeSight: { _, _ in true },
+                    walkSpeed: { _ in 1.25 }, lookDuration: { _ in 0 })
+            }
+            tick(0, suspect: focus)
+            let officer = local.walkers[0]
+            let at = officer.feet - SIMD3(1, 0, 0)
+            let knife = NativeMeleeEvent(weapon: 4, attack: 1, aside: nil, feet: SIMD3<Float>(at),
+                                        heading: .pi / 2, range: 1.5, radius: 0.3, simulationTime: 0)
+            precondition(local.strike(knife, damage: 20, at: 0, loaded: { _ in true }, visible: { _, _ in true },
+                                      reportOffence: true, duration: { _ in 0.4 }))
+            precondition(local.wantedLevel == 2)
+            let target = NativeMeleeTargeting.Candidate(id: "offline-player", feet: SIMD3<Float>(at))
+            var firingOfficers = Set<UInt64>()
+            for frame in 1...(4 * hz) {
+                let time = Double(frame) / Double(hz)
+                tick(time, suspect: at)
+                let shots = local.advancePoliceSidearms(at: time, target: target, profile: { _ in
+                    .init(fireClip: "fixture/pistol", loopStart: 0.1, fireTime: 0.2, loopEnd: 0.5,
+                          reloadClip: "fixture/reload", reloadDuration: 0.8, capacity: 7, targetRange: 30)
+                }, visible: { _, _ in true })
+                firingOfficers.formUnion(shots.map(\.officer))
+            }
+            precondition(firingOfficers.count == 3, "Two stars did not admit its available foot reinforcement at \(hz) Hz")
+            tick(4.01, suspect: at, area: 18)
+            precondition(local.walkers.allSatisfy { !local.isPolice($0) } && local.wantedLevel == 2)
+            local.clearWantedLevel()
+            precondition(local.wantedLevel == 0)
+        }
+        print("PASS deduplicated incidents, gradual evasion, and live two-star reinforcements at 15/30/60/120 Hz")
+    }
+
     static func main() throws {
         try policeResponse()
+        try wantedEscalation()
         // Population.cpp at community reference353a8eee: interior eligibility,
         // not retail execution, shop staffing or the complete population AI.
         let denied=["cop","gang1","gang2","gang3","gang4","gang5","gang6","gang7","gang8","gang9","gang10","dealer","medic","fireman","criminal","bum","prostitute"]

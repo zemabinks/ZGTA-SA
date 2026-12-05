@@ -2,9 +2,90 @@
 import Foundation
 import simd
 
+/// Owns the wanted score and the short-lived reports that contribute to it.
+/// The population owner decides who can witness an event and pursue the player.
+struct NativeOfflineWanted {
+    enum Offence: Hashable {
+        case gunfire, injury, officerInjury, stabbing, officerStabbing, fatalCollision, fatalOfficerCollision
+
+        var points: Int {
+            switch self {
+            case .gunfire: return 0
+            case .injury: return 5
+            case .officerInjury: return 45
+            case .stabbing: return 35
+            case .officerStabbing: return 100
+            case .fatalCollision: return 18
+            case .fatalOfficerCollision: return 80
+            }
+        }
+    }
+
+    private struct Report {
+        let offence: Offence
+        let affectedActor: UInt64?
+        let expires: Double
+        var due: Double?
+        let minimumScore: Int
+    }
+
+    private static let thresholds = [50, 180, 550, 1200, 2400, 4600]
+    private(set) var score = 0
+    private var reports: [Report] = []
+    private var nextDecay = 0.0
+    var level: Int { Self.thresholds.lastIndex { score >= $0 }.map { $0 + 1 } ?? 0 }
+    var pursuitLimit: Int { [0, 1, 3, 4, 6, 8, 10][level] }
+
+    mutating func record(_ offence: Offence, actor: UInt64? = nil, at time: Double,
+                         witnessed: Bool, immediate: Bool) {
+        reports.removeAll { $0.expires <= time && $0.due == nil }
+        let minimumScore: Int
+        switch offence {
+        case .officerStabbing: minimumScore = 200
+        case .officerInjury, .fatalOfficerCollision: minimumScore = 70
+        default: minimumScore = witnessed ? 70 : 0
+        }
+        if let index = reports.firstIndex(where: { $0.offence == offence && $0.affectedActor == actor }) {
+            if immediate && reports[index].due != nil {
+                reports[index].due = nil
+                apply(offence, floor: minimumScore, at: time)
+            }
+            return
+        }
+        if reports.count == 16 {
+            guard immediate, let replaceable = reports.firstIndex(where: { $0.due == nil }) else { return }
+            reports.remove(at: replaceable)
+        }
+        if immediate { apply(offence, floor: minimumScore, at: time) }
+        reports.append(.init(offence: offence, affectedActor: actor, expires: time + 10,
+                             due: immediate ? nil : time + 0.5, minimumScore: minimumScore))
+    }
+
+    mutating func advance(to time: Double, policeNearby: Bool, sheltered: Bool) {
+        if policeNearby { nextDecay = time + 1 }
+        else if score > 0, time >= nextDecay {
+            let seconds = 1 + floor(time - nextDecay)
+            score = max(0, score - Int(min(seconds, 9200)) * (sheltered ? 2 : 1))
+            nextDecay += seconds
+        }
+        for index in reports.indices {
+            guard let due = reports[index].due, time >= due else { continue }
+            reports[index].due = nil
+            apply(reports[index].offence, floor: reports[index].minimumScore, at: time)
+        }
+        reports.removeAll { $0.expires <= time }
+    }
+
+    private mutating func apply(_ offence: Offence, floor: Int, at time: Double) {
+        score = min(9200, max(floor, score + offence.points))
+        nextDecay = time + 1
+    }
+}
+
 /// Civilian actors for the installed offline world. Movement follows authored
 /// pedestrian links and uses the original clip's root travel for walking speed.
 final class NativeInstalledCivilianPopulation {
+    enum PlayerAttack { case weapon(Int), vehicle }
     struct VehicleImpact {
         let body: UInt64
         let speed: Double
@@ -314,13 +395,13 @@ final class NativeInstalledCivilianPopulation {
     private var timestamp: Double?
     private var nextAdmission = 0.0
     private(set) var walkers: [Walker] = []
-    private(set) var wantedLevel = 0
+    private var wanted = NativeOfflineWanted()
+    var wantedLevel: Int { wanted.level }
     private(set) var arrestingOfficer: UInt64?
     private static let arrestClip = "ped/arrestgun"
-    private var reportDue: Double?
-    private var lastPoliceContact = -Double.infinity
     private var lastKnownSuspect: SIMD3<Double>?
     private var nextPoliceScan = 0.0
+    private var pursuingOfficers: Set<UInt64> = []
 
     init(graph: NativeOriginalPathGraph, tables: NativeOriginalPopulationTables, models: [String: Int],
          pedestrianTypes: [Int: String] = [:]) {
@@ -346,6 +427,7 @@ final class NativeInstalledCivilianPopulation {
         arrestingOfficer = nil
         activeArea = area
         nextAdmission = time
+        pursuingOfficers.removeAll()
         lastKnownSuspect = nil
         nextPoliceScan = time
         timestamp = nil
@@ -359,9 +441,8 @@ final class NativeInstalledCivilianPopulation {
         for index in walkers.indices where walkers[index].sidearmAction != nil {
             endSidearmAction(&walkers[index])
         }
-        wantedLevel = 0
-        reportDue = nil
-        lastPoliceContact = -.infinity
+        wanted = .init()
+        pursuingOfficers.removeAll()
         lastKnownSuspect = nil
     }
 
@@ -438,7 +519,7 @@ final class NativeInstalledCivilianPopulation {
         for index in walkers.indices where isPolice(walkers[index]) {
             var walker = walkers[index]
             if let attack = walker.nightstickStrike {
-                guard walker.health > 0, !walker.burning, walker.slide == nil,
+                guard pursuingOfficers.contains(walker.id), walker.health > 0, !walker.burning, walker.slide == nil,
                       let reaction = walker.reaction, reaction.clip == attack.clip else {
                     endNightstickStrike(at: index, advanceCombo: false)
                     continue
@@ -454,7 +535,8 @@ final class NativeInstalledCivilianPopulation {
                 }
                 continue
             }
-            guard let target, walker.health > 0, !walker.burning, walker.slide == nil, walker.reaction == nil,
+            guard pursuingOfficers.contains(walker.id), let target, walker.health > 0, !walker.burning,
+                  walker.slide == nil, walker.reaction == nil,
                   let attack = strike(walker.model, walker.nextNightstickStrike) else {
                 walkers[index].nextNightstickStrike = 0
                 continue
@@ -495,7 +577,7 @@ final class NativeInstalledCivilianPopulation {
         for index in walkers.indices where isPolice(walkers[index]) {
             var walker = walkers[index]
             defer { walkers[index] = walker }
-            guard wantedLevel == 1, arrestingOfficer == nil, let target,
+            guard pursuingOfficers.contains(walker.id), arrestingOfficer == nil, let target,
                   walker.health > 0, !walker.burning, walker.slide == nil, walker.nightstickStrike == nil,
                   let settings = profile(walker.model) else {
                 endSidearmAction(&walker)
@@ -547,42 +629,56 @@ final class NativeInstalledCivilianPopulation {
         walker.sidearmAction = nil
     }
 
-    private func policeCanSee(_ point: SIMD3<Double>, loaded: (Int) -> Bool,
+    private func policeCanSee(_ point: SIMD3<Double>, range: Double = 28, loaded: (Int) -> Bool,
                               visible: (SIMD3<Float>, SIMD3<Float>) -> Bool) -> Bool {
         walkers.contains { walker in
             let offset = point - walker.feet
             return isPolice(walker) && walker.health > 0 && !walker.isDown && !walker.burning &&
-                abs(offset.z) <= 4 && simd_length_squared(offset) <= 28 * 28 && loaded(walker.model) &&
+                abs(offset.z) <= 4 && simd_length_squared(offset) <= range * range && loaded(walker.model) &&
                 visible(SIMD3<Float>(walker.feet) + SIMD3(0, 0, 1.5), SIMD3<Float>(point) + SIMD3(0, 0, 1))
         }
     }
 
-    func reportPlayerOffence(_ point: SIMD3<Double>, at time: Double, victim: UInt64? = nil,
+    func reportPlayerGunfire(_ point: SIMD3<Double>, at time: Double,
                              loaded: (Int) -> Bool, visible: (SIMD3<Float>, SIMD3<Float>) -> Bool) {
         guard activeArea == 0, time.isFinite, timestamp.map({ time >= $0 }) ?? true,
-              [point.x, point.y, point.z].allSatisfy(\.isFinite) else { return }
-        let attackedOfficer = victim.map { id in
-            walkers.contains { $0.id == id && isPolice($0) && loaded($0.model) }
-        } ?? false
-        guard attackedOfficer || policeCanSee(point, loaded: loaded, visible: visible) else { return }
-        if wantedLevel == 0, reportDue == nil { reportDue = time + 0.5 }
-        lastPoliceContact = time
+              [point.x, point.y, point.z].allSatisfy(\.isFinite),
+              policeCanSee(point, loaded: loaded, visible: visible) else { return }
+        wanted.record(.gunfire, at: time, witnessed: true, immediate: false)
         lastKnownSuspect = point
+    }
+
+    func reportPlayerAttack(_ attack: PlayerAttack, victim: UInt64, from point: SIMD3<Double>, at time: Double,
+                            loaded: (Int) -> Bool, visible: (SIMD3<Float>, SIMD3<Float>) -> Bool) {
+        guard activeArea == 0, time.isFinite, timestamp.map({ time >= $0 }) ?? true,
+              [point.x, point.y, point.z].allSatisfy(\.isFinite),
+              let actor = walkers.first(where: { $0.id == victim }), loaded(actor.model) else { return }
+        let officer = isPolice(actor)
+        let offence: NativeOfflineWanted.Offence
+        switch attack {
+        case .weapon(4): offence = officer ? .officerStabbing : .stabbing
+        case .vehicle where actor.health <= 0: offence = officer ? .fatalOfficerCollision : .fatalCollision
+        default: offence = officer ? .officerInjury : .injury
+        }
+        let witnessed = officer || policeCanSee(point, range: 14, loaded: loaded, visible: visible)
+        wanted.record(offence, actor: victim, at: time, witnessed: witnessed, immediate: witnessed)
+        if witnessed { lastKnownSuspect = point }
     }
 
     private func updatePolice(at time: Double, suspect: SIMD3<Double>?, loaded: (Int) -> Bool,
                               visible: (SIMD3<Float>, SIMD3<Float>) -> Bool) {
-        if let reportDue, time >= reportDue {
-            wantedLevel = 1
-            self.reportDue = nil
+        guard let suspect else { return }
+        let previousLevel = wantedLevel
+        let nearby = activeArea == 0 && walkers.contains {
+            isPolice($0) && $0.health > 0 && !$0.isDown && !$0.burning && loaded($0.model) &&
+                simd_distance_squared($0.feet, suspect) <= 18 * 18
         }
+        wanted.advance(to: time, policeNearby: nearby, sheltered: activeArea != 0)
+        if previousLevel > 0, wantedLevel == 0 { lastKnownSuspect = nil }
         guard wantedLevel > 0, time >= nextPoliceScan else { return }
         nextPoliceScan = time + 0.1
-        if activeArea == 0, let suspect, policeCanSee(suspect, loaded: loaded, visible: visible) {
-            lastPoliceContact = time
+        if activeArea == 0, policeCanSee(suspect, loaded: loaded, visible: visible) {
             lastKnownSuspect = suspect
-        } else if time - lastPoliceContact >= 30 {
-            clearWantedLevel()
         }
     }
 
@@ -660,7 +756,7 @@ final class NativeInstalledCivilianPopulation {
         let incident = SIMD3<Double>(target.point)
         let attacker = SIMD3<Double>(event.feet)
         if reportOffence {
-            reportPlayerOffence(attacker, at: time, victim: id, loaded: loaded, visible: visible)
+            reportPlayerAttack(.weapon(event.weapon), victim: id, from: attacker, at: time, loaded: loaded, visible: visible)
         }
         for index in walkers.indices {
             let witness = walkers[index]
@@ -758,6 +854,15 @@ final class NativeInstalledCivilianPopulation {
             admit(at: focus, hour: hour, weekend: weekend, area: area, withPolice: policeSuspect != nil,
                   ground: ground, move: displaced)
         }
+        if area == 0, let suspect = policeSuspect, wantedLevel > 0 {
+            let candidates = walkers.filter {
+                isPolice($0) && $0.health > 0 && !$0.burning && !$0.isDown && policeModelLoaded($0.model)
+            }
+            pursuingOfficers = Set(candidates.sorted {
+                let first = simd_distance_squared($0.feet, suspect), second = simd_distance_squared($1.feet, suspect)
+                return first == second ? $0.id < $1.id : first < second
+            }.prefix(wanted.pursuitLimit).map(\.id))
+        } else { pursuingOfficers.removeAll() }
         guard elapsed > 0 else { return }
         for index in walkers.indices {
             var walker = walkers[index]
@@ -807,7 +912,7 @@ final class NativeInstalledCivilianPopulation {
                 walker.walkingVelocity = SIMD3(travel.x, travel.y, 0) / elapsed
             }
             let turn = turningRate(walker.model) ?? 4
-            if policeSuspect != nil, wantedLevel > 0, !walker.burning, isPolice(walker),
+            if pursuingOfficers.contains(walker.id),
                let target = lastKnownSuspect, abs(target.z - walker.feet.z) <= 4, let displaced {
                 let run = runSpeed(walker.model).flatMap { (0.2...8).contains($0) ? $0 : nil }
                 pursue(&walker, target: target, at: time, elapsed: elapsed, pace: run ?? pace, running: run != nil,
@@ -1022,8 +1127,7 @@ final class NativeInstalledCivilianPopulation {
         walker.continueOn(reverse, at: max(0, reverse.length - walker.travelled))
     }
 
-    private func patrolModel(at point: SIMD3<Float>, cycle: [UInt8]) -> Int? {
-        guard cycle[4] > 0, !walkers.contains(where: { isPolice($0) && $0.health > 0 }) else { return nil }
+    private func patrolModel(at point: SIMD3<Float>) -> Int? {
         let city = tables.mapZones.first { $0.contains(point) }?.level
         let name: String
         switch city {
@@ -1041,9 +1145,12 @@ final class NativeInstalledCivilianPopulation {
         let point = SIMD3<Float>(focus)
         guard let row = tables.cycle(at: point, hour: hour, weekend: weekend) else { return }
         let quota = min(5, Int(row[0]))
+        let policeQuota = area == 0 && withPolice ? max(row[4] > 0 ? 1 : 0, wanted.pursuitLimit) : 0
+        if policeQuota > 0, walkers.count < quota + wanted.pursuitLimit,
+           walkers.lazy.filter({ self.isPolice($0) && $0.health > 0 }).count < policeQuota,
+           let patrol = patrolModel(at: point),
+           placeWalker(model: patrol, near: focus, preferNearby: true, ground: ground, move: move) { return }
         guard walkers.count < quota else { return }
-        let patrol = area == 0 && withPolice ? patrolModel(at: point, cycle: row) : nil
-        if let patrol, placeWalker(model: patrol, near: focus, preferNearby: true, ground: ground, move: move) { return }
         guard walkers.count < min(quota, Int(row[0]) * Int(row[5]) / 100) else { return }
         let groups = tables.civilianGroups(at: point, hour: hour, weekend: weekend).compactMap { group -> ([Int], Int)? in
             let installed = group.models.compactMap { models[$0] }

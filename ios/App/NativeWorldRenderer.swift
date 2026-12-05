@@ -750,7 +750,6 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         guard seconds > 0, seconds <= 0.5 else { return }
         offlineWorldClock?.advance(by: seconds)
         installedPopulationSeconds += seconds
-        installedPoliceShots.advance(seconds: seconds, aimState: armedForPoliceResponse && offlineWantedLevel == 1)
     }
     func setWeather(_ id: Int) {
         guard (0..<23).contains(id) else { return }
@@ -2029,6 +2028,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         sampSkinCatalog = nil
         if installedCivilianPopulation != nil { ambientBodies?.removeAll() }
         installedCivilianPopulation = nil
+        installedPoliceShots.removeAll()
         installedPedestrianVehicleContact = nil
         installedVehiclePedestrianImpactTrace = ""
         installedLocalTrafficImpactTrace = ""
@@ -2236,7 +2236,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
     }
 
-    private let installedPoliceShots = NativeLocalShots()
+    private var installedPoliceShots: [UInt64: NativeLocalShots] = [:]
 
     private func policeSidearmProfile(_ row: NativeISOWeaponModels.Firearm, model: Int)
         -> NativeInstalledCivilianPopulation.PoliceSidearm? {
@@ -2251,17 +2251,23 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                      capacity: row.capacity, targetRange: min(row.range, row.targetRange))
     }
 
-    private func advanceOfflineSidearms(_ civilians: NativeInstalledCivilianPopulation) {
+    private func advanceOfflineSidearms(_ civilians: NativeInstalledCivilianPopulation, delta: Double) {
         let weapon = 22
         let row = installedSection?.installedFirearms[weapon]?.first { $0.skill == 3 && $0.animationGroup == "colt_cop" }
         let target: NativeMeleeTargeting.Candidate?
-        if armedForPoliceResponse, let pedestrian = localTrafficPedestrian(), row != nil, heldWeaponMeshReady(weapon) {
+        if civilians.wantedLevel >= 2 || armedForPoliceResponse,
+           let pedestrian = localTrafficPedestrian(), row != nil, heldWeaponMeshReady(weapon) {
             target = .init(id: "offline-player", feet: SIMD3<Float>(pedestrian.feet), heading: actorHeading, crouching: crouching)
         } else { target = nil }
         let shots = civilians.advancePoliceSidearms(at: installedPopulationSeconds, target: target, profile: { [self] model in
             guard let row else { return nil }
             return policeSidearmProfile(row, model: model)
         }, visible: hasClearShot)
+        if !installedPoliceShots.isEmpty {
+            let armed = Set(civilians.walkers.filter(\.hasSidearmVisible).map(\.id))
+            for id in Array(installedPoliceShots.keys) where !armed.contains(id) { installedPoliceShots.removeValue(forKey: id) }
+            for shots in installedPoliceShots.values { shots.advance(seconds: delta, aimState: true) }
+        }
         guard let row else { return }
         for shot in shots where health > 0 {
             guard let officer = civilians.walkers.first(where: { $0.id == shot.officer }),
@@ -2302,7 +2308,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             people.append(.init(id: "offline-civilian/" + String(walker.id), feet: walker.feet,
                                 heading: walker.heading, crouched: false))
         }
-        guard let bullet = installedPoliceShots.fire(input, people: people, world: { [self] ray in
+        let resolver = installedPoliceShots[shot.officer] ?? NativeLocalShots()
+        installedPoliceShots[shot.officer] = resolver
+        guard let bullet = resolver.fire(input, people: people, world: { [self] ray in
             switch worldRay(from: SIMD3<Float>(ray.origin), direction: SIMD3<Float>(ray.direction), distance: Float(ray.range),
                             groups: 0xffff0083, excluding: excluded) {
             case .clear: return .clear
@@ -3370,7 +3378,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                   let id = UInt64(target.dropFirst(prefix.count)) else { continue }
             if civilians.receiveDamage(id: id, from: input.feet, damage: input.damage * Double(claim.pellets),
                                        at: installedPopulationSeconds, duration: library.duration(of:)) {
-                civilians.reportPlayerOffence(input.feet, at: installedPopulationSeconds, victim: id,
+                civilians.reportPlayerAttack(.weapon(input.weapon), victim: id, from: input.feet,
+                                              at: installedPopulationSeconds,
                                               loaded: installedCivilianModelLoaded, visible: hasClearShot)
             }
         }
@@ -3378,7 +3387,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     func alertInstalledCivilians(from muzzle: SIMD3<Float>) {
         guard installedOffline, offlinePresentationActive else { return }
         installedCivilianPopulation?.hearGunfire(from: SIMD3<Double>(muzzle), at: installedPopulationSeconds)
-        installedCivilianPopulation?.reportPlayerOffence(SIMD3<Double>(shotFeet), at: installedPopulationSeconds,
+        installedCivilianPopulation?.reportPlayerGunfire(SIMD3<Double>(shotFeet), at: installedPopulationSeconds,
                                                         loaded: installedCivilianModelLoaded, visible: hasClearShot)
     }
     private func localTrafficPedestrian() -> NativePedestrianVehicleContact.Pedestrian? {
@@ -3440,7 +3449,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             if applied {
                 let playerOwned = chassis[hit.body] == groundVehicle.chassisColliders
                 if playerOwned {
-                    population.reportPlayerOffence(hit.approach, at: installedPopulationSeconds, victim: hit.id,
+                    population.reportPlayerAttack(.vehicle, victim: hit.id, from: SIMD3<Double>(position),
+                                                   at: installedPopulationSeconds,
                                                    loaded: installedCivilianModelLoaded, visible: hasClearShot)
                 }
                 if recordIsolatedDrawing {
@@ -6449,7 +6459,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     func receiveAmbientPedestrians(_ event:NativeAmbientPedestrianProtocol.Event,serverNow:Double,received:Double) {
         ambientPedestrians.receive(event,serverNow:serverNow,received:received)
     }
-    func advanceAmbientPedestrians(at time:Double,active:Bool) {
+    func advanceAmbientPedestrians(at time: Double, active: Bool, offlineDelta: Double = 0) {
         if let civilians = installedCivilianPopulation, let collision = installedSectionCollision {
             if installedOffline && !active { return }
             if installedOffline && health <= 0 { civilians.clearWantedLevel() }
@@ -6525,7 +6535,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 return installedActors[name]?.source.library.duration(of: clip)
             })
             if installedOffline, active {
-                advanceOfflineSidearms(civilians)
+                advanceOfflineSidearms(civilians, delta: offlineDelta)
                 advanceOfflineNightsticks(civilians)
             }
             if ambientBodies == nil, let world = groundVehicle?.world {
