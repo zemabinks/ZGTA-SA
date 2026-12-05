@@ -87,6 +87,7 @@ final class Audio {
     adapter='''
 final class Renderer {
  var presentedAmbientTraffic:[NativeAmbientTrafficScene.Frame]=[]
+ var displacedPoliceVehicleAudioSources:[NativeVehicleAudioSpatial.Source]=[]
  var audioEar=SIMD3<Float>.zero,audioForward=SIMD3<Float>(0,1,0)
  func remoteVehicleAudioTop(_ model:String)->Double?{45}
 '''+production+'\n}\nfinal class Network {var orderedPlayers:[RemotePlayer]=[]}\n'

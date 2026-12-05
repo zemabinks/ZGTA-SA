@@ -298,7 +298,7 @@ final class NativeInstalledTrafficPopulation {
             if let body = try? car.presentation.update(input, ray: ray) {
                 visible.append(.init(identity: .init(id: car.id, model: car.model, first: 0, second: 0),
                     generation: car.generation, body: body, speed: car.speed, health: 1000,
-                    flags: 0, crewCount: nil, deadSeats: 0, plate: nil, braking: braking,
+                    flags: suspect == nil ? 0 : 2, crewCount: nil, deadSeats: 0, plate: nil, braking: braking,
                     velocity: SIMD3(car.direction.x * car.speed, car.direction.y * car.speed, 0),
                     driverSkin: car.driverSkin, police: car.police))
             }

@@ -1157,7 +1157,21 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         NativeVehicleAudioSpatial.trafficSources(presentedAmbientTraffic.map{
             .init(id:$0.identity.id,model:$0.identity.model,gtaPosition:SIMD3<Float>($0.body.position),
                 heading:$0.body.heading,pitch:$0.body.pitch,speed:$0.speed,flags:$0.flags,built:true,shown:true)
-        },listener:audioEar)
+        },listener:audioEar) + displacedPoliceVehicleAudioSources
+    }
+
+    private var displacedPoliceVehicleAudioSources: [NativeVehicleAudioSpatial.Source] {
+        guard installedRoadPursuit != nil else { return [] }
+        return installedTrafficDrivers.keys.sorted().compactMap { id in
+            guard let driver = installedTrafficDrivers[id], let trafficID = driver.policeTrafficID,
+                  !driver.dead, driver.exitSide == nil, let model = Int(driver.vehicleModel),
+                  let frame = sharedVehicleFrame(id: id), let body = groundVehicle?.otherVehicle(id),
+                  body.health > 0, body.burning != true else { return nil }
+            return .init(identity: .traffic(trafficID), model: model, gtaPosition: body.position,
+                         heading: Double(frame.vehicle.heading), pitch: Double(frame.vehicle.pitch),
+                         roll: Double(frame.vehicle.roll), speed: Double(frame.speed), health: Double(body.health),
+                         horn: false, siren: true)
+        }
     }
     var audioForward:SIMD3<Float> {legacyCameraSample?.active == true ? simd_normalize(legacyCameraSample!.pose.target-legacyCameraSample!.pose.eye):gameCameraFrame.map{simd_normalize($0.target-$0.source)} ?? aimDirection}
     func remoteVehicleAudioTop(_ model:String)->Double? {groundVehicle?.remoteAudioTop(model:model)}
@@ -1374,7 +1388,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let skin: Int
         let vehicleModel: String
         let leavesAfterBlast: Bool
-        let police: Bool
+        let policeTrafficID: UInt16?
+        var police: Bool { policeTrafficID != nil }
         var playback: NativeRiderPlayback?
         var previousPose: NativeSkeletalActor.Pose?
         var capturedPose: NativeSkeletalActor.Pose?
@@ -1384,12 +1399,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         var exitSide: Int?
         var dead = false
 
-        init(generation: UInt64, skin: Int, vehicleModel: String, leavesAfterBlast: Bool, police: Bool) {
+        init(generation: UInt64, skin: Int, vehicleModel: String, leavesAfterBlast: Bool, policeTrafficID: UInt16?) {
             self.generation = generation
             self.skin = skin
             self.vehicleModel = vehicleModel
             self.leavesAfterBlast = leavesAfterBlast
-            self.police = police
+            self.policeTrafficID = policeTrafficID
         }
     }
     private var installedTrafficDrivers: [String: InstalledTrafficDriver] = [:]
@@ -3351,7 +3366,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         trafficOccupantSeats.removeAll { $0.id == trafficID && $0.generation == generation }
         if let skin = frame.driverSkin {
             let rider = InstalledTrafficDriver(generation: generation, skin: skin, vehicleModel: String(frame.identity.model),
-                                               leavesAfterBlast: leavesAfterBlast, police: frame.police)
+                                               leavesAfterBlast: leavesAfterBlast,
+                                               policeTrafficID: frame.police ? trafficID : nil)
             rider.previousPose = trafficRiderOwners["c\(trafficID).0"]?.heldOutput?.pose
             installedTrafficDrivers[id] = rider
         }

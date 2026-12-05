@@ -108,6 +108,11 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
     var vehicleMotorProbe: NativeVehicleLoopAudio.Probe? {
         ["runUp", "cruise", "revs", "idle", "fall", "engine", "front", "rear", "near"].compactMap { vehicleLoops.probe("mine:" + $0) }.max { $0.gain < $1.gain }
     }
+    var isolatedTrafficSirenProbe: NativeVehicleLoopAudio.Probe? {
+        remoteEngines.keys.lazy.filter { $0.hasPrefix("traffic:") }
+            .compactMap { self.vehicleLoops.probe("remote:" + $0 + ":siren") }
+            .max { $0.gain < $1.gain }
+    }
     var volume: Float = 0.7 {
         didSet { volume = max(0, min(1, volume)) }
     }

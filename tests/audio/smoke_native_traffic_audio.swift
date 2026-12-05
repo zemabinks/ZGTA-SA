@@ -29,6 +29,17 @@ import simd
         try check(routedAudio.positions["remote:traffic:18"]==SIMD3(4,6,-5),"Actual renderer-to-GVC-to-audio position composition")
         try check(routedNetwork.orderedPlayers.isEmpty,"Compact audio created a human player")
         try check(routedAudio.plans["remote:traffic:18"]!.layers.contains{$0.sound=="authored-yelp"},"Actual composed flags did not reach the voice plan")
+        let activeVoice = routedAudio.remoteEngines["traffic:18"]
+        routedRenderer.presentedAmbientTraffic = []
+        routedRenderer.displacedPoliceVehicleAudioSources = [.init(identity: .traffic(18), model: 400,
+            gtaPosition: SIMD3(8, 5, 6), heading: 0, pitch: 0, roll: 0, speed: 3, health: 900, horn: false, siren: true)]
+        productionHandoff(routedAudio, network: routedNetwork, renderer: routedRenderer)
+        try check(routedAudio.remoteEngines["traffic:18"] === activeVoice, "Road displacement restarted the vehicle voice")
+        try check(routedAudio.plans["remote:traffic:18"]!.layers.contains { $0.sound == "authored-wail" },
+                  "The road dispatch lost its siren when its source became physical")
+        routedRenderer.displacedPoliceVehicleAudioSources = []
+        productionHandoff(routedAudio, network: routedNetwork, renderer: routedRenderer)
+        try check(routedAudio.remoteEngines["traffic:18"] == nil, "A retired pursuit held a siren voice")
         let audio=Audio()
         for flags:UInt8 in [0,8,2,10] {
             let sources=S.trafficSources([car(7,10,flags:flags)],listener:.zero)

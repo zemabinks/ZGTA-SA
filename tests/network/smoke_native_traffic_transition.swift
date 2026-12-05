@@ -133,6 +133,10 @@ import simd
             guard let unit = north else { throw NSError(domain: "Police failed to follow the connected turn toward the observation", code: hz) }
             try check(unit.police && unit.identity.model == 596 && unit.driverSkin == 280,
                       "Road pursuit lost its regional vehicle and driver pairing")
+            try check(unit.flags & 2 != 0, "An active pursuit must request the installed siren")
+            let cleared = tick(20, pursuit: nil).first
+            try check(cleared?.identity.id == unit.identity.id && cleared?.flags == 0,
+                      "Ending the dispatch must switch off the same car's siren")
             try check(population.cars.count == 1 && population.collisionRoute(id: unit.identity.id, generation: unit.generation)?.police == true,
                       "The street unit and physics handoff must share its one pursuit role")
             try check(population.collisionRoute(id: unit.identity.id, generation: unit.generation + 1) == nil,
