@@ -3813,6 +3813,14 @@ timing comparisons, roadblocks and higher-tier response units remain open.
 [Community police restart reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Restart.cpp)
 [Community foot pursuit reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskComplexPolicePursuit.cpp)
 
+Upright vehicle exits now use the occupied seat for the exit action and
+collision placement after a cross-seat entry. On iPhone 12 Pro, the player
+entered a stopped Infernus through the right front passenger door, moved into
+the driver's seat, and used the left door to exit. Rendered frames and the
+gameplay trace showed an approach 1.39 metres right of the car and a grounded
+landing 1.58 metres left of it. Host checks covered the driver and passenger
+seat targets, exit action timing, and collision placement.
+
 Offline occupants now use the installed `ped/car_crawloutrhs` clip when the
 selected car exit requires a crawl. The player can request the exit, and a
 local traffic driver starts it when the existing vehicle fire logic calls for
