@@ -3689,3 +3689,12 @@ Rapier body with the original health still in place. The seat release stops
 the driver's input. The retail steering routine is still an original-binary
 call in the community reference, so matching retail decisions and timing
 remain open. [Community physical path-following entry point](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/CarCtrl.cpp#L894-L897)
+
+Build 489 verified two native driving recoveries on an iPhone 12 Pro. The
+same seated drivers returned to the installed lane and drove 41.0 and
+46.4 metres after contacts that left vehicle health intact. A stronger
+collision damaged a car and left it stopped.
+The native driver now checks nearby directed road links when it cannot
+approach the retained lane. Host cases cover blocked approaches, an upper
+road, opposite-direction lanes and missing collision support. A driver
+relinquishes the pedals when the door-exit animation starts.

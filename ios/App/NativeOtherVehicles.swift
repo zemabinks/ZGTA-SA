@@ -490,6 +490,10 @@ final class NativeOtherVehicles {
 
     func claimOfflineDamage(id: String) { entries[id]?.source.offlineDamage = true }
     func releaseOfflineDriver(id: String) { entries[id]?.roadDriver = nil }
+    func offlineDriverDiagnostics(id: String) -> (attached: Bool, wheels: Int)? {
+        guard let entry = entries[id], entry.source.offlineDamage else { return nil }
+        return (entry.roadDriver != nil, entry.rig?.output?.wheels.filter { $0.compression < 1 }.count ?? 0)
+    }
     func shove(body:SwiftRapierWorld.BodyID,direction:SIMD2<Double>,point:V,speed:Double){
         guard let entry=order.compactMap({entries[$0]}).first(where:{$0.bodyID==body}),entry.health>0,
               !entry.source.occupied,!entry.source.foreignAI,!entry.source.kept,entry.definition.configuration.kind != "train" else{return}

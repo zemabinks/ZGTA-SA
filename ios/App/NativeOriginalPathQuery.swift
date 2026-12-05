@@ -351,9 +351,10 @@ struct NativeOriginalPathGraph: Sendable {
         }
     }
 
-    func vehicleLinks(near point: SIMD3<Double>) -> [VehicleLink] {
-        guard (-3100...3100).contains(point.x), (-3100...3100).contains(point.y), point.z.isFinite else { return [] }
-        let minimum = 30.0, maximum = 78.0
+    func vehicleLinks(near point: SIMD3<Double>, range: ClosedRange<Double> = 30...78) -> [VehicleLink] {
+        guard (-3100...3100).contains(point.x), (-3100...3100).contains(point.y), point.z.isFinite,
+              range.lowerBound >= 0, (0...100).contains(range.upperBound) else { return [] }
+        let maximum = range.upperBound
         func tile(_ value: Double) -> Int { min(7, max(0, Int(floor((value + 3000) / 750)))) }
         var candidates: [(Double, VehicleLink)] = []
         for y in tile(point.y - maximum)...tile(point.y + maximum) {
@@ -365,7 +366,7 @@ struct NativeOriginalPathGraph: Sendable {
                     for link in vehicleLinks(from: node.address) {
                         let middle = (link.start + link.end) * 0.5
                         let distance = hypot(middle.x - point.x, middle.y - point.y)
-                        if (minimum...maximum).contains(distance) { candidates.append((distance, link)) }
+                        if range.contains(distance) { candidates.append((distance, link)) }
                     }
                 }
             }

@@ -82,6 +82,20 @@ import simd
             try check(tick(floor: false)?.pedals.x == 0 && tick(speed: -1)?.pedals == SIMD2(0, 0.5),
                       "Keep braking with missing road collision or backwards momentum at \(rate) Hz")
         }
+        func lane(_ y: Double, _ height: Double, reversed: Bool = false) -> Link {
+            .init(from: .init(area: 0, node: 1), to: .init(area: 0, node: 2), start: SIMD3(reversed ? 50 : 0, y, height),
+                  end: SIMD3(reversed ? 0 : 50, y, height), signal: nil, highway: false)
+        }
+        let east = SIMD2<Double>(1, 0)
+        let alternatives = [lane(0, 0, reversed: true), lane(0, 6), lane(1, 0), lane(-3, 0)]
+        let available = Drivers.reachableCollisionLink(from: alternatives, position: SIMD3(13, 0, 0),
+            forward: east, prior: east, length: 4, ground: { $0 },
+            clearance: { direction, _ in direction.y > 0 ? 0 : 30 })
+        try check(available?.start.y == -3 && available?.start.z == 0,
+                  "A displaced car finds reachable road at its level, and rejects wrong-way lanes and blocked approaches")
+        try check(Drivers.reachableCollisionLink(from: alternatives, position: SIMD3(13, 0, 0),
+            forward: east, prior: east, length: 4, ground: { _ in nil }, clearance: { _, _ in 30 }) == nil,
+                  "Recovery needs resident road support")
     }
 
     static func checkPedestrianBraking() throws {

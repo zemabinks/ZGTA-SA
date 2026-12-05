@@ -142,6 +142,7 @@ final class NativeInstalledTrafficPopulation {
     struct CollisionRoute {
         var link: NativeOriginalPathGraph.VehicleLink
         fileprivate var steadyTime = 0.0
+        fileprivate var nextSearch = 0.0
         init(link: NativeOriginalPathGraph.VehicleLink) { self.link = link }
     }
 
@@ -297,6 +298,31 @@ final class NativeInstalledTrafficPopulation {
         min(limit, sqrt(max(0, clearance - 0.25) * 7))
     }
 
+    static func reachableCollisionLink(from candidates: [NativeOriginalPathGraph.VehicleLink], position: SIMD3<Double>,
+                                       forward: SIMD2<Double>, prior: SIMD2<Double>, length: Double,
+                                       ground: (SIMD3<Double>) -> SIMD3<Double>?,
+                                       clearance: (SIMD2<Double>, Double) -> Double) -> NativeOriginalPathGraph.VehicleLink? {
+        let location = SIMD2(position.x, position.y)
+        var best: (link: NativeOriginalPathGraph.VehicleLink, cost: Double)?
+        for link in candidates {
+            let alignment = simd_dot(link.direction, forward)
+            guard alignment > 0.25 else { continue }
+            let progress = simd_dot(location - SIMD2(link.start.x, link.start.y), link.direction)
+            let travelled = max(0, min(link.length, progress))
+            let projection = link.start + (link.end - link.start) * (travelled / link.length)
+            let distance = simd_distance(projection, position)
+            guard distance < 12, abs(projection.z - position.z) < 1.8, ground(projection) != nil else { continue }
+            let target = link.start + (link.end - link.start) * min(1, (travelled + 7) / link.length)
+            let offset = SIMD2(target.x, target.y) - location
+            let reach = simd_length(offset)
+            guard reach > 0.8, simd_dot(offset, forward) > 0.5,
+                  ground(target) != nil, clearance(offset / reach, length) >= min(3, reach) else { continue }
+            let cost = distance + (1 - alignment) * 3 + (1 - simd_dot(prior, link.direction))
+            if best.map({ cost < $0.cost }) ?? true { best = (link, cost) }
+        }
+        return best?.link
+    }
+
     /// Keep a road mission after the chassis becomes physical. Project onto its
     /// existing lane and feed steering and pedals to the live vehicle solver.
     func collisionControls(route: inout CollisionRoute, position: SIMD3<Double>, forward: SIMD2<Double>,
@@ -321,7 +347,16 @@ final class NativeInstalledTrafficPopulation {
         }
         let travelled = min(link.length, max(0, progress))
         let projection = link.start + (link.end - link.start) * (travelled / link.length)
-        guard simd_distance_squared(projection, position) < 8 * 8 else { return nil }
+        func recoverNearby() {
+            guard time >= route.nextSearch else { return }
+            route.nextSearch = time + 0.6
+            if let alternative = Self.reachableCollisionLink(from: graph.vehicleLinks(near: position, range: 0...34),
+                position: position, forward: forward, prior: link.direction, length: length,
+                ground: ground, clearance: clearance) {
+                route.link = alternative
+            }
+        }
+        guard simd_distance_squared(projection, position) < 8 * 8 else { recoverNearby(); return hold }
 
         let remaining = link.length - travelled
         let look = min(12, max(5, abs(speed) * 0.65 + 4))
@@ -334,7 +369,7 @@ final class NativeInstalledTrafficPopulation {
         }
         let offset = SIMD2(target.x, target.y) - location
         let ahead = simd_dot(offset, forward)
-        guard abs(target.z - position.z) < 3, ground(target) != nil, ahead > 0.25 else { return hold }
+        guard abs(target.z - position.z) < 3, ground(target) != nil, ahead > 0.25 else { recoverNearby(); return hold }
         let side = offset.x * forward.y - offset.y * forward.x
         let headingError = atan2(side, ahead)
         let steer = max(-0.9, min(0.9, headingError * 2.1))

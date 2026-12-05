@@ -1460,6 +1460,17 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                           id, car.position.x, car.position.y, car.position.z, simd_length(car.velocity), car.health)
         }.joined(separator: "|")
     }
+
+    var isolatedTrafficRoadStates: String {
+        guard recordIsolatedDrawing, installedOffline, let groundVehicle else { return "" }
+        return installedTrafficDrivers.keys.sorted().compactMap { id -> String? in
+            guard let car = groundVehicle.otherVehicle(id),
+                  let driver = groundVehicle.others.offlineDriverDiagnostics(id: id) else { return nil }
+            return String(format: "%@,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d",
+                          id, car.position.x, car.position.y, car.position.z, car.heading, car.pitch, car.roll,
+                          car.health, driver.attached ? 1 : 0, driver.wheels)
+        }.joined(separator: "|")
+    }
     var isolatedTearGasPositions: String {
         guard recordIsolatedDrawing, installedOffline else { return "" }
         return weaponEffects.projectiles.lazy.filter { $0.weapon == 17 }.prefix(8).map { projectile in
@@ -6744,6 +6755,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     let local = car.transform.inverse * SIMD4(exit, 1)
                     let side = local.x < 0 ? -1 : 1
                     driver.exitSide = side
+                    groundVehicle.others.releaseOfflineDriver(id: id)
                     playback.leave(side: side, leaveOpen: true)
                 }
             }
@@ -6773,7 +6785,6 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     section.support(near: SIMD3<Float>(point), above: 1, below: 1.5, excluding: excluded).map { SIMD3<Double>($0) }
                 }) else { continue }
             installedTrafficDrivers[id] = nil
-            groundVehicle.others.releaseOfflineDriver(id: id)
             if recordIsolatedDrawing {
                 isolatedEscapedTrafficDriver = String(format: "%llu,%d,%llu,%.3f,%.3f,%.3f",
                     driver.generation, driver.skin, civilianID, feet.x, feet.y, feet.z)
