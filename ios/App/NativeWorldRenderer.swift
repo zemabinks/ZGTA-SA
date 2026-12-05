@@ -478,6 +478,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var ownRiderSide = -1
     private var pullingTrafficDriver = false
     private var ownRiderFeet:(position:SIMD3<Float>,heading:Float)?
+    private var checkedDoorLanding: SIMD3<Float>?
     private var pendingExitPlacement:(()->Void)?
     private var vehicleExitSerial:UInt64=0
     private var pendingVehicleExit:(()->Void)?
@@ -6066,8 +6067,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let leaveOpen=isPassenger ? Self.sharedDoorOpen(part,damage:passengerFrame?.vehicle.damage ?? "") : part.map{groundVehicle?.damageController?.state.isOpen($0) ?? false} ?? false
         let side = ownRiderExitSide
         let doorTarget: SIMD3<Float>?
-        if installedOffline, !isPassenger, vehicleKind == "car", abs(drivingSpeed) < 1,
-           let vehicle = nativeVehicleTransform, vehicle.columns.2.z > 0.75 {
+        if installedOffline, !isPassenger, vehicleKind == "car",
+           let vehicle = nativeVehicleTransform, vehicle.columns.2.z > 0.75,
+           abs(drivingSpeed) < 1 || nativeVehicleWheels.contains(where: { $0.compression < 1 }) {
             doorTarget = playback.doorExitFeet(side: side, model: vehicle)
         } else {
             doorTarget = nil
@@ -6084,8 +6086,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         pendingVehicleExit = { [weak self,weak playback] in
             guard let self,let playback,self.vehicleExitSerial==serial,self.driving,self.ownRiderPlayback === playback else{return}
             if let doorTarget {
-                guard case .ready(let feet?) = self.resolveVehicleExit(wanted: self.ownRiderFeet?.position ?? doorTarget,
-                                                                      side: side, occupiedDoorOnly: true) else {
+                let currentDoor = self.nativeVehicleTransform.flatMap { playback.doorExitFeet(side: side, model: $0) }
+                guard case .ready(let feet?) = self.resolveVehicleExit(
+                    wanted: self.ownRiderFeet?.position ?? currentDoor ?? doorTarget, side: side, occupiedDoorOnly: true
+                ) else {
                     playback.sit()
                     self.advanceDriverBoarding(delta: 0)
                     self.ownRiderFeet = nil
@@ -6093,7 +6097,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     return
                 }
                 self.ownRiderFeet = (feet, self.ownRiderFeet?.heading ?? self.actorHeading)
+                self.checkedDoorLanding = feet
             }
+            // The synchronous release consumes this checked point while the
+            // chassis is still in the same frame used by the clearance query.
+            defer { self.checkedDoorLanding = nil }
             onReady()
         }
         ownRiderFeet=nil
@@ -6390,7 +6398,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             return ownRiderFeet?.position ?? camera
         }():exactFeet?.position
         let placedFeet:SIMD3<Float>?
-        if let landing = ownRiderPlayback?.crawlLanding, !forced {
+        if let checkedDoorLanding, !forced {
+            placedFeet = checkedDoorLanding
+        } else if let landing = ownRiderPlayback?.crawlLanding, !forced {
             guard let grounded = supportedCrawlLanding(landing) else { return false }
             placedFeet = grounded
         } else {

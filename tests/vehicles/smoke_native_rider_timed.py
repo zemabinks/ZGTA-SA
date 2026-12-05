@@ -185,11 +185,14 @@ final class RendererCarrier {
     var usesInstalledGameplay = false
     var installedOffline = false
     var nativeVehicleTransform: simd_float4x4?
+    var nativeVehicleWheels: [(index: Int, compression: Double)] = []
+    var checkedDoorLanding: SIMD3<Float>?
+    var lastDoorTarget: SIMD3<Float>?
     var exitGround: SIMD3<Float>?
     var crawlClear = true
     enum ExitPlacement {case ready(SIMD3<Float>?),unavailable}
     func resolveVehicleExit(wanted:SIMD3<Float>?,requireClearance:Bool=false,side:Int?=nil,occupiedDoorOnly:Bool=false)->ExitPlacement {
-        if occupiedDoorOnly { return exitGround.map { .ready($0) } ?? .unavailable }
+        if occupiedDoorOnly { lastDoorTarget = wanted; return exitGround.map { .ready($0) } ?? .unavailable }
         return requireClearance ? .ready(exitGround) : .unavailable
     }
     func supportedCrawlLanding(_ feet:SIMD3<Float>)->SIMD3<Float>? { feet }

@@ -458,9 +458,14 @@ import Darwin
         owner.usesInstalledGameplay = true
         owner.nativeVehicleTransform = matrix_identity_float4x4
         owner.ownRiderPlayback = playback
+        owner.drivingSpeed = 4
+        owner.nativeVehicleWheels = [(0, 0.8)]
         playback.sit()
         var begins = 0, releases = 0, blocks = 0
-        let start = { begins += 1 }, ready = { releases += 1 }, blocked = { blocks += 1 }
+        var releasedAt: SIMD3<Float>?
+        let start = { begins += 1 }
+        let ready = { releases += 1; releasedAt = owner.checkedDoorLanding }
+        let blocked = { blocks += 1 }
         func requestExit() -> Bool { owner.beginVehicleExit(onStart: start, onBlocked: blocked, onReady: ready) }
         func completeAnimation() throws {
             for _ in 0..<90 { playback.advanceSimulation(delta: 1.0 / 60, input: .init()) }
@@ -478,9 +483,13 @@ import Darwin
         let landing = SIMD3<Float>(-1.6, 0.1, 0)
         owner.exitGround = landing
         try check(requestExit() && begins == 2, "A retried exit did not start")
+        let startTarget = owner.lastDoorTarget!
+        owner.nativeVehicleTransform!.columns.3.y += 3
         try completeAnimation()
         try check(releases == 1 && owner.ownRiderFeet?.position == landing && blocks == 2,
                   "The validated door landing did not reach the foot handoff")
+        try check(owner.lastDoorTarget == startTarget + SIMD3(0, 3, 0), "A rolling car fell back to the stale door position")
+        try check(releasedAt == landing && owner.checkedDoorLanding == nil, "The checked point was not scoped to the release")
     }
 
     static func groundedCrawlOwnershipChecks() throws {
