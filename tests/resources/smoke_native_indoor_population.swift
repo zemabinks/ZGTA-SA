@@ -67,6 +67,8 @@ import simd
             ground: { SIMD3($0.x, $0.y, $0.z - 4) }) == nil, "A lower floor is not the escape route")
         let escapedID = escape.adoptEscapedDriver(model: 37, feet: doorway, heading: .pi / 2, danger: danger, at: 0, ground: { $0 })!
         let adopted = escape.walkers.first { $0.id == escapedID }!
+        let transferredDemand = escape.pedestrianPageDemand(near: doorway)
+        precondition(transferredDemand.escaping == [37], "The driver must keep its model page after leaving its seat")
         precondition(adopted.model == 37 && adopted.feet == doorway && adopted.heading == .pi / 2 && adopted.threat?.origin == danger,
                      "Preserve the model and the real door landing through ownership transfer")
         for frame in 1...120 {
@@ -74,9 +76,13 @@ import simd
         }
         let fled = escape.walkers.first { $0.id == escapedID }!
         precondition(fled.feet.x > doorway.x + 2 && fled.runBlend > 0.7, "An escaped driver must flee through the pedestrian simulation")
-        escape.enterArea(3, at: 2)
+        step(escape, time: 5.01, area: 0)
+        let ordinaryDemand = escape.pedestrianPageDemand(near: fled.feet)
+        precondition(ordinaryDemand.escaping.isEmpty && ordinaryDemand.nearby.first == 37,
+                     "A finished escape returns to ordinary distance-ordered streaming")
+        escape.enterArea(3, at: 6)
         precondition(escape.walkers.isEmpty && escape.adoptEscapedDriver(model: 37, feet: doorway, heading: 0,
-            danger: danger, at: 2, ground: { $0 }) == nil, "An exterior exit must not populate the active interior")
+            danger: danger, at: 6, ground: { $0 }) == nil, "An exterior exit must not populate the active interior")
         let unknown=try population(nil);step(unknown,area:18);precondition(unknown.walkers.isEmpty)
         step(unknown,time:1,area:0);precondition(unknown.walkers.count==1)
         for hz in [15,30,60,120] {

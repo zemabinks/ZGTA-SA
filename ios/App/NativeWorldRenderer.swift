@@ -1923,6 +1923,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         // A hosted NPC can arrive before its model has ever been visible as a player.
         // These frames are already distance-sorted by the shared population scene.
         candidates.append(contentsOf: presentedAmbientPedestrians.map { Int($0.skin) })
+        let civilianDemand = installedCivilianPopulation?.pedestrianPageDemand(near: SIMD3<Double>(position))
+        if let civilianDemand { candidates += civilianDemand.escaping }
         candidates.append(contentsOf: trafficOccupantSeats.map(\.skin))
         for vehicle in remoteVehicles where simd_distance_squared(vehicle.position,position)<=limit {
             if let occupant=registeredTrafficDrivers[vehicle.id],!occupant.finished{candidates.append(occupant.skin)}
@@ -1930,7 +1932,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if installedOffline {
             candidates += installedTrafficDrivers.keys.sorted().compactMap { installedTrafficDrivers[$0]?.skin }
         }
-        if let population = installedCivilianPopulation { candidates.append(contentsOf: population.walkers.map(\.model)) }
+        if let civilianDemand { candidates += civilianDemand.nearby }
         var seen = Set<Int>()
         desiredInstalledPedestrians = []
         for skin in candidates {

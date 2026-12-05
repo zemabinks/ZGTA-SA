@@ -3638,3 +3638,11 @@ the vehicle. The host fixtures verify weighted asset selection, floor and area
 constraints, retention of the skin and landing, and movement away in the
 civilian simulation. Vehicle-specific retail occupation choices and reaction
 timing remain open. [Community vehicle-on-fire event](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Events/EventVehicleOnFire.cpp)
+
+Build 484 rendered the same driver in the moving car, through a rocket-induced
+physics transfer, during the exit animation, and on foot on an iPhone 12 Pro.
+The driver then stayed at the exit position and stopped drawing in the crowded
+scene. The pedestrian page queue now gives escaping drivers priority during
+their threat response, and remaining civilians are requested by distance.
+Host tests verify the priority survives the ownership transfer and expires
+with the threat. The original-scene running check is pending for build 485.

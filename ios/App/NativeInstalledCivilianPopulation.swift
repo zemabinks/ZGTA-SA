@@ -72,6 +72,7 @@ final class NativeInstalledCivilianPopulation {
         var displacedFromRoute = false
         var nextRouteSearch = 0.0
         var threat: Threat?
+        var escapedVehicle = false
         var diedAt: Double?
         fileprivate let exposure = NativeOriginalWorldEffects()
         var burning: Bool { health > 0 && exposure.burning }
@@ -267,10 +268,19 @@ final class NativeInstalledCivilianPopulation {
         guard var walker = nearest?.0 else { return nil }
         nextID = walker.id
         walker.displacedFromRoute = true
+        walker.escapedVehicle = true
         walker.threat = Threat(origin: danger, expires: time + 5)
         turnAway(&walker, from: danger)
         walkers.append(walker)
         return walker.id
+    }
+
+    /// Keep a just-released driver's model through the escape. The same
+    /// bounded page store is used before and after the ownership change.
+    func pedestrianPageDemand(near viewer: SIMD3<Double>) -> (escaping: [Int], nearby: [Int]) {
+        let ordered = walkers.sorted { simd_distance_squared($0.feet, viewer) < simd_distance_squared($1.feet, viewer) }
+        let escaping = ordered.filter { $0.escapedVehicle && $0.threat != nil && $0.health > 0 }
+        return (escaping.map(\.model), ordered.map(\.model))
     }
 
     /// An accepted local firearm event alerts only the current offline scene.
