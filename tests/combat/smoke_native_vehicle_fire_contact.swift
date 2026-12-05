@@ -15,7 +15,16 @@ final class Renderer {
         // ACTUAL_DRAW_BOUNDARY
     }
     var swimming=false,underwater=false,hasOriginalWorldGas=false,burning=false
-    func setOriginalActorEffects(burning:Bool,coughing:Bool){self.burning=burning}
+    struct Character { var state: (feet: SIMD3<Float>, unused: Int) }
+    var character: Character?
+    var position: SIMD3<Float> { camera }
+    var installedOffline = true, offlinePresentationActive = true, driving = false, clear = true, coughing = false
+    var health = 100
+    var onLocalDamage: ((Double, Int) -> Void)?
+    let installedWeaponExposure = NativeOriginalWorldEffects()
+    func hasClearShot(from: SIMD3<Float>, to: SIMD3<Float>) -> Bool { clear }
+    func setOriginalActorEffects(burning: Bool, coughing: Bool) { self.burning = burning; self.coughing = coughing }
+    // ACTUAL_OFFLINE_EXPOSURE
     // ACTUAL_GETTER
     func publish(_ emissions:[NativeVehicleThermalEffects.Emission],now:Double,token:String="parked:taxi") {
         let context=(token:token,unused:0)
@@ -104,6 +113,44 @@ for condition in ["independent-server","not-ready","seated","swimming"] {
 do {
     let game=Game();game.renderer!.renderCondition(health:249,burning:true);game.frame([1.0/60]);game.renderer!.swimming=true;game.frame([1.0/60])
     check(!game.originalEffects.burning && !game.renderer!.burning,"water extinguishes existing vehicle ignition")
+}
+for rate in [15, 30, 60, 120] {
+    let r = Renderer()
+    var fireDamage = 0.0, gasDamage = 0.0
+    r.onLocalDamage = { damage, weapon in
+        if weapon == 37 { fireDamage += damage }
+        if weapon == 17 { gasDamage += damage }
+    }
+    r.weaponEffects.groundHeight = { _, _, _ in 0 }
+    r.weaponEffects.receiveBlast(weapon: 18, position: .zero)
+    r.weaponEffects.synchronizeServer([["id":"projectile-1", "weapon":17, "position":[0,0,0], "velocity":[0,0,0], "lying":true]])
+    let delta = 1 / Double(rate)
+    r.clear = false
+    r.advanceInstalledWeaponExposure(delta: delta)
+    check(!r.burning && !r.coughing, "Solid cover blocks new offline exposure")
+    r.clear = true
+    r.driving = true
+    r.advanceInstalledWeaponExposure(delta: delta)
+    check(!r.burning && !r.coughing, "Enclosed player cannot gain new ground effects")
+    r.driving = false
+    r.offlinePresentationActive = false
+    r.advanceInstalledWeaponExposure(delta: delta)
+    check(!r.burning && !r.coughing, "Paused world does not advance effects")
+    r.offlinePresentationActive = true
+    for _ in 0..<rate { r.advanceInstalledWeaponExposure(delta: delta) }
+    check(r.burning && r.coughing && near(gasDamage, 0.99), "Clear fire and gas reach offline actor at \(rate) Hz")
+    r.camera = SIMD3(20, 0, 0)
+    for _ in 0..<(5 * rate + 1) { r.advanceInstalledWeaponExposure(delta: delta) }
+    check(!r.burning && !r.coughing && near(fireDamage, 41.25), "Burn continues after leaving and then expires at \(rate) Hz")
+    check(near(gasDamage, 0.99), "Gas health loss stops outside the cloud")
+    r.camera = .zero
+    r.advanceInstalledWeaponExposure(delta: delta)
+    r.swimming = true
+    r.advanceInstalledWeaponExposure(delta: delta)
+    check(!r.burning, "Water extinguishes the offline actor")
+    r.health = 0
+    r.advanceInstalledWeaponExposure(delta: delta)
+    check(!r.burning && !r.coughing, "Death clears offline actor effects")
 }
 if CommandLine.arguments.count>1 {
     let data=try Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[1]))

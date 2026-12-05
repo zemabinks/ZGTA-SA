@@ -264,10 +264,29 @@ import Darwin
         }
 
         clock.riderDefinitions = .init(models:["invented":f.0])
+        let crossed = RendererCarrier(), crossedDriver = try F.playback(f)
+        crossed.riderDefinitions = clock.riderDefinitions
+        crossed.ownRiderSide = 1
+        crossed.ownRiderPlayback = crossedDriver
+        crossedDriver.enter(side: 1)
+        let entry = crossedDriver.update(delta: 0, input: .init())
+        try check(entry?.doorPart == 3 && crossed.riderWireAction == 3,
+                  "Passenger-side driver entry did not use the passenger door")
+        for _ in 0..<240 { crossedDriver.advanceSimulation(delta: 1.0 / 60, input: .init()) }
+        try check(crossedDriver.inside && crossed.riderWireAction == 0, "Cross-seat driver did not reach occupancy")
+        try check(crossed.beginVehicleExit(onReady: {}), "Driver could not leave after a cross-seat entry")
+        let leavingCrossedSeat = crossedDriver.update(delta: 0.02, input: .init())
+        try check(leavingCrossedSeat?.doorPart == 2 && crossed.riderWireAction == 2,
+                  "Driver exit did not switch from the approach door to the occupied seat door")
+        for _ in 0..<180 { crossedDriver.advanceSimulation(delta: 1.0 / 60, input: .init()) }
+        try check(crossedDriver.state == .stood && crossed.riderWireAction == 2,
+                  "The driver-side exit action was lost before foot placement")
+
         clock.now=100;_=clock.successfulDraw()
         let own=try F.playback(f);own.sit(at:100);clock.ownRiderPlayback=own
-        var ready=0;clock.now=100.19
-        try check(clock.beginVehicleExit{ready+=1},"late local input admitted")
+        var ready=0, starts=0;clock.now=100.19
+        try check(clock.beginVehicleExit(onStart:{starts+=1},onReady:{ready+=1}),"late local input admitted")
+        try check(starts==1 && ready==0,"exit announcement occurs at animation start")
         clock.now=100.2;let step=clock.successfulDraw()
         let leaving=own.update(interval:step.2,input:.init())!
         try near(leaving.sample.pose.time,0.01,"literal local leave epoch")
@@ -276,21 +295,128 @@ import Darwin
         _=oldClock.successfulDraw(at:100);old.sit();old.leave()
         try near(old.update(delta:oldClock.successfulDraw(at:100.2),input:.init())!.sample.pose.time,0.1,"literal historical late-command precredit negative")
 #endif
-        try check(clock.beginVehicleExit{ready+=100},"duplicate exit acknowledges pending owner")
+        try check(clock.beginVehicleExit(onStart:{starts+=1},onReady:{ready+=100}),"duplicate exit acknowledges pending owner")
+        try check(starts==1,"repeated exit input must not announce again")
         clock.now=100.4
         try near(own.update(interval:clock.successfulDraw().2,input:.init())!.sample.pose.time,0.21,"duplicate input does not reset epoch")
         try check(ready==0,"no premature local completion")
         clock.pendingVehicleExit=nil;clock.driving=false
-        try check(!clock.beginVehicleExit{ready+=100},"revoked local owner rejects exit")
+        try check(!clock.beginVehicleExit(onStart:{starts+=1},onReady:{ready+=100}),"revoked local owner rejects exit")
+        try check(starts==1,"revoked ownership must not announce an exit")
+        for passenger in [false, true] {
+            let seat = RendererCarrier(), playback = try F.playback(f)
+            seat.riderDefinitions = .init(models: ["invented": f.0])
+            seat.passengerSeat = passenger ? 1 : nil
+            seat.ownRiderPlayback = playback
+            playback.sit(at: 0)
+            var callbacks = [String]()
+            seat.controllingRCVehicle = true
+            try check(seat.requestServerVehicleExit { callbacks.append("rc") } && playback.inside && seat.pendingVehicleExit == nil,
+                      "Ordinary server removal interrupted an RC seat")
+            seat.controllingRCVehicle = false
+            try check(seat.beginVehicleExit { callbacks.append("voluntary") }, "Voluntary exit failed")
+            let superseded = seat.pendingVehicleExit
+            _ = playback.advanceSimulation(delta: 0.25, input: .init())
+            try check(seat.requestServerVehicleExit { callbacks.append("server") }, "Server could not take over a leaving rider")
+            superseded?()
+            try check(callbacks.isEmpty && playback.state == .leaving, "Superseded voluntary completion released the rider")
+            let firstRequest = seat.pendingVehicleExit
+            try check(seat.requestServerVehicleExit { callbacks.append("latest") }, "Repeated remove lost the local exit")
+            firstRequest?()
+            try check(callbacks.isEmpty, "A repeated remove fired an older completion")
+            let supersededByEntry = seat.pendingVehicleExit
+            try check(seat.finishServerSeatPlacement(vehicle: "same-id", seat: passenger ? 1 : 0), "Could not return to the same seat")
+            supersededByEntry?()
+            try check(playback.inside && callbacks.isEmpty, "Late completion released the replacement seat")
+            try check(seat.requestServerVehicleExit { callbacks.append("completed") } && playback.state == .leaving,
+                      "A normal server removal skipped the local exit clip")
+            for _ in 0..<300 { _ = playback.advanceSimulation(delta: 1.0 / 60, input: .init()) }
+            try check(playback.state == .stood && callbacks.isEmpty, "Seated rider failed to reach the original standing clip endpoint")
+            seat.pendingVehicleExit?()
+            try check(callbacks == ["completed"], "The ordinary exit used a voluntary completion")
+        }
         // Fresh local owners admitted by actual draw command blocks start at
         // zero even when the global interval contains older active time.
         let local=RendererCarrier();local.now=1;_=local.successfulDraw();local.now=1.2
         var s=local.successfulDraw()
         let driver=local.ownDriver(s.2,at:s.0,age:0.2,definition:f.0,library:f.1)!
         try near(driver.sample.pose.time,0,"new local driver cannot consume precreation time")
+        try check(local.driverBoardingFeet == local.entryOrigin, "first driver sync stays at original foot position")
+        let foot = SIMD3<Float>(12,19,4)
+        local.ownRiderFeet = (foot, 0)
+        try check(local.driverBoardingFeet == foot, "driver entry follows the animated feet")
+        local.controllingRCVehicle=true
+        try check(local.driverBoardingFeet == nil, "remote-controlled vehicles have no boarding ped")
+        local.controllingRCVehicle=false
+        try check(!local.finishServerSeatPlacement(vehicle:"other",seat:0) && local.driverBoardingFeet == foot, "unrelated placement changed the active car")
+        try check(local.finishServerSeatPlacement(vehicle:"same-id",seat:0) && local.driverBoardingFeet == nil && local.ownRiderPlayback?.inside == true,
+                  "server placement resolves in-progress driver entry without a second door animation")
+        local.seatPlacedByServer=false
         local.ownRiderPlayback=nil;local.passengerSeat=1;local.now=1.4;s=local.successfulDraw()
         let passenger=local.ownPassenger(s.2,at:s.0,definition:f.0,library:f.1)!
         try near(passenger.sample.pose.time,0,"new local passenger cannot consume precreation time")
+        try check(passenger.state == .entering, "player-initiated entry begins outside")
+        for rate in [20, 30, 60, 120] {
+            let installed = RendererCarrier()
+            installed.usesInstalledGameplay = true
+            installed.passengerSeat = 1
+            installed.entryFacing = 1.3
+            installed.riderDefinitions = .init(models:["invented":f.0])
+            installed.skeletalLibrary = f.1
+            installed.advancePassengerForTest(0)
+            try check(installed.passengerBoardingFeet == installed.entryOrigin && installed.boardingFacing == installed.entryFacing,
+                      "Passenger entry lost its initial on-foot pose before any draw")
+            installed.ownRiderFeet = (foot, -0.8)
+            try check(installed.boardingFacing == -0.8, "An animated pedestrian used the vehicle facing")
+            for tick in 1...(rate * 8) {
+                installed.now = Double(tick) / Double(rate)
+                installed.advancePassengerForTest(1 / Double(rate))
+            }
+            try check(installed.passengerBoardingFeet == nil && installed.ownRiderPlayback?.consumeSimulationPose()?.state == .inside,
+                      "Skipping Metal draws stalled passenger occupancy")
+            var began = 0, finished = 0
+            var releasedFeet: RendererCarrier.Feet?
+            try check(installed.beginVehicleExit(onStart:{began+=1},onReady:{
+                finished+=1
+                releasedFeet=installed.ownRiderFeet
+            }), "Seated passenger could not leave")
+            try check(installed.exitCaptureCount == 1, "Exit lost the previous seated pose while Metal was skipped")
+            if rate >= 60 { installed.installedFeetForTest = (foot, 1.75) }
+            var queued = 0
+            for _ in 0..<(rate * 8) {
+                installed.advancePassengerForTest(1 / Double(rate))
+                if queued == 0, let stood = installed.ownRiderPlayback?.simulationFrame(in: .stood) {
+                    installed.consumePassenger(stood)
+                    try check(installed.pendingVehicleExit != nil, "A rendered frame took over the installed exit")
+                }
+                if installed.checkInstalledExitForTest() { queued += 1 }
+            }
+            try check(queued == 1 && began == 1 && finished == 0, "A skipped Metal draw blocked or duplicated exit placement")
+            if rate >= 60 { installed.installedFeetForTest = (foot + SIMD3(0, 0.4, 0), 1.8) }
+            try check(installed.beginVehicleExit(onStart:{began+=1},onReady:{finished+=100}), "Queued placement did not consume a repeated button press")
+            DispatchQueue.main.flush()
+            try check(releasedFeet?.position == installed.installedFeetForTest?.position &&
+                      releasedFeet?.heading == installed.installedFeetForTest?.heading,
+                      "Queued exit placement ignored a newer vehicle pose or reused feet from entry")
+            try check(finished == 1 && began == 1, "The queued exit completed twice or echoed its announcement")
+        }
+        let delayed = RendererCarrier()
+        delayed.usesInstalledGameplay = true
+        delayed.passengerSeat = 1
+        delayed.now = 2
+        try check(delayed.passengerBoardingFeet == nil, "An unavailable rig blocked passenger sync indefinitely")
+        delayed.riderDefinitions = .init(models:["invented":f.0])
+        delayed.skeletalLibrary = f.1
+        delayed.advancePassengerForTest(0)
+        try check(delayed.ownRiderPlayback?.inside == true, "Late resources replayed a completed passenger entry")
+        local.ownRiderPlayback=nil;local.seatPlacedByServer=true
+        let placed=local.ownPassenger(s.2,at:s.0,definition:f.0,library:f.1)!
+        try check(placed.state == .inside && placed.doorPart == nil, "server placement is immediately seated")
+        local.ownRiderPlayback=nil;local.passengerSeat=nil
+        try check(local.ownDriver(s.2,at:s.0,age:0,definition:f.0,library:f.1)!.state == .inside,
+                  "server-placed driver is seated on the first frame")
+        local.seatPlacedByServer=false
+
         local.ownRiderPlayback=nil;local.now=1.6;s=local.successfulDraw()
         try check(local.ownDriver(s.2,at:s.0,age:4,definition:f.0,library:f.1)!.state == .inside,"old-entry sit policy preserved")
         // Same-frame commands replace the epoch and latest state, including
@@ -335,6 +461,156 @@ import Darwin
         try near(delta(cleared.2),0,"literal multiplayer reset clears pose history")
         try near(cleared.1,0,"existing shared clock reset preserved")
         try check(local.remoteServerTimeOffsetMilliseconds==nil,"existing server clock reset preserved")
+    }
+
+    static func blockedDoorOwnershipChecks() throws {
+        let fixture = try F.fixture(F.authored)
+        let model = simd_float4x4(simd_quatf(angle: 0.3, axis: SIMD3<Float>(0, 1, 0)))
+        let driver = try F.playback(fixture)
+        let anchor = SIMD3<Float>(-0.4, 0, 0.2)
+        let root = anchor + SIMD3<Float>(fixture.1.rootPosition("invented/getout", at: fixture.2["getOut"]!))
+        let point = model * SIMD4(root, 1)
+        let ground = model * SIMD4(anchor.x, anchor.y, -0.8, 1)
+        try check(driver.doorExitFeet(side: -1, model: model).map {
+            simd_distance($0, SIMD3(point.x, point.y, ground.z)) < 0.00001
+        } == true, "Clearance must follow the end of the get-out root on the vehicle's ground plane")
+
+        for (offline, seat) in [(true, 0), (false, 0), (false, 1)] {
+            try blockedDoorOwnershipChecks(fixture: fixture, offline: offline, seat: seat)
+        }
+
+        var withoutExit = F.authored
+        withoutExit.removeValue(forKey: "getOut")
+        let incomplete = try F.fixture(withoutExit)
+        for seat in [0, 1] {
+            try blockedDoorWithoutClipChecks(fixture: incomplete, seat: seat)
+        }
+    }
+
+    static func blockedDoorWithoutClipChecks(fixture: Fixture, seat: Int) throws {
+        let owner = RendererCarrier()
+        let playback = NativeRiderPlayback(definition: fixture.0, seat: seat, library: fixture.1)!
+        owner.usesInstalledGameplay = true
+        owner.riderDefinitions = .init(models: ["invented": fixture.0])
+        owner.skeletalLibrary = fixture.1
+        owner.passengerSeat = seat == 0 ? nil : seat
+        let side = fixture.0.seats[seat].side
+        owner.ownRiderSide = -side
+        owner.nativeVehicleTransform = matrix_identity_float4x4
+        owner.ownRiderPlayback = playback
+        playback.sit()
+        try check(playback.doorExitFeet(side: side, model: matrix_identity_float4x4) == nil,
+                  "Fixture must lack the occupied seat's exit clip")
+
+        var announcements = 0, refusals = 0, releases = 0
+        var landing: SIMD3<Float>?
+        func requestExit() -> Bool {
+            owner.beginVehicleExit(onStart: { announcements += 1 }, onBlocked: { refusals += 1 }, onReady: {
+                releases += 1
+                landing = owner.checkedDoorLanding
+            })
+        }
+        try check(requestExit() && refusals == 1 && announcements == 0 && playback.inside,
+                  "A missing exit clip bypassed occupied-door clearance")
+
+        let clear = SIMD3<Float>(1.6 * Float(side), 0.1, 0)
+        owner.exitGround = clear
+        try check(requestExit() && playback.state == .stood && announcements == 0, "A clear door could not exit without its clip")
+        playback.advanceSimulation(delta: 1.0 / 60, input: .init())
+        try check(owner.checkInstalledExitForTest(), "The unanimated exit did not queue its handoff")
+        owner.exitGround = nil
+        DispatchQueue.main.flush()
+        try check(playback.inside && refusals == 2 && releases == 0, "A late obstruction lost the seat")
+
+        owner.exitGround = clear
+        owner.installedFeetForTest = (SIMD3(0.4 * Float(side), 0, 0), 0)
+        try check(requestExit(), "A cleared door did not retry")
+        playback.advanceSimulation(delta: 1.0 / 60, input: .init())
+        try check(owner.checkInstalledExitForTest(), "The repeated exit did not queue")
+        DispatchQueue.main.flush()
+        try check(landing == clear && releases == 1 && owner.lastDoorTarget == nil,
+                  "Missing animation must use the occupied door's physical clearance")
+    }
+
+    static func blockedDoorOwnershipChecks(fixture: Fixture, offline: Bool, seat: Int) throws {
+        let owner = RendererCarrier()
+        let playback = NativeRiderPlayback(definition: fixture.0, seat: seat, library: fixture.1)!
+        owner.installedOffline = offline
+        owner.riderDefinitions = .init(models: ["invented": fixture.0])
+        owner.skeletalLibrary = fixture.1
+        owner.passengerSeat = seat == 0 ? nil : seat
+        let side: Float = seat == 0 ? -1 : 1
+        owner.ownRiderSide = -Int(side)
+        owner.usesInstalledGameplay = true
+        owner.nativeVehicleTransform = matrix_identity_float4x4
+        owner.ownRiderPlayback = playback
+        owner.drivingSpeed = 4
+        owner.nativeVehicleWheels = [(0, 0.8)]
+        playback.sit()
+        var begins = 0, releases = 0, blocks = 0
+        var releasedAt: SIMD3<Float>?
+        let start = { begins += 1 }
+        let ready = { releases += 1; releasedAt = owner.checkedDoorLanding }
+        let blocked = { blocks += 1 }
+        func requestExit() -> Bool { owner.beginVehicleExit(onStart: start, onBlocked: blocked, onReady: ready) }
+        func completeAnimation() throws {
+            for _ in 0..<90 { playback.advanceSimulation(delta: 1.0 / 60, input: .init()) }
+            try check(owner.checkInstalledExitForTest(), "Animation did not reach placement")
+            DispatchQueue.main.flush()
+        }
+        try check(requestExit() && blocks == 1 && begins == 0 && playback.inside,
+                  "A blocked door started the exit before its clearance check")
+        owner.exitGround = SIMD3(side * 1.5, 0, 0)
+        try check(requestExit() && playback.state == .leaving && begins == 0 &&
+                  owner.riderWireAction == (seat == 0 ? 2 : 4),
+                  "The cleared door should animate the occupied seat without early legacy release")
+        owner.exitGround = nil
+        try completeAnimation()
+        try check(blocks == 2 && releases == 0 && playback.inside && owner.ownRiderFeet == nil,
+                  "A newly blocked door released the seat instead of restoring it")
+        let landing = SIMD3<Float>(side * 1.6, 0.1, 0)
+        owner.exitGround = landing
+        try check(requestExit() && playback.state == .leaving && begins == 0, "A retried exit did not start")
+        let startTarget = owner.lastDoorTarget!
+        owner.nativeVehicleTransform!.columns.3.y += 3
+        try completeAnimation()
+        try check(releases == 1 && owner.ownRiderFeet?.position == landing && blocks == 2,
+                  "The validated door landing did not reach the foot handoff")
+        try check(owner.lastDoorTarget == startTarget + SIMD3(0, 3, 0), "A rolling car fell back to the stale door position")
+        try check(releasedAt == landing && owner.checkedDoorLanding == nil, "The checked point was not scoped to the release")
+        playback.sit()
+        owner.exitGround = nil
+        try check(owner.requestServerVehicleExit { releases += 1 } && playback.state == .leaving,
+                  "A server-directed release was blocked by the voluntary door check")
+        try completeAnimation()
+        try check(releases == 2 && blocks == 2, "Server release did not retain its emergency placement path")
+    }
+
+    static func groundedCrawlOwnershipChecks() throws {
+        let fixture = try F.fixture(F.authored, crawl: true)
+        let owner = RendererCarrier(), playback = try F.playback(fixture)
+        owner.installedOffline = true
+        owner.usesInstalledGameplay = true
+        owner.ownRiderPlayback = playback
+        owner.nativeVehicleTransform = simd_float4x4(simd_quatf(angle: .pi, axis: SIMD3<Float>(0, 1, 0)))
+        playback.sit()
+        var begins = 0, releases = 0
+        let start = { begins += 1 }, ready = { releases += 1 }
+        try check(owner.beginVehicleExit(onStart: start, onReady: ready) && playback.inside && begins == 0,
+                  "An unavailable roof exit released the native player's seat")
+        owner.exitGround = SIMD3(1.7, 0.1, 0)
+        owner.crawlClear = false
+        try check(owner.beginVehicleExit(onStart: start, onReady: ready) && playback.inside && begins == 0,
+                  "A wall across the crawl could not hold the native player's seat")
+        owner.crawlClear = true
+        try check(owner.beginVehicleExit(onStart: start, onReady: ready) && begins == 1 && releases == 0,
+                  "A clear roof exit did not start native playback")
+        for _ in 0..<90 { playback.advanceSimulation(delta: 1.0 / 60, input: .init()) }
+        try check(!owner.checkInstalledExitForTest() && releases == 0 && playback.consumeSimulationPose()?.sample.pose.base == "ped/car_crawloutrhs",
+                  "Seat released before the original crawl association completed")
+        for _ in 0..<35 { playback.advanceSimulation(delta: 1.0 / 60, input: .init()) }
+        try check(owner.checkInstalledExitForTest() && owner.pendingVehicleExit == nil && !owner.checkInstalledExitForTest(),
+                  "The completed crawl did not consume the seat-release request exactly once")
     }
     static func remoteChecks()throws {
         let f=try F.fixture(F.authored)
@@ -483,7 +759,7 @@ import Darwin
     static func main() {
         do {
             try clockChecks();try exactSingleCallChecks();try wrapperChecks();try rejectedChecks()
-            try rateChecks();try rendererOwnershipChecks();try remoteChecks();try remoteExitPlacementChecks();try queuedExitOwnershipChecks()
+            try rateChecks();try rendererOwnershipChecks();try blockedDoorOwnershipChecks();try groundedCrawlOwnershipChecks();try remoteChecks();try remoteExitPlacementChecks();try queuedExitOwnershipChecks()
             let result:[String:Any]=["status":"PASS","checks":checks,"fixtureChecks":F.checks,
                 "authoredRateWitnesses":negativeWitnesses,
                 "literalHistoricalWitnesses":historicalExecuted ? negativeWitnesses:[],"actualPlaybackAndCLP1":true,

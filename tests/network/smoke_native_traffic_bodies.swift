@@ -9,11 +9,23 @@ private final class RoomTrafficProbe {
         let motor = Motor()
         var otherColliders = Set<UInt64>()
     }
+    final class GroundVehicle {
+        final class OtherVehicles {
+            var releasedDrivers: [String] = []
+            func releaseOfflineDriver(id: String) { releasedDrivers.append(id) }
+        }
+        let others = OtherVehicles()
+    }
     let character: Character? = Character()
+    let groundVehicle: GroundVehicle? = GroundVehicle()
+    var installedOffline = false
     var ambientTrafficBodies: NativeAmbientTrafficBodies?
     var presentedAmbientTraffic: [UInt16] = []
+    var trafficOccupantSeats: [UInt16] = []
+    var installedTrafficDrivers: [String: UInt16] = [:]
     // RETIRE_STREET
     func accepted(room: String?, installedOffline: Bool) {
+        self.installedOffline = installedOffline
         // ACCEPTED_ROOM
     }
 }
@@ -84,6 +96,8 @@ private final class RoomTrafficProbe {
         room.character!.motor.installedTrafficColliders = [returned]
         room.character!.otherColliders = [returned, 50010]
         room.presentedAmbientTraffic = [17]
+        room.trafficOccupantSeats = [17]
+        room.installedTrafficDrivers = ["physical-patrol": 280]
         room.accepted(room:nil,installedOffline:true)
         room.accepted(room:"room",installedOffline:false)
         check(fleet.colliders == [returned],"Exterior or hosted placement discarded an active body")
@@ -93,6 +107,9 @@ private final class RoomTrafficProbe {
               "Accepted offline interior retained the exterior fleet")
         check(room.character!.motor.installedTrafficColliders.isEmpty && room.character!.otherColliders == [50010],
               "Interior changed unrelated physical ownership or retained street collisions")
+        check(room.trafficOccupantSeats.isEmpty && room.installedTrafficDrivers.isEmpty
+              && room.groundVehicle?.others.releasedDrivers == ["physical-patrol"],
+              "Offline room entry retained a street occupant or a displaced patrol's road assignment")
         let fresh = update(-4,20/60,2)
         world.step()
         check(abs(world.colliderInfo(fresh)!.translation.x+4)<0.0001,"Interior departure replayed a pre-door trajectory")

@@ -46,6 +46,7 @@ import simd
         precondition(page.omissions.isEmpty && Set(page.links.map(\.child)) == Set(near.keys))
         precondition(Set(page.links.map(\.parent.originalSlot)) == Set(574...584))
         precondition(page.models.count == 1 && page.models[0].additionalDictionary == child)
+        precondition(page.models[0].textureName == "lodjetty_sfx")
         let reopened = try JSONDecoder().decode(NativeISOLODInstallation.Index.self, from: JSONEncoder().encode(page))
         let input = try FileHandle(forReadingFrom: scratch.appendingPathComponent(filename))
         defer { try? input.close() }
@@ -59,7 +60,9 @@ import simd
         let restored = try restore(bindings)
         precondition(restored.count == 11 && restored.values.allSatisfy { $0.nearDistance == 100 && $0.farDistance == 600 })
         var cache = NativeISOModelInstallation.DictionaryCache()
-        let plan = try restored.values.first!.mesh.plan(using: &cache)
+        let detail = try restored.values.first!.mesh.renderData(using: &cache, includeTextureBindings: true)
+        let plan = detail.plan
+        precondition(restored.values.first!.mesh.textureName == "lodjetty_sfx" && detail.supplementalTextures.contains("pierlegs"))
         precondition(plan.diagnostics.isEmpty && !plan.draws.isEmpty)
         let materials = plan.geometries.flatMap(\.materials).compactMap { $0.textureIndex }.map { plan.textures[$0] }
         precondition(materials.contains(texture))
@@ -79,15 +82,22 @@ import simd
         let shaderPath = ProcessInfo.processInfo.environment["ZGTA_TEST_SHADER_PATH"] ?? "ios/App/NativeRenderWareModel.metal"
         let library = try device.makeLibrary(source: String(contentsOfFile: shaderPath, encoding: .utf8), options: nil)
         let pipelines = try NativeRenderWareModel.Pipelines(device: device, library: library, color: .bgra8Unorm)
+        let profile: NativePersonalModLibrary.OfflineResources
+        if let source = ProcessInfo.processInfo.environment["ZGTA_TEST_LOD_TEXTURE_PACK"] {
+            let mods = NativePersonalModLibrary(root: scratch.appendingPathComponent("mods", isDirectory: true))
+            let package = try mods.install(URL(fileURLWithPath: source))
+            try mods.setOfflineEnabled(true, for: package.id)
+            profile = try mods.offlineResources()
+        } else { profile = .empty }
+
         for id in [3879, 3886] {
             guard let source = near.keys.first(where: { near[$0]?.modelID == id }),
                   let row = near[source], let asset = restored[source], let def = world.definitions[id] else { fatalError("Missing original child") }
             let loaded = try archive.prepare(modelName: def.modelName, textureName: def.textureName,
                 parentTextureNames: world.parentTextureNames(for: def.textureName), cancellation: cancel)
-            let region = NativeISORegionInstallation.Region(placementPath: map, models: [id: loaded.plan, 3880: plan], instances: [row],
+            let region = NativeISORegionInstallation.Region(placementPath: map, models: [id: loaded.plan], instances: [row],
                 sourceSlots: [source.originalSlot], collisions: [:], walkingAvatarReceipt: nil, sources: [source], cell: .init(center: row.position, radius: 1),
-                textureDictionaryIDs: [id: child, 3880: combined], lodBySource: [source: asset],
-                geometryIDs: [3880: asset.geometryID])
+                textureDictionaryIDs: [id: child], lodBySource: [source: asset])
             let scene = try NativeInstalledWorldGeometry(region: region, device: device, pipelines: pipelines, streaming: true)
             for (distance, expected) in [(Float(97), Set([0])), (103, Set([1])), (597, Set([1])), (610, Set<Int>())] {
                 let reference = distance > 500 ? asset.instance.position : row.position
@@ -96,8 +106,21 @@ import simd
                 print("Original jetty", id, distance, result.submitted, result.visiblePixels, result.digest)
                 precondition(result.submitted == expected && (expected.isEmpty ? result.visiblePixels == 0 : result.visiblePixels > 10))
             }
+            if profile.hasTextures {
+                let altered = try NativeInstalledWorldGeometry(region: region, device: device, pipelines: pipelines,
+                                                               streaming: true, personalResources: profile)
+                for (distance, expectedChange) in [(Float(97), false), (103, true)] {
+                    let eye = row.position + SIMD3<Float>(0, -distance, 0)
+                    let original = try frame(scene, at: asset.instance.position, eye: eye, device: device)
+                    let changed = try frame(altered, at: asset.instance.position, eye: eye, device: device)
+                    precondition(changed.submitted == original.submitted)
+                    precondition((changed.digest != original.digest) == expectedChange)
+                    precondition(altered.submittedPersonalModelIDs == (expectedChange ? [3880] : []))
+                }
+            }
         }
         print("PASS Metal rendered both original near jetty variants at 97 m, original textured far jetty at 103 m and 597 m, no jetty past 600 m.")
+        if profile.hasTextures { print("PASS an authored texture pack recolored the separately stored far jetty without changing the near model or LOD transition.") }
         if args.count == 5 {
             let index = try JSONDecoder().decode(NativeISOLODInstallation.Index.self, from: Data(contentsOf: args[3]))
             try NativeISOGeographicSection.verifyConvertedDetail(index, from: args[4], cancellation: cancel)

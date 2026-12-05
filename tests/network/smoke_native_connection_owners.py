@@ -50,15 +50,26 @@ final class Effects {var clears=0;func clear(){clears+=1}}
 final class RemoteGunOwner {var clears=0;func clear()->[Int]{clears+=1;return []}}
 final class DamageOwner {var resets=0;func reset(){resets+=1}}
 final class Renderer {
+ var hostedSceneryClears=0
+ func clearHostedScenery(){hostedSceneryClears+=1}
  var legacyNetworkCamera:UInt8?=53
  var offlinePresentationActive=true
  func setOfflinePresentationActive(_ active:Bool){offlinePresentationActive=active}
+ var lastPlacementGround = false
  var endedInstalledGameplay=0,placedPoint:SIMD3<Float>?,rejectInstalledPlacement=false
  func endInstalledGameplay(){endedInstalledGameplay+=1}
  func containsInstalledRoom(_ area: Int, at point: SIMD3<Float>) -> Bool { installedInteriors.contains(area) && point.z > 900 }
  @discardableResult func placeInstalledNetworkPlayer(at point:SIMD3<Float>,heading:Float?,interior:Int,ground:Bool=false) throws -> SIMD3<Float> {
    if rejectInstalledPlacement { throw CocoaError(.fileReadCorruptFile) }
-   placedPoint=point;teleport(x:point.x,y:point.y,z:point.z,direction:heading);return point
+   lastPlacementGround=ground;placedPoint=point;teleport(x:point.x,y:point.y,z:point.z,direction:heading);return point
+ }
+ enum ExitPlacement {case ready(SIMD3<Float>?),unavailable}
+ var offlineCaptureCancels=0
+ func cancelOfflineVehicleCapture(){offlineCaptureCancels+=1}
+ var entryOrigin=SIMD3<Float>(5,6,7),installedWalkSafeFeet:SIMD3<Float>?,nextExit = ExitPlacement.unavailable,exitQueries=0
+ func resolveVehicleExit(wanted:SIMD3<Float>?,requireClearance:Bool,animatedExit:Bool=false)->ExitPlacement {
+   precondition(driving && requireClearance)
+   exitQueries+=1;return nextExit
  }
  var displayResets=0
  func resetDisplayClock(){displayResets+=1}
@@ -81,7 +92,9 @@ final class Renderer {
  var entryFlightKit:[Float]?=[1,0,0]
  var pendingLegacyVehicleMotion:(id:String,linear:SIMD3<Float>?,angular:SIMD3<Float>?)?
  var pendingExitPlacement:(()->Void)?={},vehicleExitSerial:UInt64=0
- var pendingVehicleExit:(()->Void)?={},ownRiderPlayback:Int?=1,ownRiderPrevious:Int?=1,ownRiderCapture:Int?=1,ownRiderFeet:Int?=1
+ struct Rider {enum State {case seated, stood};var state = State.seated}
+ var ownRiderPlayback:Rider?=Rider(),ownRiderFeet:(position:SIMD3<Float>,heading:Float)?
+ var pendingVehicleExit:(()->Void)?={},ownRiderPrevious:Int?=1,ownRiderCapture:Int?=1
  var ownRiderAnimation:Int?=1,vehicleHorn=true,vehicleSiren=true,vehicleHop=true
  var steeringInput:Float=0.8,vehicleWorkingControl:Float=1
  var isPassenger:Bool{passengerSeat != nil};var passengerWirePosition:SIMD3<Float>{camera}
@@ -110,7 +123,7 @@ final class Renderer {
  func synchronizeProjectiles(_ rows:[Int]){projectileRows=rows}
  func cancelReloadAnimation(){reloadCancelled=true}
  func teleport(x:Float,y:Float,z:Float,direction:Float?=nil){camera=SIMD3(x,y,z);if let direction {self.heading=direction};resets+=1}
-'''+method(renderer,'    func setVehicleCouplingConnection(')+method(renderer,'    private func discardOwnedVehicle()')+method(renderer,'    func revokeVehicleForServerPlacement()')+method(renderer,'    func revokePassenger(')+method(renderer,'    func deferVehicleExit(')+method(renderer,'    @discardableResult func removeVehicle(')+method(renderer,'    private func clearMultiplayerPresentation()')+method(renderer,'    func resetMultiplayerSession()')+r'''
+'''+method(renderer,'    func setVehicleCouplingConnection(')+method(renderer,'    private func discardOwnedVehicle()')+method(renderer,'    func revokeVehicleForServerPlacement()')+method(renderer,'    func revokePassenger(')+method(renderer,'    func deferVehicleExit(')+method(renderer,'    @discardableResult func removeVehicle(')+method(renderer,'    func releaseServerVehicle(')+method(renderer,'    private func releaseServerSeat(')+method(renderer,'    private func clearMultiplayerPresentation()')+method(renderer,'    func resetMultiplayerSession()')+r'''
 }
 struct RawKey:Hashable {let rawValue:Int}
 final class Text {var text=""}
@@ -125,7 +138,7 @@ final class NativeSAMPClient {
  var state = State.selecting
 }
 final class NativeSAMPWorldConnection { let client = NativeSAMPClient() }
-final class Network {var usesOriginalWorldProtocol=false;var positionAcknowledgements=false;var onTeleport:((SIMD3<Float>,Float?)->Void)?;var passengerExitWrites=0;func sendPassengerExit(_ point:SIMD3<Float>,heading:Float){passengerExitWrites+=1};var legacy:AnyObject?;var stops=0,activities=[Bool]();func setApplicationActive(_ value:Bool){activities.append(value)};func disconnect(){stops+=1;ownerCalls.append("network-disconnect")}}
+final class Network {var usesOriginalWorldProtocol=false;var positionAcknowledgements=false;var onTeleport:((SIMD3<Float>,Float?)->Void)?,onGroundTeleport:((SIMD3<Float>,Float?)->Void)?;var passengerExitWrites=0;func sendPassengerExit(_ point:SIMD3<Float>,heading:Float,notifyLegacyExit:Bool=true){passengerExitWrites+=1};var legacy:AnyObject?;var stops=0,activities=[Bool]();func setApplicationActive(_ value:Bool){activities.append(value)};func disconnect(){stops+=1;ownerCalls.append("network-disconnect")}}
 final class Audio {var stops=0,reloadCancels=0;func stop(){stops+=1};func cancelReload(){reloadCancels+=1}}
 final class Display {var invalidated=false;func invalidate(){invalidated=true;ownerCalls.append("display-invalidate")}}
 struct Clock {var resets=0;mutating func reset(){resets+=1}}
@@ -133,6 +146,7 @@ final class Presenter {var isBeingDismissed=false}
 final class Handoff {var releases=0;func release(){releases+=1}}
 final class LegacyDialog {var invalidations=0;func invalidate(){invalidations+=1}}
 final class LegacyOverlay {var clears=0;func clear(){clears+=1}}
+final class SceneryTransfer {var cancellations=0;func cancel(){cancellations+=1}}
 final class Artwork {
  static var cancelled:Set<UUID>=[]
  let id=UUID()
@@ -152,7 +166,7 @@ final class Game:Parent {
  let worldLoading=WorldLoading()
  enum ClassScenery { case waiting, placed, unavailable }
  var legacyClassScenery = ClassScenery.waiting
- var pendingLegacySpawn: (id: UUID, point: SIMD3<Float>, heading: Float?)?
+ var pendingLegacySpawn: (id: UUID, point: SIMD3<Float>, heading: Float?, ground: Bool)?
  var installedWorld:InstalledWorld?,installedServerPlaced=false,networkStarted=true
  var recordIsolatedGameplay=false,isolatedPlacementCount=0
  var installation:Installation?,saved=0,issue:String?
@@ -165,6 +179,7 @@ final class Game:Parent {
  let originalEffects=NativeOriginalWorldEffects();var originalExitToken:UInt64?=17
  var legacyDialog:LegacyDialog?=LegacyDialog(),legacyOverlay:LegacyOverlay?=LegacyOverlay(),legacySelection=true
  var legacyArtwork:Artwork?=Artwork()
+ var hostedScenery:SceneryTransfer?=SceneryTransfer()
  let gameplay=Gameplay(),network=Network(),radio=Audio(),audio=Audio(),gameHUD=HUD(),players=Text(),vehicleButton=Button()
  var renderer:Renderer?=Renderer(),displayLink:Display?=Display()
  var currentVehicle:Int?=1,heldKeys:Set<RawKey>=[RawKey(rawValue:26)]
@@ -173,7 +188,7 @@ final class Game:Parent {
  var isBeingDismissed=false,isMovingFromParent=false,presentingViewController:Presenter?=Presenter()
  func resetControls(){heldKeys=[];controlResets+=1}
  func setDrivingControls(_ value:Bool){drivingControls=value}
-'''+ '\n func installPlacementCallback(){\n'+method(vc,'        network.onTeleport =')+'\n}\n'+method(vc,'    private func placeLegacyServerPlayer(')+method(vc,'    private func placeServerPlayer(')+method(vc,'    private func applyLegacyInterior(')+method(vc,'    private func connectionChanged(')+method(vc,'    private func vehicleRemoved(')+method(vc,'    private func stopGame()')+method(vc,'    override func viewWillDisappear(')+method(vc,'    @objc private func applicationResigned()')+method(vc,'    @objc private func applicationReturned()')+r'''
+'''+ '\n func installPlacementCallback(){\n'+method(vc,'        network.onTeleport =')+'\n'+method(vc,'        network.onGroundTeleport =')+'\n}\n'+method(vc,'    private func receiveNetworkPosition(')+method(vc,'    private func placeLegacyServerPlayer(')+method(vc,'    private func placeServerPlayer(')+method(vc,'    private func applyLegacyInterior(')+method(vc,'    private func connectionChanged(')+method(vc,'    private func vehicleRemoved(')+method(vc,'    private func stopGame()')+method(vc,'    override func viewWillDisappear(')+method(vc,'    @objc private func applicationResigned()')+method(vc,'    @objc private func applicationReturned()')+r'''
 }
 var checks=0
 func check(_ value:Bool,_ message:String){checks+=1;precondition(value,message)}
@@ -212,6 +227,18 @@ check(stock.installedServerPlaced && stock.pendingLegacySpawn == nil && stock.re
 stock.installedServerPlaced = false
 stock.network.onTeleport?(spawn,nil); stock.connectionChanged(.stopped)
 check(stock.pendingLegacySpawn == nil && stock.legacyClassScenery == .waiting, "Disconnect retained a pending spawn")
+let heights=Game(),stockConnection=NativeSAMPWorldConnection()
+heights.network.legacy=stockConnection;heights.installedWorld = .multiplayer;heights.installPlacementCallback()
+heights.network.onGroundTeleport?(preview,nil)
+check(heights.renderer!.lastPlacementGround,"FindZ was lost on class preview")
+stockConnection.client.state = .spawned
+heights.renderer?.networkInterior=14
+heights.network.onGroundTeleport?(spawn,nil)
+check(heights.pendingLegacySpawn?.ground == true,"Deferred placement lost ground mode")
+heights.applyLegacyInterior(0)
+check(heights.installedServerPlaced && heights.renderer!.lastPlacementGround,"Retried ground placement became exact-height")
+heights.network.onTeleport?(spawn,nil)
+check(!heights.renderer!.lastPlacementGround,"A normal placement inherited ground mode")
 let inside=Game();inside.installedWorld = .multiplayer;inside.installedServerPlaced=true
 inside.applyLegacyInterior(0)
 check(inside.installedServerPlaced && inside.network.stops==0 && inside.renderer?.networkInterior==0,"supported exterior interrupted the admitted session")
@@ -234,6 +261,7 @@ var delayedExit=false;game.renderer!.pendingVehicleExit={delayedExit=true}
 var delayedPlacement=false;game.renderer!.deferVehicleExit{delayedPlacement=true};let queuedPlacement=game.renderer!.pendingExitPlacement
 _=game.originalEffects.light();game.originalEffects.whiff(random:{0.5})
 game.connectionChanged(.reconnecting)
+check(game.hostedScenery!.cancellations==1 && game.renderer!.hostedSceneryClears==1,"reconnect retained the previous server scenery")
 check(!game.originalEffects.burning && !game.originalEffects.coughing && game.originalExitToken==nil && game.renderer!.actorEffectResets==1,"loss retained original actor effects or deferred exit ownership")
 check(game.renderer!.networkInterior==nil,"independent reconnect inherited legacy interior filter")
 let legacyLoss=Game();legacyLoss.network.legacy=NSObject();legacyLoss.connectionChanged(.reconnecting)
@@ -302,6 +330,24 @@ let shutdownCalls=Array(ownerCalls.dropFirst(shutdownStart))
 check(Artwork.cancelled.contains(exitingArtworkID) && game.legacyArtwork==nil && exitingArtwork==nil,"permanent exit retained artwork or released it before cancellation")
 check(game.renderer!.legacyWorldClears==1,"permanent exit omitted authored legacy world disposal")
 check(shutdownCalls==["artwork-cancel","artwork-release","legacy-world-clear","display-invalidate","network-disconnect"],"actual shutdown must cancel artwork before releasing its owner and clear world before display/network disposal")
+let safe = SIMD3<Float>(8,30,1), side = SIMD3<Float>(13,34,2)
+for passenger in [false,true] {
+ for hasClearance in [false,true] {
+  let rider=Renderer()
+  rider.installedWalkSafeFeet=safe
+  rider.passengerSeat=passenger ? 1:nil
+  if hasClearance {rider.nextExit = .ready(side)}
+  var oldExit=false;rider.deferVehicleExit{oldExit=true};let queued=rider.pendingExitPlacement
+  rider.releaseServerVehicle();queued?();rider.releaseServerVehicle()
+  check(rider.camera==(hasClearance ? side:safe),"Server release missed the checked position")
+  check(rider.offlineCaptureCancels==1,"Server release retained the offline arrest task")
+  check(rider.exitQueries==1 && !rider.driving && !oldExit,"Server release replayed a seat transition")
+  check(rider.remoteVehicles.count==2 && rider.groundVehicle!.otherIDs.contains("old-car"),"Server release deleted a streamed vehicle")
+ }
+}
+let streamed=Renderer()
+streamed.releaseServerVehicle()
+check(streamed.camera==streamed.entryOrigin,"Unavailable streamed collision lost the boarding position")
 let gone=Game(),beforeGone=gone.renderer!.camera
 gone.gameplay.setConnectionReady(true)
 gone.vehicleRemoved("parked")
@@ -315,6 +361,7 @@ despawnQueued?();check(!despawnExit && gone.renderer!.pendingExitPlacement==nil,
 check(gone.renderer!.vehicleCoupling!.removed==["parked","old-car"] && gone.renderer!.vehicleCoupling!.owner==nil,"owned deletion leaves a coupling claim")
 check(gone.currentVehicle==nil && !gone.renderer!.driving && gone.renderer!.currentVehicleID==nil,"despawn retained local ownership")
 check(gone.renderer!.groundVehicle!.exits==1 && !gone.renderer!.groundVehicle!.active,"despawn retained owned body")
+check(gone.renderer!.exitQueries==0,"Despawn queried a removed vehicle")
 check(gone.renderer!.camera==beforeGone && gone.renderer!.actorHeading==Float(1.2),"despawn manufactured exit displacement or stale actor facing")
 check(gone.renderer!.pendingVehicleExit==nil && gone.renderer!.ownRiderPlayback==nil,"despawn retained delayed rider task")
 check(gone.renderer!.remotePlayers==[1] && gone.renderer!.projectileRows==[1] && gone.renderer!.hasParachute,"one despawn cleared unrelated live world")
@@ -329,6 +376,7 @@ NativeGameplayIdleTimer.shared.claim(replacement.idleOwner,active:true)
 game.stopGame()
 check(systemIdleDisabled && game.gameStopped,"old controller's repeated shutdown released the replacement game's display ownership")
 replacement.stopGame()
+check(replacement.hostedScenery!.cancellations==1 && replacement.renderer!.hostedSceneryClears==1,"shutdown retained independent server scenery")
 check(!systemIdleDisabled && replacement.gameStopped,"replacement shutdown lost the original display policy")
 let lifecycle=Game()
 NativeGameplayIdleTimer.shared.claim(lifecycle.idleOwner,active:true)
@@ -362,6 +410,16 @@ for role in ["driver","passenger","foot"] {
  check(placing.network.passengerExitWrites==0 && placing.network.stops==0 && placing.radio.stops==1,"Strict TP manufactured a passenger exit or disconnected the server")
  check(placing.previousAudioPosition==nil && placing.controlResets==1,"Strict TP retained old motion/input history")
  check(placing.audio.reloadCancels==1,"Strict TP retained queued reload audio")
+}
+for passenger in [false,true] {
+ let game=Game();game.network.legacy=NativeSAMPWorldConnection();game.installPlacementCallback()
+ let world=game.renderer!;world.driving=true;world.passengerSeat=passenger ? 1:nil
+ world.groundVehicle!.active=true
+ let target=SIMD3<Float>(45,12,16)
+ game.network.onTeleport?(target,0.5)
+ check(game.currentVehicle==nil && !world.driving && world.passengerSeat==nil,"Stock position retained occupied seat")
+ check(!world.groundVehicle!.active && world.camera==target && world.heading==0.5,"Stock position moved the vehicle or shifted the destination")
+ check(!game.drivingControls && game.radio.stops==1 && game.network.passengerExitWrites==0,"Stock position retained controls or announced a voluntary exit")
 }
 let legacyPlacement=Game();legacyPlacement.installPlacementCallback();legacyPlacement.network.onTeleport?(SIMD3(4,5,6),nil)
 check(legacyPlacement.network.passengerExitWrites==1 && legacyPlacement.renderer!.camera==SIMD3(4,5,6),"Unnegotiated passenger correction policy changed")

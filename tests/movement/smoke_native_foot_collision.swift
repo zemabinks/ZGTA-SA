@@ -1,5 +1,50 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 @main enum FootCollisionWitness {
+ static func checkKnockRecovery(root: URL) throws {
+    let recoveries = Set(["ped/getup", "ped/getup_front"])
+    for moving in [false, true] {
+       for hz in [30, 60, 120] {
+          let task = try ClimbRuntimeHarness(root: root, top: 0.1, depth: 2)
+          task.footLaunchRemaining = nil
+          task.usesClassicPlayerMovement = true
+          let world = task.world
+          let controller = task.character!
+          let animator = task.footAnimator!
+          controller.reset(feet: SIMD3(50, 0, 0.02), grounded: true)
+          let position = SIMD3<Float>(50, 1.65, 0)
+          let body = moving ? world.addBody(kind: .kinematicPosition, position: position) : nil
+          let obstruction = world.addBox(halfExtents: SIMD3(0.7, 0.2, 0.7), body: body,
+                                         position: body == nil ? position : .zero)!
+          world.setColliderGroups(obstruction, collision: 0x0087ffff, solver: 0xffffffff)
+          if moving { controller.otherColliders = [obstruction] }
+          world.step()
+          precondition(!controller.hasStandingClearance(feet: controller.state.feet))
+          precondition(animator.knock("koSkidBack"))
+          let delta = 1.0 / Double(hz)
+          for frame in 0..<(hz * 3) {
+             task.frame(delta, forward: 1)
+             let recovering = task.footAnimationFrame?.blends.contains { recoveries.contains($0.clip) } ?? false
+             precondition(!recovering, "Get-up started under obstruction at \(hz) Hz, frame \(frame), moving \(moving), feet \(controller.state.feet)")
+          }
+          precondition(controller.state.grounded && animator.floored && animator.awaitingKnockRecovery)
+          let resting = task.footAnimationFrame?.blends.first { $0.clip == "ped/ko_skid_back" }
+          precondition(resting?.time == task.skeletalLibrary?.duration(of: "ped/ko_skid_back"),
+                       "The obstructed player lost the terminal knockdown pose")
+          if let body {
+             world.setNextKinematicPose(body, position: position + SIMD3(4, 0, 0))
+          } else {
+             world.removeCollider(obstruction)
+          }
+          world.step()
+          precondition(controller.hasStandingClearance(feet: controller.state.feet))
+          for _ in 0..<4 { task.frame(delta) }
+          precondition(task.footAnimationFrame?.blends.contains { $0.clip == "ped/getup_front" } == true,
+                       "The player did not start the matched recovery as soon as the obstruction cleared")
+       }
+    }
+    print("PASS standing clearance under fixed geometry and a moving body, downed pose, and immediate recovery at 30/60/120 Hz")
+ }
+
  static func main() throws {
     let root=URL(fileURLWithPath:CommandLine.arguments[1]),output=URL(fileURLWithPath:CommandLine.arguments[2])
     var rows=[[String:Any]](),differences=0
@@ -49,6 +94,7 @@
     }
     try JSONSerialization.data(withJSONObject:["status":differences>0 ? "ACTUAL_LATENT_ORDINARY_FALL_MOMENTUM":"PASS","cases":rows,"differences":differences,"scope":"Original CLP and actual Renderer foot method/controller/Rapier. Ordinary held walking off an authored fixed platform, wall contact, input release, then authored barrier removal. Initial placement only; no seeded velocity, jump, post-setup actor mutation, normal-App, retail, socket or physical-device claim."],options:[.prettyPrinted,.sortedKeys]).write(to:output)
     precondition(differences==0,"Airborne foot retained blocked wall momentum")
+    try checkKnockRecovery(root: root)
     print("PASS \(rows.count) actual ordinary walkoff/wall contexts")
  }
 }

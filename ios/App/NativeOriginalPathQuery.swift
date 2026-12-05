@@ -351,9 +351,10 @@ struct NativeOriginalPathGraph: Sendable {
         }
     }
 
-    func vehicleLinks(near point: SIMD3<Double>) -> [VehicleLink] {
-        guard (-3100...3100).contains(point.x), (-3100...3100).contains(point.y), point.z.isFinite else { return [] }
-        let minimum = 30.0, maximum = 78.0
+    func vehicleLinks(near point: SIMD3<Double>, range: ClosedRange<Double> = 30...78) -> [VehicleLink] {
+        guard (-3100...3100).contains(point.x), (-3100...3100).contains(point.y), point.z.isFinite,
+              range.lowerBound >= 0, (0...100).contains(range.upperBound) else { return [] }
+        let maximum = range.upperBound
         func tile(_ value: Double) -> Int { min(7, max(0, Int(floor((value + 3000) / 750)))) }
         var candidates: [(Double, VehicleLink)] = []
         for y in tile(point.y - maximum)...tile(point.y + maximum) {
@@ -365,7 +366,7 @@ struct NativeOriginalPathGraph: Sendable {
                     for link in vehicleLinks(from: node.address) {
                         let middle = (link.start + link.end) * 0.5
                         let distance = hypot(middle.x - point.x, middle.y - point.y)
-                        if (minimum...maximum).contains(distance) { candidates.append((distance, link)) }
+                        if range.contains(distance) { candidates.append((distance, link)) }
                     }
                 }
             }
@@ -486,7 +487,8 @@ struct NativeOriginalPathGraph: Sendable {
     // clip the query to the loaded areas.
     func route(from start: Address, to goal: Address, kind: Area.Kind,
                maximumExpandedNodes: Int = 4096, maximumReturnedNodes: Int = 2048,
-               withinLoadedAreas: Bool = false) throws -> Route? {
+               withinLoadedAreas: Bool = false,
+               canFollow: (Area.Node, Area.Node) -> Bool = { _, _ in true }) throws -> Route? {
         guard (1...50_000).contains(maximumExpandedNodes), (1...50_000).contains(maximumReturnedNodes) else {
             throw NativeOriginalPathFailure.queryBudget
         }
@@ -511,7 +513,7 @@ struct NativeOriginalPathGraph: Sendable {
             let current = try node(item.address)
             for edge in try resolvedLinks(from: item.address, withinLoadedAreas: withinLoadedAreas) {
                 let cost = item.cost + max(0.001, Self.distance(current.position, edge.target.position))
-                if cost >= costs[edge.target.address, default: .infinity] { continue }
+                guard cost < costs[edge.target.address, default: .infinity], canFollow(current, edge.target) else { continue }
                 costs[edge.target.address] = cost; previous[edge.target.address] = item.address
                 heap.push(.init(priority: cost + Self.distance(edge.target.position, target.position), cost: cost, address: edge.target.address))
             }

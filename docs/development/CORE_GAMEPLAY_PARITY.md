@@ -1,5 +1,338 @@
 ## Standalone acceptance and retail comparison
 
+### Landing at vehicle edges
+
+When a jump ends on the rounded edge of a vehicle, the character controller's
+walkable ground contact can identify the chassis even when the narrow tread
+rays miss. The native rider now follows that exact tracked chassis. The
+character controller keeps querying the collider until the tread rays find a
+surface or the rider leaves. Jumping away clears the support sent to peers.
+
+A native Rapier test reproduced the missing attachment after a jump from the
+street onto the Banshee. The updated test lands on the Banshee, Infernus and
+Bullet, carries the rider through a turn and clears the attachment on takeoff.
+The test uses the game's character controller and local vehicle geometry.
+An independent run on iPhone 12 Pro build 539 used ordinary inputs to jump
+from the street onto the Infernus. The browser driver turned 52° and traveled
+18 metres while the native rider stayed attached, then the rider jumped back
+to the street. Build 540 repeated normal jumping, riding and release on a
+Banshee during a 52° turn over 16 metres. The native regression also walks off
+the Banshee and settles on the road at 15, 30, 60 and 120 Hz. The exact rounded
+edge contact is verified by the physics test. The phone run covers the broader
+Banshee interaction. Direct retail comparison remains open.
+
+### Vehicle alarms
+
+Legacy vehicle alarm updates now reach the native horn and lamps. The horn
+waits through the first half of a 750 ms counter interval. Lamp flashing uses
+the separate 256 ms timer bit. The sound uses the model's installed horn and
+spatial position, including when its engine is off. Alarm-off, stream removal,
+wrecking and an active emergency siren release the alarm voice.
+
+The host regression exercises the actual audio consumer with an inert output
+and authored sound routes. It covers timing boundaries, frame rates, voice
+selection and cleanup. The iPhone SDK build passed and build 541 was installed
+in place with its existing app data preserved. Actual server acceptance,
+audible output and retail timing comparison remain open.
+The current source also clears alarm owners and horn timing on a full audio
+stop. The actual reload/audio lifecycle regression verifies suspend, stop and
+resume with the real alarm controller. This follow-up awaits the next device
+SDK and hardware batch; it is not part of installed build 541.
+[Community PC horn reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Audio/Entities/AEVehicleAudioEntity.cpp),
+[community PC vehicle lamp reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Entity/Vehicle/Vehicle.cpp).
+
+### Definitive Edition title reference
+
+The retail mobile title screen and ZGTA:SA were captured on the same iPhone
+12 Pro. ZGTA:SA used the owner's locally installed menu textures and font.
+The first native button was about 39 pixels too high in the 950 × 439
+comparison images. The native layout now positions captions independently of
+touch boundaries. VoiceOver, Switch Control and accessibility text sizes use
+wider vertical spacing. Layout tests cover six landscape iPhones, an iPad and
+the reference canvas. In new captures from the same iPhone, the three row
+centres were within two vertical pixels of the retail title at 950 × 439.
+The Game and Options caption widths were within two pixels. Multiplayer has
+a wider highlight to fit its longer caption. On the phone, Multiplayer opened
+the connection screen, Game opened Play Offline, and Options showed the
+resolution and frame-rate settings. Back returned to the title.
+
+### Free-roam pickup visibility and rotation
+
+The original PC disc supplies a draw distance for each installed pickup model.
+On the owned installation, 8 models specify 30 metres, 24 specify 50 metres,
+and 4 specify 100 metres. **Update Original Gameplay Files** adds these values
+to an existing installation. Older receipts retain the previous visibility
+range until updated. On iPhone 12 Pro, selecting the original disc through Files
+updated all 36 ranges. A cold offline launch then rendered 778 resident
+models and 1,158 placements with 144 collision bodies and 333 audio samples.
+
+The native renderer uses the installed distance and a 100-metre horizontal
+limit. Pickup rotation follows a 2.048-second game-time cycle. Offline pause
+holds the rotation. These behaviors use the public PC gameplay references for
+[pickup visibility](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Pickup.cpp)
+and [pickup effects](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Pickups.cpp).
+A Mac Metal test rendered the original pistol, minigun, health and armour models
+just inside their respective limits and cleared them just outside. The test
+used a magnified view to distinguish small models from the background.
+Original collision-based pickup scaling and direct retail camera comparisons
+remain open.
+
+### Vehicle names
+
+The original PC vehicle definitions supply a text key separately from each
+model's filename. The native installer resolves that key from the English GXT
+table and saves the names with the vehicle catalog. The HUD uses the saved name
+when the vehicle is loaded. Existing catalogs can add names through **Update
+Original Gameplay Files**. The update checks the original IDE against the
+installed checksum before accepting the text.
+
+The owned PC files contained display names for 203 of 212 vehicle rows. Model
+400 resolves to Landstalker. The other nine retain their existing fallback.
+
+A partial installation on the Mac recovered all 203 names while another optional
+resource was unavailable. Repeating the update kept the existing manifest and
+world payload. A separate process loaded the Landstalker from that installation
+with the disc offline. On an iPhone 12 Pro, updating the same installation
+through Files and reopening the app loaded the original world without the
+Mac asset server. The HUD displayed “Landstalker” when the phone joined
+the owned open.mp server with the 0.3.DL profile and boarded model 400.
+
+### Night vehicle lighting
+
+Installed vehicles shade their paint and trim with the current time of day
+and model normals. Lit lenses keep their own emitted colour. Working front
+lamps project onto the installed street from the original lens positions.
+The renderer gives nearby vehicles priority. A forward world collision
+clips the beam behind the hit plane and leaves the hit surface lit. Installed
+vehicles receive light from other vehicles' lamps.
+
+Metal readback verifies the lower ambient light, forward projection, range
+cutoff and lights-off behavior. Build 533 repeated the comparison on the
+iPhone 12 Pro with the browser driving the same stationary Infernus. At
+02:00 the sampled blue paint had 26% of its noon image brightness. Switching
+the browser headlights on raised the sampled patch of road by 40%. The
+patch returned to its original image brightness when the lights switched
+off again.
+
+The Metal regression moves a lit headlight closer to a wall and then points
+it away. It verifies that the wall receives the beam while lit, geometry
+behind it stays dark, and the original wall darkens when the lamp turns.
+Wall occlusion uses one collision plane per lamp. Build 534 repeated the
+stationary comparison on the iPhone 12 Pro, then rendered the headlight
+footprint through a 36-degree turn at 71 km/h with the browser driving.
+
+On the installed map, the driver's lights default to automatic outdoors
+while the engine runs. They turn on in darkness or sufficiently wet weather.
+The existing Lights button overrides that choice for the current drive.
+
+Headlights now reflect the original surface texture independently of baked
+night shading. Their downward aim and strength on upward-facing surfaces
+produce a clearer pool on the road. Metal readback exercises two headlights
+at vehicle height on asphalt with two levels of baked shading. It also checks
+that turning a beam away, switching it off and obscuring it with a wall leave
+the corresponding test surface dark.
+
+### Character lighting
+
+Characters on the installed map use the current time of day and posed
+surface normals for ambient and directional light. The Metal character and
+world shaders share the same headlight projection, collision mask and fog.
+This applies to installed characters and compatible skinned replacements.
+The skinned Metal regression covers a headlight on the posed mesh, a wall
+blocking the beam, alpha preservation and an isolated preview after a lit
+draw. Build 536 on iPhone 12 Pro rendered the same browser player at 02:00
+and noon. The sampled shirt patch at 02:00 was about one third as bright
+as it was at noon. With the player standing in front of the parked Infernus
+at 02:00, the sampled lower-leg patch tripled in brightness with the lamps
+on and returned to its prior level when they switched off.
+
+### Getting out of vehicles
+
+An ordinary server-requested dismount now passes the completed rider's foot
+position through the vehicle clearance check and keeps the final actor facing
+when returning control to the player. A forceful task clear uses the immediate
+door placement. Native collision tests exercise drivers and passengers with an
+independent camera heading, blocked doors and unloaded geometry. On the
+physical iPhone with a second client on the owned open.mp server, a 0.3.7
+passenger remained seated for 1.65 seconds after the ordinary removal. The
+first on-foot update followed 47 interim passenger updates. The character kept
+the clip's outward facing, about 90° from the camera. Under 0.3.DL, the
+ordinary exit took 1.65 seconds and the immediate driver removal took 26 ms.
+The second client saw the released player on foot. A separate 0.3.DL check
+preserved an
+authored Z of 26 on its first on-foot update (25.994), then fell to the street.
+The ground-finding variant sent the ground-level network position (14.067).
+
+The installed client advances the rider even when Metal skips drawing the
+character. A dismount with no exit clip, such as the tested boat, now captures
+the preceding seated pose before blending to standing. A Mac comparison replayed
+4,447 archived browser updates using the original character rig and clips.
+At the browser's first standing frame, all eight cases matched within 0.054 mm
+and had the same heading at the precision measured. Cases included both sides
+of a taxi, a rear passenger, a truck, a boat, a motorcycle, a bicycle and a jet.
+
+The truck first stood two updates earlier in the native client. Across all
+boarding and exit sequences, nine sampled states differed by one or two updates.
+Original PC timing and physical iPhone foot placement still need comparison.
+
+## Original swimming audio
+
+Installed offline and stock multiplayer sessions use the local collision-bank
+wake loop for breaststroke and crawl. The wake follows its swimmer and fades
+after strokes stop. Diving plays a complete swim-bank clip using a separate
+sample sequence for each swimmer. A late observation of an ongoing dive stays
+quiet. Tests mixed the wake and five splash clips from a compatible original PC
+installation. Audible iPhone comparison, crawl limb splashes and an original
+retail timing comparison remain open.
+
+
+The Definitive Edition reference opened on an iPhone 12 Pro, responded to
+Game and Start, played the opening cinematic and reached the starting alley
+with CJ, the BMX, minimap and touch controls visible. Holding the touch stick
+moved CJ along the alley. Releasing it stopped him beside the BMX, where the
+bike control seated him and opened the steering tutorial. Matching PC walking
+distances and bicycle handling still need a timed comparison.
+
+On the iPhone 12 Pro in native offline play, a horizontal camera orbit turned
+the view by 2.295 radians while the pedestrian stayed in place and kept his
+heading. Left-stick input then moved the player 6.09 metres. Releasing it
+stopped horizontal travel.
+
+A downward drag covering 8.4% of the same phone's screen height took the native
+camera from looking up to nearly overhead. In Definitive Edition the camera
+settled behind CJ under the same gesture. Ordinary on-foot touch pitch now
+uses the distance the finger moves. On build 451, the same iPhone gesture
+changed pitch from 45.0° to 14.8°. Pitch, standing position and facing then
+held steady through release. ZGTA:SA rendered this test from the installed
+ISO resources offline.
+
+A horizontal drag of 6% of the screen width rotated the Definitive Edition
+minimap's north marker about 41° on the same phone. The marker stayed in
+place while the finger was held. Build 451 kept orbiting during the hold.
+Normal on-foot touch now uses displacement on both axes, with horizontal
+sensitivity based on that measured turn. The two games used different scenes.
+Other sensitivities, aiming modes, camera limits and original PC follow-camera
+timing still need direct comparison.
+
+The native installer reads original PC particle definitions and both texture dictionaries
+from the selected disc. The saved world includes their checksum. Existing installations
+can add them through **Update Original Gameplay Files**. The Metal renderer binds the
+installed images and definitions when a local world opens. Jetpack exhaust follows
+both animated nozzles of the installed model.
+
+A host test reopened the 1,674,340-byte original effect pack from disk, restored 82
+systems and 161 emitters, and drew a textured particle through the game's Metal shader.
+All 36 source images retain their dimensions and decoded pixel bytes. The host test
+exercised the game shader. Retail visual timing, animated texture
+slots, per-curve loops, emitter matrices, culling and play modes still need verification
+or implementation. The texture preparer currently accepts a single source mip level.
+
+A separate host integration test updated an isolated copy of an earlier world
+from the original ISO. A second process reopened it with the ISO unavailable.
+All three stored effects files matched the PC resources byte for byte. All 739
+earlier animation clips, 14 aliases, 33 held models and unrelated world data
+survived the update. A disc missing the optional effect files can still update
+the other gameplay resources. Repeating that selection preserves the saved
+receipt. Supplying the complete original ISO restored the same manifest and
+resource bytes as the uninterrupted update.
+
+On iPhone 12 Pro build 431, selecting the original ISO in Files updated the
+isolated installation. Play opened an offline world with 778 models, 1,158
+placements, 144 collision bodies and 333 audio samples. After terminating the
+app, Play Offline reopened the same world. The effects pack read back from
+the phone matched all 1,674,340 bytes of the PC-derived pack.
+
+On iPhone 12 Pro, a held flamethrower drew black rectangles in both legacy
+profiles. The smoke and an opaque boat wake occupy adjacent texture-array
+layers. The particle shader now sends the layer and sheet to the fragment
+stage as flat integers. A same-phone comparison changed only that shader.
+Four captures in the same 0.3.7 street scene showed soft smoke and flame.
+A Metal regression uses a green masked sprite alongside an opaque magenta
+sprite and checks the boundary at seven camera depths.
+
+Local flame, spray and foam particles now start at the beginning of their
+emission curve when the player presses fire. Holding the trigger advances the
+curve up to one second. A release resets it. For remote actors, the native client
+uses the browser's pending shot counts to refresh a 350 ms window, emits from
+the posed muzzle when available and positions the loop sound at the actor.
+Archived client replay and focused Swift tests cover the timing, clock resets,
+independent sound sources and weapon switches. In-game verification with two
+rendered clients and comparison against PC retail gameplay remain open.
+
+Offline and classic multiplayer swimming now spend the last breath before the
+first drowning hit. Subsequent hits use the current underwater stroke weight
+and speed. The fixed foot simulation quantizes the raw hit before applying the
+ordinary player damage scale. Tests cover glide, fading and full strokes,
+surfacing and revival. At 15, 30, 50, 60 and 120 display frames per second,
+the same number of fixed steps produced the same total injury. The archived
+browser profile retained its existing drowning rate. Character-specific lung
+capacity and matched retail health measurements remain open.
+[PC breath task](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Entity/Ped/PlayerPed.cpp#L720)
+and [player damage response](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/PedDamageResponseCalculator.cpp#L40).
+
+Classic swimming now takes surface depth from the current breaststroke and
+crawl animation weights. The target depth of the character origin is 0.55 m while treading,
+0.40 m at full breaststroke and 0.20 m at full crawl. The upward
+and downward target-speed limits scale with the simulation time step. Tests
+cover overlapping fades, a swimmer at equilibrium, and both directions at
+30, 50, 60 and 120 simulation steps per second. Matching these transitions
+to a timed retail swim remains open.
+[PC swimming resistance](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimpleSwim.cpp#L442)
+
+In the original-movement profiles, a front-crawl swimmer samples water one metre
+ahead and behind. The body pitches with the slope, holds its angle when a probe
+leaves the water, and settles as the swimmer slows. Tests cover four headings and
+four simulation rates. Treading produces attached rings from the installed PC
+effect. Breaststroke and crawl leave a wake at each stroke simulation step.
+Both effects rendered with original textures on Mac Metal. A matched iPhone
+swim and PC retail recording are still needed.
+[PC crawl control](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimpleSwim.cpp#L894)
+and [swimmer effects](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimpleSwim.cpp#L585).
+
+On-foot sync carries all seven swim animations and the swimmer's body angle
+through both SA-MP profiles. In a live test on an owned open.mp server, a
+second native client received every stroke, dive, glide and exit, then saw the
+animation clear on land. The receiver also recognizes the PED group's fallback
+tread. The remote pose test checks the first frame of each association and the
+transition back to land. The two-client test used controlled poses. A matched
+retail recording and a second device rendering the swimmer in the world remain
+open. [open.mp animation indices](https://open.mp/docs/scripting/resources/animations)
+
+Starting a dive in either original-movement profile now plays the installed
+large water splash once. The effect begins at water height, 0.4 m ahead of
+the swimmer, within 25 m of the camera. The swim tests cover the transition,
+direction and distance boundary. The installed effect lit 54 pixels in an
+isolated host Metal draw. A matched on-device dive remains open.
+[PC swim effects](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimpleSwim.cpp)
+and [PC splash selection](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Fx/Fx.cpp).
+
+The next original-resource compatibility batch admits the actual flamethrower,
+spray-can and extinguisher DFF/TXD pairs, original table fire types and animation
+associations. The existing on-device update transaction adds these held models
+and the spray-can IFP block without rebuilding the world. The native converter
+and runtime sampler accept all 49 activity groups: 741 clips, with every prior
+739 clip record unchanged. Original-table/animation and legacy inventory host
+tests pass for all 17 firearm/stream families. Continuous firing follows the
+original weapon flag; flame/foam use their original animation markers, and the
+spray-can retains its crouch exception without an invented crouch/reload clip.
+This is resource/profile compatibility, not complete retail stream simulation:
+native app update/reopen acceptance, moving area-effect contacts, burning,
+extinguishing, tagging and rendered-peer stream effects remain to be verified
+or implemented. The [original weapon flags and animation task](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimpleUseGun.cpp)
+are the source-level reference; no original code or assets are bundled.
+
+A followup reproduces reserve fuel staying unusable after the loaded stream clip
+empties. Native offline/legacy inventory now starts the existing deferred refill
+at exhaustion and suppresses manual reload for these tools. Its delay comes from
+the retained `weapon.dat` percent rows and original flag precedence, independently
+of firing-loop or animation duration. The actual original stream rows select
+400 ms. Focused gates pass 98 authored and 1,067 original-table inventory checks,
+plus 1,020 original-table/animation/audio controls. Browser and independent-server
+reload policies retain their existing paths. This change needs no new asset
+import; SDK and physical acceptance remain separate from these host results.
+The [original reload-state reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/WeaponInfo.cpp)
+also distinguishes this timer from animation association timing.
+
 Build 423 on iPhone 12 Pro passes focused heavy-weapon jump, crouch, weapon-change
 and secondary-strike controls against both owned protocol profiles. The positive
 unarmed jump is confirmed by native airborne frames and the separate headless
@@ -29,8 +362,52 @@ original motorcycle/quad passenger poses, van front/rear and coach restrictions,
 selected passenger weapon, held/released analog input and normal exit. Existing
 739 clips were reused; 542 resource/save entries and four preference hashes were
 preserved during the same-identity update. The separate peer remains headless.
-Local drive-by input, dedicated aim camera, shot contacts, windows/IK and matched
-retail timing remain incomplete.
+Offline car drivers can aim left or right with the contextual touch buttons,
+Q/E, or the controller shoulders. The trigger uses touch, Ctrl/Alt, mouse,
+or controller B. The driver needs an equipped supported SMG and control
+of an upright car. The seated animation supplies the firing marker and
+the hand position for the muzzle. Offline ammunition, reload and damage
+use the same inventory and hit resolver as foot combat. The shot query
+excludes the firing chassis and still checks walls and other entities.
+Host tests cover aim direction, cadence on the installed animation data,
+and wall cover. The remote passenger pose and its separate shot authority
+passed the existing host regression. On iPhone 12 Pro, build 523 fired
+through both side views using touch, fired while accelerating at 4.25 m/s,
+reloaded from reserve, and returned to foot through the regular vehicle exit.
+Online local firing, local passenger
+input, vehicle window interaction and direct retail comparisons remain open.
+
+[Rockstar vehicle control reference](https://media.rockstargames.com/rockstargames-newsite/img/manuals/en_us/GTA_SA_PS3_MANUAL_ENG.pdf#page=5)
+
+Offline firearm hits now update parked cars and live road traffic. A wheel
+hit punctures that tyre, and a hull hit reduces vehicle health. Each struck
+tyre in a shotgun blast is tracked separately. The shot uses the rendered
+vehicle geometry, with nearby static walls and unresolved traffic still
+blocking fire. A hit on moving traffic transfers the current road vehicle
+to the physics solver with its speed and route. Host tests verified the
+damaged state at boarding, the original ignition owner through the fire
+timer, and single-body ownership after an accepted road transfer.
+On iPhone 12 Pro, build 525 reduced a parked stock Infernus from 1,000 to
+875 health with normal touch gunfire. The same vehicle retained 875 health
+after boarding. Live server damage continues through the server.
+
+[Vehicle bullet impact reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Weapon.cpp)
+
+Offline gunfire can also hit the seated driver of resident road traffic. The
+posed body and vehicle mesh are evaluated together, with opaque metal
+shielding the driver. Chassis, tyre and driver damage remain separate for
+mixed pellet hits. Incapacitated drivers lose driving control while their
+physical cars retain momentum. Wounded civilians can brake, use a clear
+seat-side exit and flee with their remaining health. A hit on a seated officer
+reports the offence through the offline wanted system. Host checks covered
+opaque and transparent surfaces, current actor identity, the Rapier handoff
+and health carried into the pedestrian simulation.
+On iPhone 12 Pro, a normal scoped shot in build 527 hit a seated civilian
+through the windshield after an earlier chassis hit. The same vehicle kept
+its 852 chassis health while the driver went from 100 health to zero. This
+phone run exercised a stopped road vehicle. The moving handoff and a wounded
+driver's retreat have host coverage. Direct retail timing and an on-device
+moving-driver hit remain open.
 
 A subsequent physical build-425 control trial reproduced crouching surviving a
 Sprint request. The original PlayerControlDucked task clears duck on that input,
@@ -387,19 +764,21 @@ ISO base immutable. A verified result applies to the named scenario and platform
 | Boat and aircraft cameras | The installed game previously fell back to a fixed exterior camera in cockpit and bumper views. The native camera now uses the original model’s seat or bounds and follows body pitch and roll. Tests cover 10 original boats, six planes and four helicopters, including the passenger seat and the boat cockpit height correction. [PC camera behavior](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Cam.cpp#L642-L768) | The three exterior views now follow ten original planes and helicopters. Across 13,500 moving frames their tested eye and target positions matched the hosted camera calibration. On iPhone 12 Pro build 392 the Dodo showed its dashboard from the pilot seat and its nose view cleared the dashboard. Near, middle and far now work for ten original boats. With those boats and six original cars and bikes, 21,600 host frames followed PC 1.0 US calibration read from the owner’s executable. Motion was scripted in that host comparison. On iPhone build 395 the original Dinghy showed distinct near, middle and far views at the same dock, plus eye and bumper views. The cinematic view uses multiplayer fly-by placement. Compare on-water motion and cinematic direction with live retail gameplay. |
 | Stock vehicle component damage | Streamed vehicles and server damage/repair updates feed the existing native panel, door, lamp and tyre state. The active driver also receives server health and appearance observations. Native component changes are reported through the standard damage RPC with unchanged mask details preserved. Two native clients on the private open.mp server verified server and driver damage/repair on both protocol profiles for trucks and tow trucks. | On iPhone 12 Pro build 402, the original Infernus visibly changed its panels and doors and returned to the repaired appearance on both open.mp protocol profiles. These runs used one rendered phone and two native transport peers. Active-driver damage physics and a matched retail comparison remain open. The legacy protocol combines rear-lamp damage and tyre states, and the native component representation does not distinguish every stock panel state. Preserve those distinctions whenever the corresponding native part is unchanged. |
 | Stock server vehicle controls | RPC24 now validates all 16 signed parameter bytes before applying an update. Lights, locks and the six original door/bonnet/boot controls reach the native vehicle owner. Focused decoder and literal-renderer tests cover partial packets, invalid states, stream reuse, all three drawing owners and hinge bounds. Both profiles on the owned open.mp server delivered parameter changes and rejected player entry while locked, then allowed it after unlocking. | Both SDKs passed. On iPhone12Pro build403, both protocol profiles displayed the original Infernus door/bonnet changes, rejected a locked touch entry, then admitted normal passenger boarding and exit after unlocking. Server logs independently recorded passenger state and return to foot. Engine, alarm, objective, siren override and window actuation are not complete; retaining their protocol state does not establish those behaviors. Matched stock-client behavior for unspecified states and door dynamics remains open. |
-| Stock vehicle roof riders | Both native protocol profiles relayed roof attachment, a translated and tilted vehicle, and release into the jump animation through the private open.mp room. The original pedestrian stayed planted on the original truck roof in the native Simulator captures while the truck moved sideways. Incoming offsets use stock world axes, and outgoing updates convert native feet to the network model root. Stationary carried players keep their idle pose. Vehicle removal clears the attachment before an ID can be reused. | Physical iPhone and original PC comparisons remain open. Stock object surfing and relative movement direction while walking on a turning vehicle require further work. |
+| Stock vehicle roof riders | Both native protocol profiles relayed roof attachment, a translated and tilted vehicle, and release into the jump animation through the private open.mp room. The original pedestrian stayed planted on the original truck roof in the native Simulator captures while the truck moved sideways. A native regression separates the visible car from its predicted collision body and verifies that the remote rider follows the visible car. Independent sessions rotate a vehicle-local offset with the car, while legacy sessions add their world-axis offset to its visible origin. Stationary carried players keep their idle pose. Vehicle removal clears the attachment before an ID can be reused. | Physical iPhone and original PC comparisons remain open. Relative movement direction while walking on a turning vehicle requires further work. |
+| Independent vehicle roof animation | Build 537 on iPhone 12 Pro showed a test rider stay on an Infernus as a browser driver turned it 57 degrees. The native animation now uses changes in the rider's vehicle-local position to control strafe and sprint pace. The host test covers a stationary rider, strafing on a turning car, duplicate updates and detaching. | Verify player-initiated rooftop movement and the revised poses on the device. |
+| Moving server platforms | On iPhone 12 Pro, an original ramp installed from the PC ISO rendered a remote rider through motion and release on the owned open.mp server with SA-MP 0.3.7 and 0.3.DL. The local iPhone player rode the ramp on 0.3.7 and cleared the attachment when jumping. Native physics regression covers the correct object ID across multi-body collision and removes the old attachment when the server reuses the ID. | Compare the local launch and landing animations with retail gameplay and verify more stock objects in a rendered match. |
 | Stock multiplayer driving | Two native peers in the private open.mp room exercised reverse motion, steering and horn release on both 0.3.7 and 0.3.DL, with an articulated truck and a tow truck. Driver sync supplies the steering command. The native renderer estimates the wheel and rider angle from elapsed time and the installed model’s steering lock. A police car on both profiles relayed siren alone, siren with horn, horn alone, and release. Decoder tests also cover signed motion on a slope, sideways sliding, and leaving the driver seat. | Reciprocal in-game wheel and rider appearance on two rendered clients and a matched PC retail comparison remain open. |
 | Mixed-version multiplayer seats | On an owned open.mp LAN server, the physical 0.3.7 driver and the 0.3.DL Simulator passenger each rendered the other's original character in the correct seat. A touch accelerator input moved both clients' car 38.415 m to the same final position. Both players exited through the vehicle control. | Repeat for other models, network conditions and server-specific content. |
 | Independent multiplayer vehicle exit | On the independent server an iPhone passenger rode 37.14 m with a browser driver and both exited on foot. Both screens showed the original driver and passenger. The host now retains the final parked position, orientation and vehicle condition if the driver disconnects before its first on-foot frame. The seat and vehicle-presence suites passed 197 checks. | In the reverse trip the iPhone driver travelled 30.75 m with the browser guest in the front passenger seat. Both screens showed the distinct occupants and normal exits. The Infernus remained parked. Delayed ground placement and disconnect between exit and the first on-foot update still need a two-screen run. |
 | Original browser world on iPhone | Build 387 joined play.samp.directory through its official Guest flow using installed original resources. A touch-stick gesture displaced the grounded player 4.529 m while the native client remained admitted. | Verify the same movement from a browser peer and exercise live vehicle, combat and mission transitions. |
-| Ambient population, police and wanted levels | Offline traffic uses the installed vehicle collision shapes. In a physics test, an original Infernus traveling at 17 m/s pushed a stationary pedestrian clear at 15, 30, 60 and 120 Hz. Original Infernus hull tests at 15, 60 and 120 Hz found that an airborne jetpack user continued moving into the vehicle after contact. Forwarding the moving contact to the flight controller reduced the residual closing speed to 0.06–0.11 m/s. | Verify this on a rendered street, then compare injury reactions, pursuits and arrests against retail. |
+| Ambient population, police and wanted levels | Offline traffic uses the installed vehicle collision shapes. In a physics test, an original Infernus traveling at 17 m/s pushed a stationary pedestrian clear at 15, 30, 60 and 120 Hz. Original Infernus hull tests at 15, 60 and 120 Hz found that an airborne jetpack user continued moving into the vehicle after contact. Forwarding the moving contact to the flight controller reduced the residual closing speed to 0.06–0.11 m/s. | Visible, living offline walkers have Rapier contact bodies near the player while on foot. Native tests confirm that movement stops at the body and resumes when the body is removed. The offline player vehicle checks its installed hull against pedestrian capsules at the fixed physics step. A contact uses the measured closing speed and selects the original front or back knockdown and matching recovery pose. Local tests cover separation, damage, death and recovery. Retail impact speeds, physical displacement and on-device driving still require comparison. Offline pedestrians who witness a nearby melee strike flee after the hit. Regression cases cover missed strikes, distance and intervening cover. Accepted melee in the independent multiplayer server uses the same witness conditions. Two loopback WebSocket clients received the resulting panic flag. Nearby offline pedestrians respond to a fired gun, turn onto installed routes away from the shot, and use their installed running clips. Parked and moving vehicle bodies can block the foot route. Native population tests cover hearing range, turning, blocked paths, expiry and recovery at 15, 30, 60 and 120 Hz. Injury reactions, pursuits and arrests still need retail comparison. |
 | Legacy multiplayer inventory and skills | Each Simulator profile passed the nine-stage sequence on owned open.mp with a separate network peer. Eleven touch-fired pistol shots reduced the HUD and server totals from 51 to 40. Independent local and peer skill changes selected one or two pistols per character while preserving the six loaded and 34 reserve rounds. Both runs also equipped the knife. | Verify the same skill sequence on iPhone and compare retail weapon behavior. |
-| Combat and damage | Partial. Installed original firearm and discrete melee resources, local marker delivery and saved inventory have scoped tests. Driving collisions, fall damage and recovery also have individual checks. | Verify retail weapon behavior, targeting, reactions, injury and death using matched situations; expand natural pickup coverage, chainsaw contact and special attacks. |
+| Combat and damage | Partial. Installed original firearm and discrete melee resources, local marker delivery and saved inventory have scoped tests. Explicit offline swaps preserve carried shotgun, SMG and rifle ammunition within the same slot. The native inventory regression checks the new clip, reserve and save reload. [PC weapon-slot reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Entity/Ped/Ped.cpp#L2376-L2413) Driving collisions, fall damage and recovery also have individual checks. | Verify retail weapon behavior, targeting, reactions, injury and death using matched situations; expand natural pickup coverage, chainsaw contact and special attacks. |
 | World pickups and vitals | Original weapon pickups and one original exterior armour pickup have normal Simulator acquisition/pause/cold tests; ordinary airborne armour collection also passes. Original health/armour models and bounded symbolic declarations are installed locally. | Finish original health placement sources, interior ownership, type-specific vehicle/swim rules, broader native pickup-audio acceptance and variable vitals maxima; compare retail behavior. |
 | Interiors and interactions | On iPhone 12 Pro, builds 387 and 388 restored CJ inside his house. Using the door returned him to the exterior. Original collision rejected a starter car at the porch and admitted it on nearby pavement in the host test. | The build 391 house-to-Infernus route is covered above. Shared interior interactions and progression remain open. |
 | Optional single-player: CJ activities | Purchases, exercise activities, body transformations and other optional services remain partial or missing. Existing resources are retained. | These are not blockers for essential gameplay or crossplay. |
 | Essential: standard multiplayer characters | The installed multiplayer NPC controller reads crossing and waiting variants from original model and voice metadata. With the original animation clips, the jogger and roller skater selected the 4-second crossing and separate waiting pose. Existing installations can refresh this metadata from the matching ISO without converting the models again. | The Game Files upgrade added six original sitting clips to an older world. The native NPC controller played entry, loop and exit for two skins. Verify those blends on a rendered client and extend coverage to other activities, proportions, combat, seats and collision. |
-| Native modifications and server resources | Shared decoders and selected server downloads exist. A native ZIP Mod Manager and general override profiles are missing. | See the [mod compatibility matrix](MOD_COMPATIBILITY.md); preserve original, personal, server and session ownership separately. |
+| Native modifications and server resources | The native ZIP Mod Library applies static scenery models, compatible vehicle DFFs, scenery and vehicle textures, and named COL replacements in offline play. Selected server downloads use their own verified resource stores. | Extend replacement formats and implement per-server profiles. See the [mod compatibility matrix](MOD_COMPATIBILITY.md). |
 | Clothing-store resources | Six original layouts and 17 paired exterior doors passed native conversion and cold-load checks. Complete Zip coverage includes 225 streamed placements. | Compare essential interior presentation; retain purchases and CJ outfit systems as optional work. |
 | Audio, environment and presentation | Installed radio, HUD, original loading media, weather tables and native sound effects have individual checks. | Verify availability during a fresh offline run and compare source timing, mixes and day/night transitions against retail. |
 
@@ -3228,3 +3607,525 @@ minigun rounds across all three connection policies. SA-MP/open.mp rendering was
 not repeated because Docker returned HTTP 500 and a bounded supported-API query
 timed out. Remote minigun audio, physical-device, retail phase/mix and two-rendered-
 client acceptance remain separate.
+
+## Offline pedestrian contact and recovery
+
+The offline native player car measures approach speed and strike direction on
+its Rapier chassis. An injured pedestrian slides along supported geometry and
+holds the end of the installed knockdown animation while standing space is
+blocked. Recovery blends from that pose, then the pedestrian returns to the
+path at the current gait speed. Shots against a downed actor use
+the same animated bone transforms as rendering.
+
+New offline pedestrians require standing clearance on an authored path.
+Walking and fleeing sweep that standing capsule against resident collision.
+The pedestrian's accepted displacement drives route progress, gait phase
+and closing speed. A blocked pedestrian stops and can resume when the space
+clears. Tests cover a partly accepted step and a blocked spawn, plus standing
+and downed sweeps against a Rapier wall with valid floor beyond it.
+
+Host tests cover swept wall and chassis clearance, missing floor, follow-up
+shots and recovery at 15, 30, 60 and 120 Hz. Installed ambient traffic uses
+the same physics clock during offline walking and ground-vehicle driving. If
+multiple chassis reach a pedestrian in one step, the strongest new impact
+chooses the response. Hosted traffic stays under server ownership.
+When the fixed samples miss a fast crossing, the probe sweeps the relative
+motion against the existing chassis shapes. Closing speed and knockdown
+direction use the measured contact normal, including after the vehicle's
+centre has passed the pedestrian. The host regression crosses a narrow box
+at 48 m/s with clear samples on both sides, then checks a near miss, a
+repositioned body and a continued separation. The sweep is bounded and
+approximates the motion between two poses, including when a chassis rotates.
+
+Closing speed includes pedestrian motion. A downed actor can fall from
+resident geometry to a verified lower floor, take landing damage, and find a
+path at the landing level. Recovery rechecks standing clearance while the
+actor gets up. Matched original PC motion and damage measurements, water
+landings, and multiplayer impact authority remain open.
+
+The installed classic player chooses the get-up clip whose opening root
+orientation is closest to the finished knockdown. In the owned installation,
+the previous front and rear selections differed by almost 180° at the clip
+boundary. The measured matches are within 2.5° for front, rear and both spin
+knockdowns. The production animation controller selects these clips in the
+owned-track regression at 30, 60 and 120 Hz. This check covers the transition
+in the animation controller. It does not measure rendered retail timing.
+
+The classic player waits for ground contact and standing clearance before
+starting the get-up clip. Its terminal knockdown pose continues while the
+space is blocked. Once it clears, the finished wait is carried forward.
+The [community get-up task reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskSimpleGetUp.cpp)
+describes the car-clearance check. The native implementation queries its own
+standing capsule against solid geometry and vehicles.
+
+Offline exterior traffic checks the local player through the same chassis
+contact path as civilians. A confirmed hit applies local health damage,
+selects the knockdown by contact direction, and transfers horizontal
+momentum to the foot motor. The host regression uses a real 6 m/s kinematic
+chassis and verifies the surviving and fatal cases, including recovery
+ownership and exclusion of hosted players and seated drivers. The damage
+curve is shared with this project's existing civilian response. Matched
+retail damage values and rendered hardware acceptance remain open. The
+damage cause uses the [documented vehicle identifier](https://open.mp/docs/scripting/resources/weaponids#vehicle).
+
+Offline drivers use pedestrian positions to set a braking target. A pedestrian
+who enters the lane inside the stopping distance can still meet the moving
+chassis. Stop lines, lane ends and queued vehicles retain their travel limits.
+The host regression checks an early stop, brake release and a late crossing
+at 15, 30, 60 and 120 Hz. The exact retail braking distance and rendered
+contact remain open. The [community traffic controller reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/CarCtrl.cpp#L3668-L3699)
+documents speed changes over time.
+
+## Offline projectiles
+
+The original resource update can add the held throwable and rocket models,
+their textures and their grenade and rocket animation groups. The installed
+weapon table selects the release marker and supplies ammunition capacity.
+Offline accepted shots launch into the native projectile simulation, render
+using the local models and play local blast sounds. A satchel pickup supplies
+the detonator, which triggers charges belonging to that player. World cover
+blocks radial player and pedestrian damage, and a nearby blast can affect the
+occupied vehicle through its existing damage and impulse controller.
+
+The supplied PC data contains six handheld projectile weapon definitions,
+the detonator, and both animation groups. Build 477 restored the missing clips
+through Files, reopened offline on an iPhone 12 Pro, and used normal touch
+controls to pick up and throw a grenade. The original throw clip played and
+20 rounds became 19. Host tests cover ammunition, solid cover, projectile
+fuses, and charge ownership. Blast falloff follows the existing
+browser-compatible values. [Community weapon reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Weapon.cpp)
+
+With the original wind-up clip installed, each new offline throw starts the
+0.20-second wind-up and releases a single projectile at the weapon table's
+normal release marker. Releasing the control stops the charge timer, which
+also stops at the release marker or the original 533 ms cap. The installed-clip
+regression covers four update rates and interruptions before release. Launch
+speed scales with held time using native tuning. Exact PC trajectories still
+require a retail comparison. [Community projectile throw task](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskSimpleThrowProjectile.cpp)
+
+Build 479 used the normal Fire control after picking up a grenade on an iPhone
+12 Pro. An 80 ms tap launched at 11.1 m/s and a 750 ms hold launched at 20.0 m/s.
+Each throw played the original release clip and consumed one grenade. Both runs
+used the previously installed original resources in an isolated offline save.
+
+Offline tear gas now causes coughing and exposure damage while a settled
+canister has a clear path to the player. A nearby flame can ignite a player
+on foot. The burn continues for five seconds after ignition and ends early
+when swimming. Local armour absorbs combat damage before health. Falling and
+drowning bypass it. Fractional armour survives saving and reopening, and
+older saves start with their stored whole-number armour. Exposure regressions
+cover 15, 30, 60 and 120 Hz, and a save round-trip verifies fractional armour.
+The gas volume follows existing tuning. [Community player fire task](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskSimplePlayerOnFire.cpp#L24-L37) [Community damage calculator](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/PedDamageResponseCalculator.cpp#L68-L148)
+
+Build 478 reopened offline on an iPhone 12 Pro. A normally collected grenade
+registered 64 points of blast damage, spending 10 armour before leaving the
+player at 46 health. In an isolated save with test inventory, the original
+tear gas played the coughing animation and consumed armour. The original
+Molotov produced a visible fire and registered its initial blast. Sustained
+burn damage is verified in the renderer regression. Physical sustained burn,
+vehicle fire behavior, and measured retail timings remain open.
+
+Offline ambient pedestrians now cough in tear gas and flee when nearby flame
+ignites them. Occluding geometry screens both effects. Fire travels with the
+pedestrian, causes ongoing damage and extinguishes on submersion. Death ends
+the active reaction and plays the installed collapse clip where available.
+The host regression covers the movement, damage and extinguishing transitions
+at 15, 30, 60 and 120 Hz. Physical rendering and retail timings still require
+comparison. [Community civilian fire task](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskComplexOnFire.cpp) [Community choking task](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskSimpleChoking.cpp)
+
+In offline play, an accepted flamethrower stream can ignite a civilian. An
+extinguisher puts out an actor's fire after enough direct exposure. Both use
+the active weapon's range and check intervening geometry. Host tests cover a
+miss, blocked and unavailable geometry, ignition, and sustained extinguishing
+at four update rates. Retail stream timing still requires comparison.
+
+Offline grenade, satchel and rocket blasts can now reach parked cars through the
+native blast solver. The parked body checks world cover, takes damage and can
+continue burning after the player moves away. Its final fire event produces one
+wreck and updates the car's condition in the offline session. The Rapier fixture
+checks chassis promotion, angular impulse, shielding, terminal damage and
+preservation of server-owned replicas. Offline pedestrian blast damage now
+uses the wanted ledger when the blast belongs to the player. A parked wreck
+keeps the initial ignition's owner through the secondary explosion. A witness
+must see both the player and impact before police record the player's position.
+Host tests cover unrelated blasts, cover, delayed civilian incidents, and
+separate officer injuries. An iPhone 12 Pro run confirmed build 517 installed
+and equipped a grenade. Build 518 verified an officer hit from an ordinary
+throw on the iPhone. The blast moved the offline wanted score from 0 to 180
+and raised wanted from zero to two stars. A player-owned Molotov flame or
+flamethrower stream now retains its source after the affected pedestrian
+moves away. An injury from the initial impact and the ensuing fire counts
+once for the same actor. Host tests verified fatal burn attribution and
+preserved unrelated fire ownership at four update rates. Build 520 reproduced
+an officer taking sustained damage from the Fire button and wanted rising
+from zero to two stars without any explosion. The regular save was restored.
+
+Wanted decay counts nearby living officers even while they are injured or
+burning. A nearby occupied police vehicle also pauses decay when visibility
+is blocked. Pursuit tracking still needs a sighting. The behavior reference
+checks police presence separately from sight. Host tests verified both cases.
+On iPhone 12 Pro, build 521 retained two stars for over 1.2 seconds with the
+same living, burning officer still within 18 metres. [Community wanted system research](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Wanted.cpp)
+
+Live higher wanted levels, direct retail comparison and moving traffic blast
+damage remain open.
+
+Offline grenades, tear gas, Molotovs and satchel charges draw the next item
+from reserve when the existing recovery timer finishes. Older saves with an
+empty hand and reserve ammunition restore a usable stack. Host checks verify
+one round per accepted throw, the delay between throws, finite reserves and
+preservation of rocket launcher reload behavior. Using only the Fire control
+on iPhone 12 Pro, build 519 threw two grenades in succession and moved reserve
+from two to one to zero, with the next grenade ready in hand each time.
+
+On an iPhone 12 Pro, a normal throw from isolated inventory turned the same
+original parked car from an undamaged kinematic body into a burning dynamic
+car and then a stationary wreck. A flamethrower run rendered an original
+civilian `woman_run` clip during ignition and sustained damage. In a separate
+run, two civilians rendered their coughing clips and lost health beside a
+settled canister. Each test reused the local ISO installation in offline play.
+
+An exposed offline traffic car can now leave its route and enter the same
+unattended physics solver at its traffic pose, linear velocity, yaw rate, and
+wheel phase. The transfer checks loaded chassis, cover, and the traffic
+identity and generation. An unsuccessful handoff discards the staged chassis
+and the traffic owner continues its route. Server replicas keep their previous
+ownership. Rapier tests cover successful and rejected handoffs, the retained
+motion, blast torque, and the first vehicle registry refresh. Matched retail
+explosion timing and driver reactions still require verification.
+
+Offline traffic now chooses a stable driver from the installed area and time
+population tables. The existing original pedestrian and seat rigs present the
+same driver when the car transfers to local physics. A damaged driver checks
+for a grounded, clear exit as the car slows. The original vehicle exit clips
+and door release play before the civilian population takes over that driver at
+the checked door position. A blocked or unloaded exit leaves the driver with
+the vehicle. The host fixtures verify weighted asset selection, floor and area
+constraints, retention of the skin and landing, and movement away in the
+civilian simulation. Vehicle-specific retail occupation choices and reaction
+timing remain open. [Community vehicle-on-fire event](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Events/EventVehicleOnFire.cpp)
+
+Build 484 rendered the same driver in the moving car, through a rocket-induced
+physics transfer, during the exit animation, and on foot on an iPhone 12 Pro.
+The driver then stayed at the exit position and stopped drawing in the crowded
+scene. The pedestrian page queue now gives escaping drivers priority during
+their threat response, and remaining civilians are requested by distance.
+Host tests verify the priority survives the ownership transfer and expires
+with the threat. On an iPhone 12 Pro, build 485 drew the escaped driver in
+41 on-foot samples. The driver moved 0.33 metres from the checked exit point
+before stalling.
+
+An escaping driver now checks alternate original pedestrian links when the
+standing capsule cannot reach the first pavement. Candidates require same-floor
+support and a clear initial sweep. The driver moves through the regular
+collision and animation update. A host regression covers a blocked first path
+and a reachable alternative at 15, 30, 60 and 120 Hz.
+
+On the iPhone 12 Pro, build 486 rendered the same driver through seating,
+exit and 14.4 metres of on-foot travel. The car retained its measured speed
+at the handoff and became a wreck. The native app restored its regular session
+after the isolated test. Retail path choices and hazard timing remain open.
+
+A separate Rapier regression identified a standing capsule that stopped on a
+15-centimetre curb. The standing sweep now checks support within the foot
+radius and verifies headroom before taking the existing stride at the raised
+height. Actual Rapier contacts verify the curb at 15, 30, 60 and 120 Hz, and
+block the step when an overhead obstruction takes up the available room.
+Build 487 rendered a driver crossing a 17.6-centimetre curb on an iPhone 12
+Pro. The same driver continued along the installed sidewalk after the climb.
+
+An approaching local chassis can now hand an offline traffic car to the
+unattended physics solver before the contact step. The new body starts at the
+last physical pose with the staged linear and angular velocities. This lets
+Rapier solve the contact with both vehicle masses. The driver and its seated
+animation remain attached to the same car. Fire can trigger the grounded exit.
+Actual Rapier tests measure momentum exchange and cover a separating pair and
+the hosted traffic gate. Retail response timing and resumption of AI driving
+after a minor collision were outside that host check. Build 488 verified the
+vehicle collision using normal controls on an iPhone 12 Pro. The struck car
+kept its original driver and received damage. A separate blast still let its
+driver leave and run 23.9 metres. [Community simple-car collision reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Entity/Physical.cpp#L230-L250)
+
+The collision handoff now retains the local driver's directed road link. Once
+the grounded chassis settles, the driver uses the vehicle's normal steering,
+accelerator and brake to recover the lane. The route applies the existing
+traffic phases and brakes for blocked or unavailable road. The native
+regressions verify controls across 15–120 Hz and drive the same damaged
+Rapier body with the original health still in place. The seat release stops
+the driver's input. The retail steering routine is still an original-binary
+call in the community reference, so matching retail decisions and timing
+remain open. [Community physical path-following entry point](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/CarCtrl.cpp#L894-L897)
+
+Build 489 verified two native driving recoveries on an iPhone 12 Pro. The
+same seated drivers returned to the installed lane and drove 41.0 and
+46.4 metres after contacts that left vehicle health intact. A stronger
+collision damaged a car and left it stopped.
+The native driver now checks nearby directed road links when it cannot
+approach the retained lane. Host cases cover blocked approaches, an upper
+road, opposite-direction lanes and missing collision support. A driver
+relinquishes the pedals when the door-exit animation starts.
+
+Build 490 preserved the original car and driver through a collision on the
+iPhone 12 Pro. The truck resumed applying road controls briefly and then
+stopped. Its diagnostic changed from a dynamic body with four grounded wheels
+to a parked representation with the driver still seated. Its health stayed
+at 1000. Recovery after a damaging collision still needs a physical acceptance
+run.
+
+The parked-body update now keeps the physical chassis while its seated driver
+waits in the loaded area. The Rapier smoke test lets the car wait for four
+seconds with the player outside the ordinary promotion radius, then opens the
+lane. The driver accelerates the same chassis with its 875 HP intact. The
+usual distance limit and control release still allow the body to retire.
+
+On the iPhone, build 492 drew the driver through another collision and recorded
+damage to 991 HP. The nearby car still became parked. In addition to the idle
+timeout, the center floor probe could park a car whenever the ray found no
+ground. Both automatic retirement paths now respect the nearby driver. The
+wheel and hull solver can continue while collision geometry is unavailable.
+
+Offline play now admits street officers using the installed population table,
+the current region, and its original pedestrian models. A confirmed hit on an
+officer or an offence a nearby officer can see queues the first wanted star. The officer runs
+toward the last observed position through the normal standing collision
+solver. Losing sight eventually clears wanted. Native regressions cover
+regional models, obstructed and unloaded witnesses, the report delay, collision
+and losing the officer at 15, 30, 60 and 120 Hz. This first response supports
+one star and foot pursuit. Arrests, escalation, police vehicles, measured
+retail timing and physical acceptance remain open.
+[Community police occupation reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Population.cpp)
+[Community crime-queue reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Wanted.cpp#L207-L221)
+
+When a wall or vehicle blocks the direct approach, the offline officer can
+detour using the installed pedestrian graph. The route checks standing
+clearance and floor support, rejects blocked links, and remains tied to the
+last witnessed position until the officer sees the player again. A native
+regression with a blocked shortcut verifies continuous movement around the
+wall and arrival at the last witnessed location at 15, 30, 60 and 120 Hz.
+On iPhone 12 Pro, a touch shot raised one star and an original LAPD officer
+started running before getting stuck. The original street graph had a
+connected path from the third nearby endpoint, beyond the two endpoint
+limit. The search now considers a second pair. A regression with two closer
+disconnected endpoints reproduces the stall under the previous limit and
+passes at all four rates after the change. The connected route still has to
+pass clearance in the live street scene. Retail route selection remains open.
+[Community pursuit obstacle reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Events/EventHandler.cpp)
+
+On the next iPhone run, the same officer still stopped on the original
+roadside curb. A standing pedestrian could stop indefinitely while stepping
+down because the ground probe reached the lower surface before the capsule
+cleared the curb edge. The physics step now lets the trailing footprint
+support the pedestrian for that part of the horizontal stride. The actor
+can descend once the capsule fits on the lower surface. The Rapier test
+checks curb ascent, straight and diagonal descent, step length, and overhead
+blocking at 15, 30, 60 and 120 Hz. The diagonal case checks support under the
+side of the capsule as it clears the curb. In the iPhone rerun with the
+first descent fix, the same officer crossed the road and climbed the
+opposite sidewalk, closing from 23.6 metres to the 1.4 metre stopping distance.
+
+The installed population receipt now carries the seven police-station
+restart points from the owned PC disc. The native reader validates and
+selects them separately from the eight hospital points. The existing
+resource refresh can add them to older receipts. A nearby officer with
+a clear view can now arrest a grounded wanted player during a knockdown.
+The installed arrest animation plays while the player stays down. A
+successful station placement clears wanted and confiscates carried weapons.
+An interrupted arrest or failed placement releases custody and preserves
+inventory. Host tests exercise officer availability, the timed transition
+and success and failure handling. One-star foot patrols use the installed
+nightstick combo when the wanted player has no firearm or projectile weapon
+equipped. Each strike checks reach and cover at its animation marker.
+The last strike can knock down the player and lead into custody. Host
+regressions cover misses, one hit per marker and the handoff to arrest.
+
+Armed foot patrols use the installed police pistol data and firing animation
+when the player has a firearm equipped. An iPhone 12 Pro run confirmed a
+pistol hit, a switch to nightstick pursuit after the player holstered, and
+recovery at a police station. A separate iPhone run confirmed one witnessed
+shot raised the first star, a subsequent knife hit on an officer raised the
+second, and a second officer joined the armed response. Pursuit and decay
+tests run at 15, 30, 60 and 120 Hz.
+
+Stopped-car arrests use the occupied driver's seat to choose the approach,
+door animation, pullout and collision-checked landing. Host tests cover entry
+through the passenger door followed by a driver-side pullout, safe
+cancellation and station dispatch. The iPhone 12 Pro reached the driver door
+of a stopped Infernus and declined the pullout while the exit route was
+blocked. The player drove 15 metres and stopped. The officer opened the
+driver's door, pulled the player out, and arrested them after the grounded
+knockdown. The station restart cleared the wanted star and confiscated the
+carried pistol.
+
+The offline traffic simulation now dispatches a regional patrol car at two
+wanted stars. A unit follows connected road lanes toward the last sighting
+and checks traffic signals, resident road surfaces and nearby pedestrians.
+The host regression covers regional vehicle and driver pairing, an occupied
+spawn lane, a connected turn and preservation of the pursuit role when a
+collision hands the vehicle to physics. On iPhone 12 Pro, a rendered Los Santos
+police cruiser with a seated officer closed from 43.7 to 39.8 metres after
+the player drove away in an Infernus. A second iPhone run verified advancing
+playback of the installed patrol siren while the cruiser approached. The
+audio regression covers voice continuity after collision and release when
+the pursuit ends.
+
+A nearby patrol can stop in an adjacent lane, hand the stopped vehicle to
+physics and use the resident driver exit animation. Collision and ground
+checks run before the same officer joins the foot pursuit. The iPhone 12 Pro
+trace verified the seated Los Santos officer, the completed transfer to a
+single rendered officer on foot and a closing distance from 9.84 to 2.46
+metres while the player's car was stopped. The trace missed the intermediate
+exit frames. An arrest attributed to the transferred officer and direct
+retail timing comparisons remain open.
+
+The offline response adds a second regional cruiser at three stars and
+dispatches an Enforcer, an FBI Rancher and a Barracks transport as the wanted
+level reaches four, five and six. Each specialist has one dispatch slot
+across road traffic, physical chassis and dismounted officers. Falling below
+its tier releases the pursuit while keeping the vehicle and its occupant in
+the world. Regional dispatch still works in older installs with fewer
+resource pages.
+
+Host checks exercised all dispatch tiers on the original PC road graph.
+Each specialist covered over 18 metres before its dispatch signal cleared
+at a lower wanted level. Build 515 on iPhone 12 Pro verified the installed
+vehicle and crew catalogue and the ordinary two-star pursuit under touch
+controls. Live four-to-six-star play on the phone and retail escalation
+timings remain open. Specialist crews currently use the existing foot pursuit
+and sidearm behaviour.
+
+At three stars and above, a confirmed moving car sighting can dispatch one
+offline cruiser to block a connected lane ahead. The planner checks road
+support, existing traffic, pedestrians and collision clearance. The cruiser
+drives into position and uses the existing traffic chassis owner. The crew
+releases the lane when its assignment expires or the wanted level drops.
+A collision can transfer the cruiser to the existing rigid-body owner. A
+released cruiser can continue down the road while a new one stages farther
+ahead after the cooldown. The regression keeps both vehicles in view and
+verifies that only the replacement blocks a lane.
+
+The host replay staged and released the cruiser on 11 compatible approaches
+sampled from the original PC road graph. A separate Rapier check verified the
+renderer clearance probes against side and centre obstructions and missing
+collision coverage. On iPhone 12 Pro, build 516 kept a moving two-star
+pursuit active without placing a roadblock. The ordinary controls reached
+two stars again in builds 519 through 521. The latest run registered one
+owned burn and a subsequent grenade blast that missed its targets. A live
+three-star roadblock on the phone, multi-vehicle formations and direct
+retail comparisons remain open.
+
+[Community police restart reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Restart.cpp)
+[Community foot pursuit reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskComplexPolicePursuit.cpp)
+
+Upright vehicle exits now use the occupied seat for the exit action and
+collision placement after a cross-seat entry. On iPhone 12 Pro, the player
+entered a stopped Infernus through the right front passenger door, moved into
+the driver's seat, and used the left door to exit. Rendered frames and the
+gameplay trace showed an approach 1.39 metres right of the car and a grounded
+landing 1.58 metres left of it. Host checks covered the driver and passenger
+seat targets, exit action timing, and collision placement. When an animated
+exit finishes beside a tight gap, the placement checks the standard character
+capsule at that door before using the opposite side. Both sides passed the
+narrow-gap test. A fully obstructed door still uses the collision-checked
+fallback and can move the player away from the animation endpoint. Build 518
+repeated the stationary Infernus test on iPhone 12 Pro with normal touch.
+QuickTime captured the left door and the trace placed the final grounded
+player 1.58 metres left of the car.
+
+For an upright, nearly stopped car in offline play, build 522 checks that
+the occupied door has a reachable landing before beginning a normal exit.
+It checks again at the end of the animation. When the door is blocked, the
+driver keeps the seat and can reposition the car. Host regression tests
+cover a blocked door with the passenger side open, a blockage that appears
+during playback, and a successful retry after the obstruction clears.
+The iPhone 12 Pro verified the clear-door route on build 522. With normal
+touch controls in offline play, the player boarded the Infernus on the
+right and landed 1.58 metres left of the car after exiting. QuickTime
+captured the driver-side animation.
+
+Upright offline cars still on their suspension now use that same door check
+while rolling. At release, the collision query uses the current chassis
+frame and passes its checked landing directly to the player. The regression
+moves the chassis during playback and verifies that a new obstruction keeps
+the driver in the car. Forced exits retain their recovery placement.
+On iPhone 12 Pro, build 526 used the right entry door and landed 1.58 metres
+left of the stopped Infernus. A second exit in the same car moved nearly ten
+metres after the button press and landed 1.59 metres left of the car.
+QuickTime captured both exit animations with normal touch controls.
+
+Installed multiplayer now uses the occupied-door check for upright car
+exits. It probes from the end of the get-out animation, checks the current
+vehicle pose again before releasing the seat, and keeps the occupant seated
+if the door is blocked. The legacy exit notification waits for successful
+placement on this path. Server-directed release can still use a safe
+alternate landing. The rider and Rapier regressions exercised a blockage
+before and during the clip, a moving chassis, and all four doors of an
+imported SUV. Build 528 repeated the right-door entry and left-door exit on
+the iPhone 12 Pro, with QuickTime captures for both the stopped and rolling
+Infernus.
+
+On the independent LAN server, build 530 rode 21.84 metres as the front
+passenger while the browser drove. The iPhone landed 1.58 metres to the right
+of the same Infernus, and the browser kept driving authority and received the
+on-foot update. After the browser parked, the iPhone approached the same car
+from the right, moved into the driver's seat, and exited 1.74 metres to the
+left. The browser received the entry, seated, exit and on-foot states and
+observed the same parked car at 1,000 hull health. Touch input, both rendered
+clients, and the host's seat history were checked.
+
+Installed gameplay now projects the final standing pose when the queued seat
+release runs. A newer chassis position is reflected in the landing point and
+its clearance check. The rider regression reproduced stale placement before
+the change and now exercises the simulation and render paths at four frame
+rates. Build 531 repeated the passenger exit while the browser drove. From
+the first exit action to the on-foot update, the same car moved 4.06 metres
+and was travelling 2.10 m/s at release. The iPhone landed 1.58 metres to the
+right, and the browser kept driving authority and saw the passenger on foot.
+In a second live build 531 run, an East Los Santos fence blocked the right
+door. The iPhone showed the refusal and the host kept the original passenger
+seat. The browser moved the same car 5.95 metres clear. The next touch exited
+through the right door, and the browser saw the player return to foot.
+
+An upright car whose installed animation set omits the exit clip still checks
+clearance at the occupied door. The fallback uses the installed seat and hull
+geometry. The focused rider regression covers refused and resumed driver and
+passenger exits, including an obstruction arriving before the queued release.
+
+A stopped, upright offline traffic car with an existing physics body now
+allows entry at the driver's door. The player pulls the occupant out before
+taking the seat. The original registered vehicle keeps its condition, and
+the pedestrian simulation keeps the removed driver's health. Build 529
+verified this on iPhone with a stopped Perennial. The incapacitated driver
+landed on the pavement beside the open driver door and the player took the
+same car with its hull still at 1,000 health. The host checks also covered a
+blocked door, a living driver recovering and fleeing, and a dead driver
+remaining at the landing.
+
+Build 530 extends ordinary offline entry to nearby stopped traffic with one
+driver, without prior contact or gunfire. The compact traffic generation
+transfers to the existing vehicle physics and boarding systems. The iPhone
+test used normal touch controls to pull a living driver out of a stopped
+Perennial. The same vehicle kept 1,000 hull health, and the driver got up
+with 100 health and moved 5.97 metres from the landing. The control and
+Rapier checks cover offline entry availability, a blocked door, and
+one physics owner after transfer. Moving vehicles, extra occupants, and
+multiplayer carjacking remain to be verified.
+
+Offline occupants now use the installed `ped/car_crawloutrhs` clip when the
+selected car exit requires a crawl. The player can request the exit, and a
+local traffic driver starts it when the existing vehicle fire logic calls for
+escape. The default door animation still applies to upright cars and to
+installed animation packs without the crawl. The crawl keeps its horizontal
+root motion in a ground-level frame and checks the landing again before
+releasing the seat. The native converter read the 2.17-second clip from the
+original PC animation bank and played its 1.27 metres of lateral root travel.
+
+On the host, a damaged original vehicle stayed on its roof until the fire
+delay expired and then found nearby pavement through the actual Rapier exit
+queries. The playback regression checks a blocked crawl, the transformed root,
+continuous timing, and completion at the selected ground. The crawl path
+ignores the occupant’s own hull but checks other vehicles and world geometry.
+A Rapier regression checks this with an original Bravura hull, a second
+vehicle collision shape, and unavailable geometry. The landing still needs
+standing clearance from all vehicles. Two isolated iPhone drives did not
+produce a rollover, so the complete on-device exit and retail comparison
+remain open.

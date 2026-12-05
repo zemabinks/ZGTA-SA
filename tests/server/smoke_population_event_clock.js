@@ -72,6 +72,26 @@ if(selected==='all'||selected==='shared'){
  near(value.actor.position[0],50+1.1*.037,'Death moved after its event boundary');
  value.population.tick(10000,[observer]);check(other.position[0]-(50+1.1*.2)<=1.1*.5+1e-8,'Existing catch-up cap was removed');
 }
+if(selected==='all'||selected==='witnesses'){
+ const {population,actor}=make(),inside=[50,9,13];
+ const witness={...actor,id:2,position:inside,goal:[995,9]};
+ const hidden={...actor,id:3,position:[50,-9,13],goal:[995,-9]};
+ const distant={...actor,id:4,position:[50,21,13],goal:[995,21]};
+ const anotherFloor={...actor,id:5,position:[50,9,19],goal:[995,9]};
+ for(const ped of [witness,hidden,distant,anotherFloor])population.actors.set(ped.id,ped);
+ population.clear=from=>from[1]>=0;
+ check(!population.damage('p'+actor.id,0,{weapon:0,from:[49,0,13],now:37,melee:true}),'Rejected strike alerted witnesses');
+ check(population.damage('p'+actor.id,25,{weapon:0,from:[49,0,13],now:37,melee:true}),'Confirmed melee was rejected');
+ check(actor.health===75&&(actor.flags&4)&&(witness.flags&4),'Confirmed assault missed victim or visible witness');
+ check(witness.health===100&&witness.hitCounter===0&&witness.panicUntil===6037,'Witness inherited damage or a separate clock');
+ check([hidden,distant,anotherFloor].every(ped=>!(ped.flags&4)),'Cover, distance or floor isolation failed');
+ population.perObserver=5;
+ const packet=population.packets({},actor.position,37).find(p=>p[0]===10);
+ const header=(packet[1]&128?3:2)+4;
+ const witnessOffset=header+21;
+ check(packet.readUInt16BE(witnessOffset)===witness.id&&((packet.readUInt16BE(witnessOffset+2)>>12)&4)!==0,
+       'The shared browser and native population packet lost the witness panic flag');
+}
 if(selected==='all'||selected==='junction'){
  // Arrive at the authored junction31.25ms into a100ms update, before
  // panic expires at60ms. A later publication cannot choose the calm turn

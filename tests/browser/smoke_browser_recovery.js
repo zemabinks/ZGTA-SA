@@ -399,7 +399,7 @@ async function main(){
     const context={path,Buffer,URL,SELFHOST:true,ROOT:'/fixture/site',LOCAL_ONLY:'/fixture',__dirname:'/fixture',
       PUBLIC_ORIGIN:'http://localhost:1',allowedHosts:new Set(['localhost:1']),
       preparedResources:{matches:()=>false},stockNative:{matches:()=>false},nativeRadio:null,
-      browserTaskPolicy:{matches:()=>false},
+      browserTaskPolicy:{matches:()=>false},scenery:null,browserSceneryHook:null,BROWSER_SCENERY_SCRIPT:'',
       localGame:{requiresJoinCode:false,authorized:()=>false,ensurePlayer(){}},
       MIME:{'.html':'text/html','.js':'text/javascript'},SELFHOST_TIPS_SCRIPT:'',COMMUNITY_SCRIPT:'',GAMEPLAY_SCRIPT:'',
       process:{env:{}},console,fs:{readFileSync(file){check(files.has(file),'Only selected authored file is read');return files.get(file);},

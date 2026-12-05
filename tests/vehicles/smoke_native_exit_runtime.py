@@ -23,12 +23,24 @@ def main():
  source+='\nenum NativeGameCamera {\n'+function(before['ios/App/NativeGameCamera.swift'].decode(),'    struct VehicleObservation:')+'\n}\n'
  source+='\n'+before['ios/App/NativePassiveCameraTrace.swift'].decode()
  harness=before['tests/vehicles/smoke_native_bike_exit.swift'].decode().split('let root=URL(')[0]
- harness=harness.replace(' func resolveVehicleExit(wanted:SIMD3<Float>?)->NativeVehicleExitPlanner.Placement{.ready(wanted)}',function(renderer,'    private func resolveVehicleExit('))
+ harness=harness.replace(' var ownRiderExitSide: Int { ownRiderSide }',function(renderer,'    private var ownRiderExitSide:')).replace('case stood,seated','case leaving,stood,seated')
+ harness=harness.replace(' func resolveVehicleExit(wanted:SIMD3<Float>?,animatedExit:Bool=false)->NativeVehicleExitPlanner.Placement{.ready(wanted)}',function(renderer,'    private func resolveVehicleExit('))
+ harness=harness.replace(' func dispatch(){dispatchOwnedVehicleExit()}', ' func dispatch(){dispatchOwnedVehicleExit()}\n'
+    + function(renderer, '    private func crawlExitPathClear(') + '''
+ func clearCrawl(from start:SIMD3<Float>, to finish:SIMD3<Float>, excluding hull:Set<UInt64>) -> Bool {
+    crawlExitPathClear(from: start, to: finish, excluding: hull)
+ }
+ ''')
  harness=harness.replace(' func deferVehicleExit(_ retry:@escaping()->Void){pendingExitPlacement=retry}',function(renderer,'    func deferVehicleExit('))
- harness=harness.replace(' // ACTUAL_RENDERER_EXIT','\n'.join(function(renderer,m) for m in ['    func exitVehicle(','    private func dispatchOwnedVehicleExit(','    private func discardOwnedVehicle('])+'\n func discard(){discardOwnedVehicle()}')
+ harness=harness.replace(' // ACTUAL_RENDERER_EXIT','\n'.join(function(renderer,m) for m in ['    func exitVehicle(','    private func dispatchOwnedVehicleExit(','    private func discardOwnedVehicle(','    func releaseServerVehicle(','    private func releaseServerSeat(','    func clearLegacyActorTasks()','    func clearAction(cut:','    func cancelReloadAnimation()'])+'\n func discard(){discardOwnedVehicle()}')
  harness=harness.replace('// ACTUAL_CONTROLLER_EXIT',function(vc,'    private func completeVehicleExit('))
  harness=harness.replace('var direction:Float{driving ? heading:actorHeading}',function(renderer,'    var direction:')).replace('var legacyVehicleQuaternion:SIMD4<Float>?{nil}',function(renderer,'    var legacyVehicleQuaternion:'))
- harness=harness.replace(' let collision:ExitCollision?=ExitCollision()', ''' var riderDefinitions:NativeRiderDefinitions?
+ harness=harness.replace(' let collision:ExitCollision?=ExitCollision()', ''' var entryOrigin=SIMD3<Float>(10,19,0),installedWalkSafeFeet:SIMD3<Float>?
+ func teleport(x:Float,y:Float,z:Float){camera=SIMD3(x,y,z);character?.reset(feet:camera,active:false)}
+ var onReloadTaskCancelled:(()->Void)?
+ var actionTimeRemaining:Float=0,manualAnimation=false,footReloadRequested=false,footReloadWasActive=false
+ var riderDefinitions:NativeRiderDefinitions?
+ func cancelOfflineVehicleCapture(){}
  struct LegacyCameraCollision {var cameraExcludedColliderIDs=Set<UInt64>();func metadata(collider:UInt64)->Int?{nil}}
  var passiveCameraTrace:NativePassiveCameraTrace?,passiveCameraRay:NativePassiveCameraTrace.Ray?
  var legacyCollisionWorld:LegacyCameraCollision?
@@ -41,10 +53,17 @@ def main():
    world.raycast(origin:SwiftRapierWorld.gtaToRapier(p),direction:SwiftRapierWorld.gtaToRapier(way),distance:d,excludingColliders:excluding,groups:groups).map{onHit?($0);return .init(distance:$0.distance,normal:SwiftRapierWorld.rapierToGTA($0.normal))}
   }
  }
- func resolve(wanted:SIMD3<Float>?)->NativeVehicleExitPlanner.Placement{resolveVehicleExit(wanted:wanted)}
+ func resolve(wanted:SIMD3<Float>?,occupiedDoorOnly:Bool=false)->NativeVehicleExitPlanner.Placement {
+  resolveVehicleExit(wanted:wanted,occupiedDoorOnly:occupiedDoorOnly)
+ }
+ func resolveTraffic(id: String, model: String, seat: SIMD3<Double>, side: Int,
+                     occupiedDoorOnly: Bool = false) -> NativeVehicleExitPlanner.Placement {
+  resolveVehicleExit(wanted: nil, requireClearance: true, occupiedDoorOnly: occupiedDoorOnly, traffic: (id, model, seat, side))
+ }
  let collision:ExitCollision?=ExitCollision()''')
  camera=' func configureCameraTrace(){\n'+function(renderer,'        gameCamera.trace =')+'\n}\n'+'\n'+function(renderer,'    private func cameraRay(')
  harness=harness.replace(' func dispatch(){dispatchOwnedVehicleExit()}', ' func dispatch(){dispatchOwnedVehicleExit()}\n'+camera)
+ harness=harness.replace('final class ExitPedestrian {','final class ExitPedestrian {func clearAction(){};')
  source+='\n'+harness+'\n'+before['tests/vehicles/smoke_native_exit_runtime.swift'].decode()
  with tempfile.TemporaryDirectory(prefix='snapshot-',dir=out) as temp:
   work=Path(temp);sources=[]

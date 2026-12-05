@@ -14,8 +14,10 @@ final class View { var window: Int? = 1 }
 final class Network { var isReady = true; var originalInputBlocked = false; var health = 100.0 }
 final class Radio { var requests = 0; func next() { requests += 1 } }
 final class Renderer {
+    var isPassenger = false
     var wearingJetpack = false, vehicleKind = "car"
-    var originalCoughing = false, canNativeFootMeleeGuard = false
+    var originalCoughing = false, canNativeFootMeleeTarget = false
+    var canNativeFootMeleeGuard: Bool { canNativeFootMeleeTarget }
     var hasLandingGear = true, canUnhitchVehicle = false, crouching = false, vehicleLights = false
     var jumps = 0, gears = 0, crouches = 0, releases = 0
     func jump() { jumps += 1 }
@@ -23,7 +25,8 @@ final class Renderer {
     func toggleCrouch() { crouches += 1; crouching.toggle() }
     func releaseVehicleCoupling() { releases += 1 }
 }
-struct Context { var melee = false, guarding = false }
+typealias Context = NativeGameBindings.Context
+struct OfflineRecovery { var arrestPending = false }
 struct Axis { var value: Float = 0 }
 struct Stick { var xAxis = Axis(), yAxis = Axis() }
 struct Pad {
@@ -33,6 +36,7 @@ final class Harness {
     var applicationActive = true, legacySelection = false
     var viewIfLoaded: View? = View(), presentedViewController: Int?
     let network = Network(), radio = Radio()
+    var offlineDeathRecovery = OfflineRecovery()
     var jetpackTouchControls = false
     var sessionPlayable: Bool { network.isReady }
     var renderer: Renderer? = Renderer(), currentVehicle: Int?
@@ -105,7 +109,7 @@ for branch in 0..<4 {
     for enabled in [false, true] {
         let h = Harness(); h.network.originalInputBlocked = !enabled
         switch branch {
-        case 0: h.renderer?.canNativeFootMeleeGuard = true; h.toggleAim()
+        case 0: h.renderer?.canNativeFootMeleeTarget = true; h.toggleAim()
         case 1: h.currentVehicle = 1; h.toggleAim()
         case 2: h.currentVehicle = 1; h.renderer?.canUnhitchVehicle = true; h.toggleCrouch()
         default: h.currentVehicle = 1; h.toggleCrouch()
@@ -113,9 +117,15 @@ for branch in 0..<4 {
         expect((h.mutations > 0) == (old || enabled), "contextual action \(branch), enabled \(enabled)")
     }
 }
-let guarded = Harness(); guarded.bindingContext = .init(melee: true, guarding: true)
+let guarded = Harness(); guarded.bindingContext = .init(melee: true, guarding: true, meleeBlock: true)
 guarded.jump(); expect(guarded.mutations == 0, "guarding jump exclusion remains")
 if CommandLine.arguments.last == "fixed" {
+    let targeting = Harness(); targeting.bindingContext = .init(melee: true, guarding: true)
+    targeting.jump(); expect(targeting.mutations > 0, "melee target without a block animation keeps touch jump")
+    let arrested = Harness(); arrested.offlineDeathRecovery.arrestPending = true
+    for (name, action, _) in actions {
+        action(arrested); expect(arrested.mutations == 0, "custody blocks touch \(name)")
+    }
     let equipped = Harness()
     equipped.renderer?.wearingJetpack = true
     equipped.jetpackTouchControls = true

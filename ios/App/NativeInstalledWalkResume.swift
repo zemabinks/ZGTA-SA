@@ -8,8 +8,9 @@ struct NativeInstalledWalkResume: Codable, Equatable {
     /// available for a manual retry without repeating disk access every frame.
     enum DeathRecovery {
         case alive, dying(since: TimeInterval, previousArrival: TimeInterval?), attempted, arriving(since: TimeInterval)
+        case vehicleCapture, arresting(since: TimeInterval)
 
-        private static let deathHold: TimeInterval = 3
+        private static let hold: TimeInterval = 3
         private static let darken: TimeInterval = 2
         private static let reveal: TimeInterval = 3
 
@@ -18,16 +19,38 @@ struct NativeInstalledWalkResume: Codable, Equatable {
             switch self {
             case .dying(let start, let previousArrival):
                 let reveal = previousArrival.map { 1 - (now - $0) / Self.reveal } ?? 0
-                return min(1, max(0, reveal, (now - start - Self.deathHold) / Self.darken))
+                return min(1, max(0, reveal, (now - start - Self.hold) / Self.darken))
+            case .arresting(let start):
+                return min(1, max(0, (now - start - Self.hold) / Self.darken))
             case .arriving(let start):
                 return min(1, max(0, 1 - (now - start) / Self.reveal))
-            case .alive, .attempted:
+            case .alive, .attempted, .vehicleCapture:
                 return 0
             }
         }
 
+        var canBeginArrest: Bool {
+            if case .alive = self { return true }
+            return false
+        }
+
+        var arrestPending: Bool {
+            if case .arresting = self { return true }
+            return vehicleCapturePending
+        }
+
+        var vehicleCapturePending: Bool {
+            if case .vehicleCapture = self { return true }
+            return false
+        }
+
+        func arrestIsDue(at now: TimeInterval) -> Bool {
+            guard case .arresting(let since) = self else { return false }
+            return now.isFinite && now >= since + Self.hold + Self.darken
+        }
+
         mutating func isDue(health: Int, at now: TimeInterval) -> Bool {
-            guard now.isFinite, now >= 0 else { return false }
+            guard now.isFinite, now >= 0, !arrestPending else { return false }
             if health > 0 {
                 if case .arriving(let start) = self, now < start + Self.reveal { return false }
                 self = .alive
@@ -38,7 +61,7 @@ struct NativeInstalledWalkResume: Codable, Equatable {
                 self = .dying(since: now, previousArrival: nil)
             case .arriving(let previous):
                 self = .dying(since: now, previousArrival: previous)
-            case .dying(let start, _) where now >= start + Self.deathHold + Self.darken:
+            case .dying(let start, _) where now >= start + Self.hold + Self.darken:
                 self = .attempted
                 return true
             default:
@@ -80,20 +103,40 @@ struct NativeInstalledWalkResume: Codable, Equatable {
         let health: Int
         let armour: Int
         let damageRemainder: Double
+        // Older saves decode with integral armour.
+        var armourDamageRemainder: Double? = nil
+
+        private var fractionalArmour: Double { Double(armour) - (armourDamageRemainder ?? 0) }
 
         var isValid: Bool {
             (0...100).contains(health) && (0...100).contains(armour) &&
-                (-0.5...0.5).contains(damageRemainder) && (health > 0 || damageRemainder == 0)
+                (-0.5...0.5).contains(damageRemainder) && (health > 0 || damageRemainder == 0) &&
+                (-0.5...0.5).contains(armourDamageRemainder ?? 0) && (0...100).contains(fractionalArmour)
+        }
+
+        func damaging(_ amount: Double, bypassArmour: Bool) -> Self {
+            guard isValid, health > 0, amount.isFinite, amount > 0 else { return self }
+            let absorbed = bypassArmour ? 0 : min(fractionalArmour, amount)
+            let remainingArmour = fractionalArmour - absorbed
+            let roundedArmour = Int(remainingArmour.rounded())
+            let lostHealth = amount - absorbed
+            let remainingHealth = max(0, Double(health) - damageRemainder - lostHealth)
+            let injuredHealth = remainingHealth < 1 ? 0 : min(100, Int(remainingHealth.rounded()))
+            let roundedHealth = lostHealth == 0 ? health : injuredHealth
+            let armourRemainder = Double(roundedArmour) - remainingArmour
+            return .init(health: roundedHealth, armour: roundedArmour,
+                         damageRemainder: roundedHealth == 0 ? 0 : Double(roundedHealth) - remainingHealth,
+                         armourDamageRemainder: armourRemainder == 0 ? nil : armourRemainder)
         }
 
         /// The installed runtime currently caps both vitals at 100. Pickups
         /// refill that existing capacity; a full or dead actor consumes none.
         func restoringHealth() -> Self? {
             guard isValid, health > 0, Double(health) - damageRemainder <= 99.8 else { return nil }
-            return .init(health: 100, armour: armour, damageRemainder: 0)
+            return .init(health: 100, armour: armour, damageRemainder: 0, armourDamageRemainder: armourDamageRemainder)
         }
         func restoringArmour() -> Self? {
-            guard isValid, health > 0, armour < 100 else { return nil }
+            guard isValid, health > 0, fractionalArmour < 100 else { return nil }
             return .init(health: health, armour: 100, damageRemainder: damageRemainder)
         }
     }
@@ -102,7 +145,7 @@ struct NativeInstalledWalkResume: Codable, Equatable {
         // The installed world already advances one game minute per second.
         static let millisecondsPerDay = 1_440_000.0
         static let millisecondsPerWeek = 7 * millisecondsPerDay
-        static let hospitalStayMinutes = 12 * 60
+        static let restartSkipMinutes = 12 * 60
         private(set) var milliseconds: Double
 
         init(restored: Double?, epochMilliseconds: Double) {
@@ -123,8 +166,8 @@ struct NativeInstalledWalkResume: Codable, Equatable {
             milliseconds = (milliseconds + seconds * 1000).truncatingRemainder(dividingBy: Self.millisecondsPerWeek)
         }
 
-        mutating func leaveHospital() {
-            let minute = floor(milliseconds / 1000) + Double(Self.hospitalStayMinutes)
+        mutating func advanceForRestart() {
+            let minute = floor(milliseconds / 1000) + Double(Self.restartSkipMinutes)
             milliseconds = (minute * 1000).truncatingRemainder(dividingBy: Self.millisecondsPerWeek)
         }
     }

@@ -26,7 +26,7 @@ network_methods='\n'.join(extract(mp,marker) for marker in ['    func cancelOrig
 game_methods='\n'.join(extract(vc,marker) for marker in [
     '@objc private func attack()','    private var canUseOfflineMelee:',
     '    private func placeServerPlayer(','    private func finishRespawn()','    private func leaveForOriginalTeleport()',
-    '    private func respawnInInstalledWorld()','    private func applyOfflineVitals('])
+    '    private func respawnInInstalledWorld()','    private func advanceOfflineArrest(', '    private func applyOfflineVitals('])
 callback='\n'.join(extract(vc,marker) for marker in ['        network.onVitals =','        network.onRespawn ='])
 animation=extract(inputs['ios/App/NativeActorAnimation.swift'].decode(),'struct NativeWeaponAnimation {')
 elapsed_clock=extract(inputs['ios/App/NativeGameInput.swift'].decode(),'final class NativeGameplayElapsedClock {')
@@ -71,7 +71,7 @@ final class Network {
 }
 enum ControlState {case normal}
 final class Button {var title="";func setTitle(_ value:String,for state:ControlState){title=value}}
-final class Label {var text=""}
+final class Label {var text:String?=""}
 final class Loading {
     var isHidden=true, detail=""
     func report(_ text:String){detail=text}
@@ -84,6 +84,32 @@ struct Ray {}
 final class Renderer {
     var networkInterior:Int?,rejectInstalled=false
     var localRespawns=0, atHospital=true
+    var offerArrest=false, offlineArrestIsActive=false, cancelledArrests=0, stationRestarts=0
+    var driving = false, offerVehicleCapture = false, offlineVehicleCapturePending = false
+    var vehiclePulloutDidEnd: (() -> Void)?
+    func advanceOfflineVehicleCapture(onStart: () -> Void, onReady: @escaping () -> Void) {
+        guard offerVehicleCapture, !offlineVehicleCapturePending else { return }
+        offlineVehicleCapturePending = true
+        vehiclePulloutDidEnd = onReady
+        onStart()
+    }
+    func cancelOfflineVehicleCapture() { offlineVehicleCapturePending = false }
+    func finishOfflineVehicleCapture() -> Bool {
+        guard offlineVehicleCapturePending else { return false }
+        cancelOfflineVehicleCapture()
+        offerArrest = true
+        return true
+    }
+    func beginOfflineArrest() -> Bool {
+        guard offerArrest else { return false }
+        offerArrest=false; offlineArrestIsActive=true
+        return true
+    }
+    func cancelOfflineArrest(){cancelledArrests+=1;offlineArrestIsActive=false}
+    func finishOfflineArrest() throws {
+        guard !rejectInstalled else {throw NSError(domain:"Station placement",code:1)}
+        stationRestarts+=1;offlineArrestIsActive=false
+    }
     func respawnInInstalledWorld()throws -> Bool {
         guard !rejectInstalled else {throw NSError(domain:"Installed coverage",code:1)}
         localRespawns+=1
@@ -113,6 +139,7 @@ final class Renderer {
 final class ReloadAudio {var cancels=0;func cancelReload(){cancels+=1}}
 enum InstalledWorld {case offline,multiplayer}
 final class Game {
+    func detonateSatchels() { network.detonateSatchels() }
     let worldLoading=Loading()
     let offlineActionTime=NativeGameplayElapsedClock()
     final class Fade {var alpha=CGFloat.zero}
@@ -123,6 +150,7 @@ final class Game {
     var recordIsolatedGameplay=false,isolatedPlacementCount=0,installedWorldReady=true
     var previousAudioPosition:SIMD3<Float>? = .zero
     var offlineDamageRemainder=0.25
+    var offlineArmourDamageRemainder: Double?
     var offlineSaves:[NativeInstalledWalkResume.Vitals]=[]
     func refreshInstalledParking(_ renderer:Renderer) {}
     func saveOfflinePosition(){
@@ -130,6 +158,11 @@ final class Game {
     }
     func showInstallationIssue(_ explanation:String,canImport:Bool){issue=explanation}
     var acceptsHeldInput=true,currentVehicle:Int?=42,renderer:Renderer?=Renderer(),weaponCycle=WeaponCycle()
+    func completeVehicleExit(afterExit: () -> Void) {
+        currentVehicle = nil
+        renderer?.driving = false
+        afterExit()
+    }
     let originalEffects=NativeOriginalWorldEffects()
     let audio=ReloadAudio()
     var originalExitToken:UInt64?
@@ -280,8 +313,66 @@ final class Game {
         check(visual.offlineDeathFade.alpha==1 && visual.renderer!.localRespawns==1, "Hospital transfer exposed a partial frame")
         for _ in 0..<6 { visual.offlineActionTime.advance(by:0.5);visual.advanceDeath() }
         check(visual.offlineDeathFade.alpha==0 && visual.renderer!.localRespawns==1, "Hospital never cleared the fade")
+        for outcome in ["placed","obstructed","interrupted","death"] {
+            let arsenal=NativeWeaponState(policy:.installedOffline)
+            arsenal.configureOfflineArsenal([.init(id:22,slot:2,capacity:17,kind:"INSTANT_HIT",wait:0,reload:1)])
+            arsenal.restoreOfflineRounds([(id:22,clip:5,reserve:30)],selected:22)
+            let game=Game(weapons:arsenal);game.installedWorld = .offline;game.currentVehicle=nil
+            game.network.health=45
+            game.network.isReady=false
+            game.renderer!.offerArrest=true
+            game.advanceOfflineArrest(at:0)
+            check(game.offlineDeathRecovery.arrestPending && game.heldFire==false && game.status.text=="BUSTED",
+                  "Custody did not block input and show the arrest")
+            for frame in 1..<300 {
+                let now=Double(frame)/60
+                game.advanceOfflineArrest(at:now)
+                check(game.renderer!.stationRestarts==0 && game.offlineDeathRecovery.arrestPending, "Custody skipped its fade")
+                check(abs(game.offlineDeathRecovery.blackOpacity(at:now)-max(0,(now-3)/2))<0.000001,
+                      "Custody changed the hold and fade schedule")
+            }
+            game.renderer!.rejectInstalled = outcome=="obstructed"
+            if outcome=="interrupted" {game.renderer!.offlineArrestIsActive=false}
+            if outcome=="death" {game.network.health=0}
+            game.advanceOfflineArrest(at:5)
+            game.advanceOfflineArrest(at:6)
+            check(!game.offlineDeathRecovery.arrestPending && game.renderer!.localRespawns==0,
+                  "Custody used hospital recovery or never cleared")
+            check(game.network.requests.isEmpty && game.renderer!.stationRestarts==(outcome=="placed" ? 1:0),
+                  "Custody sent network state or used unverified placement")
+            if outcome=="placed" {
+                check(game.network.health==100 && game.network.armour==0 && arsenal.offlineRounds.isEmpty &&
+                      game.offlineSaves.count==1 && game.status.text=="RELEASED AT POLICE STATION" &&
+                      game.offlineDeathRecovery.blackOpacity(at:5)==1, "Verified station placement did not recover and save")
+            } else {
+                check(game.renderer!.cancelledArrests==1 && game.network.health==(outcome=="death" ? 0:45) &&
+                      arsenal.ownsOfflineWeapon(22) && game.offlineSaves.isEmpty, "Interrupted custody confiscated inventory or saved")
+            }
+        }
+        let captured = Game()
+        captured.installedWorld = .offline
+        captured.network.health = 100
+        captured.renderer!.driving = true
+        captured.renderer!.offerVehicleCapture = true
+        captured.advanceOfflineArrest(at: 0)
+        check(captured.offlineDeathRecovery.vehicleCapturePending && !captured.heldFire,
+              "Driver capture failed to hold vehicle inputs")
+        captured.advanceOfflineArrest(at: 8)
+        check(captured.offlineDeathRecovery.blackOpacity(at: 8) == 0 && captured.currentVehicle == 42 &&
+              captured.renderer!.stationRestarts == 0 && captured.offlineSaves.isEmpty,
+              "Driver capture restarted before vehicle egress")
+        captured.renderer!.vehiclePulloutDidEnd?()
+        check(captured.currentVehicle == nil && !captured.offlineDeathRecovery.arrestPending,
+              "Driver capture failed to hand back to foot ownership")
+        captured.advanceOfflineArrest(at: 8)
+        captured.advanceOfflineArrest(at: 12.9)
+        check(captured.offlineDeathRecovery.arrestPending && captured.renderer!.stationRestarts == 0,
+              "Foot custody inherited the driver's elapsed fade")
+        captured.advanceOfflineArrest(at: 13)
+        check(captured.renderer!.stationRestarts == 1 && captured.offlineSaves.count == 1,
+              "Driver exit never reached verified station placement")
         var overnight = NativeInstalledWalkResume.WorldClock(restored: 7*1_440_000 - 60_000 + 450, epochMilliseconds:0)
-        overnight.leaveHospital()
+        overnight.advanceForRestart()
         check(overnight.milliseconds == 660_000, "Hospital stay missed week rollover or retained a partial game minute")
         let offline=Game();offline.network.begin();offline.acceptsHeldInput=false;offline.attack()
         check(offline.network.requests.isEmpty && offline.renderer!.teleports.isEmpty,"Offline input requested a respawn")
@@ -312,7 +403,7 @@ final class Game {
         check(strict.resets==1 && !strict.heldFire && strict.status.text=="RESPAWNED","Strict accepted respawn presentation did not complete once")
         _=strict.network.receive(100,processed:1,revision:1,respawned:1)
         check(strict.resets==1 && strict.renderer!.teleports.isEmpty && strict.currentVehicle==42,"Duplicate strict respawn ACK repeated presentation or placement")
-        print("PASS actual respawn dispatch: \(checks) checks; dead request, accepted once, rejected, heal, reconnect, legacy, callback ownership")
+        print("PASS actual respawn dispatch and offline custody: \(checks) checks; transport ownership, death and arrest timing, verified placement, and interrupted recovery")
     }
 }
 '''

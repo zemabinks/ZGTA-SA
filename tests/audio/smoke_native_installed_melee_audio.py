@@ -44,6 +44,8 @@ def main():
     source = source.replace('// ACTUAL_HIT_METHOD', hit).replace('// ACTUAL_SWING_BRIDGE', swing)
     bridges='\n'.join(declaration(controller,'    private func '+n).replace('private func','func',1)
                       for n in ['collectOfflineWeaponPickup(', 'collectOfflineGoodie('])
+    if 'private var currentOfflineVitals:' in controller:
+        bridges += '\n' + declaration(controller, '    private var currentOfflineVitals:').replace('private var', 'var', 1)
     source=source.replace('// ACTUAL_PICKUP_BRIDGES',bridges)
     paths = ['ios/App/'+n for n in names] + helpers + ['ios/App/NativeGameAudio.swift','ios/App/NativeGameViewController.swift','ios/App/NativeShotAudioPlan.swift']
     held = {n:hashlib.sha256((ROOT/n).read_bytes()).hexdigest() for n in paths}

@@ -14,6 +14,9 @@ final class Ground {
     func otherVehicle(_ id: String) -> Snapshot? { bodies[id] }
     func clearOtherVehicles() { bodies.removeAll(); clears += 1 }
 }
+enum NativeInstalledTrafficPopulation {
+    // DISPLACED_PREFIX
+}
 final class NativeWorldRenderer {
     var installedGameplayArea = 3, installedOffline = true, driving = false, installedVehicleGeneration = 1
     var position = SIMD3<Float>(0, 0, 10), vehicleWirePosition = SIMD3<Float>.zero, direction: Float = 0
@@ -61,8 +64,14 @@ final class NativeWorldRenderer {
         generatorAreas.append(installedGameplayArea)
         return [RemoteVehicle(id: "zgta-original-parked/stream/2", position: focus + generatorOffset)]
     }
+    @discardableResult func removeVehicle(id: String) -> Bool {
+        groundVehicle?.bodies.removeValue(forKey: id)
+        remoteVehicles.removeAll { $0.id == id }
+        return currentVehicleID == id
+    }
     // MAKE
     // HIDE
+    // PARKED_STATE
 }
 enum World { case offline, multiplayer }
 final class Network { var orderedVehicles = [RemoteVehicle(id: "server-7", position: .zero)] }
@@ -193,7 +202,27 @@ pagedScene.installedVehicleGeneration += 1
 page.refreshInstalledParking(pagedScene)
 check(page.registeredCars.contains(occupied) && pagedScene.parkedCarAvoiding.contains(pagedScene.vehicleWirePosition)
       && pagedScene.starterAreas.count == 2 && pagedScene.planeProbes == 1, "New vehicle pages failed to retry or replaced the occupied vehicle")
-print("PASS cold interior/exterior, partial starter retry, independent generation and distance gates, occupied vehicles, generator spacing, rolling state, room return, and server authority")
+let traffic = Game(), junction = NativeWorldRenderer()
+junction.installedGameplayArea = 0
+traffic.load(junction)
+let prefix = NativeInstalledTrafficPopulation.displacedVehiclePrefix
+let live = RemoteVehicle(id: prefix + "moving", position: junction.position)
+let far = RemoteVehicle(id: prefix + "wreck", position: junction.position, health: 0)
+let driven = RemoteVehicle(id: prefix + "driven", position: junction.position + SIMD3(300,0,0))
+traffic.currentVehicle = driven
+traffic.offlineVehicles += [live, far, driven]
+junction.remoteVehicles = traffic.registeredCars
+junction.groundVehicle?.bodies[live.id] = .init(vehicle: live, dynamic: true)
+var rolled = far
+rolled.position.x += 200
+junction.groundVehicle?.bodies[far.id] = .init(vehicle: rolled, dynamic: true)
+junction.installedVehicleGeneration += 1
+traffic.refreshInstalledParking(junction)
+check(traffic.registeredCars.contains(live) && traffic.registeredCars.contains(driven),
+      "A nearby displaced car or the player's occupied car was culled")
+check(!traffic.registeredCars.contains(far) && junction.groundVehicle?.bodies[far.id] == nil,
+      "The live physical pose did not retire the distant wreck and its collision body")
+print("PASS cold interior/exterior, partial starter retry, occupied and displaced vehicles, generator spacing, room return, and server authority")
 
 let ide = Data("""
 cars

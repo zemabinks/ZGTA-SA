@@ -138,20 +138,25 @@ enum NativeISOLODInstallation {
         let dictionaryDigest: String
         let bounds: NativeRenderWareModel.Bounds
         var animation: AnimationPage? = nil
+        var textureName: String? = nil
 
         func plan(using cache: inout NativeISOModelInstallation.DictionaryCache) throws -> NativeRenderWareModel.Plan {
             try renderData(using: &cache).plan
         }
 
-        func renderData(using cache: inout NativeISOModelInstallation.DictionaryCache)
-            throws -> (plan: NativeRenderWareModel.Plan, rig: NativeISORegionInstallation.RigidAnimation?) {
+        func renderData(using cache: inout NativeISOModelInstallation.DictionaryCache, includeTextureBindings: Bool = false)
+            throws -> (plan: NativeRenderWareModel.Plan, rig: NativeISORegionInstallation.RigidAnimation?, supplementalTextures: Set<String>) {
             let textures = try dictionary.resolve(using: &cache)
             let additional = try supplement?.resolve(using: &cache)
             let bytes = try clump.read()
             let plan = try verifyModel(bytes, textures: textures, dictionaryDigest: dictionaryDigest,
                                        supplement: additional, material: supplementMaterial)
             guard try NativeRenderWareModel.Bounds(plan: plan).matchesStreamingBounds(bounds) else { throw fail("Original detail model bounds changed during gameplay.") }
-            return (plan, try animation?.rig(clump: bytes, plan: plan))
+            let supplementalTextures: Set<String>
+            if includeTextureBindings, let additional {
+                supplementalTextures = Set(additional.textures.map(\.lookupName)).subtracting(textures.textures.map(\.lookupName))
+            } else { supplementalTextures = [] }
+            return (plan, try animation?.rig(clump: bytes, plan: plan), supplementalTextures)
         }
     }
 
@@ -178,6 +183,9 @@ enum NativeISOLODInstallation {
         var additionalDictionary: String? = nil
         var bounds: NativeRenderWareModel.Bounds? = nil
         var animation: AnimationRecord? = nil
+        // Keep the IDE dictionary identity distinct from payload deduplication
+        // by digest. Older receipts can still draw their original rasters.
+        var textureName: String? = nil
 
         var archiveMaterial: String? {
             guard id == 4904, let additionalDictionary,
@@ -268,6 +276,10 @@ enum NativeISOLODInstallation {
                   models.allSatisfy({ model in
                       (0...19999).contains(model.id) && NativeResourceManifest.validDigest(model.dictionary) &&
                           (model.bounds?.isValid ?? true) && model.validAnimation &&
+                          (model.textureName.map { name in
+                              (1...23).contains(name.utf8.count) && name == name.lowercased() &&
+                                  name.utf8.allSatisfy { (32...126).contains($0) && $0 != 47 && $0 != 92 }
+                          } ?? true) &&
                           (model.additionalDictionary.map { $0 != model.dictionary && NativeResourceManifest.validDigest($0) } ?? true)
                   })
             else { throw fail("Invalid original detail model catalog.") }
@@ -559,7 +571,7 @@ enum NativeISOLODInstallation {
                 }
                 let spec = Mesh(id: far.modelID, dff: .init(bytes: pair.dff.count, digest: NativeISORegionInstallation.digest(pair.dff)),
                                 dictionary: digest, additionalDictionary: usedSupplement ? sourceDigest : nil, bounds: bounds,
-                                animation: motion?.1)
+                                animation: motion?.1, textureName: farDef.textureName.lowercased())
                 if spec.archiveMaterial == nil { supplements[far.modelID] = spec.additionalDictionary }
                 else { archiveCompanions.insert(far.modelID) }
                 meshes.append(spec)
@@ -638,7 +650,7 @@ enum NativeISOLODInstallation {
             }
             models[spec.id] = (.init(clump: clump, dictionary: primary, supplement: supplement,
                                     supplementMaterial: spec.archiveMaterial, dictionaryDigest: spec.dictionary, bounds: bounds,
-                                    animation: animation), spec)
+                                    animation: animation, textureName: spec.textureName), spec)
         }
         var result: [Source:Asset] = [:]
         for link in index.links {

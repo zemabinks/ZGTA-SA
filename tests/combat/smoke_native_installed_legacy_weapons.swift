@@ -6,7 +6,11 @@ struct FixtureMelee {
     struct Definition {let range:Float=1.6;let combo=Combo()}
     let definition=Definition()
 }
-struct FixtureSection {var installedFirearms:[Int:[NativeISOWeaponModels.Firearm]];let installedMeleeWeapons=[4:FixtureMelee()]}
+struct FixtureSection {
+    var installedFirearms: [Int: [NativeISOWeaponModels.Firearm]]
+    var heldWeapons: [Int: Bool] = [:]
+    let installedMeleeWeapons = [4: FixtureMelee()]
+}
 final class FixtureRenderer {
     var admitted:Set<Int>;var melee=false
     init(_ ids:Set<Int>){admitted=ids}
@@ -32,11 +36,70 @@ final class FixtureTask:NativeResourceTask {func resume(){};func cancel(){}}
  static func main()throws{
     var checks=0
     func check(_ value:Bool,_ reason:String){checks+=1;if !value{print("FAIL",reason);exit(2)}}
-    let authored="$ INVENTED INSTANT_HIT 30 35 346 -1 2 colt45 17 25 0.1 0.2 0.3 1 123 0.75 1 1 10 2 1 10 2 15 1003\n"
-    let ids:Set<Int>=[22,23,24,25,26,27,28,29,30,31,32,33,34,38]
+    let authored="$ INVENTED INSTANT_HIT 30 35 346 -1 2 colt45 17 25 0.1 0.2 0.3 1 123 0.75 1 1 10 2 1 10 2 15 1003\n" +
+        "$ INVENTED_STREAM AREA_EFFECT 20 25 365 -1 9 spraycan 23 2 0.1 0.2 0.3 1 0 0.8 1 3 12 4 3 12 4 15 431\n"
+    let ids:Set<Int>=[22,23,24,25,26,27,28,29,30,31,32,33,34,37,38,41,42]
     let owned=CommandLine.arguments.count>1
     let source=owned ? try Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[1])):Data(authored.utf8)
-    let rows=try NativeISOWeaponModels.decodeFirearms(source,installed:owned ? ids:[22])
+    let rows=try NativeISOWeaponModels.decodeFirearms(source,installed:owned ? ids:[22,41])
+    if owned {
+        let projectileIDs: Set<Int> = [16, 17, 18, 35, 36, 39]
+        let projectileRows = try NativeISOWeaponModels.decodeFirearms(source, installed: projectileIDs.union([19, 40]))
+        check(Set(projectileRows.keys) == projectileIDs.union([40]), "Held projectile rows and detonator have distinct IDs")
+        check(projectileIDs.allSatisfy { projectileRows[$0]?.first?.fireKind == "PROJECTILE" },
+              "Original held projectile rows retain their native fire type")
+        check(projectileRows[40]?.first?.fireKind == "USE", "Detonator retains its utility role")
+        for id in projectileIDs {
+            let row = projectileRows[id]!.first { $0.skill == 1 }!
+            let sourceClip = (35...36).contains(id) ? "rocket/rocketfire" : "grenade/weapon_throw"
+            let clips = row.animationClips { $0 == sourceClip ? 0.8 : nil }
+            check(clips?["fire"] == sourceClip, "Original projectile marker binds to its installed clip")
+        }
+    }
+    let satchelInventory = NativeWeaponState(catalog: [
+        .init(id: 39, name: "Fixture charge", model: "fixture-charge", range: 40, capacity: 1,
+              interval: 1, animation: "fixture-throw", fireKind: "PROJECTILE"),
+        .init(id: 40, name: "Fixture detonator", model: "fixture-trigger", range: 0, capacity: 1,
+              interval: 0, animation: "fixture-use", fireKind: "USE")
+    ], policy: .installedOffline, originalDefinitions: [
+        .init(id: 39, slot: 8, capacity: 1, kind: "PROJECTILE", wait: 0, reload: 1),
+        .init(id: 40, slot: 12, capacity: 1, kind: "USE", wait: 0, reload: 0)
+    ])
+    satchelInventory.setClientWeaponReady(true)
+    check(satchelInventory.collectOfflineWeapon(39, amount: 2), "Normal pickup admits its charge")
+    check(satchelInventory.ownsOfflineWeapon(40) && satchelInventory.selected == 39, "Charge grants its detonator without changing selection")
+    check(satchelInventory.consumeAnimationShot(weapon: 39, ticket: nil) && satchelInventory.rounds + satchelInventory.reserve == 1,
+          "Offline throw marker consumes one charge without a server ticket")
+    satchelInventory.restoreOfflineRounds([(39, 1, 0)], selected: 40)
+    check(satchelInventory.ownsOfflineWeapon(40) && satchelInventory.selected == 40, "Offline reload restores the paired detonator")
+    // The animation marker empties a one-round stack. The next throwable is
+    // ready from the carried reserve after the existing recovery period.
+    for id in [16, 17, 18, 39, 35] {
+        var now = 60.0
+        let weapon = NativeWeaponState.Weapon(id: id, name: "Fixture projectile", model: "fixture-projectile",
+            range: 40, capacity: 1, interval: 0.8, animation: "fixture-throw", fireKind: "PROJECTILE")
+        let inventory = NativeWeaponState(catalog: [weapon], policy: .installedOffline, originalDefinitions: [
+            .init(id: id, slot: id == 35 ? 7 : 8, capacity: 1, kind: "PROJECTILE", wait: 0, reload: 0.8)
+        ], clock: { now })
+        inventory.setClientWeaponReady(true)
+        check(inventory.collectOfflineWeapon(id, amount: 2), "Stack is available from a normal offline pickup")
+        check(inventory.consumeAnimationShot(weapon: id) && inventory.rounds == 0 && inventory.reserve == 1,
+              "Only the first round is consumed at its animation marker")
+        now += 0.79
+        check(!inventory.consumeAnimationShot(weapon: id), "Thrown reserve is unavailable until recovery finishes")
+        now += 0.03
+        inventory.tick()
+        if id == 35 {
+            check(inventory.rounds == 0 && inventory.reserve == 1, "Launcher retains its existing reload")
+        } else {
+            check(inventory.rounds == 1 && inventory.reserve == 0, "One reserved item comes into hand without a manual reload")
+            check(inventory.consumeAnimationShot(weapon: id) && !inventory.ownsOfflineWeapon(id),
+                  "A second accepted marker spends the final item and clears the exhausted stack")
+        }
+        inventory.restoreOfflineRounds([(id, 0, 3)], selected: id)
+        check(inventory.rounds == (id == 35 ? 0 : 1) && inventory.rounds + inventory.reserve == 3,
+              "Older empty-stack saves preserve ammo while restoring usable hand-thrown items")
+    }
     let section=FixtureSection(installedFirearms:rows),renderer=FixtureRenderer(Set(rows.keys))
     let game=FixtureGame(.legacySAMP);game.weapons.setClientWeaponReady(true)
     check(game.weapons.giveClientWeapon(22,amount:17),"Server grant not queued before metadata")
@@ -51,6 +114,32 @@ final class FixtureTask:NativeResourceTask {func resume(){};func cancel(){}}
     check(!game.weapons.giveClientWeapon(35,amount:10),"Uninstalled weapon silently acquired a source definition")
     for id in rows.keys.sorted(){
         check(game.weapons.definition(for:id)?.capacity==rows[id]!.first{$0.skill==1}!.capacity,"Original capacity not installed")
+    }
+    check(game.weapons.giveClientWeapon(41,amount:7),"Actual installed source stream grant rejected")
+    check(game.weapons.current.fireKind == "AREA_EFFECT" && game.weapons.current.isGun && game.weapons.rounds == 7,
+          "Controller binding relabelled source stream or lost its ammo")
+    check(game.weapons.consumeAnimationShot(weapon:41,ticket:nil) && game.weapons.rounds == 6,
+          "Legacy stream must pay one round per accepted animation marker")
+    for policy:NativeWeaponState.Policy in [.legacySAMP,.installedOffline] {
+        var now = 10.0
+        let weapon = game.weapons.definition(for:41)!
+        let fuel = NativeWeaponState(catalog:[weapon],policy:policy,originalDefinitions:[
+            .init(id:41,slot:9,capacity:weapon.capacity,kind:"AREA_EFFECT",wait:0,reload:0.4)
+        ],clock:{now})
+        fuel.setClientWeaponReady(true)
+        let amount = weapon.capacity + 2
+        let granted = policy == .legacySAMP ? fuel.giveClientWeapon(41,amount:amount)
+            : fuel.collectOfflineWeapon(41,amount:amount)
+        check(granted && fuel.rounds==weapon.capacity && fuel.reserve==2,"Original fuel setup")
+        check(!fuel.permitsManualReload,"Original stream cannot expose a fabricated manual reload")
+        check(fuel.consumeAnimationShot(weapon:41,ticket:nil),"First original fuel marker")
+        check(!fuel.reloadOriginal() && fuel.rounds==weapon.capacity-1 && fuel.reserve==2,"Manual reload cannot transfer original stream reserve")
+        for _ in 1..<weapon.capacity {check(fuel.consumeAnimationShot(weapon:41,ticket:nil),"Loaded source fuel must be usable")}
+        check(fuel.rounds==0 && fuel.reserve==2 && !fuel.canFire,"Exhaustion must preserve unspent reserve")
+        now=10.399;fuel.tick()
+        check(fuel.rounds==0 && fuel.reserve==2 && !fuel.canFire,"Reserve cannot refill ahead of original delay")
+        now=10.400001;fuel.tick()
+        check(fuel.rounds==2 && fuel.reserve==0 && fuel.canFire,"Original stream reserve must refill without manual reload")
     }
     let fifo=FixtureGame(.legacySAMP);fifo.weapons.setClientWeaponReady(true)
     _=fifo.weapons.giveClientWeapon(22,amount:17);_=fifo.weapons.giveClientWeapon(4,amount:1)

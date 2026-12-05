@@ -75,15 +75,20 @@ struct NativeVirtualStickState {
     private(set) var origin = CGPoint.zero
     private(set) var active = false
     private var touchOrigin = CGPoint.zero
+    private var previousPoint = CGPoint.zero
     mutating func begin(at point: CGPoint, bounds: CGRect) {
         guard point.x.isFinite, point.y.isFinite, bounds.contains(point) else { return }
-        touchOrigin = point; origin = Self.displayOrigin(point, bounds: bounds); value = .zero; active = true
+        touchOrigin = point; previousPoint = point
+        origin = Self.displayOrigin(point, bounds: bounds); value = .zero; active = true
     }
-    mutating func move(to point: CGPoint) {
-        guard active, point.x.isFinite, point.y.isFinite else { return }
+    @discardableResult mutating func move(to point: CGPoint) -> CGPoint {
+        guard active, point.x.isFinite, point.y.isFinite else { return .zero }
+        let travel = CGPoint(x: point.x - previousPoint.x, y: point.y - previousPoint.y)
+        previousPoint = point
         let dx = point.x - touchOrigin.x, dy = point.y - touchOrigin.y
         let scale = max(Self.travel, hypot(dx, dy))
         value = CGPoint(x: dx / scale, y: dy / scale)
+        return travel
     }
     mutating func reset() { active = false; value = .zero }
     static func displayOrigin(_ point: CGPoint, bounds: CGRect) -> CGPoint {

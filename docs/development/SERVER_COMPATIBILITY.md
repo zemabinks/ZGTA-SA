@@ -1,5 +1,21 @@
 # Existing SA-MP, open.mp and original browser servers
 
+### Server placement while seated
+
+Both stock profiles now discard local vehicle ownership when a server moves an
+occupied player. The next on-foot update uses the server destination. Queued
+boarding, an old driver position and a pending rider exit cannot move the player
+back into the vehicle. The normal iOS game routes exact-height and ground-finding
+placements separately. The ground request uses the installed collision at the
+destination, including when a spawn is waiting for its interior.
+
+Two native clients exercised both commands on an owned open.mp server with
+0.3.7 and 0.3.DL. The observing client received the new position and on-foot
+state. The server recorded no voluntary exit callback for either relocation.
+See the open.mp documentation for [SetPlayerPos](https://open.mp/docs/scripting/functions/SetPlayerPos)
+and [SetPlayerPosFindZ](https://open.mp/docs/scripting/functions/SetPlayerPosFindZ).
+
+
 Core104 continues the physical-device and asset-identity acceptance. It is an independent Swift/Metal
 client with separate adapters for our own HTTP/WebSocket server, legacy SA-MP
 UDP, and the original browser world's versioned WebSocket protocol. Full server
@@ -23,6 +39,19 @@ playability and retail1:1 gameplay have not been established.
 | Server camera/control | Exact command fields/authority tests, actual owned server commands and83 pure camera checks | Integrated rendered following/interpolation/spec transitions; retail camera timings remain unverified |
 | Legacy local damage |7714 actual math/network checks across037/DL, exact fractional server seeds, environmentalRPC115, cause53/54 deaths and real respawn cache restoration | Complete incoming combat, hitboxes, weapon/skill/range and server policies |
 | Original browser world | The physical iPhone 12 Pro joined play.samp.directory through its official Guest flow, rendered the assigned world and walked 4.529 m using the touch stick. | Verify movement from a browser peer, extended sessions, vehicles, combat and live missions. |
+
+For SA-MP 0.3.7 and 0.3.DL, the native renderer reads a remote player's held
+fire key and the magazine state reported by aim sync for the current tool.
+This controls flamethrower, spray can and extinguisher effects. Release,
+reload, empty magazines, seat changes and stale movement samples stop emission.
+On an iPhone 12 Pro, build 431 rendered and fired all three installed tools on
+the owned open.mp server using both profiles. The server observed ammunition
+use during the holds and stable counts after release. Only the spray can
+allowed crouching. A separate native observer received every hold and release
+without a bullet event. In a separate live 0.3.DL session, a Mac client decoded
+the iPhone player's controls and rendered each effect with the installed PC
+textures in Metal. That test used a plain backdrop. Two complete game views,
+receiver-side audio and a matched PC retail reference remain open.
 
 The installed browser-world renderer can now load a requested character from
 disc when its model is absent from memory. The browser
@@ -53,6 +82,12 @@ references during bounded cache eviction; unlimited active models and large RP
 server acceptance are not established. Stale downloads/imports cannot
 complete a later connection generation.
 
+The per-server DL disk cache makes room for checksum-verified downloads by
+removing older files that the current world no longer needs. It keeps shared
+textures and waits for active model imports to finish before reclaiming their
+files. A local HTTP test exercised two authored worlds under a one-world
+cache limit, including a failed checksum that left the previous files intact.
+
 Core103's owner-local IMG index provides18,108 exact DFF/TXD resources without
 bulk extraction. Four ambiguous dictionary names and25 unsupported UV-animation
 dictionary carriers remain explicit omissions. The stock COL catalog covers
@@ -75,6 +110,13 @@ configured Mac resource server. Both modes send gameplay to the selected UDP
 server. See [HOSTING.md](../../HOSTING.md) for required
 skin and weapon sidecars and [NATIVE_BUILD.md](../../NATIVE_BUILD.md) for Go/Rust/SDK
 requirements.
+
+When a server requests a stock object outside the installed world packs, the
+native client remembers its model ID. **Update Original Gameplay Files** can
+install the requested static objects from the compatible original PC disc
+through Files. It verifies the original model, texture dictionary and named
+collision before publishing each object. The existing map installation is
+reused. Rejoin the server to load the newly installed objects.
 
 Legacy skin IDs are mapped by original model names to the converted asset
 namespace; browser aliases and retail IDs are not assumed interchangeable.
@@ -123,6 +165,18 @@ The mixed-version iPhone and Simulator trip above also verified player-initiated
 seating on the private LAN. Standalone SA-MP binaries and arbitrary third-party
 server requirements still need separate tests.
 
+On a legacy server, press **G**, press **D-pad down**, or hold the touch
+**Enter vehicle** button and choose **Ride as passenger** to request a free
+passenger seat. The driver seat can be empty. A normal tap still uses the
+existing entry behavior. The keyboard mapping follows the
+[open.mp controls reference](https://open.mp/docs/scripting/resources/keys).
+
+On the owned open.mp server, two native clients exchanged all seven swimming
+animations on both 0.3.7 and 0.3.DL. The iPhone 12 Pro also rendered a second
+player treading, doing breaststroke and crawling on 0.3.DL. The receiving
+client independently recorded all three strokes from the phone's touch input.
+Exact retail movement timings and visual parity remain open.
+
 Known incomplete areas include drive-by, broader incoming aim and bullet presentation,
 complete combat damage and attribution, full server RPC/pickup/checkpoint coverage,
 stock and supplemental object assets, sprite/model-preview TextDraws,
@@ -134,6 +188,67 @@ checks or claim compatibility with those extensions.
 Build 402 was updated in place on iPhone 12 Pro with the existing signing team. Its original resources and preferences were preserved. Offline Metal rendering, touch movement, jumping/landing, camera input and cold restoration passed using the existing installation. Separate password-protected open.mp rooms admitted the phone and two native transport peers on both 0.3.7 and 0.3.DL. The phone rendered the original Infernus damage/repair changes. These are one-rendered-client checks; the earlier two-rendered-client seating results remain separate.
 
 Build403 handles lights, locks and six door positions. On both open.mp protocol profiles, the physical phone displayed the original Infernus component changes and “VEHICLE LOCKED,” then boarded the unlocked passenger seat and exited normally. Both SDKs passed, and the same-identity update retained all541 original-resource/save files and four preference hashes. Engine, alarm, objective, siren override and window actuation remain incomplete. The [official parameter definitions](https://open.mp/docs/scripting/functions/SetVehicleParamsEx) and [wire field order](https://github.com/openmultiplayer/open.mp/blob/master/Shared/NetCode/vehicle.hpp) guide independent compatibility work.
+
+On an owned 0.3.7 server, the iPhone's G command selected passenger seat 1 of
+an empty Landstalker. The observer saw the passenger and the return to walking.
+The server missed the entry callback when a seated update arrived ahead of
+the boarding notification. Player-initiated entries now send on-foot updates
+through the original entry animation and switch to seat sync upon reaching the
+seat. An explicit server placement takes effect immediately. The initial phone
+capture and the corrected client checks are separate results.
+
+On the stock adapter, players entering the driver's seat also report their
+animated foot position until they reach the seat. A server-directed placement
+seats the player immediately, including when a script completes an entry
+already in progress. Remotely controlled vehicles have no boarding character.
+The host regression exercises these transitions and repeated seat assignments.
+
+On iPhone 12 Pro with the owned 0.3.7 server, the passenger entry callback
+preceded seat 1 by 2.61 seconds and 75 on-foot position updates. A second
+client saw both the seat and the return to walking. The same run exposed a
+driver reporting occupancy after 18 ms, before the visible entry had finished.
+On iPhone build 442, the same profile received 87 on-foot updates over 2.92
+seconds before driver occupancy, and 76 over 2.50 seconds for the passenger.
+Both entry callbacks arrived and the second client observed both returns to foot.
+
+Ordinary exits now notify the server when the local get-out animation starts.
+Two native Mac clients tested the driver and passenger separately against an
+owned open.mp server on 0.3.7 and 0.3.DL. Each server log recorded one exit
+callback for each voluntary exit, another occupied update during the animation
+interval and a return to foot. A server-directed removal produced no voluntary
+exit callback. These runs used controlled inputs and a network observer.
+
+On the iPhone 12 Pro, the 0.3.DL server received one exit request for each
+seat. The phone continued reporting the passenger seat for 1.57 seconds
+(46 samples) and the driver seat for 1.87 seconds (57 samples). A second
+connected client observed the player return to walking after each exit. In the same room the server seated the passenger during boarding, and the
+phone reported the seat 24 ms after receiving that instruction.
+
+When a script removes the local player, the renderer checks space around the
+occupied vehicle before releasing its physics body. An enclosed vehicle or
+missing collision falls back to the installed world's last foot support or
+the boarding position. Despawning a vehicle keeps the player's current
+position. The normal and forced removal commands use separate messages in
+open.mp. An ordinary removal plays the local rider's exit clip when one is
+available. A repeated request continues that clip. A forced removal ends it
+immediately. A normal removal leaves an RC driver in control. Clearing another
+player's tasks leaves the local seat alone. Two native clients exercised both
+server modes with 0.3.7 and 0.3.DL. The rider tests separately exercised clip
+completion and an interruption that returned the player to the same seat.
+[open.mp vehicle removal](https://open.mp/docs/scripting/functions/RemovePlayerFromVehicle)
+
+
+The installed game can finish the get-out animation during simulation if Metal
+skips the final draw. It samples the same rider pose used for rendering and
+checks the exit against collision. The focused test covers delayed and repeated
+inputs at 20, 30, 60 and 120 gameplay updates per second. A physical comparison
+of the final foot placement and orientation against retail remains open.
+
+Installed passengers now advance their boarding animation on gameplay updates.
+The network uses the pedestrian's facing during entry. A host test withheld
+all draws at 20, 30, 60 and 120 updates per second and verified that the
+passenger still reached the seat. A late-loaded rider also took the occupied
+seat without replaying entry. The 0.3.DL physical boarding check remains open.
 
 ## Original browser world
 

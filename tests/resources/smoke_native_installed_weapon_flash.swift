@@ -12,7 +12,7 @@ private final class FlashCarrier {
             weapon == 22 ? Definition(twin: skill == 2) : nil
         }
     }
-    struct Input { let weapon = 22 }
+    struct Input { let weapon = 22; let firingVehicle: String? }
     var installedOffline = true, installedPopulationSeconds = 10.0, wall = 1000.0
     var installedSection: Section? = Section(heldWeaponFlashes: [22: 1])
     var weaponFlashSource = "fixture", weaponModels = ["22": "pistol"]
@@ -26,8 +26,8 @@ private final class FlashCarrier {
     func fixedCJSourceIdentity() -> String { "fixture" }
     // ACTUAL_CLOCK
     // ACTUAL_READY
-    func fire(left: Bool = false) {
-        let input = Input()
+    func fire(left: Bool = false, firingVehicle: String? = nil) {
+        let input = Input(firingVehicle: firingVehicle)
         // ACTUAL_FIRE
     }
     func visible(left: Bool = false) -> Bool {
@@ -129,6 +129,9 @@ private final class FlashCarrier {
             owner.fire(left: true)
             precondition(owner.visible() && !owner.visible(left: true), "A single-pistol profile emitted a left-hand flash")
         }
+        let driver = FlashCarrier()
+        driver.fire(firingVehicle: "car")
+        precondition(driver.visible() && !driver.visible(left: true), "A driver emitted a second flash for the unheld pistol")
         let online = FlashCarrier(); online.installedOffline = false; online.installedSection = nil
         precondition(!online.weaponFlashReady(22))
         online.actorMeshes["pistol"] = 1; online.weaponFlashMeshes["pistol"] = 1; online.weaponFlashPipeline = 1

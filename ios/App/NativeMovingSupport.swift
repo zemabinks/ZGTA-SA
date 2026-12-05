@@ -17,9 +17,11 @@ final class NativeMovingSupport {
         var handle:UInt64,id:String,vehicle:String?,position:V,rotation:simd_quatd
         var origin=0.0,kind="car",driver:String?,standing=false
         var velocity:V?,spin:V?
+        var additionalBodies: Set<UInt64> = []
         init(handle:UInt64,id:String,vehicle:String?,position:V,rotation:simd_quatd){
             self.handle=handle;self.id=id;self.vehicle=vehicle;self.position=position;self.rotation=rotation
         }
+        func owns(_ body: UInt64) -> Bool { handle == body || additionalBodies.contains(body) }
     }
     struct Ray {let body:UInt64,distance:Double}
     protocol Scene:AnyObject {
@@ -39,6 +41,7 @@ final class NativeMovingSupport {
     struct Attachment {let id:String?,at:V}
     private final class Ride {
         var handle:UInt64,local=V.zero,turn:simd_quatd,speed:V?,under:V?,entry:Entry?,held=false,leant=0.0
+        var collisionContactOnly = false
         init(body:Body){handle=body.id;turn=body.rotation}
     }
     private let scene:any Scene
@@ -47,15 +50,18 @@ final class NativeMovingSupport {
     private var priorFeetY = -Double.infinity,snapped=false,snappedHead=V.zero
     init(scene:any Scene){self.scene=scene}
     var through:UInt64?{ride?.handle}
+    /// Mesh-based supports already resolve vertical placement here. If only
+    /// the walking motor found the contact, it must keep querying that body.
+    var excludedFromMotor:UInt64?{ride?.collisionContactOnly == true ? nil : through}
     var riding:Bool{ride != nil}
     var held:Bool{ride?.held ?? false}
     var afloat:Bool{ride?.entry?.kind=="boat"}
     var attachment:Attachment? {
-        guard let ride,let entry=ride.entry else{return nil}
+        guard let ride,let entry=ride.entry, !entry.standing || scene.body(ride.handle) != nil else{return nil}
         return .init(id:entry.standing ? entry.id:entry.vehicle,at:V(ride.local.x,-ride.local.z,ride.local.y-entry.origin))
     }
     var drawnAt:V? {
-        guard let ride,let entry=ride.entry else{return nil}
+        guard let ride,let entry=ride.entry, !entry.standing || scene.body(ride.handle) != nil else{return nil}
         return entry.rotation.act(ride.local)+entry.position
     }
     func drop(){ride=nil;free=false}
@@ -84,9 +90,9 @@ final class NativeMovingSupport {
         if let velocity,free{freeVelocity=velocity;freeVelocity.y=0}
     }
     private func findEntry(_ body:Body,_ entries:[Entry])->Entry? {
-        if let exact=entries.first(where:{$0.handle==body.id}){return exact}
+        if let exact=entries.first(where:{$0.owns(body.id)}){return exact}
         var nearest:Entry?,distance=4.0
-        for entry in entries {
+        for entry in entries where !entry.standing {
             let gap=simd_distance(entry.position,body.position)
             if gap<distance && !(nearest?.velocity != nil && entry.velocity==nil && gap>0.01){nearest=entry;distance=gap}
         }
@@ -157,7 +163,7 @@ final class NativeMovingSupport {
         else{if simd_length(speed)>7{result.thrown=speed};release(nil)}
         return result
     }
-    func settle(actor:Actor,head:inout V,height:Double=1.7,jumping:Bool=false,moving:Bool=true) {
+    func settle(actor:Actor,head:inout V,height:Double=1.7,jumping:Bool=false,moving:Bool=true,groundContactBody:UInt64?=nil) {
         var feet=head-V(0,height,0)
         if jumping{release(ride?.speed ?? (free ? freeVelocity:nil));return}
         var found:Body?,surface=0.0,landed=false
@@ -196,7 +202,16 @@ final class NativeMovingSupport {
             if found != nil && surface-feet.y>0.5{found=nil}
         }
         if found != nil && !landed && !actor.grounded && found?.id != ride?.handle{found=nil}
-        if (found==nil || found?.id != ride?.handle),let ride,ride.held,!moving,let body=scene.body(ride.handle) {
+        // A capsule can be physically supported at the rounded edge of a
+        // hull even when the narrow tread rays miss. Use the actual ground
+        // contact only if its live body belongs to a tracked support.
+        var contactedEntry: Entry?
+        if found == nil, actor.grounded, let id=groundContactBody,
+           let entry=scene.entries.first(where:{$0.owns(id)}), let body=scene.body(id) {
+            found=body;contactedEntry=entry
+        }
+        if contactedEntry == nil,(found==nil || found?.id != ride?.handle),let ride,ride.held,
+           !ride.collisionContactOnly,!moving,let body=scene.body(ride.handle) {
             let at=body.rotation.act(ride.local)+body.position
             head=at+V(0,height,0);actor.stand();flatGround=false;return
         }
@@ -206,8 +221,20 @@ final class NativeMovingSupport {
             return
         }
         flatGround=false
-        if ride?.handle != body.id{ride=Ride(body:body)}
-        if feet.y-surface<0.3{head.y += surface+0.02-feet.y;feet.y=surface+0.02;actor.stand()}
+        if ride?.handle != body.id {
+            if let ride, let entry=ride.entry, entry.standing, entry.owns(body.id) {
+                ride.handle=body.id
+            } else {
+                ride=Ride(body:body)
+            }
+        }
+        ride!.collisionContactOnly=contactedEntry != nil
+        if let contactedEntry {
+            ride!.entry=contactedEntry
+            if contactedEntry.driver != nil{ride!.held=true}
+        }else if feet.y-surface<0.3 {
+            head.y += surface+0.02-feet.y;feet.y=surface+0.02;actor.stand()
+        }
         ride!.local=body.rotation.conjugate.act(feet-body.position)
     }
 }

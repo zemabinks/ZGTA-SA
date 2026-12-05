@@ -127,10 +127,27 @@ final class NativeRiderPlayback {
         var releasedDoor:(Int,Double)?
         var state:State
     }
+    private struct CrawlingExit {
+        let vehicle: simd_float4x4
+        let ground: simd_float4x4
+        let landing: SIMD3<Float>
+
+        func model(blend: Float) -> simd_float4x4 {
+            guard blend < 1 else { return ground }
+            let rotation = simd_slerp(simd_quatf(vehicle), simd_quatf(ground), blend)
+            var model = simd_float4x4(rotation)
+            model.columns.3 = vehicle.columns.3 + (ground.columns.3 - vehicle.columns.3) * blend
+            return model
+        }
+    }
     private let definition:NativeRiderDefinitions.Definition
     private let configuration:NativeBoardingAnimation.Configuration
     private let planner:NativeBoardingAnimation
     private let duration:(String)->Double?
+    private static let crawlClip = "ped/car_crawloutrhs"
+    private let rootPosition: (String, Double) -> SIMD3<Double>
+    private let crawlLength: Double?
+    private var crawlingExit: CrawlingExit?
     private var seated:NativeRiderAnimation
     private var queue:[NativeBoardingAnimation.Phase]=[]
     private var phase:NativeBoardingAnimation.Phase?
@@ -146,6 +163,8 @@ final class NativeRiderPlayback {
         guard let configuration=Self.configuration(definition,seat:seat) else{return nil}
         self.definition=definition;self.configuration=configuration
         self.duration=library.duration(of:);self.planner=NativeBoardingAnimation(duration:library.duration(of:),root:library.rootPosition(_:at:))
+        self.rootPosition = library.rootPosition(_:at:)
+        self.crawlLength = library.hasRoot(Self.crawlClip) ? library.duration(of: Self.crawlClip) : nil
         self.seated=NativeRiderAnimation(duration:library.duration(of:))
     }
     var inside:Bool{state == .inside}
@@ -154,9 +173,25 @@ final class NativeRiderPlayback {
         let point=model*SIMD4(SIMD3<Float>(at),1)
         return SIMD3(point.x,point.y,point.z)
     }
-    func sit(){timedCommandAt=nil;queue=[];phase=nil;state = .inside;capture=nil;transition=1;turn=definition.seats[configuration.seat].turn ?? 0}
+    func doorExitFeet(side: Int, model: simd_float4x4) -> SIMD3<Float>? {
+        let plan = planner.leave(configuration, side: side, leaveOpen: true)
+        guard let exit = plan.phases.first, let length = duration(exit.clip) else { return nil }
+        let anchor = SIMD3<Float>(plan.anchor)
+        let root = anchor + SIMD3<Float>(rootPosition(exit.clip, length))
+        let point = model * SIMD4(root, 1)
+        let plane = model * SIMD4(anchor.x, anchor.y, -Float(configuration.origin), 1)
+        return SIMD3(point.x, point.y, plane.z)
+    }
+    func driverArrestAccess(model: simd_float4x4) -> (feet: SIMD3<Float>, side: Int)? {
+        guard configuration.seat == 0 else { return nil }
+        let authoredSide = definition.seats[0].side
+        let side = authoredSide == 0 ? -1 : authoredSide
+        guard let feet = beside(side: side, model: model) else { return nil }
+        return (feet, side)
+    }
+    func sit(){timedCommandAt=nil;crawlingExit=nil;queue=[];phase=nil;state = .inside;capture=nil;transition=1;turn=definition.seats[configuration.seat].turn ?? 0}
     func enter(side:Int = -1,jack:Bool=false,doorOpen:Double=0){
-        timedCommandAt=nil
+        timedCommandAt=nil;crawlingExit=nil
         let plan=planner.enter(configuration,side:side,jack:jack,doorOpen:doorOpen)
         anchor=plan.anchor;queue=plan.phases;phase=queue.isEmpty ? nil:queue.removeFirst();elapsed=0
         state=phase==nil ? .inside:.entering;transition=0;serial+=1
@@ -164,10 +199,77 @@ final class NativeRiderPlayback {
         seated=NativeRiderAnimation(duration:duration)
     }
     func leave(side:Int = -1,leaveOpen:Bool=false){
-        timedCommandAt=nil
+        timedCommandAt=nil;crawlingExit=nil
         let plan=planner.leave(configuration,side:side,leaveOpen:leaveOpen)
         anchor=plan.anchor;queue=plan.phases;phase=queue.isEmpty ? nil:queue.removeFirst();elapsed=0
         state=phase==nil ? .stood:.leaving;transition=0;serial+=1;capture = .current
+    }
+
+    func beginDriverPullout(_ ejection: NativeRiderDefinitions.DriverEjection, landing: SIMD3<Double>) -> Bool {
+        guard inside, configuration.seat == 0, !definition.astride, definition.afloat != true,
+              landing.x.isFinite, landing.y.isFinite, landing.z.isFinite else { return false }
+        let end = min(ejection.length, 1.7)
+        guard end > 0 else { return false }
+        timedCommandAt = nil
+        crawlingExit = nil
+        queue.removeAll(keepingCapacity: true)
+        let seat = configuration.seats[0]
+        phase = .init(clip: ejection.clip, anchor: ejection.start,
+                      lower: SIMD4(ejection.start.z, ejection.ground, max(0, end - 0.5), end),
+                      door: seat.opens ? SIMD4(1, 1, 0, 0) : nil, part: seat.door)
+        anchor = landing
+        elapsed = 0
+        state = .leaving
+        transition = 0
+        serial += 1
+        capture = .current
+        return true
+    }
+
+    func needsGroundedCrawl(vehicle: simd_float4x4, side: Int) -> Bool {
+        guard let crawlLength, crawlLength > 0, !definition.astride, definition.afloat != true,
+              [-1, 1].contains(side), vehicle.columns.2.z < 0.3 else { return false }
+        let exitSideHeight = vehicle.columns.0.z * Float(side)
+        return exitSideHeight > -0.8 && exitSideHeight <= 0.5
+    }
+
+    /// The original crawl moves across the car's side while remaining level
+    /// with the ground. Keep that root travel and finish at the checked feet.
+    func crawlOut(vehicle: simd_float4x4, side: Int, landing: SIMD3<Float>,
+                  clear: (SIMD3<Float>, SIMD3<Float>) -> Bool) -> Bool {
+        guard inside, needsGroundedCrawl(vehicle: vehicle, side: side),
+              let length = crawlLength else { return false }
+        let clip = Self.crawlClip
+        let front = SIMD3(vehicle.columns.1.x, vehicle.columns.1.y, 0)
+        let right = SIMD3(vehicle.columns.0.x, vehicle.columns.0.y, 0) * Float(side)
+        let horizontal = simd_length(front)
+        let projection = SIMD3(front.y, -front.x, 0)
+        guard horizontal > 0.001, simd_length_squared(right) > 0.001,
+              [landing.x, landing.y, landing.z].allSatisfy(\.isFinite) else { return false }
+        let lateral = projection * (simd_dot(projection, right) < 0 ? -1 : 1) / horizontal
+        let forward = SIMD3(-lateral.y, lateral.x, 0)
+        let first = SIMD3<Float>(rootPosition(clip, 0)), last = SIMD3<Float>(rootPosition(clip, length))
+        let position = landing - last.x * lateral - last.y * forward
+        let entry = position + first.x * lateral + first.y * forward
+        guard clear(entry, landing) else { return false }
+        let ground = simd_float4x4(columns: (SIMD4(lateral, 0), SIMD4(forward, 0), SIMD4(0, 0, 1, 0), SIMD4(position, 1)))
+        crawlingExit = .init(vehicle: vehicle, ground: ground, landing: landing)
+        timedCommandAt = nil
+        queue.removeAll(keepingCapacity: true)
+        phase = .init(clip: clip, anchor: SIMD3(0, 0, 1))
+        anchor = SIMD3(Double(last.x), Double(last.y), 1)
+        elapsed = 0
+        state = .leaving
+        transition = 0
+        serial += 1
+        capture = .current
+        return true
+    }
+
+    var crawlLanding: SIMD3<Float>? { crawlingExit?.landing }
+    func riderModel(_ vehicle: simd_float4x4, frame: Frame) -> simd_float4x4 {
+        guard let crawlingExit else { return vehicle }
+        return crawlingExit.model(blend: frame.state == .leaving ? Float(frame.transition) : 1)
     }
     /// Callers inject one monotonic domain. Commands observed inside a pose
     /// draw use its timestamp; an input command between draws uses its own time.
@@ -216,6 +318,11 @@ final class NativeRiderPlayback {
         let frame = simulatedFrame
         simulatedFrame?.capture = nil
         return frame
+    }
+
+    func simulationFrame(in expected: State) -> Frame? {
+        guard state == expected, simulatedFrame?.state == expected else { return nil }
+        return simulatedFrame
     }
 
     func update(delta dt:Double,input:NativeRiderAnimation.Input)->Frame? {

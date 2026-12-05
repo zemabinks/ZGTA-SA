@@ -98,6 +98,7 @@ import simd
             print("PASS original skin \(id) \(peer.modelName), \(peer.locomotion.walk), \(pose.palette.count) bones, distinct textured Metal frame")
         }
         #if ZGTA_ISO_SECTION
+        try verifyOptionalEffectMembers()
         if CommandLine.arguments.last == "--whole-section" {
             let combinedStore = NativeResourceStore(root: directory.appendingPathComponent("section", isDirectory: true))
             let installed = try NativeISOWalkingWorldInstallation.install(from: paths[0], store: combinedStore, cancellation: .init(), requirePlayableAvatar: true)
@@ -964,6 +965,15 @@ import simd
                   !streaming.containsMappedPosition((firstCell.center + central.center) * 0.5) else {
                 throw Failure.check("Disconnected original exterior failed the streamed spawn or admitted the unmapped gap")
             }
+            for height: Float in [0.02, 0.125, 0.33] {
+                let target = ground + SIMD3(0, 0, height)
+                guard let exact = streaming.networkPlacement(at: target, excluding: []),
+                      !exact.grounded, exact.feet == target, simd_distance(exact.recovery.point, ground) < 0.001,
+                      let snapped = streaming.networkPlacement(at: target, excluding: [], ground: true),
+                      snapped.grounded, simd_distance(snapped.feet, ground) < 0.001 else {
+                    throw Failure.check("A low airborne server correction snapped or lost its original floor")
+                }
+            }
             let sea = SIMD3<Float>(5500, -4700, -1.7)
             guard !streaming.containsMappedPosition(sea),
                   streaming.networkPlacement(at: sea, excluding: []) == nil,
@@ -1270,6 +1280,31 @@ import simd
         throw Failure.check("Corrupted avatar receipt accepted")
     }
     #if ZGTA_ISO_SECTION
+    private static func verifyOptionalEffectMembers() throws {
+        typealias Entry = NativeISOExtraction.Entry
+        let paths = NativeOriginalParticleResources.sourceFiles
+        let rows = paths.enumerated().map { index, item in
+            Entry(index: index, path: item.0.uppercased(), group: "", bytes: 1, source: .cabinet)
+        }
+        let selected = try NativeISOVehicleInstallation.originalEffectEntries(in: Array(rows.reversed()))
+        let incomplete = try NativeISOVehicleInstallation.originalEffectEntries(in: Array(rows.dropFirst()))
+        guard selected == rows, incomplete == nil else { throw Failure.check("Optional effects cabinet selection failed") }
+
+        let last = rows[2]
+        let invalid: [[Entry]] = [
+            [last, last],
+            [Entry(index: 0, path: last.path, group: "", bytes: UInt64(paths[2].1) + 1, source: .cabinet)],
+            [Entry(index: 0, path: last.path, group: "", bytes: 0, source: .cabinet)],
+            [Entry(index: 0, path: last.path, group: "", bytes: 1, source: .looseISO)]
+        ]
+        for rows in invalid {
+            do {
+                _ = try NativeISOVehicleInstallation.originalEffectEntries(in: rows)
+                throw Failure.check("Invalid particle member accepted in an incomplete family")
+            } catch NativeISOExtraction.Failure.invalid { }
+        }
+    }
+
     private static func readOriginalLODDefinitions(iso: URL, directory: URL) throws -> [Int: NativeWorldPlacement.Definition] {
         let target = directory.appendingPathComponent("compare-original-detail-definitions", isDirectory: true)
         return try NativeISOExtraction.withCoordinatedRead(of: iso) { file in

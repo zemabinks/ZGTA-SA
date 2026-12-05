@@ -19,7 +19,7 @@ def main():
     paths=[ROOT/'ios/App'/(n+'.swift')for n in names]
     paths += [Path(__file__).resolve(),Path(__file__).with_suffix('.swift')]
     paths += [ROOT/'ios/App'/f'{n}.swift'for n in ['NativeAmbientPedestrianProtocol','NativeAmbientPedestrianPaths','NativeAmbientPedestrians']]
-    shot_sources=[ROOT/'ios/App'/f'{n}.swift'for n in ['NativeAmbientTrafficProtocol','NativeOrdinaryShot','NativeHumanShots','NativeWeaponFlash','NativeShotOwners']]
+    shot_sources=[ROOT/'ios/App'/f'{n}.swift'for n in ['NativeAmbientTrafficProtocol','NativeOrdinaryShot','NativeHumanShots','NativeWeaponFlash','NativeShotOwners','NativeWeaponEffects']]
     shot_sources.append(ROOT/'ios/App/NativeOriginalWorldCommands.swift')
     paths += shot_sources
     if args.owned_reference:paths.append(args.owned_reference.resolve())
@@ -36,7 +36,10 @@ def main():
     # admission, frame sampling and target factories are literal source.
     draw=next(line.strip()for line in renderer.splitlines()if line.strip().startswith('let footPosition=remoteSupportPosition(player) ?? player.position'))
     assert 'for player in presentedRemotePlayers {\n            // A passenger' in renderer
-    assert 'people: livingRemotePlayers.map { NativeWeaponEffects.Target' in renderer
+    movement=block(renderer,'    func move(forward:')
+    projectile_map=next(line.strip() for line in movement.splitlines() if line.strip().startswith('var projectilePeople = '))
+    assert 'people: projectilePeople, vehicles: projectileVehicles' in movement
+    projectile_map=projectile_map.replace('var projectilePeople =', 'return', 1)
     tick=block(controller,'    @objc private func tick(')
     assert tick.index('advanceRemoteFootPresentation(')<tick.index('attack()')
     assert 'renderer.presentedRemotePlayers.map' in controller[controller.index('gameHUD.radar.players ='):][:150]
@@ -54,7 +57,7 @@ def main():
     assert receipt < stored < published
     assert 'packetReceivedAt:p.receivedAt' in adapter
     harness=Path(__file__).with_suffix('.swift').read_text()
-    for key,value in {'COMMON':common,'ACTUAL_PACKET':packet,'ACTUAL_SCENE':scene,'ACTUAL_DRAW':draw,'ACTUAL_HOOKUP':hookup,'ACTUAL_MELEE':candidate,'ACTUAL_STREAM':stream,'ACTUAL_INSTANT':instant}.items():
+    for key,value in {'COMMON':common,'ACTUAL_PACKET':packet,'ACTUAL_SCENE':scene,'ACTUAL_DRAW':draw,'ACTUAL_HOOKUP':hookup,'ACTUAL_MELEE':candidate,'ACTUAL_STREAM':stream,'ACTUAL_INSTANT':instant,'ACTUAL_PROJECTILE_TARGETS':projectile_map}.items():
         assert '// '+key in harness,key
         harness=harness.replace('// '+key,value)
     generated=out/'Gate.swift';generated.write_text(harness)

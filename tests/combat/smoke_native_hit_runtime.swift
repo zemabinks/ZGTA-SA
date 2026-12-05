@@ -101,6 +101,49 @@
    check(recovery && finished,"Knock/get-up did not complete")
    physics += app.fixedSteps
   }
+  for fatal in [false, true] {
+   let app = make()
+   let world = app.world
+   let contact = NativePedestrianVehicleContact(world: world)!
+   let body = world.addBody(kind: .kinematicPosition, position: SIMD3(-0.88, 0.6, 0))!
+   let hull = world.addBox(halfExtents: SIMD3(0.55, 0.43, 0.7), body: body)!
+   world.setColliderGroups(hull, collision: 0x0004_ffef, solver: 0xfdff_ffff)
+   app.health = fatal ? 20 : 100
+   app.weaponTriggerHeld = true
+   app.crouching = true
+   app.installedOffline = false
+   check(app.localTrafficPedestrian() == nil, "A hosted actor entered local traffic damage")
+   app.installedOffline = true
+   app.driving = true
+   check(app.localTrafficPedestrian() == nil, "A seated driver entered on-foot traffic damage")
+   app.driving = false
+   let pedestrian = app.localTrafficPedestrian()!
+   check(pedestrian.id == 0 && pedestrian.feet == .zero, "The contact did not use the committed player position")
+   world.step()
+   check(contact.impacts(chassisByBody: [body: [hull]], pedestrians: [pedestrian]).isEmpty, "A separated chassis hit the player")
+   world.setNextKinematicPose(body, position: SIMD3(-0.78, 0.6, 0))
+   world.step()
+   let hits = contact.impacts(chassisByBody: [body: [hull]], pedestrians: [pedestrian])
+   check(hits.count == 1 && abs(hits[0].speed - 6) < 0.01, "The real kinematic chassis failed to strike the player")
+   var damageEvents = 0
+   app.onLocalDamage = { damage, cause in
+    check(cause == 49 && abs(damage - 32) < 0.1, "The accepted chassis hit lost its speed or cause")
+    damageEvents += 1
+    app.health = max(0, app.health - Int(damage.rounded()))
+   }
+   app.applyLocalTrafficImpact(hits[0], damage: min(100, (hits[0].speed - 2) * 8))
+   check(damageEvents == 1 && !app.crouching && !app.weaponTriggerHeld, "Traffic damage duplicated or retained the old input")
+   check(app.localTrafficPedestrian() == nil, "The downed or dead player stayed eligible for another standing impact")
+   check(app.health == (fatal ? 0 : 68), "Traffic damage failed to reach the player")
+   world.removeBody(body)
+   let feet = app.character!.state.feet
+   for _ in 0..<4 { _ = app.frame(1.0 / 60) }
+   check(app.footAnimationFrame!.blends.contains { $0.clip == clip("koSpinR") && $0.weight > 0 },
+         "The chassis direction did not select the right knockdown")
+   check(app.character!.state.feet.x > feet.x + 0.05, "The knock did not pass momentum into the real foot motor")
+   check(app.footAnimator!.dead == fatal, "A fatal strike did not remain fatal")
+   physics += app.fixedSteps
+  }
   print("PASS actual hit runtime: \(checks) checks, \(physics) native ticks; real flinch/stun/death clocks/impulse/head masks and knock/get-up tags")
  }
 }

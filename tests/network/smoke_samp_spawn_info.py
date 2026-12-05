@@ -45,23 +45,23 @@ def main():
         'struct NativeCouplingLink: Equatable {'))
     protocol=extract(network,'protocol NativeLegacyWorldConnection:')
     function=extract(vc,'private func receiveLegacyEvent(')
-    def case(name):
-        marker='        case "'+name+'":';at=function.index(marker)
-        end=re.search(r'^        (?:case |default:)',function[at+len(marker):],re.M)
-        assert end,name
-        return function[at:at+len(marker)+end.start()]
-    cases='\n'.join(case(name)for name in ['class','spawnInfo','spawn','weapon','sampLocalIdentity'])
+    def event_case(source, name):
+        start = re.search(r'^([ ]*)case "' + re.escape(name) + r'":', source, re.M)
+        assert start, name
+        end = re.search(r'^' + start[1] + r'(?:case |default:)', source[start.end():], re.M)
+        assert end, name
+        return source[start.start():start.end() + end.start()]
+    cases='\n'.join(event_case(function,name) for name in ['class','spawnInfo','spawn','weapon','sampLocalIdentity'])
     methods='\n\n'.join(extract(vc,marker)for marker in ['private func showLegacyClass(',
         'private func refreshLegacySpawnInfo(', 'private var legacyClassArtworkReady:', 'private func legacyClassCanSpawn(',
         'private func legacyClassMessage(', 'private func updateLegacyClassAdmission(', 'private func actorSelectionChanged(',
         'private func requestLegacyClassSpawn(', 'private func sendLegacyClassAction(', 'private func replaceLegacyDialog(', 'private func presentLegacyDialogOrClass('])
-    # The placement boundary is explicit and matches the NMP's only position
-    # branch. Class and spawnInfo events are not silently treated as teleports.
-    assert 'case "position":if let p=message["point"]as?SIMD3<Float>{self.onTeleport?(p,message["heading"]as?Float)}' in network
-    assert 'case "class":' not in extract(network,'private func installLegacy(')
+    legacy = extract(network,'private func installLegacy(')
+    assert 'case "class":' not in legacy and 'case "spawnInfo":' not in legacy
     harness=inputs['tests/network/smoke_samp_spawn_info.swift'].decode()
     for marker,text in [('ACTUAL_WIRE_TYPES',wire),('ACTUAL_LEGACY_PROTOCOL',protocol),
-                        ('ACTUAL_CLASS_EVENT_CASES',cases),('ACTUAL_CLASS_METHODS',methods)]:
+                        ('ACTUAL_CLASS_EVENT_CASES',cases),('ACTUAL_CLASS_METHODS',methods),
+                        ('ACTUAL_POSITION_EVENT',event_case(legacy,'position'))]:
         assert harness.count('// '+marker)==1;harness=harness.replace('// '+marker,text)
     historical_hash=None;historical_owner='';historical_check=''
     if args.historical_gvc:
@@ -139,7 +139,7 @@ def main():
             'snapshot':str(work),'boundary':['Actual complete Client/WorldConnection/Protocol/command/coordinate/skin/admission sources',
                 'Actual selected GVC cases and class admission methods; recording UI/resource readiness is an explicit boundary',
                 'Recording ABI accepts/copies outgoing frames, never opens or polls a socket; no live join/UDP transport claim',
-                'NMP position-event routing checked against source; full NMP and native renderer are not executed',
+                'Actual NMP position-event branch drives a recording renderer; full NMP and native renderer are not executed',
                 'Unused HTTP fails immediately; no original game resources or live app state'],
             'historicalPresentationSHA256':historical_hash,'historicalDeferredPresentationReproduced':historical_hash is not None,
             'noRenderedOrRetailAcceptance':True}

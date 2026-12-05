@@ -220,6 +220,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
     }
     private var legacyModelPipelines:NativeRenderWareModel.Pipelines?
+    private struct HostedSceneryDraw {
+        let name: String
+        let point: SIMD3<Float>
+        let matrix: simd_float4x4
+        let model: NativeRenderWareModel.Uploaded
+    }
+    private var hostedScenery: [HostedSceneryDraw] = []
+    private(set) var submittedHostedScenery = Set<String>()
     private var legacyPedPipelines:NativeRenderWarePedModel.Pipelines?
     private var legacyModels:[Int32:NativeRenderWareModel.Uploaded]=[:]
     private var legacyPedModels:[String:NativeRenderWarePedModel.Uploaded]=[:]
@@ -276,6 +284,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private lazy var legacyCollisionWorld=groundVehicle.flatMap{try?NativeRenderWareCollisionWorld(world:$0.world)}
     private var legacyCollisionHandles:[UInt16:[NativeRenderWareCollisionWorld.Handle]]=[:]
     private var legacyCollisionKinds:[UInt16:Int32]=[:]
+    private var legacyObjectCreatedAt: [UInt16: Double] = [:]
     private var legacyCollisionSerial:UInt64=1
     private var legacySpectatorAccumulator=0.0
     private var legacyObjectClock=NativeSAMPObjectSimulationClock()
@@ -405,6 +414,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var swimHeadingTarget: Float = 0
     private var entryStarted: Double = 0
     private var entryOrigin = SIMD3<Float>.zero
+    private var entryFacing: Float = 0
     private var actorAnimations: [String: NativeActorAnimation] = [:]
     private var skeletalActors: [String: NativeSkeletalActor] = [:]
     private var skeletalLibrary: NativeSkeletalAnimationLibrary?
@@ -460,11 +470,15 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var riderDefinitions: NativeRiderDefinitions?
     private var ownRiderAnimation: NativeRiderAnimation?
     private var ownRiderPlayback:NativeRiderPlayback?
+    private var driverDriveByAnimation: (library: ObjectIdentifier, animation: NativeDriveByAnimation)?
+    private var driverDriveByTime = 0.0
+    private var driverDriveBySamples: [NativeDriveByAnimation.Sample] = []
     private var ownRiderCapture:NativeSkeletalActor.Pose?
     private var ownRiderPrevious:NativeSkeletalActor.Pose?
     private var ownRiderSide = -1
     private var pullingTrafficDriver = false
     private var ownRiderFeet:(position:SIMD3<Float>,heading:Float)?
+    private var checkedDoorLanding: SIMD3<Float>?
     private var pendingExitPlacement:(()->Void)?
     private var vehicleExitSerial:UInt64=0
     private var pendingVehicleExit:(()->Void)?
@@ -498,6 +512,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         var trafficOccupant:(id:UInt16,generation:UInt64,seat:Int,skin:Int,dead:Bool)? = nil
         var trafficArrival:(serial:UInt64,id:UInt16,generation:UInt64)? = nil
         var shotSeat:(car:String,target:String)? = nil
+        var offlineDriverVehicleID: String? = nil
     }
     /// A draw occurrence owns its source, even when another body has the same
     /// model and position. None of these render identities grants body control.
@@ -530,6 +545,25 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         var isCarriage:Bool {if case .carriage=source{return true};return false}
         var carriageSpeed:Float {if case .carriage(let value)=source{return value};return 0}
     }
+    private enum HeadlightOwner: Equatable {
+        case localDriver
+        case registered(String)
+        case traffic(UInt16, UInt64)
+
+        static func of(_ context: VehicleDrawContext) -> HeadlightOwner? {
+            switch context.source {
+            case .own: return .localDriver
+            case .remote(let player): return player.vehicleID.map(Self.registered)
+            case .parked(let vehicle, _): return .registered(vehicle.id)
+            case .traffic(let vehicle): return .traffic(vehicle.identity.id, vehicle.generation)
+            case .carriage: return nil
+            }
+        }
+    }
+    private struct InstalledHeadlight {
+        let owner: HeadlightOwner
+        let light: NativeRenderWareModel.Headlight
+    }
     private var lastRiderDraw: Double = 0
     private var riderPoseClock=NativeRiderPoseClock()
     private var riderMonotonicNow:()->Double={ProcessInfo.processInfo.systemUptime}
@@ -548,6 +582,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var objectiveMarker: Mesh?
     private var waterMesh: Mesh?
     private let weaponEffects = NativeWeaponEffects()
+    private let installedWeaponExposure = NativeOriginalWorldEffects()
     private let ordinaryShotEffects=NativeOrdinaryShotEffects()
     private let localShots=NativeLocalShots()
     private var localShotKindsReported=Set<Int>()
@@ -557,6 +592,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         enum Owner {
             case player(id:String,skin:Int,car:String?,seat:Int,driver:Bool)
             case traffic(id:UInt16,generation:UInt64,seat:Int,skin:Int)
+            case offlineDriver(vehicle: String, skin: Int)
         }
         let owner:Owner,model:String,actor:NativeSkeletalActor,incarnation:UInt64,hit:NativeLocalShots.Occupant
     }
@@ -594,6 +630,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var particleEffects:NativeParticleEffects?
     private var particleRenderer:NativeParticleRenderer?
     private var particleLoading=false
+    private var particleAssetEpoch: UInt64 = 0
     private var particleDrawDelta:Double=0
     private var effectAtlas: MTLTexture?
     private var effectSprites: [String: Int] = [:]
@@ -926,7 +963,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
     private var heading: Float = 0
     private var actorHeading: Float = 0
-    var installedFootHeadings: (actor: Float, camera: Float) { (actorHeading, heading) }
+    var installedFootHeadings: (actor: Float, camera: Float, pitch: Float) { (actorHeading, heading, cameraPitch) }
     private var cameraPitch: Float = -0.15
     private var collisions: [String: WorldCollision] = [:]
     private var collision: WorldCollision? { collisions[activeDetail] }
@@ -935,7 +972,15 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private(set) var vehicleHealth = 1000
     private var activeVehicleDamage = ""
     var vehicleDamage: String { groundVehicle?.damageController?.state.text() ?? activeVehicleDamage }
-    var vehicleLights = false
+    private var vehicleLightOverride: Bool?
+    var vehicleLights: Bool {
+        get {
+            guard driving, !isPassenger, vehicleHealth > 0 else { return false }
+            return vehicleLightOverride ?? (usesInstalledGameplay && NativeWorldEnvironment.automaticVehicleLights(
+                hour: gameHour, roadWetness: roadWetness, outdoors: !isInterior, engineRunning: vehicleEngineRunning))
+        }
+        set { vehicleLightOverride = newValue }
+    }
     var vehicleEngineRunning = true
     var vehicleHorn = false
     var vehicleSiren=false
@@ -1080,6 +1125,19 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private struct SharedVehicleFrame {let vehicle:RemoteVehicle;let transform:simd_float4x4;let speed:Float;let velocity:SIMD3<Float>;var angularVelocity=SIMD3<Float>.zero}
     private var passengerFrame:SharedVehicleFrame?
     private var passengerAccumulator=0.0
+    private var seatPlacedByServer = false
+    var boardingFacing: Float { ownRiderFeet?.heading ?? entryFacing }
+    var passengerBoardingFeet: SIMD3<Float>? {
+        guard isPassenger, !seatPlacedByServer, boardingInProgress else { return nil }
+        return ownRiderFeet?.position ?? entryOrigin
+    }
+    var driverBoardingFeet: SIMD3<Float>? {
+        guard driving, !isPassenger, !controllingRCVehicle, !seatPlacedByServer else { return nil }
+        return boardingInProgress ? ownRiderFeet?.position ?? entryOrigin : nil
+    }
+    private var boardingInProgress: Bool {
+        ownRiderPlayback.map { $0.state == .entering } ?? (riderMonotonicNow() - entryStarted < 1)
+    }
     var passengerWirePosition:SIMD3<Float>{
         if let feet=ownRiderFeet{return feet.position}
         guard let frame=passengerFrame,let seat=passengerSeat,
@@ -1087,6 +1145,23 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let at=frame.transform*SIMD4(point,1);return SIMD3(at.x,at.y,at.z)
     }
     var passengerVelocity:SIMD3<Float>{passengerFrame?.velocity ?? .zero}
+    func finishServerSeatPlacement(vehicle: String, seat: Int) -> Bool {
+        guard driving, currentVehicleID == vehicle, (passengerSeat ?? 0) == seat else { return false }
+        seatPlacedByServer = true
+        guard ownRiderPlayback?.inside != true || pendingVehicleExit != nil || pendingExitPlacement != nil else { return true }
+        pendingVehicleExit = nil
+        pendingExitPlacement = nil
+        vehicleExitSerial &+= 1
+        ownRiderPlayback?.sit(at: riderMonotonicNow())
+        if usesInstalledGameplay {
+            if seat == 0 { advanceDriverBoarding(delta: 0) }
+            else { advancePassengerBoarding(delta: 0) }
+        }
+        ownRiderCapture = nil
+        ownRiderPrevious = nil
+        ownRiderFeet = nil
+        return true
+    }
     var nativeWorldGravity:Double?{groundVehicle?.world.verticalGravityAcceleration}
     var vehicleRoll: Float { groundVehicle?.active == true ? groundVehicle!.roll : vehicleFallbackRoll }
     func vehicleModelOrigin(_ code: String) -> Float {
@@ -1115,7 +1190,21 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         NativeVehicleAudioSpatial.trafficSources(presentedAmbientTraffic.map{
             .init(id:$0.identity.id,model:$0.identity.model,gtaPosition:SIMD3<Float>($0.body.position),
                 heading:$0.body.heading,pitch:$0.body.pitch,speed:$0.speed,flags:$0.flags,built:true,shown:true)
-        },listener:audioEar)
+        },listener:audioEar) + displacedPoliceVehicleAudioSources
+    }
+
+    private var displacedPoliceVehicleAudioSources: [NativeVehicleAudioSpatial.Source] {
+        guard let pursuit = installedRoadPursuit else { return [] }
+        return installedTrafficDrivers.keys.sorted().compactMap { id in
+            guard let driver = installedTrafficDrivers[id], let trafficID = driver.policeTrafficID,
+                  !driver.dead, driver.exitSide == nil, let model = UInt16(driver.vehicleModel), pursuit.admits(model: model),
+                  let frame = sharedVehicleFrame(id: id), let body = groundVehicle?.otherVehicle(id),
+                  body.health > 0, body.burning != true else { return nil }
+            return .init(identity: .traffic(trafficID), model: Int(model), gtaPosition: body.position,
+                         heading: Double(frame.vehicle.heading), pitch: Double(frame.vehicle.pitch),
+                         roll: Double(frame.vehicle.roll), speed: Double(frame.speed), health: Double(body.health),
+                         horn: false, siren: true)
+        }
     }
     var audioForward:SIMD3<Float> {legacyCameraSample?.active == true ? simd_normalize(legacyCameraSample!.pose.target-legacyCameraSample!.pose.eye):gameCameraFrame.map{simd_normalize($0.target-$0.source)} ?? aimDirection}
     func remoteVehicleAudioTop(_ model:String)->Double? {groundVehicle?.remoteAudioTop(model:model)}
@@ -1173,6 +1262,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     /// Original-world fractional damage bypasses the integral self-host ACK
     /// adapter. Weapon53 is drowning and54 is falling; both bypass armour.
     var onLocalDamage: ((Double,Int) -> Void)?
+    var onInstalledBlast: ((Int, SIMD3<Float>) -> Void)?
+    var onInstalledTrafficDisplaced: ((RemoteVehicle) -> Void)?
     var onParachuteUsed: (() -> Void)?
     private var actionTimeRemaining: Float = 0
     private var actionClip = ""
@@ -1280,6 +1371,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             presented.weaponSkills = player.weaponSkills
             presented.legacyFightingStyle=player.legacyFightingStyle
             presented.legacyMeleeKeys=player.legacyMeleeKeys
+            if let stream = player.legacyStream {
+                presented.legacyStream = (stream.receivedAt, stream.firing && player.weapon == presented.weapon)
+            }
             return presented
         }
     }
@@ -1322,6 +1416,46 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private(set) var installedLastTrafficPull:String?
     private var observedReleasedDriver:(destination:NativeTrafficRiderHandoff.Destination,car:String,skin:UInt16)?
     private(set) var installedLastDriverRecovery:String?
+    private final class InstalledTrafficDriver {
+        struct Pullout {
+            let animation: NativeRiderDefinitions.DriverEjection
+            let time: Double
+            let transform: simd_float4x4
+            let landing: SIMD3<Float>
+            let landingAdjustment: SIMD3<Float>
+            let heading: Float
+            let danger: SIMD3<Double>
+        }
+
+        let generation: UInt64
+        let skin: Int
+        let vehicleModel: String
+        let leavesAfterBlast: Bool
+        let policeTrafficID: UInt16?
+        var police: Bool { policeTrafficID != nil }
+        var playback: NativeRiderPlayback?
+        var previousPose: NativeSkeletalActor.Pose?
+        var capturedPose: NativeSkeletalActor.Pose?
+        var presented: (name: String, pose: NativeSkeletalActor.Pose, transform: simd_float4x4, frame: NativeRiderPlayback.Frame)?
+        var lastUpdate: Double?
+        var nextClearanceCheck = 0.0
+        var exitSide: Int?
+        var pullout: Pullout?
+        var exitingForPursuit = false
+        var health = 100.0
+        var gunfireDanger: SIMD3<Double>?
+        var dead: Bool { health <= 0 }
+
+        init(generation: UInt64, skin: Int, vehicleModel: String, leavesAfterBlast: Bool, policeTrafficID: UInt16?) {
+            self.generation = generation
+            self.skin = skin
+            self.vehicleModel = vehicleModel
+            self.leavesAfterBlast = leavesAfterBlast
+            self.policeTrafficID = policeTrafficID
+        }
+    }
+    private var installedTrafficDrivers: [String: InstalledTrafficDriver] = [:]
+    private var nextPatrolStopCheck = 0.0
     var remoteVehicles: [RemoteVehicle] = [] {didSet{recordLocalShotRegisteredOwners();receiveRegisteredTrafficDrivers()}}
     var currentVehicleID: String?
     var objective: SIMD2<Float>?
@@ -1333,11 +1467,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         didSet { if oldValue !== installedSection { synchronizeLegacyStockSource() } }
     }
     private var installedCivilianPopulation: NativeInstalledCivilianPopulation?
+    private var installedPedestrianVehicleContact: NativePedestrianVehicleContact?
     private var installedTrafficPopulation: NativeInstalledTrafficPopulation?
     private var installedWeaponPickups: [NativeInstalledWorldSection.WeaponPickup] = []
     private var installedGoodiePickups: [NativeOriginalZoneInitialization.GoodiePickup] = []
     private var collectedWeaponPickups: [Int: TimeInterval] = [:]
     private(set) var installedPickupModel: Int?
+    private(set) var installedBlastTrace = "none"
+    private(set) var installedThrowTrace = "none"
     private let installedPedestrianLoader = DispatchQueue(label: "zgtasa.installed-pedestrians", qos: .userInitiated)
     private var nextInstalledPedestrianStream: TimeInterval = 0
     private var streamedPedestrians = Set<Int>()
@@ -1356,12 +1493,68 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private(set) var installedHostedTrafficDraws = Set<String>()
     private(set) var installedHostedSeatDraws = Set<String>()
     private(set) var installedCiviliansEncoded = 0
+    private(set) var installedFleeingCiviliansEncoded = 0
+    private(set) var isolatedCivilianHazards: [String] = []
+    private(set) var isolatedPoliceDraws: [String] = []
+    private(set) var isolatedPoliceHandoff = ""
+    private(set) var isolatedPatrolStop = ""
+    private(set) var installedVehiclePedestrianImpactTrace = ""
+    private(set) var installedLocalTrafficImpactTrace = ""
     var installedCivilianTrace: String {
         guard let walker = installedCivilianPopulation?.walkers.first(where: { $0.walkBlend > 0.5 }) else { return "" }
         return String(format: "%llu,%d,%.3f,%.3f", walker.id, walker.model, walker.feet.x, walker.feet.y)
     }
+    var isolatedCivilianPositions: String {
+        installedCivilianPopulation?.walkers.filter { $0.health > 0 && !$0.isDown }.map { walker in
+            String(format: "%llu,%.3f,%.3f,%.3f", walker.id, walker.feet.x, walker.feet.y, walker.feet.z)
+        }.joined(separator: "|") ?? ""
+    }
+    var isolatedParkedConditions: String {
+        guard recordIsolatedDrawing, installedOffline, let groundVehicle else { return "" }
+        return remoteVehicles.lazy.compactMap { [self] vehicle -> String? in
+            guard let snapshot = groundVehicle.otherVehicle(vehicle.id),
+                  simd_distance_squared(snapshot.position, position) < 225 else { return nil }
+            let point = snapshot.position
+            return String(format: "%@,%.3f,%.3f,%.3f,%d,%d,%d", vehicle.id, point.x, point.y, point.z,
+                          snapshot.health, snapshot.dynamic ? 1 : 0, snapshot.burning == true ? 1 : 0)
+        }.prefix(12).joined(separator: "|")
+    }
+
+    var isolatedTrafficRoadDrivers: String {
+        guard recordIsolatedDrawing, installedOffline, let groundVehicle else { return "" }
+        return installedTrafficDrivers.keys.sorted().compactMap { id -> String? in
+            guard let car = groundVehicle.otherVehicle(id), car.followingRoad else { return nil }
+            return String(format: "%@,%.3f,%.3f,%.3f,%.3f,%d",
+                          id, car.position.x, car.position.y, car.position.z, simd_length(car.velocity), car.health)
+        }.joined(separator: "|")
+    }
+
+    var isolatedTrafficRoadStates: String {
+        guard recordIsolatedDrawing, installedOffline, let groundVehicle else { return "" }
+        return installedTrafficDrivers.keys.sorted().compactMap { id -> String? in
+            guard let car = groundVehicle.otherVehicle(id),
+                  let driver = groundVehicle.others.offlineDriverDiagnostics(id: id) else { return nil }
+            return String(format: "%@,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%d",
+                          id, car.position.x, car.position.y, car.position.z, car.heading, car.pitch, car.roll,
+                          car.health, driver.attached ? 1 : 0, driver.wheels, car.dynamic ? 1 : 0)
+        }.joined(separator: "|")
+    }
+    var isolatedTearGasPositions: String {
+        guard recordIsolatedDrawing, installedOffline else { return "" }
+        return weaponEffects.projectiles.lazy.filter { $0.weapon == 17 }.prefix(8).map { projectile in
+            String(format: "%llu,%.3f,%.3f,%.3f,%d", projectile.id, projectile.position.x,
+                   projectile.position.y, projectile.position.z, projectile.lying ? 1 : 0)
+        }.joined(separator: "|")
+    }
     private(set) var installedRoadVehiclesEncoded = 0
     private(set) var installedTrafficTrace = ""
+    private(set) var isolatedMovingTraffic: [String] = []
+    private(set) var isolatedRoadPursuit: [String] = []
+    private(set) var isolatedTrafficBlast = ""
+    private(set) var isolatedTrafficCollision = ""
+    private(set) var isolatedOfflineTrafficDriverDraws: Set<String> = []
+    private(set) var isolatedEscapedTrafficDriver = ""
+    private(set) var isolatedTrafficDriverShot = ""
     private(set) var installedHeldWeaponsEncoded: Set<Int> = []
     private var installedSectionCollision: NativeInstalledSectionCollision?
     private var installedExteriorCollision: NativeInstalledSectionCollision?
@@ -1394,6 +1587,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private(set) var installedGameplayFrameCompleted = false
     private var lastInstalledStreamIssue: String?
     var installedSpawnIssue: String? { installedGameplayFrameCompleted ? nil : installedSection?.streamIssue }
+    var submittedPersonalScenery: Set<Int> { installedSection?.submittedPersonalModelIDs ?? [] }
+
     var installedResidency: (models: Int, placements: Int, bodies: Int) {
         (installedSection?.residentModelCount ?? 0, installedSection?.residentPlacementCount ?? 0,
          installedSectionCollision?.owner.instanceCount ?? 0)
@@ -1422,24 +1617,28 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                      interior: interior, exteriorDoor: exteriorDoor, interiorRoom: installedSection?.activeRoom)
     }
 
-    func beginInstalledWalk(resuming saved: NativeInstalledWalkResume? = nil, serverFeet: SIMD3<Float>? = nil, serverHeading: Float? = nil) throws -> SIMD3<Float> {
+    func beginInstalledWalk(resuming saved: NativeInstalledWalkResume? = nil, serverFeet: SIMD3<Float>? = nil, serverHeading: Float? = nil, ground: Bool = false) throws -> SIMD3<Float> {
         guard let collision = installedSectionCollision, let character else {
             throw NativeRenderWareCollisionWorld.Failure.invalid("install a map section with original collision first")
         }
         let excluded: Set<UInt64> = [character.queries.walker, character.queries.probe]
-        if usesInstalledGameplay, let saved, collision.containsMappedPosition(saved.feet) {
-            try collision.stream(near: saved.feet, retaining: installedSection?.startingPoint, force: true)
+        if let destination = serverFeet ?? saved?.feet, collision.containsMappedPosition(destination) {
+            try collision.stream(near: destination, retaining: installedSection?.startingPoint, force: true)
         }
         let restoredFeet = saved.flatMap { collision.restoredFeet(near: $0.feet, excluding: excluded) }
-        let spawn: SIMD3<Float>
+        let placement: NativeInstalledSectionCollision.NetworkPlacement
         if let serverFeet {
-            guard let supported = collision.restoredFeet(near: serverFeet, excluding: excluded) else {
-                throw NativeRenderWareCollisionWorld.Failure.invalid("the server placed you outside the supported ground in your installed streets")
+            let water = !ground && installedSection?.activeRoom == nil
+                ? installedSection?.exteriorSurface(at: serverFeet, collision: collision)?.height : nil
+            guard let resolved = collision.networkPlacement(at: serverFeet, excluding: excluded, ground: ground, waterLevel: water) else {
+                throw NativeRenderWareCollisionWorld.Failure.invalid("the server placed you outside the supported area in your installed streets")
             }
-            spawn = supported
+            placement = resolved
         } else {
-            spawn = try restoredFeet ?? collision.walkingSpawn(excluding: excluded)
+            let feet = try restoredFeet ?? collision.walkingSpawn(excluding: excluded)
+            placement = .init(feet: feet, recovery: .ground(feet), grounded: true)
         }
+        let spawn = placement.feet
         let restored = serverFeet == nil && restoredFeet != nil ? saved : nil
         restoredInstalledWalkResume = restored != nil
         teleport(x: spawn.x, y: spawn.y, z: spawn.z, direction: serverHeading ?? restored?.facing ?? 0)
@@ -1448,9 +1647,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             heading = gameCamera.heading
             cameraPitch = gameCamera.pitch
         }
-        character.reset(feet: spawn, grounded: true)
+        character.reset(feet: spawn, grounded: placement.grounded)
         characterActive = true
-        installedRecovery = .ground(spawn)
+        installedRecovery = placement.recovery
         view.enableSetNeedsDisplay = false
         view.isPaused = false
         return spawn
@@ -1471,9 +1670,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         guard let collision = try section.registerCollision(in: groundVehicle?.world, streaming: true), character != nil else {
             throw NativeRenderWareCollisionWorld.Failure.invalid("this map has no installed walkable collision")
         }
+        installedPlayerMode = playerMode
         bindInstalledSection(section, avatar: avatar, collision: collision)
         usesInstalledGameplay = true
-        installedPlayerMode = playerMode
         let offline = installedOffline
         character?.queries.usesInstalledGroundMaterials = offline
         offlinePresentationActive = false
@@ -1602,6 +1801,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if driving { revokeVehicleForServerPlacement() }
         section.activateInterior(room, via: exteriorDoor, warmStreet: installedOffline)
         if installedOffline, room != nil { retireInstalledStreetTraffic() }
+        if installedCivilianPopulation != nil { ambientBodies?.removeAll() }
         installedCivilianPopulation?.enterArea(section.activeInterior, at: installedPopulationSeconds)
         installedSectionCollision = collision
         let feet = placement.feet
@@ -1641,6 +1841,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         // Omitting a rolling parked car from a stream intentionally keeps its body alive.
         groundVehicle?.clearOtherVehicles()
         return moving
+    }
+
+    func installedParkedState(for id: String) -> RemoteVehicle? {
+        guard installedOffline, let original = remoteVehicles.first(where: { $0.id == id }),
+              let snapshot = groundVehicle?.otherVehicle(id) else { return nil }
+        return applying(snapshot, to: original)
     }
 
     /// The independent free-roam session parks vehicles inside installed exterior coverage.
@@ -1810,11 +2016,17 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         // A hosted NPC can arrive before its model has ever been visible as a player.
         // These frames are already distance-sorted by the shared population scene.
         candidates.append(contentsOf: presentedAmbientPedestrians.map { Int($0.skin) })
+        let civilianDemand = installedCivilianPopulation?.pedestrianPageDemand(near: SIMD3<Double>(position))
+        if let civilianDemand { candidates += civilianDemand.escaping }
         candidates.append(contentsOf: trafficOccupantSeats.map(\.skin))
         for vehicle in remoteVehicles where simd_distance_squared(vehicle.position,position)<=limit {
             if let occupant=registeredTrafficDrivers[vehicle.id],!occupant.finished{candidates.append(occupant.skin)}
         }
-        if let population = installedCivilianPopulation { candidates.append(contentsOf: population.walkers.map(\.model)) }
+        if installedOffline {
+            candidates += (installedTrafficPopulation?.cars ?? []).compactMap { $0.police ? $0.driverSkin : nil }
+            candidates += installedTrafficDrivers.keys.sorted().compactMap { installedTrafficDrivers[$0]?.skin }
+        }
+        if let civilianDemand { candidates += civilianDemand.nearby }
         var seen = Set<Int>()
         desiredInstalledPedestrians = []
         for skin in candidates {
@@ -1837,10 +2049,15 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
               let id = desiredInstalledPedestrians.first(where: { !streamedPedestrians.contains($0) }),
               let page = section.pedestrianPage(id) else { return }
         let request = UUID(), device = self.device
+        let replacement = section.personalPedestrian(named: page.entry.model)
         installedPedestrianLoad = request
         installedPedestrianLoader.async { [weak self, weak section] in
             guard self != nil else { return }
             let prepared = autoreleasepool { () -> (NativeRenderWarePedModel.Plan, NativeRenderWarePedModel.Uploaded)? in
+                if let pair = NativeInstalledWalkAvatar.replacement(replacement, modelID: id, gait: page.entry.gait,
+                                                                     library: avatar.source.library, device: device) {
+                    return pair
+                }
                 do {
                     let plan = try page.load()
                     let cost = (plan.model.meshByteCount + plan.model.textureByteCount) * 2
@@ -1879,8 +2096,20 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         desiredInstalledPedestrians.removeAll()
         installedPedestrianLoad = nil
         sampSkinCatalog = nil
+        if installedCivilianPopulation != nil { ambientBodies?.removeAll() }
         installedCivilianPopulation = nil
+        installedPoliceShots.removeAll()
+        installedPedestrianVehicleContact = nil
+        installedVehiclePedestrianImpactTrace = ""
+        installedLocalTrafficImpactTrace = ""
         installedTrafficPopulation = nil
+        installedTrafficDrivers.removeAll()
+        nextPatrolStopCheck = 0
+        isolatedPoliceHandoff = ""
+        isolatedPatrolStop = ""
+        isolatedTrafficCollision = ""
+        isolatedEscapedTrafficDriver = ""
+        isolatedTrafficDriverShot = ""
     }
 
     func enableInstalledCivilianPopulation() {
@@ -1982,9 +2211,424 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     func strikeInstalledCivilian(_ event: NativeMeleeEvent) -> Bool {
         guard let library = skeletalLibrary,
               let blow = activeMeleeDefinition?.blow(swing: event.attack - 1, aside: event.aside) else { return false }
-        return installedCivilianPopulation?.strike(event, damage: blow.damage, loaded: { id in
-            self.pedModels[String(id)].flatMap { self.installedActors[$0] } != nil
-        }, visible: hasClearShot, duration: library.duration(of:)) == true
+        return installedCivilianPopulation?.strike(event, damage: blow.damage, at: installedPopulationSeconds,
+            loaded: installedCivilianModelLoaded, visible: hasClearShot, reportOffence: installedOffline && offlinePresentationActive,
+            duration: library.duration(of:)) == true
+    }
+
+    private func installedCivilianModelLoaded(_ id: Int) -> Bool {
+        pedModels[String(id)].flatMap { installedActors[$0] } != nil
+    }
+
+    var offlineWantedLevel: Int { installedOffline ? installedCivilianPopulation?.wantedLevel ?? 0 : 0 }
+
+    private var installedRoadPursuit: NativeInstalledTrafficPopulation.Pursuit? {
+        guard installedOffline, installedGameplayArea == 0, health > 0,
+              let civilians = installedCivilianPopulation, let target = civilians.roadPursuitObservation else { return nil }
+        let current = SIMD3<Double>(position)
+        let onFoot = !driving && installedWalkGrounded && !swimming && !isClimbing && !personalFlight.on
+        let stoppedCar = driving && !isPassenger && vehicleKind == "car"
+            && groundVehicle.map { $0.active && !$0.lostInWater
+                && Double($0.speedMagnitude) <= NativeInstalledTrafficPopulation.dismountSpeed } == true
+            && (nativeVehicleTransform?.columns.2.z ?? 0) > 0.7
+        let canStop = (onFoot || stoppedCar) && !offlineVehicleCapturePending && !offlineArrestIsActive
+        let stopNear = canStop && simd_distance_squared(current, target) < 3 * 3 ? target : nil
+        return .init(lastSeen: target, level: civilians.wantedLevel, stopNear: stopNear)
+    }
+
+    private func recordPatrolStop(_ stage: String, generation: UInt64) {
+        if recordIsolatedDrawing { isolatedPatrolStop = "\(generation),\(stage)" }
+    }
+
+    private func patrolCanExit(generation: UInt64, from point: SIMD3<Float>, speed: Double,
+                               stoppingNear target: SIMD3<Double>, excluding hull: Set<UInt64>) -> Bool {
+        guard !hull.isEmpty && NativeInstalledTrafficPopulation.isReadyToDismount(from: SIMD3<Double>(point),
+            speed: speed, near: target) else {
+            recordPatrolStop("approaching", generation: generation)
+            return false
+        }
+        guard hasClearShot(from: point + SIMD3(0, 0, 1.15), to: SIMD3<Float>(target) + SIMD3(0, 0, 1),
+                           excluding: hull) else {
+            recordPatrolStop("sight-blocked", generation: generation)
+            return false
+        }
+        return true
+    }
+
+    private func registerStoppedPatrols() {
+        guard let pursuit = installedRoadPursuit, let stop = pursuit.stopNear, let body = ambientTrafficBodies,
+              installedPopulationSeconds >= nextPatrolStopCheck else { return }
+        nextPatrolStopCheck = installedPopulationSeconds + 0.2
+        for frame in presentedAmbientTraffic where frame.police && !frame.roadblock && frame.flags & 2 != 0
+            && frame.health > 0 && pursuit.admits(model: frame.identity.model) {
+            let hull = body.colliderIDs(id: frame.identity.id, generation: frame.generation)
+            guard patrolCanExit(generation: frame.generation, from: SIMD3<Float>(frame.body.position), speed: frame.speed,
+                                stoppingNear: stop, excluding: hull) else { continue }
+            recordPatrolStop("registering", generation: frame.generation)
+            displaceInstalledTraffic(frame, transition: .parkedPatrol)
+        }
+    }
+
+    private func roadPoliceContact(at suspect: SIMD3<Double>) -> NativeInstalledCivilianPopulation.RoadPoliceContact {
+        let pursuit = installedRoadPursuit
+        var contact = NativeInstalledCivilianPopulation.RoadPoliceContact()
+        func check(_ point: SIMD3<Double>, following: Bool, hull: () -> Set<UInt64>) {
+            let distance = simd_distance_squared(point, suspect)
+            if distance <= 18 * 18 { contact.nearby = true }
+            guard !contact.seesPlayer, following, distance <= 52 * 52, abs(point.z - suspect.z) < 8 else { return }
+            contact.seesPlayer = hasClearShot(from: SIMD3<Float>(point) + SIMD3(0, 0, 1.15),
+                                             to: SIMD3<Float>(suspect) + SIMD3(0, 0, 1), excluding: hull())
+        }
+        for frame in presentedAmbientTraffic where frame.police && frame.health > 0 {
+            check(frame.body.position, following: frame.flags & 2 != 0 && pursuit?.admits(model: frame.identity.model) == true) {
+                ambientTrafficBodies?.colliderIDs(id: frame.identity.id, generation: frame.generation) ?? []
+            }
+        }
+        if let groundVehicle {
+            for (id, driver) in installedTrafficDrivers where driver.police && !driver.dead && driver.exitSide == nil {
+                guard let model = UInt16(driver.vehicleModel), let body = groundVehicle.otherVehicle(id),
+                      body.health > 0, body.burning != true else { continue }
+                check(SIMD3<Double>(body.position), following: pursuit?.admits(model: model) == true) {
+                    groundVehicle.shotVehicleColliders(id: id)
+                }
+            }
+        }
+        return contact
+    }
+
+    private var arrestStation: NativeOriginalZoneInitialization.RestartPoint?
+    private var attemptedArrestDuringKnockdown = false
+
+    private struct OfflineVehicleCapture {
+        let vehicle: String
+        let startPosition: SIMD3<Float>
+        let startedAt: Double
+        let ejection: NativeRiderDefinitions.DriverEjection
+        let pullClip: String
+        let landing: SIMD3<Double>
+        var pulling = false
+    }
+
+    private var offlineVehicleCapture: OfflineVehicleCapture?
+    var offlineVehicleCapturePending: Bool { offlineVehicleCapture != nil }
+    private(set) var isolatedOfflineVehicleArrestGate = ""
+    var isolatedOfflineVehicleArrestTarget: String? {
+        guard let access = offlineVehicleArrestAccess else { return nil }
+        return String(format: "%d,%.3f,%.3f,%.3f", access.side, access.feet.x, access.feet.y, access.feet.z)
+    }
+
+    private var offlineVehicleArrestAccess: (feet: SIMD3<Float>, side: Int)? {
+        guard installedOffline, installedGameplayArea == 0, offlineWantedLevel > 0, driving, !isPassenger,
+              vehicleKind == "car", let vehicle = groundVehicle, vehicle.active,
+              vehicle.speedMagnitude <= 0.6, vehicleHealth > 0, vehicle.lostInWater == false,
+              let transform = nativeVehicleTransform, transform.columns.2.z > 0.7 else { return nil }
+        return ownRiderPlayback?.driverArrestAccess(model: transform)
+    }
+
+    private func officerAnimationDuration(_ model: Int, _ clip: String) -> Double? {
+        guard let name = pedModels[String(model)] else { return nil }
+        return installedActors[name]?.source.library.duration(of: clip)
+    }
+
+    private func recordVehicleArrestGate(_ state: String) {
+        if recordIsolatedDrawing { isolatedOfflineVehicleArrestGate = state }
+    }
+
+    func advanceOfflineVehicleCapture(onStart: () -> Void, onReady: @escaping () -> Void) {
+        guard installedOffline, driving, let civilians = installedCivilianPopulation else { return }
+        if var capture = offlineVehicleCapture {
+            guard health > 0, capture.vehicle == currentVehicleID, civilians.hasActiveArrest else {
+                cancelOfflineVehicleCapture()
+                return
+            }
+            guard !capture.pulling else { return }
+            guard offlineVehicleArrestAccess != nil, simd_distance(position, capture.startPosition) <= 0.65 else {
+                cancelOfflineVehicleCapture()
+                return
+            }
+            guard installedPopulationSeconds - capture.startedAt >= capture.ejection.opening else { return }
+            guard let playback = ownRiderPlayback, playback.inside,
+                  civilians.continueVehicleCapture(at: installedPopulationSeconds, clip: capture.pullClip,
+                                                  clipDuration: officerAnimationDuration),
+                  playback.beginDriverPullout(capture.ejection, landing: capture.landing) else {
+                cancelOfflineVehicleCapture()
+                return
+            }
+            capture.pulling = true
+            offlineVehicleCapture = capture
+            let serial = vehicleExitSerial
+            pendingVehicleExit = { [weak self, weak playback] in
+                guard let self, let playback, self.vehicleExitSerial == serial,
+                      self.driving, self.ownRiderPlayback === playback else { return }
+                onReady()
+            }
+            return
+        }
+        guard let id = currentVehicleID, let approach = offlineVehicleArrestAccess, health > 0,
+              pendingVehicleExit == nil, pendingExitPlacement == nil,
+              let transform = nativeVehicleTransform, let definition = riderDefinitions?.models[activeVehicleModel],
+              let seat = definition.seats.first, let group = definition.group, let library = skeletalLibrary,
+              let station = installedSection?.policeStationForFreeRoam(near: position),
+              installedExteriorCollision?.containsMappedPosition(station.position) == true else {
+            recordVehicleArrestGate("vehicle-or-station")
+            return
+        }
+        let (access, side) = approach
+        let clipIndex = side < 0 ? 0 : 1
+        func clip(_ paths: [String]) -> String? {
+            guard paths.indices.contains(clipIndex), !paths[clipIndex].isEmpty else { return nil }
+            return paths[clipIndex].replacingOccurrences(of: ":", with: "/")
+        }
+        let open = seat.door.map { groundVehicle?.damageController?.state.isOpen($0) ?? false } ?? false
+        guard let pull = clip(group.pullOut),
+              let ejection = NativeRiderDefinitions.DriverEjection(definition: definition, side: side, doorOpen: open,
+                    duration: library.duration(of:), root: library.rootPosition(_:at:)),
+              let sample = ejection.sample(at: ejection.opening + ejection.length) else {
+            recordVehicleArrestGate("driver-clip")
+            return
+        }
+        let end = sample.anchor + SIMD3<Float>(library.rootPosition(ejection.clip, at: sample.time))
+        let projected = transform * SIMD4(end, 1)
+        let target = SIMD3(projected.x, projected.y, projected.z)
+        guard case .ready(let feet?) = resolveVehicleExit(wanted: target, requireClearance: true, side: side) else {
+            recordVehicleArrestGate("exit-clearance")
+            return
+        }
+        guard let grounded = supportedCrawlLanding(feet) else {
+            recordVehicleArrestGate("exit-support")
+            return
+        }
+        let local = transform.inverse * SIMD4(grounded, 1)
+        guard local.x * Float(side) > 0, simd_distance(grounded, access) <= 2.5,
+              crawlExitPathClear(from: access, to: grounded, excluding: groundVehicle?.chassisColliders ?? []) else {
+            recordVehicleArrestGate("exit-route")
+            return
+        }
+        let initialClip = ejection.opening == 0 ? pull : clip(group.open)
+        guard let initialClip else {
+            recordVehicleArrestGate("officer-door-clip")
+            return
+        }
+        guard civilians.beginVehicleCapture(near: SIMD3<Double>(access), facing: SIMD3<Double>(position),
+                    landing: SIMD3<Double>(grounded), at: installedPopulationSeconds,
+                    clip: initialClip, pullClip: pull, clipDuration: officerAnimationDuration,
+                    visible: hasClearShot) else {
+            recordVehicleArrestGate("officer-approach-or-clip")
+            return
+        }
+        if let frame = ownRiderPlayback?.simulationFrame(in: .inside) { captureInstalledExitPose(frame) }
+        ownRiderSide = side
+        offlineVehicleCapture = .init(vehicle: id, startPosition: position, startedAt: installedPopulationSeconds,
+            ejection: ejection, pullClip: pull, landing: SIMD3(Double(local.x), Double(local.y), ejection.ground))
+        recordVehicleArrestGate("capture")
+        onStart()
+    }
+
+    func cancelOfflineVehicleCapture() {
+        guard offlineVehicleCapture != nil else { return }
+        offlineVehicleCapture = nil
+        installedCivilianPopulation?.releaseArrest()
+    }
+
+    @discardableResult func finishOfflineVehicleCapture() -> Bool {
+        guard offlineVehicleCapture != nil else { return false }
+        let officerReady = installedCivilianPopulation?.hasActiveArrest == true
+        cancelOfflineVehicleCapture()
+        guard officerReady, !driving, health > 0 else { return false }
+        prepareFootAnimation()
+        return footAnimator?.knock("koSkidBack") == true
+    }
+
+    func beginOfflineArrest() -> Bool {
+        guard footAnimator?.knockedDown == true else {
+            attemptedArrestDuringKnockdown = false
+            return false
+        }
+        guard installedOffline, health > 0, installedWalkGrounded, !driving, !swimming,
+              !isClimbing, !personalFlight.on, !attemptedArrestDuringKnockdown,
+              let civilians = installedCivilianPopulation, civilians.wantedLevel > 0,
+              let station = installedSection?.policeStationForFreeRoam(near: position),
+              installedExteriorCollision?.containsMappedPosition(station.position) == true else { return false }
+        guard civilians.beginArrest(near: SIMD3<Double>(position), at: installedPopulationSeconds, visible: hasClearShot,
+                                    clipDuration: { [self] model, clip in
+            guard let name = pedModels[String(model)] else { return nil }
+            return installedActors[name]?.source.library.duration(of: clip)
+        }) else { return false }
+        arrestStation = station
+        attemptedArrestDuringKnockdown = true
+        return true
+    }
+
+    var offlineArrestIsActive: Bool {
+        arrestStation != nil && installedOffline && health > 0 && !driving && !swimming &&
+            installedWalkGrounded && footAnimator?.knockedDown == true && installedCivilianPopulation?.hasActiveArrest == true
+    }
+
+    func cancelOfflineArrest() {
+        arrestStation = nil
+        installedCivilianPopulation?.releaseArrest()
+    }
+
+    func finishOfflineArrest() throws {
+        guard offlineArrestIsActive, let station = arrestStation else {
+            throw NativeRenderWareCollisionWorld.Failure.invalid("police custody ended before station placement")
+        }
+        try completeInstalledRestart(at: station.position, facing: -station.headingDegrees * .pi / 180)
+    }
+
+    private var armedForPoliceResponse: Bool {
+        guard let use = footWeaponDefinitions[equippedWeapon]?.use else { return false }
+        return use == "gun" || use == "launch" || use == "throw"
+    }
+
+    private func advanceOfflineNightsticks(_ civilians: NativeInstalledCivilianPopulation) {
+        let target: NativeMeleeTargeting.Candidate?
+        if !armedForPoliceResponse, installedWalkGrounded, let pedestrian = localTrafficPedestrian() {
+            target = .init(id: "offline-player", feet: SIMD3<Float>(pedestrian.feet), heading: actorHeading, crouching: crouching)
+        } else {
+            target = nil
+        }
+        let impacts = civilians.advancePoliceNightsticks(at: installedPopulationSeconds, target: target,
+                                                        strike: { [self] model, index in
+            guard installedSection?.heldWeapons[3] != nil,
+                  let definition = meleeDefinitions?[3], let blow = definition.blow(swing: index, aside: nil),
+                  let swings = footWeaponDefinitions[3]?.swings, swings.indices.contains(index),
+                  let name = pedModels[String(model)], let library = installedActors[name]?.source.library,
+                  let length = library.duration(of: swings[index].clip) else { return nil }
+            let swing = swings[index], finish = min(length, swing.loop.interval)
+            guard finish.isFinite, finish > 0, swing.loop.fire <= finish else { return nil }
+            return .init(clip: swing.clip, contact: swing.loop.fire, finish: finish, reach: definition.range,
+                         radius: blow.radius, damage: blow.damage, finishesCombo: index == swings.count - 1)
+        }, visible: hasClearShot)
+        for impact in impacts {
+            guard health > 0, let animator = footAnimator, !animator.floored else { break }
+            if canParryOriginalHit(.init(damage: impact.damage, weapon: 3, point: impact.origin)) { continue }
+            let offset = SIMD3<Double>(position) - impact.origin
+            let side = NativeFootLocomotion.supportKnockSide(velocity: SIMD3(offset.x, 0, -offset.y), heading: Double(actorHeading))
+            let kind = ["koSkidBack", "koSpinR", "koSkidFront", "koSpinL"][side]
+            if let onLocalDamage { onLocalDamage(impact.damage, 3) }
+            else {
+                health = max(0, health - Int(impact.damage.rounded(.up)))
+                onLocalHealth?(health)
+            }
+            cancelWeaponInput()
+            if health <= 0 {
+                footDeathKind = kind
+                animator.die(kind, correctExisting: true)
+            } else if impact.knockdown {
+                crouching = false
+                _ = animator.knock(kind)
+            } else {
+                animator.flinch(["hitFront", "hitR", "hitBack", "hitL"][side], stun: true)
+            }
+        }
+    }
+
+    private var installedPoliceShots: [UInt64: NativeLocalShots] = [:]
+
+    private func policeSidearmProfile(_ row: NativeISOWeaponModels.Firearm, model: Int)
+        -> NativeInstalledCivilianPopulation.PoliceSidearm? {
+        guard row.targetRange > 0, row.damage > 0,
+              let name = pedModels[String(model)], let library = installedActors[name]?.source.library,
+              let clips = row.animationClips(duration: library.duration(of:)),
+              let fire = clips["fire"], let reload = clips["reload"],
+              let reloadDuration = library.duration(of: reload), reloadDuration > 0 else { return nil }
+        let times = SIMD3<Double>(row.loopFrames) / 30
+        return .init(fireClip: fire, loopStart: times.x, fireTime: times.z, loopEnd: times.y,
+                     reloadClip: reload, reloadDuration: max(reloadDuration, row.originalReloadDelay),
+                     capacity: row.capacity, targetRange: min(row.range, row.targetRange))
+    }
+
+    private func advanceOfflineSidearms(_ civilians: NativeInstalledCivilianPopulation, delta: Double) {
+        let weapon = 22
+        let row = installedSection?.installedFirearms[weapon]?.first { $0.skill == 3 && $0.animationGroup == "colt_cop" }
+        let target: NativeMeleeTargeting.Candidate?
+        if civilians.wantedLevel >= 2 || armedForPoliceResponse,
+           let pedestrian = localTrafficPedestrian(), row != nil, heldWeaponMeshReady(weapon) {
+            target = .init(id: "offline-player", feet: SIMD3<Float>(pedestrian.feet), heading: actorHeading, crouching: crouching)
+        } else { target = nil }
+        let shots = civilians.advancePoliceSidearms(at: installedPopulationSeconds, target: target, profile: { [self] model in
+            guard let row else { return nil }
+            return policeSidearmProfile(row, model: model)
+        }, visible: hasClearShot)
+        if !installedPoliceShots.isEmpty {
+            let armed = Set(civilians.walkers.filter(\.hasSidearmVisible).map(\.id))
+            for id in Array(installedPoliceShots.keys) where !armed.contains(id) { installedPoliceShots.removeValue(forKey: id) }
+            for shots in installedPoliceShots.values { shots.advance(seconds: delta, aimState: true) }
+        }
+        guard let row else { return }
+        for shot in shots where health > 0 {
+            guard let officer = civilians.walkers.first(where: { $0.id == shot.officer }),
+                  let name = pedModels[String(officer.model)], let avatar = installedActors[name],
+                  let clip = row.animationClips(duration: avatar.source.library.duration(of:))?["fire"] else { continue }
+            let actor = avatar.gpu.actor
+            let blend = NativeSkeletalBlend(clip: clip, time: Double(row.loopFrames.z) / 30, weight: 1, zeroSide: true)
+            let pose = actor.originalPose(blends: [blend], library: avatar.source.library)
+            let feet = SIMD3<Float>(shot.feet)
+            let heldPose = NativeWeaponMuzzle.Pose(weapon: weapon, feet: feet,
+                actorToWorld: Self.translation(feet) * Self.rotationZ(-Float(shot.heading)),
+                rightHand: actor.transform(bone: NativeWeaponAttachment.rightHandBone, in: pose), leftHand: nil)
+            let definition = NativeWeaponMuzzle.Definition(weapon: weapon, skill: row.skill, offset: row.offset,
+                                                          twin: false, kind: row.fireKind, range: row.range)
+            guard let muzzle = NativeWeaponMuzzle.sample(weapon: weapon, left: false, feet: feet, definition: definition, pose: heldPose),
+                  muzzle.posed, hasClearShot(from: muzzle.safetyOrigin, to: muzzle.origin) else { continue }
+            resolveOfflinePoliceShot(shot, row: row, muzzle: muzzle, shooter: name, civilians: civilians)
+        }
+    }
+
+    private func resolveOfflinePoliceShot(_ shot: NativeInstalledCivilianPopulation.SidearmShot,
+                                         row: NativeISOWeaponModels.Firearm, muzzle: NativeWeaponMuzzle.Sample,
+                                         shooter: String, civilians: NativeInstalledCivilianPopulation) {
+        let origin = SIMD3<Double>(muzzle.origin)
+        let target = SIMD3<Double>(shot.target.feet) + SIMD3(0, 0, shot.target.crouching ? 0.75 : 1.2)
+        let aim = target - origin
+        guard simd_length_squared(aim) > 0.0001 else { return }
+        let direction = simd_normalize(aim)
+        let input = NativeLocalShots.Input(weapon: row.id, range: Double(row.range), pellets: 1,
+            accuracy: row.accuracy, damage: Double(row.damage), feet: shot.feet, heading: shot.heading,
+            crouched: false, camera: origin, forward: direction, up: SIMD3(0, 0, 1), verticalFov: 0, aspect: 1,
+            muzzle: origin, hipOrigin: nil, scoped: false, hip: false, milliseconds: installedPopulationSeconds * 1000)
+        var excluded = ambientBodies?.colliders ?? []
+        if let queries = character?.queries { excluded.formUnion([queries.walker, queries.probe]) }
+        var people: [NativeLocalShots.Person] = [.init(id: shot.target.id, feet: SIMD3<Double>(shot.target.feet),
+            heading: Double(shot.target.heading), crouched: shot.target.crouching)]
+        for walker in civilians.walkers where walker.id != shot.officer && walker.health > 0 && !walker.isDown {
+            people.append(.init(id: "offline-civilian/" + String(walker.id), feet: walker.feet,
+                                heading: walker.heading, crouched: false))
+        }
+        let resolver = installedPoliceShots[shot.officer] ?? NativeLocalShots()
+        installedPoliceShots[shot.officer] = resolver
+        guard let bullet = resolver.fire(input, people: people, world: { [self] ray in
+            switch worldRay(from: SIMD3<Float>(ray.origin), direction: SIMD3<Float>(ray.direction), distance: Float(ray.range),
+                            groups: 0xffff0083, excluding: excluded) {
+            case .clear: return .clear
+            case .hit(let contact): return .hit(Double(contact.distance))
+            case .unavailable(let distance): return .unavailable(Double(distance))
+            }
+        })?.pellets.first else { return }
+        let identity = "offline-civilian/" + String(shot.officer)
+        weaponFlashes.fire(identity: identity, weapon: row.id, left: false, twin: false,
+                           at: weaponFlashTime, model: shooter, ready: weaponFlashReady(row.id))
+        ordinaryShotEffects.particles = particleEffects
+        ordinaryShotEffects.eye = SIMD3<Double>(audioEar)
+        ordinaryShotEffects.shot(bullet.event, gunsmoke: true)
+        ordinaryShotEffects.casing(weapon: row.id, at: origin, direction: direction)
+        onSpatialWeaponShot?(row.id, origin)
+        guard let hit = bullet.target else { return }
+        let damage = Double(row.damage)
+        if hit.id != shot.target.id {
+            let prefix = "offline-civilian/"
+            guard hit.id.hasPrefix(prefix), let id = UInt64(hit.id.dropFirst(prefix.count)),
+                  let walker = civilians.walkers.first(where: { $0.id == id }),
+                  let model = pedModels[String(walker.model)], let avatar = installedActors[model] else { return }
+            _ = civilians.receiveDamage(id: id, from: shot.feet, damage: damage, at: installedPopulationSeconds,
+                                         duration: avatar.source.library.duration(of:))
+            return
+        }
+        if let onLocalDamage { onLocalDamage(damage, row.id) }
+        else { health = max(0, health - Int(damage.rounded(.up))); onLocalHealth?(health) }
+        let impact = NativeOriginalWorldVitals.Hit(damage: damage, weapon: row.id, point: origin, piece: hit.piece)
+        receiveHit(.init(original: impact, result: .init(), health: health, wasAlive: true))
     }
 
     func enableInstalledUnarmedMelee() {
@@ -2087,18 +2731,29 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             facing = 0
             atHospital = false
         }
-        let feet = try placeInstalledPlayer(at: spawn, heading: facing, interior: 0, arrival: .restoring(room: nil, exteriorDoor: 0))
-        waitsForInteriorDoorDeparture = false
-        offlineWorldClock?.leaveHospital()
-        // The PC clock passes one second of pickup time per skipped game minute.
-        // Keep the entries so the normal distance check still governs revival.
-        collectedWeaponPickups = collectedWeaponPickups.mapValues { $0 - Double(NativeInstalledWalkResume.WorldClock.hospitalStayMinutes) }
-        droppedJetpacks.removeAll()
-        section.stream(near: feet)
+        try completeInstalledRestart(at: spawn, facing: facing)
         return atHospital
     }
 
+    private func completeInstalledRestart(at spawn: SIMD3<Float>, facing: Float) throws {
+        let feet = try placeInstalledPlayer(at: spawn, heading: facing, interior: 0, arrival: .restoring(room: nil, exteriorDoor: 0))
+        cancelOfflineArrest()
+        attemptedArrestDuringKnockdown = false
+        installedCivilianPopulation?.clearWantedLevel()
+        waitsForInteriorDoorDeparture = false
+        offlineWorldClock?.advanceForRestart()
+        // The PC clock passes one second of pickup time per skipped game minute.
+        // Keep the entries so the normal distance check still governs revival.
+        collectedWeaponPickups = collectedWeaponPickups.mapValues { $0 - Double(NativeInstalledWalkResume.WorldClock.restartSkipMinutes) }
+        droppedJetpacks.removeAll()
+        installedWeaponExposure.reset()
+        setOriginalActorEffects(burning: false, coughing: false)
+        installedSection?.stream(near: feet)
+    }
+
     func endInstalledGameplay() {
+        cancelOfflineArrest()
+        attemptedArrestDuringKnockdown = false
         droppedJetpacks.removeAll()
         installedWeaponPickups.removeAll()
         installedGoodiePickups.removeAll()
@@ -2122,7 +2777,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         groundVehicle?.setInstalledRoadVehicles([:])
         installedSectionCollision = nil
         installedExteriorCollision = nil
-        if installedOffline { retireInstalledStreetTraffic() }
+        if installedOffline {
+            retireInstalledStreetTraffic()
+            weaponEffects.clear()
+            installedWeaponExposure.reset()
+            installedBlastTrace = "none"
+            installedThrowTrace = "none"
+            setOriginalActorEffects(burning: false, coughing: false)
+        }
         installedPlayerMode = nil
         character?.queries.usesInstalledGroundMaterials = false
         offlinePresentationActive = false
@@ -2137,6 +2799,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedActors.removeAll()
         resetInstalledPedestrianStreaming()
         installedWalkAvatar = nil
+        particleAssetEpoch &+= 1
+        particleLoading = false; particleEffects = nil; particleRenderer = nil
         installedSection = nil
         weaponMuzzleCatalog = nil
         installedWeaponAnimations.removeAll()
@@ -2180,6 +2844,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         camera = recovery.point
         character.reset(feet: recovery.point, grounded: recovery.grounded)
         swimController.stop()
+        particleEffects?.endTreading()
         swimming = false
         underwater = false
         characterActive = true
@@ -2269,6 +2934,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         footAnimator = nil
         for key in installedSection?.roadCars.keys.map({ $0 }) ?? [] { vehicleModels.removeValue(forKey: key) }
         installedSection = section
+        installOriginalParticles(section.originalParticles)
         nextInstalledVehicleStream = 0
         installedVehicleGeneration &+= 1
         section.onVehicleChange = { [weak self, weak section] model, car in
@@ -2286,7 +2952,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let firearmDefinitions = section.installedFirearms.values.flatMap { variants in
             variants.map { row in
                 NativeWeaponMuzzle.Definition(weapon: row.id, skill: row.skill, offset: row.offset,
-                                              twin: row.twin, kind: "INSTANT_HIT", range: row.range)
+                                              twin: row.twin, kind: row.fireKind, range: row.range)
             }
         }
         if !firearmDefinitions.isEmpty {
@@ -2480,6 +3146,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         configureMovingSupport()
         groundVehicle?.onOtherMove = {[weak self] id,state in self?.onVehicleMove?(id,state)}
+        groundVehicle?.others.onOfflineWreck = { [weak self] point, owner in
+            guard let self, self.installedOffline, self.offlinePresentationActive else { return }
+            let event = NativeWeaponEffects.blast(weapon: 16, position: point, owner: owner)
+            self.applyInstalledDetonation(event, large: true)
+        }
         groundVehicle?.onCouplingStep = {[weak self] _ in self?.updateVehicleCoupling()}
         groundVehicle?.onOtherCollidersChanged = {[weak self] in
             guard let self else{return}
@@ -2520,9 +3191,23 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         objectiveMarker = makeObjectiveMarker()
         groundVehicle?.onKinematicStep = {[weak self] delta in
-            self?.ambientTrafficBodies?.advanceInstalled(by: delta)
-            guard let self,let at=self.legacyObjectClock.advance(delta:delta,now:ProcessInfo.processInfo.systemUptime)else{return}
+            guard let self else { return }
+            self.ambientTrafficBodies?.advanceInstalled(by: delta)
+            self.displaceClosingInstalledTraffic(delta: delta)
+            guard let at=self.legacyObjectClock.advance(delta:delta,now:ProcessInfo.processInfo.systemUptime)else{return}
             self.synchronizeLegacyObjectPhysics(at:at)
+        }
+        groundVehicle?.onContactForces = { [weak self] _, vehicle, _ in
+            guard let self, self.installedOffline, self.driving, !self.isPassenger, self.health > 0,
+                  let groundVehicle = self.groundVehicle else { return }
+            var chassis = self.ambientTrafficBodies?.installedChassisByBody ?? [:]
+            chassis[vehicle] = groundVehicle.chassisColliders
+            self.applyInstalledPedestrianVehicleImpacts(chassis: chassis)
+        }
+        groundVehicle?.onPhysicsStep = { [weak self] in
+            guard let self, self.installedOffline, !self.driving, self.installedGameplayArea == 0,
+                  let traffic = self.ambientTrafficBodies else { return }
+            self.applyInstalledPedestrianVehicleImpacts(chassis: traffic.installedChassisByBody)
         }
         gameCamera.trace = { [weak self] origin,direction,distance in
             guard let self else{return nil}
@@ -2545,14 +3230,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         legacyFollowCamera.unavailableDistance=gameCamera.unavailableDistance
         weaponEffects.trace = { [weak self] origin, direction, distance in
             guard let self else{return nil}
-            if case .hit(let hit)=self.worldRay(from:origin,direction:direction,distance:distance,groups:0xffff0083) {
+            if case .hit(let hit) = self.projectileWorldRay(from: origin, direction: direction, distance: distance) {
                 return NativeWeaponEffects.Contact(distance:hit.distance,normal:hit.normal)
             }
             return nil
         }
         weaponEffects.geometryAvailable = { [weak self] origin,direction,distance in
             guard let self else{return false}
-            if case .unavailable=self.worldRay(from:origin,direction:direction,distance:distance,groups:0xffff0083) {return false}
+            if case .unavailable = self.projectileWorldRay(from: origin, direction: direction, distance: distance) { return false }
             return true
         }
         weaponEffects.onGas={[weak self] point,delta in self?.particleEffects?.burst("teargas",at:SIMD3<Double>(point),delta:Double(delta))}
@@ -2563,9 +3248,24 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             else {effects.spawn("prt_smokeii_3_expand",at:SIMD3<Double>(point),velocity:SIMD3(0,0,0.3),count:Int(floor(40*Double(delta)+Double.random(in:0..<1))),options:.init(jitter:0.4,mult:.init(size:0.35,life:0.5,alpha:0.6)))}
         }
         weaponEffects.groundHeight = { [weak self] x,y,z in
-            self?.collisionFor(SIMD3(x,y,z))?.height(x:x,y:y,near:z,maxDrop:4)
+            guard let self else { return nil }
+            if self.installedOffline {
+                if case .hit(let hit) = self.projectileWorldRay(from: SIMD3(x, y, z), direction: SIMD3(0, 0, -1), distance: 4) {
+                    return z - hit.distance
+                }
+                return nil
+            }
+            return self.collisionFor(SIMD3(x, y, z))?.height(x: x, y: y, near: z, maxDrop: 4)
         }
-        weaponEffects.onDetonation = { [weak self] event in self?.showBlast(weapon: event.weapon, position: event.position) }
+        weaponEffects.onDetonation = { [weak self] event in
+            guard let self else { return }
+            if self.installedOffline {
+                guard event.owner == Self.installedProjectileOwner else { return }
+                self.applyInstalledDetonation(event)
+            } else {
+                self.showBlast(weapon: event.weapon, position: event.position)
+            }
+        }
         ordinaryShotEffects.waterLevel = {[weak self] point in
             guard let height=self?.worldWater?.height(x:Float(point.x),y:Float(point.y),z:Float(point.z))else{return nil}
             return Double(height)
@@ -2585,24 +3285,258 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let y = max(0,min(15,Int(floor((point.y+3000)/375))))
         return collisions["\(isInterior ? "i" : "c")\(y*16+x)"]
     }
-    func synchronizeProjectiles(_ rows: [[String: Any]]) { weaponEffects.synchronizeServer(rows) }
-    func showBlast(weapon: Int, position: SIMD3<Float>,large:Bool=false) {
+    func synchronizeProjectiles(_ rows: [[String: Any]]) {
+        guard !installedOffline else { return }
+        weaponEffects.synchronizeServer(rows)
+    }
+    func showBlast(weapon: Int, position: SIMD3<Float>,large:Bool=false, deduplicate: Bool = true) {
         let now = ProcessInfo.processInfo.systemUptime
-        guard !blasts.contains(where: { $0.1 == weapon && now-$0.2 < 0.3 && simd_distance($0.0,position)<1.5 }) else { return }
+        if deduplicate && blasts.contains(where: { $0.1 == weapon && now-$0.2 < 0.3 && simd_distance($0.0,position)<1.5 }) { return }
         blasts.append((position,weapon,now))
         weaponEffects.receiveBlast(weapon:weapon,position:position)
         if weapon != 17 {particleEffects?.play(large ? "explosion_large":weapon==18 ? "explosion_molotov":"explosion_small",at:SIMD3<Double>(position))}
         if driving { gameCamera.shake(at: position,strength: 0.6,nowMilliseconds: now*1000) }
     }
+
+    private static let installedProjectileOwner = NativeInstalledCivilianPopulation.playerAttackOwner
+    private(set) var isolatedBlastWanted = ""
+
+    private func projectileWorldRay(from origin: SIMD3<Float>, direction: SIMD3<Float>,
+                                    distance: Float) -> NativeWorldRay.Result {
+        let excluded = installedOffline ? ambientBodies?.colliders ?? [] : []
+        return worldRay(from: origin, direction: direction, distance: distance, groups: 0xffff0083, excluding: excluded)
+    }
+
+    func fireInstalledProjectile(weapon: Int, ray: NativeShotTargeting.Ray) {
+        guard installedOffline, offlinePresentationActive else { return }
+        if (35...36).contains(weapon) {
+            weaponEffects.launch(weapon: weapon, from: ray.origin, direction: ray.direction,
+                                 owner: Self.installedProjectileOwner)
+        } else {
+            let charge = footAnimationFrame?.throwCharge
+            if weaponEffects.lob(weapon: weapon, from: ray.origin, direction: ray.direction,
+                                 owner: Self.installedProjectileOwner, charge: charge) != nil,
+               recordIsolatedDrawing, let projectile = weaponEffects.projectiles.last {
+                installedThrowTrace = String(format: "%d,%.3f,%.3f", weapon, charge ?? -1, projectile.speed)
+            }
+        }
+    }
+
+    func detonateInstalledSatchels() {
+        guard installedOffline, offlinePresentationActive else { return }
+        weaponEffects.detonateSatchels(owner: Self.installedProjectileOwner)
+    }
+
+    private func applyInstalledDetonation(_ event: NativeWeaponEffects.Detonation, large: Bool = false) {
+        showBlast(weapon: event.weapon, position: event.position, large: large, deduplicate: false)
+        onInstalledBlast?(large ? 51 : event.weapon, event.position)
+        let playerFeet = driving ? position : character?.state.feet ?? position
+        let playerDamage = event.damage(atFeet: playerFeet, visible: hasClearShot)
+        if recordIsolatedDrawing, !large {
+            installedBlastTrace = String(format: "%d,%.3f,%.3f,%.3f,%.3f", event.weapon,
+                                         event.position.x, event.position.y, event.position.z, playerDamage)
+        }
+        if driving, playerDamage > 0 { groundVehicle?.applyBlast(centre: event.position) }
+        if health > 0 && playerDamage > 0 { onLocalDamage?(Double(playerDamage), 51) }
+        if event.weapon != 18, let groundVehicle {
+            func visible(_ target: SIMD3<Float>, _ chassis: Set<UInt64>) -> Bool {
+                let offset = target - event.position
+                let distance = simd_length(offset)
+                if distance < 0.0001 { return true }
+                var excluded = chassis.union(ambientBodies?.colliders ?? [])
+                if let queries = character?.queries { excluded.formUnion([queries.walker, queries.probe]) }
+                switch worldRay(from: event.position, direction: offset / distance, distance: distance,
+                                groups: 0xffff0083, excluding: excluded) {
+                case .clear: return true
+                case .hit(let hit): return hit.distance >= distance
+                case .unavailable: return false
+                }
+            }
+            // Process existing physical vehicles first. A just-displaced car
+            // already receives this same blast during the ownership transfer.
+            let radius = Double(event.radius)
+            groundVehicle.others.applyOfflineBlast(centre: event.position, radius: radius, owner: event.owner, visible: visible)
+            displaceInstalledTraffic(near: event.position, radius: radius, owner: event.owner, visible: visible)
+        }
+        guard let civilians = installedCivilianPopulation, let library = skeletalLibrary else { return }
+        let player = event.owner == Self.installedProjectileOwner && health > 0 ? SIMD3<Double>(playerFeet) : nil
+        let wantedBefore = civilians.wantedScore
+        civilians.applyExplosion(at: event.position, player: player, time: installedPopulationSeconds,
+            damage: { event.damage(atFeet: $0, visible: hasClearShot) }, loaded: installedCivilianModelLoaded,
+            visible: hasClearShot, duration: library.duration(of:))
+        if recordIsolatedDrawing {
+            isolatedBlastWanted = "\(event.weapon),\(player == nil ? 0 : 1),\(wantedBefore),\(civilians.wantedScore)"
+        }
+    }
+
+    private func displaceInstalledTraffic(near centre: SIMD3<Float>, radius: Double, owner: String?,
+                                          visible: @escaping (SIMD3<Float>, Set<UInt64>) -> Bool) {
+        for frame in presentedAmbientTraffic {
+            displaceInstalledTraffic(frame, transition: .blast(velocity: SIMD3<Float>(frame.velocity),
+                yawRate: frame.body.spin, centre: centre, radius: radius, owner: owner, visible: visible))
+        }
+    }
+
+    private func displaceClosingInstalledTraffic(delta: Double) {
+        guard installedOffline, installedGameplayArea == 0, driving, !isPassenger, health > 0,
+              let groundVehicle, let player = groundVehicle.collisionDriverBody, let traffic = ambientTrafficBodies else { return }
+        for contact in traffic.closingContacts(with: player.id, chassis: groundVehicle.chassisColliders,
+                                              radius: player.radius, delta: delta) {
+            guard let frame = presentedAmbientTraffic.first(where: { $0.identity.id == contact.id && $0.generation == contact.generation }) else { continue }
+            displaceInstalledTraffic(frame, transition: .collision(contact.body))
+        }
+    }
+
+    private func collisionRoadDriver(population: NativeInstalledTrafficPopulation,
+                                     frame: NativeAmbientTrafficScene.Frame, length: Double, vehicleID: String)
+        -> NativeUnattendedVehicle.RoadDriver? {
+        guard var route = population.collisionRoute(id: frame.identity.id, generation: frame.generation) else { return nil }
+        return { [weak self, weak population] state, body, stable, delta in
+            guard let self, let population, self.installedOffline, self.offlinePresentationActive,
+                  self.installedGameplayArea == 0, self.installedTrafficPopulation === population,
+                  let ground = self.installedSectionCollision, let playerVehicle = self.groundVehicle else { return nil }
+            let point = SwiftRapierWorld.rapierToGTA(state.position)
+            guard simd_distance_squared(point, self.position) < 90 * 90 else { return nil }
+            if let driver = self.installedTrafficDrivers[vehicleID], !driver.police, driver.gunfireDanger != nil {
+                return .init(pedals: SIMD2(0, 0.65))
+            }
+            let forward = state.rotation.act(SIMD3<Float>(0, 0, -1))
+            let facing = SwiftRapierWorld.rapierToGTA(forward)
+            let horizontal = SIMD2<Double>(Double(facing.x), Double(facing.y))
+            let heading = simd_length_squared(horizontal) > 0.001 ? simd_normalize(horizontal) : .zero
+            let speed = Double(simd_dot(state.linearVelocity, forward))
+            var excluded = playerVehicle.otherColliders.union(playerVehicle.chassisColliders)
+            excluded.formUnion(self.ambientTrafficBodies?.colliders ?? [])
+            if let queries = self.character?.queries { excluded.formUnion([queries.walker, queries.probe]) }
+            let controls = population.collisionControls(route: &route, position: SIMD3<Double>(point),
+                forward: heading, speed: speed, stable: stable, time: self.installedPopulationSeconds,
+                delta: delta, length: length, pursuit: self.installedRoadPursuit, ground: { part in
+                    ground.support(near: SIMD3<Float>(part), above: 0.9, below: 1.6, excluding: excluded,
+                                   requiresDrivingSurface: true).map { SIMD3<Double>($0) }
+                }, clearance: { direction, length in
+                    let cast = SIMD3<Float>(Float(direction.x), 0, Float(-direction.y))
+                    let range = Float(max(length + 4, min(32, speed * speed / 7 + length + 4)))
+                    let origin = state.position + SIMD3(0, 0.4, 0)
+                    let obstacle = playerVehicle.world.queryRay(origin: origin, direction: cast, distance: range,
+                        groups: 0xffff0083, flags: 8, excludingBodies: [body])
+                    let solid = obstacle.map { max(0, Double($0.distance) - length * 0.5 - 0.6) } ?? .infinity
+                    var pedestrians = self.installedCivilianPopulation?.walkers.compactMap {
+                        $0.health > 0 && !$0.isDown ? $0.feet : nil
+                    } ?? []
+                    if !self.driving, self.characterActive, self.health > 0, let foot = self.character?.state.feet {
+                        pedestrians.append(SIMD3<Double>(foot))
+                    }
+                    return min(solid, NativeInstalledTrafficPopulation.clearance(aheadOf: SIMD3<Double>(point),
+                        along: direction, points: pedestrians, gap: length * 0.5 + 0.85))
+                })
+            guard let controls else { return nil }
+            return .init(throttle: controls.pedals.x, steer: controls.steer, handbrake: false, pedals: controls.pedals)
+        }
+    }
+
+    @discardableResult
+    private func displaceInstalledTraffic(_ frame: NativeAmbientTrafficScene.Frame,
+                                          transition: NativeOtherVehicles.OfflineTrafficTransition) -> String? {
+        guard installedOffline, installedGameplayArea == 0, let population = installedTrafficPopulation,
+              let colliders = ambientTrafficBodies, let groundVehicle, let section = installedSection,
+              let car = section.roadCars[String(frame.identity.model)] else { return nil }
+        let generation = frame.generation, trafficID = frame.identity.id
+        let oldChassis = colliders.colliderIDs(id: trafficID, generation: generation)
+        guard !oldChassis.isEmpty else { return nil }
+        let point: SIMD3<Float>, angles: (pitch: Double, heading: Double, roll: Double)
+        let leavesAfterBlast: Bool
+        switch transition {
+        case .blast:
+            point = SIMD3<Float>(frame.body.position)
+            angles = (frame.body.pitch, -frame.body.heading, 0)
+            leavesAfterBlast = true
+        case .collision(let state):
+            point = SwiftRapierWorld.rapierToGTA(state.position)
+            angles = NativeUnattendedVehicle.euler(NativeUnattendedVehicle.quaternion(state.rotation))
+            leavesAfterBlast = false
+        case .parkedPatrol, .stoppedForEntry, .gunfire, .driverHit:
+            point = SIMD3<Float>(frame.body.position)
+            angles = (frame.body.pitch, -frame.body.heading, 0)
+            leavesAfterBlast = false
+        }
+        let id = NativeInstalledTrafficPopulation.displacedVehiclePrefix + "\(generation)/\(UUID().uuidString)"
+        guard let vehicle = RemoteVehicle(row: [id, car.source.modelName, frame.code,
+                   point.x, point.y, point.z, angles.heading, angles.pitch, angles.roll, Int(frame.health)]) else { return nil }
+        let source = NativeOtherVehicles.Pose(id: id, code: vehicle.code, position: vehicle.position,
+            heading: vehicle.heading, pitch: vehicle.pitch, roll: vehicle.roll, health: vehicle.health, offlineDamage: true)
+        let roadDriver = leavesAfterBlast ? nil : car.physics.flatMap {
+            collisionRoadDriver(population: population, frame: frame, length: $0.length, vehicleID: id)
+        }
+        let accepted = groundVehicle.others.displaceOfflineTraffic(source, wheelPhase: frame.body.wheelPhase,
+            colliders: oldChassis, transition: transition, roadDriver: roadDriver) {
+            guard population.removeForPhysics(id: trafficID, generation: generation) else { return false }
+            let retired = colliders.remove(id: trafficID, generation: generation)
+            character?.motor.installedTrafficColliders.subtract(retired)
+            character?.otherColliders.subtract(retired)
+            return true
+        }
+        guard accepted else { return nil }
+        presentedAmbientTraffic.removeAll { $0.identity.id == trafficID && $0.generation == generation }
+        trafficOccupantSeats.removeAll { $0.id == trafficID && $0.generation == generation }
+        if let skin = frame.driverSkin {
+            let rider = InstalledTrafficDriver(generation: generation, skin: skin, vehicleModel: String(frame.identity.model),
+                                               leavesAfterBlast: leavesAfterBlast,
+                                               policeTrafficID: frame.police ? trafficID : nil)
+            rider.previousPose = trafficRiderOwners["c\(trafficID).0"]?.heldOutput?.pose
+            installedTrafficDrivers[id] = rider
+        }
+        let replacement = applying(groundVehicle.otherVehicle(id), to: vehicle)
+        remoteVehicles.append(replacement)
+        onInstalledTrafficDisplaced?(replacement)
+        if recordIsolatedDrawing {
+            switch transition {
+            case .blast:
+                isolatedTrafficBlast = String(format: "%@,%llu,%u,%.3f,%.3f", id, generation, frame.identity.model,
+                    simd_length(frame.velocity), groundVehicle.otherVehicle(id).map { Double(simd_length($0.velocity)) } ?? -1)
+            case .collision(let state):
+                isolatedTrafficCollision = String(format: "%@,%llu,%u,%.3f,%.3f", id, generation, frame.identity.model,
+                    simd_length(state.linearVelocity), groundVehicle.otherVehicle(id).map { simd_length($0.velocity) } ?? -1)
+            case .parkedPatrol, .stoppedForEntry, .gunfire, .driverHit:
+                break
+            }
+        }
+        return id
+    }
+
+    private func advanceInstalledWeaponExposure(delta: Double) {
+        guard installedOffline, offlinePresentationActive else { return }
+        guard health > 0 else {
+            installedWeaponExposure.reset()
+            setOriginalActorEffects(burning: false, coughing: false)
+            return
+        }
+        let feet = character?.state.feet ?? position
+        let exposed = !driving && !swimming
+        let touchesFlame = exposed && weaponEffects.flameTouches(atFeet: feet, visible: hasClearShot)
+        let inhalesGas = exposed && weaponEffects.gassed(atFeet: feet, visible: hasClearShot)
+        for damage in installedWeaponExposure.stepInstalledExposure(delta: delta, touchesFlame: touchesFlame,
+                                                                     inhalesGas: inhalesGas, swimming: swimming) {
+            onLocalDamage?(damage.amount, damage.weapon)
+        }
+        setOriginalActorEffects(burning: installedWeaponExposure.burning && health > 0,
+                               coughing: installedWeaponExposure.coughing)
+    }
+
     func streamWeapon(_ weapon: Int?, delta: Float) {
         if let weapon {
             guard let ray=acceptedStreamRay,ray.weapon==weapon else{weaponEffects.endStream();return}
-            let source=ray.origin,way=ray.direction
-            weaponEffects.stream(weapon:weapon,from:source,direction:way,delta:delta)
-            let name=weapon==37 ? "flamethrower":weapon==41 ? "spraycan":weapon==42 ? "extinguisher":nil
-            if let name {
-                particleEffects?.burst(name,at:SIMD3<Double>(source),delta:Double(delta),options:.init(clock:1,turn:simd_quatd(from:SIMD3<Double>(0,1,0),to:SIMD3<Double>(way))))
+            guard let stream = weaponEffects.stream(weapon: weapon, from: ray.origin, direction: ray.direction, delta: delta) else { return }
+            if installedOffline && offlinePresentationActive {
+                installedCivilianPopulation?.applyFireStream(weapon: weapon, elapsed: Double(delta),
+                                                              source: Self.installedProjectileOwner) { walker in
+                    guard let model = pedModels[String(walker.model)], installedActors[model] != nil else { return false }
+                    return weaponEffects.streamReaches(atFeet: SIMD3<Float>(walker.feet), stream: stream)
+                }
             }
+            let name = weapon == 37 ? "flamethrower" : weapon == 41 ? "spraycan" : "extinguisher"
+            let rotation = simd_quatd(from: SIMD3<Double>(0, 1, 0), to: SIMD3<Double>(stream.direction))
+            particleEffects?.burst(name, at: SIMD3<Double>(stream.position), delta: Double(min(delta, 0.1)),
+                options: .init(clock: Double(min(1, stream.held)), turn: rotation))
         } else { weaponEffects.endStream() }
     }
 
@@ -2643,12 +3577,59 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if !barrelClear{input.coverOrigin=SIMD3<Double>(muzzle.safetyOrigin)}
         return input
     }
+    private func installedCivilianPose(for walker: NativeInstalledCivilianPopulation.Walker,
+                                       avatar actor: NativeInstalledWalkAvatar, time: Double)
+        -> (walk: String, pose: NativeSkeletalActor.Pose, fleeing: Bool, sampledClip: String?)? {
+        let gait = actor.source.locomotion, library = actor.source.library
+        let walk = gait.qualified(gait.walk), idle = gait.qualified(gait.idle)
+        guard let walkDuration = library.duration(of: walk), let idleDuration = library.duration(of: idle),
+              walkDuration > 0, idleDuration > 0 else { return nil }
+        let run = walker.runBlend > 0.001 ? gait.runningPath(in: library) : nil
+        let runWeight = run == nil ? 0 : min(walker.walkBlend, walker.runBlend)
+        var locomotion: [NativeSkeletalBlend] = [
+            .init(clip: idle, time: time.truncatingRemainder(dividingBy: idleDuration), weight: 1 - walker.walkBlend),
+            .init(clip: walk, time: walker.animationTime.truncatingRemainder(dividingBy: walkDuration),
+                  weight: walker.walkBlend - runWeight, zeroSide: true)
+        ]
+        if let run, let duration = library.duration(of: run.clip) {
+            locomotion.append(.init(clip: run.clip, time: walker.animationTime.truncatingRemainder(dividingBy: duration),
+                                    weight: runWeight, zeroSide: true))
+        }
+        let lookTime = walker.health > 0 ? walker.crossingLookTime : nil
+        let look = lookTime.map {
+            [NativeSkeletalBlend(clip: gait.crossingClip, time: $0, weight: 1, zeroSide: true)]
+        }
+        let blends = walker.reaction.map { reaction -> [NativeSkeletalBlend] in
+            let fadeIn = min(1, reaction.elapsed / 0.08)
+            let holdsPose = reaction.holdsPose || (reaction.isDown && reaction.priorPose == nil)
+            let fadeOut = walker.health > 0 && !holdsPose ? min(1, (reaction.duration - reaction.elapsed) / 0.10) : 1
+            let weight = max(0, min(fadeIn, fadeOut))
+            let base = reaction.priorPose.flatMap { prior -> [NativeSkeletalBlend]? in
+                guard fadeIn < 1 else { return nil }
+                return [.init(clip: prior.clip, time: prior.duration, weight: 1, zeroSide: true)]
+            } ?? locomotion
+            return base.map {
+                .init(clip: $0.clip, time: $0.time, weight: $0.weight * (1 - weight), zeroSide: $0.zeroSide)
+            } + [.init(clip: reaction.clip, time: min(reaction.elapsed, reaction.duration), weight: weight, zeroSide: true)]
+        } ?? look ?? locomotion
+        let pose = actor.gpu.actor.originalPose(blends: blends, library: library)
+        let sampled = recordIsolatedDrawing ? blends.max(by: { $0.weight < $1.weight })?.clip : nil
+        return (walk, pose, runWeight > 0.5 && walker.reaction == nil, sampled)
+    }
+
     func resolveLocalShot(_ input:NativeLocalShots.Input)->NativeLocalShots.Frame? {
         let targetDistance=input.weapon==34 && input.scoped ? (NativeLocalShots.scopedRange(camera:input.camera,feet:input.feet).map{$0+2} ?? 130):130
-        let submittedVehicles = currentLocalShotVehicleFrames()
+        if let source = input.firingVehicle {
+            guard installedOffline, driving, !isPassenger, source == currentVehicleID else { return nil }
+        }
+        let ownChassis = input.firingVehicle == nil ? [] : groundVehicle?.chassisColliders ?? []
+        let submittedVehicles = currentLocalShotVehicleFrames().filter { frame in
+            guard let source = input.firingVehicle else { return true }
+            return frame.key != "vehicle:\(source)"
+        }
         let vehicleFrames = submittedVehicles.filter { $0.mesh != nil }
         let pendingVehicles = submittedVehicles.filter { $0.mesh == nil }
-        var excluded=ambientBodies?.colliders ?? []
+        var excluded=(ambientBodies?.colliders ?? []).union(ownChassis)
         for frame in vehicleFrames {
             switch frame.owner {
             case .player(let id,_):
@@ -2658,6 +3639,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
         }
         let physical=(groundVehicle?.otherColliders ?? []).union(groundVehicle?.chassisColliders ?? []).union(ambientTrafficBodies?.colliders ?? [])
+        // The installed vehicle proxy also participates in the world mask.
+        // Let the exact shot mesh determine the hit, with unready vehicles
+        // admitted only as unresolved cover through the second query.
+        let worldExcluded = installedOffline ? physical : ownChassis
         let hasUnresolvedVehicleCover = !physical.subtracting(excluded).isEmpty
         var people=livingRemotePlayers.filter {
             Self.remoteAppearanceIsFoot(code:$0.code,ridingVehicleID:$0.ridingVehicleID) && $0.life>0 &&
@@ -2670,8 +3655,16 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         if let civilians = installedCivilianPopulation {
             people += civilians.walkers.compactMap { walker in
-                guard walker.health > 0, let name = pedModels[String(walker.model)], installedActors[name] != nil else { return nil }
-                return .init(id: "offline-civilian/\(walker.id)", feet: walker.feet, heading: walker.heading, crouched: false)
+                guard walker.health > 0, let name = pedModels[String(walker.model)], let avatar = installedActors[name] else { return nil }
+                var person = NativeLocalShots.Person(id: "offline-civilian/\(walker.id)", feet: walker.feet,
+                                                     heading: walker.heading, crouched: false)
+                if walker.isDown {
+                    let transform = Self.translation(SIMD3<Float>(walker.feet)) * Self.rotationZ(-Float(walker.heading))
+                    person.posed = installedCivilianPose(for: walker, avatar: avatar, time: installedPopulationSeconds).map {
+                        shotSpheres(actor: avatar.gpu.actor, pose: $0.pose, transform: transform)
+                    } ?? []
+                }
+                return person
             }
         }
         return localShots.fire(input,people:people,world:{[weak self] ray in
@@ -2683,7 +3676,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 case .unavailable(let at):return .unavailable(Double(at))
                 }
             }
-            let world=trace(0xffff0001)
+            let world=trace(0xffff0001,excluding:worldExcluded)
             let physicalCover = NativeLocalShots.cover(world:world,unresolved:hasUnresolvedVehicleCover ? trace(0xffff0082,excluding:excluded):nil)
             let pendingCover = pendingVehicles.lazy.compactMap {
                 NativeLocalShots.pendingVehicleCover(ray: ray, body: $0.body, low: $0.low, high: $0.high)
@@ -2691,14 +3684,137 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             return NativeLocalShots.cover(world: physicalCover, unresolved: pendingCover.map { .unavailable($0) })
         },vehicles:{[weak self] ray in self?.localVehicleShotHits(ray,frames:vehicleFrames) ?? []})
     }
-    func applyInstalledCivilianShots(_ frame: NativeLocalShots.Frame, input: NativeLocalShots.Input) {
+    func applyInstalledShots(_ frame: NativeLocalShots.Frame, input: NativeLocalShots.Input) {
+        guard installedOffline, offlinePresentationActive else { return }
+        let owner = Self.installedProjectileOwner
+        for impact in frame.offlineVehicleDamage(perPellet: input.damage) {
+            switch impact.vehicle {
+            case let .parked(id, incarnation):
+                guard currentVehicleID != id, localShotRegisteredOwners.generation(id) == incarnation else { continue }
+                if impact.struckChassis {
+                    groundVehicle?.others.applyOfflineGunfire(id: id, hull: impact.hull, tyres: impact.tyres, owner: owner)
+                }
+                if impact.driver > 0, let driver = installedTrafficDrivers[id], driver.playback?.inside == true {
+                    damageInstalledTrafficDriver(driver, id: id, damage: impact.driver, from: input.feet)
+                }
+            case let .traffic(id, generation):
+                guard let traffic = presentedAmbientTraffic.first(where: { $0.identity.id == id && $0.generation == generation }) else { continue }
+                let velocity = SIMD3<Float>(traffic.velocity)
+                let transition: NativeOtherVehicles.OfflineTrafficTransition
+                if impact.struckChassis {
+                    transition = .gunfire(velocity: velocity, yawRate: traffic.body.spin, hull: impact.hull,
+                                          tyres: impact.tyres, owner: owner)
+                } else {
+                    guard traffic.driverSkin != nil else { continue }
+                    transition = .driverHit(velocity: velocity, yawRate: traffic.body.spin)
+                }
+                if let replacement = displaceInstalledTraffic(traffic, transition: transition),
+                   impact.driver > 0, let driver = installedTrafficDrivers[replacement] {
+                    damageInstalledTrafficDriver(driver, id: replacement, damage: impact.driver, from: input.feet)
+                }
+            }
+        }
         guard let civilians = installedCivilianPopulation, let library = skeletalLibrary else { return }
         let prefix = "offline-civilian/"
         for claim in frame.claims {
             guard claim.kind == 1, let target = claim.target?.id, target.hasPrefix(prefix),
                   let id = UInt64(target.dropFirst(prefix.count)) else { continue }
-            _ = civilians.receiveDamage(id: id, from: input.feet, damage: input.damage * Double(claim.pellets),
-                                        duration: library.duration(of:))
+            if civilians.receiveDamage(id: id, from: input.feet, damage: input.damage * Double(claim.pellets),
+                                       at: installedPopulationSeconds, duration: library.duration(of:)) {
+                civilians.reportPlayerAttack(.weapon(input.weapon), victim: id, from: input.feet,
+                                              at: installedPopulationSeconds,
+                                              loaded: installedCivilianModelLoaded, visible: hasClearShot)
+            }
+        }
+    }
+    private func damageInstalledTrafficDriver(_ driver: InstalledTrafficDriver, id: String,
+                                               damage: Double, from attacker: SIMD3<Double>) {
+        guard !driver.dead, driver.exitSide == nil, damage.isFinite, damage > 0 else { return }
+        let previousHealth = driver.health
+        driver.health = max(0, driver.health - damage)
+        driver.gunfireDanger = attacker
+        if driver.dead { groundVehicle?.others.releaseOfflineDriver(id: id) }
+        installedCivilianPopulation?.reportSeatedDriverShot(generation: driver.generation, officer: driver.police,
+            from: attacker, at: installedPopulationSeconds, loaded: installedCivilianModelLoaded, visible: hasClearShot)
+        if recordIsolatedDrawing, let body = groundVehicle?.otherVehicle(id) {
+            isolatedTrafficDriverShot = String(format: "%@,%llu,%.1f,%.1f,%d,%d,%.3f",
+                id, driver.generation, previousHealth, driver.health, body.health, driver.police ? 1 : 0, simd_length(body.velocity))
+        }
+    }
+    func alertInstalledCivilians(from muzzle: SIMD3<Float>) {
+        guard installedOffline, offlinePresentationActive else { return }
+        installedCivilianPopulation?.hearGunfire(from: SIMD3<Double>(muzzle), at: installedPopulationSeconds)
+        installedCivilianPopulation?.reportPlayerGunfire(SIMD3<Double>(shotFeet), at: installedPopulationSeconds,
+                                                        loaded: installedCivilianModelLoaded, visible: hasClearShot)
+    }
+    private func localTrafficPedestrian() -> NativePedestrianVehicleContact.Pedestrian? {
+        guard installedOffline, !driving, characterActive, health > 0, !swimController.on,
+              !personalFlight.on, climb == nil, let character, let animator = footAnimator, !animator.floored else { return nil }
+        let velocity = character.stepVelocity
+        // Offline civilian IDs start at one. Use zero for the local player.
+        return .init(id: 0, feet: SIMD3<Double>(character.state.feet), velocity: SIMD3(velocity.x, -velocity.z, velocity.y))
+    }
+
+    private func applyLocalTrafficImpact(_ hit: NativePedestrianVehicleContact.Impact, damage: Double) {
+        guard let animator = footAnimator, health > 0 else { return }
+        let direction = simd_normalize(SIMD3(hit.direction.x, 0, -hit.direction.y))
+        let impulse = direction * min(12, 0.6 * hit.speed)
+        let side = NativeFootLocomotion.supportKnockSide(velocity: impulse, heading: Double(actorHeading))
+        let kind = ["koSkidBack", "koSpinR", "koSkidFront", "koSpinL"][side]
+        if let onLocalDamage { onLocalDamage(damage, 49) }
+        else {
+            health = max(0, health - Int(damage.rounded(.up)))
+            onLocalHealth?(health)
+        }
+        crouching = false
+        cancelWeaponInput()
+        footLocomotion.setKnockMomentum(impulse)
+        if health > 0 { _ = animator.knock(kind) }
+        else {
+            footDeathKind = kind
+            animator.die(kind, correctExisting: true)
+        }
+    }
+
+    private func applyInstalledPedestrianVehicleImpacts(chassis: [UInt64: Set<UInt64>]) {
+        guard installedOffline, offlinePresentationActive,
+              let groundVehicle, !chassis.isEmpty || installedPedestrianVehicleContact != nil else { return }
+        if installedPedestrianVehicleContact == nil {
+            installedPedestrianVehicleContact = NativePedestrianVehicleContact(world: groundVehicle.world)
+        }
+        let population = installedCivilianPopulation
+        var pedestrians = population?.walkers.compactMap { walker -> NativePedestrianVehicleContact.Pedestrian? in
+            guard walker.health > 0, !walker.isDown,
+                  let model = pedModels[String(walker.model)], installedActors[model] != nil else { return nil }
+            return .init(id: walker.id, feet: walker.feet, velocity: walker.walkingVelocity)
+        } ?? []
+        if let player = localTrafficPedestrian() { pedestrians.append(player) }
+        let hits = installedPedestrianVehicleContact?.impacts(chassisByBody: chassis, pedestrians: pedestrians) ?? []
+        for hit in hits {
+            let damage = min(100, (hit.speed - 2) * 8)
+            if hit.id == 0 {
+                applyLocalTrafficImpact(hit, damage: damage)
+                if recordIsolatedDrawing {
+                    installedLocalTrafficImpactTrace = String(format: "%.3f,%d", hit.speed, health)
+                }
+                continue
+            }
+            guard let population, let library = skeletalLibrary else { continue }
+            let impact = NativeInstalledCivilianPopulation.VehicleImpact(body: hit.body, speed: hit.speed, direction: hit.direction)
+            let applied = population.receiveDamage(id: hit.id, from: hit.approach, damage: damage, at: installedPopulationSeconds,
+                                                   vehicleImpact: impact, duration: library.duration(of:))
+            if applied {
+                let playerOwned = chassis[hit.body] == groundVehicle.chassisColliders
+                if playerOwned {
+                    population.reportPlayerAttack(.vehicle, victim: hit.id, from: SIMD3<Double>(position),
+                                                   at: installedPopulationSeconds,
+                                                   loaded: installedCivilianModelLoaded, visible: hasClearShot)
+                }
+                if recordIsolatedDrawing {
+                    installedVehiclePedestrianImpactTrace = String(format: "%llu,%d,%.3f,%d", hit.id,
+                                                                   playerOwned ? 1 : 0, hit.speed, hit.betweenSteps ? 1 : 0)
+                }
+            }
         }
     }
     func presentLocalShot(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input,left:Bool,beforePellets:()->Void) {
@@ -2710,7 +3826,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         ordinaryShotEffects.particles=particleEffects;ordinaryShotEffects.eye=SIMD3<Double>(audioEar)
         weaponFlashes.fire(identity:"own",weapon:input.weapon,left:left,
-            twin:weaponMuzzleCatalog?.definition(weapon:input.weapon,skill:footWeaponDefinitions[input.weapon]?.skill)?.twin == true,
+            twin:input.firingVehicle == nil && weaponMuzzleCatalog?.definition(weapon:input.weapon,skill:footWeaponDefinitions[input.weapon]?.skill)?.twin == true,
             at:weaponFlashTime,model:pedModels[String(localSkin)],ready:weaponFlashReady(input.weapon))
         beforePellets()
         for (index,pellet)in frame.pellets.prefix(5).enumerated() {
@@ -2753,6 +3869,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
             return player.ridingVehicleID==car && player.ridingSeat==seat
         case .traffic(let id,let generation,let seat,let skin):
+            if installedOffline {
+                return seat == 0 && pedModels[String(skin)] == frame.model &&
+                    presentedAmbientTraffic.contains { $0.identity.id == id && $0.generation == generation && $0.driverSkin == skin } &&
+                    trafficOccupantSeats.contains { $0.id == id && $0.generation == generation && $0.index == 0 && $0.skin == skin && !$0.dead } &&
+                    trafficRiderOwners[frame.hit.id]?.falling == false &&
+                    !trafficRiderRetention.isThrown(id: id, generation: generation)
+            }
             guard let current=ambientTraffic.traffic.actors[id],current.generation==generation,
                   current.flags&32==0,(0...2).contains(seat),current.deadSeats & UInt8(1<<seat)==0,
                   seat==0 || (current.crewCount.map({Int($0)>seat}) ?? true),
@@ -2760,6 +3883,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                   let rider=trafficRiderOwners[frame.hit.id],!rider.falling,
                   !trafficRiderRetention.isThrown(id:id,generation:generation),pedModels[String(skin)]==frame.model else{return false}
             return true
+        case let .offlineDriver(vehicle, skin):
+            guard installedOffline, currentVehicleID != vehicle,
+                  let driver = installedTrafficDrivers[vehicle], driver.skin == skin, !driver.dead,
+                  driver.playback?.inside == true, driver.exitSide == nil else { return false }
+            return pedModels[String(skin)] == frame.model
         }
     }
     private func recordLocalShotPlayerOwners() {
@@ -2781,7 +3909,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         switch owner {
         case .player(let id,_):return localShotPlayerOwners.generation(id)
         case .registered(let id,_):return localShotRegisteredOwners.generation(id)
-        case .traffic(let id,let generation):return ambientTraffic.traffic.actors[id]?.generation==generation ? generation:nil
+        case .traffic(let id,let generation):
+            let current = installedOffline
+                ? presentedAmbientTraffic.contains { $0.identity.id == id && $0.generation == generation }
+                : ambientTraffic.traffic.actors[id]?.generation == generation
+            return current ? generation : nil
         }
     }
     private func localShotVehicleTarget(_ context: VehicleDrawContext)
@@ -2802,7 +3934,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private func localShotOccupantIncarnation(_ owner:LocalShotOccupantFrame.Owner)->UInt64? {
         switch owner {
         case .player(let id,_,_,_,_):return localShotPlayerOwners.generation(id)
-        case .traffic(let id,let generation,_,_):return ambientTraffic.traffic.actors[id]?.generation==generation ? generation:nil
+        case .traffic(let id,let generation,_,_):return localShotVehicleIncarnation(.traffic(id, generation))
+        case .offlineDriver(let id, _):return localShotRegisteredOwners.generation(id)
         }
     }
     /// Refresh the body from already admitted presentation/physical snapshots.
@@ -2852,8 +3985,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 ($0.vehicleID.map{"vehicle:\($0)"} ?? "player:\($0.id)")==frame.key
             }
             case .registered(let id,let code):current=remoteVehicles.contains{$0.id==id && $0.code==code} && !presentedRemotePlayers.contains{$0.vehicleID==id}
-            case .traffic(let id,let generation):current=ambientTraffic.traffic.actors[id]?.generation==generation &&
-                !remoteVehicles.contains{$0.trafficSourceID==id}
+            case .traffic(let id,_):current = !remoteVehicles.contains { $0.trafficSourceID == id }
             }
             guard current,let body=currentLocalShotVehicleBody(frame),
                   (0..<4).allSatisfy({column in (0..<4).allSatisfy{frame.body[column][$0].isFinite}}),
@@ -2869,13 +4001,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 // branch. Retained/fallen compact riders remain excluded by
                 // currentLocalShotOccupant. Human controllers keep their last
                 // completed manual/exit matrix, matching their separate phase.
-                guard case .traffic=occupant.owner else{return occupant}
+                if case .player = occupant.owner { return occupant }
                 let spheres=occupant.hit.spheres.map{sphere in
                     let point=bodyChange*SIMD4(sphere.center,1)
                     return NativeLocalShots.BodySphere(center:SIMD3(point.x,point.y,point.z),radius:sphere.radius,piece:sphere.piece,bone:sphere.bone)
                 }
                 return .init(owner:occupant.owner,model:occupant.model,actor:occupant.actor,incarnation:occupant.incarnation,
-                    hit:.init(id:occupant.hit.id,spheres:spheres))
+                    hit:.init(id:occupant.hit.id,spheres:spheres,offlineVehicle:occupant.hit.offlineVehicle))
             }
             return live
         }
@@ -2943,6 +4075,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             guard hit.target.kind != 1 else{return hit}
             var tagged=hit.target
             tagged.wheel=NativeLocalShots.tyre(ray:ray,hullDistance:hit.distance,tyres:frame.tyres)
+            if installedOffline {
+                switch frame.owner {
+                case .registered(let id, _): tagged.offlineVehicle = .parked(id: id, incarnation: frame.incarnation)
+                case .traffic(let id, let generation): tagged.offlineVehicle = .traffic(id: id, generation: generation)
+                case .player: break
+                }
+            }
             return .init(distance:hit.distance,target:tagged)
         }
     }
@@ -3234,7 +4373,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     var canRequestFootWeaponFire:Bool {combatEligibility().canRequestFire}
     var supportsFootWeaponAim:Bool {footWeaponDefinitions[equippedWeapon]?.aims == true}
     func hasInstalledFirearmAnimation(_ id: Int) -> Bool {
-        usesInstalledGameplay && footWeaponDefinitions[id]?.use == "gun"
+        guard usesInstalledGameplay, let use = footWeaponDefinitions[id]?.use else { return false }
+        if use == "gun" || use == "stream" { return true }
+        guard installedOffline, use == "launch" || use == "throw" else { return false }
+        return use != "launch" || installedSection?.heldWeapons[19] != nil
     }
 
     private func advanceMinigunBarrel(delta: Double) {
@@ -3250,16 +4392,23 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedWeaponAnimations.removeAll()
         for (id, variants) in firearms {
             for row in variants where row.skill < 3 {
-                guard let clips = row.animationClips(duration: library.duration(of:)) else { continue }
+                guard var clips = row.animationClips(duration: library.duration(of:)) else { continue }
+                if !installedOffline { clips.removeValue(forKey: "throwStart") }
+                var standing = loop(row.loopFrames)
+                if row.use == "throw", let clip = clips["fire"], let duration = library.duration(of: clip) {
+                    if clips["throwStart"] != nil {
+                        standing = .init(start: 0, end: duration, fire: Double(row.crouchFrames.z) / 30)
+                    } else { standing.end = min(standing.end, duration) }
+                }
                 installedWeaponAnimations[id, default: [:]][row.skill] = .init(
-                    id: id, skill: row.skill, loop: loop(row.loopFrames), crouched: loop(row.crouchFrames),
+                    id: id, skill: row.skill, loop: standing, crouched: row.fireKind == "PROJECTILE" ? nil : loop(row.crouchFrames),
                     twin: row.twin, arm: row.flags & 2 != 0, reloads: row.flags & 0x1000 != 0, through: false,
-                    moveSpeed: row.moveSpeed, breakout: Double(row.breakoutFrame) / 30,
+                    moveSpeed: row.moveSpeed, breakout: Double(row.breakoutFrame) / 30, continuous: row.continuous,
                     clips: clips.mapValues(Optional.some), flags: ["firstPerson": row.firstPerson,
                         "arm": row.flags & 0x0002 != 0, "heavy": row.flags & 0x0200 != 0,
                         "crouchFire": row.flags & 0x2000 != 0,
                         "moveAim": row.flags & 0x0010 != 0, "moveFire": row.flags & 0x0020 != 0],
-                    use: "gun", aims: row.supportsAim)
+                    use: row.use, aims: row.supportsAim)
             }
             footWeaponDefinitions[id] = installedWeaponAnimations[id]?[1]
         }
@@ -3428,6 +4577,15 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         cameraPitch = gameCamera.pitch
     }
 
+    func dragFootLook(_ travel: CGPoint, viewportHeight: CGFloat) {
+        guard acceptsFootMouseLook, viewportHeight.isFinite, viewportHeight > 0 else { return }
+        let delta = SIMD2(Float(travel.x / viewportHeight), Float(travel.y / viewportHeight))
+        gameCamera.dragFootLook(viewportHeights: delta, sensitivity: Float(appPreferences.cameraSensitivity),
+                                inverted: appPreferences.invertY)
+        heading = gameCamera.heading
+        cameraPitch = gameCamera.pitch
+    }
+
     func lookCamera(x: Float,y: Float,delta: Float) {
         gameCamera.lookAnalog(x: x,y: -y,delta: delta,driving: driving,
                               sensitivity: Float(appPreferences.cameraSensitivity), inverted: appPreferences.invertY)
@@ -3436,7 +4594,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     var vehicleNose: Float { driving ? vehiclePitch : 0 }
     func vehicleName(model: String) -> String? {
         if let local = installedSection?.roadCars[model] {
-            return NativeISOVehicleInstallation.Vehicle(rawValue: local.source.modelID)?.displayName ?? local.source.modelName.capitalized
+            return local.source.displayName ?? NativeISOVehicleInstallation.Vehicle(rawValue: local.source.modelID)?.displayName ?? local.source.modelName.capitalized
         }
         return vehicleInfo[model]?["name"]
     }
@@ -3453,7 +4611,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     func move(forward: Float, sideways: Float, turn: Float, delta: Float,
               running: Bool = false, lookVertical: Float = 0, lift: Float = 0, roadPedals: SIMD2<UInt8>? = nil,
               surfaceSwimStick: Bool = false) {
-        swimController.usesSurfaceStickRelease = installedOffline && surfaceSwimStick
+        swimController.usesSurfaceStickRelease = usesClassicPlayerMovement && surfaceSwimStick
         if usesInstalledGameplay, let collision = installedSectionCollision {
             let focus = driving ? vehicleWirePosition : camera
             if let scenery = installedSceneryFocus { installedSection?.stream(near: scenery) }
@@ -3489,6 +4647,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 heading=frame.vehicle.heading;actorHeading=heading;vehiclePitch=frame.vehicle.pitch;vehicleFallbackRoll=frame.vehicle.roll
                 drivingSpeed=frame.speed;vehicleHealth=frame.vehicle.health;activeVehicleDamage=frame.vehicle.damage
             }
+            advancePassengerBoarding(delta: Double(delta))
             dispatchOwnedVehicleExit();loadNearby();return
         }
         if !driving && gameCamera.hasFootProfile {
@@ -3567,7 +4726,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     input.accelerate = Double(roadPedals.x) / 255
                     input.brake = Double(roadPedals.y) / 255
                 }
-                input.lean = Double(lookVertical); input.handbrake = vehicleHandbrake
+                input.lean = Double(lookVertical); input.handbrake = vehicleHandbrake || offlineVehicleCapturePending
                 input.controllerAxes = vehicleControllerInput; input.wetness = Double(roadWetness)
                 input.hop = vehicleHop && vehicleKind == "bicycle"
                 input.pitch = Double(lookVertical); input.roll = Double(turn)
@@ -3737,6 +4896,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         dispatchOwnedVehicleExit()
         let surface = waterSurface(at: camera)?.height
         swimming = !driving && swimController.on
+        if !swimming { particleEffects?.endTreading() }
         underwater = swimming && swimController.under
         if !driving, let character {
             lastFootVelocity = character.stepVelocity
@@ -3789,9 +4949,19 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             swimAnimationElapsed += Double(delta)*speed;ownClip = clip;ownClipTime = swimAnimationElapsed
         } else { swimAnimation = "";swimAnimationElapsed = 0 }
         loadNearby()
-        weaponEffects.advance(delta: Double(delta),
-            people: livingRemotePlayers.map { NativeWeaponEffects.Target(id:$0.id,position:$0.position) },
-            vehicles: remoteVehicles.map { NativeWeaponEffects.Target(id:$0.id,position:$0.position) })
+        var projectilePeople = livingRemotePlayers.map { NativeWeaponEffects.Target(id: $0.id, position: $0.position) }
+        var projectileVehicles = remoteVehicles.map { NativeWeaponEffects.Target(id: $0.id, position: $0.position) }
+        if installedOffline, !weaponEffects.projectiles.isEmpty {
+            projectilePeople += installedCivilianPopulation?.walkers.compactMap { walker in
+                guard walker.health > 0, let model = pedModels[String(walker.model)], installedActors[model] != nil else { return nil }
+                return .init(id: "offline-civilian/\(walker.id)", position: SIMD3<Float>(walker.feet))
+            } ?? []
+            projectileVehicles += presentedAmbientTraffic.map {
+                .init(id: "offline-traffic/\($0.generation)", position: SIMD3<Float>($0.body.position))
+            }
+        }
+        weaponEffects.advance(delta: Double(delta), people: projectilePeople, vehicles: projectileVehicles)
+        advanceInstalledWeaponExposure(delta: Double(delta))
     }
 
     private func synchronizeOtherVehiclePhysics(delta:Double) {
@@ -3801,7 +4971,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         for vehicle in remoteVehicles {
             order.append(vehicle.id)
             poses[vehicle.id] = .init(id:vehicle.id,code:vehicle.code,position:vehicle.position,
-                heading:vehicle.heading,pitch:vehicle.pitch,roll:vehicle.roll,health:vehicle.health,damage:vehicle.damage,work:vehicle.work,kept:vehicle.externallyTowed,railSpawn:vehicle.legacyRailSpawn)
+                heading:vehicle.heading,pitch:vehicle.pitch,roll:vehicle.roll,health:vehicle.health,damage:vehicle.damage,work:vehicle.work,kept:vehicle.externallyTowed,railSpawn:vehicle.legacyRailSpawn,offlineDamage:installedOffline)
         }
         for player in remotePlayers {
             guard let id=player.vehicleID else {continue}
@@ -3824,11 +4994,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         supportScene.otherColliders=groundVehicle.otherColliders
         let objects=legacyCollisionHandles.sorted(by:{$0.key<$1.key}).compactMap { id,handles -> NativeVehicleSupportScene.ObjectFrame? in
-            guard let handle=handles.first,let motion=legacyCollisionWorld?.motion(entityID:handle.entityID)else{return nil}
+            guard let legacyCollisionWorld,let handle=handles.first,
+                  let motion=legacyCollisionWorld.motion(entityID:handle.entityID) else{return nil}
             let q=motion.transform.rotation
+            let additionalBodies=Set(handles.dropFirst().compactMap { legacyCollisionWorld.bodyID(for:$0.entityID) })
             return .init(id:"object:\(id)",body:motion.bodyID,position:SIMD3<Double>(SwiftRapierWorld.gtaToRapier(motion.transform.position)),
                 rotation:simd_quatd(ix:Double(q.imag.x),iy:Double(q.imag.z),iz:Double(-q.imag.y),r:Double(q.real)),
-                velocity:SIMD3<Double>(SwiftRapierWorld.gtaToRapier(motion.linearVelocity)),spin:SIMD3<Double>(SwiftRapierWorld.gtaToRapier(motion.angularVelocity)))
+                velocity:SIMD3<Double>(SwiftRapierWorld.gtaToRapier(motion.linearVelocity)),spin:SIMD3<Double>(SwiftRapierWorld.gtaToRapier(motion.angularVelocity)),
+                additionalBodies:additionalBodies)
         }
         supportScene.synchronize(groundVehicle.supportFrames(),drivers:drivers,objects:objects)
     }
@@ -3850,7 +5023,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             self.synchronizeMovingSupport()
             let value=support.carry(delta:delta,actor:actor(motor),head:&head)
             self.character?.supportAfloat=support.afloat
-            return .init(displacement:value.move,body:support.through,yaw:value.yaw,thrown:value.thrown)
+            return .init(displacement:value.move,body:support.excludedFromMotor,yaw:value.yaw,thrown:value.thrown)
         }
         character.onSupportMotion = {[weak self] yaw,thrown in
             guard let self else{return}
@@ -3868,7 +5041,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 self?.movingSupport?.drop();return
             }
             support.settle(actor:actor(motor),head:&head,jumping:input.jump>0 || (input.verticalOverride ?? 0)>0,
-                moving:simd_length_squared(input.displacement)>0)
+                moving:simd_length_squared(input.displacement)>0,groundContactBody:motor.groundContactBody)
         }
         character.afterSupportUpdate = {[weak self] in
             guard let self else{return}
@@ -3983,10 +5156,26 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         let feet = SIMD3<Double>(SwiftRapierWorld.gtaToRapier(state.feet))
         let jumping = pendingSwimJump;pendingSwimJump = false
+        swimController.sampleCrawlSurface(feet: state.feet, heading: actorHeading) { waterSurface(at: $0)?.height }
+        let surfaceSubmergence = usesClassicPlayerMovement && !swimController.under
+            ? NativeSwimAnimation.surfaceSubmergence(footAnimationFrame?.blends ?? []) : 0.55
         let result = swimController.step(delta:delta,depth:depth,grounded:state.grounded,heading:-Double(actorHeading),
-            feet:feet,jump:jumping,ledge:{ [weak self] in self?.swimmingLedge(feet:feet,heading:-Double(self?.actorHeading ?? 0),surface:feet.y+(depth ?? 0)) },dead:health <= 0,strokeEffort:previousStrokeEffort)
+            feet:feet,jump:jumping,ledge:{ [weak self] in self?.swimmingLedge(feet:feet,heading:-Double(self?.actorHeading ?? 0),surface:feet.y+(depth ?? 0)) },dead:health <= 0,strokeEffort:previousStrokeEffort,surfaceSubmergence:surfaceSubmergence)
         if swimController.consumeSplash() { onSplash?() }
         guard let result else { return intended }
+        if usesClassicPlayerMovement, health > 0, let depth,
+           swimController.state == .tread || swimController.state == .breast || swimController.state == .crawl {
+            let facing = Double(actorHeading)
+            let surface = SIMD3<Double>(state.feet) + SIMD3(0.4 * sin(facing), 0.4 * cos(facing), depth)
+            particleEffects?.swimSurface(at: surface, heading: facing, treading: swimController.state == .tread, delta: delta)
+        } else {
+            particleEffects?.endTreading()
+        }
+        if usesClassicPlayerMovement, result.beganDive, let depth,
+           let splash = result.diveSplash(feet: SIMD3<Double>(state.feet), heading: Double(actorHeading),
+                                          waterLevel: Double(state.feet.z) + depth, camera: SIMD3<Double>(audioEar)) {
+            particleEffects?.play("water_splash_big", at: splash)
+        }
         if result.hurt>0{onLocalDamage?(result.hurt,53)}
         // The outgoing swim task advances animation only when it owns this
         // tick. A nil result hands the same tick to foot/flight animation.
@@ -3998,7 +5187,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             else if health > 0 && animator.dead { animator.revive() }
             var animation = NativeFootAnimation.Input()
             animation.swimming = true
-            animation.swim = .init(state:swimController.on ? swimController.state.rawValue : 0,rate:swimController.ratio,pace:swimController.pace,pitch:swimController.pitch)
+            animation.swim = .init(state:swimController.on ? swimController.state.rawValue : 0,rate:swimController.ratio,pace:swimController.pace,pitch:swimController.pitch,
+                                   originalSurfacePitch:swimController.surfacePitch)
             footAnimationFrame = animator.update(delta:delta,input:animation)
         }
         if delta>0 {footAirVelocity=SIMD2(result.move.x/delta,-result.move.z/delta)}
@@ -4066,7 +5256,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 let context=combatEligibility(grounded:state.grounded)
                 animation.gun = .init(pitch:Double(cameraPitch),yaw:min(1.4,max(-1.4,NativeHeadingContinuity.difference(Double(actorHeading),from:Double(heading)))))
                 animator.control(.init(fire:weaponTriggerHeld && context.canRequestFire,aim:aiming && context.canAim,
-                    held:context.heldTrigger(weaponTriggerHeld),ready:weaponReady && !weaponReloading))
+                    held:context.heldTrigger(weaponTriggerHeld),ready:weaponReady && !weaponReloading,throwEligible:false))
             }
             if health<=0 && !animator.dead {animator.die(footDeathKind ?? "koFront")}
             let frame=animator.update(delta:delta,input:animation)
@@ -4199,6 +5389,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if health>0 && footSprintPace < 1 {stamina.restForLocomotion(ticks:50*delta,ratio:locomotion.ratio)}
         pendingSprintTap = false
         var animation = NativeFootAnimation.Input()
+        animation.alignKnockRecoveryToPose = usesClassicPlayerMovement
+        if usesClassicPlayerMovement, animator.awaitingKnockRecovery {
+            animation.canStartKnockRecovery = !airborne && character?.hasStandingClearance(feet: state.feet) != false
+        }
+        if offlineArrestIsActive { animation.canStartKnockRecovery = false }
         animation.fly=personalFlightAnimationInput;animation.position=SIMD3<Double>(state.feet);animation.heading=Double(actorHeading)
         animation.ratio = locomotion.ratio;animation.sprint = footSprintPace >= 1 && locomotion.pushing && !wholeBodyAim
         animation.pace = animation.sprint ? footSprintPace : 1
@@ -4207,7 +5402,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         animation.gun = effectiveAim ? .init(pitch:aiming ? Double(cameraPitch) : 0,yaw:min(1.4,max(-1.4,NativeHeadingContinuity.difference(Double(actorHeading),from:Double(heading))))) : nil
         let fireContext=combatEligibility(grounded:!airborne)
         animator.control(.init(fire:weaponTriggerHeld && fireContext.canRequestFire,aim:aiming && fireContext.canAim,
-            held:fireContext.heldTrigger(weaponTriggerHeld),pushed:locomotion.pushing,ready:weaponReady && !weaponReloading))
+            held:fireContext.heldTrigger(weaponTriggerHeld),pushed:locomotion.pushing,ready:weaponReady && !weaponReloading,
+            throwEligible:fireContext.canAim))
         if airborne {
             footAirTime += delta;footJumped = footJumped || jumping;footAirFall = max(footAirFall,-state.rising)
             if !climbJump && state.rising < -5 {
@@ -4454,9 +5650,18 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
     }
 
-    func clearAction() {
+    func clearLegacyActorTasks() {
+        guard health > 0, !driving else { return }
+        let hadReload = footReloadRequested || footReloadWasActive || footAnimator?.reloading == true
+        cancelGameplayInput()
+        cancelReloadAnimation()
+        if hadReload { onReloadTaskCancelled?() }
+        clearAction(cut: true)
+    }
+
+    func clearAction(cut: Bool = false) {
         guard climb==nil else{return}
-        actionTimeRemaining = 0; pedestrian.clearAction();footAnimator?.rest();manualAnimation = false
+        actionTimeRemaining = 0; pedestrian.clearAction();footAnimator?.rest(cut: cut);manualAnimation = false
     }
     var animationClips: [String] { skeletalLibrary?.clipNames ?? [] }
     func playAnimation(_ name: String, looping: Bool) {
@@ -4469,8 +5674,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     func hasClearShot(from start: SIMD3<Float>, to finish: SIMD3<Float>) -> Bool {
+        hasClearShot(from: start, to: finish, excluding: [])
+    }
+
+    private func hasClearShot(from start: SIMD3<Float>, to finish: SIMD3<Float>, excluding hull: Set<UInt64>) -> Bool {
         guard let vehicle=groundVehicle else { return false }
         var excluded=driving ? vehicle.chassisColliders:Set<UInt64>()
+        excluded.formUnion(hull)
         // Candidate geometry owns actor hits; this query checks intervening
         // world/vehicle cover. An NPC must not occlude its own torso endpoint.
         excluded.formUnion(ambientBodies?.colliders ?? [])
@@ -4758,7 +5968,102 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         return sharedVehicleFrame(id: vehicle)?.vehicle.position
     }
 
+    private func stoppedTrafficDriver(_ id: String, _ driver: InstalledTrafficDriver) -> NativeOtherVehicles.Snapshot? {
+        guard driver.exitSide == nil, driver.playback?.inside == true,
+              vehicleType(model: driver.vehicleModel) == "car",
+              let hull = groundVehicle?.otherVehicle(id),
+              hull.health >= 250, hull.burning != true,
+              hull.transform.columns.2.z > 0.75, simd_length(hull.velocity) < 1 else { return nil }
+        return hull
+    }
+
+    private func ambientTrafficModel(_ frame: NativeAmbientTrafficScene.Frame) -> simd_float4x4 {
+        Self.translation(SIMD3<Float>(frame.body.position)) * Self.rotationZ(Float(-frame.body.heading)) *
+            Self.rotationX(Float(frame.body.pitch)) * Self.translation(SIMD3(0, 0, vehicleModelOrigin(frame.code)))
+    }
+
+    var stoppedAmbientTrafficForEntry: NativeAmbientTrafficScene.Frame? {
+        guard installedOffline, installedGameplayArea == 0, !driving, character?.state.grounded == true,
+              let ambientTrafficBodies else { return nil }
+        return presentedAmbientTraffic.filter { frame in
+            let model = String(frame.identity.model)
+            return frame.driverSkin != nil && (frame.crewCount ?? 1) == 1 && frame.deadSeats == 0 &&
+                frame.health >= 250 && simd_length(frame.velocity) < 0.35 &&
+                abs(frame.body.pitch) < 0.5 && simd_distance_squared(SIMD3<Float>(frame.body.position), position) < 16 &&
+                vehicleType(model: model) == "car" &&
+                !ambientTrafficBodies.colliderIDs(id: frame.identity.id, generation: frame.generation).isEmpty
+        }.min {
+            simd_distance_squared(SIMD3<Float>($0.body.position), position) <
+                simd_distance_squared(SIMD3<Float>($1.body.position), position)
+        }
+    }
+
+    func promoteStoppedTrafficForEntry(_ frame: NativeAmbientTrafficScene.Frame) -> RemoteVehicle? {
+        guard let current = stoppedAmbientTrafficForEntry, current.identity.id == frame.identity.id,
+              current.generation == frame.generation, let model = riderDefinitions?.models[String(current.identity.model)],
+              let library = skeletalLibrary, let playback = NativeRiderPlayback(definition: model, library: library),
+              let skin = current.driverSkin, let name = pedModels[String(skin)], installedActors[name] != nil else { return nil }
+        let transform = ambientTrafficModel(current)
+        playback.sit()
+        guard let access = playback.driverArrestAccess(model: transform),
+              playerCanReachDriverDoor(access, transform: transform, colliders: ambientTrafficBodies?.colliderIDs(
+                  id: current.identity.id, generation: current.generation) ?? []) else { return nil }
+        // A stopped car can acquire a physics owner without damage. If its
+        // landing is blocked, the original driver keeps the existing road route.
+        guard let id = displaceInstalledTraffic(current, transition: .stoppedForEntry),
+              let driver = installedTrafficDrivers[id] else { return nil }
+        driver.playback = playback
+        return remoteVehicles.first { $0.id == id }
+    }
+
+    private func playerCanReachDriverDoor(_ access: (feet: SIMD3<Float>, side: Int),
+                                          transform: simd_float4x4, colliders: Set<UInt64>) -> Bool {
+        let approach = transform.inverse * SIMD4(position, 1)
+        return approach.x * Float(access.side) > 0 && simd_distance(position, access.feet) < 1.8 &&
+            crawlExitPathClear(from: position, to: access.feet, excluding: colliders)
+    }
+
+    func prepareOfflineDriverEntry(_ source: RemoteVehicle) -> Bool {
+        guard installedOffline, let driver = installedTrafficDrivers[source.id] else { return true }
+        guard character?.state.grounded == true,
+              let hull = stoppedTrafficDriver(source.id, driver),
+              let playback = driver.playback, let access = playback.driverArrestAccess(model: hull.transform),
+              let definition = riderDefinitions?.models[driver.vehicleModel], let seat = definition.seats.first,
+              let seatPosition = seat.position, let library = skeletalLibrary,
+              let name = pedModels[String(driver.skin)], let civilianLibrary = installedActors[name]?.source.library,
+              let civilians = installedCivilianPopulation, let section = installedSectionCollision else { return false }
+        let colliders = groundVehicle?.shotVehicleColliders(id: source.id) ?? []
+        guard playerCanReachDriverDoor(access, transform: hull.transform, colliders: colliders),
+              let ejection = NativeRiderDefinitions.DriverEjection(definition: definition, side: access.side,
+                  doorOpen: Self.sharedDoorOpen(seat.door, damage: hull.damage), duration: library.duration(of:), root: library.rootPosition(_:at:)),
+              civilianLibrary.duration(of: ejection.clip) != nil,
+              let sample = ejection.sample(at: ejection.opening + ejection.length) else { return false }
+        let end = sample.anchor + SIMD3<Float>(library.rootPosition(ejection.clip, at: sample.time))
+        let target = hull.transform * SIMD4(end, 1)
+        let traffic = (id: source.id, model: driver.vehicleModel, seat: SIMD3<Double>(seatPosition), side: access.side)
+        guard case .ready(let feet?) = resolveVehicleExit(wanted: SIMD3(target.x, target.y, target.z),
+                  requireClearance: true, occupiedDoorOnly: true, traffic: traffic),
+              let landing = supportedCrawlLanding(feet),
+              simd_distance(landing, access.feet) < 2.5,
+              crawlExitPathClear(from: access.feet, to: landing, excluding: colliders) else { return false }
+        let height = (hull.transform * SIMD4(sample.anchor.x, sample.anchor.y, -Float(definition.origin), 1)).z
+        let adjustment = landing - SIMD3(target.x, target.y, height)
+        var excluded = (groundVehicle?.otherColliders ?? []).union(ambientTrafficBodies?.colliders ?? [])
+        if let queries = character?.queries { excluded.formUnion([queries.walker, queries.probe]) }
+        guard civilians.canAdoptPulledDriver(model: driver.skin, feet: SIMD3<Double>(landing),
+                    heading: Double(hull.heading), at: installedPopulationSeconds, ground: {
+                        section.support(near: SIMD3<Float>($0), above: 1, below: 1.5, excluding: excluded).map { SIMD3<Double>($0) }
+                    }) else { return false }
+        driver.exitSide = access.side
+        driver.pullout = .init(animation: ejection, time: installedPopulationSeconds, transform: hull.transform,
+                               landing: landing, landingAdjustment: adjustment, heading: hull.heading, danger: SIMD3<Double>(position))
+        groundVehicle?.others.releaseOfflineDriver(id: source.id)
+        return true
+    }
+
     func registeredVehicleReadyForEntry(_ vehicle:RemoteVehicle, serverDriver: Bool = false)->Bool {
+        if installedOffline, let driver = installedTrafficDrivers[vehicle.id],
+           stoppedTrafficDriver(vehicle.id, driver) == nil { return false }
         let model=String(vehicle.code.split(separator:".").first ?? "")
         if let section = installedSection {
             guard let definition = section.roadCars[model]?.physics,
@@ -4777,28 +6082,31 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let model=String(vehicle.code.split(separator:".").first ?? "")
         guard let definition=riderDefinitions?.models[model],definition.seats.count>1 else{return nil}
         let taken=Set(remotePlayers.filter{$0.ridingVehicleID==vehicle.id}.map(\.ridingSeat))
-        return (1..<min(16,definition.seats.count)).first{!taken.contains($0)}
+        return (1..<min(16,definition.seats.count)).first{definition.seats[$0].position != nil && !taken.contains($0)}
     }
     private static func sharedDoorOpen(_ part:Int?,damage:String)->Bool {
         guard let part,let state=NativeVehicleDamage.decode(damage),state.open.indices.contains(part)else{return false}
         return state.open[part]
     }
-    @discardableResult func enterPassenger(_ source:RemoteVehicle,seat:Int,kind:String)->Bool {
+    @discardableResult func enterPassenger(_ source:RemoteVehicle,seat:Int,kind:String,serverPlacement:Bool=false)->Bool {
         let model=String(source.code.split(separator:".").first ?? "")
         guard seat>0,let definition=riderDefinitions?.models[model],definition.seats.indices.contains(seat),definition.seats[seat].position != nil else{return false}
         guard !driving else{return false}
         pullingTrafficDriver=false
         pendingVehicleSnapshot=nil;entryFlightKit=nil;pendingLegacyVehicleMotion=nil
         ownCameraVisibility.reset();personalFlight.stop();swimController.stop();swimming=false;underwater=false
+        particleEffects?.endTreading()
         climb=nil;climbPhase=nil;pendingClimbPull=false;pendingClimbDrop=false;airGrabTicks=0;pendingClimbRelease=nil
         footAnimator?.rest(cut:true);footAnimationFrame=nil;footLaunchRemaining=nil
         character?.setActive(false);characterActive=false;pendingNativeJump=0
-        entryOrigin=camera;entryStarted=ProcessInfo.processInfo.systemUptime
+        entryOrigin=camera;entryFacing=actorHeading;entryStarted=riderMonotonicNow()
+        seatPlacedByServer = serverPlacement
         passengerSeat=seat;passengerFrame=nil;passengerAccumulator=0;currentVehicleID=source.id
         activeVehicleModel=model;activeModelOrigin=Float(definition.origin);vehicleKind=kind;driving=true
         ownRiderPlayback=nil;ownRiderCapture=nil;ownRiderPrevious=nil;ownRiderFeet=nil;pendingVehicleExit=nil;pendingExitPlacement=nil;vehicleExitSerial &+= 1
         ownRiderAnimation=nil;vehicleHorn=false;vehicleSiren=false;steeringInput=0
         if let frame=sharedVehicleFrame(id:source.id){passengerFrame=frame;camera=SIMD3(frame.transform.columns.3.x,frame.transform.columns.3.y,frame.transform.columns.3.z);heading=frame.vehicle.heading}
+        advancePassengerBoarding(delta: 0)
         loadNearby();return true
     }
     /// A server revocation/despawn is not a driver's park operation. Retain
@@ -4808,10 +6116,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let feet=point ?? passengerWirePosition
         discardOwnedVehicle();teleport(x:feet.x,y:feet.y,z:feet.z)
     }
-    func enter(_ source: RemoteVehicle, kind: String) {
+    func enter(_ source: RemoteVehicle, kind: String, serverPlacement: Bool = false) {
+        seatPlacedByServer = serverPlacement
         pendingLegacyVehicleMotion=nil
         fallbackRadarSpeed = 0
-        pullingTrafficDriver=source.driverID==nil && (source.trafficDriver?.action==0 || source.trafficDriver?.action==50)
+        pullingTrafficDriver = (installedOffline && installedTrafficDrivers[source.id]?.pullout != nil) ||
+            (source.driverID == nil && (source.trafficDriver?.action == 0 || source.trafficDriver?.action == 50))
         passengerSeat=nil;passengerFrame=nil;passengerAccumulator=0
         let snapshot=groundVehicle?.takeOtherVehicle(source.id)
         entryFlightKit = source.flightKit
@@ -4821,19 +6131,21 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         climb=nil;climbPhase=nil;pendingClimbPull=false;pendingClimbDrop=false;airGrabTicks=0;pendingClimbRelease=nil
         personalFlight.stop()
         swimController.stop();swimming = false;underwater = false
+        particleEffects?.endTreading()
         footAnimator?.rest(cut:true);footAnimationFrame = nil;footLaunchRemaining = nil
         ownRiderAnimation = nil;ownRiderPlayback=nil;ownRiderCapture=nil;ownRiderPrevious=nil;ownRiderFeet=nil;pendingVehicleExit=nil;pendingExitPlacement=nil;vehicleExitSerial &+= 1
         character?.setActive(false); characterActive = false; pendingNativeJump = 0
         groundVehicle?.exit()
         entryOrigin = camera
-        entryStarted = ProcessInfo.processInfo.systemUptime
+        entryFacing = actorHeading
+        entryStarted = riderMonotonicNow()
         camera = vehicle.position
         heading = vehicle.heading
         actorHeading = heading
         drivingSpeed = 0
         vehicleHealth = vehicle.health
         activeVehicleDamage = vehicle.damage
-        vehicleHorn = false;vehicleSiren=false;vehicleLights = false;vehicleJetControl = 0
+        vehicleHorn = false;vehicleSiren=false;vehicleLightOverride = nil;vehicleJetControl = 0
         verticalSpeed = 0
         flightVerticalSpeed = 0
         flightStartHeight = vehicle.position.z
@@ -4851,7 +6163,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         vehicleKind = kind
         waterHeight = vehicle.position.z
         driving = true
-        if !controllingRCVehicle { pedestrian.perform("car_getin_lhs", duration: 1.0) }
+        if !controllingRCVehicle, !serverPlacement { pedestrian.perform("car_getin_lhs", duration: 1.0) }
         crouching = false
         currentVehicleID = vehicle.id
         advanceDriverBoarding(delta: 0)
@@ -4866,6 +6178,28 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
               hopClipTime: groundVehicle?.bicycleHopClipTime, hopClipWeight: groundVehicle?.bicycleHopClipWeight)
     }
 
+    private func startPassengerBoarding(at time: Double, definition: NativeRiderDefinitions.Definition,
+                                       seat: Int, library: NativeSkeletalAnimationLibrary, damage: String) {
+        guard ownRiderPlayback == nil, definition.seats.indices.contains(seat),
+              let playback = NativeRiderPlayback(definition: definition, seat: seat, library: library) else { return }
+        let source = definition.seats[seat]
+        ownRiderSide = source.side == 0 ? 1 : source.side
+        if seatPlacedByServer || (usesInstalledGameplay && time - entryStarted >= 1) {
+            playback.sit(at: time)
+        } else {
+            playback.enter(at: time, side: ownRiderSide, doorOpen: Self.sharedDoorOpen(source.door, damage: damage) ? 1 : 0)
+        }
+        ownRiderPlayback = playback
+    }
+
+    private func advancePassengerBoarding(delta: Double) {
+        guard usesInstalledGameplay, let seat = passengerSeat, let definition = riderDefinitions?.models[activeVehicleModel],
+              let library = skeletalLibrary else { return }
+        startPassengerBoarding(at: riderMonotonicNow(), definition: definition, seat: seat,
+                               library: library, damage: passengerFrame?.vehicle.damage ?? "")
+        ownRiderPlayback?.advanceSimulation(delta: delta, input: .init(dead: health <= 0))
+    }
+
     // Input gating owns the local boarding phase in installed gameplay.
     // Metal draws consume its last pose and can skip frames without blocking the car.
     private func advanceDriverBoarding(delta: Double) {
@@ -4876,7 +6210,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             ownRiderSide = (car.inverse * SIMD4(entryOrigin, 1)).x < 0 ? -1 : 1
             if pullingTrafficDriver,seat.side != 0 { ownRiderSide=seat.side }
             let doorOpen = Self.sharedDoorOpen(seat.door, damage: activeVehicleDamage)
-            playback.enter(side: ownRiderSide, jack: pullingTrafficDriver, doorOpen: doorOpen ? 1 : 0)
+            if seatPlacedByServer { playback.sit() }
+            else { playback.enter(side: ownRiderSide, jack: pullingTrafficDriver, doorOpen: doorOpen ? 1 : 0) }
             ownRiderPlayback = playback
         }
         if let release = ownRiderPlayback?.advanceSimulation(delta: delta, input: driverRiderInput),
@@ -4897,20 +6232,117 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         return 0
     }
 
+    private var ownRiderExitSide: Int {
+        // The approach can be on the opposite side of the occupied seat.
+        // Keep a selected exit side only once its animation has started.
+        if let state = ownRiderPlayback?.state, state == .leaving || state == .stood {
+            return ownRiderSide
+        }
+        let seat = passengerSeat ?? 0
+        guard let seats = riderDefinitions?.models[activeVehicleModel]?.seats,
+              seats.indices.contains(seat), seats[seat].side != 0 else { return ownRiderSide }
+        return seats[seat].side
+    }
+
     /// Keep ownership while the public get-out/door-close queue plays. Forced
     /// exits may still call exitVehicle directly (death/teleport/disconnect).
-    @discardableResult func beginVehicleExit(onReady:@escaping()->Void)->Bool {
+    @discardableResult func beginVehicleExit(onStart:(()->Void)?=nil,onBlocked:(()->Void)?=nil,allowDoorFallback:Bool=false,onReady:@escaping()->Void)->Bool {
+        if driving, let state = ownRiderPlayback?.state, state == .leaving || state == .stood { return true }
         guard driving,pendingVehicleExit==nil,pendingExitPlacement==nil,let playback=ownRiderPlayback,playback.inside else{return pendingVehicleExit != nil || pendingExitPlacement != nil}
-        let serial=vehicleExitSerial
-        pendingVehicleExit = { [weak self,weak playback] in
-            guard let self,let playback,self.vehicleExitSerial==serial,self.driving,self.ownRiderPlayback === playback else{return}
-            onReady()
-        }
-        ownRiderFeet=nil
         let seats=riderDefinitions?.models[activeVehicleModel]?.seats
         let part=seats.flatMap{$0.indices.contains(passengerSeat ?? 0) ? $0[passengerSeat ?? 0].door:nil}
         let leaveOpen=isPassenger ? Self.sharedDoorOpen(part,damage:passengerFrame?.vehicle.damage ?? "") : part.map{groundVehicle?.damageController?.state.isOpen($0) ?? false} ?? false
-        playback.leave(at:riderMonotonicNow(),side:ownRiderSide,leaveOpen:leaveOpen)
+        let side = ownRiderExitSide
+        let vehicle = nativeVehicleTransform
+        let checksDoor = usesInstalledGameplay && !allowDoorFallback && vehicleKind == "car" &&
+            (vehicle?.columns.2.z ?? 0) > 0.75 &&
+            (isPassenger || abs(drivingSpeed) < 1 || nativeVehicleWheels.contains(where: { $0.compression < 1 }))
+        let doorTarget = checksDoor ? vehicle.flatMap { playback.doorExitFeet(side: side, model: $0) } : nil
+        if checksDoor {
+            guard case .ready(.some) = resolveVehicleExit(wanted: doorTarget, side: side, occupiedDoorOnly: true) else {
+                onBlocked?()
+                return true
+            }
+        }
+        if usesInstalledGameplay, let seated = playback.simulationFrame(in: .inside) { captureInstalledExitPose(seated) }
+        guard startLocalExitPlayback(playback, leaveOpen: leaveOpen) else { return true }
+        let serial=vehicleExitSerial
+        pendingVehicleExit = { [weak self,weak playback] in
+            guard let self,let playback,self.vehicleExitSerial==serial,self.driving,self.ownRiderPlayback === playback else{return}
+            if checksDoor {
+                // Without a clip, the planner derives the occupied door from
+                // the chassis and seat. The final pose can still be in the cabin.
+                let wanted = doorTarget.map { original in
+                    self.ownRiderFeet?.position ?? self.nativeVehicleTransform.flatMap {
+                        playback.doorExitFeet(side: side, model: $0)
+                    } ?? original
+                }
+                guard case .ready(let feet?) = self.resolveVehicleExit(
+                    wanted: wanted, side: side, occupiedDoorOnly: true
+                ) else {
+                    playback.sit()
+                    if self.isPassenger { self.advancePassengerBoarding(delta: 0) }
+                    else { self.advanceDriverBoarding(delta: 0) }
+                    self.ownRiderFeet = nil
+                    onBlocked?()
+                    return
+                }
+                self.ownRiderFeet = (feet, self.ownRiderFeet?.heading ?? self.actorHeading)
+                self.checkedDoorLanding = feet
+            }
+            // The synchronous release consumes this checked point while the
+            // chassis is still in the same frame used by the clearance query.
+            defer { self.checkedDoorLanding = nil }
+            onReady()
+        }
+        ownRiderFeet=nil
+        // A checked exit can be cancelled if the door becomes blocked while
+        // the clip plays. Publish the legacy exit only when the seat releases.
+        if !checksDoor { onStart?() }
+        return true
+    }
+
+    private func startLocalExitPlayback(_ playback: NativeRiderPlayback, leaveOpen: Bool) -> Bool {
+        let vehicle = isPassenger ? passengerFrame?.transform : nativeVehicleTransform
+        let preferredSide = ownRiderExitSide
+        if installedOffline, vehicleKind == "car", let vehicle,
+           playback.needsGroundedCrawl(vehicle: vehicle, side: preferredSide) {
+            guard case .ready(let feet?) = resolveVehicleExit(wanted: nil, requireClearance: true, side: preferredSide),
+                  let landing = supportedCrawlLanding(feet) else { return false }
+            let side = (vehicle.inverse * SIMD4(landing, 1)).x < 0 ? -1 : 1
+            if playback.needsGroundedCrawl(vehicle: vehicle, side: side) {
+                guard let groundVehicle else { return false }
+                let hull = isPassenger ? currentVehicleID.map(groundVehicle.shotVehicleColliders) ?? [] : groundVehicle.chassisColliders
+                let started = playback.crawlOut(vehicle: vehicle, side: side, landing: landing) {
+                    crawlExitPathClear(from: $0, to: $1, excluding: hull)
+                }
+                if started { ownRiderSide = side }
+                return started
+            }
+        }
+        ownRiderSide = preferredSide
+        playback.leave(at: riderMonotonicNow(), side: preferredSide, leaveOpen: leaveOpen)
+        return true
+    }
+
+    /// A normal server removal uses the local rider's exit clip. The forced
+    /// command can still interrupt it and remote clients receive ordinary seat sync.
+    func requestServerVehicleExit(_ release: @escaping () -> Void) -> Bool {
+        guard driving else { return false }
+        if controllingRCVehicle { return true }
+        guard let playback = ownRiderPlayback else { return false }
+        if playback.inside {
+            guard pendingExitPlacement == nil && pendingVehicleExit == nil else { return false }
+            return beginVehicleExit(allowDoorFallback: true, onReady: release)
+        }
+        guard playback.state == .leaving else { return false }
+        // Take over a voluntary or repeated request without restarting its clip.
+        vehicleExitSerial &+= 1
+        let serial = vehicleExitSerial
+        pendingVehicleExit = { [weak self, weak playback] in
+            guard let self, let playback, self.vehicleExitSerial == serial, self.ownRiderPlayback === playback else { return }
+            release()
+        }
         return true
     }
 
@@ -4923,8 +6355,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             retry()
         }
     }
-    private func resolveVehicleExit(wanted:SIMD3<Float>?)->NativeVehicleExitPlanner.Placement {
-        guard let groundVehicle,(groundVehicle.active || isPassenger),let character else{return .ready(wanted)}
+    private func resolveVehicleExit(wanted:SIMD3<Float>?,requireClearance:Bool=false,side:Int?=nil,animatedExit:Bool=false,occupiedDoorOnly:Bool=false,
+                                    traffic: (id: String, model: String, seat: SIMD3<Double>, side: Int)? = nil)->NativeVehicleExitPlanner.Placement {
+        guard let groundVehicle,(traffic != nil || groundVehicle.active || isPassenger),let character else {
+            return traffic == nil ? .ready(wanted) : .unavailable
+        }
         let seats=riderDefinitions?.models[activeVehicleModel]?.seats
         let seat=seats.flatMap{$0.indices.contains(passengerSeat ?? 0) ? $0[passengerSeat ?? 0].position:nil}.map{SIMD3<Double>($0)}
         func ray(_ p:SIMD3<Double>,_ way:SIMD3<Double>,_ distance:Double)throws->Double? {
@@ -4942,22 +6377,195 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 return character.motor.fits(p,widening:widening,excludingBody:body)
             }
             let feet:SIMD3<Float>?
-            if isPassenger,let id=currentVehicleID {
-                feet=try groundVehicle.passengerExitPosition(id:id,model:activeVehicleModel,wanted:wanted,seat:seat,side:ownRiderSide,below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,fits:fits)
-            }else{feet=try groundVehicle.exitPosition(wanted:wanted,seat:seat,side:ownRiderSide,
-                below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,
-                fits:{p,widening,body in
-                    // A capsule can cross a cell boundary even when its centre
-                    // remains in a loaded cell. Request all four corners.
-                    let radius=0.35+widening
-                    for x in [-radius,radius] {for z in [-radius,radius] {
-                        _ = try ray(p+SIMD3(x,0,z),SIMD3(0,1,0),0.001)
-                    }}
-                    return character.motor.fits(p,widening:widening,excludingBody:body)
-                })}
+            if let traffic {
+                feet=try groundVehicle.passengerExitPosition(id:traffic.id,model:traffic.model,wanted:wanted,seat:traffic.seat,side:traffic.side,
+                    requireClearance:requireClearance,occupiedDoorOnly:occupiedDoorOnly,below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,fits:fits)
+            } else if isPassenger,let id=currentVehicleID {
+                feet=try groundVehicle.passengerExitPosition(id:id,model:activeVehicleModel,wanted:wanted,seat:seat,side:side ?? ownRiderExitSide,
+                    requireClearance:requireClearance,animatedExit:animatedExit,occupiedDoorOnly:occupiedDoorOnly,below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,fits:fits)
+            } else {
+                feet=try groundVehicle.exitPosition(wanted:wanted,seat:seat,side:side ?? ownRiderExitSide,
+                    requireClearance:requireClearance,animatedExit:animatedExit,occupiedDoorOnly:occupiedDoorOnly,below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,fits:fits)
+            }
             guard let feet else{return .unavailable}
             return .ready(feet)
         }catch{return .unavailable}
+    }
+
+    private func crawlExitPathClear(from start: SIMD3<Float>, to finish: SIMD3<Float>, excluding hull: Set<UInt64>) -> Bool {
+        let travel = finish - start
+        let distance = simd_length(travel)
+        guard distance.isFinite else { return false }
+        if distance < 0.001 { return true }
+        let origin = start + SIMD3(0, 0, 0.4)
+        switch worldRay(from: origin, direction: travel / distance, distance: distance, groups: 0xffff0081, excluding: hull) {
+        case .clear: return true
+        case .hit, .unavailable: return false
+        }
+    }
+
+    private func supportedCrawlLanding(_ feet: SIMD3<Float>) -> SIMD3<Float>? {
+        guard let section = installedSectionCollision, let groundVehicle, let character else { return nil }
+        let blockers = groundVehicle.otherColliders.union(groundVehicle.chassisColliders)
+            .union(ambientTrafficBodies?.colliders ?? [])
+        var excluded = blockers
+        excluded.formUnion([character.queries.walker, character.queries.probe])
+        guard let grounded = section.support(near: feet, above: 0.25, below: 0.4, excluding: excluded) else { return nil }
+        let at = SwiftRapierWorld.gtaToRapier(grounded)
+        guard character.motor.fits(SIMD3<Double>(at)),
+              !groundVehicle.world.intersections(center: at + SIMD3(0, 1.05, 0), halfHeight: 0.55,
+                                                 radius: 0.35).contains(where: { blockers.contains($0.id) }) else { return nil }
+        return grounded
+    }
+
+    private func localRiderPose(_ frame: NativeRiderPlayback.Frame, actor: NativeSkeletalActor,
+                                library: NativeSkeletalAnimationLibrary,
+                                driveBy: [NativeDriveByAnimation.Sample] = []) -> NativeSkeletalActor.Pose {
+        if let capture = frame.capture {
+            switch capture {
+            case .current: ownRiderCapture = ownRiderPrevious
+            case .sample(let sample): ownRiderCapture = actor.riderPose(frame: sample.pose, library: library, figurePosition: SIMD3<Float>(sample.anchor))
+            }
+        }
+        var pose = frame.sample.pose
+        pose.mixes.append(contentsOf: driveBy.map { .init(clip: $0.clip, time: $0.time, weight: $0.weight) })
+        return actor.riderPose(frame: pose, library: library, figurePosition: SIMD3<Float>(frame.sample.anchor),
+                               figureTurn: Float(frame.turn), previous: frame.transitioning ? ownRiderCapture : nil, transition: frame.transition)
+    }
+
+    var canDriverDriveBy: Bool {
+        guard installedOffline, offlinePresentationActive, vehicleKind == "car", driving, !isPassenger,
+              !controllingRCVehicle, health > 0, vehicleHealth > 0, currentVehicleID != nil,
+              !offlineVehicleCapturePending, ownRiderPlayback?.inside == true,
+              pendingVehicleExit == nil, pendingExitPlacement == nil,
+              let vehicle = nativeVehicleTransform, vehicle.columns.2.z > 0.3,
+              NativeDriveByResources.permitsDriverWeapon(equippedWeapon), heldWeaponMeshReady(equippedWeapon),
+              let definition = riderDefinitions?.models[activeVehicleModel], !definition.astride,
+              let seat = definition.seats.first, seat.side != 0,
+              NativeDriveByResources.permitsLeanOut(kind: vehicleKind, animationGroup: definition.originalVehicleAnimationGroup, seat: 0),
+              let library = skeletalLibrary else { return false }
+        return [NativeDriveByResources.Side.left, .right].allSatisfy { side in
+            guard let clip = NativeDriveByResources.clip(family: .car, seatSide: seat.side, vehicleHeading: 0,
+                                                          cameraFront: side.forward(vehicleHeading: 0)),
+                  let duration = library.duration(of: clip) else { return false }
+            return duration.isFinite && duration > NativeDriveByAnimation.loopEnd
+        }
+    }
+
+    var driverDriveByClip: String? { driverDriveBySamples.last?.clip }
+
+    func cancelDriverDriveBy() {
+        driverDriveByAnimation = nil
+        driverDriveByTime = 0
+        driverDriveBySamples.removeAll(keepingCapacity: true)
+    }
+
+    /// Gameplay advances the seated firing association after moving the car.
+    /// The draw path consumes its last pose and never emits a shot.
+    func advanceDriverDriveBy(delta: Double, side: NativeDriveByResources.Side?, firing: Bool,
+                              weapon: NativeWeaponState.Weapon, ready: Bool,
+                              emit: (NativeLocalShots.Input, NativeShotTargeting.Ray) -> Bool) {
+        guard canDriverDriveBy, delta.isFinite, delta >= 0, weapon.id == equippedWeapon, weapon.fireKind == "INSTANT_HIT",
+              let library = skeletalLibrary, let playback = ownRiderPlayback,
+              let frame = playback.simulationFrame(in: .inside), !frame.transitioning,
+              let model = nativeVehicleTransform, let vehicle = currentVehicleID,
+              let seat = riderDefinitions?.models[activeVehicleModel]?.seats.first else {
+            cancelDriverDriveBy()
+            return
+        }
+        guard side != nil || driverDriveByAnimation != nil else { return }
+        let libraryID = ObjectIdentifier(library)
+        if driverDriveByAnimation?.library != libraryID {
+            driverDriveByAnimation = (libraryID, NativeDriveByAnimation(duration: library.duration(of:)))
+        }
+        let forward = side?.forward(vehicleHeading: Double(heading))
+        let clip = forward.flatMap {
+            NativeDriveByResources.clip(family: .car, seatSide: seat.side, vehicleHeading: Double(heading), cameraFront: $0)
+        }
+        driverDriveByTime += delta
+        let result = driverDriveByAnimation?.animation.update(at: driverDriveByTime, presentationActive: true,
+            identity: "\(vehicleExitSerial):\(weapon.id)", clip: clip, allowed: true, aiming: clip != nil, firing: firing, ready: ready) {
+            guard firing, let clip, let forward,
+                  let name = pedModels[String(localSkin)], let actor = skeletalActors[name],
+                  let input = captureDriverShot(weapon: weapon, clip: clip, frame: frame, actor: actor, library: library,
+                                                model: model, vehicle: vehicle, forward: forward),
+                  let muzzle = input.muzzle,
+                  let ray = NativeShotTargeting.Ray(origin: SIMD3<Float>(muzzle), direction: SIMD3<Float>(forward),
+                                                    range: weapon.range) else { return false }
+            return emit(input, ray)
+        }
+        driverDriveBySamples = result?.samples ?? []
+        if side == nil, driverDriveBySamples.isEmpty { cancelDriverDriveBy() }
+    }
+
+    private func captureDriverShot(weapon: NativeWeaponState.Weapon, clip: String, frame: NativeRiderPlayback.Frame,
+                                   actor: NativeSkeletalActor, library: NativeSkeletalAnimationLibrary,
+                                   model: simd_float4x4, vehicle: String, forward: SIMD3<Double>) -> NativeLocalShots.Input? {
+        let marker = NativeDriveByAnimation.Sample(clip: clip, time: NativeDriveByAnimation.fireTime, weight: 1)
+        let pose = localRiderPose(frame, actor: actor, library: library, driveBy: [marker])
+        let root = SIMD3(model.columns.3.x, model.columns.3.y, model.columns.3.z)
+        let source = NativeWeaponMuzzle.Pose(weapon: weapon.id, feet: root, actorToWorld: model,
+            rightHand: actor.transform(bone: NativeWeaponAttachment.rightHandBone, in: pose), leftHand: nil)
+        let definition = weaponMuzzleCatalog?.definition(weapon: weapon.id, skill: footWeaponDefinitions[weapon.id]?.skill)
+        guard let muzzle = NativeWeaponMuzzle.sample(weapon: weapon.id, left: false, feet: root,
+                                                     definition: definition, pose: source),
+              muzzle.posed, let hand = muzzle.handOrigin else { return nil }
+        let barrel = muzzle.origin - hand
+        let length = simd_length(barrel)
+        if length > 0.0001 {
+            guard case .clear = worldRay(from: hand, direction: barrel / length, distance: length, groups: 0xffff0083,
+                                         excluding: groundVehicle?.chassisColliders ?? []) else { return nil }
+        }
+        let point = SIMD3<Double>(muzzle.origin)
+        var input = NativeLocalShots.Input(weapon: weapon.id, range: Double(weapon.range), pellets: weapon.pellets,
+            accuracy: weapon.accuracy, damage: Double(weapon.damage ?? 0), feet: SIMD3<Double>(root),
+            heading: atan2(forward.x, forward.y), crouched: false, camera: point, forward: forward, up: SIMD3(0, 0, 1),
+            verticalFov: 50, aspect: 1, muzzle: point, hipOrigin: point, scoped: false, hip: true,
+            milliseconds: riderMonotonicNow() * 1000)
+        input.firingVehicle = vehicle
+        return input
+    }
+
+    private func captureInstalledExitPose(_ frame: NativeRiderPlayback.Frame) {
+        guard let ped = pedModels[String(localSkin)], let actor = skeletalActors[ped], let library = skeletalLibrary else { return }
+        ownRiderPrevious = localRiderPose(frame, actor: actor, library: library)
+    }
+
+    private func installedExitFeet(_ frame: NativeRiderPlayback.Frame) -> (position: SIMD3<Float>, heading: Float)? {
+        guard let ped = pedModels[String(localSkin)], let actor = skeletalActors[ped],
+              let library = skeletalLibrary, let definition = riderDefinitions?.models[activeVehicleModel] else { return nil }
+        let car: simd_float4x4
+        if isPassenger {
+            guard let shared = passengerFrame else { return nil }
+            car = shared.transform
+        } else {
+            car = nativeVehicleTransform ?? (Self.translation(camera) * Self.rotationZ(-heading) * Self.rotationX(vehiclePitch))
+        }
+        let pose = localRiderPose(frame, actor: actor, library: library)
+        let model = ownRiderPlayback?.riderModel(car, frame: frame) ?? car
+        return localRiderFeet(pose, actor: actor, model: model, origin: Float(definition.origin))
+    }
+
+    private func localRiderFeet(_ pose: NativeSkeletalActor.Pose, actor: NativeSkeletalActor,
+                                model: simd_float4x4, origin: Float) -> (position: SIMD3<Float>, heading: Float)? {
+        guard let placement = actor.riderFeet(pose: pose, model: model, origin: origin) else { return nil }
+        return (ownRiderPlayback?.crawlLanding ?? placement.position, placement.heading)
+    }
+
+    private func finishInstalledVehicleExit() -> Bool {
+        guard usesInstalledGameplay, let ready = pendingVehicleExit, let playback = ownRiderPlayback,
+              let frame = playback.simulationFrame(in: .stood) else { return false }
+        let serial = vehicleExitSerial
+        pendingVehicleExit = nil
+        DispatchQueue.main.async { [weak self, weak playback] in
+            guard let self, let playback, self.driving, self.vehicleExitSerial == serial,
+                  self.ownRiderPlayback === playback, playback.state == .stood else { return }
+            // Project the final pose onto the chassis used by the clearance
+            // check and seat release. The car can move while this is queued.
+            self.ownRiderFeet = self.installedExitFeet(frame)
+            ready()
+        }
+        return true
     }
 
     private func dispatchOwnedVehicleExit() {
@@ -4971,6 +6579,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if let retry=pendingExitPlacement {
             pendingExitPlacement=nil;DispatchQueue.main.async(execute:retry);return
         }
+        if finishInstalledVehicleExit() { return }
         if health>0,ownRiderPlayback?.inside != false,(vehicleKind=="bike" || vehicleKind=="bicycle"),
            let event=groundVehicle?.takeBikeEjection(),let onBikeEjection {onBikeEjection(event)}
     }
@@ -4981,16 +6590,24 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let wrecked=wrecked || groundVehicle?.damageController?.state.wrecked == true
         let water=water || groundVehicle?.lostInWater == true
         let forced=ejection != nil || wrecked || water
+        if forced { cancelOfflineVehicleCapture() }
         let exactFeet=ownRiderPlayback?.state == .stood ? ownRiderFeet:nil
         let wanted:SIMD3<Float>? = forced ? { () -> SIMD3<Float> in
             if let transform=groundVehicle?.modelTransform,
-               let beside=ownRiderPlayback?.beside(side:ownRiderSide,model:transform){return beside}
+               let beside=ownRiderPlayback?.beside(side:ownRiderExitSide,model:transform){return beside}
             return ownRiderFeet?.position ?? camera
         }():exactFeet?.position
         let placedFeet:SIMD3<Float>?
-        switch resolveVehicleExit(wanted:wanted) {
-        case .unavailable:return false
-        case .ready(let feet):placedFeet=feet
+        if let checkedDoorLanding, !forced {
+            placedFeet = checkedDoorLanding
+        } else if let landing = ownRiderPlayback?.crawlLanding, !forced {
+            guard let grounded = supportedCrawlLanding(landing) else { return false }
+            placedFeet = grounded
+        } else {
+            switch resolveVehicleExit(wanted:wanted, animatedExit: !forced && exactFeet != nil) {
+            case .unavailable:return false
+            case .ready(let feet):placedFeet=feet
+            }
         }
         let forcedFeet=forced ? placedFeet:nil
         pendingVehicleExit=nil;pendingExitPlacement=nil;vehicleExitSerial &+= 1
@@ -5004,6 +6621,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             let work=groundVehicle?.workingValue ?? remoteVehicles.first{$0.id==id}?.work ?? 0
             activeVehicleDamage=vehicleDamage
             groundVehicle?.parkCurrentVehicle(id:id,code:code,health:vehicleHealth,damage:activeVehicleDamage,work:work)
+            if installedOffline { groundVehicle?.others.claimOfflineDamage(id: id) }
         } else if !isPassenger{groundVehicle?.exit()}
         passengerSeat=nil;passengerFrame=nil;passengerAccumulator=0
         driving = false
@@ -5072,6 +6690,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     /// Despawning/losing ownership must not manufacture a parked body or play
     /// a queued exit after the old vehicle has already ceased to exist.
     private func discardOwnedVehicle() {
+        cancelOfflineVehicleCapture()
         vehicleCoupling?.setOwnedVehicle(nil)
         groundVehicle?.exit()
         passengerSeat=nil;passengerFrame=nil;passengerAccumulator=0
@@ -5090,12 +6709,28 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         groundVehicle?.removeOtherVehicle(id:id)
         remoteVehicles.removeAll{$0.id==id}
         guard currentVehicleID==id else{return false}
+        releaseServerSeat(at: camera)
+        return true
+    }
+
+    func releaseServerVehicle(useStandingPose: Bool = false) {
+        guard driving else { return }
+        // Resolve the exit before relinquishing the occupied hull to the server.
+        let recovery = installedWalkSafeFeet ?? entryOrigin
+        let standing = useStandingPose && ownRiderPlayback?.state == .stood ? ownRiderFeet : nil
+        if case .ready(let feet?) = resolveVehicleExit(wanted: standing?.position, requireClearance: true, animatedExit: standing != nil) {
+            releaseServerSeat(at: feet, facing: standing?.heading)
+        } else {
+            releaseServerSeat(at: recovery)
+        }
+    }
+
+    private func releaseServerSeat(at feet: SIMD3<Float>, facing: Float? = nil) {
         discardOwnedVehicle()
-        actorHeading=heading
+        actorHeading = facing ?? heading
         let resumed=gameCamera.resumeFoot(from:gameCameraFrame,fallbackHeading:heading,fallbackPitch:cameraPitch)
         heading=resumed.x;cameraPitch=resumed.y;cameraWasDriving=false
-        teleport(x:camera.x,y:camera.y,z:camera.z)
-        return true
+        teleport(x:feet.x,y:feet.y,z:feet.z)
     }
 
     private func clearMultiplayerPresentation() {
@@ -5151,6 +6786,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         pendingVehicleSnapshot=nil;entryFlightKit=nil;pendingLegacyVehicleMotion=nil
         climb=nil;climbPhase=nil;pendingClimbPull=false;pendingClimbDrop=false;airGrabTicks=0;pendingClimbRelease=nil
         swimController.stop();swimming = false;underwater = false;lastFootVelocity = .zero
+        particleEffects?.endTreading()
         personalFlight.stop();pendingParachuteOpen=false;pendingDive=false;pendingSwimJump=false
         cancelGameplayInput();clearAction();footAnimator?.resetMovementTask()
         characterActive = false; pendingNativeJump = 0
@@ -5463,26 +7099,100 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     func receiveAmbientPedestrians(_ event:NativeAmbientPedestrianProtocol.Event,serverNow:Double,received:Double) {
         ambientPedestrians.receive(event,serverNow:serverNow,received:received)
     }
-    func advanceAmbientPedestrians(at time:Double,active:Bool) {
+    func advanceAmbientPedestrians(at time: Double, active: Bool, offlineDelta: Double = 0) {
         if let civilians = installedCivilianPopulation, let collision = installedSectionCollision {
             if installedOffline && !active { return }
-            var excluded = groundVehicle?.otherColliders ?? []
-            excluded.formUnion(groundVehicle?.chassisColliders ?? [])
+            if installedOffline && health <= 0 { civilians.clearWantedLevel() }
+            let suspect = installedOffline && health > 0 ? SIMD3<Double>(position) : nil
+            if installedOffline, installedPedestrianVehicleContact == nil, let world = groundVehicle?.world {
+                installedPedestrianVehicleContact = NativePedestrianVehicleContact(world: world)
+            }
+            let vehicles = (groundVehicle?.otherColliders ?? []).union(groundVehicle?.chassisColliders ?? [])
+                .union(ambientTrafficBodies?.colliders ?? [])
+            var excluded = vehicles
             if let character { excluded.formUnion([character.queries.walker, character.queries.probe]) }
+            let hazardContact: ((SIMD3<Double>) -> NativeInstalledCivilianPopulation.HazardContact)? = installedOffline ? { [self] point in
+                let feet = SIMD3<Float>(point)
+                let water = worldWater?.height(x: feet.x, y: feet.y, z: feet.z)
+                let submerged = water.map { $0 > feet.z + 1 } ?? false
+                let flame = submerged ? nil : weaponEffects.flameContact(atFeet: feet, visible: hasClearShot)
+                return .init(flame: flame != nil,
+                             gas: !submerged && weaponEffects.gassed(atFeet: feet, visible: hasClearShot),
+                             submerged: submerged, flameSource: flame?.owner)
+            } : nil
             civilians.step(time: installedOffline ? installedPopulationSeconds : time,
                             focus: SIMD3<Double>(position), hour: Double(gameHour), weekend: gameWeekend, area: installedGameplayArea,
                             active: active, ground: { point in
-                collision.support(near: SIMD3<Float>(point), above: 0.5, below: 1.4, excluding: excluded).map { SIMD3<Double>($0) }
-            }, walkSpeed: { [self] id in
+                guard let floor = collision.support(near: SIMD3<Float>(point), above: 0.5, below: 1.4,
+                                                    excluding: excluded) else { return nil }
+                if installedOffline, !vehicles.isEmpty, let world = groundVehicle?.world {
+                    let center = SwiftRapierWorld.gtaToRapier(floor + SIMD3(0, 0, 0.86))
+                    let overlaps = world.intersections(center: center, halfHeight: 0.53, radius: 0.24)
+                    if overlaps.contains(where: { vehicles.contains($0.id) }) { return nil }
+                }
+                return SIMD3<Double>(floor)
+            }, displaced: installedPedestrianVehicleContact.map { contacts -> NativeInstalledCivilianPopulation.Displacement in
+                let observers = (ambientBodies?.colliders ?? [])
+                    .union(character.map { [$0.queries.walker, $0.queries.probe] } ?? [])
+                return { feet, motion, stance in
+                    let source: UInt64?
+                    let falling: Bool
+                    switch stance {
+                    case .down(let body, let inAir): source = body; falling = inAir
+                    case .standing: source = nil; falling = false
+                    }
+                    let start = SIMD3<Float>(feet)
+                    return contacts.displacedFeet(from: start, by: SIMD3<Float>(motion),
+                                                   awayFrom: source, excluding: observers) { point in
+                        let movement = SIMD3(point.x - start.x, point.y - start.y, 0)
+                        let distance = simd_length(movement)
+                        let direction = distance > 0.0001 ? movement / distance : SIMD3(0, 0, -1)
+                        let required = distance > 0.0001 ? distance : 1
+                        let covered = collision.residentCoveredDistance(from: start, direction: direction, distance: required)
+                        guard covered >= required - 0.0001 else { return nil }
+                        if let floor = collision.support(near: point, above: falling ? 0.08 : 0.3,
+                                                         below: falling ? 0.025 : 0.45, excluding: excluded) {
+                            return .init(feet: floor)
+                        }
+                        guard source != nil, let lower = collision.floorBelow(point, excluding: excluded), lower.walkable,
+                              lower.point.z < point.z - 0.025 else { return nil }
+                        return .init(feet: point, supported: false)
+                    }.map { .init(feet: SIMD3<Double>($0.feet), supported: $0.supported) }
+                }
+            }, policeSuspect: suspect, policeVehicleDoor: offlineVehicleArrestAccess.map { SIMD3<Double>($0.feet) },
+               roadPolice: suspect.map { roadPoliceContact(at: $0) } ?? .init(),
+               policeModelLoaded: installedCivilianModelLoaded, policeSight: hasClearShot,
+               gravity: groundVehicle?.world.verticalGravityAcceleration ?? 20, walkSpeed: { [self] id in
                 guard let name = pedModels[String(id)], let actor = installedActors[name]?.source else { return nil }
                 return actor.locomotion.pathSpeed(in: actor.library)
+            }, runSpeed: { [self] id in
+                guard let name = pedModels[String(id)], let actor = installedActors[name]?.source else { return nil }
+                return actor.locomotion.runningPath(in: actor.library)?.speed
             }, turningRate: { [self] id in
                 guard let name = pedModels[String(id)] else { return nil }
                 return installedSection?.pedestrianTurningRate(model: name)
             }, lookDuration: { [self] id in
                 guard let name = pedModels[String(id)], let actor = installedActors[name]?.source else { return nil }
                 return actor.library.duration(of: actor.locomotion.crossingClip)
+            }, hazardContact: hazardContact, reactionDuration: { [self] id, clip in
+                guard let name = pedModels[String(id)] else { return nil }
+                return installedActors[name]?.source.library.duration(of: clip)
             })
+            if installedOffline, active {
+                advanceOfflineSidearms(civilians, delta: offlineDelta)
+                advanceOfflineNightsticks(civilians)
+            }
+            if ambientBodies == nil, let world = groundVehicle?.world {
+                ambientBodies = NativeAmbientPedestrianBodies(world: world)
+            }
+            let actors = civilians.walkers.compactMap { walker -> (id: UInt64, feet: SIMD3<Double>)? in
+                guard walker.health > 0, !walker.isDown,
+                      let name = pedModels[String(walker.model)], installedActors[name] != nil else { return nil }
+                return (walker.id, walker.feet)
+            }
+            ambientBodies?.synchronizeInstalled(actors, near: position, enabled: active && !driving)
+            character?.otherColliders = (groundVehicle?.otherColliders ?? []).union(ambientBodies?.colliders ?? [])
+                .union(ambientTrafficBodies?.colliders ?? [])
             return
         }
         // A transient graph transfer/verification failure must not disable
@@ -5758,6 +7468,29 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
     }
 
+    private func emitRemoteFootStream(_ stream: NativeRemoteFootAnimation.StreamPresentation,
+                                      frame: NativeFootAnimation.Frame, player: RemotePlayer,
+                                      actor: NativeSkeletalActor, pose: NativeSkeletalActor.Pose?,
+                                      feet: SIMD3<Float>, skill: Int?) {
+        let weapon = player.weapon
+        let body = Self.translation(feet) * Self.rotationZ(-player.heading)
+        let source = pose.map {
+            NativeWeaponMuzzle.Pose(weapon: weapon, feet: feet, actorToWorld: body,
+                rightHand: actor.transform(bone: 24, in: $0), leftHand: actor.transform(bone: 34, in: $0),
+                visible: frame.handWeaponVisible)
+        }
+        let definition = weaponMuzzleCatalog?.definition(weapon: weapon, skill: skill)
+        let muzzle = heldWeaponMeshReady(weapon) ? NativeWeaponMuzzle.sample(weapon: weapon,
+            left: frame.shotLeft, feet: feet, definition: definition, pose: source) : nil
+        let origin = muzzle.flatMap { $0.posed ? SIMD3<Double>($0.origin) : nil } ?? SIMD3<Double>(feet) + SIMD3(0, 0, 1.3)
+        guard NativeOrdinaryShot.finite(origin) else { return }
+        let turn = simd_quatd(from: SIMD3<Double>(0, 1, 0), to: stream.direction)
+        particleEffects?.burst(stream.effect, at: origin, delta: stream.delta, options: .init(clock: stream.clock, turn: turn))
+        if let voice = remoteGunAudio.hold(identity: player.id, weapon: weapon, at: origin) {
+            onRemoteGunAudio?(voice)
+        }
+    }
+
     private func ordinaryShotWorldHit(origin:SIMD3<Double>,direction:SIMD3<Double>,distance:Double)->(Double,NativeOrdinaryShotEffects.Contact)? {
         var contact:NativeOrdinaryShotEffects.Contact?
         let result=worldRay(from:SIMD3<Float>(origin),direction:SIMD3<Float>(direction),distance:Float(distance),groups:0xffff0001,onHit:{hit in
@@ -5829,7 +7562,48 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         character?.otherColliders.subtract(retired)
         character?.motor.installedTrafficColliders.removeAll()
         presentedAmbientTraffic.removeAll()
+        if installedOffline {
+            trafficOccupantSeats.removeAll()
+            for id in installedTrafficDrivers.keys { groundVehicle?.others.releaseOfflineDriver(id: id) }
+            installedTrafficDrivers.removeAll()
+        }
     }
+
+    var isolatedRoadblock: String? {
+        guard recordIsolatedDrawing, let block = presentedAmbientTraffic.first(where: \.roadblock),
+              ambientTrafficBodies?.colliderIDs(id: block.identity.id, generation: block.generation).isEmpty == false else { return nil }
+        let point = block.body.position
+        return String(format: "%llu,%u,%.3f,%.3f,%.3f,%.3f", block.generation, block.identity.model,
+                      point.x, point.y, point.z, block.speed)
+    }
+
+    private func roadblockApproach(for pursuit: NativeInstalledTrafficPopulation.Pursuit)
+        -> NativeInstalledTrafficPopulation.RoadblockApproach? {
+        guard pursuit.level >= 3, driving, !isPassenger, vehicleKind == "car",
+              let groundVehicle, groundVehicle.active, !groundVehicle.lostInWater,
+              groundVehicle.speed > 5, groundVehicle.modelTransform.columns.2.z > 0.75,
+              simd_distance_squared(SIMD3<Double>(position), pursuit.lastSeen) < 4 * 4 else { return nil }
+        let linear = groundVehicle.nativeLinearVelocity
+        let velocity = SIMD2(Double(linear.x), Double(linear.y))
+        let magnitude = simd_length(velocity)
+        guard magnitude.isFinite, magnitude > 5 else { return nil }
+        return .init(heading: velocity / magnitude, speed: magnitude)
+    }
+
+    private func roadblockLaneClear(from start: SIMD3<Double>, to end: SIMD3<Double>) -> Bool {
+        let horizontal = SIMD2<Double>(end.x - start.x, end.y - start.y)
+        let distance = simd_length(horizontal)
+        guard distance > 1, distance.isFinite else { return false }
+        let side = SIMD3<Double>(horizontal.y, -horizontal.x, 0) / distance
+        for lateral in [-1.25, 0, 1.25] {
+            for height in [0.55, 1.2] {
+                let offset = side * lateral + SIMD3(0, 0, height)
+                guard hasClearShot(from: SIMD3<Float>(start + offset), to: SIMD3<Float>(end + offset)) else { return false }
+            }
+        }
+        return true
+    }
+
     func advanceAmbientTraffic(at time:Double,active:Bool) {
         if installedOffline && installedGameplayArea != 0 { return }
         if let population = installedTrafficPopulation, let section = installedSection,
@@ -5839,21 +7613,57 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             excluded.formUnion(groundVehicle?.chassisColliders ?? [])
             excluded.formUnion(ambientTrafficBodies?.colliders ?? [])
             if let queries = character?.queries { excluded.formUnion([queries.walker, queries.probe]) }
-            let obstacles = [SIMD3<Double>(position)] + remoteVehicles.map { SIMD3<Double>($0.position) }
+            var obstacles = remoteVehicles.map { SIMD3<Double>($0.position) }
+            var pedestrians: [SIMD3<Double>] = []
+            if installedOffline && !driving {
+                if characterActive, health > 0, !swimController.on, !personalFlight.on, climb == nil, let character {
+                    pedestrians.append(SIMD3<Double>(character.state.feet))
+                }
+            } else {
+                obstacles.append(SIMD3<Double>(position))
+            }
+            let civilians = installedOffline ? installedCivilianPopulation : nil
+            if let civilians {
+                pedestrians += civilians.walkers.compactMap { walker in
+                    guard walker.health > 0, !walker.isDown,
+                          let model = pedModels[String(walker.model)], installedActors[model] != nil else { return nil }
+                    return walker.feet
+                }
+            }
+            let respondingUnits = installedTrafficDrivers.values.compactMap { driver in
+                driver.police && !driver.dead && driver.pullout == nil ? driver.skin : nil
+            } + (civilians?.dismountedPatrolSkins ?? [])
+            var pursuit = installedRoadPursuit
+            if let current = pursuit { pursuit?.roadblockApproach = roadblockApproach(for: current) }
             presentedAmbientTraffic = population.advance(at: installedOffline ? installedPopulationSeconds : time,
                 near: SIMD3<Double>(position),
-                hour: Double(gameHour), weekend: gameWeekend, active: active, obstacles: obstacles, length: { model in
+                hour: Double(gameHour), weekend: gameWeekend, active: active, obstacles: obstacles,
+                pedestrians: pedestrians, pursuit: pursuit,
+                otherPatrols: respondingUnits,
+                policeReady: { model, skin in
+                    riderDefinitions?.models[String(model)] != nil && installedCivilianModelLoaded(skin)
+                }, length: { model in
                     section.roadCars[String(model)]?.physics?.length
                 }, ground: { point in
                     ground.support(near: SIMD3<Float>(point), above: 0.9, below: 1.6, excluding: excluded,
                                    requiresDrivingSurface: true).map { SIMD3<Double>($0) }
-                }, ray: { point, maximum in
+                }, roadblockClear: roadblockLaneClear(from:to:), ray: { point, maximum in
                     let probe = SIMD3<Float>(point - SIMD3(0,0,2.2))
                     return ground.support(near: probe, above: 1, below: Float(maximum - 2.2), excluding: excluded).map {
                         point.z - Double($0.z)
                     }
                 })
             synchronizeAmbientTrafficContacts(active: active)
+            if installedOffline {
+                registerStoppedPatrols()
+                trafficOccupantSeats = presentedAmbientTraffic.compactMap { frame in
+                    frame.driverSkin.map { skin in
+                        NativeTrafficOccupants.Seat(id: frame.identity.id, generation: frame.generation, model: frame.identity.model,
+                                                   index: 0, skin: skin, dead: false)
+                    }
+                }
+                advanceInstalledTrafficDrivers()
+            }
             return
         }
         if active{loadTrafficOccupantsIfNeeded()}
@@ -5893,6 +7703,208 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             admitted:active ? Set(presentedAmbientTraffic.map{$0.identity.id}):nil)
         updateTrafficOccupantSeats()
     }
+    private func presentInstalledTrafficRider(_ driver: InstalledTrafficDriver, frame: NativeRiderPlayback.Frame,
+                                               name: String, actor: NativeSkeletalActor, library: NativeSkeletalAnimationLibrary,
+                                               transform: simd_float4x4) -> NativeSkeletalActor.Pose {
+        if let capture = frame.capture {
+            switch capture {
+            case .current: driver.capturedPose = driver.previousPose
+            case .sample(let sample):
+                driver.capturedPose = actor.riderPose(frame: sample.pose, library: library, figurePosition: SIMD3<Float>(sample.anchor))
+            }
+        }
+        let pose = actor.riderPose(frame: frame.sample.pose, library: library, figurePosition: SIMD3<Float>(frame.sample.anchor),
+            figureTurn: Float(frame.turn), previous: frame.transitioning ? driver.capturedPose : nil, transition: frame.transition)
+        driver.previousPose = pose
+        driver.presented = (name, pose, transform, frame)
+        return pose
+    }
+
+    private func advancePlayerTrafficPullout(id: String, driver: InstalledTrafficDriver, pullout: InstalledTrafficDriver.Pullout,
+                                             section: NativeInstalledSectionCollision, civilians: NativeInstalledCivilianPopulation,
+                                             library: NativeSkeletalAnimationLibrary, now: Double, delta: Double) {
+        if simd_distance_squared(position, pullout.landing) > 85 * 85 {
+            installedTrafficDrivers[id] = nil
+            return
+        }
+        let elapsed = now - pullout.time - pullout.animation.opening
+        guard elapsed >= 0, let playback = driver.playback, let name = pedModels[String(driver.skin)],
+              let avatar = installedActors[name] else { return }
+        if playback.inside {
+            let point = pullout.transform.inverse * SIMD4(pullout.landing, 1)
+            guard playback.beginDriverPullout(pullout.animation, landing: SIMD3(Double(point.x), Double(point.y), Double(point.z + 1))) else { return }
+        }
+        playback.advanceSimulation(delta: min(delta, elapsed), input: .init(dead: driver.dead))
+        guard let frame = playback.consumeSimulationPose() else { return }
+        if frame.state == .leaving {
+            let progress = Float(min(1, max(0, frame.sample.pose.time / pullout.animation.length * 2 - 1)))
+            var transform = pullout.transform
+            transform.columns.3 += SIMD4(pullout.landingAdjustment * (progress * progress * (3 - 2 * progress)), 0)
+            _ = presentInstalledTrafficRider(driver, frame: frame, name: name, actor: avatar.gpu.actor,
+                                             library: library, transform: transform)
+        } else if frame.state == .stood, now >= driver.nextClearanceCheck {
+            driver.nextClearanceCheck = now + 0.2
+            guard let landing = supportedCrawlLanding(pullout.landing) else { return }
+            var excluded = (groundVehicle?.otherColliders ?? []).union(groundVehicle?.chassisColliders ?? [])
+                .union(ambientTrafficBodies?.colliders ?? [])
+            if let queries = character?.queries { excluded.formUnion([queries.walker, queries.probe]) }
+            guard let pedestrian = civilians.adoptPulledDriver(model: driver.skin, feet: SIMD3<Double>(landing),
+                heading: Double(pullout.heading), danger: pullout.danger, health: driver.health,
+                clip: pullout.animation.clip, length: pullout.animation.length, at: now,
+                ground: { section.support(near: SIMD3<Float>($0), above: 1, below: 1.5, excluding: excluded).map { SIMD3<Double>($0) } },
+                duration: avatar.source.library.duration(of:)) else { return }
+            installedTrafficDrivers[id] = nil
+            if recordIsolatedDrawing {
+                installedLastTrafficPull = String(format: "%@,%llu,%llu,%.1f,%.3f,%.3f,%.3f",
+                    id, driver.generation, pedestrian, driver.health, landing.x, landing.y, landing.z)
+            }
+        }
+    }
+
+    private func advanceInstalledTrafficDrivers() {
+        guard let groundVehicle, let section = installedSectionCollision, let civilians = installedCivilianPopulation,
+              let library = skeletalLibrary else { return }
+        let now = installedPopulationSeconds
+        let pursuit = installedRoadPursuit
+        for (id, driver) in installedTrafficDrivers {
+            let delta = min(0.5, max(0, now - (driver.lastUpdate ?? now)))
+            driver.lastUpdate = now
+            if let pullout = driver.pullout {
+                advancePlayerTrafficPullout(id: id, driver: driver, pullout: pullout, section: section,
+                                            civilians: civilians, library: library, now: now, delta: delta)
+                continue
+            }
+            guard let car = sharedVehicleFrame(id: id), currentVehicleID != id else {
+                installedTrafficDrivers[id] = nil
+                continue
+            }
+            guard let definition = riderDefinitions?.models[driver.vehicleModel], let seat = definition.seats.first,
+                  let seatPosition = seat.position, let name = pedModels[String(driver.skin)],
+                  let actor = installedActors[name]?.gpu.actor, let hull = groundVehicle.otherVehicle(id) else { continue }
+            if driver.playback == nil, let playback = NativeRiderPlayback(definition: definition, library: library) {
+                playback.sit()
+                driver.playback = playback
+            }
+            guard let playback = driver.playback else { continue }
+            let traffic = (id: id, model: driver.vehicleModel, seat: SIMD3<Double>(seatPosition), side: seat.side)
+            let requiredLevel = UInt16(driver.vehicleModel).map(NativeInstalledTrafficPopulation.wantedLevelRequired(for:)) ?? 2
+            let footResponseLevel = requiredLevel == 2 ? 1 : requiredLevel
+            var excluded = groundVehicle.otherColliders.union(groundVehicle.chassisColliders)
+            excluded.formUnion(ambientTrafficBodies?.colliders ?? [])
+            if let queries = character?.queries { excluded.formUnion([queries.walker, queries.probe]) }
+            func supported(_ feet: SIMD3<Float>) -> SIMD3<Float>? {
+                section.support(near: feet, above: 0.25, below: 0.4, excluding: excluded)
+            }
+            func ground(_ point: SIMD3<Double>) -> SIMD3<Double>? {
+                section.support(near: SIMD3<Float>(point), above: 1, below: 1.5, excluding: excluded).map { SIMD3<Double>($0) }
+            }
+            if playback.inside, hull.health <= 0, !driver.dead {
+                driver.health = 0
+                groundVehicle.others.releaseOfflineDriver(id: id)
+            }
+            if playback.inside, !driver.dead, now >= driver.nextClearanceCheck {
+                driver.nextClearanceCheck = now + 0.2
+                let speed = Double(simd_length(car.velocity))
+                let escapingGunfire = !driver.police && driver.gunfireDanger != nil
+                let escapingDamage = ((driver.leavesAfterBlast ? hull.health < 1000 : hull.burning == true) || escapingGunfire) && speed < 3
+                let bodyColliders = groundVehicle.shotVehicleColliders(id: id)
+                let patrolExit: Bool
+                if driver.police, !escapingDamage, let pursuit, pursuit.level >= requiredLevel,
+                   let stop = pursuit.stopNear, car.transform.columns.2.z > 0.7,
+                   hull.burning != true, (groundVehicle.others.offlineDriverDiagnostics(id: id)?.wheels ?? 0) >= 3 {
+                    patrolExit = patrolCanExit(generation: driver.generation, from: hull.position, speed: speed,
+                                              stoppingNear: stop, excluding: bodyColliders)
+                } else {
+                    patrolExit = false
+                }
+                if patrolExit { recordPatrolStop("door-clearance", generation: driver.generation) }
+                let keepOccupiedDoor = patrolExit || escapingGunfire
+                let target = keepOccupiedDoor ? playback.doorExitFeet(side: traffic.side, model: car.transform) : nil
+                if escapingDamage || patrolExit,
+                   case .ready(let exit?) = resolveVehicleExit(wanted: target, requireClearance: true,
+                                                               occupiedDoorOnly: keepOccupiedDoor, traffic: traffic),
+                   let landing = supported(exit) {
+                    let local = car.transform.inverse * SIMD4(landing, 1)
+                    let side = local.x < 0 ? -1 : 1
+                    if keepOccupiedDoor {
+                        guard let door = playback.driverArrestAccess(model: car.transform), side == door.side,
+                              crawlExitPathClear(from: door.feet, to: landing, excluding: bodyColliders) else { continue }
+                    }
+                    if patrolExit && !civilians.canAdoptPatrolDriver(generation: driver.generation, model: driver.skin,
+                        feet: SIMD3<Double>(landing), heading: Double(car.vehicle.heading), at: now,
+                        minimumWantedLevel: footResponseLevel, ground: ground) {
+                        continue
+                    }
+                    if playback.needsGroundedCrawl(vehicle: car.transform, side: side) {
+                        guard let crawlLanding = supportedCrawlLanding(landing) else { continue }
+                        let hull = groundVehicle.shotVehicleColliders(id: id)
+                        let started = playback.crawlOut(vehicle: car.transform, side: side, landing: crawlLanding) {
+                            crawlExitPathClear(from: $0, to: $1, excluding: hull)
+                        }
+                        guard started else { continue }
+                    } else {
+                        playback.leave(side: side, leaveOpen: true)
+                        if (patrolExit || escapingGunfire) && playback.state != .leaving {
+                            playback.sit()
+                            continue
+                        }
+                    }
+                    driver.exitSide = side
+                    driver.exitingForPursuit = patrolExit
+                    if patrolExit { recordPatrolStop("leaving", generation: driver.generation) }
+                    groundVehicle.others.releaseOfflineDriver(id: id)
+                }
+            }
+            let release = playback.advanceSimulation(delta: delta, input: .init(speed: Double(car.speed), dead: driver.dead))
+            if let release { groundVehicle.others.releaseDoor(id, part: release.0, amount: release.1) }
+            guard let frame = playback.consumeSimulationPose() else { continue }
+            let riderModel = playback.riderModel(car.transform, frame: frame)
+            let pose = presentInstalledTrafficRider(driver, frame: frame, name: name, actor: actor, library: library, transform: riderModel)
+            guard frame.state == .stood, let side = driver.exitSide, now >= driver.nextClearanceCheck else { continue }
+            driver.nextClearanceCheck = now + 0.2
+            if driver.exitingForPursuit && simd_length(car.velocity) > 2 { continue }
+            let landed = actor.riderFeet(pose: pose, model: riderModel, origin: Float(definition.origin))
+            let feet: SIMD3<Float>
+            if let crawlLanding = playback.crawlLanding {
+                guard let ground = supportedCrawlLanding(crawlLanding) else { continue }
+                feet = ground
+            } else {
+                let destination = (id: id, model: driver.vehicleModel, seat: SIMD3<Double>(seatPosition), side: side)
+                let keepOccupiedDoor = driver.exitingForPursuit || (!driver.police && driver.gunfireDanger != nil)
+                guard case .ready(let exit?) = resolveVehicleExit(wanted: landed?.position, requireClearance: true,
+                                                                  occupiedDoorOnly: keepOccupiedDoor, traffic: destination),
+                      let ground = supported(exit) else { continue }
+                feet = ground
+            }
+            let heading = landed?.heading ?? car.vehicle.heading + Float(side) * .pi / 2
+            let pedestrianID: UInt64?
+            if driver.exitingForPursuit || (!driver.police && driver.gunfireDanger != nil) {
+                let local = car.transform.inverse * SIMD4(feet, 1)
+                guard local.x * Float(side) > 0 else { continue }
+            }
+            if driver.exitingForPursuit {
+                pedestrianID = civilians.adoptPatrolDriver(generation: driver.generation, model: driver.skin,
+                    feet: SIMD3<Double>(feet), heading: Double(heading), health: driver.health, at: now,
+                    minimumWantedLevel: footResponseLevel, ground: ground)
+            } else {
+                pedestrianID = civilians.adoptEscapedDriver(model: driver.skin, feet: SIMD3<Double>(feet),
+                    heading: Double(heading), danger: driver.gunfireDanger ?? SIMD3<Double>(hull.position),
+                    health: driver.health, at: now, ground: ground)
+            }
+            guard let pedestrianID else { continue }
+            installedTrafficDrivers[id] = nil
+            if recordIsolatedDrawing {
+                let receipt = String(format: "%llu,%d,%llu,%.3f,%.3f,%.3f",
+                    driver.generation, driver.skin, pedestrianID, feet.x, feet.y, feet.z)
+                if driver.exitingForPursuit {
+                    isolatedPoliceHandoff = receipt
+                    recordPatrolStop("on-foot", generation: driver.generation)
+                }
+                else { isolatedEscapedTrafficDriver = receipt }
+            }
+        }
+    }
+
     private func updateTrafficOccupantSeats() {
         guard let catalog=trafficOccupantCatalog,catalog.source==fixedCJSourceIdentity()else{trafficOccupantSeats=[];return}
         let vehicles=presentedAmbientTraffic.map{frame -> NativeTrafficOccupants.Vehicle in
@@ -5911,13 +7923,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if ambientTrafficBodies==nil,let world=groundVehicle?.world{ambientTrafficBodies=NativeAmbientTrafficBodies(world:world)}
         let snapshots=presentedAmbientTraffic.map{NativeAmbientTrafficBodies.Snapshot(id:$0.identity.id,generation:$0.generation,model:$0.identity.model,
             position:$0.body.position,heading:$0.body.heading,pitch:$0.body.pitch)}
-        let offlineFoot = installedOffline && !driving && installedGameplayArea == 0
-        ambientTrafficBodies?.synchronize(snapshots,near:camera,enabled:active,installedTime:offlineFoot ? installedPopulationSeconds : nil,shapes:{[weak self]model in
+        let offlineExterior = installedOffline && installedGameplayArea == 0
+        ambientTrafficBodies?.synchronize(snapshots,near:camera,enabled:active,installedTime:offlineExterior ? installedPopulationSeconds : nil,shapes:{[weak self]model in
             self?.groundVehicle?.chassisShapes(model)?.map{.init(kind:$0.kind,centre:$0.centre,halfExtents:$0.halfExtents,radius:$0.radius,
                 friction:$0.friction,restitution:$0.restitution,piece:$0.piece)}
         })
         let traffic = ambientTrafficBodies?.colliders ?? []
-        character?.motor.installedTrafficColliders = offlineFoot ? traffic : []
+        character?.motor.installedTrafficColliders = offlineExterior && !driving ? traffic : []
         character?.otherColliders=(groundVehicle?.otherColliders ?? []).union(ambientBodies?.colliders ?? []).union(traffic)
     }
     private func ambientTrafficDrawContext(name:String,frame:NativeAmbientTrafficScene.Frame)->VehicleDrawContext {
@@ -6191,14 +8203,31 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }.resume()
     }
 
+    func legacySupportedObjectRoot(_ id: UInt16, receivedAt: Double = .infinity) -> SIMD3<Float>? {
+        guard let createdAt = legacyObjectCreatedAt[id], receivedAt >= createdAt,
+              let handle = legacyCollisionHandles[id]?.first,
+              let motion = legacyCollisionWorld?.motion(entityID: handle.entityID) else { return nil }
+        return motion.transform.position
+    }
+
+    private func remoteSupportTransform(_ id: String) -> simd_float4x4? {
+        // The visible roof follows its driver's presented pose. The
+        // independently predicted collision body can be ahead of that pose.
+        let isLocalSupport = driving && currentVehicleID == id && groundVehicle?.active == true
+        return sharedVehicleFrame(id: id)?.transform ??
+            (isLocalSupport ? groundVehicle?.modelTransform : groundVehicle?.otherVehicle(id)?.transform)
+    }
+
     private func remoteSupportPosition(_ player:RemotePlayer)->SIMD3<Float>? {
-        guard player.vehicleID==nil,player.ridingVehicleID==nil,let id=player.supportVehicleID else{return nil}
-        let transform:simd_float4x4?
-        if driving,currentVehicleID==id,groundVehicle?.active==true {transform=groundVehicle?.modelTransform}
-        else{transform=groundVehicle?.otherVehicle(id)?.transform}
-        guard let transform else{return nil}
-        if let legacy = player.legacyFootSupport {
-            return NativeSAMPProtocol.FootSupport(id:legacy.id,offset:legacy.offset).root(vehicleRoot: SIMD3(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z))
+        guard player.vehicleID==nil,player.ridingVehicleID==nil else{return nil}
+        let legacy = player.legacyFootSupport.map { NativeSAMPProtocol.FootSupport(id: $0.id, offset: $0.offset) }
+        if let legacy, let object = legacy.objectID {
+            guard let root = legacySupportedObjectRoot(object, receivedAt: player.packetReceivedAt) else { return nil }
+            return legacy.root(supportRoot: root).map(NativeSAMPPedCoordinates.feet)
+        }
+        guard let id = player.supportVehicleID, let transform = remoteSupportTransform(id) else { return nil }
+        if let legacy {
+            return legacy.root(supportRoot: SIMD3(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z))
                 .map(NativeSAMPPedCoordinates.feet)
         }
         let at=transform*SIMD4(player.supportOffset,1)
@@ -6649,8 +8678,17 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         return .init(focus:focus,normal:frame.map{.init(eye:$0.source,target:$0.target)},normalProvenance:.nativeGameCameraAdapter)
     }
     func receiveLegacyObject(_ event:NativeSAMPObjects.Event) throws {
-        switch event{case .create(let value):removeLegacyObjectCollision(value.id);case .destroy(let id):removeLegacyObjectCollision(id);default:break}
-        try legacyObjects.apply(event,at:ProcessInfo.processInfo.systemUptime)
+        let now = ProcessInfo.processInfo.systemUptime
+        try legacyObjects.apply(event, at: now)
+        switch event {
+        case .create(let value):
+            removeLegacyObjectCollision(value.id)
+            legacyObjectCreatedAt[value.id] = now
+        case .destroy(let id):
+            removeLegacyObjectCollision(id)
+            legacyObjectCreatedAt.removeValue(forKey: id)
+        default: break
+        }
         refreshLegacyStockReferences()
     }
     private enum LegacyStockMetadata {
@@ -7138,6 +9176,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
     func clearLegacyWorld() {
         legacyNetworkCamera = nil
+        legacyObjectCreatedAt.removeAll()
         clearLegacyModels();legacyObjects.reset();legacyVirtualWorld=0;legacyLocalPlayerID=nil
     }
     /// Called only with protocol-verified cache receipts. Parsing remains off
@@ -7266,6 +9305,41 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
         }
         legacyTextureTasks[request]=task;task.resume()
+    }
+    func clearHostedScenery() {
+        hostedScenery.removeAll()
+        submittedHostedScenery.removeAll()
+    }
+    func installHostedScenery(_ prepared: NativeServerScenery.Prepared) throws {
+        if legacyModelPipelines == nil {
+            guard let library = device.makeDefaultLibrary() else { throw NativeServerScenery.Failure.unavailable }
+            legacyModelPipelines = try .init(device: device, library: library, color: view.colorPixelFormat, depth: view.depthStencilPixelFormat)
+        }
+        let models = try prepared.models.mapValues { try NativeRenderWareModel.Uploaded(plan: $0, device: device) }
+        hostedScenery = try prepared.placements.map {
+            guard let model = models[$0.model] else { throw NativeServerScenery.Failure.catalogue }
+            return HostedSceneryDraw(name: $0.model, point: $0.coordinates,
+                matrix: NativeSAMPObjectScene.transform(position: $0.coordinates, degrees: SIMD3(0, 0, $0.heading)), model: model)
+        }
+    }
+    private func drawHostedScenery(encoder: MTLRenderCommandEncoder, matrix: simd_float4x4, eye: SIMD3<Float>) {
+        submittedHostedScenery.removeAll(keepingCapacity: true)
+        guard !hostedScenery.isEmpty, !isInterior, let pipelines = legacyModelPipelines else { return }
+        for item in hostedScenery where simd_distance(eye, item.point) <= 300 {
+            do {
+                for index in item.model.plan.draws.indices {
+                    try item.model.encode(drawIndex: index, encoder: encoder, pipelines: pipelines,
+                                          viewProjection: matrix, modelTransform: item.matrix)
+                }
+                if recordIsolatedDrawing { submittedHostedScenery.insert(item.name) }
+            } catch {
+                onStatus?("SERVER SCENERY COULD NOT BE DRAWN")
+                clearHostedScenery()
+                break
+            }
+        }
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setDepthStencilState(depth)
     }
     private func drawLegacyObjects(encoder:MTLRenderCommandEncoder,matrix:simd_float4x4,eye:SIMD3<Float>) {
         legacyCustomObjectsEncoded.removeAll(keepingCapacity: true)
@@ -7460,14 +9534,18 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         encoder.setDepthStencilState(depth)
         drawWorldMeshes(matrix: matrix,encoder: encoder)
+        var environment = Uniforms(viewProjection: matrix, settings: .zero)
+        configureEnvironment(&environment)
+        let headlights = installedHeadlights(eye: eye, hour: hour)
+        var installedEnvironment = NativeRenderWareModel.Environment(fogColor: environment.fogColor,
+            fogSettings: environment.fogSettings)
+        installedEnvironment.setHeadlights(headlights.map(\.light))
         var installedSceneEncoded = false
         if let installedSection {
             do {
-                var installedEnvironment = Uniforms(viewProjection: matrix, settings: .zero)
-                configureEnvironment(&installedEnvironment)
                 try installedSection.encode(encoder: encoder, matrix: matrix, eye: eye, hour: hour,
                     textureAnimationSeconds: Float(atmosphereMilliseconds / 1000),
-                    environment: .init(fogColor: installedEnvironment.fogColor, fogSettings: installedEnvironment.fogSettings))
+                    environment: installedEnvironment)
                 installedSceneEncoded = true
             } catch {
                 let completion = installedSectionCompletion
@@ -7482,10 +9560,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         // occurrences may contribute heat, including when none remain.
         vehicleThermalHot.removeAll(keepingCapacity:true)
         deferredVehicleSurfaces=[]
-        drawActors(encoder: encoder,matrix: matrix)
+        drawActors(encoder: encoder, matrix: matrix, environment: installedEnvironment, headlights: headlights)
         drawInstalledWeaponPickups(eye: eye, matrix: matrix, encoder: encoder)
         let transparentVehicles=deferredVehicleSurfaces ?? [];deferredVehicleSurfaces=nil
         drawLegacyObjects(encoder:encoder,matrix:matrix,eye:eye)
+        drawHostedScenery(encoder:encoder,matrix:matrix,eye:eye)
         encodeWorldAndVehicleSurfaces(vehicles:transparentVehicles,encoder:encoder)
         deferredWorldSurfaces.removeAll(keepingCapacity:true)
         installedWaterEncoded = false
@@ -7767,11 +9846,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         guard let section = installedSection, let collision = installedSectionCollision,
               (showWorldPickups && (!installedWeaponPickups.isEmpty || !installedGoodiePickups.isEmpty)) || !droppedJetpacks.isEmpty else { return }
         let seconds = installedWeaponPickupTime
-        let angle = Float(seconds.truncatingRemainder(dividingBy: 2.8) * (2 * .pi / 2.8))
+        let milliseconds = (seconds * 1000).rounded(.down)
+        let angle = Float(milliseconds.truncatingRemainder(dividingBy: 2048)) * 0.0030566407
         let c = cos(angle), s = sin(angle)
         for pickup in installedWeaponPickups where showWorldPickups && collectedWeaponPickups[pickup.source.id] == nil {
             let point = pickup.source.position
-            guard simd_distance_squared(point, eye) < 45 * 45, collision.containsMappedPosition(point) else { continue }
+            guard section.pickupVisible(pickup.weapon, at: point, eye: eye), collision.containsMappedPosition(point) else { continue }
             let transform = simd_float4x4(columns: (SIMD4(c, s, 0, 0), SIMD4(-s, c, 0, 0),
                                                    SIMD4(0, 0, 1, 0), SIMD4(point.x, point.y, point.z, 1)))
             do {
@@ -7781,7 +9861,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         for pickup in installedGoodiePickups where installedGameplayArea == 0 && collectedWeaponPickups[pickup.id] == nil {
             let point = pickup.position
-            guard simd_distance_squared(point, eye) < 45 * 45, collision.containsMappedPosition(point) else { continue }
+            guard section.pickupVisible(pickup.kind.model, at: point, eye: eye), collision.containsMappedPosition(point) else { continue }
             let transform = simd_float4x4(columns: (SIMD4(c, s, 0, 0), SIMD4(-s, c, 0, 0),
                                                    SIMD4(0, 0, 1, 0), SIMD4(point.x, point.y, point.z, 1)))
             do {
@@ -7791,7 +9871,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         for pack in droppedJetpacks where pack.area == installedGameplayArea && pack.room == section.activeRoom && seconds <= pack.expires {
             let point = pack.point
-            guard simd_distance_squared(point, eye) < 45 * 45, collision.containsMappedPosition(point) else { continue }
+            guard section.pickupVisible(370, at: point, eye: eye), collision.containsMappedPosition(point) else { continue }
             let transform = simd_float4x4(columns: (SIMD4(c, s, 0, 0), SIMD4(-s, c, 0, 0),
                                                    SIMD4(0, 0, 1, 0), SIMD4(point.x, point.y, point.z, 1)))
             do {
@@ -7987,7 +10067,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private func recordRemoteFootPackets() {
         let now=ProcessInfo.processInfo.systemUptime
         let feet=remotePlayers.filter {
-            Self.remoteAppearanceIsFoot(code:$0.code,ridingVehicleID:$0.ridingVehicleID) && $0.supportVehicleID==nil
+            Self.remoteAppearanceIsFoot(code:$0.code,ridingVehicleID:$0.ridingVehicleID) &&
+                $0.supportVehicleID == nil && remoteSupportPosition($0) == nil
         }
         let live=Set(feet.map(\.id))
         remoteFootMotions=remoteFootMotions.filter{live.contains($0.key)}
@@ -8107,7 +10188,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         encoder.setRenderPipelineState(pipeline);encoder.setDepthStencilState(depth)
     }
-    private func drawActors(encoder: MTLRenderCommandEncoder, matrix: simd_float4x4) {
+    private func drawActors(encoder: MTLRenderCommandEncoder, matrix: simd_float4x4,
+                            environment: NativeRenderWareModel.Environment, headlights: [InstalledHeadlight]) {
         installedSeatedDriverEncoded = false
         installedSeatedPassengerEncoded = false
         installedRemoteAvatarsEncoded = 0
@@ -8116,10 +10198,16 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedRemoteDriveByDraws.removeAll(keepingCapacity:true)
         installedHostedNPCDraws.removeAll(keepingCapacity: true)
         installedHostedTrafficDraws.removeAll(keepingCapacity: true)
+        isolatedOfflineTrafficDriverDraws.removeAll(keepingCapacity: true)
         installedHostedSeatDraws.removeAll(keepingCapacity: true)
         installedCiviliansEncoded = 0
+        installedFleeingCiviliansEncoded = 0
+        isolatedCivilianHazards.removeAll(keepingCapacity: true)
+        isolatedPoliceDraws.removeAll(keepingCapacity: true)
         installedRoadVehiclesEncoded = 0
         installedTrafficTrace = ""
+        isolatedMovingTraffic.removeAll(keepingCapacity: true)
+        isolatedRoadPursuit.removeAll(keepingCapacity: true)
         legacyCustomSkinsEncoded.removeAll(keepingCapacity: true)
         installedHeldWeaponsEncoded.removeAll(keepingCapacity: true)
         pedAtlasDemand.removeAll(keepingCapacity:true)
@@ -8144,6 +10232,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         remoteBikeAnimations = remoteBikeAnimations.filter { riderIDs.contains($0.key) }
         let footIDs = Set(remotePlayers.filter { Self.remoteAppearanceIsFoot(code:$0.code,ridingVehicleID:$0.ridingVehicleID) }.map(\.id))
         remoteFootAnimations = remoteFootAnimations.filter { footIDs.contains($0.key) }
+        let latestStreamShots = Dictionary(remotePlayers.compactMap { player -> (String, Int)? in
+            guard player.legacyStream == nil,
+                  NativeRemoteFootAnimation.StreamPresentation.effect(for: player.weapon) != nil else { return nil }
+            return (player.id, player.shotCount)
+        }, uniquingKeysWith: { _, latest in latest })
         var sampledRemoteFootIDs=Set<String>()
         remoteBikeFrames.removeAll(keepingCapacity:true)
         let flightIDs=Set(remotePlayers.map(\.id)).union(["own"])
@@ -8158,35 +10251,38 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         // co-located players with the same skin. No position key is needed.
         var actorOverrides: [ActorPoseOverride] = []
         var driveByPoseClips:[String:String]=[:]
+        var fleeingCivilianDraws=Set<String>()
+        var civilianHazardDraws: [String: String] = [:]
+        var policeDraws: [String: String] = [:]
+        var overturnedCrawlDraws: [String: String] = [:]
         var nextShotVehicles:[LocalShotVehicleFrame]=[]
         var nextShotOccupants:[String:[LocalShotOccupantFrame]]=[:]
         func appendPed(_ name:String,_ at:SIMD3<Float>,_ heading:Float,_ pitch:Float,_ clip:String,_ elapsed:Double,_ weapon:Int,
-                       pose:NativeSkeletalActor.Pose? = nil,transform:simd_float4x4? = nil,original:Bool = false,flight:NativeFlightAnimation.Frame? = nil,identity:String? = nil,ownFoot:Bool = false,weaponSkill:Int? = nil,seatedDriver:Bool = false,seatedPassenger:Bool = false,remoteSeat:Int? = nil,hostedNPC:UInt16? = nil,actorFire:Bool = false,actorFireLowered:Bool = false,canopySamples:[NativeFlightAnimation.Canopy?] = [],trafficOccupant:(id:UInt16,generation:UInt64,seat:Int,skin:Int,dead:Bool)? = nil,trafficArrival:(serial:UInt64,id:UInt16,generation:UInt64)? = nil,shotSeat:(car:String,target:String)? = nil) {
+                       pose:NativeSkeletalActor.Pose? = nil,transform:simd_float4x4? = nil,original:Bool = false,flight:NativeFlightAnimation.Frame? = nil,identity:String? = nil,ownFoot:Bool = false,weaponSkill:Int? = nil,seatedDriver:Bool = false,seatedPassenger:Bool = false,remoteSeat:Int? = nil,hostedNPC:UInt16? = nil,actorFire:Bool = false,actorFireLowered:Bool = false,canopySamples:[NativeFlightAnimation.Canopy?] = [],trafficOccupant:(id:UInt16,generation:UInt64,seat:Int,skin:Int,dead:Bool)? = nil,trafficArrival:(serial:UInt64,id:UInt16,generation:UInt64)? = nil,shotSeat:(car:String,target:String)? = nil,offlineDriverVehicleID: String? = nil) {
             let occurrence = actorOverrides.count
-            actorOverrides.append(.init(pose:pose,transform:transform,original:original,flight:flight,identity:identity,ownFoot:ownFoot,weaponSkill:weaponSkill,seatedDriver:seatedDriver,seatedPassenger:seatedPassenger,remoteSeat:remoteSeat,hostedNPC:hostedNPC,actorFire:actorFire,actorFireLowered:actorFireLowered,canopySamples:canopySamples,trafficOccupant:trafficOccupant,trafficArrival:trafficArrival,shotSeat:shotSeat))
+            actorOverrides.append(.init(pose:pose,transform:transform,original:original,flight:flight,identity:identity,ownFoot:ownFoot,weaponSkill:weaponSkill,seatedDriver:seatedDriver,seatedPassenger:seatedPassenger,remoteSeat:remoteSeat,hostedNPC:hostedNPC,actorFire:actorFire,actorFireLowered:actorFireLowered,canopySamples:canopySamples,trafficOccupant:trafficOccupant,trafficArrival:trafficArrival,shotSeat:shotSeat,offlineDriverVehicleID:offlineDriverVehicleID))
             modelInstances.append((name,at,heading,pitch,clip,elapsed,weapon,nil,occurrence))
         }
         if driving,isPassenger,!legacySpectating,let seat=passengerSeat,let frame=passengerFrame,
            let ped=pedModels[String(localSkin)] {
             loadActor(ped)
             if let actor=skeletalActors[ped],let library=skeletalLibrary,let definition=riderDefinitions?.models[activeVehicleModel],definition.seats.indices.contains(seat) {
-                let sourceSeat=definition.seats[seat]
-                if ownRiderPlayback==nil,let playback=NativeRiderPlayback(definition:definition,seat:seat,library:library) {
-                    ownRiderSide=sourceSeat.side==0 ? 1:sourceSeat.side
-                    playback.enter(at:riderTime,side:ownRiderSide,doorOpen:Self.sharedDoorOpen(sourceSeat.door,damage:frame.vehicle.damage) ? 1:0);ownRiderPlayback=playback
+                if !usesInstalledGameplay {
+                    startPassengerBoarding(at: riderTime, definition: definition, seat: seat,
+                                           library: library, damage: frame.vehicle.damage)
                 }
-                if let sample=ownRiderPlayback?.update(interval:riderPoseInterval,input:.init(dead:health<=0)) {
-                    if let capture=sample.capture {
-                        switch capture {
-                        case .current:ownRiderCapture=ownRiderPrevious
-                        case .sample(let value):ownRiderCapture=actor.riderPose(frame:value.pose,library:library,figurePosition:SIMD3<Float>(value.anchor))
-                        }
-                    }
-                    let pose=actor.riderPose(frame:sample.sample.pose,library:library,figurePosition:SIMD3<Float>(sample.sample.anchor),figureTurn:Float(sample.turn),previous:sample.transitioning ? ownRiderCapture:nil,transition:sample.transition)
-                    ownRiderPrevious=pose;ownRiderFeet=actor.riderFeet(pose:pose,model:frame.transform,origin:Float(definition.origin))
+                let sampled = usesInstalledGameplay ? ownRiderPlayback?.consumeSimulationPose() :
+                    ownRiderPlayback?.update(interval:riderPoseInterval, input: .init(dead: health <= 0))
+                if let sample = sampled {
+                    let pose=localRiderPose(sample, actor:actor, library:library)
+                    let model = ownRiderPlayback?.riderModel(frame.transform, frame: sample) ?? frame.transform
+                    ownRiderPrevious=pose;ownRiderFeet=localRiderFeet(pose,actor:actor,model:model,origin:Float(definition.origin))
                     if let id=currentVehicleID,let part=sample.doorPart{riderDoorHolds[id,default:[:]][part]=sample.doorOpen}
-                    appendPed(ped,frame.vehicle.position,frame.vehicle.heading,0,"",0,0,pose:pose,transform:frame.transform,original:true,seatedPassenger:sample.state == .inside && pendingVehicleExit == nil)
-                    if sample.state == .stood,let ready=pendingVehicleExit{pendingVehicleExit=nil;DispatchQueue.main.async(execute:ready)}
+                    appendPed(ped,frame.vehicle.position,frame.vehicle.heading,0,"",0,0,pose:pose,transform:model,original:true,seatedPassenger:sample.state == .inside && pendingVehicleExit == nil)
+                    if !usesInstalledGameplay, sample.state == .stood, let ready = pendingVehicleExit {
+                        pendingVehicleExit = nil
+                        DispatchQueue.main.async(execute: ready)
+                    }
                 }
             }
         }else if driving && !legacySpectating {
@@ -8202,11 +10298,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     let definition = seating?.models[activeVehicleModel]
                     let entry = definition?.clip("entry") ?? "ped/car_getin_lhs"
                     let duration = skeletalLibrary?.duration(of: entry) ?? 1
-                    let entering = time < duration
+                    let entering = !seatPlacedByServer && time < duration
                     let seated = definition?.clip(abs(drivingSpeed) < 0.5 ? "still" : "sit") ?? "ped/car_sit"
                     let clip = entering ? entry : seated
                     let elapsed = entering ? time : ownClipTime
                     var layers: [NativeSkeletalLayer] = []
+                    var driverModel: simd_float4x4?
+                    var driveByWeapon = 0
                     if !entering,let definition {
                         let weight = min(1,abs(steeringInput))
                         let steerClip = definition.clip(steeringInput < 0 ? "left" : "right")
@@ -8229,25 +10327,24 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                                 let near=car.inverse*SIMD4(entryOrigin,1);ownRiderSide=near.x<0 ? -1:1
                                 if pullingTrafficDriver,sourceSeat.side != 0 {ownRiderSide=sourceSeat.side}
                                 let door=sourceSeat.door.map{groundVehicle?.damageController?.state.isOpen($0) ?? false} ?? false
-                                if time>3{playback.sit(at:riderTime)}else{playback.enter(at:riderTime,side:ownRiderSide,jack:pullingTrafficDriver,doorOpen:door ? 1:0)}
+                                if seatPlacedByServer || time>3{playback.sit(at:riderTime)}else{playback.enter(at:riderTime,side:ownRiderSide,jack:pullingTrafficDriver,doorOpen:door ? 1:0)}
                                 ownRiderPlayback=playback
                             }
                         }
                         let sampled = usesInstalledGameplay ? ownRiderPlayback?.consumeSimulationPose() : ownRiderPlayback?.update(interval:riderPoseInterval,input:input)
                         if let frame = sampled {
-                            if let capture=frame.capture {
-                                switch capture {
-                                case .current:ownRiderCapture=ownRiderPrevious
-                                case .sample(let value):ownRiderCapture=actor.riderPose(frame:value.pose,library:library,figurePosition:SIMD3<Float>(value.anchor))
-                                }
-                            }
-                            driverPose=actor.riderPose(frame:frame.sample.pose,library:library,figurePosition:SIMD3<Float>(frame.sample.anchor),figureTurn:Float(frame.turn),previous:frame.transitioning ? ownRiderCapture:nil,transition:frame.transition)
+                            let driveBy = frame.state == .inside && canDriverDriveBy ? driverDriveBySamples : []
+                            driverPose=localRiderPose(frame, actor:actor, library:library, driveBy:driveBy)
+                            if !driveBy.isEmpty { driveByWeapon = equippedWeapon }
                             ownRiderPrevious=driverPose
+                            let model = ownRiderPlayback?.riderModel(car, frame: frame) ?? car
+                            driverModel = model
                             if let part=frame.doorPart{riderDoorHolds[currentVehicleID ?? "own",default:[:]][part]=frame.doorOpen}
                             if let release=frame.releasedDoor,let damage=groundVehicle?.damageController?.state,damage.doors.indices.contains(release.0){damage.letGo(release.0,angle:damage.doors[release.0].open*release.1)}
-                            if let driverPose{ownRiderFeet=actor.riderFeet(pose:driverPose,model:car,origin:Float(definition.origin))}
-                            if frame.state == .stood,let ready=pendingVehicleExit {
-                                pendingVehicleExit=nil;DispatchQueue.main.async(execute:ready)
+                            if let driverPose{ownRiderFeet=localRiderFeet(driverPose,actor:actor,model:model,origin:Float(definition.origin))}
+                            if !usesInstalledGameplay, frame.state == .stood, let ready = pendingVehicleExit {
+                                pendingVehicleExit = nil
+                                DispatchQueue.main.async(execute: ready)
                             }
                             originalDriver=true
                         } else if let frame=ownRiderAnimation?.update(interval:riderPoseInterval,configuration:definition.configuration(),input:input) {
@@ -8260,7 +10357,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         let pelvis = driverPose.map { SIMD3($0.pelvis.columns.3.x,$0.pelvis.columns.3.y,$0.pelvis.columns.3.z) } ??
                             SIMD3(fallback![0],fallback![1],fallback![2])
                         let car = nativeVehicleTransform ?? (Self.translation(camera) * Self.rotationZ(-heading) * Self.rotationX(vehiclePitch))
-                        var transform = originalDriver ? car : car * Self.translation(seat) * Self.rotationZ(.pi) * Self.translation(-pelvis)
+                        var transform = originalDriver ? driverModel ?? car : car * Self.translation(seat) * Self.rotationZ(.pi) * Self.translation(-pelvis)
                         let sitting = SIMD3(transform.columns.3.x,transform.columns.3.y,transform.columns.3.z)
                         let amount = Float(min(1,max(0,time/max(0.001,duration))))
                         let at = entering && !originalDriver ? entryOrigin+(sitting-entryOrigin)*amount : sitting
@@ -8269,7 +10366,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         if originalDriver,let pose=driverPose,let actor=skeletalActors[ped],let head=actor.transform(bone:5,in:pose),let eye=gameCameraFrame?.source {
                             let world=transform*head.columns.3;riderVisible=simd_distance(SIMD3(world.x,world.y,world.z),eye)>0.45
                         }
-                        if riderVisible{appendPed(ped,at,heading,0,clip,elapsed,0,pose:driverPose,transform:transform,original:originalDriver,seatedDriver:originalDriver && (ownRiderPlayback?.inside ?? !entering) && pendingVehicleExit == nil)}
+                        if riderVisible{appendPed(ped,at,heading,0,clip,elapsed,driveByWeapon,pose:driverPose,transform:transform,original:originalDriver,
+                            identity:driveByWeapon > 0 ? "own" : nil,
+                            weaponSkill:footWeaponDefinitions[driveByWeapon]?.skill,
+                            seatedDriver:originalDriver && (ownRiderPlayback?.inside ?? !entering) && pendingVehicleExit == nil)}
                     }
                 }
             }
@@ -8284,30 +10384,29 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         if let civilians = installedCivilianPopulation {
             for walker in civilians.walkers {
-                guard let name = pedModels[String(walker.model)], let actor = installedActors[name] else { continue }
-                let gait = actor.source.locomotion, library = actor.source.library
-                let walk = gait.qualified(gait.walk), idle = gait.qualified(gait.idle)
-                guard let walkDuration = library.duration(of: walk), let idleDuration = library.duration(of: idle),
-                      walkDuration > 0, idleDuration > 0 else { continue }
-                let locomotion: [NativeSkeletalBlend] = [
-                    .init(clip: idle, time: (installedOffline ? installedPopulationSeconds : riderTime).truncatingRemainder(dividingBy: idleDuration), weight: 1 - walker.walkBlend),
-                    .init(clip: walk, time: walker.animationTime.truncatingRemainder(dividingBy: walkDuration),
-                          weight: walker.walkBlend, zeroSide: true)
-                ]
-                let look = walker.crossingLookTime.map {
-                    [NativeSkeletalBlend(clip: gait.crossingClip, time: $0, weight: 1, zeroSide: true)]
+                guard walker.health > 0 || walker.reaction != nil,
+                      let name = pedModels[String(walker.model)], let actor = installedActors[name] else { continue }
+                guard let appearance = installedCivilianPose(for: walker, avatar: actor,
+                                                              time: installedOffline ? installedPopulationSeconds : riderTime) else { continue }
+                let identity = "offline-civilian/" + String(walker.id)
+                if recordIsolatedDrawing {
+                    if civilians.isPolice(walker) {
+                        policeDraws[identity] = String(format: "%llu,%d,%.3f,%.3f,%.3f,%.3f",
+                            walker.id, walker.model, walker.feet.x, walker.feet.y, walker.feet.z, walker.runBlend)
+                    } else if appearance.fleeing { fleeingCivilianDraws.insert(identity) }
                 }
-                let blends = walker.reaction.map { reaction -> [NativeSkeletalBlend] in
-                    let fadeIn = min(1, reaction.elapsed / 0.08)
-                    let fadeOut = walker.health > 0 ? min(1, (reaction.duration - reaction.elapsed) / 0.10) : 1
-                    let weight = max(0, min(fadeIn, fadeOut))
-                    return locomotion.map {
-                        .init(clip: $0.clip, time: $0.time, weight: $0.weight * (1 - weight), zeroSide: $0.zeroSide)
-                    } + [.init(clip: reaction.clip, time: min(reaction.elapsed, reaction.duration), weight: weight, zeroSide: true)]
-                } ?? look ?? locomotion
-                let pose = actor.gpu.actor.originalPose(blends: blends, library: library)
-                appendPed(name, SIMD3<Float>(walker.feet), Float(walker.heading), 0, walk, walker.animationTime, 0,
-                          pose: pose, original: true, identity: "offline-civilian/" + String(walker.id))
+                if recordIsolatedDrawing, let clip = appearance.sampledClip,
+                   walker.burning || clip == "ped/gas_cwr" {
+                    civilianHazardDraws[identity] = String(format: "%llu,%d,%.3f,%@,%d,%d",
+                        walker.id, walker.model, walker.health, clip, walker.burning ? 1 : 0, appearance.fleeing ? 1 : 0)
+                }
+                let arresting = civilians.arrestingOfficer == walker.id && civilians.officerHoldingArrestAim
+                let heldWeapon: Int
+                if arresting || walker.hasSidearmVisible { heldWeapon = 22 }
+                else { heldWeapon = walker.nightstickStrike != nil ? 3 : 0 }
+                appendPed(name, SIMD3<Float>(walker.feet), Float(walker.heading), 0, appearance.walk, walker.animationTime, heldWeapon,
+                          pose: appearance.pose, original: true, identity: identity,
+                          actorFire: walker.burning, actorFireLowered: walker.isDown)
             }
         }
         for player in presentedRemotePlayers {
@@ -8386,6 +10485,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         humanShots.clearStrike(player.id)
                         remoteFootAnimations[player.id]=(name,animator)
                     }
+                    let support = player.supportVehicleID.flatMap { id -> NativeRemoteFootAnimation.Support? in
+                        // Independent offsets are local to the body. Stock
+                        // SA-MP offsets are world-aligned and follow a different rule.
+                        guard player.legacyFootSupport == nil, let transform = remoteSupportTransform(id) else { return nil }
+                        let at = player.packetReceivedAt
+                        return .init(vehicle: id, offset: SIMD3<Double>(player.supportOffset), transform: transform,
+                                     receivedAt: at, serial: player.packetClockMilliseconds > 0 ? player.packetClockMilliseconds : at)
+                    }
                     let groundContext=NativeRemoteMeleeContext.nearFlooredTarget(attackerID:player.id,
                         position:SIMD3<Double>(player.position),heading:Double(player.heading),
                         own:.init(id:"own",position:SIMD3<Double>(camera),walking:!driving,
@@ -8395,11 +10502,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                             down:$0.down != 0,life:Double($0.life))})
                     let state=NativeRemoteFootAnimation.Snapshot(position:SIMD3<Double>(footPosition),heading:Double(player.heading),
                         velocity:SIMD3<Double>(player.velocity),movement:Double(player.movementRatio),airborne:player.airborne,crouching:player.crouching,
-                        weapon:player.weapon,weaponAnimation:skill.flatMap { installedWeaponAnimations[player.weapon]?[$0] },aim:player.aim.map(Double.init),aimYaw:Double(player.legacyAimYaw ?? 0),action:player.action,shots:player.shotCount,life:Double(player.life),
-                        armour:Double(player.armour),down:player.down,paused:player.paused,pitch:Double(player.pitch),roll:Double(player.roll),script:player.scriptAnimation,legacyAirClip:player.legacyAirClip,
+                        weapon:player.weapon,weaponAnimation:skill.flatMap { installedWeaponAnimations[player.weapon]?[$0] },aim:player.aim.map(Double.init),aimYaw:Double(player.legacyAimYaw ?? 0),action:player.action,shots:player.shotCount,latestShots:latestStreamShots[player.id],life:Double(player.life),
+                        armour:Double(player.armour),down:player.down,paused:player.paused,pitch:Double(player.pitch),
+                        usesOriginalSwimPitch:usesClassicPlayerMovement,roll:Double(player.roll),script:player.scriptAnimation,legacyAirClip:player.legacyAirClip,legacyStream:player.legacyStream,
                         nearFlooredTarget:groundContext,meleeKeys:player.legacyMeleeKeys,meleeStyle:player.legacyFightingStyle,struck:humanShots.recentStrike(player.id,at:riderTime).map{
                             .init(weapon:$0.weapon,origin:$0.origin,piece:$0.piece,atMilliseconds:$0.atMilliseconds)
-                        })
+                        }, support: support)
                     sampledRemoteFootIDs.insert(player.id)
                     let wasHeadless=animator.animator.lostHead
                     if let frame=animator.update(at:riderTime,
@@ -8417,6 +10525,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         ordinaryShotEffects.blood(at:SIMD3<Double>(SIMD3(world.x,world.y,world.z)),direction:SIMD3(0,0,1),count:40)
                     }
                     emitRemoteFootShots(frame,player:player,actor:actor,pose:pose,feet:footPosition,skill:skill)
+                    if let stream = animator.streamPresentation {
+                        emitRemoteFootStream(stream, frame: frame, player: player, actor: actor, pose: pose,
+                            feet: footPosition, skill: skill)
+                    }
                     }
                 }
                 if (10...16).contains(player.action & 63) || (20...25).contains(player.action & 63) { handWeapon=0 }
@@ -8630,8 +10742,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 trafficRiderOwners[seat.targetID]=owner
             }
             let position=SIMD3<Float>(car.body.position)
-            let transform=Self.translation(position) * Self.rotationZ(Float(-car.body.heading)) * Self.rotationX(Float(car.body.pitch)) *
-                Self.translation(SIMD3(0,0,vehicleModelOrigin(car.code)))
+            let transform=ambientTrafficModel(car)
             guard let output=owner.update(interval:riderPoseInterval,model:transform,origin:vehicleModelOrigin(car.code),
                 input:.init(speed:car.speed,steer:car.body.steering,dead:seat.dead))else{continue}
             appendPed(name,position,Float(car.body.heading),0,"",0,0,pose:output.pose,transform:output.model,original:true,identity:seat.targetID,
@@ -8647,6 +10758,22 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
         }
         let drivenVehicleIDs = Set(remotePlayers.compactMap(\.vehicleID))
+        if installedOffline {
+            for (id, driver) in installedTrafficDrivers {
+                guard let draw = driver.presented else { continue }
+                let transform = draw.transform, point = transform.columns.3
+                if driver.pullout == nil, let part = draw.frame.doorPart { riderDoorHolds[id, default: [:]][part] = draw.frame.doorOpen }
+                let identity = "offlineTrafficDriver/\(driver.generation)/\(driver.skin)/\(draw.frame.state.rawValue)"
+                if recordIsolatedDrawing, driver.playback?.crawlLanding != nil, draw.frame.state == .leaving,
+                   let clip = draw.frame.sample.pose.base {
+                    overturnedCrawlDraws[identity] = String(format: "crawl/%llu/%d/%.3f/%.3f/",
+                        driver.generation, driver.skin, draw.frame.sample.pose.time, transform.columns.2.z) + clip
+                }
+                appendPed(draw.name, SIMD3(point.x, point.y, point.z), 0, 0, "", 0, 0, pose: draw.pose,
+                    transform: transform, original: true, identity: identity,
+                    offlineDriverVehicleID: draw.frame.state == .inside && driver.exitSide == nil && !driver.dead ? id : nil)
+            }
+        }
         for (id,driver) in registeredTrafficDrivers {
             if driver.finished{continue}
             guard let draw=registeredTrafficPose(id:id,driver:driver,time:riderTime) else{continue}
@@ -8657,6 +10784,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         for projectile in weaponEffects.projectiles {
             let direction = atan2(projectile.velocity.x,projectile.velocity.y)
             let pitch = atan2(projectile.velocity.z,hypot(projectile.velocity.x,projectile.velocity.y))
+            if installedOffline, let section = installedSection {
+                let model = projectile.rocket ? 19 : projectile.weapon
+                let transform = Self.translation(projectile.position) * Self.rotationZ(-direction)
+                    * Self.rotationX(projectile.rocket ? pitch : projectile.rotation)
+                _ = try? section.encodeHeldWeapon(model, encoder: encoder, matrix: matrix, transform: transform, opacity: 1)
+                continue
+            }
             modelInstances.append((projectile.model,projectile.position,direction,pitch,"",0,0,nil,nil))
         }
         var parkedTrainCandidates:[RemoteVehicle] = []
@@ -8701,6 +10835,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         groundVehicle?.retainTrainCarriageLayouts(trainLayoutIDs)
         let pedAtlasDrawSource=pedAtlasFamilies.isEmpty ? nil:fixedCJSourceIdentity()
+        let modelLighting = NativeWorldEnvironment.modelLighting(hour: gameHour, sun: atmosphereSnapshot?.sunDirection,
+            outdoors: !isInterior, flash: weatherSnapshot?.flash == true)
         for (name, position, angle, pitch, clip, elapsed, weapon, vehicleContext, occurrence) in modelInstances {
             let queued = occurrence.map { actorOverrides[$0] }
             let mesh = (vehicleContext != nil ? vehicleRigMeshes[name]:nil) ?? actorMeshes[name]
@@ -8736,8 +10872,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     let carFrame = originalCar.rig.map {
                         vehicleRigFrame(position: position, modelTransform: transform, rig: $0.rig, context: context)
                     }
+                    var roadCarScene = environment
+                    if let owner = HeadlightOwner.of(context), headlights.contains(where: { $0.owner == owner }) {
+                        roadCarScene.setHeadlights(headlights.compactMap { $0.owner == owner ? nil : $0.light })
+                    }
                     let submitted = try originalCar.encode(appearance: context.appearanceCode, transform: transform, matrix: matrix,
-                                           encoder: encoder, pipelines: section.pipelines, frame: carFrame)
+                                           encoder: encoder, pipelines: section.pipelines, frame: carFrame,
+                                           lighting: modelLighting, scene: roadCarScene)
                     if submitted {
                         installedRoadVehiclesEncoded += 1
                         if let target = localShotVehicleTarget(context),
@@ -8755,10 +10896,19 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         ambientTraffic.didPresent(traffic.identity.id, generation: traffic.generation)
                         if recordIsolatedDrawing { installedHostedTrafficDraws.insert("\(traffic.identity.id)/\(traffic.identity.model)") }
                     }
-                    if recordIsolatedDrawing, installedTrafficPopulation != nil, let traffic = context.traffic,
-                       traffic.speed > 0.5, installedTrafficTrace.isEmpty {
-                        installedTrafficTrace = String(format: "%llu,%d,%.3f,%.3f", traffic.generation,
-                                                       Int(traffic.identity.model), position.x, position.y)
+                    if submitted, recordIsolatedDrawing, installedTrafficPopulation != nil, let traffic = context.traffic {
+                        let point = traffic.body.position
+                        isolatedMovingTraffic.append(String(format: "%llu,%.3f,%.3f,%.3f,%u,%.3f,%.3f,%.3f",
+                            traffic.generation, point.x, point.y, point.z, traffic.identity.model,
+                            traffic.speed, traffic.velocity.x, traffic.velocity.y))
+                        if traffic.police, traffic.flags & 2 != 0 {
+                            isolatedRoadPursuit.append(String(format: "%llu,%u,%.3f,%.3f,%.3f,%.3f",
+                                traffic.generation, traffic.identity.model, point.x, point.y, point.z, traffic.speed))
+                        }
+                        if traffic.speed > 0.5, installedTrafficTrace.isEmpty {
+                            installedTrafficTrace = String(format: "%llu,%d,%.3f,%.3f", traffic.generation,
+                                                           Int(traffic.identity.model), position.x, position.y)
+                        }
                     }
                 } catch { onStatus?("Original vehicle draw failed: " + error.localizedDescription) }
                 encoder.setRenderPipelineState(pipeline)
@@ -8787,18 +10937,32 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 if let traffic=queued.trafficOccupant,!traffic.dead {
                     seat=("traffic:\(traffic.id):\(traffic.generation)","c\(traffic.id).\(traffic.seat)")
                 }
+                if let id = queued.offlineDriverVehicleID {
+                    seat = ("vehicle:\(id)", "offline-driver/\(id)")
+                }
                 if let seat {
                     let spheres=shotSpheres(actor:actor,pose:pose,transform:transform)
                     let owner:LocalShotOccupantFrame.Owner?
                     if let traffic=queued.trafficOccupant {
                         owner = .traffic(id:traffic.id,generation:traffic.generation,seat:traffic.seat,skin:traffic.skin)
+                    } else if let id = queued.offlineDriverVehicleID, let driver = installedTrafficDrivers[id] {
+                        owner = .offlineDriver(vehicle: id, skin: driver.skin)
                     }else if let player=presentedRemotePlayers.first(where:{$0.id==seat.target}) {
                         owner = .player(id:player.id,skin:player.skin,car:player.ridingVehicleID ?? player.vehicleID,
                             seat:player.ridingSeat,driver:player.ridingVehicleID==nil)
                     }else{owner=nil}
                     if !spheres.isEmpty,let owner,let incarnation=localShotOccupantIncarnation(owner) {
+                        let offlineVehicle: NativeLocalShots.OfflineVehicle?
+                        switch owner {
+                        case let .traffic(id, generation, index, _) where installedOffline && index == 0:
+                            offlineVehicle = .traffic(id: id, generation: generation)
+                        case let .offlineDriver(id, _):
+                            offlineVehicle = .parked(id: id, incarnation: incarnation)
+                        default:
+                            offlineVehicle = nil
+                        }
                         nextShotOccupants[seat.car,default:[]].append(.init(owner:owner,model:name,actor:actor,incarnation:incarnation,
-                            hit:.init(id:seat.target,spheres:spheres)))
+                            hit:.init(id:seat.target,spheres:spheres,offlineVehicle:offlineVehicle)))
                     }
                 }
             }
@@ -8806,7 +10970,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             if let customPed {
                 guard let pose,let pipelines=localAvatar?.pipelines ?? fixedPlayer?.gpu.pipelines ?? legacyPedPipelines else{continue}
                 var overrides=NativeRenderWareModel.DrawOverrides();overrides.tint.w=opacity
-                let environment=NativeRenderWarePedModel.Environment(fogColor:uniforms.fogColor,fogSettings:uniforms.fogSettings)
+                if usesInstalledGameplay {
+                    overrides.ambient = modelLighting.ambient
+                    overrides.diffuse = modelLighting.diffuse
+                    overrides.lightDirection = modelLighting.direction
+                }
                 do {for index in customPed.plan.model.draws.indices {
                     try customPed.encode(drawIndex:index,pose:pose,encoder:encoder,pipelines:pipelines,viewProjection:matrix,worldTransform:transform,overrides:overrides,environment:environment)
                     actorDrawSubmitted=true
@@ -8826,7 +10994,20 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                             installedHostedNPCDraws.insert("\(id)/\(actor.source.modelID)")
                         }
                         if recordIsolatedDrawing, let seat = queued?.trafficOccupant, let actor = localAvatar {
-                            installedHostedSeatDraws.insert("\(seat.id)/\(seat.seat)/\(actor.source.modelID)")
+                            if installedOffline {
+                                isolatedOfflineTrafficDriverDraws.insert("\(seat.generation)/\(actor.source.modelID)/road")
+                            } else {
+                                installedHostedSeatDraws.insert("\(seat.id)/\(seat.seat)/\(actor.source.modelID)")
+                            }
+                        }
+                        if recordIsolatedDrawing, installedOffline, let identity = queued?.identity {
+                            if identity.hasPrefix("offlineTrafficDriver/") {
+                                isolatedOfflineTrafficDriverDraws.insert(String(identity.dropFirst("offlineTrafficDriver/".count)))
+                                if let crawl = overturnedCrawlDraws[identity] { isolatedOfflineTrafficDriverDraws.insert(crawl) }
+                            } else if identity.hasPrefix("offline-civilian/"), !isolatedEscapedTrafficDriver.isEmpty,
+                                      isolatedEscapedTrafficDriver.split(separator: ",").dropFirst(2).first.map(String.init) == identity.split(separator: "/").last.map(String.init) {
+                                isolatedOfflineTrafficDriverDraws.insert("escaped/\(identity)")
+                            }
                         }
                         if queued?.ownFoot == true {
                             installedAvatarEncoded = true
@@ -8844,7 +11025,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         }
                         else if queued?.seatedDriver == true { installedSeatedDriverEncoded = true }
                         else if queued?.seatedPassenger == true { installedSeatedPassengerEncoded = true }
-                        else if queued?.identity?.hasPrefix("offline-civilian/") == true { installedCiviliansEncoded += 1 }
+                        else if let id=queued?.identity, id.hasPrefix("offline-civilian/") {
+                            installedCiviliansEncoded += 1
+                            if fleeingCivilianDraws.contains(id) { installedFleeingCiviliansEncoded += 1 }
+                            if let hazard = civilianHazardDraws[id] { isolatedCivilianHazards.append(hazard) }
+                            if let patrol = policeDraws[id] { isolatedPoliceDraws.append(patrol) }
+                        }
                         else if queued?.identity != nil {
                             installedRemoteAvatarsEncoded += 1
                             if recordIsolatedDrawing,let id=queued?.identity,let seat=queued?.remoteSeat,let clip=driveByPoseClips[id] {
@@ -9039,7 +11225,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         try section.encodeWeaponFlash(heldWeapon, encoder: encoder, matrix: matrix,
                             transform: transform * attachment, opacity: opacity)
                     }
-                    if heldMuzzle?.twin == true, let pose,
+                    if heldMuzzle?.twin == true, queued?.seatedDriver != true, let pose,
                        let actor = skeletalActors[name], let left = actor.transform(bone:34,in:pose) {
                         try section.encodeHeldWeapon(heldWeapon, encoder: encoder, matrix: matrix,
                             transform: transform * left * NativeWeaponMuzzle.attachment(left:true), opacity: opacity)
@@ -9099,9 +11285,28 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
     }
 
+    private func installOriginalParticles(_ assets: NativeOriginalParticleResources.Assets?) {
+        particleAssetEpoch &+= 1
+        particleLoading = false; particleEffects = nil; particleRenderer = nil
+        guard let assets else { return }
+        do {
+            let metadata = try assets.textures.encodedMetadata()
+            guard let library = device.makeDefaultLibrary(),
+                  let renderer = NativeParticleRenderer(device: device, queue: queue, library: library, metadata: metadata),
+                  assets.textures.pixels.enumerated().allSatisfy({ renderer.install(sheet: $0.offset, data: $0.element) }),
+                  renderer.ready else { throw NativeOriginalParticleResources.Failure.invalid }
+            let effects = try NativeParticleEffects(data: assets.runtimeDefinitions, textures: Set(renderer.document.sprites.keys))
+            effects.water = { [weak self] point in
+                self?.worldWater?.height(x: Float(point.x), y: Float(point.y), z: Float(point.z)).map(Double.init)
+            }
+            particleRenderer = renderer; particleEffects = effects
+        } catch { onStatus?("Original particle installation failed: " + error.localizedDescription) }
+    }
+
     private func loadParticleEffects() {
-        guard !particleLoading,particleRenderer==nil,let server else{return}
+        guard installedSection == nil, !particleLoading,particleRenderer==nil,let server else{return}
         particleLoading=true
+        let epoch = particleAssetEpoch
         let group=DispatchGroup(),lock=NSLock();var metadata:Data?,definitions:Data?
         for (name,url) in [("metadata",server.path("game/native/effects/fx-textures.json")),("definitions",server.path("game/world/fx.json"))] {
             group.enter();NativeResourceTransport.dataTask(with:url){data,response,_ in
@@ -9109,7 +11314,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }.resume()
         }
         group.notify(queue:.main){[weak self] in
-            guard let self else{return}
+            guard let self, self.particleAssetEpoch == epoch, self.installedSection == nil else { return }
             guard let metadata,let definitions,let library=self.device.makeDefaultLibrary(),
                   let renderer=NativeParticleRenderer(device:self.device,queue:self.queue,library:library,metadata:metadata),
                   let effects=try? NativeParticleEffects(data:definitions,textures:Set(renderer.document.sprites.keys)) else{self.particleLoading=false;return}
@@ -9125,7 +11330,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 }.resume()
             }
             loaded.notify(queue:.main){[weak self] in
-                guard let self else{return};self.particleLoading=false
+                guard let self, self.particleAssetEpoch == epoch, self.installedSection == nil else { return }
+                self.particleLoading=false
                 if renderer.ready{self.particleRenderer=renderer;self.particleEffects=effects}
             }
         }
@@ -9192,9 +11398,20 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 draw(mesh:mesh,cellSize:128,matrix:matrix*parent*scale,encoder:encoder,tint:tint)
             }
         }
+        func emitExhaust(_ nozzle: simd_float4x4) {
+            guard let jet = flight.jet, jet.visible, let effects = particleEffects else { return }
+            let axis = -SIMD3<Double>(SIMD3(nozzle.columns.2.x, nozzle.columns.2.y, nozzle.columns.2.z))
+            let length = simd_length(axis)
+            guard length.isFinite, length > 0 else { return }
+            let direction = axis / length
+            let origin = SIMD3<Double>(SIMD3(nozzle.columns.3.x, nozzle.columns.3.y, nozzle.columns.3.z)) + direction * 0.15
+            effects.burst("jetpack", at: origin, delta: particleDrawDelta,
+                options: .init(time: jet.thrust, velocity: flight.velocity, scale: 0.6,
+                               turn: simd_quatd(from: SIMD3(0,0,-1), to: direction)))
+        }
         if let jet = flight.jet, let spine = actor.transform(bone: 3, in: pose), let section = installedSection {
             do {
-                if try section.encodeJetpack(jet, encoder: encoder, matrix: matrix, transform: transform * spine, opacity: opacity) {
+                if try section.encodeJetpack(jet, encoder: encoder, matrix: matrix, transform: transform * spine, opacity: opacity, exhaust: emitExhaust) {
                     flightAudioVoices.append(.init(id: identity, sound: jet.sound,
                         position: SIMD3(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z), thrust: Float(jet.thrust)))
                 }
@@ -9203,14 +11420,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             flightAudioVoices.append(.init(id:identity,sound:jet.sound,position:SIMD3(transform.columns.3.x,transform.columns.3.y,transform.columns.3.z),thrust:Float(jet.thrust)))
             let matrices=document.jetPose(jet)
             guard matrices.count==document.nodes.count else{return}
-            if let effects=particleEffects {
-                for(index,node)in document.nodes.enumerated() where node.name=="jetball1" || node.name=="jetball2" {
-                    let world=transform*spine*matrices[index],vector=world*SIMD4<Float>(0,0,-1,0)
-                    let direction=simd_normalize(SIMD3<Double>(SIMD3(vector.x,vector.y,vector.z)))
-                    let origin=SIMD3<Double>(SIMD3(world.columns.3.x,world.columns.3.y,world.columns.3.z))+direction*0.15
-                    effects.burst("jetpack",at:origin,delta:particleDrawDelta,options:.init(time:jet.thrust,velocity:flight.velocity,scale:0.6,turn:simd_quatd(from:SIMD3(0,0,-1),to:direction)))
-                }
-            }
+            NativeFlightAssets.forEachNozzle(nodes: document.nodes, poses: matrices, parent: transform * spine, emitExhaust)
             encoder.setRenderPipelineState(pipeline)
             var uniforms=Uniforms(viewProjection:matrix*transform*spine,settings:SIMD4(Float(mesh.atlas.width),Float(mesh.atlas.height),night,128));configureEnvironment(&uniforms)
             uniforms.tintColor.w *= opacity
@@ -9303,9 +11513,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
         }
         if let id=context.heldDoorID, let vehicle=remoteVehicles.first(where: { $0.id == id }),
-           vehicle.legacyLights != nil || vehicle.legacyDoors?.contains(where: { $0 != nil }) == true {
+           vehicle.legacyLights != nil || vehicle.legacyAlarm == true || vehicle.legacyDoors?.contains(where: { $0 != nil }) == true {
             let doors = NativeVehicleDamage(mass:1000,flags:groundVehicle?.modelFlags(String(rig.document.id)) ?? 0,model:rig.document.id).doors
-            input.applyServerControls(lights:vehicle.legacyLights,doors:vehicle.legacyDoors ?? [],
+            let lamps=NativeVehicleAlarmController.lights(alarm:vehicle.legacyAlarm,health:vehicle.health,
+                milliseconds:ProcessInfo.processInfo.systemUptime*1000) ?? vehicle.legacyLights
+            input.applyServerControls(lights:lamps,doors:vehicle.legacyDoors ?? [],
                                       limits:doors.map { ($0.closed,$0.open,$0.axis) })
         }
         if let heldID=context.heldDoorID,let held=riderDoorHolds[heldID] {
@@ -9403,6 +11615,112 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         uniforms.fogSettings = SIMD4(conditions.fogStart,conditions.farClip,atmosphereAir,0)
     }
 
+    private func installedHeadlights(eye: SIMD3<Float>, hour: Float) -> [InstalledHeadlight] {
+        guard usesInstalledGameplay, !isInterior, let section = installedSection else { return [] }
+        typealias Candidate = (distance: Float, owner: HeadlightOwner, car: NativeInstalledRoadCar,
+            pose: simd_float4x4, broken: [Int])
+        var candidates: [Candidate] = []
+        func add(owner: HeadlightOwner, model: String, pose: simd_float4x4, damage: String) {
+            guard let car = section.roadCars[model], !car.headlights.isEmpty else { return }
+            let origin = SIMD3(pose.columns.3.x, pose.columns.3.y, pose.columns.3.z)
+            let distance = simd_distance_squared(origin, eye)
+            guard distance < 55 * 55 else { return }
+            let broken = NativeVehicleDamage.decode(damage)?.lights ?? []
+            candidates.append((distance, owner, car, pose, broken))
+        }
+        let ownedID = driving && !isPassenger ? currentVehicleID : nil
+        let vehicleOverrides = Dictionary(remoteVehicles.compactMap { vehicle in
+            (NativeVehicleAlarmController.lights(alarm:vehicle.legacyAlarm,health:vehicle.health,
+                milliseconds:ProcessInfo.processInfo.systemUptime*1000) ?? vehicle.legacyLights).map { (vehicle.id, $0) }
+        }, uniquingKeysWith: { first, _ in first })
+        if driving, !isPassenger, vehicleHealth > 0, let pose = nativeVehicleTransform,
+           ownedID.flatMap({ vehicleOverrides[$0] }) ?? vehicleLights {
+            add(owner: .localDriver, model: activeVehicleModel, pose: pose, damage: vehicleDamage)
+        }
+        var driven: Set<String> = []
+        for player in remotePlayers {
+            guard let id = player.vehicleID, id != ownedID, driven.insert(id).inserted else { continue }
+            guard player.vehicleHealth > 0, vehicleOverrides[id] ?? player.lights,
+                  simd_distance_squared(player.position, eye) < 55 * 55,
+                  let frame = sharedVehicleFrame(id: id),
+                  let model = player.code.split(separator: ".").first else { continue }
+            add(owner: .registered(id), model: String(model), pose: frame.transform, damage: player.vehicleDamage)
+        }
+        for vehicle in remoteVehicles where vehicle.id != ownedID && !driven.contains(vehicle.id) && vehicleOverrides[vehicle.id] == true {
+            guard vehicle.health > 0, simd_distance_squared(vehicle.position, eye) < 55 * 55,
+                  let frame = sharedVehicleFrame(id: vehicle.id),
+                  let model = vehicle.code.split(separator: ".").first else { continue }
+            add(owner: .registered(vehicle.id), model: String(model), pose: frame.transform, damage: vehicle.damage)
+        }
+        for traffic in presentedAmbientTraffic where traffic.health > 0 {
+            guard NativeAmbientTrafficPresentation.mainLamps(hour: Double(hour),
+                id: traffic.identity.id, weatherShare: Double(roadWetness)) else { continue }
+            add(owner: .traffic(traffic.identity.id, traffic.generation), model: String(traffic.identity.model),
+                pose: ambientTrafficModel(traffic), damage: "")
+        }
+        let strength = 0.10 + 0.95 * NativeWorldEnvironment.nightShare(hour: hour)
+        var result: [InstalledHeadlight] = []
+        for candidate in candidates.sorted(by: { $0.distance < $1.distance }) {
+            let forward = simd_normalize(SIMD3(candidate.pose.columns.1.x, candidate.pose.columns.1.y, candidate.pose.columns.1.z))
+            let up = simd_normalize(SIMD3(candidate.pose.columns.2.x, candidate.pose.columns.2.y, candidate.pose.columns.2.z))
+            let beam = simd_normalize(forward - up * 0.14)
+            for lamp in candidate.car.headlights {
+                if candidate.broken.indices.contains(lamp.lens), candidate.broken[lamp.lens] == 1 { continue }
+                let center = candidate.pose * SIMD4(lamp.position, 1)
+                let origin = SIMD3(center.x, center.y, center.z) + forward * 0.12
+                let range: Float = 25
+                var light = NativeRenderWareModel.Headlight(originRange: SIMD4(origin, range), axisPower: SIMD4(beam, strength))
+                if case .hit(let wall) = worldRay(from: origin, direction: forward, distance: range, groups: 0xffff0001),
+                   abs(wall.normal.z) < 0.60, abs(simd_dot(wall.normal, forward)) > 0.05 {
+                    let normal = simd_dot(wall.normal, forward) < 0 ? wall.normal : -wall.normal
+                    light.occluder = SIMD4(normal, wall.distance * simd_dot(normal, forward))
+                }
+                result.append(.init(owner: candidate.owner, light: light))
+                if result.count == 4 { return result }
+            }
+        }
+        return result
+    }
+
+    var playsOriginalDiveSound: Bool {
+        usesClassicPlayerMovement && swimController.on && swimController.state == .dive
+    }
+
+    func audibleSwimmers(at time: Double) -> [NativeContactAudio.Swimmer] {
+        guard usesClassicPlayerMovement, view.window != nil,
+              UIApplication.shared.applicationState == .active else { return [] }
+        var result: [NativeContactAudio.Swimmer] = []
+        if !legacySpectating, !driving, health > 0 {
+            result.append(.init(id: "own", state: swimmingState,
+                                origin: SIMD3<Double>(NativeSAMPPedCoordinates.root(camera))))
+        }
+        guard installedPlayerMode == .classicMultiplayer else { return result }
+        for player in remotePlayers where player.life > 0 && !player.paused &&
+            Self.remoteAppearanceIsFoot(code: player.code, ridingVehicleID: player.ridingVehicleID) &&
+            player.packetReceivedAt > 0 && (0..<0.5).contains(time - player.packetReceivedAt) {
+            let origin = NativeSAMPPedCoordinates.root(player.position)
+            guard simd_distance_squared(origin, audioEar) <= 45 * 45 else { continue }
+            result.append(.init(id: "peer:" + player.id, state: player.swimState, origin: SIMD3<Double>(origin)))
+        }
+        return result
+    }
+
+    private func remoteSurfaceSwimmers(at time: Double) -> [NativeParticleEffects.SurfaceSwimmer] {
+        guard installedPlayerMode == .classicMultiplayer, !remotePlayers.isEmpty,
+              view.window != nil, UIApplication.shared.applicationState == .active else { return [] }
+        return presentedRemotePlayers.compactMap { player in
+            let state = player.swimState
+            guard (1...3).contains(state), player.life > 0, !player.paused,
+                  Self.remoteAppearanceIsFoot(code: player.code, ridingVehicleID: player.ridingVehicleID),
+                  player.packetReceivedAt > 0, (0..<0.5).contains(time - player.packetReceivedAt),
+                  let water = waterSurface(at: player.position) else { return nil }
+            let heading = Double(player.heading)
+            let surface = SIMD3(Double(player.position.x) + 0.4 * sin(heading),
+                                Double(player.position.y) + 0.4 * cos(heading), Double(water.height))
+            return .init(id: player.id, point: surface, heading: heading, treading: state == 1)
+        }
+    }
+
     private func drawEffects(encoder:MTLRenderCommandEncoder,matrix:simd_float4x4,eye:SIMD3<Float>,viewMatrix:simd_float4x4,projection:simd_float4x4,delta:Double) {
         ordinaryShotEffects.tracers.advance(delta:delta)
         if let renderer=shotTracerRenderer {
@@ -9414,15 +11732,17 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             encoder.setDepthStencilState(depth)
         }
         if let effects=particleEffects,let renderer=particleRenderer {
+            effects.remoteSwimSurfaces(remoteSurfaceSwimmers(at: ProcessInfo.processInfo.systemUptime),
+                                       eye: SIMD3<Double>(eye), delta: delta)
             if originalActorBurning,!driving{effects.burst("fire",at:SIMD3<Double>(camera)+SIMD3(0,0,health>0 ? 1:0.1),delta:delta)}
             effects.update(delta:delta,brightness:1-0.6*Double(night))
             let fog=weatherSnapshot?.flash==true ? SIMD4<Float>(1,1,1,1):conditions?.skyBottom ?? SIMD4<Float>(0,0,0,1)
             renderer.draw(effects.particles,eye:eye,view:viewMatrix,projection:projection,fogColor:SIMD3(fog.x,fog.y,fog.z),fogNear:conditions?.fogStart ?? 0,fogFar:conditions?.farClip ?? 25000,fogAmount:conditions==nil || isInterior ? 0:atmosphereAir,encoder:encoder)
             encoder.setDepthStencilState(depth)
         }
-        guard let atlas=effectAtlas else{return}
         let now = ProcessInfo.processInfo.systemUptime
         blasts.removeAll { now-$0.2 > 1.1 }
+        guard let atlas=effectAtlas else{return}
         var vertices: [NativeVertex] = [], indices: [UInt32] = []
         let right = SIMD3<Float>(cos(heading),-sin(heading),0)
         func sprite(_ name: String, at point: SIMD3<Float>, width: Float, height: Float, color: SIMD4<Float>) {

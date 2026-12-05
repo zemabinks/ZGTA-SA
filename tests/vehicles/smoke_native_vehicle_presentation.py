@@ -15,7 +15,7 @@ from pathlib import Path
 import argparse,hashlib,json,os,platform,subprocess
 
 ROOT=Path(__file__).resolve().parents[2]
-HELPERS=['NativeSAMPProtocol.swift','NativeVehicleThermalEffects.swift','NativeParticleEffects.swift','NativeVehicleRig.swift','NativeVehiclePaint.swift','NativeVehicleDamage.swift',
+HELPERS=['NativeSAMPProtocol.swift','NativeVehicleHornController.swift','NativeVehicleThermalEffects.swift','NativeParticleEffects.swift','NativeVehicleRig.swift','NativeVehiclePaint.swift','NativeVehicleDamage.swift',
          'NativeRemoteSuspension.swift','NativeRemoteBikeAnimation.swift']
 HELPERS += ['NativeAmbientPedestrianProtocol.swift', 'NativeAmbientPedestrianPaths.swift', 'NativeAmbientTrafficProtocol.swift', 'NativeAmbientTrafficRoads.swift', 'NativeAmbientTraffic.swift', 'NativeAmbientTrafficMotion.swift', 'NativeAmbientTrafficPresentation.swift', 'NativeAmbientTrafficScene.swift']
 HELPER_SOURCES = {name: ROOT/'ios/App'/name for name in HELPERS + ['NativeOriginalPathQuery.swift']}
@@ -90,7 +90,7 @@ def harness(renderer):
     structures=[declaration(renderer,'    private struct '+name+' {')for name in STRUCTS]
     method=declaration(renderer,METHOD)
     thermal=declaration(renderer,'    private func emitVehicleThermalEffects(') if '    private func emitVehicleThermalEffects('in renderer else ''
-    assert method.count('ProcessInfo.processInfo.systemUptime')==1
+    assert method.count('ProcessInfo.processInfo.systemUptime')==1+int('NativeVehicleAlarmController.lights(' in method)
     assert 'let player=context.player,parked=context.parked,own=context.own,token=context.token' in method
     # Preserve every method-body byte. Only declaration access changes; the
     # local ProcessInfo alias supplies an authored deterministic monotonic clock.
@@ -115,6 +115,7 @@ final class VehiclePresentationHarness {
     struct RemoteVehicle {
         var id="authored-parked"
         var legacyLights:Bool?
+        var legacyAlarm:Bool?
         var legacyDoors:[Bool?]?
         var damage=String(repeating:"0",count:19)
         var health=1000

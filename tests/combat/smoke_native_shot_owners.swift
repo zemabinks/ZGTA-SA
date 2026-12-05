@@ -11,7 +11,11 @@ import simd
 // implement simulation, rig sampling, geometry or production owner predicates.
 final class NativeSkeletalActor {}
 final class NativeVehicleRig {}
-final class Playback {enum State {case out,entering,inside,leaving,stood};var state:State = .inside}
+final class Playback {
+    enum State {case out,entering,inside,leaving,stood}
+    var state: State = .inside
+    var inside: Bool { state == .inside }
+}
 struct TrafficActor {var generation:UInt64=42,flags:UInt8=0,deadSeats:UInt8=0,crewCount:UInt8?=3}
 final class Traffic {var actors:[UInt16:TrafficActor]=[:]}
 final class NativeAmbientTrafficScene {
@@ -20,6 +24,7 @@ final class NativeAmbientTrafficScene {
         struct Body {var position:SIMD3<Double>;var heading:Double=0,pitch:Double=0}
         let identity:Identity,generation:UInt64,code:String
         var body:Body
+        var driverSkin: Int? = nil
     }
     let traffic=Traffic()
 }
@@ -55,6 +60,15 @@ final class Harness {
     var presentedRemotePlayers:[RemotePlayer]{get{remotePlayers}set{remotePlayers=newValue}}
     var remoteVehicles:[RemoteVehicle]=[]{didSet{recordLocalShotRegisteredOwners()}}
     var presentedAmbientTraffic:[NativeAmbientTrafficScene.Frame]=[]
+    var installedOffline = false
+    var currentVehicleID: String?
+    struct InstalledDriver {
+        let skin: Int
+        var dead = false
+        var playback: Playback? = Playback()
+        var exitSide: Int?
+    }
+    var installedTrafficDrivers: [String: InstalledDriver] = [:]
     var skeletalActors:[String:NativeSkeletalActor]=[:],pedModels=["7":"ped"]
     var localShotMeshes:[String:NativeLocalShotMesh]=[:],vehicleRigs:[String:NativeVehicleRig]=[:]
     var vehicleRigMeshes:[String:Int]=[:],remoteRiderPlayback:[String:(String,Playback)]=[:]
@@ -227,6 +241,29 @@ final class Harness {
         h=base(traffic:true);h.trafficRiderRetention.thrown=true;check(occupantCount(h)==0,"Detached traffic crew supplied old seated body")
         h=base(traffic:true);h.trafficOccupantSeats[0].skin=8;check(occupantCount(h)==0,"Traffic crew replacement reused old skin")
         h=base(traffic:true);h.presentedAmbientTraffic=[];check(h.currentLocalShotVehicleFrames().isEmpty,"Missing admitted compact presentation reused body")
+        h=base(traffic:true)
+        h.installedOffline = true
+        h.ambientTraffic.traffic.actors.removeAll()
+        h.presentedAmbientTraffic[0].driverSkin = 7
+        frames=h.currentLocalShotVehicleFrames()
+        check(frames.count == 1 && occupantCount(h) == 1, "Offline traffic required a hosted actor to admit its hull or driver")
+        check(h.localVehicleShotHits(ray(0),frames:frames).first?.target.offlineVehicle == .traffic(id:3,generation:42),
+              "The offline hull lost the identity of its living traffic generation")
+        let previous = h.presentedAmbientTraffic[0]
+        h.presentedAmbientTraffic = [.init(identity: previous.identity, generation: 43, code: previous.code, body: previous.body)]
+        check(h.currentLocalShotVehicleFrames().isEmpty, "The offline hull survived an identity replacement")
+        h=base(installed:true)
+        h.installedOffline = true
+        h.remotePlayers = []
+        h.installedTrafficDrivers["car"] = .init(skin: 7)
+        let installedDriver = Harness.LocalShotOccupantFrame.Owner.offlineDriver(vehicle: "car", skin: 7)
+        let snapshot = h.localShotVehicles[0].occupants[0]
+        h.localShotVehicles[0].occupants = [.init(owner: installedDriver, model: snapshot.model,
+            actor: snapshot.actor, incarnation: h.localShotVehicleIncarnation(.registered("car", "420"))!, hit: snapshot.hit)]
+        check(occupantCount(h) == 1, "A physical controller lost the driver after taking ownership")
+        h.installedTrafficDrivers["car"]?.dead = true
+        check(h.currentLocalShotVehicleFrames().count == 1 && occupantCount(h) == 0,
+              "A dead physical driver retained a seat target or disabled chassis cover")
         h=base();h.source="source-B";check(h.currentLocalShotVehicleFrames().isEmpty,"Changed resource source retained frame")
         print("PASS \(checks) actual owner/current-body/triangle/tyre/lifetime checks; authored snapshot and identity boundaries, no App/retail claim")
     }

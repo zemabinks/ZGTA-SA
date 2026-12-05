@@ -65,6 +65,7 @@ final class Network {var isReady=true,originalInputBlocked=false}
 final class Actor {var originalCoughing=false}
 final class Game:Responder {
     let network=Network()
+    var sessionPlayable: Bool { network.isReady } // Network-only game in this responder test.
     var renderer:Actor?=Actor()
     var applicationActive=true,presentedViewController:Int?,heldKeys:Set<UIKeyboardHIDUsage>=[]
     var pauseEscapeHandoff:NativeModalKeyHandoff?=NativeModalKeyHandoff(pressed:true)

@@ -32,21 +32,25 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
     multiplayer.onPassengerEnter = { passengerEntries.append(($0, $1, $2)) }
     multiplayer.onPresence={count,names in presence.append(["count":count,"names":names,"phase":phase])}
     multiplayer.onLegacyEvent={event in
-        let tag=event["t"]as?String ?? "?";events.append(["event":tag,"phase":phase,"at":Date().timeIntervalSince1970])
+        let tag = event["t"] as? String ?? "?"
+        var record: [String: Any] = ["event": tag, "phase": phase, "at": Date().timeIntervalSince1970]
+        if let standing = event["useStandingPose"] as? Bool { record["useStandingPose"] = standing }
+        events.append(record)
         if let command=event["event"]as?NativeSAMPGameplayCommands.Event{gameplayEvents.append(command)}
         if tag=="spawn" || tag=="position",let point=event["point"]as?SIMD3<Float>{subjectPoint=point}
         if tag=="class"{_=adapter.send(["t":"spawn"])}
     }
     observer.onClass={_ in observer.requestSpawn()}
     observer.onSpawn={observerPoint=$0.position}
-    observer.onPosition={point,_ in observerPoint=point}
+    observer.onPosition={point,_,_ in observerPoint=point}
     observer.onStatus={notes.append("observer:"+$0)}
     observer.onPlayers={players in
         // Use the subject's actual server-assigned identity. Stream-out/in may
         // currently lose the client's cached global name; do not guess an ID.
         guard let target=wire.localID,let player=players.first(where:{$0.id==target})else{return}
         samples.append(["phase":phase,"at":Date().timeIntervalSince1970,"name":player.name,"vehicle":player.vehicle.map{Int($0)} ?? -1,
-            "weapon":player.weapon,"position":[player.position.x,player.position.y,player.position.z],"velocity":[player.velocity.x,player.velocity.y,player.velocity.z]])
+            "weapon":player.weapon,"animation":Int(player.footAnimation.id),"action":player.action,
+            "heading":player.heading,"pitch":player.pitch,"position":[player.position.x,player.position.y,player.position.z],"velocity":[player.velocity.x,player.velocity.y,player.velocity.z]])
     }
     defer{activeCase=["profile":profile,"phase":phase,"states":states,"wireState":wire.state.rawValue,"notes":notes,"events":events,"observerSamples":samples,"nativeVehicleSamples":nativeVehicleSamples,"boardingCallbacks":enters];multiplayer.disconnect();observer.disconnect();withExtendedLifetime(observerAdapter){}}
     func network(_ body:SIMD3<Float>,_ q:SIMD4<Float>)throws->SIMD3<Float>{try coordinates?.root(body,model:411,rotation:q) ?? body}
@@ -119,6 +123,22 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
     try begin("foot_pressed");transmit(0.7){foot(footKeys,crouch:true)}
     try begin("foot_released");transmit(0.5){foot(.init())}
     try require(samples.contains{$0["phase"]as?String=="foot_pressed" && $0["weapon"]as?Int==24 && $0["vehicle"]as?Int == -1},"Observer did not receive actual on-foot update")
+    try begin("swimming")
+    let subject = try wire.localID.unwrap("Missing spawned player identity")
+    for (offset, index) in [1543,1538,1539,1540,1544,1541,1542].enumerated() {
+        let pitch: Float = [0,0.12,-0.15,0,-0.62,0.34,0][offset]
+        transmit(0.35) {
+            multiplayer.sendPosition(subjectPoint, heading:0.8, moving:true, running:false,
+                swimState:offset+1, swimPitch:pitch, swimRatio:1)
+        }
+        try wait(2, until: {
+            guard let peer = observer.players[subject] else { return false }
+            return peer.footAnimation.id == UInt16(index) && peer.action == 0 &&
+                abs(peer.pitch-pitch) < 0.002 && abs(peer.heading-0.8) < 0.002
+        })
+    }
+    transmit(0.35) { foot(.init()) }
+    try wait(2, until: { observer.players[subject]?.footAnimation.id == 0 })
     try begin("frozen");multiplayer.sendChat("/qa_freeze")
     try wait(4,until:{multiplayer.serverInputBlocked})
     try require(multiplayer.originalInputBlocked && !wire.controllable,"Compatibility input gate bypassed server freeze")
@@ -147,7 +167,9 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
     try require(samples.contains{$0["phase"]as?String=="car_pressed" && $0["vehicle"]as?Int==Int(car.id) && $0["weapon"]as?Int==28},"Observer did not receive driver vehicle/weapon after firstInCar")
     try begin("car_released");transmit(0.5){drive(.init())}
     try begin("exit_request")
-    multiplayer.sendExit(NativeSAMPPedCoordinates.feet(SIMD3(1513,-1720,13.5)),parked:SIMD3(1515,-1720,13.5),heading:0,pitch:0,roll:0,vehicle:car,vehicleHealth:900)
+    try require(multiplayer.beginLegacyVehicleExit(car.id) && wire.lastQueuedCar?.id == UInt16(car.id), "Exit start lost the current driver pose")
+    try begin("driver_leaving");transmit(0.35){drive(.init())}
+    multiplayer.sendExit(NativeSAMPPedCoordinates.feet(SIMD3(1513,-1720,13.5)),parked:SIMD3(1515,-1720,13.5),heading:0,pitch:0,roll:0,vehicle:car,vehicleHealth:900,notifyLegacyExit:false)
     try begin("exit_foot");transmit(0.7){foot(.init())}
     try require(samples.contains{$0["phase"]as?String=="exit_foot" && $0["vehicle"]as?Int == -1 && $0["weapon"]as?Int==24},"Observer retained driver after exit and real on-foot sync")
     try require(enters.count==1,"Driver callback repeated during firstInCar/exit")
@@ -170,7 +192,22 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
         return vehicle == passengerVehicle && seat == 1 && passenger.vehicle == nil
             && passenger.health == expectedHealth && passenger.armour == expectedArmour && passenger.weapon == 0
     })
+    var finishRemoval: (() -> Void)?
+    adapter.onRequestedVehicleExit = { finishRemoval = $0; return true }
     phase="forced_unseat";multiplayer.sendChat("/qa_unseat")
+    try wait(4, until: { finishRemoval != nil })
+    try require(multiplayer.passengerSeat == .init(vehicle: car.id, index: 1), "The server's normal removal dropped the seat before the local clip")
+    let beforeRelease = events.count
+    transmit(0.25) { multiplayer.sendPassengerPosition(NativeSAMPPedCoordinates.feet(seatPoint), heading: 0, action: 2, velocity: .zero, paused: false) }
+    try require(observer.players[targetID]?.occupancy == .seated(vehicle: passengerVehicle, seat: 1),
+                "The observer lost the passenger before dismount completed")
+    finishRemoval?()
+    finishRemoval?()
+    try require(events.dropFirst(beforeRelease).filter { $0["event"] as? String == "exitForced" }.count == 1,
+                "The same completion released a seat twice")
+    try require(events.dropFirst(beforeRelease).first { $0["event"] as? String == "exitForced" }?["useStandingPose"] as? Bool == true,
+                "The animated release lost the original standing pose")
+    finishRemoval = nil
     try wait(4,until:{events.contains{$0["phase"]as?String=="forced_unseat" && $0["event"]as?String=="exitForced"}})
     multiplayer.sendPassengerPosition(NativeSAMPPedCoordinates.feet(seatPoint),
                                       heading: 0, action: 0, velocity: .zero, paused: false)
@@ -190,8 +227,85 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
         return vehicle == passengerVehicle && seat == 1 && player.vehicle == nil
     })
     try begin("passenger_leave")
-    multiplayer.sendPassengerExit(NativeSAMPPedCoordinates.feet(seatPoint), heading: 0)
+    try require(multiplayer.beginLegacyVehicleExit(car.id), "Passenger exit start did not queue")
+    try begin("passenger_leaving")
+    transmit(0.35) {
+        multiplayer.sendPassengerPosition(NativeSAMPPedCoordinates.feet(seatPoint), heading: 0,
+                                          action: 2, velocity: .zero, paused: false)
+    }
+    multiplayer.sendPassengerExit(NativeSAMPPedCoordinates.feet(seatPoint), heading: 0, notifyLegacyExit: false)
     try wait(4, until: { observer.players[targetID]?.occupancy == .onFoot })
+    // open.mp implements the force parameter using a local task-clear command.
+    try begin("task_clear_seat")
+    let priorPassengerEntries = passengerEntries.count
+    multiplayer.sendChat("/qa_passenger")
+    try wait(4, until: { passengerEntries.count == priorPassengerEntries + 1 })
+    transmit(0.35) {
+        multiplayer.sendPassengerPosition(NativeSAMPPedCoordinates.feet(seatPoint),
+                                          heading: 0, action: 0, velocity: .zero, paused: false)
+    }
+    try wait(4, until: { observer.players[targetID]?.occupancy == .seated(vehicle: passengerVehicle, seat: 1) })
+    var observerClears = 0
+    observer.onLocalTasksCleared = { observerClears += 1 }
+    try begin("task_clear_other")
+    let beforeOtherClear = events.count
+    multiplayer.sendChat("/qa_clear_other")
+    try wait(4, until: { observerClears == 1 })
+    try begin("task_clear_other_done")
+    try require(!events.dropFirst(beforeOtherClear).contains { ["exitForced", "sampLocalTasksCleared"].contains($0["event"] as? String ?? "") },
+                "Another player's task clear affected the local seat")
+    try begin("task_clear_unseat")
+    multiplayer.sendChat("/qa_unseat")
+    try wait(4, until: { finishRemoval != nil })
+    multiplayer.sendChat("/qa_force_unseat")
+    try wait(4, until: { events.contains { $0["phase"] as? String == phase && $0["event"] as? String == "sampLocalTasksCleared" } })
+    try require(events.filter { $0["phase"] as? String == phase && $0["event"] as? String == "exitForced" }.count == 1,
+                "The task-clear command must release exactly one local seat")
+    try require(events.last { $0["phase"] as? String == phase && $0["event"] as? String == "exitForced" }?["useStandingPose"] as? Bool == false,
+                "The immediate task clear reused a standing pose")
+    let afterForce = events.count
+    finishRemoval?()
+    try require(events.count == afterForce && multiplayer.passengerSeat == nil,
+                "A forced removal let the previous exit clip complete again")
+    finishRemoval = nil
+    adapter.onRequestedVehicleExit = nil
+    transmit(0.35) { foot(.init()) }
+    try wait(4, until: { observer.players[targetID]?.occupancy == .onFoot })
+    for isDriver in [false, true] {
+        let role = isDriver ? "driver" : "passenger"
+        try begin("teleport_" + role + "_seat")
+        if isDriver {
+            multiplayer.requestEnter(car)
+            transmit(0.55) { drive(.init()) }
+            try wait(4, until: { observer.players[targetID]?.occupancy == .driving(vehicle: passengerVehicle) })
+            try require(wire.lastQueuedCar?.id == passengerVehicle, "Missing pre-teleport driver")
+        } else {
+            multiplayer.sendChat("/qa_passenger")
+            try wait(4, until: { multiplayer.passengerSeat?.vehicle == car.id })
+            transmit(0.55) {
+                multiplayer.sendPassengerPosition(NativeSAMPPedCoordinates.feet(seatPoint),
+                                                  heading: 0, action: 0, velocity: .zero, paused: false)
+            }
+            try wait(4, until: { observer.players[targetID]?.occupancy == .seated(vehicle: passengerVehicle, seat: 1) })
+        }
+        try begin("teleport_" + role)
+        var groundedTarget: SIMD3<Float>?
+        multiplayer.onGroundTeleport = { point, _ in groundedTarget = point }
+        multiplayer.sendChat(isDriver ? "/qa_relocate" : "/qa_ground")
+        try wait(4, until: { events.contains { $0["phase"] as? String == phase && $0["event"] as? String == "position" } })
+        try require(isDriver ? groundedTarget == nil : groundedTarget == subjectPoint,
+                    "Server ground-placement mode was lost or applied to an exact position")
+        multiplayer.onGroundTeleport = nil
+        try require(multiplayer.passengerSeat == nil && wire.lastQueuedCar == nil, "Server relocation retained seat ownership")
+        transmit(0.45) {
+            multiplayer.sendPassengerPosition(NativeSAMPPedCoordinates.feet(seatPoint), heading: 0, action: 0, velocity: .zero, paused: false)
+            multiplayer.sendPosition(subjectPoint, heading: 0, moving: false, running: false, weapon: 24)
+        }
+        try wait(4, until: {
+            guard let peer = observer.players[targetID] else { return false }
+            return peer.occupancy == .onFoot && abs(peer.position.x - 1512) < 0.02 && abs(peer.position.y + 1718) < 0.02
+        })
+    }
     try require(presence.last?["count"]as?Int==2,"Full-server roster lost the local or observer player")
     try require((presence.last?["names"]as?[String])?.filter{$0==nickname}.count==1,"Local roster member duplicated")
     phase="stream_far";multiplayer.sendChat("/qa_far")

@@ -170,7 +170,7 @@ class Pedestrians {
  }
  forget(owner){this.interest.delete(owner);}
  get(target){if(typeof target!=='string'||!/^p(?:0|[1-9]\d{0,4})$/.test(target))return null;return this.actors.get(Number(target.slice(1)))||null;}
- damage(target,amount,{weapon=0,from,now,piece=3}={}){
+ damage(target,amount,{weapon=0,from,now,piece=3,melee=false}={}){
   const actor=this.get(target);
   if(!actor||actor.health<=0||!Number.isFinite(amount)||amount<=0||amount>1000||!validPoint(from)||!Number.isFinite(now)||
      !Number.isInteger(piece)||piece<3||piece>9)return false;
@@ -179,6 +179,14 @@ class Pedestrians {
   actor.hitPiece=piece;actor.hitFromWire=Math.atan2(from[1]-actor.position[1],from[0]-actor.position[0]);
   if(actor.health===0){actor.flags|=9;actor.deadAt=now;actor.speed=0;actor.desiredSpeed=0;actor.goal=actor.position.slice(0,2);}
   else{this.#flee(actor,from,now);}
+  if(melee){
+   for(const witness of this.actors.values()){
+    if(witness===actor||witness.health<=0||(witness.flags&1))continue;
+    const [x,y,z]=witness.position,[victimX,victimY]=actor.position;
+    if(Math.abs(z-from[2])>3||Math.hypot(x-victimX,y-victimY)>12)continue;
+    if(this.clear(witness.position,actor.position))this.#flee(witness,from,now);
+   }
+  }
   return true;
  }
  flee(actor,from,now){

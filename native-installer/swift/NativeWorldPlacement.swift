@@ -161,6 +161,35 @@ enum NativeWorldPlacement {
         !text.isEmpty && text.utf8.count <= 23 && text.unicodeScalars.allSatisfy(nameCharacters.contains)
     }
 
+    /// Look up the outer draw distance for compatible pickup models in original IDE records.
+    static func pickupDrawDistances(_ data: Data, path: String,
+                                    identify: (Int, String, String) -> Int?) throws -> [Int: Float] {
+        var result: [Int: Float] = [:]
+        try records(data, path: path, supported: ["weap", "objs"]) { section, fields, line in
+            guard fields.count >= 3, let sourceID = Int(fields[0]),
+                  let id = identify(sourceID, fields[1].lowercased(), fields[2].lowercased()) else { return }
+            let error = invalid("Invalid pickup draw distance in \(path) line \(line).")
+            let distanceFields: ArraySlice<String>
+            if section == "weap" {
+                guard (6...7).contains(fields.count), Int32(fields[4]) != nil else { throw error }
+                distanceFields = fields[5...5]
+            } else if fields.count == 5 {
+                distanceFields = fields[3...3]
+            } else {
+                guard fields.count >= 6, let count = Int(fields[3]), (1...3).contains(count),
+                      fields.count == 5 + count else { throw error }
+                distanceFields = fields[4..<(4 + count)]
+            }
+            let values = try distanceFields.map { field -> Float in
+                guard let value = Float(field), value.isFinite, value > 0, value <= 10_000 else { throw error }
+                return value
+            }
+            guard result[id] == nil, let distance = values.max() else { throw error }
+            result[id] = distance
+        }
+        return result
+    }
+
     static func readDefinitions(_ data: Data, path: String, into definitions: inout [Int: Definition], parents: inout [String: String]) throws {
         try records(data, path: path, supported: ["objs", "tobj", "anim", "txdp"]) { section, fields, number in
             let error = invalid("Invalid \(section) definition in \(path) line \(number).")

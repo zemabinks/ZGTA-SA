@@ -188,7 +188,8 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
         finishRoomUpdateButton.isHidden = true
         let root = NativeResourceStore.shared.root
         DispatchQueue.global(qos: .utility).async {
-            let available = NativeISOGeographicSection.hasOlderInstalledCharacterCatalog(in: root)
+            let pendingStockObjects = (try? NativeSAMPInstalledAddOn.RetailStock().requestedIDs())?.isEmpty == false
+            let available = pendingStockObjects || NativeISOGeographicSection.hasOlderInstalledCharacterCatalog(in: root)
             let sounds = NativeISOGeographicSection.hasOlderInstalledEngineSounds(in: root)
             let rooms = NativeISOGeographicSection.hasStagedRoomUpdates(in: root)
             DispatchQueue.main.async { [weak self] in

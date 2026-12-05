@@ -220,6 +220,15 @@ final class PresentationClock {
             let dark=draw(lampHost,"car",bound,51+Double(index))
             try check(!lens(dark,3).emissive && !lens(dark,6).emissive,"server OFF did not override owner \(index)")
             lampHost.remoteVehicles[0].legacyLights=true
+            lampHost.remoteVehicles[0].legacyAlarm=true
+            let alarmBase=64+Double(index)*1.024
+            let alarmDark=draw(lampHost,"car",bound,alarmBase+0.1)
+            try check(!lens(alarmDark,3).emissive && !lens(alarmDark,6).emissive,"alarm OFF phase did not override owner \(index)")
+            let alarmBright=draw(lampHost,"car",bound,alarmBase+0.3)
+            try check(lens(alarmBright,3).emissive && lens(alarmBright,6).emissive,"alarm ON phase did not reach owner \(index)")
+            lampHost.remoteVehicles[0].legacyAlarm=nil
+            let alarmReleased=draw(lampHost,"car",bound,alarmBase+0.4)
+            try check(lens(alarmReleased,3).emissive && lens(alarmReleased,6).emissive,"alarm release lost normal lamp command for owner \(index)")
         }
         let limits:[(closed:Double,open:Double,axis:Int)]=(0..<6).map { (index:Int) in
             (closed:Double(index)*0.01,open:Double(index+1)*0.3,axis:index%3)

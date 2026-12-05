@@ -21,12 +21,13 @@ def extract(marker,source=vc):
     while depth:
         depth += (source[end]=='{')-(source[end]=='}');end += 1
     return source[start:end].replace('private ','').replace('@objc ','')
-methods='\n'.join(extract(x) for x in ['private var sessionPlayable:', 'private var canNavigateMenus:','private var acceptsHeldInput:','private var bindingContext:','private func performBinding(','private func updateRadioControl(','private func cycleWeapon(','private func sendWeaponSelection(','@objc private func jump()','override func pressesBegan(','override func pressesEnded('])
+methods='\n'.join(extract(x) for x in ['private var sessionPlayable:', 'private var canNavigateMenus:','private var acceptsHeldInput:','private var bindingMode:','private var bindingContext:','private func performBinding(','private func updateRadioControl(','private func cycleWeapon(','private func sendWeaponSelection(','@objc private func jump()','override func pressesBegan(','override func pressesEnded('])
 attack_start=vc.index('        if NativeGameBindings.shouldRequestAttack(')
 attack_end=vc.index('\n',vc.index('        lastAttackButton = gamepadAttacking',attack_start))
 attack_block=vc[attack_start:attack_end]
 raw_trigger=next(line.strip() for line in vc.splitlines() if line.strip().startswith('renderer?.weaponTriggerHeld = canFight'))
-touch_held=next(line.strip() for line in vc.splitlines() if line.strip().startswith('if acceptsInput && firePressed &&'))
+touch_start=vc.index('        if acceptsInput && firePressed &&')
+touch_held=vc[touch_start:vc.index('\n        if stick.value',touch_start)]
 attack_methods='''
     func pollAttack(_ held:Bool) {
         let gamepadAttacking=held,canFight=true,firePressed=false
@@ -54,9 +55,10 @@ class PauseHarness:FakeResponder {
 '''+extract('override func pressesBegan(',pause)+'\n'+extract('override func pressesEnded(',pause)+'\n}\n'
 assert 'escapeHandoff=' not in extract('override func viewDidAppear(',pause),'modal appearance must never reseed copied key state'
 pad_lines='\n'.join(next(line.strip() for line in vc.splitlines() if line.strip().startswith(name+' = pad.')) for name in ['gamepadRunning','gamepadHop','gamepadJumping'])
-start=vc.index('        renderer?.vehicleHandbrake = acceptsInput')
+start=vc.index('        let handbrakeInput = ')
 brake=vc[start:vc.index('\n        renderer?.vehicleControllerInput',start)].strip()
-hop=next(line.strip() for line in vc.splitlines() if line.strip().startswith('renderer?.vehicleHop = acceptsInput'))
+start=vc.index('        let hopInput = ')
+hop=vc[start:vc.index('\n        if NativeGameBindings.shouldRequestAttack',start)].strip()
 bicycle='''
 struct PadButton {var isPressed:Bool=false}
 struct ActualPad {var buttonA=PadButton(),buttonX=PadButton()}
@@ -81,18 +83,20 @@ class FakeResponder {
     func pressesEnded(_ presses:Set<UIPress>,with event:UIPressesEvent?) {}
 }
 class FakeWeapons {let usesClientOwnedInventory=false;var synchronized=true;var selected=0;var weapons=[Row(id:0),Row(id:22),Row(id:25)];func cycleOriginalWeapon(_ direction:Int)->Int?{preconditionFailure("Original branch in strict self-host binding carrier")}}
-class FakeNetwork {var isReady=true,originalInputBlocked=false;var originalFatal:Int?;var inventoryConnection:String?="one";var resyncs=0,health=100;var passive=false;func requestInventoryResync(){resyncs += 1}}
+class FakeNetwork {var isReady=true,originalInputBlocked=false;var originalFatal:Int?;var inventoryConnection:String?="one";var resyncs=0,health=100;var passive=false;var legacy: Bool?;func requestInventoryResync(){resyncs += 1}}
 class FakeGameplay {
     var state:[String:Any]=[:]
     var requests:[(String,[String:Any],(Bool?)->Void)]=[]
     func perform(_ action:String,payload:[String:Any],completion:@escaping(Bool?)->Void){requests.append((action,payload,completion))}
 }
 class FakeRenderer {
+    var isPassenger = false
     var installedGameplayFrameCompleted=true
     var originalCoughing=false
     var vehicleKind="car",isClimbing=false,swimming=false,isChuting=false,wearingJetpack=false,hasLandingGear=false,hasJetNozzle=false,vehicleLights=false
     var cancels=0,cameras=0,jumps=0,alternates=0
     var canNativeFootMeleeTarget=false,alternateAvailable=false
+    var canNativeFootMeleeGuard: Bool { canNativeFootMeleeTarget }
     var hasNativeFootWeaponTiming=false,hasNativeFootMeleeTiming=false,weaponTriggerHeld=false
     var hasVehicleWorkingControls=false,vehicleWorkingIsTow=false,canUnhitchVehicle=false,unhitches=0
     func releaseVehicleCoupling(secondOnly:Bool=false){unhitches+=1}
@@ -107,7 +111,10 @@ class FakeButton {var isHidden=false;var accessibilityLabel:String?,accessibilit
 class FakeRadio {var canSelectStation=true;var stationName="radio",previousCount=0;func previous(){previousCount += 1}}
 class FakeStatus {var text=""}
 class FakeView {var window:Int?=1}
+struct FakeOfflineRecovery {var arrestPending=false}
 class Harness:FakeResponder {
+    let offlineDeathRecovery=FakeOfflineRecovery()
+    var canUseDriverDriveBy = false
  var legacyMeleeAlternateUntil:Double=0
     enum InstalledWorld { case offline, multiplayer }
     var installedWorld:InstalledWorld?, installedWorldReady=false, waitingForInstalledPlay=false, installedServerPlaced=false
@@ -123,6 +130,7 @@ class Harness:FakeResponder {
     let weapons=FakeWeapons(),network=FakeNetwork(),gameplay=FakeGameplay(),radio=FakeRadio(),radioButton=FakeButton(),weaponCycle=NativeWeaponCycleQueue()
     var events:[String]=[]
     func toggleCrouch(){events.append("crouch/dive")};func toggleVehicle(){events.append("enter/drop")}
+    func enterAsPassenger(){events.append("enterPassenger")}
     func reload(){events.append("reload")};func performNearbyMissionAction(){events.append("action")};func openGameplay(){events.append("jobs")}
     func openChat(){events.append("chat")};func openMap(){events.append("map")};func openAnimations(){events.append("animations")}
     func toggleGear(){events.append("gear")};func nextRadioStation(){events.append("radioNext")};func openPause(){events.append("pause")};func attack(){events.append("attack")}
@@ -186,6 +194,20 @@ let stale=h.gameplay.requests.removeFirst();h.network.inventoryConnection="two";
 check(h.gameplay.requests.isEmpty && !h.weaponCycle.busy,"late completion from old connection discarded")
 h.currentVehicle=1;h.renderer?.vehicleKind="plane";h.renderer?.hasLandingGear=true
 check(h.bindingContext.aircraft && h.bindingContext.landingGear,"actual renderer context enters aircraft")
+h.renderer?.isPassenger=true;h.renderer?.hasJetNozzle=true
+let rider=h.bindingContext
+check(rider.passenger && !rider.controlsVehicle && !rider.landingGear && !rider.nozzle,"Aircraft passenger acquired pilot controls")
+check(NativeGameBindings.keyAction(K.l.rawValue,context:rider)==nil && NativeGameBindings.keyAction(K.two.rawValue,context:rider)==nil,"Passenger keyboard exposed lights or gear")
+h.performBinding(.lights)
+check(h.renderer?.vehicleLights==false && NativeGameBindings.keyAction(K.f.rawValue,context:rider) == .enter && NativeGameBindings.keyAction(K.v.rawValue,context:rider) == .camera,"Passenger lost exit or camera, or toggled driver lights")
+h.renderer?.isPassenger=false
+h.currentVehicle=nil;h.network.legacy=true
+let waiting=h.bindingContext
+var passengerPad=NativeGameBindings.Pad();passengerPad.down=true
+check(NativeGameBindings.keyAction(K.g.rawValue,context:waiting) == .enterPassenger && NativeGameBindings.padActions(passengerPad,previous:.init(),context:waiting) == [.enterPassenger],"Stock passenger entry from keyboard and gamepad")
+h.performBinding(.enterPassenger);check(h.events.last=="enterPassenger","Stock passenger intent lost at dispatch")
+h.network.legacy=nil
+check(NativeGameBindings.keyAction(K.g.rawValue,context:h.bindingContext) == .animations,"Hosted G binding changed")
 h.currentVehicle=nil;h.renderer?.isClimbing=true
 check(h.bindingContext.mode == .climb,"actual renderer context prioritizes climb")
 print("PASS: actual extracted VC dispatch/context/equip integration; total \(checks) checks")
@@ -193,6 +215,8 @@ let bike=NativeGameBindings.Context(mode:.vehicle("bicycle"))
 var pedalA=ActualPad();pedalA.buttonA.isPressed=true
 var brakeX=ActualPad();brakeX.buttonX.isPressed=true
 let bikeA=actualBicycle(pedalA,context:bike),bikeX=actualBicycle(brakeX,context:bike)
+let bikePassenger=NativeGameBindings.Context(mode:.vehicle("bicycle"),passenger:true)
+check(!actualBicycle(pedalA,context:bikePassenger).0 && !actualBicycle(brakeX,context:bikePassenger).1,"Passenger acquired bicycle hop or handbrake")
 check(bikeA.0 && !bikeA.1 && !bikeA.2,"actual A/Cross charges hop without brake or duplicate generic sprint/pedal")
 check(!bikeX.0 && bikeX.1,"actual X/Square brakes without charging bunny hop")
 let blocked=actualBicycle(pedalA,context:bike,acceptsInput:false)

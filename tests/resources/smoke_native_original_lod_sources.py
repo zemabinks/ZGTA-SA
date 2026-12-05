@@ -25,6 +25,7 @@ def main():
     parser.add_argument('--simulator', metavar='UDID', help='Compile for iOS and run on this booted Simulator')
     parser.add_argument('--checkpoint', type=Path, nargs=2, metavar=('INDEX', 'PAYLOAD'),
                         help='Also verify a previously installed original animated LOD pack')
+    parser.add_argument('--texture-pack', type=Path, help='An authored ZIP overriding original lodjetty_sfx material textures')
     args = parser.parse_args()
     inputs = [p.resolve(strict=True) for p in [args.iso, args.archive, *(args.checkpoint or [])]]
     output = ROOT / 'local-only/research/original-lod-sources'
@@ -35,6 +36,9 @@ def main():
     sdk_flags = []
     launch = []
     environment = os.environ.copy()
+    if args.texture_pack:
+        key = 'SIMCTL_CHILD_ZGTA_TEST_LOD_TEXTURE_PACK' if args.simulator else 'ZGTA_TEST_LOD_TEXTURE_PACK'
+        environment[key] = str(args.texture_pack.resolve(strict=True))
     if args.simulator:
         launch = ['xcrun', 'simctl', 'spawn', args.simulator]
         arch = platform.machine()
@@ -49,6 +53,7 @@ def main():
                         '-num-threads', '1', '-module-cache-path', str(ROOT / 'local-only/research/iso-model-install/modules'),
                         '-D', 'ZGTA_ISO_SECTION', '-D', 'ZGTA_ISO_PHYSICS', '-I', 'native-installer/include',
                         '-I', 'native-physics/include', *sources, 'ios/App/NativeInstalledWorldGeometry.swift',
+                        'ios/App/NativePersonalModLibrary.swift', 'ios/App/NativeModZIP.swift',
                         'tests/resources/smoke_native_original_lod_sources.swift', *links, '-o', binary],
                        cwd=ROOT, check=True)
         subprocess.run([*launch, binary, *inputs[:2], temporary, *inputs[2:]], cwd=ROOT, env=environment, check=True)

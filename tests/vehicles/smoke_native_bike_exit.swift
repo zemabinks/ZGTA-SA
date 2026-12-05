@@ -2,7 +2,7 @@ import Foundation
 import simd
 final class ExitOwner {func setOwnedVehicle(_ id:String?){};func reset(){}}
 final class ExitCollision {func height(x:Float,y:Float,near:Float,maxDrop:Float=1000)->Float?{0}}
-final class ExitPlayback {enum State{case stood,seated};var state=State.seated;var chosen:SIMD3<Float>?;var inside:Bool{state == .seated};func beside(side:Int,model:simd_float4x4)->SIMD3<Float>?{chosen}}
+final class ExitPlayback {enum State{case stood,seated};var state=State.seated;var chosen:SIMD3<Float>?;var crawlLanding:SIMD3<Float>?;var inside:Bool{state == .seated};func beside(side:Int,model:simd_float4x4)->SIMD3<Float>?{chosen}}
 struct ExitFeet {var position:SIMD3<Float>;var heading:Float}
 final class ExitCamera {var trace:((SIMD3<Float>,SIMD3<Float>,Float)->Float?)?;var resumedHeading:Float?;func resumeFoot(from:Int?,fallbackHeading:Float,fallbackPitch:Float)->SIMD2<Float>{SIMD2(resumedHeading ?? fallbackHeading,fallbackPitch)}}
 final class ExitPedestrian {func perform(_ clip:String,duration:Double){}}
@@ -15,12 +15,17 @@ struct ExitVehicle {
  var health=1000,damage=""
 }
 final class BikeExitRenderer {
+ var installedOffline = false
+ var entryFlightKit:[Float]?
  let groundVehicle:NativeGroundVehicle?,character:NativeCharacterController?
  let ownCameraVisibility=ExitOwner(),vehicleCoupling:ExitOwner?=ExitOwner(),gameCamera=ExitCamera(),pedestrian=ExitPedestrian()
  var ownRiderAnimation:Int?=1,vehicleHorn=true,vehicleSiren=true,vehicleHop=true
  var steeringInput:Float=0.8,vehicleWorkingControl:Float=1
  var ownRiderPlayback:ExitPlayback?=ExitPlayback(),ownRiderFeet:ExitFeet?
+ func supportedCrawlLanding(_ feet:SIMD3<Float>)->SIMD3<Float>?{feet}
  var ownRiderSide = -1
+ var checkedDoorLanding: SIMD3<Float>?
+ var ownRiderExitSide: Int { ownRiderSide }
  var passengerSeat:Int?,passengerFrame:Int?,passengerAccumulator=0.0
  var isPassenger:Bool{passengerSeat != nil}
  var pendingExitPlacement:(()->Void)?,vehicleExitSerial:UInt64=0
@@ -52,7 +57,8 @@ final class BikeExitRenderer {
  var legacyVehicleQuaternion:SIMD4<Float>?{nil}
  var direction:Float{driving ? heading:actorHeading};var vehicleNose:Float{vehiclePitch};var vehicleRoll:Float{vehicleFallbackRoll}
  func prepareFootAnimation(){}
- func resolveVehicleExit(wanted:SIMD3<Float>?)->NativeVehicleExitPlanner.Placement{.ready(wanted)}
+ func finishInstalledVehicleExit()->Bool{false}
+ func resolveVehicleExit(wanted:SIMD3<Float>?,animatedExit:Bool=false)->NativeVehicleExitPlanner.Placement{.ready(wanted)}
  func deferVehicleExit(_ retry:@escaping()->Void){pendingExitPlacement=retry}
  func cancelGameplayInput(){cancelled=true;footAnimator?.cancelInput();footAnimator?.cancelMeleeInput()}
  init(root:URL,model:String,library:NativeSkeletalAnimationLibrary,profile:NativeFootWeaponAnimation)throws {
@@ -71,9 +77,14 @@ final class BikeExitRenderer {
 final class ExitNetwork {
  struct Packet {let feet:SIMD3<Float>,parked:SIMD3<Float>,heading:Float,pitch:Float,roll:Float;let health:Int,damage:String,work:Int?;let footHeading:Float?;let legacyRotation:SIMD4<Float>?}
  var packets:[Packet]=[]
+ var legacyExitNotifications=0
  var passengerPackets:[SIMD3<Float>]=[]
- func sendPassengerExit(_ feet:SIMD3<Float>,heading:Float){passengerPackets.append(feet)}
- func sendExit(_ feet:SIMD3<Float>,parked:SIMD3<Float>,heading:Float,pitch:Float,roll:Float,vehicle:ExitVehicle,vehicleHealth:Int,vehicleDamage:String,vehicleWork:Int?,footHeading:Float?=nil,legacyRotation:SIMD4<Float>?=nil){
+ func sendPassengerExit(_ feet:SIMD3<Float>,heading:Float,notifyLegacyExit:Bool=true){
+  if notifyLegacyExit{legacyExitNotifications+=1}
+  passengerPackets.append(feet)
+ }
+ func sendExit(_ feet:SIMD3<Float>,parked:SIMD3<Float>,heading:Float,pitch:Float,roll:Float,vehicle:ExitVehicle,vehicleHealth:Int,vehicleDamage:String,vehicleWork:Int?,footHeading:Float?=nil,legacyRotation:SIMD4<Float>?=nil,notifyLegacyExit:Bool=true){
+  if notifyLegacyExit{legacyExitNotifications+=1}
   packets.append(.init(feet:feet,parked:parked,heading:heading,pitch:pitch,roll:roll,health:vehicleHealth,damage:vehicleDamage,work:vehicleWork,footHeading:footHeading,legacyRotation:legacyRotation))
  }
 }
@@ -87,6 +98,7 @@ final class BikeExitController {
  let network=ExitNetwork(),vehicleButton=ExitButton(),gameHUD=ExitHUD(),radio=ExitRadio()
  var installedWorld:InstalledWorld?
  var offlineVehicles:[ExitVehicle]=[]
+ var relocatedOfflineVehicles:[String:ExitVehicle]=[:]
  var registeredCars:[ExitVehicle] { offlineVehicles }
  var drivingControls=true
  func setDrivingControls(_ on:Bool){drivingControls=on}
@@ -121,6 +133,7 @@ for model in ["522","481"]{for force in [0.0,100,2500]{for velocity:SIMD3<Double
  }else{check(app.footAnimator!.dead && app.footAnimator!.reportedDown==0,"Fatal ejection retained live knock")}
  check(!controller.drivingControls && controller.gameHUD.hidden && controller.radio.stops==1,"Forced exit left vehicle HUD/input/audio active")
  check(controller.network.packets.count==1 && controller.network.packets[0].feet==feet && controller.network.packets[0].parked==parked,"Exit did not publish actual parked/foot snapshots once")
+ check(controller.network.legacyExitNotifications==0,"Falling off a bike sent a voluntary exit")
  check(app.groundVehicle!.otherVehicle("bike") != nil && !app.groundVehicle!.active,"Ejection lost the parked physical bike")
  let otherBody=app.groundVehicle!.otherColliders.first.flatMap{app.groundVehicle!.world.colliderInfo($0)?.body}!
  let otherState=app.groundVehicle!.world.bodyState(otherBody)!
@@ -162,6 +175,7 @@ for model in ["420","522","481","430","519","487"]{for wasAlive in [true,false]{
  check(losses==(wasAlive ? [0]:[]),"Completed wreck duplicated an existing death")
  check(app.footDeathKind==(wasAlive ? "koFront":"koSpinL"),"Wreck overwrote an already accepted death cause")
  check(controller.currentVehicle==nil && controller.network.packets.count==1 && !controller.drivingControls,"Wreck retained vehicle transport/control ownership")
+ check(controller.network.legacyExitNotifications==0,"Wreck sent a voluntary exit")
  check(controller.network.packets[0].health==0,"Wreck exit published a healthy hull")
  app.dispatch();controller.wreck()
  check(losses.count<=1 && controller.network.packets.count==1,"Repeated wreck replayed death/exit")
@@ -182,6 +196,7 @@ for model in ["522","481","468"] {
  check(!app.driving && app.health==100 && losses.isEmpty,"Water exit killed a live occupant")
  check(app.camera==feet && app.characterActive && !app.footAnimator!.dead,"Water exit did not release to native foot/swim owner")
  check(controller.currentVehicle==nil && !controller.drivingControls && controller.network.packets.count==1,"Water exit retained vehicle/controller ownership")
+ check(controller.network.legacyExitNotifications==0,"Water ejection sent a voluntary exit")
  app.dispatch();controller.waterExit();check(controller.network.packets.count==1 && losses.isEmpty,"Water exit repeated death/transport")
 }
 print("PASS lost-water forced handoff: \(checks) combined checks; bike/BMX/Sanchez release without manufactured damage")
@@ -211,11 +226,19 @@ for model in ["420","522","481"] {
  let body=app.groundVehicle!.chassisColliders.first.flatMap{world.colliderInfo($0)?.body}!
  let state=world.bodyState(body)!,q=simd_quatf(angle:0.91,axis:simd_normalize(SIMD3<Float>(0.3,0.8,-0.4)))
  world.setBodyState(.init(position:state.position,rotation:q,linearVelocity:state.linearVelocity,angularVelocity:state.angularVelocity),for:body)
- let expected=SIMD4(q.real,q.imag.x,-q.imag.z,q.imag.y)
- check(app.legacyVehicleQuaternion.map{simd_distance($0,expected)<0.000002} == true,"Actual live quaternion source lost pitch/roll or axis mapping")
+ func matchesChassis(_ wire:SIMD4<Float>)->Bool {
+  // The wire quaternion maps world to local in GTA axes. Apply its inverse
+  // to each body axis and compare with the actual Rapier chassis rotation.
+  let localToWorld=simd_quatf(ix:wire.y,iy:wire.z,iz:wire.w,r:wire.x).inverse
+  return [SIMD3<Float>(1,0,0),SIMD3(0,1,0),SIMD3(0,0,1)].allSatisfy{axis in
+   let expected=SwiftRapierWorld.rapierToGTA(q.act(axis))
+   return simd_distance(localToWorld.act(SwiftRapierWorld.rapierToGTA(axis)),expected)<0.000002
+  }
+ }
+ check(app.legacyVehicleQuaternion.map(matchesChassis) == true,"Actual live quaternion source lost pitch/roll or axis mapping")
  controller.leave(nil)
  check(app.legacyVehicleQuaternion==nil,"Exit retained an active legacy vehicle rotation")
- check(controller.network.packets.count==1 && controller.network.packets[0].legacyRotation.map{simd_distance($0,expected)<0.000002} == true,"Exit failed to capture full quaternion before chassis reset")
+ check(controller.network.packets.count==1 && controller.network.packets[0].legacyRotation.map(matchesChassis) == true,"Exit failed to capture full quaternion before chassis reset")
 }
 print("PASS capture-before-reset: \(checks) combined checks; actual live Rapier rotation and explicit packet spy")
 

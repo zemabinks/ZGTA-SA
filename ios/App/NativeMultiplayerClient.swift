@@ -42,7 +42,11 @@ struct NativeVehicleSeatSession {
     struct Entry:Equatable {let seat:Seat;let request:Int}
     struct Acknowledgement {let seat:Seat;let accepted:Bool;let revoked:Bool}
     private(set) var pending:Entry?
-    private(set) var passenger:Seat?
+    private(set) var passenger:Seat? {
+        didSet { if oldValue != passenger { awaitingLegacyBoarding = false } }
+    }
+    private(set) var awaitingLegacyBoarding = false
+    mutating func finishLegacyBoarding() { awaitingLegacyBoarding = false }
     private var issued=0
     static func validID(_ id:String)->Bool{!id.isEmpty && id.utf8.count<=128 && !id.unicodeScalars.contains{CharacterSet.controlCharacters.contains($0)}}
     mutating func request(vehicle:String,seat:Int)->Entry? {
@@ -66,12 +70,18 @@ struct NativeVehicleSeatSession {
         return nil
     }
     mutating func cancel()->Entry?{let old=pending;pending=nil;return old}
-    mutating func setLegacyPassenger(vehicle: String, seat: Int) -> Bool {
+    mutating func setLegacyPassenger(vehicle: String, seat: Int, playerInitiated: Bool = false) -> Bool {
         guard Self.validID(vehicle), (1...15).contains(seat) else { return false }
         let assignment = Seat(vehicle: vehicle, index: seat)
-        guard passenger != assignment else { return false }
+        guard passenger != assignment else {
+            // A server placement can complete an entry already in progress.
+            guard !playerInitiated, awaitingLegacyBoarding else { return false }
+            finishLegacyBoarding()
+            return true
+        }
         pending = nil
         passenger = assignment
+        awaitingLegacyBoarding = playerInitiated
         return true
     }
     mutating func leavePassenger()->Seat?{let old=passenger;passenger=nil;return old}
@@ -127,6 +137,7 @@ struct RemotePlayer {
     var weaponSkills: [UInt16] = []
     var legacyFightingStyle:UInt8=4
     var legacyMeleeKeys:UInt16?
+    var legacyStream: (receivedAt: Double, firing: Bool)?
     var legacyDriveBy = false
     var legacyCuffed = false
     var legacyVehicleKeys:UInt16 = 0
@@ -139,6 +150,7 @@ struct RemotePlayer {
     /// Stock in-car sync sends the driver's stick position, not a measured wheel angle.
     var legacySteering: (start:Float,target:Float,changedAt:Double)?
     var legacyEngine: Bool?
+    var legacyAlarm: Bool?
     var legacySirenInstalled = false
     var legacyAirClip: String?
     var legacyFootSupport: (id:UInt16,offset:SIMD3<Float>)?
@@ -158,6 +170,7 @@ struct RemoteVehicle {
     var damage = ""
     /// Explicit stock-server overrides; absent states retain native behavior.
     var legacyLights: Bool?
+    var legacyAlarm: Bool?
     var legacyEngine: Bool?
     var legacySiren: (value: Bool, revision: UInt64)?
     var legacySirenInstalled = false
@@ -437,6 +450,7 @@ final class NativeMultiplayerClient {
     var onAmbientPedestrianEvent:((NativeAmbientPedestrianProtocol.Event,Double,Double)->Void)?
     var onAmbientTrafficConfiguration:((Double,String?)->Void)?
     var onAmbientTrafficEvent:((NativeAmbientTrafficProtocol.Event,Double,Double)->Void)?
+    var onHostedScenery: ((String?) -> Void)?
     private var ambientBinaryEnabled=false
     private var selfhostTrafficEnabled=false
     private var supportsTrafficDoorCancellation=false
@@ -534,11 +548,13 @@ final class NativeMultiplayerClient {
     var onVehicleCondition:((String,Float?,String?)->Void)?
     var onVehicleRemoved: ((String) -> Void)?
     var onEnter: ((String, Bool) -> Void)?
+    private(set) var serverPlacingLegacyDriver = false
     var onPassengerEnter:((String,Int,Bool)->Void)?
     private var vehicleSeats=NativeVehicleSeatSession()
     var pendingVehicleEntry:NativeVehicleSeatSession.Entry?{vehicleSeats.pending}
     var passengerSeat:NativeVehicleSeatSession.Seat?{vehicleSeats.passenger}
     var onTeleport: ((SIMD3<Float>, Float?) -> Void)?
+    var onGroundTeleport: ((SIMD3<Float>, Float?) -> Void)?
     var onEnvironment: ((Int?, Double?, Double?) -> Void)?
     var onInventory: (([String: Any]) -> Void)?
     var onProjectiles: (([[String: Any]]) -> Void)?
@@ -635,7 +651,12 @@ final class NativeMultiplayerClient {
             case "roster":
                 if let names=message["players"]as?[String:String]{self.legacyHasRoster=true;self.legacyRoster=names;self.onPresence?(names.count,names.keys.sorted().compactMap{names[$0]})}
             case "chat":if let line=message["text"]as?String{self.chatMessages.append(line);self.chatMessages=Array(self.chatMessages.suffix(50));self.onChat?(self.chatMessages)}
-            case "position":if let p=message["point"]as?SIMD3<Float>{self.onTeleport?(p,message["heading"]as?Float)}
+            case "position":
+                if let point = message["point"] as? SIMD3<Float> {
+                    self.vehicleSeats.clearOccupancy()
+                    let place = message["findGround"] as? Bool == true ? self.onGroundTeleport ?? self.onTeleport : self.onTeleport
+                    place?(point, message["heading"] as? Float)
+                }
             case "vehicleCondition":
                 if let id = message["id"] as? String {
                     self.onVehicleCondition?(id,(message["health"] as? NSNumber)?.floatValue,message["damage"] as? String)
@@ -648,6 +669,8 @@ final class NativeMultiplayerClient {
                    self.isReady, self.vehicles[id] != nil {
                     if seat == 0 {
                         self.vehicleSeats.clearOccupancy()
+                        self.serverPlacingLegacyDriver = true
+                        defer { self.serverPlacingLegacyDriver = false }
                         self.onEnter?(id, true)
                     } else if self.vehicleSeats.setLegacyPassenger(vehicle: id, seat: seat) {
                         self.onPassengerEnter?(id, seat, true)
@@ -690,7 +713,7 @@ final class NativeMultiplayerClient {
             }
             parts.scheme=server.url.scheme=="https" ? "wss":"ws"
             guard let value=parts.url else { failTransport(generation:generation,reason:"INVALID MULTIPLAYER ADDRESS");return }
-            url=value;hello=["t":"hi","nativeInventory":true,"inventoryAck":1,"healthAck":1,"couplingAck":1,"positionAck":1,"npcProtocol":38,"trafficProtocol":38,"driverRecovery":1,"ordinaryShots":1]
+            url=value;hello=["t":"hi","nativeInventory":true,"inventoryAck":1,"healthAck":1,"couplingAck":1,"positionAck":1,"npcProtocol":38,"trafficProtocol":38,"driverRecovery":1,"ordinaryShots":1,"sceneryVersion":1]
         case .originalWorld(let build,let deviceID):
             do {
                 let originalURL=try NativeOriginalWorldProtocol.liveURL(deviceID:deviceID)
@@ -943,7 +966,7 @@ final class NativeMultiplayerClient {
             // Legacy boarding starts locally after the notification is queued.
             // Actual seat publication comes from passenger sync, not an ACK.
             guard queued, isReady, vehicles[vehicle.id] != nil,
-                  vehicleSeats.setLegacyPassenger(vehicle: vehicle.id, seat: seat) else { return false }
+                  vehicleSeats.setLegacyPassenger(vehicle: vehicle.id, seat: seat, playerInitiated: true) else { return false }
             onPassengerEnter?(vehicle.id, seat, true)
             return true
         }
@@ -962,11 +985,27 @@ final class NativeMultiplayerClient {
         guard isReady, legacy == nil, !usesOriginalWorldProtocol, NativeVehicleSeatSession.validID(id) else { return }
         send(["t":"exit","v":id,"seat":0])
     }
+    var serverPlacedLegacyPassenger: Bool {
+        legacy != nil && vehicleSeats.passenger != nil && !vehicleSeats.awaitingLegacyBoarding
+    }
+
     func sendPassengerPosition(_ position:SIMD3<Float>,heading:Float,action:Int,velocity:SIMD3<Float>,paused:Bool,
-                               weapon:Int=0,keys:UInt16=0,axes:SIMD2<Int16> = .zero,driveBy:Bool=false){
+                               weapon:Int=0,keys:UInt16=0,axes:SIMD2<Int16> = .zero,driveBy:Bool=false,
+                               boardingFeet:SIMD3<Float>?=nil, boardingHeading: Float? = nil){
         guard isReady,let seat=vehicleSeats.passenger,(0...46).contains(weapon),
               (-128...128).contains(axes.x),(-128...128).contains(axes.y),
               [position.x,position.y,position.z,heading,velocity.x,velocity.y,velocity.z].allSatisfy(\.isFinite)else{return}
+        if legacy != nil, vehicleSeats.awaitingLegacyBoarding {
+            // open.mp accepts the entry notification only while the player is on foot.
+            // Keep normal updates flowing until the original boarding clip reaches the seat.
+            if let feet = boardingFeet {
+                let facing = boardingHeading ?? heading
+                guard feet.x.isFinite, feet.y.isFinite, feet.z.isFinite, facing.isFinite else { return }
+                sendPosition(feet, heading: facing, moving: false, running: false, weapon: weapon, paused: paused)
+                return
+            }
+            vehicleSeats.finishLegacyBoarding()
+        }
         var packet:[String:Any]=["t":"me","walking":true,"driving":false,"skin":localSkin,
             "riding":seat.vehicle,"seat":seat.index,"x":position.x,"y":position.y,"z":position.z,"heading":-heading,
             "health":wireHealth,"armour":wireArmour,"weapon":weapon,"move":0,"air":false,"crouch":false,"act":action,
@@ -977,9 +1016,15 @@ final class NativeMultiplayerClient {
         }
         addPendingChat(to:&packet);send(packet)
     }
-    func sendPassengerExit(_ feet:SIMD3<Float>,heading:Float){
+    func beginLegacyVehicleExit(_ id: String) -> Bool {
+        guard isReady, let legacy else { return false }
+        return legacy.send(["t": "beginExit", "v": id])
+    }
+    func sendPassengerExit(_ feet:SIMD3<Float>,heading:Float,notifyLegacyExit:Bool=true){
         guard let seat=vehicleSeats.leavePassenger()else{return}
-        send(["t":"exit","v":seat.vehicle,"seat":seat.index])
+        var release: [String: Any] = ["t":"exit","v":seat.vehicle,"seat":seat.index]
+        if legacy != nil && !notifyLegacyExit { release["notify"] = false }
+        send(release)
         sendPosition(feet,heading:heading,moving:false,running:false)
     }
     private func receiveVehicleEntry(_ message:[String:Any]){
@@ -1249,7 +1294,7 @@ final class NativeMultiplayerClient {
 
     func sendExit(_ feet: SIMD3<Float>, parked position: SIMD3<Float>, heading: Float, pitch: Float, roll: Float,
                   vehicle: RemoteVehicle, vehicleHealth: Int,vehicleDamage: String = "",vehicleWork:Int?=nil,
-                  footHeading:Float?=nil,legacyRotation:SIMD4<Float>?=nil) {
+                  footHeading:Float?=nil,legacyRotation:SIMD4<Float>?=nil,notifyLegacyExit:Bool=true) {
         guard isReady else { return }
         // A completed exit can face away from the parked chassis. Keep that
         // actor pose independent of both the body and the resumed camera.
@@ -1266,6 +1311,7 @@ final class NativeMultiplayerClient {
         if let vehicleWork {parkedState["w"]=max(0,min(2500,vehicleWork))}
         if let legacy {
             var release:[String:Any]=["t":"exit","v":vehicle.id,"parked":parkedState,"life":wireHealth,"armour":wireArmour]
+            if !notifyLegacyExit { release["notify"] = false }
             if let q=legacyRotation{release["rotation"]=[q.x,q.y,q.z,q.w]}
             _=legacy.send(release)
             _=legacy.send(["t":"me","walking":true,"x":feet.x,"y":feet.y,"z":feet.z,"heading":-facing,"health":wireHealth,"armour":wireArmour,"deathReason":Int(legacyDeathReason),"deathKiller":Int(legacyDeathKiller)]);return
@@ -1679,6 +1725,8 @@ final class NativeMultiplayerClient {
                 ordinaryShotGroupsEnabled=NativeHealthPrediction.integer(message["ordinaryShots"])==1
                 announcedInventoryConnection=nonce;onInventoryConnection?(nonce)
             }
+            guard transportGeneration==generation,socket === task,inventoryConnection==nonce else{return}
+            if !usesOriginalWorldProtocol, legacy == nil { onHostedScenery?(message["sceneryID"] as? String) }
             guard transportGeneration==generation,socket === task,inventoryConnection==nonce else{return}
             if let time=(message["time"]as?NSNumber)?.doubleValue,time.isFinite {serverTimeOffsetMilliseconds=time-Date().timeIntervalSince1970*1000}
             selfhostTrafficEnabled=NativePlacementSession.integer(message["trafficProtocol"])==38

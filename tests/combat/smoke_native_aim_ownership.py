@@ -30,6 +30,8 @@ def main():
     if not old:renderer_methods+='\n'+method(r,'var canMaintainFootAim:')+'\n'+method(r,'private func cancelFootAimForTask()')
     renderer_methods+='\n'+method(r,'private func beginClimb(')
     gvc_methods='\n'.join(method(vc,m) for m in ['private var bindingContext:','private func setAiming(','@objc private func toggleAim()'])
+    if 'private var bindingMode:' in vc:
+        gvc_methods += '\n' + method(vc,'private var bindingMode:')
     if 'private func reconcileAimOwnership()' in vc:gvc_methods+='\n'+method(vc,'private func reconcileAimOwnership()')
     swim=block(r,'if !swimController.on && swimController.enters(depth) {')
     chute=block(r,'if !personalFlight.on,hasParachute,!state.grounded,personalFlight.dives(')

@@ -141,6 +141,7 @@ enum Failure:Error{case failed(String)}
         let audio=NativeRemoteGunAudio()
         let held=audio.hold(identity:"peer",weapon:38,at:muzzle)!
         try require(held.held && held.key=="minigun:peer","Per-player remote minigun identity")
+        try require(held.referenceDistance == 14 && held.maximumDistance == 260, "Minigun attenuation range")
         try require(audio.advance(delta:0.1).isEmpty,"Held loop expired before .2s")
         _=audio.hold(identity:"peer",weapon:38,at:V(2,3,4))
         try require(audio.advance(delta:0.1).isEmpty,"Marker refresh did not reset loop idle")
@@ -158,6 +159,21 @@ enum Failure:Error{case failed(String)}
             var stop:[NativeRemoteGunAudio.Event]=[]
             for _ in 0..<(fps/4){stop+=audio.advance(delta:1/Double(fps))}
             try require(stop.count==1 && stop[0].tail,"Loop expiry depended on display rate")
+        }
+        for (weapon, kind) in [(37, "flame"), (41, "spray"), (42, "foam")] {
+            let first = audio.hold(identity: "first", weapon: weapon, at: muzzle)!
+            let second = audio.hold(identity: "second", weapon: weapon, at: V(1, 2, 3))!
+            try require(first.key == kind + ":first" && second.key == kind + ":second", "Remote streams shared a holder")
+            try require(first.referenceDistance == 5 && first.maximumDistance == 80, "Remote stream attenuation range")
+            try require(audio.advance(delta: 0.1).isEmpty, "Remote stream expired before .2 seconds")
+            let refreshed = audio.hold(identity: "first", weapon: weapon, at: V(4, 5, 6))!
+            try near(refreshed.position, V(4, 5, 6), "Remote stream loop did not follow its muzzle")
+            let stopped = audio.advance(delta: 0.1)
+            try require(stopped.count == 1 && stopped[0].key == second.key && !stopped[0].held && !stopped[0].tail,
+                        "Remote stream did not release its own loop at .2 seconds")
+            let stoppedFirst = audio.advance(delta: 0.1)
+            try require(stoppedFirst.count == 1 && stoppedFirst[0].key == first.key && !stoppedFirst[0].tail,
+                        "Remote stream refresh lost its own grace period")
         }
         print("PASS \(checks) actual human queue/marker, prediction, head blood, shell and flash-owner checks; authored inputs, no retail or app claim")
     }

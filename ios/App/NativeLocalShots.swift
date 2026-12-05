@@ -33,11 +33,17 @@ final class NativeLocalShots {
     }
     struct Person {
         let id:String,feet:V,heading:Double,crouched:Bool
+        var posed: [BodySphere]? = nil
+    }
+    enum OfflineVehicle: Hashable {
+        case parked(id: String, incarnation: UInt64)
+        case traffic(id: UInt16, generation: UInt64)
     }
     struct Target:Equatable {
         let id:String,kind:Int
         var piece:Int? = nil
         var wheel:Int? = nil
+        var offlineVehicle: OfflineVehicle? = nil
     }
     struct Hit {let distance:Double,target:Target}
     struct Tyre {let index:Int,center:V,radius:Double}
@@ -79,7 +85,10 @@ final class NativeLocalShots {
         return result
     }
     struct BodySphere {let center:V,radius:Double,piece:Int,bone:Int}
-    struct Occupant {let id:String,spheres:[BodySphere]}
+    struct Occupant {
+        let id: String, spheres: [BodySphere]
+        var offlineVehicle: OfflineVehicle? = nil
+    }
     struct Hull {let distance:Double,transparent:Bool}
     static let bodySpheres:[(bone:Int,to:Int?,radius:Double,piece:Int)]=[
         (5,nil,0.16,9),(3,4,0.19,3),(3,nil,0.2,3),(1,nil,0.2,4),
@@ -111,12 +120,48 @@ final class NativeLocalShots {
         /// Retain native body-to-barrel cover protection when the posed gun
         /// crosses geometry. This optional safety policy is not a browser claim.
         var coverOrigin:V?=nil
+        var firingVehicle: String? = nil
     }
     struct Frame {
         let pellets:[Pellet],claims:[Claim]
         /// Missing collision cells shorten all claims at the coverage boundary.
         /// They never become a fabricated WORLD impact or a through-wall hit.
         let collisionComplete:Bool
+
+        struct VehicleDamage {
+            let vehicle: OfflineVehicle
+            var hull = 0.0
+            var tyres: Set<Int> = []
+            var driver = 0.0
+
+            var struckChassis: Bool { hull > 0 || !tyres.isEmpty }
+        }
+
+        /// Online claims combine pellets by entity. Locally, each wheel hit
+        /// must survive aggregation separately from hits on the metal hull.
+        func offlineVehicleDamage(perPellet damage: Double) -> [VehicleDamage] {
+            guard damage.isFinite, damage > 0 else { return [] }
+            var impacts: [VehicleDamage] = []
+            var indexes: [OfflineVehicle: Int] = [:]
+            for pellet in pellets {
+                guard !pellet.world, let target = pellet.target, target.kind == 3 || target.kind == 1,
+                      let vehicle = target.offlineVehicle else { continue }
+                let index = indexes[vehicle] ?? impacts.count
+                if index == impacts.count {
+                    indexes[vehicle] = index
+                    impacts.append(.init(vehicle: vehicle))
+                }
+                if target.kind == 1 {
+                    impacts[index].driver += damage
+                } else if let wheel = target.wheel {
+                    guard (0...3).contains(wheel) else { continue }
+                    impacts[index].tyres.insert(wheel)
+                } else {
+                    impacts[index].hull += damage
+                }
+            }
+            return impacts.filter { $0.hull.isFinite && $0.driver.isFinite && ($0.struckChassis || $0.driver > 0) }
+        }
     }
     private(set) var recoil=0.0
     private let random:()->Double
@@ -167,6 +212,19 @@ final class NativeLocalShots {
         guard along+half>=0 else{return nil}
         return max(0,along-half)
     }
+    static func personHit(ray: Ray, person: Person) -> Hit? {
+        if let spheres = person.posed {
+            var nearest: Hit?
+            for sphere in spheres {
+                guard let at = Self.sphere(ray: ray, center: sphere.center, radius: sphere.radius),
+                      at >= ray.minimum, at <= ray.range, nearest.map({ at < $0.distance }) ?? true else { continue }
+                nearest = Hit(distance: at, target: Target(id: person.id, kind: 1, piece: sphere.piece))
+            }
+            return nearest
+        }
+        guard let distance = capsule(ray: ray, person: person), distance >= ray.minimum, distance <= ray.range else { return nil }
+        return Hit(distance: distance, target: Target(id: person.id, kind: 1, piece: piece(at: ray.point(distance), person: person)))
+    }
     /// The original hull bounds are admission geometry, not a substitute for
     /// original mesh triangles. Occupants can extend beyond those bounds.
     static func bounds(ray:Ray,body:simd_double4x4,low:V,high:V)->Double? {
@@ -196,7 +254,7 @@ final class NativeLocalShots {
         for occupant in occupants {for sphere in occupant.spheres {
             guard let at=Self.sphere(ray:ray,center:sphere.center,radius:sphere.radius),at<=ray.range,
                   bodyHit.map({at<$0.distance}) ?? true else{continue}
-            bodyHit=Hit(distance:at,target:Target(id:occupant.id,kind:1,piece:sphere.piece))
+            bodyHit=Hit(distance:at,target:Target(id:occupant.id,kind:1,piece:sphere.piece,offlineVehicle:occupant.offlineVehicle))
         }}
         guard bounds.map({$0<=ray.range}) == true || bodyHit != nil else{return nil}
         let mesh=hull(),hullHit=bounds==nil ? nil:mesh
@@ -207,7 +265,8 @@ final class NativeLocalShots {
                 guard let head=occupant.spheres.first(where:{$0.bone==5}),
                       let at=Self.sphere(ray:ray,center:head.center+V(0,0,0.1),radius:0.2),at<=ray.range,
                       selected.map({at<$0.distance}) ?? true else{continue}
-                selected=Hit(distance:at,target:Target(id:occupant.id,kind:1,piece:9))
+                if occupant.offlineVehicle != nil, let hullHit, !hullHit.transparent, hullHit.distance < at { continue }
+                selected=Hit(distance:at,target:Target(id:occupant.id,kind:1,piece:9,offlineVehicle:occupant.offlineVehicle))
             }
         }
         return selected ?? hullHit.map{Hit(distance:$0.distance,target:target)}
@@ -266,10 +325,9 @@ final class NativeLocalShots {
             }
             let ray=Ray(origin:origin,direction:way,range:range,minimum:minimum)
             for person in people where !person.id.isEmpty && Self.finite(person.feet) && person.heading.isFinite {
-                guard let distance=Self.capsule(ray:ray,person:person),distance>=minimum,distance<=range,
-                      obstruction.map({distance<$0}) ?? true else{continue}
-                nearest=distance;obstruction=distance;worldSelected=false
-                selected=Target(id:person.id,kind:1,piece:Self.piece(at:ray.point(distance),person:person))
+                guard let hit = Self.personHit(ray: ray, person: person),
+                      obstruction.map({ hit.distance < $0 }) ?? true else { continue }
+                nearest=hit.distance;obstruction=hit.distance;worldSelected=false;selected=hit.target
             }
             for hit in vehicles(ray) where hit.distance.isFinite && hit.distance>=minimum && hit.distance<=range {
                 guard obstruction.map({hit.distance<$0}) ?? true,

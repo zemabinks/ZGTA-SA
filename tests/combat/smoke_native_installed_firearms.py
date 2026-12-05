@@ -52,10 +52,11 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     model = (ROOT/'ios/App/NativeISOWeaponModels.swift').read_text()
     renderer = (ROOT/'ios/App/NativeWorldRenderer.swift').read_text()
+    avatar = (ROOT/'ios/App/NativeISOAvatarInstallation.swift').read_text()
     start = model.index('    private static let names =')
     end = model.index('    private static func dictionary(', start)
     # The dictionary literal has no braces; include its full wrapped line.
-    constants = model[start:end] + model[model.index('    private static let weaponByModel ='):model.index('\n\n    static func firearmID')]
+    constants = model[start:end] + model[model.index('    private static let projectileInventoryIDs:'):model.index('\n\n    static func firearmID')]
     constants += '\n    private static let tableLimit = 64 << 10\n'
     body = constants + declaration(model, '    struct Firearm {')
     body += '\n' + declaration(model, '    static func decodeFirearms(')
@@ -76,7 +77,11 @@ enum NativeISOExtraction { enum Failure: Error { case invalid(String) } }
     association = declaration(foot,'    var gunAssociationTime:')
     audio_mode = declaration(renderer,'    var nativeMinigunAudioMode:')
     fixture = Path(__file__).with_suffix('.swift').read_text().replace('// ACTUAL_BIND', bind).replace('// ACTUAL_SPIN_OWNER',spin).replace('// ACTUAL_ASSOCIATION',association).replace('// ACTUAL_AUDIO_MODE',audio_mode)
-    paths = ['ios/App/NativeISOWeaponModels.swift','ios/App/NativeWorldRenderer.swift','ios/App/NativeGunAnimation.swift','ios/App/NativeFootLocomotion.swift','ios/App/NativeWeaponAttachment.swift','ios/App/NativeFootAnimation.swift','ios/App/NativeShotAudioPlan.swift','ios/App/NativeCombatEligibility.swift']
+    required_clips = declaration(avatar, '    private static let requiredActivityClips:') + '()'
+    current_check = declaration(avatar, '    static func hasCurrentActivityAnimations(')
+    fixture = fixture.replace('// ACTUAL_REQUIRED_ACTIVITY_CLIPS', required_clips)
+    fixture = fixture.replace('// ACTUAL_ACTIVITY_CHECK', current_check)
+    paths = ['ios/App/NativeISOAvatarInstallation.swift','ios/App/NativeISOWeaponModels.swift','ios/App/NativeWorldRenderer.swift','ios/App/NativeGunAnimation.swift','ios/App/NativeFootLocomotion.swift','ios/App/NativeWeaponAttachment.swift','ios/App/NativeFootAnimation.swift','ios/App/NativeShotAudioPlan.swift','ios/App/NativeCombatEligibility.swift']
     held = {n: hashlib.sha256((ROOT/n).read_bytes()).hexdigest() for n in paths}
     with tempfile.TemporaryDirectory(dir=output) as tmp:
         work = Path(tmp); (work/'main.swift').write_text(source + fixture)

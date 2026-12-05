@@ -25,16 +25,18 @@ import Darwin
     }
     static let authored:[String:Double] = ["open":0.713,"getIn":0.947,"closeIn":0.283,
         "getOut":0.617,"closeOut":0.389,"pullOut":0.137,"shuffle":0.193]
-    static func fixture(_ roles:[String:Double])throws->(NativeRiderDefinitions.Definition,NativeSkeletalAnimationLibrary,[String:Double]) {
+    static func fixture(_ roles:[String:Double], crawl: Bool = false)throws->(NativeRiderDefinitions.Definition,NativeSkeletalAnimationLibrary,[String:Double]) {
         var clips=roles.map{("invented/"+$0.key.lowercased(),Float($0.value))}
         clips += [("ped/idle_stance",Float(1)),("invented/sit",Float(1))]
+        if crawl { clips.append(("ped/car_crawloutrhs", 2)) }
         clips.sort{$0.0<$1.0}
         var data=Data();[UInt32(0x31504c43),UInt32(clips.count),0,1].forEach{word($0,&data)}
         for (name,length) in clips {
             try check(length.isFinite && length>=0 && length<3600,"duration fixture bound")
             string(name,&data);number(length,&data);word(1,&data)
             word(0,&data);word(2,&data);word(1,&data)
-            for (time,offset) in [(Float(0),Float(0)),(length,Float(0.1))] {
+            let first: Float = name == "ped/car_crawloutrhs" ? -1 : 0
+            for (time,offset) in [(Float(0),first),(length,Float(0.1))] {
                 number(time,&data);[Float(0),0,0,1,offset,0,0].forEach{number($0,&data)}
             }
         }
@@ -186,9 +188,86 @@ import Darwin
         try check(missing.update(delta:0,input:.init())!.state == .inside,"missing entry clips stalled")
         missing.leave(side:-1);try check(missing.update(delta:0,input:.init())!.state == .stood,"missing exit clips stalled")
     }
+    static func crawlChecks() throws {
+        let f = try fixture(authored, crawl: true)
+        var overturned = simd_float4x4(simd_quatf(angle: .pi, axis: SIMD3<Float>(0, 1, 0)))
+        overturned.columns.3 = SIMD4(6, 3, 8, 1)
+        let landing = SIMD3<Float>(8, 3, 7)
+        let absent = try playback(fixture(authored))
+        try check(!absent.needsGroundedCrawl(vehicle: overturned, side: -1), "An older clip pack lost its fallback exit")
+        for schedule in schedules {
+            let value = try playback(f)
+            value.sit()
+            try check(!value.needsGroundedCrawl(vehicle: matrix_identity_float4x4, side: -1), "An upright door was classified as a crawl")
+            try check(!value.crawlOut(vehicle: overturned, side: -1, landing: landing, clear: { _, _ in false })
+                      && value.inside, "The blocked crawl released the seat")
+            try check(value.crawlOut(vehicle: overturned, side: -1, landing: landing, clear: { start, end in
+                start.x < end.x && abs(start.y - end.y) < 0.0001 && start.z == end.z
+            }), "The original root must advance out of the selected side along the ground")
+            let start = value.update(delta: 0, input: .init())!
+            try check(start.sample.pose.base == "ped/car_crawloutrhs" && start.doorPart == nil, "Crawl acquired an upright door phase")
+            try check(simd_distance(value.riderModel(overturned, frame: start).columns.3, overturned.columns.3) < 0.0001,
+                      "Crawl detached abruptly at its first frame")
+            let crawling = try advance(value, to: 0.5, schedule: schedule)
+            var moved = overturned
+            moved.columns.3.x += 7
+            let world = value.riderModel(moved, frame: crawling)
+            try near(Double(world.columns.2.z), 1, "The crawling pose remained inverted")
+            try near(Double(world.columns.3.z), Double(landing.z), "Crawl followed the moving car")
+            let stood = try advance(value, to: 1.6, schedule: schedule)
+            let at = value.riderModel(moved, frame: stood) * SIMD4(Float(stood.sample.anchor.x), Float(stood.sample.anchor.y), 0, 1)
+            try check(stood.state == .stood && !value.inside && value.crawlLanding == landing
+                      && simd_distance(SIMD3(at.x, at.y, at.z), landing) < 0.0001, "Crawl missed its collision-checked feet at completion")
+            value.sit()
+            try check(value.crawlLanding == nil && value.inside, "Seat reuse retained a previous crawl")
+        }
+    }
+
+    static func driverPulloutChecks() throws {
+        var roles = authored
+        roles["jacked"] = 1.65
+        var fixture = try fixture(roles)
+        fixture.0.group?.jacked = ["invented/jacked", nil]
+        guard let ejection = NativeRiderDefinitions.DriverEjection(definition: fixture.0, side: -1, doorOpen: false,
+                duration: fixture.1.duration(of:), root: fixture.1.rootPosition(_:at:)) else {
+            throw Failure(message: "Driver pullout association missing")
+        }
+        try near(ejection.opening, fixture.2["open"]!, "Closed door should open before the victim moves")
+        let landing = SIMD3<Double>(-1.6, 0.1, ejection.ground)
+        for schedule in schedules {
+            let value = try playback(fixture)
+            try check(!value.beginDriverPullout(ejection, landing: landing), "An unoccupied seat started a pullout")
+            try check(value.driverArrestAccess(model: matrix_identity_float4x4) == nil,
+                      "An unoccupied driver's seat exposed a custody target")
+            value.enter(side: 1)
+            _ = try advance(value, to: 5, schedule: schedule)
+            let access = value.driverArrestAccess(model: matrix_identity_float4x4)
+            let entryDoor = value.beside(side: 1, model: matrix_identity_float4x4)
+            try check(access?.side == -1 && (access?.feet.x ?? 0) < 0 && (entryDoor?.x ?? 0) > 0,
+                      "The custody approach followed the passenger-side entry instead of the occupied seat")
+            try check(value.beginDriverPullout(ejection, landing: landing), "The seated player could not be pulled out")
+            let start = value.update(delta: 0, input: .init())!
+            try check(start.state == .leaving && start.sample.pose.base == "invented/jacked" && start.doorPart == 2,
+                      "The forced exit selected a voluntary exit or the wrong door")
+            let held = try advance(value, to: ejection.length - 0.01, schedule: schedule)
+            try check(held.state == .leaving && held.doorOpen == 1, "The door released before the victim left the seat")
+            let end = value.update(delta: 0.011, input: .init())!
+            try check(end.state == .stood && end.sample.anchor == landing && end.releasedDoor?.0 == 2 && end.releasedDoor?.1 == 1,
+                      "Pullout did not release its own door at the checked landing")
+        }
+        if let passenger = NativeRiderPlayback(definition: fixture.0, seat: 1, library: fixture.1) {
+            passenger.sit()
+            try check(passenger.driverArrestAccess(model: matrix_identity_float4x4) == nil,
+                      "A passenger seat exposed a driver custody target")
+        } else {
+            throw Failure(message: "Passenger seat fixture unavailable")
+        }
+    }
+
     static func main() {
         do {
-            try scheduleChecks(fixture(authored));try captureChecks();try interruptionChecks();try seatTurnBoundaryChecks();try emptyChecks()
+            try scheduleChecks(fixture(authored));try captureChecks();try interruptionChecks();try seatTurnBoundaryChecks();try emptyChecks();try crawlChecks()
+            try driverPulloutChecks()
             var metadata=false
             if CommandLine.arguments.count>1 {
                 let data=try Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[1]))

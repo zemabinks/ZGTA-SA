@@ -101,6 +101,15 @@ final class WeaponBoundary{
 }
 final class NetworkBoundary{
     let legacy:NativeSAMPWorldConnection?
+    var vehicleSeats = NativeVehicleSeatSession()
+    var onTeleport: ((SIMD3<Float>, Float?) -> Void)?
+    var onGroundTeleport: ((SIMD3<Float>, Float?) -> Void)?
+    func receivePlacement(_ message: [String: Any]) {
+        switch message["t"] as? String {
+        // ACTUAL_POSITION_EVENT
+        default: break
+        }
+    }
     var sampGameplayGeneration:UInt64?{legacy?.client.gameplayGeneration}
     init(_ legacy:NativeSAMPWorldConnection){self.legacy=legacy}
 }
@@ -167,13 +176,16 @@ class ClassOwner{
         let adapter=NativeSAMPWorldConnection(client:client),ui=ClassOwner(adapter)
         var events=[[String:Any]](),positions=[SIMD3<Float>](),states=[NativeConnectionRecovery.State]()
         adapter.onState={states.append($0)}
+        ui.network.onTeleport = { point, heading in
+            positions.append(point)
+            ui.renderer!.position = point
+            if let heading { ui.renderer!.heading = heading }
+            ui.teleports += 1
+        }
+        defer { ui.network.onTeleport = nil }
         adapter.onEvent={message in
             events.append(message)
-            // Actual NMP placement forwarding is isolated below; all other
-            // adapter events reach the actual selected GVC case statements.
-            if let point=message["point"]as?SIMD3<Float>,message["t"]as?String=="position"{
-                positions.append(point);ui.renderer!.position=point;ui.renderer!.heading=message["heading"]as?Float ?? ui.renderer!.heading;ui.teleports+=1
-            }
+            ui.network.receivePlacement(message)
             ui.receive(message)
         }
         try initialize(client)

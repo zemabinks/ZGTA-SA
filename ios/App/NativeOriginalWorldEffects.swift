@@ -3,6 +3,7 @@ import Foundation
 /// Actor fire/cough timers from the archived browser controller. These own
 /// effects only; each emitted fractional hit still passes through vitals.
 final class NativeOriginalWorldEffects {
+    static let installedFireDuration = 5.0
     /// Use the submitted actor occurrence's displayed feet, rather than its
     /// latest packet or another co-located actor's pose. GTA uses Z-up here.
     /// Human death and authoritative NPC down posture lower this origin;
@@ -29,8 +30,19 @@ final class NativeOriginalWorldEffects {
     private(set) var fireSource:String?,gasSource:String?
     var burning:Bool {fireRemaining>0}
     var coughing:Bool {gasRemaining>0}
-    @discardableResult func light(by source:String?=nil)->Bool {
-        guard !burning else{return false};fireRemaining=2.333;fireStrength=1;fireSource=source;return true
+    @discardableResult func light(by source: String? = nil, duration: Double = 2.333) -> Bool {
+        guard !burning, duration.isFinite, duration > 0 else { return false }
+        fireRemaining = duration; fireStrength = 1; fireSource = source
+        return true
+    }
+
+    func stepInstalledExposure(delta: Double, touchesFlame: Bool, inhalesGas: Bool, swimming: Bool,
+                               fireDamagePerSecond: Double = 8.25, flameSource: String? = nil) -> [Damage] {
+        guard delta.isFinite, delta > 0 else { return [] }
+        if swimming { extinguish() }
+        else if touchesFlame { light(by: flameSource, duration: Self.installedFireDuration) }
+        if inhalesGas { whiff(volume: true) }
+        return step(delta: delta, fireDamagePerSecond: fireDamagePerSecond)
     }
     func extinguish(){fireRemaining=0;fireElapsed=0}
     func douse(_ amount:Double){guard amount.isFinite,amount>=0,burning else{return};fireStrength-=2*amount;if fireStrength<=0{extinguish()}}
@@ -42,12 +54,12 @@ final class NativeOriginalWorldEffects {
     }
     func clearGas(){gasRemaining=0;gasElapsed=0;gasVolumePending=false}
     func reset(){extinguish();clearGas();fireSource=nil;gasSource=nil}
-    func step(delta:Double)->[Damage] {
+    func step(delta:Double, fireDamagePerSecond: Double = 8.25)->[Damage] {
         guard delta.isFinite,delta>0 else{return []};var hits:[Damage]=[]
         if fireRemaining>0 {
             let elapsed=min(delta,fireRemaining);fireRemaining-=elapsed;fireElapsed+=elapsed
             if fireRemaining<=0 || fireElapsed>=0.25 {
-                hits.append(Damage(amount:8.25*fireElapsed,weapon:37,source:fireSource));fireElapsed=0
+                hits.append(Damage(amount:fireDamagePerSecond*fireElapsed,weapon:37,source:fireSource));fireElapsed=0
             }
         }
         if gasRemaining>0 {

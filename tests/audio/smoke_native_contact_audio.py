@@ -7,10 +7,10 @@ _ZGTA_ROOT = _zgta_Path(__file__).resolve().parents[2]
 if str(_ZGTA_ROOT) not in _zgta_sys.path: _zgta_sys.path.insert(0, str(_ZGTA_ROOT))
 
 from pathlib import Path
-import subprocess,tempfile
+import argparse, os, subprocess, tempfile
 ROOT=Path(__file__).resolve().parents[2]
 JS=r'''
-const fs=require('node:fs'),vm=require('node:vm'),load=require(process.cwd()+'/smoke_vehicle_dynamics').archivedModules(),s=load.factories[19737].toString(),T=load(85339);
+const fs=require('node:fs'),vm=require('node:vm'),load=require(process.cwd()+'/tests/vehicles/smoke_vehicle_dynamics').archivedModules(),s=load.factories[19737].toString(),T=load(85339);
 const a=s.indexOf('cv=function(e){'),b=s.indexOf('(()=>sv.current',a),c=s.indexOf('kO={'),d=s.indexOf(';var kK=',c);
 if([a,b,c,d].some(i=>i<0))throw Error('Original cv boundary changed');
 let seed=913,random=[],events=[],delay=0;
@@ -72,11 +72,18 @@ for (index,row) in (document["rows"] as! [[String:Any]]).enumerated(){
 print("PASS: \((document["rows"] as! [Any]).count) original material-impact/scrape/water mixer operations, \(count) event comparisons, maximum error \(maximum)")
 '''
 def main():
- with tempfile.TemporaryDirectory(prefix='zgta-contact-audio-')as directory:
-  work=Path(directory);(work/'reference.js').write_text(JS)
-  subprocess.run(['node',str(work/'reference.js'),str(work/'fixture.json')],cwd=ROOT,check=True)
-  source=ROOT/'ios/App/NativeContactAudio.swift'
-  if not source.exists():source=ROOT/'local-only/research/NativeContactAudio.swift'
+ parser = argparse.ArgumentParser(description=__doc__)
+ parser.add_argument('--reference-root', type=Path, default=ROOT,
+                     help='Compatible project checkout containing the locally archived browser resources')
+ reference = parser.parse_args().reference_root.resolve()
+ output = ROOT/'local-only/research/contact-audio'
+ output.mkdir(parents=True, exist_ok=True)
+ with tempfile.TemporaryDirectory(prefix='gate-', dir=output) as directory:
+  work = Path(directory)
+  (work/'reference.js').write_text(JS)
+  subprocess.run(['node', str(work/'reference.js'), str(work/'fixture.json')], cwd=reference, check=True)
+  source = ROOT/'ios/App/NativeContactAudio.swift'
   (work/'verify.swift').write_text(source.read_text()+SWIFT)
-  subprocess.run(['swift','-module-cache-path','/private/tmp/zgta-macos-swift-modules',str(work/'verify.swift'),str(work/'fixture.json')],check=True)
+  subprocess.run(['xcrun', 'swift', '-module-cache-path', str(output/'modules'),
+                  str(work/'verify.swift'), str(work/'fixture.json')], env=dict(os.environ, TMPDIR=directory+'/'), check=True)
 if __name__=='__main__':main()

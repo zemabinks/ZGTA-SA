@@ -30,9 +30,65 @@ import simd
         }
         let person=S.Person(id:"p7",feet:SIMD3(0,8,0),heading:0,crouched:false)
         let gun=S(random:{0.5})
+        do {
+            let parked = S.OfflineVehicle.parked(id: "car", incarnation: 4)
+            let traffic = S.OfflineVehicle.traffic(id: 5, generation: 18)
+            let targets: [S.Target] = [
+                .init(id: "car", kind: 3, wheel: 0, offlineVehicle: parked),
+                .init(id: "car", kind: 3, wheel: 2, offlineVehicle: parked),
+                .init(id: "car", kind: 3, wheel: 0, offlineVehicle: parked),
+                .init(id: "car", kind: 3, offlineVehicle: parked),
+                .init(id: "t5", kind: 3, offlineVehicle: traffic),
+                .init(id: "c5.0", kind: 1, offlineVehicle: traffic),
+                .init(id: "c5.0", kind: 1, offlineVehicle: traffic),
+                .init(id: "server-driver", kind: 1),
+                .init(id: "server-car", kind: 3, wheel: 1)
+            ]
+            var next = 0
+            let batch = gun.fire(input(25,pellets:targets.count), people: [], world: {_ in .clear}, vehicles: {_ in
+                defer { next += 1 }
+                return [.init(distance: 5, target: targets[next])]
+            })!
+            let impacts = batch.offlineVehicleDamage(perPellet: 30)
+            check(impacts.count == 2 && impacts[0].vehicle == parked && impacts[1].vehicle == traffic,
+                  "Only the accepted locally owned vehicle entities take offline damage")
+            check(impacts[0].tyres == [0,2] && impacts[0].hull == 30 && impacts[1].hull == 30,
+                  "Multiple wheel pellets stay distinct and do not damage the chassis")
+            check(impacts[0].driver == 0 && impacts[1].driver == 60,
+                  "A driver hit must keep its damage separate from hull and tyre damage")
+            check(batch.offlineVehicleDamage(perPellet: .infinity).isEmpty,"Invalid damage did not fail closed")
+            let blocked = gun.fire(input(), people: [], world: {_ in .hit(3)},
+                vehicles: {_ in [.init(distance: 5, target: targets[0])]})!
+            let unloaded = gun.fire(input(), people: [], world: {_ in .unavailable(3)},
+                vehicles: {_ in [.init(distance: 5, target: targets[0])]})!
+            check(blocked.offlineVehicleDamage(perPellet: 30).isEmpty && unloaded.offlineVehicleDamage(perPellet: 30).isEmpty,
+                  "Near walls and missing cells prevent application of wheel damage")
+            let ray = S.Ray(origin: SIMD3(0,0,1.6), direction: SIMD3(0,1,0), range: 20, minimum: 0)
+            let seated = S.Occupant(id: "c5.0", spheres: [.init(center: SIMD3(0,6,1.6), radius: 0.16, piece: 9, bone: 5)],
+                                    offlineVehicle: traffic)
+            let opaque = S.vehicle(ray: ray, bounds: 4, target: targets[4], occupants: [seated]) {
+                .init(distance: 4, transparent: false)
+            }
+            let window = S.vehicle(ray: ray, bounds: 4, target: targets[4], occupants: [seated]) {
+                .init(distance: 4, transparent: true)
+            }
+            check(opaque?.target.kind == 3 && window?.target.kind == 1 && window?.target.offlineVehicle == traffic,
+                  "An offline driver can be hit through glass while metal shields the same posed body")
+        }
         let hit=gun.fire(input(),people:[person],world:{_ in .clear})!
         check(hit.claims.count==1 && hit.claims[0].kind==1 && hit.claims[0].target?.id=="p7","typed NPC head claim")
         check(hit.claims[0].target?.piece==9,"actual capsule endpoint head piece")
+        var down = person
+        down.posed = [.init(center: SIMD3(0, 7.7, 0.26), radius: 0.19, piece: 3, bone: 3),
+                      .init(center: SIMD3(0, 7, 0.26), radius: 0.16, piece: 9, bone: 5)]
+        let aboveDown = gun.fire(input(),people:[down],world:{_ in .clear})!
+        check(aboveDown.claims[0].target == nil, "A knockdown must remove the standing shot target")
+        let groundRay = S.Ray(origin: SIMD3(0, 0, 0.26), direction: SIMD3(0, 1, 0), range: 20, minimum: 0)
+        let posed = S.personHit(ray: groundRay, person: down)
+        check(posed?.target.id == person.id && posed?.target.piece == 9, "Nearest posed bone owns the prone hit")
+        near(posed?.distance ?? -1, 6.84, "Prone head distance follows the pose")
+        let afterHead = S.Ray(origin: groundRay.origin, direction: groundRay.direction, range: 20, minimum: 7.2)
+        check(S.personHit(ray: afterHead,person: down)?.target.piece == 3, "Near plane skips only the near prone part")
         let wall=gun.fire(input(),people:[person],world:{_ in .hit(4)})!
         check(wall.claims[0].kind==4 && wall.claims[0].target==nil,"nearer world blocks body")
         near(wall.claims[0].end.y,4,"world endpoint retained")

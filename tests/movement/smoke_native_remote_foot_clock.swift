@@ -22,6 +22,8 @@ func fixture()throws->NativeSkeletalAnimationLibrary {
         "ped/idle_armed","ped/handsup","invented/fire","invented/reload",
         "parachute/para_open_o","parachute/para_float_o","parachute/para_land_o"]
     names += ["fall_skydive","fall_skydive_accel","fall_skydive_l","fall_skydive_r","para_open","para_float","para_decel","para_steerl","para_steerr"].map{"parachute/"+$0}
+    names += ["tread","breast","crawl","dive_under","under","glide","jumpout"].map { "swim/swim_" + $0 }
+    names += ["fwd", "bwd", "l", "r"].map { "ped/gunmove_" + $0 }
     for i in 0..<14 {names += ["invented/walk\(i)","invented/run\(i)","invented/sprint\(i)"]}
     names=Array(Set(names)).sorted()
     var data=Data();[UInt32(0x31504c43),UInt32(names.count),0,1].forEach{word($0,&data)}
@@ -79,6 +81,47 @@ func advance(_ owner:DrawOwner,_ state:NativeRemoteFootAnimation.Snapshot,_ sche
     return(travel,steps,final)
 }
 #if LEGACY_AIR_ANIMATION
+func checkMovingRoofPoses(_ library: NativeSkeletalAnimationLibrary) throws {
+    let rider = DrawOwner(engine(library))
+    var state = NativeRemoteFootAnimation.Snapshot(velocity: SIMD3(0, -16, 0), movement: 1, weapon: 22, aim: 0)
+    let turn = simd_float4x4(simd_quatf(angle: .pi / 2, axis: SIMD3<Float>(0, 0, 1)))
+    func report(_ owner: String, _ distance: Double, _ sequence: Double, _ time: Double,
+                _ transform: simd_float4x4) {
+        state.support = .init(vehicle: owner, offset: SIMD3(distance, 0, 1),
+                              transform: transform, receivedAt: time, serial: sequence)
+    }
+    func has(_ frame: NativeFootAnimation.Frame?, _ clip: String) -> Bool {
+        frame?.blends.contains { $0.clip == clip && $0.weight > 0.05 } == true
+    }
+    report("car", 0, 1, 50, matrix_identity_float4x4)
+    _ = rider.sample(50, true, state)
+    report("car", 0, 2, 50.1, turn)
+    let standing = rider.sample(50.1, true, state)
+    try check(!has(standing, "ped/gunmove_bwd"), "Car displacement supplied a standing rider's aim strafe")
+    for tick in 2...6 {
+        let time = 50 + Double(tick) * 0.1
+        report("car", Double(tick - 1) * 0.12, Double(tick + 1), time, turn)
+        let frame = rider.sample(time, true, state)
+        if tick == 6 {
+            try check(has(frame, "ped/gunmove_fwd") && !has(frame, "ped/gunmove_bwd"),
+                      "Rider aim strafe didn't turn with the roof-local direction")
+        }
+    }
+    // Same packet identity, new envelope. It cannot keep the last stride alive.
+    for tick in 7...24 {
+        let time = 50 + Double(tick) * 0.1
+        report("car", 0.6, 7, time, turn)
+        let frame = rider.sample(time, true, state)
+        if tick == 24 { try check(!has(frame, "ped/gunmove_fwd"), "Duplicate snapshots kept a stale roof stride") }
+    }
+    report("other-car", 2, 8, 52.5, turn)
+    let switched = rider.sample(52.5, true, state)
+    try check(!has(switched, "ped/gunmove_fwd"), "Switching supports manufactured travel")
+    state.support = nil
+    let detached = rider.sample(52.7, true, state)
+    try check(has(detached, "ped/gunmove_bwd"), "Detaching did not restore world-space movement")
+}
+
 func checkStockAirPoses(_ library: NativeSkeletalAnimationLibrary) throws {
     // At the apex, velocity alone cannot identify the original air association.
     for (wire, clip) in [("ped/jump_glide/l/1", "ped/jump_glide"), ("ped/fall_glide/l/1", "ped/fall_glide"), ("ped/fall_fall/h/0", "ped/fall_fall")] {
@@ -98,13 +141,113 @@ func checkStockAirPoses(_ library: NativeSkeletalAnimationLibrary) throws {
         try check(!settled.blends.contains { $0.clip == clip && $0.weight > 0 }, "Air pose survived landing")
     }
 }
+func checkStreamPresentation(_ library: NativeSkeletalAnimationLibrary,
+                             profiles: [Int: NativeFootWeaponAnimation]) throws {
+    var weapons = profiles
+    for (id, effect) in [(37, "flamethrower"), (41, "spraycan"), (42, "extinguisher")] {
+        var profile = weapons[501]!
+        profile.id = id
+        profile.use = "stream"
+        profile.continuous = id == 41
+        weapons[id] = profile
+        let owner = DrawOwner(engine(library, NativeFootAnimationStyle(), weapons))
+        let heading = Double.pi / 2 + 0.4
+        let legacyOwner = DrawOwner(engine(library, NativeFootAnimationStyle(), weapons))
+        var legacy = NativeRemoteFootAnimation.Snapshot(weapon: id, aim: 0)
+        legacy.legacyStream = (10, true)
+        _ = legacyOwner.sample(10, true, legacy)
+        let held = legacyOwner.sample(10.03, true, legacy)!
+        try check(legacyOwner.engine.streamPresentation?.effect == effect && held.shots.isEmpty,
+                  "A legacy stream without BulletSync must render without manufacturing a shot")
+        _ = legacyOwner.sample(10.351, true, legacy)
+        try check(legacyOwner.engine.streamPresentation == nil, "A stale on-foot receipt kept emitting")
+        legacy.legacyStream = (10.36, true)
+        _ = legacyOwner.sample(10.37, true, legacy)
+        try check(legacyOwner.engine.streamPresentation != nil, "Fresh on-foot receipt did not resume firing")
+        legacy.legacyStream = (10.38, false)
+        legacy.shots += 1
+        _ = legacyOwner.sample(10.39, true, legacy)
+        try check(legacyOwner.engine.streamPresentation == nil, "A bullet counter overrode released legacy fire")
+        var state = NativeRemoteFootAnimation.Snapshot(heading: heading, weapon: id,
+            aim: .pi / 6, aimYaw: 0.4, shots: 50)
+        _ = owner.sample(10, true, state)
+        try check(owner.engine.streamPresentation == nil, "New actor replayed a historical stream")
+        state.shots += 1
+        let first = owner.sample(10.02, true, state)!
+        let stream = owner.engine.streamPresentation!
+        try check(stream.effect == effect && first.shot == (id != 41), "Stream admission waited for a muzzle marker")
+        try near(stream.delta, 0.02, "Stream did not receive display elapsed time")
+        try near(stream.clock, 0.02, "Stream clock did not start at the current interval")
+        try near(stream.direction.x, cos(.pi / 6), "Stream heading and separate remote aim yaw")
+        try near(stream.direction.y, 0, "Stream horizontal axis")
+        try near(stream.direction.z, 0.5, "Stream pitch axis")
+        _ = owner.sample(10.02, true, state)
+        try check(owner.engine.streamPresentation == nil, "Duplicate draw emitted a stream twice")
+        _ = owner.sample(10.369, true, state)
+        try near(owner.engine.streamPresentation!.delta, 0.1, "A slow display delivered a particle burst above the frame cap")
+        try near(owner.engine.streamPresentation!.clock, 0.12, "Stream retired before 350 ms from its observation")
+        _ = owner.sample(10.370, true, state)
+        try check((owner.engine.streamPresentation != nil) == (id == 41), "Stream window did not expire at 350 ms or missed a pending spray refresh")
+        if id == 41 {
+            for index in 1...11 { _ = owner.sample(10.37 + Double(index) * 0.08, true, state) }
+            try near(owner.engine.streamPresentation!.clock, 1, "Continuous stream exceeded its emission clock cap")
+            state.aim = nil
+            _ = owner.sample(11.27, true, state)
+            try check(owner.engine.streamPresentation == nil, "Unaimed stream kept rendering")
+            state.aim = 0
+            _ = owner.sample(11.29, true, state)
+            try near(owner.engine.streamPresentation!.clock, 0.02, "Aim restoration inherited an old emission clock")
+            state.weapon = 37
+            _ = owner.sample(11.31, true, state)
+            try check(owner.engine.streamPresentation == nil, "Weapon change reused a pending stream count")
+            state.shots += 1
+            _ = owner.sample(11.33, true, state)
+            try check(owner.engine.streamPresentation?.effect == "flamethrower", "New weapon missed its own counter advance")
+            try near(owner.engine.streamPresentation!.clock, 0.02, "New weapon inherited another stream's emission clock")
+            let replacement = DrawOwner(engine(library, NativeFootAnimationStyle(), weapons))
+            _ = replacement.sample(11.33, true, state)
+            _ = replacement.sample(11.34, true, state)
+            try check(replacement.engine.streamPresentation == nil, "Replacement actor inherited an active stream")
+            _ = owner.sample(11.35, false, state)
+            _ = owner.sample(12, true, state)
+            _ = owner.sample(12.02, true, state)
+            try check(owner.engine.streamPresentation == nil, "Resumed actor replayed a suspended stream")
+            state.shots += 1
+            _ = owner.sample(12.04, true, state)
+            try check(owner.engine.streamPresentation != nil, "Restored actor rejected a fresh shot")
+            state.weapon = 41
+            state.shots += 1
+            _ = owner.sample(12.06, true, state)
+            try check(owner.engine.streamPresentation?.effect == "spraycan", "Immediate switch missed a fresh stream observation")
+            try near(owner.engine.streamPresentation!.clock, 0.04, "Continuous holder lost its effect clock across a stream-type switch")
+            state.latestShots = 0
+            _ = owner.sample(12.08, true, state)
+            try check(owner.engine.streamPresentation == nil, "Newest counter rewind left a stale stream active")
+        }
+    }
+}
 #endif
 do {
     let library=try fixture()
     #if LEGACY_AIR_ANIMATION
     try checkStockAirPoses(library)
+    for (offset, name) in ["tread","breast","crawl","dive_under","under","glide","jumpout"].enumerated() {
+        let owner = engine(library)
+        var swimmer = NativeRemoteFootAnimation.Snapshot(movement:1, action:10+offset, pitch:-0.22, usesOriginalSwimPitch:true)
+        let pose = owner.update(delta:1.0/60, nowMilliseconds:10_000, snapshot:swimmer)
+        try check(pose.blends.contains { $0.clip == "swim/swim_" + name && $0.weight > 0 },
+                  "First remote swim frame lost " + name)
+        if offset < 3 { try near(Double(pose.figurePitch), swimmer.pitch, "Stock surface angle", 1e-6) }
+        swimmer.action = 0
+        let settled = try advance(DrawOwner(owner), swimmer, [1.0/60], 0.6).2
+        try check(!settled.blends.contains { $0.clip.hasPrefix("swim/") && $0.weight > 0 },
+                  "Remote stroke survived returning to land")
+    }
     #endif
     let historical=CommandLine.arguments[1]=="historical"
+    #if LEGACY_AIR_ANIMATION
+    try checkMovingRoofPoses(library)
+    #endif
     var steady=NativeRemoteFootAnimation.Snapshot();steady.movement=1;steady.velocity=SIMD3(0,1,0)
     // Independent canonical one-sixtieth updates, without the display adapter.
     let baseline=engine(library);_ = baseline.update(delta:0,nowMilliseconds:10000,snapshot:steady)
@@ -266,6 +409,9 @@ do {
             try check(display.engine.animator.reloading==direct.animator.reloading,"reload/switch state")
         }
     }
+    #if LEGACY_AIR_ANIMATION
+    try checkStreamPresentation(library, profiles: weapons)
+    #endif
     // Each remote owns the existing fixed barrel task. A draw reads this
     // value; repeated timestamps, suspension and rebasing admit no time.
     var minigun=weapons[503]!;minigun.id=38;weapons[38]=minigun

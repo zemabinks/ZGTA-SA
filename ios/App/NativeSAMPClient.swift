@@ -55,6 +55,14 @@ final class NativeSAMPClient {
         var footAnimation: (id: UInt16, flags: UInt16) = (0, 0)
         var cameraFront: SIMD3<Float>?
         var cameraMode:UInt8=0, cameraWeaponState:UInt8=0
+        var aimWeapon: Int?
+        var holdingStreamFire: Bool {
+            guard occupancy == .onFoot, health > 0, !serverReportedDeath,
+                  weapon == 37 || weapon == 41 || weapon == 42,
+                  action == 0 || (action == 1 && weapon == 41) else { return false }
+            return footKeys & 4 != 0 && aimWeapon == weapon && cameraFront != nil
+                && (cameraWeaponState == 1 || cameraWeaponState == 2)
+        }
         var lookPitch: Float = 0
         var shotCount = 0
         var aimPitch: Float? {
@@ -128,7 +136,7 @@ final class NativeSAMPClient {
     /// respawn a live actor. Keep this separate from accepted RPC128 classes.
     var onSpawnInfo:((NativeSAMPProtocol.Spawn)->Void)?
     var onSpawn:((NativeSAMPProtocol.Spawn)->Void)?
-    var onPosition:((SIMD3<Float>,Float?)->Void)?
+    var onPosition: ((SIMD3<Float>, Float?, Bool) -> Void)?
     var onHeading:((Float)->Void)?
     var onPlayers:(([Player])->Void)?
     var onRemoteBullet: ((NativeSAMPCombatSync.Remote<NativeSAMPCombatSync.Bullet>, Bool) -> Void)?
@@ -143,7 +151,10 @@ final class NativeSAMPClient {
     var onRawRPC:((NativeSAMPProtocol.RPC)->Void)?
     var onSkin:((Int)->Void)?
     var onEnter:((UInt16,UInt8)->Void)?
-    var onExit:(()->Void)?
+    var onRequestedVehicleExit: ((@escaping () -> Void) -> Bool)?
+    var onExit: ((_ forced: Bool) -> Void)?
+    private var vehicleRemovalRevision: UInt64 = 0
+    var onLocalTasksCleared:(()->Void)?
     enum WeaponCommand {case give(Int,Int),ammo(Int,Int),reset,select(Int)}
     var onWeaponCommand:((WeaponCommand)->Void)?
     private(set) var health=100,armour=0
@@ -237,6 +248,7 @@ final class NativeSAMPClient {
         guard gameplayGeneration==epoch else{return false}
         if !controllable{controllable=true;publishGameplay(.controllable(true))}
         guard gameplayGeneration==epoch else{return false}
+        vehicleRemovalRevision &+= 1
         preciseHealth=100;preciseArmour=0;health=100;armour=0;lastQueuedCar=nil
         resetWeaponReports()
         spawnRequested=false;setState(.spawned);guard gameplayGeneration==epoch else{return false};onSpawn?(info)
@@ -382,11 +394,17 @@ final class NativeSAMPClient {
         else{guard bytes.count<=144 else{return};w.text8(bytes);_=sendRPC(101,w)}
     }
     @discardableResult func enterVehicle(_ id:UInt16,passenger:Bool=false)->Bool{guard state == .spawned,controllable,!spectating,let vehicle=vehicles[id],vehicle.parameters.locked != true else{return false};var w=NativeSAMPProtocol.Writer();w.integer(UInt32(id),size:2);w.integer(passenger ? 1:0,size:1);return sendRPC(26,w)}
-    @discardableResult func exitVehicle(_ id: UInt16) -> Bool {
+    @discardableResult func notifyVehicleExit(_ id: UInt16) -> Bool {
         guard state == .spawned, controllable, !spectating else { return false }
         var writer = NativeSAMPProtocol.Writer()
         writer.integer(UInt32(id), size: 2)
-        guard sendRPC(154, writer) else { return false }
+        return sendRPC(154, writer)
+    }
+
+    @discardableResult func exitVehicle(_ id: UInt16, notify: Bool = true) -> Bool {
+        let generation = gameplayGeneration
+        guard state == .spawned, !spectating, !notify || notifyVehicleExit(id),
+              generation == gameplayGeneration, state == .spawned else { return false }
         let wasDriving = lastQueuedCar?.id == id
         lastQueuedCar = nil
         // Driver sync updates our private vehicle cache without publishing on
@@ -430,8 +448,9 @@ final class NativeSAMPClient {
             // AimZ is the ped's look pitch. The separate camera front supplies
             // horizontal direction, even when the camera and arm elevations differ.
             let pitch = min(Float.pi / 2, max(-Float.pi / 2, aim.value.aimZ))
-            guard player.cameraFront != aim.value.front || player.lookPitch != pitch ||
+            guard player.aimWeapon != player.weapon || player.cameraFront != aim.value.front || player.lookPitch != pitch ||
                   player.cameraMode != aim.value.cameraMode || player.cameraWeaponState != aim.value.weaponState else { return }
+            player.aimWeapon = player.weapon
             player.cameraFront = aim.value.front
             player.lookPitch = pitch
             player.cameraMode=aim.value.cameraMode;player.cameraWeaponState=aim.value.weaponState
@@ -548,7 +567,14 @@ final class NativeSAMPClient {
             }
             guard result==1 && spawnRequested || result==2,let info=spawnInfo else{return}
             _=acceptServerSpawn(info)
-        case 12,13:onPosition?(try r.vector(),nil)
+        case 12, 13:
+            let position = try r.vector()
+            vehicleRemovalRevision &+= 1
+            let generation = gameplayGeneration
+            let wasDriving = lastQueuedCar != nil
+            lastQueuedCar = nil
+            onPosition?(position, nil, rpc.id == 13)
+            if wasDriving && generation == gameplayGeneration && state == .spawned { publishedVehicles() }
         case 19:onHeading?(-(try r.float()) * .pi/180)
         case 29:onEnvironment?(Int(try r.integer(1)),Int(try r.integer(1)),nil,nil)
         case 30:onEnvironment?(nil,nil,nil,try r.integer(1) != 0)
@@ -599,7 +625,26 @@ final class NativeSAMPClient {
         case 67:let id=Int(try r.integer(4));guard id<=46 else{throw NativeSAMPProtocol.Error.invalid};onWeaponCommand?(.select(id))
         case 145:let id=Int(try r.integer(1)),amount=Int(try r.integer(2));guard id<=46 else{throw NativeSAMPProtocol.Error.invalid};onWeaponCommand?(.ammo(id,amount))
         case 70:let id=UInt16(try r.integer(2)),seat=UInt8(try r.integer(1));onEnter?(id,seat)
-        case 71:onExit?()
+        case 71, 87:
+            let clearsTasks = rpc.id == 87
+            if clearsTasks {
+                let target = UInt16(try r.integer(2))
+                guard target == localID, state == .spawned else { return }
+            }
+            vehicleRemovalRevision &+= 1
+            let revision = vehicleRemovalRevision
+            let generation = gameplayGeneration
+            let release = { [weak self] in
+                guard let self, self.gameplayGeneration == generation, self.vehicleRemovalRevision == revision else { return }
+                self.vehicleRemovalRevision &+= 1
+                let wasDriving = self.lastQueuedCar != nil
+                self.lastQueuedCar = nil
+                self.onExit?(clearsTasks)
+                guard self.gameplayGeneration == generation, self.state == .spawned else { return }
+                if clearsTasks { self.onLocalTasksCleared?() }
+                if wasDriving && self.gameplayGeneration == generation && self.state == .spawned { self.publishedVehicles() }
+            }
+            if clearsTasks || state != .spawned || onRequestedVehicleExit?(release) != true { release() }
         case 137:
             let id=UInt16(try r.integer(2));_=try r.integer(4);_=try r.integer(1);let name=try r.text8()
             roster[id]=name;onRoster?(roster)
@@ -735,6 +780,7 @@ final class NativeSAMPClient {
         let sideways = try r.bit() ? Int16(bitPattern: UInt16(r.integer(2))) : 0
         let forward = try r.bit() ? Int16(bitPattern: UInt16(r.integer(2))) : 0
         let keys=UInt16(try r.integer(2));let point=try r.vector(),q=try r.quaternion(),hp=try r.integer(1),weapon=Int(try r.integer(1))&63,action=Int(try r.integer(1)),velocity=try r.compressedVector()
+        if player.weapon != weapon || player.occupancy != .onFoot { player.aimWeapon = nil }
         if player.occupancy != .onFoot { player.cameraFront = nil; player.lookPitch = 0;player.cameraMode=0;player.cameraWeaponState=0 }
         player.passengerDriveBy=false;player.passengerCuffed=false;player.passengerKeys=0;player.passengerAxes = .zero
         let extras = try NativeSAMPProtocol.footExtras(from: &r)

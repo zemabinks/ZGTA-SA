@@ -21,25 +21,28 @@ func url(_ file: A.File, _ url: URL) -> Data { Data([6,file.kind.rawValue]) + u3
     }
 }
 @MainActor final class Harness {
-    struct Imported { let id: Int32; let completion: S.ImportCompletion }
+    struct Imported { let id: Int32; let dff: URL; let txd: URL; let completion: S.ImportCompletion }
     var session: S!
-    let dff: A.File, txd: A.File
+    let dff: A.File, txd: A.File, wideDff: A.File?
     let base: URL
     var sent: [A.RPC] = [], imports: [Imported] = []
     var now: TimeInterval = 0, resets = 0, worlds: [Int32] = [], ready: [(UInt64,Int32)] = []
     var autoURLs = true, refused: UInt8?, forcedURL: String?, dffEndpoint = "dff"
     var cpuImports = 0
-    init(root: URL, base: URL, dffData: Data, txdData: Data, limits: S.Limits = S.Limits()) throws {
+    init(root: URL, base: URL, dffData: Data, txdData: Data, limits: S.Limits = S.Limits(),
+         wideDffData: Data? = nil, maximumCacheBytes: UInt64 = 512 << 20) throws {
         self.base = base
         dff = A.File(kind:.dff,checksum:A.CRC32.checksum(dffData),size:UInt32(dffData.count))
         txd = A.File(kind:.txd,checksum:A.CRC32.checksum(txdData),size:UInt32(txdData.count))
-        let cache = try NativeSAMPArtworkCache(root:root,namespace:UUID().uuidString)
+        wideDff = wideDffData.map { A.File(kind: .dff, checksum: A.CRC32.checksum($0), size: UInt32($0.count)) }
+        let cache = try NativeSAMPArtworkCache(root: root, namespace: UUID().uuidString, maximumCacheBytes: maximumCacheBytes)
         session = try S(cache:cache,limits:limits,clock:{ [weak self] in self?.now ?? 0 },automaticallyCheckTimeouts:false,sendRPC:{ [weak self] rpc in
             guard let self else { return false }; self.sent.append(rpc)
             if self.refused == rpc.id { return false }
             if self.autoURLs && [181,182].contains(rpc.id) {
-                let file = rpc.id == 181 ? self.dff:self.txd
-                let path = self.forcedURL ?? (rpc.id == 181 ? self.dffEndpoint:"txd")
+                let alternate = self.wideDff.flatMap { rpc.payload == u32($0.checksum) ? $0 : nil }
+                let file = rpc.id == 181 ? alternate ?? self.dff : self.txd
+                let path = self.forcedURL ?? (rpc.id == 181 ? (alternate == nil ? self.dffEndpoint : "wide") : "txd")
                 let packet = url(file,self.base.appendingPathComponent(path))
                 DispatchQueue.main.async { self.session.receive(id:183,data:packet) }
             }
@@ -52,7 +55,10 @@ func url(_ file: A.File, _ url: URL) -> Data { Data([6,file.kind.rawValue]) + u3
                     let txd = try NativeRenderWareTXD.decode(Data(contentsOf:txdURL))
                     let plan = try NativeRenderWareModel.prepare(dff:dff,txd:txd)
                     guard plan.isComplete,plan.draws.count == 1,plan.textures.count == 1 else { throw S.Failure.importer(model.customID,"actual generated fixture did not load completely") }
-                    DispatchQueue.main.async { self.cpuImports += 1; self.imports.append(Imported(id:model.customID,completion:completion)) }
+                    DispatchQueue.main.async {
+                        self.cpuImports += 1
+                        self.imports.append(Imported(id: model.customID, dff: dffURL, txd: txdURL, completion: completion))
+                    }
                 } catch { completion(.failure(error)) }
             }
         })
@@ -65,9 +71,43 @@ func url(_ file: A.File, _ url: URL) -> Data { Data([6,file.kind.rawValue]) + u3
     var finishes: Int { sent.filter{$0.id==184}.count }
     func release(_ index: Int) { imports[index].completion(.success(())) }
 }
+@MainActor func testCacheTurnover(folder: URL, base: URL, dff: Data, txd: Data) async throws {
+    let wideDff = try Data(contentsOf: folder.appendingPathComponent("wide.dff"))
+    let session = try Harness(root: folder.appendingPathComponent("cache"), base: base, dffData: dff, txdData: txd,
+                              wideDffData: wideDff, maximumCacheBytes: UInt64(dff.count + txd.count))
+    session.catalog(count: 2, world: 1)
+    session.session.receive(id: 179, data: wire(1, count: 2, id: -1001, world: 2, dff: session.wideDff!, txd: session.txd))
+    session.world(1)
+    await wait({ session.imports.count == 1 }, "original world decodes within one-world cache")
+    let original = session.imports[0]
+    session.world(2)
+    await wait({ session.session.status.verifiedFiles == 1 }, "shared TXD remains available during a world change")
+    check(session.session.status.failure == nil && FileManager.default.fileExists(atPath: original.dff.path),
+          "obsolete DFF survives while the old renderer import still owns it")
+    session.release(0)
+    await wait({ session.imports.count == 2 }, "world switch reclaims space and decodes replacement")
+    let replacement = session.imports[1]
+    let replacementData = try Data(contentsOf: replacement.dff)
+    check(replacement.id == -1001 && replacement.txd == original.txd && replacementData == wideDff,
+          "new model decodes with the same verified texture")
+    check(!FileManager.default.fileExists(atPath: original.dff.path),
+          "only the retired DFF is evicted")
+    session.release(1)
+    await wait({ session.finishes == 1 }, "replacement world sends its completion")
+    session.session.receive(id: 185, data: Data())
+    check(session.ready.last?.1 == 2, "replacement world becomes playable")
+
+    session.forcedURL = "bad"
+    session.world(1)
+    await wait({ session.session.status.phase == .failed }, "corrupt download rejected at capacity")
+    let retainedData = try Data(contentsOf: replacement.dff)
+    check(retainedData == wideDff && session.finishes == 1,
+          "failed replacement does not evict the valid cached model")
+}
 @MainActor func tests() async throws {
     let folder = URL(fileURLWithPath:CommandLine.arguments[1]),base = URL(string:CommandLine.arguments[2])!
     let dff = try Data(contentsOf:folder.appendingPathComponent("fixture.dff")),txd = try Data(contentsOf:folder.appendingPathComponent("fixture.txd"))
+    try await testCacheTurnover(folder: folder, base: base, dff: dff, txd: txd)
     func h(_ limits: S.Limits = S.Limits()) throws -> Harness { try Harness(root:folder.appendingPathComponent("cache"),base:base,dffData:dff,txdData:txd,limits:limits) }
     let primary = try h(); primary.catalog(); primary.world(1); primary.world(0)
     await wait({primary.imports.count==1},"real HTTP, CRC and CPU native import")

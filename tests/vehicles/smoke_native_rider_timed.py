@@ -74,10 +74,11 @@ def carrier(renderer, historical=None):
     driver = remote[remote.index('            let playbackKey="\\(player.vehicleID'):]
     driver_cache = driver[:driver.index('            if let playback {')]
     driver_action = block(driver, '                if remoteRiderActions[player.id] != action {')
-    own_passenger = block(draw, '                if ownRiderPlayback==nil,let playback=NativeRiderPlayback(definition:definition,seat:seat,library:library) {')
+    local_passenger = block(draw, '        if driving,isPassenger,!legacySpectating,')
+    own_passenger = block(local_passenger, '                if !usesInstalledGameplay {')
     own_driver = block(draw, '                        if ownRiderPlayback==nil,let playback=NativeRiderPlayback(definition:definition,library:library) {')
-    completion_driver = block(draw, '                            if frame.state == .stood,let ready=pendingVehicleExit {')
-    completion_passenger = block(draw, '                    if sample.state == .stood,let ready=pendingVehicleExit{')
+    completion_driver = block(draw, '                            if !usesInstalledGameplay, frame.state == .stood,')
+    completion_passenger = block(draw, '                    if !usesInstalledGameplay, sample.state == .stood,')
     release = block(draw, '                            if let release=frame.releasedDoor,let damage=')
     old_begin=old_clock=''
     if historical is not None:
@@ -92,7 +93,7 @@ def carrier(renderer, historical=None):
     assert '        discardOwnedVehicle()' in reset
     revoke = block(renderer, '    func revokeVehicleForServerPlacement()')
     assert 'discardOwnedVehicle()' in revoke
-    enter = block(renderer, '    func enter(_ source: RemoteVehicle, kind: String)')
+    enter = block(renderer, '    func enter(_ source: RemoteVehicle, kind: String,')
     enter_reset = next(line for line in enter.splitlines() if 'vehicleExitSerial &+= 1' in line)
     passenger_enter = block(renderer, '    @discardableResult func enterPassenger(')
     passenger_reset = next(line for line in passenger_enter.splitlines() if 'vehicleExitSerial &+= 1' in line)
@@ -120,7 +121,9 @@ def carrier(renderer, historical=None):
         human, ambient = draw.split('        for npc in presentedAmbientPedestrians {', 1)
         assert human.count('animator.update(at:riderTime,') == 1
         assert ambient.count('animator.update(at:riderTime,') == 1
-    assert draw.count('playback.enter(') == 4 and draw.count('playback.leave(') == 2
+    passenger_start = block(renderer, '    private func startPassengerBoarding(')
+    assert draw.count('playback.enter(') == 3 and passenger_start.count('playback.enter(') == 1
+    assert local_passenger.count('startPassengerBoarding(') == 1 and draw.count('playback.leave(') == 2
     assert 'guard let drawable = view.currentDrawable' not in draw
     drawable = renderer.index('view.currentDrawable')
     draw_call = renderer.index('drawActors(encoder:', drawable)
@@ -146,7 +149,7 @@ struct Player {
     var vehicleDamage=""
 }
 struct Vehicle {var damage=""}
-struct Shared {var vehicle=Vehicle()}
+struct Shared {var vehicle=Vehicle(); var transform=matrix_identity_float4x4}
 enum NativeVehicleDamage {
     struct Decoded {var open=Array(repeating:false,count:8)}
     static func decode(_ text:String)->Decoded?{Decoded()}
@@ -158,7 +161,12 @@ final class DamageState {
     func letGo(_ part:Int,angle:Double){releases.append((part,angle))}
 }
 final class DamageController {let state=DamageState()}
-final class Ground {let damageController:DamageController?=DamageController();func exit(){}}
+final class Ground {
+    let damageController: DamageController? = DamageController()
+    let chassisColliders = Set<UInt64>()
+    func shotVehicleColliders(_ id: String) -> Set<UInt64> { [] }
+    func exit() {}
+}
 final class Coupling {func setOwnedVehicle(_ id:String?){}}
 final class RendererCarrier {
 ''' + declarations + r'''
@@ -171,7 +179,32 @@ final class RendererCarrier {
     var remoteServerTimeOffsetMilliseconds:Double?=1
     var driving=true,pendingVehicleExit:(()->Void)?,pendingExitPlacement:(()->Void)?
     var vehicleExitSerial:UInt64=0,currentVehicleID:String?="same-id"
-    var ownRiderPlayback:NativeRiderPlayback?,ownRiderFeet:Int?,ownRiderSide = -1
+    typealias Feet = (position: SIMD3<Float>, heading: Float)
+    var ownRiderPlayback:NativeRiderPlayback?,ownRiderFeet:Feet?,ownRiderSide = -1
+    var entryOrigin = SIMD3<Float>(10,20,5), entryStarted: Double = 0, controllingRCVehicle = false
+    var usesInstalledGameplay = false
+    var installedOffline = false
+    var nativeVehicleTransform: simd_float4x4?
+    var nativeVehicleWheels: [(index: Int, compression: Double)] = []
+    var checkedDoorLanding: SIMD3<Float>?
+    var lastDoorTarget: SIMD3<Float>?
+    var exitGround: SIMD3<Float>?
+    var crawlClear = true
+    enum ExitPlacement {case ready(SIMD3<Float>?),unavailable}
+    func resolveVehicleExit(wanted:SIMD3<Float>?,requireClearance:Bool=false,side:Int?=nil,occupiedDoorOnly:Bool=false)->ExitPlacement {
+        if occupiedDoorOnly { lastDoorTarget = wanted; return exitGround.map { .ready($0) } ?? .unavailable }
+        return requireClearance ? .ready(exitGround) : .unavailable
+    }
+    func supportedCrawlLanding(_ feet:SIMD3<Float>)->SIMD3<Float>? { feet }
+    func crawlExitPathClear(from:SIMD3<Float>,to:SIMD3<Float>,excluding:Set<UInt64>=[])->Bool { crawlClear }
+    var installedFeetForTest:Feet?
+    var exitCaptureCount=0
+    func captureInstalledExitPose(_ frame:NativeRiderPlayback.Frame){exitCaptureCount+=1}
+    func installedExitFeet(_ frame:NativeRiderPlayback.Frame)->Feet?{installedFeetForTest}
+    var entryFacing: Float = 0, actorHeading: Float = 0, health = 100
+    var skeletalLibrary: NativeSkeletalAnimationLibrary?
+    func advanceDriverBoarding(delta: Double) {}
+    func cancelOfflineVehicleCapture() {}
     var ownRiderCapture:Int?,ownRiderPrevious:Int?,ownRiderAnimation:Int?
     var passengerAccumulator:Double=0,drivingSpeed:Float=0,flightVerticalSpeed:Float=0
     var vehiclePitch:Float=0,vehicleFallbackRoll:Float=0,activeModelOrigin:Float=0,pendingVehicleSnapshot:Int?
@@ -184,6 +217,7 @@ final class RendererCarrier {
     var vehicleCoupling:Coupling?=Coupling()
     var riderDefinitions:NativeRiderDefinitions?,activeVehicleModel="invented",passengerSeat:Int?
     var isPassenger:Bool{passengerSeat != nil}
+    var seatPlacedByServer = false
     var passengerFrame:Shared?,groundVehicle:Ground?=Ground()
     var remoteRiderPlayback:[String:(String,NativeRiderPlayback)]=[:],remoteRiderActions:[String:Int]=[:]
     var remoteRiderCapture:[String:Int]=[:],remoteRiderPrevious:[String:Int]=[:]
@@ -194,6 +228,13 @@ final class RendererCarrier {
     func resetRemoteFootPresentation(){remoteRootClockResets+=1}
     init(){riderMonotonicNow = {[unowned self] in self.now}}
     static func sharedDoorOpen(_ part:Int?,damage:String)->Bool{false}
+''' + '\n'.join(block(renderer, marker) for marker in [
+    '    var boardingFacing:', '    private var boardingInProgress:', '    var passengerBoardingFeet:',
+    '    var driverBoardingFeet:', '    private func startPassengerBoarding(', '    private func advancePassengerBoarding(',
+    '    func finishServerSeatPlacement(', '    func requestServerVehicleExit(', '    private func finishInstalledVehicleExit(',
+    '    private var ownRiderExitSide:', '    private func startLocalExitPlayback(']) + r'''
+    func advancePassengerForTest(_ dt: Double) { advancePassengerBoarding(delta: dt) }
+    func checkInstalledExitForTest()->Bool{finishInstalledVehicleExit()}
 ''' + block(renderer, '    var riderWireAction:Int') + '\n' + block(renderer, '    func deferVehicleExit(') + '\n' + block(renderer, '    func resetDisplayClock()') + '\n' + block(renderer, '    @discardableResult func beginVehicleExit(') + '\n' + old_begin + '\n' + block(renderer,'    private func discardOwnedVehicle()') + '\n' + revoke + r'''
     func resetOwnerForTest(){
 ''' + next(line for line in reset.splitlines() if line.strip()=='discardOwnedVehicle()') + r'''
@@ -214,7 +255,7 @@ final class RendererCarrier {
         return (riderTime,riderDelta,riderPoseInterval)
     }
     func ownPassenger(_ interval:NativeRiderPoseClock.Interval,at riderTime:Double,definition:NativeRiderDefinitions.Definition,library:NativeSkeletalAnimationLibrary,dead:Bool=false)->NativeRiderPlayback.Frame? {
-        let seat=passengerSeat ?? 1,sourceSeat=definition.seats[seat],frame=Shared()
+        let seat=passengerSeat ?? 1,frame=Shared()
 ''' + own_passenger + r'''
         return ownRiderPlayback?.update(interval:interval,input:.init(dead:dead))
     }

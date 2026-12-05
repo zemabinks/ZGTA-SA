@@ -22,6 +22,8 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
     var onPlayers:(([RemotePlayer])->Void)?
     var onVehicles:(([RemoteVehicle])->Void)?
     var onEvent:(([String:Any])->Void)?
+    var onRequestedVehicleExit: ((@escaping () -> Void) -> Bool)?
+    var supportedObjectRoot: ((UInt16) -> SIMD3<Float>?)?
     private var desired=false,active=true
     private var retryAt:Double?,failures=0
     private var trailerLinks: [NativeCouplingLink]?
@@ -160,8 +162,9 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
             guard self.client.gameplayGeneration==generation,self.client.state == .spawned else{return}
             self.client.onPlayers?(self.client.players.values.sorted{$0.id<$1.id})
         }
-        client.onPosition = { [weak self] point, heading in
-            var event: [String: Any] = ["t": "position", "point": NativeSAMPPedCoordinates.feet(point)]
+        client.onPosition = { [weak self] point, heading, findGround in
+            self?.pendingServerEnter = nil
+            var event: [String: Any] = ["t": "position", "point": NativeSAMPPedCoordinates.feet(point), "findGround": findGround]
             if let heading { event["heading"] = heading }
             self?.onEvent?(event)
         }
@@ -184,7 +187,17 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
             guard let self else{return}
             self.pendingServerEnter=(id,seat,self.client.gameplayGeneration,false);self.flushServerEnter()
         }
-        client.onExit = { [weak self]in self?.pendingServerEnter=nil;self?.onEvent?(["t":"exitForced"]) }
+        client.onRequestedVehicleExit = { [weak self] release in
+            guard let self else { return false }
+            self.pendingServerEnter = nil
+            return self.onRequestedVehicleExit?(release) ?? false
+        }
+        client.onExit = { [weak self] forced in
+            guard let self else { return }
+            if forced || self.client.state != .spawned { self.pendingServerEnter = nil }
+            self.onEvent?(["t": "exitForced", "useStandingPose": !forced && self.client.state == .spawned])
+        }
+        client.onLocalTasksCleared = { [weak self] in self?.onEvent?(["t": "sampLocalTasksCleared"]) }
         client.onRemoteBullet = { [weak self] remote, usesFootMarker in
             self?.onEvent?(["t": "sampBullet", "bullet": remote, "usesFootMarker": usesFootMarker])
         }
@@ -259,17 +272,25 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                                                                 heading: heading, pitch: pitch, roll: roll) else { return nil }
                     position = body
                 }else{position=NativeSAMPPedCoordinates.feet(p.position)}
-                var row = RemotePlayer(id:String(p.id),name:p.name,position:position,code:code,heading:heading,pitch:pitch,roll:roll,speed:speed,steer:0,skin:skin,animation:speed>0.15 ? "run_player/l/1":"idle_stance/l/1",animationStarted:ProcessInfo.processInfo.systemUptime,weapon:p.weapon,vehicleID:p.vehicle.map(String.init),vehicleHealth:vehicle.map{Int(max(0,min(1000,$0.health)))} ?? 1000,movementRatio:min(3,footSpeed/2),velocity:p.velocity,packetReceivedAt:p.receivedAt,life:Double(p.health),armour:Double(p.armour))
+                let swim = vehicleID == nil && !p.serverReportedDeath && p.health > 0 && p.action == 0 && p.footSupport == nil
+                    ? NativeSAMPProtocol.SwimAnimation(index: p.footAnimation.id) : nil
+                let clip = swim?.association.clip ?? (speed > 0.15 ? "run_player/l/1" : "idle_stance/l/1")
+                var row = RemotePlayer(id:String(p.id),name:p.name,position:position,code:code,heading:heading,pitch:pitch,roll:roll,speed:speed,steer:0,skin:skin,animation:clip,animationStarted:ProcessInfo.processInfo.systemUptime,weapon:p.weapon,vehicleID:p.vehicle.map(String.init),vehicleHealth:vehicle.map{Int(max(0,min(1000,$0.health)))} ?? 1000,movementRatio:min(3,footSpeed/2),velocity:p.velocity,packetReceivedAt:p.receivedAt,life:Double(p.health),armour:Double(p.armour))
+                if let swim { row.action = swim.rawValue }
                 // SA-MP special action 1 is a detected on-foot duck. Other SA-MP
                 // action numbers have different meanings in the browser protocol.
                 row.vehicleDamage = vehicle?.damage.nativeAppearance ?? ""
                 row.crouching = vehicleID == nil && p.action == 1
                 if vehicleID == nil, !p.serverReportedDeath, p.health > 0, p.action != 2,
-                   let support = p.footSupport, let id = support.vehicleID, self.client.vehicles[id] != nil {
-                    row.supportVehicleID = String(id)
-                    row.legacyFootSupport = (support.id,support.offset)
+                   let support = p.footSupport {
+                    if let id = support.vehicleID, self.client.vehicles[id] != nil {
+                        row.supportVehicleID = String(id)
+                        row.legacyFootSupport = (support.id, support.offset)
+                    } else if support.objectID != nil {
+                        row.legacyFootSupport = (support.id, support.offset)
+                    }
                     // Carry motion belongs to the platform. A stationary rider keeps the idle pose.
-                    if p.footAxes == .zero { row.movementRatio = 0 }
+                    if row.legacyFootSupport != nil && p.footAxes == .zero { row.movementRatio = 0 }
                 }
                 // Stock sync identifies a worn jetpack but has no nozzle or thrust state.
                 // Use the ordinary equipped pose and keep the peer's transmitted motion.
@@ -286,11 +307,13 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                     row.horn = (p.driverSignals & 1) | (siren ? 2 : 0)
                     row.legacySirenInstalled = vehicle?.sirenInstalled ?? false
                     row.legacyEngine = vehicle?.parameters.engine ?? (self.client.manualVehicleEngineAndLights ? false : nil)
+                    row.legacyAlarm = vehicle?.parameters.alarm
                     row.legacySteering = p.driverSteering.map { ($0.start,$0.target,$0.changedAt) }
                 }
                 row.weaponSkills = p.weaponSkills
                 row.legacyFightingStyle=p.fightingStyle
                 row.legacyMeleeKeys=p.occupancy == .onFoot ? p.footKeys:0
+                row.legacyStream = (p.receivedAt, p.holdingStreamFire)
                 row.legacyDriveBy=passengerSeat != nil && p.passengerDriveBy
                 row.legacyCuffed=passengerSeat != nil && p.passengerCuffed
                 row.legacyVehicleKeys=passengerSeat != nil ? p.passengerKeys:0
@@ -298,7 +321,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 row.legacyCameraMode=passengerSeat != nil ? p.cameraMode:0
                 row.legacyVehicleWeaponReady=passengerSeat != nil && (p.cameraWeaponState==1 || p.cameraWeaponState==2)
                 row.legacyPassengerEpoch=passengerSeat != nil ? p.passengerEpoch:0
-                row.aim = row.legacyDriveBy ? p.lookPitch:p.aimPitch
+                if swim == nil { row.aim = row.legacyDriveBy ? p.lookPitch : p.aimPitch }
                 row.legacyAimYaw = p.aimYaw
                 row.shotCount = p.shotCount
                 if passengerSeat == nil { row.kit = vehicle?.flightKit }
@@ -328,6 +351,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 var row = RemoteVehicle(row:[String(v.id),"Vehicle \(v.model)","\(v.model).\(v.colors[0]).\(v.colors[1]).0.",p.x,p.y,p.z,-v.heading,v.pitch,-v.roll,Int(max(0,min(1000,v.health)))])
                 row?.damage = v.damage.nativeAppearance
                 row?.legacyLights = v.parameters.lights ?? (self.client.manualVehicleEngineAndLights ? false : nil)
+                row?.legacyAlarm = v.parameters.alarm
                 row?.legacyEngine = v.parameters.engine ?? (self.client.manualVehicleEngineAndLights ? false : nil)
                 row?.legacySiren = (v.parameters.siren ?? false, v.sirenRevision)
                 row?.legacySirenInstalled = v.sirenInstalled
@@ -463,6 +487,9 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
             // Legacy EnterVehicle is a notification. NMP.requestEnter owns
             // exactly one local boarding callback after this send succeeds.
             return client.enterVehicle(id)
+        case "beginExit":
+            guard let text = message["v"] as? String, let id = UInt16(text) else { return false }
+            return client.notifyVehicleExit(id)
         case "exit":
             guard let text=message["v"]as?String,let id=UInt16(text)else{return false}
             let generation=client.gameplayGeneration
@@ -481,7 +508,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 final.playerHealth=byte("life");final.armour=byte("armour");final.keys=0;final.lr=0;final.ud=0;final.specialKeys=0
                 guard client.sendCar(final),client.gameplayGeneration==generation,client.state == .spawned else{return false}
             }
-            return client.exitVehicle(id)
+            return client.exitVehicle(id, notify: message["notify"] as? Bool ?? true)
         case "respawn":client.requestRespawn();return true
         case "takingDamage":
             guard state == .ready,!client.spectating,let amount=(message["amount"]as?NSNumber)?.floatValue,
@@ -527,17 +554,28 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 deathAfterSync(sent,health:car.playerHealth);return sent
             }
             var foot=NativeSAMPProtocol.Foot(position:NativeSAMPPedCoordinates.root(position),heading:-number("heading"));foot.velocity=velocity;foot.health=byte("health");foot.armour=byte("armour");foot.weapon=byte("weapon");foot.keys=keys;foot.lr=lr;foot.ud=ud;foot.specialKeys=special
-            if let air = NativeSAMPProtocol.AirAnimation(clip: message["anim"] as? String) {
+            let action = (message["act"] as? Int ?? 0) & 63
+            let swim = foot.health > 0 ? NativeSAMPProtocol.SwimAnimation(rawValue: action) : nil
+            if let swim {
+                foot.animation = swim.association.index
+                foot.pitch = number("pitch")
+            } else if let air = NativeSAMPProtocol.AirAnimation(clip: message["anim"] as? String) {
                 foot.animation = air.rawValue
             }
-            if foot.health > 0, !(60...62).contains((message["act"] as? Int ?? 0) & 63),
-               let support = message["on"] as? [String: Any], let text = support["v"] as? String,
-               let id = UInt16(text), (1..<2000).contains(id), let vehicle = client.vehicles[id] {
-                foot.support = id
-                foot.supportOffset = foot.position - vehicle.position
+            if foot.health > 0, swim == nil, !(60...62).contains(action),
+               let support = message["on"] as? [String: Any], let text = support["v"] as? String {
+                if let id = UInt16(text), (1..<2000).contains(id), let vehicle = client.vehicles[id] {
+                    foot.support = id
+                    foot.supportOffset = foot.position - vehicle.position
+                } else if text.hasPrefix("object:"), let id = UInt16(text.dropFirst("object:".count)),
+                          let wireID = NativeSAMPProtocol.FootSupport.wireObjectID(id),
+                          let root = supportedObjectRoot?(id) {
+                    foot.support = wireID
+                    foot.supportOffset = foot.position - root
+                }
             }
-            if message["crouch"]as?Bool==true{foot.action=1}
-            if (60...62).contains((message["act"]as?Int ?? 0)&63){foot.action=2}
+            if swim == nil, message["crouch"]as?Bool==true{foot.action=1}
+            if (60...62).contains(action){foot.action=2}
             let sent=client.sendFoot(foot)
             deathAfterSync(sent,health:foot.health)
             return sent

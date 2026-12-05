@@ -29,6 +29,17 @@ import simd
         try check(routedAudio.positions["remote:traffic:18"]==SIMD3(4,6,-5),"Actual renderer-to-GVC-to-audio position composition")
         try check(routedNetwork.orderedPlayers.isEmpty,"Compact audio created a human player")
         try check(routedAudio.plans["remote:traffic:18"]!.layers.contains{$0.sound=="authored-yelp"},"Actual composed flags did not reach the voice plan")
+        let activeVoice = routedAudio.remoteEngines["traffic:18"]
+        routedRenderer.presentedAmbientTraffic = []
+        routedRenderer.displacedPoliceVehicleAudioSources = [.init(identity: .traffic(18), model: 400,
+            gtaPosition: SIMD3(8, 5, 6), heading: 0, pitch: 0, roll: 0, speed: 3, health: 900, horn: false, siren: true)]
+        productionHandoff(routedAudio, network: routedNetwork, renderer: routedRenderer)
+        try check(routedAudio.remoteEngines["traffic:18"] === activeVoice, "Road displacement restarted the vehicle voice")
+        try check(routedAudio.plans["remote:traffic:18"]!.layers.contains { $0.sound == "authored-wail" },
+                  "The road dispatch lost its siren when its source became physical")
+        routedRenderer.displacedPoliceVehicleAudioSources = []
+        productionHandoff(routedAudio, network: routedNetwork, renderer: routedRenderer)
+        try check(routedAudio.remoteEngines["traffic:18"] == nil, "A retired pursuit held a siren voice")
         let audio=Audio()
         for flags:UInt8 in [0,8,2,10] {
             let sources=S.trafficSources([car(7,10,flags:flags)],listener:.zero)
@@ -52,7 +63,13 @@ import simd
             try check(!stopped.contains{$0.requiresEngine},"Actual remote consumer retained engine voices after server power OFF")
             try check(stopped.contains{$0.name==(signals==1 ? "horn":"siren")},"Power OFF disabled an electrical sound owner")
         }
-        human.legacyEngine=true
+        human.legacyAlarm=true;human.horn=1
+        audio.updateRemoteVehicles([human],ear:.zero,forward:SIMD3(0,1,0),top:{_ in nil})
+        try check(!audio.plans["remote:player:traffic:7"]!.layers.contains{$0.name=="horn"},"Alarm mixed a second manual horn owner")
+        human.horn=3
+        audio.updateRemoteVehicles([human],ear:.zero,forward:SIMD3(0,1,0),top:{_ in nil})
+        try check(audio.plans["remote:player:traffic:7"]!.layers.contains{$0.sound=="authored-yelp"},"Alarm suppressed the emergency signal's horn priority")
+        human.legacyAlarm=nil;human.legacyEngine=true
         audio.updateRemoteVehicles([human],traffic:S.trafficSources([car(7,10)],listener:.zero),ear:.zero,forward:SIMD3(0,1,0),top:{_ in nil})
         try check(audio.plans["remote:player:traffic:7"]!.layers.contains{$0.requiresEngine},"Remote engine voices did not resume after power ON")
         human.code="523.1.0";human.horn=2;human.legacyEngine=false

@@ -20,7 +20,7 @@ def main():
     renderer=(ROOT/'ios/App/NativeWorldRenderer.swift').read_text()
     network=(ROOT/'ios/App/NativeMultiplayerClient.swift').read_text()
     source=(ROOT/'tests/vehicles/smoke_native_vehicle_identity.swift').read_text()
-    names=['NativeSAMPProtocol.swift','NativeOriginalWorldEffects.swift','NativeVehicleThermalEffects.swift','NativeParticleEffects.swift','NativeVehicleRig.swift','NativeVehiclePaint.swift','NativeVehicleDamage.swift','NativeRemoteBikeAnimation.swift','NativeRemoteSuspension.swift']
+    names=['NativeSAMPProtocol.swift','NativeOriginalWorldEffects.swift','NativeVehicleHornController.swift','NativeVehicleThermalEffects.swift','NativeParticleEffects.swift','NativeVehicleRig.swift','NativeVehiclePaint.swift','NativeVehicleDamage.swift','NativeRemoteBikeAnimation.swift','NativeRemoteSuspension.swift']
     names += ['NativeAmbientPedestrianProtocol.swift', 'NativeAmbientPedestrianPaths.swift', 'NativeAmbientPedestrians.swift', 'NativeAmbientTrafficProtocol.swift', 'NativeAmbientTrafficRoads.swift', 'NativeAmbientTraffic.swift', 'NativeAmbientTrafficMotion.swift', 'NativeAmbientTrafficPresentation.swift', 'NativeAmbientTrafficScene.swift']
     dependencies = [ROOT/'ios/App'/name for name in names]
     dependencies += [ROOT/'ios/App/NativeOriginalPathQuery.swift',

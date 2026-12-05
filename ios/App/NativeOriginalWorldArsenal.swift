@@ -10,6 +10,7 @@ final class NativeOriginalWorldArsenal {
         let kind: String
         let wait: Double, reload: Double
         var usesAmmo: Bool { kind != "MELEE" && capacity > 0 }
+        var isHandThrown: Bool { kind == "PROJECTILE" && [16, 17, 18, 39].contains(id) }
     }
     struct Item {
         let id: Int, slot: Int
@@ -91,23 +92,32 @@ final class NativeOriginalWorldArsenal {
                   row.clip + row.reserve > 0,
                   definition.usesAmmo || (definition.kind == "MELEE" && row.clip == 0 && row.reserve == 1) else { continue }
             guard restored[definition.slot] == nil else { return }
-            restored[definition.slot] = Item(id: row.id, slot: definition.slot, clip: row.clip, reserve: row.reserve)
+            // The save stores counts but has no in-flight throw recovery timer.
+            let replenished = definition.isHandThrown && row.clip == 0 ? min(definition.capacity, row.reserve) : 0
+            restored[definition.slot] = Item(id: row.id, slot: definition.slot, clip: row.clip + replenished,
+                                             reserve: row.reserve - replenished)
         }
         clear()
         slots = restored
         _ = take(selected)
     }
-    @discardableResult func give(_ id: Int, amount: Double = 500) -> Bool {
+    @discardableResult func give(_ id: Int, amount: Double = 500, preserveSharedSlotAmmo: Bool = false) -> Bool {
         guard id != 0, let definition = definitions[id] else { return false }
         let amount = definition.usesAmmo ? max(1,min(9999,Int(max(1,min(9999,(amount.isFinite ? amount : 0).rounded(.toNearestOrAwayFromZero)))))) : 1
         if var existing = slots[definition.slot], existing.id == id, definition.usesAmmo {
             existing.reserve = min(9999,existing.reserve+amount); slots[definition.slot] = existing
         } else {
-            let clip = definition.usesAmmo ? min(definition.capacity,amount) : 0
-            slots[definition.slot] = Item(id:id,slot:definition.slot,clip:clip,reserve:amount-clip)
+            let previous = slots[definition.slot]
+            // Offline PC pickups keep the rounds when replacing a shotgun,
+            // SMG or rifle with another firearm in that slot.
+            let retain = preserveSharedSlotAmmo && definition.usesAmmo && Self.sharesAmmo(definition.slot)
+            let total = amount + (retain ? (previous?.clip ?? 0) + (previous?.reserve ?? 0) : 0)
+            let clip = definition.usesAmmo ? min(definition.capacity,total) : 0
+            slots[definition.slot] = Item(id:id,slot:definition.slot,clip:clip,reserve:min(9_999,total-clip))
         }
         selectedSlot = definition.slot; return true
     }
+    private static func sharesAmmo(_ slot: Int) -> Bool { (3...5).contains(slot) }
     // open.mp transmits a UInt32, including the bit pattern of a negative Pawn cell.
     // Only nonnegative signed cell values represent a supported ammo grant.
     static let legacyGrantAmounts = 0...Int(Int32.max)
@@ -119,7 +129,7 @@ final class NativeOriginalWorldArsenal {
         guard definition.usesAmmo else { return give(id, amount: 1) }
         let slot = definition.slot
         let previous = slots[slot]
-        let retainAmmo = previous?.id == id || (3...5).contains(slot)
+        let retainAmmo = previous?.id == id || Self.sharesAmmo(slot)
         let carried = retainAmmo ? (previous?.clip ?? 0) + (previous?.reserve ?? 0) : 0
         let total = carried + min(amount, 99_999 - carried)
         let clip = min(total, definition.capacity)

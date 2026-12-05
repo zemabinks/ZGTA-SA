@@ -4,6 +4,18 @@ import Foundation
 /// direction in vehicle space; it does not change seat or vehicle ownership.
 enum NativeDriveByResources {
     enum Family:String,CaseIterable {case car="drivebys",bike="bike_dbz",policeBike="cop_dvbyz",quad="quad_dbz"}
+    enum Side: String {
+        case left, right
+
+        func forward(vehicleHeading: Double) -> SIMD3<Double> {
+            let sign = self == .left ? -1.0 : 1.0
+            return SIMD3(cos(vehicleHeading) * sign, -sin(vehicleHeading) * sign, 0)
+        }
+    }
+
+    static func permitsDriverWeapon(_ weapon: Int) -> Bool {
+        [28, 29, 32].contains(weapon)
+    }
     static let clips:[String:[String]] = [
         "drivebys":["gang_drivebylhs","gang_drivebytop_lhs","gang_drivebylhs_fwd","gang_drivebylhs_bwd",
                     "gang_drivebyrhs","gang_drivebytop_rhs","gang_drivebyrhs_fwd","gang_drivebyrhs_bwd"],

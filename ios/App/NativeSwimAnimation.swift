@@ -2,8 +2,21 @@ import Foundation
 
 /// Original public 19863.WY swim clip weights, clocks and figure rotation.
 final class NativeSwimAnimation {
-    struct Input { var state: Int; var rate: Double = 1; var pace: Double = 1; var pitch: Double = 0 }
+    struct Input { var state: Int; var rate: Double = 1; var pace: Double = 1; var pitch: Double = 0; var originalSurfacePitch: Double? = nil }
     struct Frame { var blends: [NativeSkeletalBlend]; var figurePitch: Double }
+    /// PC swimming resistance uses the active stroke associations at the
+    /// waterline, including both weights during a breaststroke/crawl fade.
+    static func surfaceSubmergence(_ blends: [NativeSkeletalBlend]) -> Double {
+        var breast = 0.0, crawl = 0.0
+        for blend in blends {
+            switch blend.clip {
+            case "swim/swim_breast": breast = blend.weight
+            case "swim/swim_crawl": crawl = blend.weight
+            default: continue
+            }
+        }
+        return 0.55 * max(0, 1 - breast - crawl) + 0.4 * breast + 0.2 * crawl
+    }
     private let duration: (String) -> Double?
     private var amount: Double = 0
     private var previous = 0
@@ -28,7 +41,11 @@ final class NativeSwimAnimation {
         }
         if state == 7 && available,let length = duration(clips[6]),times[6] >= 0.25*length { selected = "climb" }
         let target = state == 5 || state == 6 ? input?.pitch ?? 0 : 0
-        pitch += min(3*dt,max(-3*dt,target-pitch))
+        if (1...3).contains(state), let surfacePitch = input?.originalSurfacePitch {
+            pitch = surfacePitch
+        } else {
+            pitch += min(3*dt,max(-3*dt,target-pitch))
+        }
         guard amount > 0 else { weights = Array(repeating:0,count:8);pitch = 0;return Frame(blends:[],figurePitch:0) }
         var result: [NativeSkeletalBlend] = []
         for index in names.indices {

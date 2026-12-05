@@ -84,6 +84,7 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
     private var awaitingFrame = false
     private var heading: Float = -0.85
     private var elevation: Float = 0.24
+    private var personalPreview: (name: String, load: () throws -> NativeRenderWareModel.Plan)?
     private enum Display {
         case model(InstalledModelScene)
         case region(NativeInstalledWorldSection, NativeInstalledWalkAvatar?, String?)
@@ -98,6 +99,10 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
     }
     convenience init(showsRegion: Bool = false) {
         self.init(destination: showsRegion ? .map : .model)
+    }
+    convenience init(personalModel name: String, load: @escaping () throws -> NativeRenderWareModel.Plan) {
+        self.init(destination: .model)
+        personalPreview = (name, load)
     }
     required init?(coder: NSCoder) { fatalError("Programmatic installation screen") }
 
@@ -123,7 +128,7 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
         if !showsRegion { canvas.delegate = self }
         canvas.isAccessibilityElement = true
         canvas.accessibilityIdentifier = "\(identifier).render"
-        canvas.accessibilityLabel = showsRegion ? "East Los Santos map section" : "Original model"
+        canvas.accessibilityLabel = personalPreview?.name ?? (showsRegion ? "East Los Santos map section" : "Original model")
         canvas.accessibilityTraits = .image
         canvas.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(orbit(_:))))
         if showsRegion { canvas.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(zoom(_:)))) }
@@ -135,6 +140,7 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
         choose.setTitle(showsRegion ? "Select map ISO" : "Select model ISO", for: .normal)
         choose.accessibilityIdentifier = "\(identifier).choose"
         choose.isEnabled = false
+        choose.isHidden = personalPreview != nil
         choose.addAction(UIAction { [weak self] _ in self?.showPicker() }, for: .touchUpInside)
         cancel.accessibilityIdentifier = "\(identifier).cancel"
         cancel.setTitle("Cancel import", for: .normal)
@@ -306,6 +312,7 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
         let device = canvas.device
         let region = showsRegion
         let needsPlayableRegion = onExploreInstalledWorld != nil
+        let preview = personalPreview
         Self.worker.async { [weak self, store] in
             let progress: (String) -> Void = { [weak self] text in
                 DispatchQueue.main.async { [weak self] in
@@ -314,6 +321,12 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
                 }
             }
             let result = Result { () throws -> Display? in
+                if let preview {
+                    let plan = try preview.load()
+                    guard !operation.isCancelled else { throw NativeISOExtraction.Failure.cancelled }
+                    guard let device else { throw NativeRenderWareModel.Failure.gpu("Metal is unavailable on this device") }
+                    return .model(try InstalledModelScene(plan: plan, name: preview.name, device: device))
+                }
                 if region {
                     let installed: NativeISORegionInstallation.Region
                     let avatar: Result<NativeISOAvatarInstallation.Avatar?, Error>
@@ -486,6 +499,9 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
                 return
             }
             let session = NativeSAMPWorldConnection(client: legacyClient, vehicleCoordinates: legacyVehicleOrigins, skinCatalog: legacySkins)
+            session.onRequestedVehicleExit = { [weak world] release in
+                world?.requestServerVehicleExit(release) ?? false
+            }
             legacySection.trackVehicleOrigins(in: session)
             connection = session
         }
@@ -517,11 +533,12 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
             self?.peopleOnline = count
             self?.updateHostedLabel()
         }
-        client.onTeleport = { [weak self, weak client] feet, facing in
+        let place: (SIMD3<Float>, Float?, Bool) -> Void = { [weak self, weak client] feet, facing, ground in
             guard let self, let client, self.network === client, let world = self.world else { return }
             do {
-                self.recoverHostedFoot()
-                self.walkOrigin = try world.beginInstalledWalk(serverFeet: feet, serverHeading: facing)
+                if world.driving { world.revokeVehicleForServerPlacement() }
+                self.recoverHostedFoot(restorePosition: false)
+                self.walkOrigin = try world.beginInstalledWalk(serverFeet: feet, serverHeading: facing, ground: ground)
                 self.placedByHost = true
                 self.nextReport = 0
                 if client.isReady { self.showWalkControls(); self.updateHostedLabel() }
@@ -531,6 +548,8 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
                 self.status.text = Self.describe(error)
             }
         }
+        client.onTeleport = { place($0, $1, false) }
+        client.onGroundTeleport = { place($0, $1, true) }
         client.onConnectionState = { [weak self, weak client] state in
             guard let self, let client, self.network === client else { return }
             switch state {
@@ -637,8 +656,11 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
                 stopWalk()
                 status.text = "This server interior is outside your installed East Los Santos section."
             }
+        case "sampLocalTasksCleared":
+            world.clearLegacyActorTasks()
         case "exitForced":
-            recoverHostedFoot()
+            world.releaseServerVehicle(useStandingPose: event["useStandingPose"] as? Bool == true)
+            recoverHostedFoot(restorePosition: false)
             refreshCarControls()
         default: break
         }
@@ -661,8 +683,8 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
         hornButton.isHidden = !seated || world?.hasVehicleHorn != true
     }
 
-    private func recoverHostedFoot() {
-        if currentCar != nil || world?.driving == true { world?.recoverInstalledFootPosition() }
+    private func recoverHostedFoot(restorePosition: Bool = true) {
+        if restorePosition && (currentCar != nil || world?.driving == true) { world?.recoverInstalledFootPosition() }
         installedRadio?.stop()
         installedRadio = nil
         carAudio?.stop()
@@ -679,11 +701,14 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
         if client.pendingVehicleEntry != nil { client.cancelVehicleEntry(); refreshCarControls(); return }
         if let car = currentCar {
             guard ![1,3].contains(world.riderWireAction) else { return }
+            var announced = false
             let exit = { [weak self, weak client] in
                 guard let self, self.network === client, self.currentCar?.id == car.id else { return }
-                self.finishHostedExit()
+                self.finishHostedExit(notifyLegacyExit: !announced)
             }
-            if !world.beginVehicleExit(onReady: exit) { exit() }
+            if !world.beginVehicleExit(onStart: { announced = client.beginLegacyVehicleExit(car.id) },
+                                       onBlocked: { [weak self] in self?.connectionLabel.text = "No room to exit at this door" },
+                                       onReady: exit) { exit() }
             return
         }
         guard let car = nearbyHostedCar() else { return }
@@ -704,9 +729,11 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
             refreshCarControls()
             return
         }
-        guard client.isReady, placedByHost, client.health > 0, currentCar == nil, !world.driving,
-              let source = client.vehicles[id], world.registeredVehicleReadyForEntry(world.predictedVehicle(source)),
-              simd_distance(world.position, world.predictedVehicle(source).position) <= 8 else {
+        let placed = seat == 0 ? client.serverPlacingLegacyDriver : client.serverPlacedLegacyPassenger
+        if placed, world.finishServerSeatPlacement(vehicle: id, seat: seat) { return }
+        guard client.isReady, placedByHost, client.health > 0, placed || (currentCar == nil && !world.driving),
+              let source = client.vehicles[id], world.registeredVehicleReadyForEntry(world.predictedVehicle(source), serverDriver: placed && seat == 0),
+              placed || simd_distance(world.position, world.predictedVehicle(source).position) <= 8 else {
             if legacyClient != nil {
                 stopWalk()
                 status.text = "The server assigned a vehicle outside the available local driving area or original fleet."
@@ -715,9 +742,15 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
             return
         }
         let car = world.predictedVehicle(source)
-        if seat == 0 { world.enter(car, kind: "car") }
-        else if !world.enterPassenger(car, seat: seat, kind: "car") {
-            client.sendPassengerExit(world.position, heading: world.direction)
+        if placed, currentCar != nil {
+            world.revokeVehicleForServerPlacement()
+            installedRadio?.stop()
+            carAudio?.stop()
+            currentCar = nil
+        }
+        if seat == 0 { world.enter(car, kind: "car", serverPlacement: placed) }
+        else if !world.enterPassenger(car, seat: seat, kind: "car", serverPlacement: placed) {
+            client.sendPassengerExit(world.position, heading: world.direction, notifyLegacyExit: false)
             return
         }
         currentCar = source
@@ -748,7 +781,7 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
         refreshCarControls()
     }
 
-    private func finishHostedExit(wrecked: Bool = false, water: Bool = false) {
+    private func finishHostedExit(wrecked: Bool = false, water: Bool = false, notifyLegacyExit: Bool = true) {
         guard let client = network, client.isReady, let world, let car = currentCar, world.currentVehicleID == car.id else { return }
         let passenger = world.isPassenger, parked = world.vehicleWirePosition, heading = world.direction
         let pitch = world.vehicleNose, roll = world.vehicleRoll, health = world.vehicleHealth
@@ -756,14 +789,16 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
         guard world.exitVehicle(wrecked: wrecked, water: water) else {
             world.deferVehicleExit { [weak self, weak client] in
                 guard let self, self.network === client, self.currentCar?.id == car.id else { return }
-                self.finishHostedExit(wrecked: wrecked, water: water)
+                self.finishHostedExit(wrecked: wrecked, water: water, notifyLegacyExit: notifyLegacyExit)
             }
             return
         }
-        if passenger { client.sendPassengerExit(world.position, heading: world.direction) }
+        let notify = notifyLegacyExit && !wrecked && !water
+        if passenger { client.sendPassengerExit(world.position, heading: world.direction, notifyLegacyExit: notify) }
         else {
             client.sendExit(world.position, parked: parked, heading: heading, pitch: pitch, roll: roll,
-                            vehicle: car, vehicleHealth: health, vehicleDamage: damage, vehicleWork: work, footHeading: world.direction)
+                            vehicle: car, vehicleHealth: health, vehicleDamage: damage, vehicleWork: work, footHeading: world.direction,
+                            notifyLegacyExit: notify)
         }
         installedRadio?.stop()
         installedRadio = nil
@@ -908,7 +943,7 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
             // A remote driver can leave our installed geography. Release only
             // the passenger claim and resume on the last verified local support.
             recoverHostedFoot()
-            network.sendPassengerExit(world.position, heading: world.direction)
+            network.sendPassengerExit(world.position, heading: world.direction, notifyLegacyExit: false)
             connectionLabel.text = "Vehicle left the installed map section"
             refreshCarControls()
         }
@@ -918,7 +953,11 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
                 nextReport = now + 0.05
                 if world.isPassenger {
                     network.sendPassengerPosition(world.passengerWirePosition, heading: world.direction, action: world.riderWireAction,
-                                                  velocity: world.passengerVelocity, paused: false)
+                                                  velocity: world.passengerVelocity, paused: false, boardingFeet: world.passengerBoardingFeet,
+                                                  boardingHeading: world.boardingFacing)
+                } else if network.legacy != nil, let feet = world.driverBoardingFeet {
+                    network.sendPosition(feet, heading: world.boardingFacing, moving: false, running: false,
+                                         weapon: world.effectiveWireWeapon)
                 } else if let car = currentCar {
                     network.sendPosition(world.vehicleWirePosition, heading: world.direction, moving: abs(world.drivingSpeed) > 0.05,
                                          running: false, vehicle: car, speed: world.drivingSpeed, steer: world.steeringInput,
@@ -1090,11 +1129,16 @@ private final class InstalledModelScene {
     private let center: SIMD3<Float>
     private let radius: Float
 
-    init(asset: NativeISOModelInstallation.Asset, device: MTLDevice) throws {
-        let plan = asset.plan
+    convenience init(asset: NativeISOModelInstallation.Asset, device: MTLDevice) throws {
+        let filename = URL(fileURLWithPath: asset.manifest.modelPath).lastPathComponent
+        let dictionary = URL(fileURLWithPath: asset.manifest.texturePath).lastPathComponent
+        try self.init(plan: asset.plan, name: "\(filename) · \(dictionary)", device: device)
+    }
+
+    init(plan: NativeRenderWareModel.Plan, name: String, device: MTLDevice) throws {
         guard !plan.textures.isEmpty, !plan.draws.isEmpty,
               !plan.diagnostics.contains(where: { if case .missingTexture = $0 { return true }; return false }) else {
-            throw NativeRenderWareModel.Failure.malformed("the installed material has no matching original texture")
+            throw NativeRenderWareModel.Failure.malformed("the installed material has no matching texture")
         }
         guard let library = device.makeDefaultLibrary(), let commands = device.makeCommandQueue() else {
             throw NativeRenderWareModel.Failure.gpu("the app shader library or command queue is unavailable")
@@ -1112,10 +1156,8 @@ private final class InstalledModelScene {
             else { opaque.append(index) }
         }
         drawOrder = opaque + blended
-        let filename = URL(fileURLWithPath: asset.manifest.modelPath).lastPathComponent
-        let dictionary = URL(fileURLWithPath: asset.manifest.texturePath).lastPathComponent
         let textures = plan.textures.map(\.name).joined(separator: ", ")
-        summary = "Rendered \(filename) · \(dictionary) · \(textures)"
+        summary = "Rendered \(name) · \(textures)"
     }
 
     func camera(aspect: Float, heading: Float, elevation: Float) -> simd_float4x4 {

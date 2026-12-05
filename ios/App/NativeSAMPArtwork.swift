@@ -125,6 +125,9 @@ final class NativeSAMPArtworkCache {
     private let queue=DispatchQueue(label:"ZGTA.SAMPArtwork.cache")
     private let folder:URL,maximumFileBytes:UInt32,maximumCacheBytes:UInt64
     private var jobs:[UUID:Transfer]=[:],pending:[Pending]=[],epoch:UInt64=0
+    private static let cacheFilename = try! NSRegularExpression(pattern: #"^[0-9a-f]{8}-[1-9][0-9]{0,9}\.(dff|txd)$"#)
+    private var requiredNames: Set<String>?
+    private var importNames: [UUID: Set<String>] = [:]
     init(root:URL,namespace:String,maximumFileBytes:UInt32=64 << 20,maximumCacheBytes:UInt64=512 << 20)throws {
         self.maximumFileBytes=maximumFileBytes;self.maximumCacheBytes=maximumCacheBytes
         let name=SHA256.hash(data:Data(namespace.utf8)).map{String(format:"%02x",$0)}.joined()
@@ -133,6 +136,19 @@ final class NativeSAMPArtworkCache {
         guard !((try folder.resourceValues(forKeys:[.isSymbolicLinkKey])).isSymbolicLink ?? false) else{throw Artwork.Failure.io}
     }
     private func destination(_ file:Artwork.File)->URL {folder.appendingPathComponent(String(format:"%08x-%u.%@",file.checksum,file.size,file.kind.fileExtension))}
+    // Call before requesting the files for a complete catalogue and world.
+    // A caller without a catalogue has not identified files safe to evict.
+    func protectRequiredFiles(_ files: Set<Artwork.File>) {
+        queue.async { self.requiredNames = Set(files.map { self.destination($0).lastPathComponent }) }
+    }
+    func protectImport(_ files: [Artwork.File], token: UUID) {
+        queue.async { self.importNames[token] = Set(files.map { self.destination($0).lastPathComponent }) }
+    }
+    func finishImport(_ token: UUID) {
+        queue.async {
+            if self.importNames.removeValue(forKey: token) != nil { self.startNext() }
+        }
+    }
     private func verified(_ file:Artwork.File)->Artwork.Receipt? {
         let url=destination(file)
         guard let values=try? url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey]),values.isRegularFile==true,values.isSymbolicLink != true,values.fileSize==Int(file.size),
@@ -157,21 +173,53 @@ final class NativeSAMPArtworkCache {
         for transfer in self.jobs.values{transfer.cancel()}
     }}
     private func deliver(_ completion:@escaping Completion,_ result:Result<Artwork.Receipt,Error>){DispatchQueue.main.async{completion(result)}}
-    private func cacheBytes()->UInt64 {
-        let files=(try? FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:[.isRegularFileKey,.fileSizeKey,.isSymbolicLinkKey])) ?? []
-        return files.reduce(0){sum,url in guard let value=try? url.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey,.isSymbolicLinkKey]),value.isRegularFile==true,value.isSymbolicLink != true,!url.lastPathComponent.hasPrefix("transfer-")else{return sum};return sum+UInt64(max(0,value.fileSize ?? 0))}
-    }
-    private func bytesAfterReplacing(_ file:Artwork.File)->UInt64 {
-        let values=try? destination(file).resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
-        let replaced=values?.isRegularFile==true && values?.isSymbolicLink != true ? UInt64(max(0,values?.fileSize ?? 0)):0
-        return cacheBytes()-min(cacheBytes(),replaced)+UInt64(file.size)
+    /// Nil means a retired model decoder is still reading a file needed for reclamation.
+    private func retiredFiles(toFit file: Artwork.File) throws -> [URL]? {
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey]
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))
+        let replacing = destination(file).lastPathComponent
+        let reading = Set(importNames.values.flatMap { $0 })
+        var total = UInt64(file.size)
+        var reclaimableAfterImport: UInt64 = 0
+        var retired: [(url: URL, bytes: UInt64, date: Date)] = []
+        for url in files {
+            let name = url.lastPathComponent
+            guard name != replacing, !name.hasPrefix("transfer-") else { continue }
+            let values = try url.resourceValues(forKeys: keys)
+            guard values.isRegularFile == true, values.isSymbolicLink != true else { continue }
+            let bytes = UInt64(max(0, values.fileSize ?? 0))
+            total += bytes
+            guard let requiredNames, !requiredNames.contains(name),
+                  Self.cacheFilename.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)) != nil else { continue }
+            if reading.contains(name) { reclaimableAfterImport += bytes }
+            else { retired.append((url, bytes, values.contentModificationDate ?? .distantPast)) }
+        }
+        if total <= maximumCacheBytes { return [] }
+        retired.sort { lhs, rhs in
+            if lhs.date != rhs.date { return lhs.date < rhs.date }
+            return lhs.url.lastPathComponent < rhs.url.lastPathComponent
+        }
+        var evictions: [URL] = []
+        for candidate in retired {
+            evictions.append(candidate.url)
+            total -= candidate.bytes
+            if total <= maximumCacheBytes { return evictions }
+        }
+        if total - maximumCacheBytes <= reclaimableAfterImport { return nil }
+        throw Artwork.Failure.cacheFull
     }
     private func startNext(){
         while jobs.count<2,!pending.isEmpty {
             let next=pending.removeFirst()
             guard next.epoch==epoch else{deliver(next.completion,.failure(Artwork.Failure.cancelled));continue}
             if let receipt=verified(next.file){deliver(next.completion,.success(receipt));continue}
-            guard bytesAfterReplacing(next.file)<=maximumCacheBytes else{deliver(next.completion,.failure(Artwork.Failure.cacheFull));continue}
+            do {
+                guard try retiredFiles(toFit: next.file) != nil else {
+                    pending.insert(next, at: 0)
+                    return
+                }
+            }
+            catch { deliver(next.completion, .failure(error)); continue }
             let id=UUID(),temporary=folder.appendingPathComponent("transfer-"+UUID().uuidString)
             let transfer=Transfer(file:next.file,url:next.url,temporary:temporary){result in self.queue.async {
                 self.jobs.removeValue(forKey:id)
@@ -180,7 +228,12 @@ final class NativeSAMPArtworkCache {
                 case .failure(let error):self.deliver(next.completion,.failure(error))
                 case .success(let md5):
                     do {
-                        guard self.bytesAfterReplacing(next.file)<=self.maximumCacheBytes else{throw Artwork.Failure.cacheFull}
+                        // Plan again after transfer. A second download may have
+                        // completed, and failed downloads must leave the cache alone.
+                        guard let retired = try self.retiredFiles(toFit: next.file) else { throw Artwork.Failure.cacheFull }
+                        for file in retired {
+                            try FileManager.default.removeItem(at: file)
+                        }
                         let destination=self.destination(next.file)
                         if FileManager.default.fileExists(atPath:destination.path){try FileManager.default.removeItem(at:destination)}
                         try FileManager.default.moveItem(at:temporary,to:destination)

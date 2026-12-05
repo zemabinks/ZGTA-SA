@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import simd
 
-/// Remote held sound ownership follows firing-marker refreshes. Native audio
+/// Owns the grace period for remote stream and minigun loops. Native audio
 /// playback is separate; this owner advances even when no audio is available.
 final class NativeRemoteGunAudio {
     struct Event {
         let key:String,kind:String,position:SIMD3<Double>
         let held:Bool,tail:Bool
+        var referenceDistance: Double { kind == "minigun" ? 14 : 5 }
+        var maximumDistance: Double { kind == "minigun" ? 260 : 80 }
     }
     private struct Voice {let kind:String;var position:SIMD3<Double>;var idle:Double=0}
     private var voices:[String:Voice]=[:],order:[String]=[]
