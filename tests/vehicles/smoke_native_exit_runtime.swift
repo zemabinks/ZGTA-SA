@@ -290,7 +290,10 @@ do {
  let vehicle = app.groundVehicle!, world = vehicle.world
  let point = SIMD3<Float>(25, 10, 0)
  let initial = SwiftRapierWorld.gtaToRapier(point)
- let roadBody = world.addBody(kind: .kinematicPosition, position: initial)!
+ // Start outside both the fixture floor and the vehicle world's seabed.
+ let beyondFloor = SIMD3<Float>(170, 0, 0)
+ let unloadedPosition = initial + beyondFloor - SIMD3(0, 1, 0)
+ let roadBody = world.addBody(kind: .kinematicPosition, position: unloadedPosition)!
  let roadHull = world.addBox(halfExtents: SIMD3(1, 0.4, 2), body: roadBody)!
  let source = NativeOtherVehicles.Pose(id: "offline-contact", code: "420.0.0.0.", position: point, heading: 0,
                                        pitch: 0, roll: 0, health: 875, offlineDamage: true)
@@ -305,6 +308,17 @@ do {
  check(accepted, "The original road chassis was not handed to the driver")
  let replacement = vehicle.others.bodyID(source.id)!
  let observer = point + SIMD3(24, 0, 0)
+ world.step()
+ var supported = world.bodyState(replacement)!
+ let centerProbe = world.raycast(origin: supported.position, direction: SIMD3(0, -1, 0), distance: 400, groups: 0xffff0001)
+ check(centerProbe == nil, "The center probe fixture unexpectedly found support: \(String(describing: centerProbe?.body))")
+ vehicle.others.synchronize([source], excluding: nil, near: observer + beyondFloor,
+                            delta: 1.0 / 60, now: 1_000)
+ check(vehicle.others.bodyID(source.id) == replacement && vehicle.otherVehicle(source.id)?.dynamic == true,
+       "A missing center probe demoted a nearby chassis with an active driver")
+ supported.position = initial
+ supported.linearVelocity = .zero
+ check(world.setBodyState(supported, for: replacement), "Could not return the road surface under the recovering chassis")
  for step in 0..<240 {
      world.step()
      vehicle.others.synchronize([source], excluding: nil, near: observer, delta: 1.0 / 60,

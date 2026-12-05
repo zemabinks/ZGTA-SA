@@ -314,14 +314,15 @@ final class NativeOtherVehicles {
                 let wreck = entry.health <= 0
                 let localBurn = entry.source.offlineDamage && rig.damage.burning
                 entry.rest=slow && (far || (wreck && entry.source.offlineDamage)) ? entry.rest+delta:0
-                let fell=far && below(entry.pose.position,400)==nil
-                // A stopped driver may still be waiting for a clear, loaded
-                // lane. Preserve the supported solver within the streamed
-                // area so that driver can resume without a player approaching.
-                let waitingDriver = entry.roadDriver != nil && !wreck
+                // A nearby driver must still be able to use wheel and hull
+                // contacts when the center ray starts at the road surface or
+                // a loaded lane is briefly unavailable.
+                let residentDriver = entry.roadDriver != nil && !wreck
                     && simd_distance_squared(entry.pose.position,viewer) < Self.registrationDistance * Self.registrationDistance
-                let idle = !rig.followingRoad && !waitingDriver && entry.rest > 1.5
-                if (wreck && !entry.source.offlineDamage) || (!localBurn && !entry.hauled && (idle || fell)) {
+                let mayPark = !localBurn && !entry.hauled && !residentDriver
+                let shouldPark = mayPark && ((!rig.followingRoad && entry.rest > 1.5)
+                    || (far && below(entry.pose.position,400) == nil))
+                if (wreck && !entry.source.offlineDamage) || shouldPark {
                     demote(entry);onMove?(entry.id,packet(entry))
                 }else if now-entry.sentAt>100 {
                     entry.sentAt=now;onMove?(entry.id,packet(entry))

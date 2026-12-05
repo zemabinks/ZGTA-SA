@@ -3712,6 +3712,12 @@ seconds with the player outside the ordinary promotion radius, then opens the
 lane. The driver accelerates the same chassis with its 875 HP intact. The
 usual distance limit and control release still allow the body to retire.
 
+On the iPhone, build 492 drew the driver through another collision and recorded
+damage to 991 HP. The nearby car still became parked. In addition to the idle
+timeout, the center floor probe could park a car whenever the ray found no
+ground. Both automatic retirement paths now respect the nearby driver. The
+wheel and hull solver can continue while collision geometry is unavailable.
+
 Offline play now admits street officers using the installed population table,
 the current region, and its original pedestrian models. A confirmed hit on an
 officer or an offence a nearby officer can see queues the first wanted star. The officer runs
