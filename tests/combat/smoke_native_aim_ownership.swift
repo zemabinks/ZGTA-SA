@@ -4,7 +4,7 @@ import simd
 // No asset/HTTP/Metal/physics fixture: only the pure task controllers and real
 // camera run. UI, source admission and unused CLP/ledge geometry are explicit spies.
 final class UIColor { static let black=UIColor();func withAlphaComponent(_ alpha:Double)->UIColor{self} }
-final class Button {var backgroundColor:UIColor?;var isSelected=false}
+final class Button {var backgroundColor:UIColor?;var isSelected=false;var accessibilityLabel:String?}
 final class HUD {
     var aiming=false,scoped=false,changes=0
     func setAiming(_ value:Bool,scoped:Bool){aiming=value;self.scoped=value && scoped;changes+=1}
@@ -46,6 +46,7 @@ final class Renderer {
     var footPresentationPosition=SIMD3<Float>.zero
     var currentFootVelocity=SIMD3<Double>.zero
     var meleeGuardHeld=false,meleeBlockHeld=false,vehicleLights=false,canNativeFootMeleeTarget=false
+    var canNativeFootMeleeGuard = true
     var vehicleKind="car",hasLandingGear=false,hasJetNozzle=false,hasVehicleWorkingControls=false,vehicleWorkingIsTow=false,canUnhitchVehicle=false
     var wearingJetpack:Bool {personalFlight.worn}
     var motionScenario:(()->Void)?
@@ -97,11 +98,19 @@ final class Owner {
     var renderer:Renderer?
     var aiming=false,usingPistol=true,usingMelee=false,currentVehicle:Int?,touchMeleeGuard=false,lastGamepadAim=false
     var acceptsHeldInput=true
+    enum DriveBySide {case left}
+    let canUseDriverDriveBy = false
+    let driveBySide: DriveBySide? = nil
+    let driveByFiring = false
+    func advanceDriverCombat(delta: Double, side: DriveBySide?, firing: Bool) {}
     var jetpackTouchControls=false
     var heldKeys=Set<RawKey>()
     let network=Network()
     var weapons=Weapon()
-    let gameHUD=HUD(),aimButton=Button()
+    let gameHUD=HUD(),aimButton=Button(),jumpButton=Button()
+    func styleControl(_ button: Button, icon: String?, fallback: String, accessibility: String) {
+        button.accessibilityLabel = accessibility
+    }
     init(_ renderer:Renderer){self.renderer=renderer;bind()}
     func bind(){
         // ACTUAL_GVC_BINDING
@@ -152,6 +161,7 @@ do {
     renderer.canNativeFootMeleeTarget=true
     owner.poll(held:false,handbrakePressed:true)
     check(renderer.meleeBlockHeld,"On-foot guard lost its touch block")
+    renderer.personalFlight.wear(true)
     owner.jetpackTouchControls=true
     owner.poll(held:false,handbrakePressed:true)
     check(!renderer.meleeBlockHeld,"The jetpack brake also blocked a melee attack")

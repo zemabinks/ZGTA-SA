@@ -267,6 +267,9 @@ final class Controller {
  let originalEffects=Effects()
  var previousAudioPosition:Float?,originalExitToken:Int?,lastNetwork=0,lastGameplay=0
  var acceptsHeldInput=true,usingPistol=true,magazine=4,reserve=30,inputResets=0
+ enum DriveBySide {case left}
+ let canUseDriverDriveBy = false
+ func toggleTouchDriveBy(_ side: DriveBySide) {preconditionFailure("Driver aim uses a separate input gate")}
  // Actual pending materialization owner; resource/server readiness is outside
  // this audio carrier, but accepted entry must retire the pending request.
  var trafficVehicleEntry=NativeTrafficVehicleEntry()
