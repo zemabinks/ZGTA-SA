@@ -30,7 +30,7 @@ def main():
     library = args.library.resolve()
     archive = library / 'libzgtasa_native_physics.a'
     assert archive.is_file(), 'Build native-physics for this Mac first'
-    names = runpy.run_path(str(ROOT / 'tests/vehicles/smoke_native_parked_phase.py'))['NAMES']
+    names = runpy.run_path(str(ROOT / 'tests/vehicles/smoke_native_parked_phase.py'))['SOLVER_NAMES']
     owners = {'NativeOtherVehicles', 'NativeVehicleDamage'}
     variants = [('historical', args.historical_root.resolve())] if args.historical_root else []
     if not args.historical_only:
@@ -96,6 +96,8 @@ def main():
             gate = work / 'Gate.swift'
             gate.write_bytes(Path(__file__).with_suffix('.swift').read_bytes())
             command = ['xcrun', 'swiftc', '-parse-as-library', '-j', '1', '-whole-module-optimization', '-num-threads', '1', '-Onone', '-module-cache-path', str(out / 'modules'), '-I', str(ROOT / 'native-physics/include'), *sources, str(gate), '-L', str(library), '-lzgtasa_native_physics', '-framework', 'Security', '-framework', 'CoreFoundation', '-o', str(work / 'gate')]
+            if label == 'current':
+                command[2:2] = ['-D', 'OFFLINE_GUNFIRE']
             row = dict(label=label, startedAt=time.time(), command=command, runtimeCases=[])
             report['results'].append(row)
             save()

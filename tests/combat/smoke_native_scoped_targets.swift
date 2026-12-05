@@ -14,9 +14,10 @@ private struct NPC {
  let targetID:String,position:SIMD3<Double>,heading:Double,dead:Bool,state:State?
 }
 private final class Bodies {
- let colliders=Set<UInt64>(),otherColliders=Set<UInt64>()
- var chassisColliders=Set<UInt64>()
- func shotVehicleColliders(id:String)->Set<UInt64>{[]}
+ let colliders=Set<UInt64>()
+ var otherColliders=Set<UInt64>(),chassisColliders=Set<UInt64>()
+ var shotColliders: [String: Set<UInt64>] = [:]
+ func shotVehicleColliders(id:String)->Set<UInt64>{shotColliders[id] ?? []}
  func colliderIDs(id:UInt16,generation:UInt64)->Set<UInt64>{[]}
 }
 private final class Renderer {
@@ -73,11 +74,15 @@ private final class Renderer {
  func visibleCharacterPosition(_ person:Person)->SIMD3<Float>?{person.position}
  func remoteSupportPosition(_ person:Person)->SIMD3<Float>?{nil}
  func currentLocalShotVehicleFrames()->[VehicleFrame]{shotVehicles}
- func localVehicleShotHits(_ ray:NativeLocalShots.Ray,frames:[VehicleFrame])->[NativeLocalShots.Hit]{[]}
+ var bulletVehicleHits: [NativeLocalShots.Hit] = []
+ func localVehicleShotHits(_ ray:NativeLocalShots.Ray,frames:[VehicleFrame])->[NativeLocalShots.Hit]{frames.isEmpty ? []:bulletVehicleHits}
  var bulletCover: World = .clear
+ var vehicleProxy: UInt64?
  var rayExclusions: [Set<UInt64>] = []
  func worldRay(from:SIMD3<Float>,direction:SIMD3<Float>,distance:Float,groups:UInt32,excluding:Set<UInt64>)->World{
-  rayExclusions.append(excluding);return bulletCover
+  rayExclusions.append(excluding)
+  if let vehicleProxy, !excluding.contains(vehicleProxy) {return .hit(.init(distance:4))}
+  return bulletCover
  }
  // ACTUAL_FOOT_ROLE
  // ACTUAL_DRAW_RADIUS
@@ -124,6 +129,30 @@ private final class Renderer {
    check(renderer.resolveLocalShot(seated) == nil, "Passenger acquired offline driver shot authority")
    renderer.isPassenger = false;renderer.driving = false;renderer.installedOffline = false;renderer.currentVehicleID = nil
    renderer.groundVehicle = nil
+  }
+  do {
+   renderer.installedOffline = true
+   renderer.presentedRemotePlayers = []
+   renderer.groundVehicle = Bodies()
+   renderer.groundVehicle?.otherColliders = [55]
+   renderer.groundVehicle?.shotColliders["test"] = [55]
+   renderer.vehicleProxy = 55
+   renderer.shotVehicles = [.init(owner:.registered("test","411"),mesh:1,body:matrix_identity_double4x4,
+       low:SIMD3(-1,5,0),high:SIMD3(1,8,2))]
+   let target = NativeLocalShots.Target(id:"test",kind:3,wheel:0,offlineVehicle:.parked(id:"test",incarnation:3))
+   renderer.bulletVehicleHits = [.init(distance:6,target:target)]
+   check(renderer.resolveLocalShot(input())?.offlineVehicleDamage(perPellet:30).first?.tyres == [0],
+         "A parked physics proxy in the world mask shadowed its exact wheel target")
+   renderer.bulletCover = .hit(.init(distance:2))
+   check(renderer.resolveLocalShot(input())?.pellets.first?.world == true, "Excluding a vehicle proxy also removed wall cover")
+   renderer.bulletCover = .clear
+   renderer.shotVehicles = []
+   check(renderer.resolveLocalShot(input())?.collisionComplete == false,
+         "A vehicle lacking a shot mesh did not block the unresolved part of the ray")
+   renderer.bulletVehicleHits = []
+   renderer.vehicleProxy = nil
+   renderer.groundVehicle = nil
+   renderer.installedOffline = false
   }
   renderer.shotVehicles.removeAll()
   for distance in [Float(150),500,799] {

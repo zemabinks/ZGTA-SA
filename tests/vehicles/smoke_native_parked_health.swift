@@ -93,6 +93,7 @@ import Darwin
         var fresh=source("fresh-lifetime",249);let first=try park(pool,fresh);tick(first.damage,120);pool.remove(fresh.id);fresh.health=230;let second=try park(pool,fresh)
         try require(try clock(second.damage)==0 && second.damage.wheels.allSatisfy{$0==0} && !second.damage.isOpen(2),"new vehicle lifetime inherited condition")
     }
+#if OFFLINE_GUNFIRE
     static func offlineGunfire() throws {
         guard let world = SwiftRapierWorld(gravity: .zero) else { throw Failure(text: "world") }
         let pool = NativeOtherVehicles(world: world)
@@ -156,9 +157,17 @@ import Darwin
                     "The moving shot lost momentum, tyre state, or its single driving owner")
     }
 
+#endif
     static func main(){do {
         if CommandLine.arguments.count==2{try witness(CommandLine.arguments[1])}
-        else{for name in ["clock","appearance","door","appearance-health"]{try witness(name)};try cadence();try thresholdsAndOwnership();try offlineGunfire()}
+        else{
+            for name in ["clock","appearance","door","appearance-health"]{try witness(name)}
+            try cadence()
+            try thresholdsAndOwnership()
+#if OFFLINE_GUNFIRE
+            try offlineGunfire()
+#endif
+        }
         print("PASS \(checks) actual parked health/appearance ownership checks; fixed60Hz damage with15/30/60/120Hz observations. Authored data and read-only introspection; no App, contact, parked explosion delivery or retail claim.")
     }catch{print("FAIL \(error)");exit(42)}}
 }

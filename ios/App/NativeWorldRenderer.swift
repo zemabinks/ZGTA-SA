@@ -3589,6 +3589,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
         }
         let physical=(groundVehicle?.otherColliders ?? []).union(groundVehicle?.chassisColliders ?? []).union(ambientTrafficBodies?.colliders ?? [])
+        // The installed vehicle proxy also participates in the world mask.
+        // Let the exact shot mesh determine the hit, with unready vehicles
+        // admitted only as unresolved cover through the second query.
+        let worldExcluded = installedOffline ? physical : ownChassis
         let hasUnresolvedVehicleCover = !physical.subtracting(excluded).isEmpty
         var people=livingRemotePlayers.filter {
             Self.remoteAppearanceIsFoot(code:$0.code,ridingVehicleID:$0.ridingVehicleID) && $0.life>0 &&
@@ -3622,7 +3626,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 case .unavailable(let at):return .unavailable(Double(at))
                 }
             }
-            let world=trace(0xffff0001,excluding:ownChassis)
+            let world=trace(0xffff0001,excluding:worldExcluded)
             let physicalCover = NativeLocalShots.cover(world:world,unresolved:hasUnresolvedVehicleCover ? trace(0xffff0082,excluding:excluded):nil)
             let pendingCover = pendingVehicles.lazy.compactMap {
                 NativeLocalShots.pendingVehicleCover(ray: ray, body: $0.body, low: $0.low, high: $0.high)
