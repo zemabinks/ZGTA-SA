@@ -12,6 +12,15 @@ private final class Carrier {
     var view = View(), worldLoading = Loading(), network = Network()
     var frameClock = NativeGameFrameClock()
     let offlineActionTime = NativeGameplayElapsedClock()
+    enum DriveBySide { case left }
+    var currentVehicle: Int?
+    var driveBySide: DriveBySide? = .left
+    var driveByFiring = true
+    var driverCombatSteps: [Double] = []
+    func advanceDriverCombat(delta: Double, side: DriveBySide?, firing: Bool) {
+        precondition(side == .left && firing)
+        driverCombatSteps.append(delta)
+    }
     final class Renderer {
         struct View { var isPaused = false, enableSetNeedsDisplay = true }
         var view = View()
@@ -162,9 +171,13 @@ private final class Carrier {
             }
         }
         let loading = Carrier(); loading.waitingForInstalledPlay = false
-        loading.frame(at: 0); precondition(loading.renderer!.calls == 0)
+        loading.currentVehicle = 1
+        loading.frame(at: 0); precondition(loading.renderer!.calls == 0 && loading.driverCombatSteps.isEmpty)
         loading.worldLoading.isHidden = true; loading.frame(at: 30)
         precondition(loading.renderer!.calls == 1)
+        precondition(loading.driverCombatSteps.count == 1 && abs(loading.driverCombatSteps[0] - 1.0 / 60) < 1e-6)
+        loading.currentVehicle = nil; loading.frame(at: 30 + 1.0 / 60)
+        precondition(loading.renderer!.calls == 2 && loading.driverCombatSteps.count == 1)
         let multiplayer = Carrier(); multiplayer.installedWorld = .multiplayer
         multiplayer.renderer!.installedOffline = false
         multiplayer.frame(at: 0); multiplayer.frame(at: 1.0 / 60)
