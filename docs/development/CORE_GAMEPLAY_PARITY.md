@@ -3736,8 +3736,13 @@ clearance and floor support, rejects blocked links, and remains tied to the
 last witnessed position until the officer sees the player again. A native
 regression with a blocked shortcut verifies continuous movement around the
 wall and arrival at the last witnessed location at 15, 30, 60 and 120 Hz.
-This only covers local foot pursuit. Original retail route selection and
-on-device pursuit through world geometry still need comparison.
+On iPhone 12 Pro, a touch shot raised one star and an original LAPD officer
+started running before getting stuck. The original street graph had a
+connected path from the third nearby endpoint, beyond the two endpoint
+limit. The search now considers a second pair. A regression with two closer
+disconnected endpoints reproduces the stall under the previous limit and
+passes at all four rates after the change. The connected route still has to
+pass clearance in the live street scene. Retail route selection remains open.
 [Community pursuit obstacle reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Events/EventHandler.cpp)
 
 Offline occupants now use the installed `ped/car_crawloutrhs` clip when the

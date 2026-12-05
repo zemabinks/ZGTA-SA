@@ -122,9 +122,11 @@ import simd
         }
         print("PASS regional offline patrol admission, delayed witnessed offence, blocked pursuit and evasion at 15/30/60/120 Hz")
 
-        // The short graph link goes through a wall. The other links take the officer around its end.
-        let street = try graph(points: [SIMD2(29, 0), SIMD2(39, 0), SIMD2(39, 6), SIMD2(26, 6), SIMD2(26, 0)],
-                               links: [[1, 4], [0, 2], [1, 3], [2, 4], [3, 0]])
+        // The two nearest endpoint candidates form their own disconnected link.
+        // The direct shortcut on the connected graph goes through a wall.
+        let street = try graph(points: [SIMD2(29, 0), SIMD2(39, 0), SIMD2(39, 6), SIMD2(26, 6), SIMD2(26, 0),
+                                        SIMD2(28, -1), SIMD2(28, 1)],
+                               links: [[1, 4], [0, 2], [1, 3], [2, 4], [3, 0], [6], [5]])
         let lastSeen = SIMD3<Double>(24, 0, 1000)
         let hidden = SIMD3<Double>(23, -10, 1000)
         func crossesWall(_ from: SIMD3<Double>, _ to: SIMD3<Double>) -> Bool {

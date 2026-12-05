@@ -679,7 +679,9 @@ final class NativeInstalledCivilianPopulation {
                 let length = simd_distance(point, bound)
                 guard length < 18, exiting ? passable(bound, point) : passable(point, bound) else { continue }
                 matches.append((address, length))
-                if matches.count == 2 { break }
+                // The closest endpoints can be two ends of the same isolated
+                // sidewalk. Keep a second pair available for the route search.
+                if matches.count == 4 { break }
             }
             return matches
         }
@@ -691,6 +693,7 @@ final class NativeInstalledCivilianPopulation {
         var tested: [Address: [Address: Bool]] = [:]
         for (start, approach) in starts {
             for (end, finish) in ends {
+                guard approach + finish < shortest else { continue }
                 let route = try? graph.route(from: start, to: end, kind: .ped, maximumExpandedNodes: 32,
                                              maximumReturnedNodes: 12, withinLoadedAreas: true) { from, to in
                     if let passable = tested[from.address]?[to.address] { return passable }
