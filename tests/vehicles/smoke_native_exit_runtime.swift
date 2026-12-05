@@ -152,6 +152,8 @@ for seatIndex in [0, 1, 2, 3] {
     let app = try instance("400")
     let vehicle = app.groundVehicle!, world = vehicle.world
     let transform = vehicle.modelTransform
+    let collider = vehicle.chassisColliders.first!
+    let rotation = world.bodyState(world.colliderInfo(collider)!.body!)!.rotation
     let expectedSide = Float(riders.models["400"]!.seats[seatIndex].side)
     if seatIndex != 0 {
         vehicle.parkCurrentVehicle(id: "bike", code: "400.0.0.0.", health: 875, damage: "", work: 0)
@@ -163,13 +165,14 @@ for seatIndex in [0, 1, 2, 3] {
     }
     let centre = transform * SIMD4<Float>(expectedSide * 2.8, 0, 0, 1)
     let wall = world.addBox(halfExtents: SIMD3(1.4, 3, 5),
-                            position: SwiftRapierWorld.gtaToRapier(SIMD3(centre.x, centre.y, 1)))!
+                            position: SwiftRapierWorld.gtaToRapier(SIMD3(centre.x, centre.y, 1)), rotation: rotation)!
     world.setColliderGroups(wall, collision: 131071, solver: 0xffffffff)
     if case .unavailable = app.resolve(wanted: open, occupiedDoorOnly: true) {} else {
         check(false, "The selected exit crossed a real wall or picked a different door")
     }
     guard case .ready(let fallback?) = app.resolve(wanted: open) else { fatalError("Missing unrestricted fallback") }
-    check((transform.inverse * SIMD4(fallback, 1)).x * expectedSide < -0.9, "Wall fixture did not leave the other side open")
+    check((transform.inverse * SIMD4(fallback, 1)).x * expectedSide < -0.9,
+          "Aligned wall fixture did not leave the other side open for seat \(seatIndex)")
     _ = world.removeCollider(wall)
     guard case .ready(let clear?) = app.resolve(wanted: open, occupiedDoorOnly: true) else { fatalError("The cleared occupied door should reopen") }
     check(simd_distance(clear, open) < 0.01, "Retry did not reuse the original occupied door landing")

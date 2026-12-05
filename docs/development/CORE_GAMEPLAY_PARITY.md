@@ -3961,6 +3961,15 @@ left of the stopped Infernus. A second exit in the same car moved nearly ten
 metres after the button press and landed 1.59 metres left of the car.
 QuickTime captured both exit animations with normal touch controls.
 
+Installed multiplayer now uses the occupied-door check for upright car
+exits. It probes from the end of the get-out animation, checks the current
+vehicle pose again before releasing the seat, and keeps the occupant seated
+if the door is blocked. The legacy exit notification waits for successful
+placement on this path. Server-directed release can still use a safe
+alternate landing. The rider and Rapier regressions exercised a blockage
+before and during the clip, a moving chassis, and all four doors of an
+imported SUV. Those checks do not establish rendered multiplayer behavior.
+
 Offline occupants now use the installed `ped/car_crawloutrhs` clip when the
 selected car exit requires a crawl. The player can request the exit, and a
 local traffic driver starts it when the existing vehicle fire logic calls for
