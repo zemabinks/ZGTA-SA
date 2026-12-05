@@ -3628,8 +3628,9 @@ from zero to two stars without any explosion. The regular save was restored.
 Wanted decay counts nearby living officers even while they are injured or
 burning. A nearby occupied police vehicle also pauses decay when visibility
 is blocked. Pursuit tracking still needs a sighting. The behavior reference
-checks police presence separately from sight, and the host regression verifies
-both cases. [Community wanted system research](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Wanted.cpp)
+checks police presence separately from sight. Host tests verified both cases.
+On iPhone 12 Pro, build 521 retained two stars for over 1.2 seconds with the
+same living, burning officer still within 18 metres. [Community wanted system research](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Wanted.cpp)
 
 Live higher wanted levels, direct retail comparison and moving traffic blast
 damage remain open.
@@ -3871,8 +3872,11 @@ The host replay staged and released the cruiser on 11 compatible approaches
 sampled from the original PC road graph. A separate Rapier check verified the
 renderer clearance probes against side and centre obstructions and missing
 collision coverage. On iPhone 12 Pro, build 516 kept a moving two-star
-pursuit active without placing a roadblock. A live three-star roadblock on
-the phone, multi-vehicle formations and direct retail comparisons remain open.
+pursuit active without placing a roadblock. The ordinary controls reached
+two stars again in builds 519 through 521. The latest run registered one
+owned burn and a subsequent grenade blast that missed its targets. A live
+three-star roadblock on the phone, multi-vehicle formations and direct
+retail comparisons remain open.
 
 [Community police restart reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Restart.cpp)
 [Community foot pursuit reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskComplexPolicePursuit.cpp)
