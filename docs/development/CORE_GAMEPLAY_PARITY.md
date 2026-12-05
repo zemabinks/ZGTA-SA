@@ -3745,6 +3745,15 @@ passes at all four rates after the change. The connected route still has to
 pass clearance in the live street scene. Retail route selection remains open.
 [Community pursuit obstacle reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Events/EventHandler.cpp)
 
+On the next iPhone run, the same officer still stopped on the original
+roadside curb. A standing pedestrian could stop indefinitely while stepping
+down because the ground probe reached the lower surface before the capsule
+cleared the curb edge. The physics step now lets the trailing footprint
+support the pedestrian for that part of the horizontal stride. The actor
+can descend once the capsule fits on the lower surface. The Rapier test
+checks curb ascent, descent, step length, and overhead blocking at 15, 30,
+60 and 120 Hz.
+
 Offline occupants now use the installed `ped/car_crawloutrhs` clip when the
 selected car exit requires a crawl. The player can request the exit, and a
 local traffic driver starts it when the existing vehicle fire logic calls for

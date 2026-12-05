@@ -198,6 +198,15 @@ import simd
             }
             precondition(feet.x > 0.75 && abs(feet.z - 0.15) < 0.001,
                          "The standing capsule stalled at a walkable curb at \(rate) Hz: \(feet)")
+            feet = SIMD3(0.8, 0, 0.15)
+            for _ in 0..<rate {
+                let next = probe.displacedFeet(from: feet, by: SIMD3(-advance, 0, 0), awayFrom: nil,
+                                               excluding: [], placement: floor)?.feet ?? feet
+                precondition(feet.x - next.x <= advance + 0.005, "A curb must not increase horizontal speed")
+                feet = next
+            }
+            precondition(feet.x < -0.75 && abs(feet.z) < 0.001,
+                         "The standing capsule stalled on the way down a curb at \(rate) Hz: \(feet)")
         }
         precondition(world.addBox(halfExtents: SIMD3(1.3, 0.1, 2), position: SIMD3(0, 1.78, 0)) != nil)
         precondition(world.step())
@@ -207,7 +216,7 @@ import simd
                                           excluding: [], placement: floor)?.feet ?? blocked
         }
         precondition(blocked.x < 0 && abs(blocked.z) < 0.001, "A curb step crossed an overhead obstruction")
-        print("PASS standing curb, preserved stride at 15/30/60/120 Hz, and overhead obstruction")
+        print("PASS standing curb ascent and descent, preserved stride at 15/30/60/120 Hz, and overhead obstruction")
     }
 
     static func testInstalledTrafficContact() {

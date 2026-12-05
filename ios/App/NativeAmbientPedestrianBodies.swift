@@ -273,9 +273,22 @@ final class NativePedestrianVehicleContact {
             return .init(feet: SIMD3(raisedFeet.x, raisedFeet.y, under.feet.z))
         }
         let next = (source == nil ? standingStep() : nil) ?? ordinary
-        let end = SwiftRapierWorld.gtaToRapier(next.feet + centerOffset)
-        guard world.intersections(center: end, halfHeight: halfHeight, radius: radius, flags: ignoreSensors,
-                                  excludingColliders: excluded).isEmpty else { return nil }
-        return next
+        func fits(_ point: SIMD3<Float>) -> Bool {
+            let end = SwiftRapierWorld.gtaToRapier(point + centerOffset)
+            return world.intersections(center: end, halfHeight: halfHeight, radius: radius, flags: ignoreSensors,
+                                       excludingColliders: excluded).isEmpty
+        }
+        if fits(next.feet) { return next }
+
+        // The center ray can leave a low curb while the capsule still rests
+        // above its edge. Finish the horizontal stride before taking the drop.
+        let travel = SIMD3(destination.x - feet.x, destination.y - feet.y, 0)
+        let distance = simd_length(travel)
+        guard source == nil, ordinary.supported, (0.025...0.3).contains(feet.z - ordinary.feet.z),
+              distance > 0.0001,
+              let edge = placement(destination - travel * (radius / distance)), edge.supported,
+              abs(edge.feet.z - feet.z) <= 0.025 else { return nil }
+        let supportedFeet = SIMD3(destination.x, destination.y, feet.z)
+        return fits(supportedFeet) ? .init(feet: supportedFeet) : nil
     }
 }
