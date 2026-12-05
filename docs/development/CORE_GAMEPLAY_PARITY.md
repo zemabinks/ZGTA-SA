@@ -3980,9 +3980,17 @@ verified this on iPhone with a stopped Perennial. The incapacitated driver
 landed on the pavement beside the open driver door and the player took the
 same car with its hull still at 1,000 health. The host checks also covered a
 blocked door, a living driver recovering and fleeing, and a dead driver
-remaining at the landing. Moving traffic, cars still using the lightweight
-traffic simulation, and multiplayer carjacking require separate integration
-and verification.
+remaining at the landing.
+
+Build 530 extends ordinary offline entry to nearby stopped traffic with one
+driver, without prior contact or gunfire. The compact traffic generation
+transfers to the existing vehicle physics and boarding systems. The iPhone
+test used normal touch controls to pull a living driver out of a stopped
+Perennial. The same vehicle kept 1,000 hull health, and the driver got up
+with 100 health and moved 5.97 metres from the landing. The control and
+Rapier checks cover offline entry availability, a blocked door, and
+one physics owner after transfer. Moving vehicles, extra occupants, and
+multiplayer carjacking remain to be verified.
 
 Offline occupants now use the installed `ped/car_crawloutrhs` clip when the
 selected car exit requires a crawl. The player can request the exit, and a
