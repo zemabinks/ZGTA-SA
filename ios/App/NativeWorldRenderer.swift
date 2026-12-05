@@ -6226,15 +6226,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let part=seats.flatMap{$0.indices.contains(passengerSeat ?? 0) ? $0[passengerSeat ?? 0].door:nil}
         let leaveOpen=isPassenger ? Self.sharedDoorOpen(part,damage:passengerFrame?.vehicle.damage ?? "") : part.map{groundVehicle?.damageController?.state.isOpen($0) ?? false} ?? false
         let side = ownRiderExitSide
-        let doorTarget: SIMD3<Float>?
-        if usesInstalledGameplay, !allowDoorFallback, vehicleKind == "car",
-           let vehicle = nativeVehicleTransform, vehicle.columns.2.z > 0.75,
-           isPassenger || abs(drivingSpeed) < 1 || nativeVehicleWheels.contains(where: { $0.compression < 1 }) {
-            doorTarget = playback.doorExitFeet(side: side, model: vehicle)
-        } else {
-            doorTarget = nil
-        }
-        if let doorTarget {
+        let vehicle = nativeVehicleTransform
+        let checksDoor = usesInstalledGameplay && !allowDoorFallback && vehicleKind == "car" &&
+            (vehicle?.columns.2.z ?? 0) > 0.75 &&
+            (isPassenger || abs(drivingSpeed) < 1 || nativeVehicleWheels.contains(where: { $0.compression < 1 }))
+        let doorTarget = checksDoor ? vehicle.flatMap { playback.doorExitFeet(side: side, model: $0) } : nil
+        if checksDoor {
             guard case .ready(.some) = resolveVehicleExit(wanted: doorTarget, side: side, occupiedDoorOnly: true) else {
                 onBlocked?()
                 return true
@@ -6245,10 +6242,16 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let serial=vehicleExitSerial
         pendingVehicleExit = { [weak self,weak playback] in
             guard let self,let playback,self.vehicleExitSerial==serial,self.driving,self.ownRiderPlayback === playback else{return}
-            if let doorTarget {
-                let currentDoor = self.nativeVehicleTransform.flatMap { playback.doorExitFeet(side: side, model: $0) }
+            if checksDoor {
+                // Without a clip, the planner derives the occupied door from
+                // the chassis and seat. The final pose can still be in the cabin.
+                let wanted = doorTarget.map { original in
+                    self.ownRiderFeet?.position ?? self.nativeVehicleTransform.flatMap {
+                        playback.doorExitFeet(side: side, model: $0)
+                    } ?? original
+                }
                 guard case .ready(let feet?) = self.resolveVehicleExit(
-                    wanted: self.ownRiderFeet?.position ?? currentDoor ?? doorTarget, side: side, occupiedDoorOnly: true
+                    wanted: wanted, side: side, occupiedDoorOnly: true
                 ) else {
                     playback.sit()
                     if self.isPassenger { self.advancePassengerBoarding(delta: 0) }
@@ -6268,7 +6271,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         ownRiderFeet=nil
         // A checked exit can be cancelled if the door becomes blocked while
         // the clip plays. Publish the legacy exit only when the seat releases.
-        if doorTarget == nil { onStart?() }
+        if !checksDoor { onStart?() }
         return true
     }
 

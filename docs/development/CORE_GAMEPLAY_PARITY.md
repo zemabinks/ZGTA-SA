@@ -3979,14 +3979,25 @@ on-foot update. After the browser parked, the iPhone approached the same car
 from the right, moved into the driver's seat, and exited 1.74 metres to the
 left. The browser received the entry, seated, exit and on-foot states and
 observed the same parked car at 1,000 hull health. Touch input, both rendered
-clients, and the host's seat history were checked. Live multiplayer exits
-with a blocked door or with the chassis moving during dismount remain open.
+clients, and the host's seat history were checked.
 
 Installed gameplay now projects the final standing pose when the queued seat
 release runs. A newer chassis position is reflected in the landing point and
 its clearance check. The rider regression reproduced stale placement before
 the change and now exercises the simulation and render paths at four frame
-rates.
+rates. Build 531 repeated the passenger exit while the browser drove. From
+the first exit action to the on-foot update, the same car moved 4.06 metres
+and was travelling 2.10 m/s at release. The iPhone landed 1.58 metres to the
+right, and the browser kept driving authority and saw the passenger on foot.
+In a second live build 531 run, an East Los Santos fence blocked the right
+door. The iPhone showed the refusal and the host kept the original passenger
+seat. The browser moved the same car 5.95 metres clear. The next touch exited
+through the right door, and the browser saw the player return to foot.
+
+An upright car whose installed animation set omits the exit clip still checks
+clearance at the occupied door. The fallback uses the installed seat and hull
+geometry. The focused rider regression covers refused and resumed driver and
+passenger exits, including an obstruction arriving before the queued release.
 
 A stopped, upright offline traffic car with an existing physics body now
 allows entry at the driver's door. The player pulls the occupant out before

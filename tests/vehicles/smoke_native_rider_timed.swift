@@ -478,6 +478,58 @@ import Darwin
         for (offline, seat) in [(true, 0), (false, 0), (false, 1)] {
             try blockedDoorOwnershipChecks(fixture: fixture, offline: offline, seat: seat)
         }
+
+        var withoutExit = F.authored
+        withoutExit.removeValue(forKey: "getOut")
+        let incomplete = try F.fixture(withoutExit)
+        for seat in [0, 1] {
+            try blockedDoorWithoutClipChecks(fixture: incomplete, seat: seat)
+        }
+    }
+
+    static func blockedDoorWithoutClipChecks(fixture: Fixture, seat: Int) throws {
+        let owner = RendererCarrier()
+        let playback = NativeRiderPlayback(definition: fixture.0, seat: seat, library: fixture.1)!
+        owner.usesInstalledGameplay = true
+        owner.riderDefinitions = .init(models: ["invented": fixture.0])
+        owner.skeletalLibrary = fixture.1
+        owner.passengerSeat = seat == 0 ? nil : seat
+        let side = fixture.0.seats[seat].side
+        owner.ownRiderSide = -side
+        owner.nativeVehicleTransform = matrix_identity_float4x4
+        owner.ownRiderPlayback = playback
+        playback.sit()
+        try check(playback.doorExitFeet(side: side, model: matrix_identity_float4x4) == nil,
+                  "Fixture must lack the occupied seat's exit clip")
+
+        var announcements = 0, refusals = 0, releases = 0
+        var landing: SIMD3<Float>?
+        func requestExit() -> Bool {
+            owner.beginVehicleExit(onStart: { announcements += 1 }, onBlocked: { refusals += 1 }, onReady: {
+                releases += 1
+                landing = owner.checkedDoorLanding
+            })
+        }
+        try check(requestExit() && refusals == 1 && announcements == 0 && playback.inside,
+                  "A missing exit clip bypassed occupied-door clearance")
+
+        let clear = SIMD3<Float>(1.6 * Float(side), 0.1, 0)
+        owner.exitGround = clear
+        try check(requestExit() && playback.state == .stood && announcements == 0, "A clear door could not exit without its clip")
+        playback.advanceSimulation(delta: 1.0 / 60, input: .init())
+        try check(owner.checkInstalledExitForTest(), "The unanimated exit did not queue its handoff")
+        owner.exitGround = nil
+        DispatchQueue.main.flush()
+        try check(playback.inside && refusals == 2 && releases == 0, "A late obstruction lost the seat")
+
+        owner.exitGround = clear
+        owner.installedFeetForTest = (SIMD3(0.4 * Float(side), 0, 0), 0)
+        try check(requestExit(), "A cleared door did not retry")
+        playback.advanceSimulation(delta: 1.0 / 60, input: .init())
+        try check(owner.checkInstalledExitForTest(), "The repeated exit did not queue")
+        DispatchQueue.main.flush()
+        try check(landing == clear && releases == 1 && owner.lastDoorTarget == nil,
+                  "Missing animation must use the occupied door's physical clearance")
     }
 
     static func blockedDoorOwnershipChecks(fixture: Fixture, offline: Bool, seat: Int) throws {
