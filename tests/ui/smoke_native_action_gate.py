@@ -38,7 +38,7 @@ def main():
     args = parser.parse_args()
     source_path = ROOT / 'ios/App/NativeGameViewController.swift'
     source = source_path.read_text()
-    inputs = [source_path, ROOT / 'ios/App/NativeGameInput.swift',
+    inputs = [source_path, ROOT / 'ios/App/NativeGameInput.swift', ROOT / 'ios/App/NativeGameBindings.swift',
               ROOT / 'tests/ui/smoke_native_action_gate.py', ROOT / 'tests/ui/smoke_native_action_gate.swift']
     before = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}
     names = ['toggleRun', 'jump', 'toggleAim', 'toggleGear', 'toggleCrouch', 'nextRadioStation']
@@ -71,7 +71,8 @@ def main():
         directory = Path(temporary)
         (directory / 'main.swift').write_text(fixture)
         subprocess.run(['xcrun', 'swiftc', '-O', '-module-cache-path', str(output / 'modules'),
-                        str(ROOT / 'ios/App/NativeGameInput.swift'), str(directory / 'main.swift'),
+                        str(ROOT / 'ios/App/NativeGameInput.swift'), str(ROOT / 'ios/App/NativeGameBindings.swift'),
+                        str(directory / 'main.swift'),
                         '-o', str(directory / 'verify')], check=True, timeout=180)
         mode = ('old' if args.expect_old else 'radial-old' if args.expect_radial_old else
                 'right-old' if args.expect_right_old else 'fixed')

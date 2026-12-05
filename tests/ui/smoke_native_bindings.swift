@@ -75,8 +75,10 @@ check(B.keyAction(K.shift.rawValue,context:jet)==nil,"jetpack descend must not l
 check(B.keyboard(keys(.c),context:jet).flightBrake,"jetpack C brake")
 check(B.keyAction(K.c.rawValue,context:climb)==nil,"climbing cannot change crouch task")
 check(B.keyAction(K.shift.rawValue,context:climb)==B.Action.jump,"climb pull uses jump")
-let guarded=B.Context(melee:true,guarding:true)
+let guarded=B.Context(melee:true,guarding:true,meleeBlock:true)
+let targetingWithoutBlock=B.Context(melee:true,guarding:true)
 for k in [K.shift,.rightControl] {check(B.keyAction(k.rawValue,context:guarded)==nil,"guarded jump is block, never a jump edge")}
+check(B.keyAction(K.shift.rawValue,context:targetingWithoutBlock)==B.Action.jump,"melee target without a block animation keeps keyboard jump")
 for k in [K.f,.enter] {check(B.keyAction(k.rawValue,context:guarded)==B.Action.meleeAlternate,"guarded enter becomes distinct special intent")}
 check(B.keyAction(K.f.rawValue,context:B.Context(melee:true))==B.Action.enter,"unguarded enter keeps vehicle action")
 for k in [K.control,.keypadZero] {
@@ -94,6 +96,7 @@ for c in [foot,climb,swim] {
     check(B.padActions(x,previous:x,context:c).isEmpty,"holding jump does not repeat edge")
 }
 check(B.padActions(x,previous:.init(),context:guarded).isEmpty,"aim+pad X blocks rather than jumps")
+check(B.padActions(x,previous:.init(),context:targetingWithoutBlock)==[.jump],"melee target without a block animation keeps controller jump")
 check(B.padActions(y,previous:.init(),context:guarded)==[.meleeAlternate],"aim+pad Y distinct special request")
 check(B.padActions(b,previous:.init(),context:swim)==[.dive],"console B/Circle dive")
 check(B.padActions(b,previous:.init(),context:climb)==[.enter],"console B/Circle drop")

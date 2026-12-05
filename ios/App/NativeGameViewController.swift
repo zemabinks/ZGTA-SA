@@ -353,6 +353,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let driver = currentVehicle != nil && !passenger
         return .init(mode:mode,landingGear:driver && renderer?.hasLandingGear == true,nozzle:driver && renderer?.hasJetNozzle == true,
                      melee:canGuard,guarding:canGuard && (touchMeleeGuard || keyboardAim || lastGamepadAim),
+                     meleeBlock:mode == .foot && renderer?.canNativeFootMeleeGuard == true,
                      working:driver && renderer?.hasVehicleWorkingControls == true,
                      workingIsTow:driver && renderer?.vehicleWorkingIsTow == true,
                      hasCoupling:driver && renderer?.canUnhitchVehicle == true,passenger:passenger,
@@ -1919,7 +1920,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     }
     @objc private func jump() {
         guard acceptsHeldInput, renderer?.wearingJetpack != true else { return }
-        guard !(bindingContext.melee && bindingContext.guarding) else{return}
+        guard !bindingContext.jumpBlocksMelee else { return }
         renderer?.jump()
     }
     @objc private func pressGas() { if acceptsHeldInput { gasPressed = true } }
@@ -3492,8 +3493,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         reconcileAimOwnership()
         let heldAim=acceptsInput && (keyboard.aim || (controllerAllowed && controller?.leftTrigger.isPressed == true))
         let guardHeld=acceptsInput && context.melee && (touchMeleeGuard || heldAim)
+        let canBlock = guardHeld && context.meleeBlock
         renderer?.meleeGuardHeld=guardHeld
-        renderer?.meleeBlockHeld=guardHeld && ((!jetpackTouchControls && handbrakePressed) || gamepadJumping || keyboard.jump) && !(firePressed || gamepadAttacking)
+        renderer?.meleeBlockHeld=canBlock && (handbrakePressed || gamepadJumping || keyboard.jump) && !(firePressed || gamepadAttacking)
+        let jumpLabel = canBlock ? "Hold to block" : "Jump"
+        if jumpButton.accessibilityLabel != jumpLabel {
+            styleControl(jumpButton, icon: canBlock ? nil : "Touch_jump", fallback: canBlock ? "shield.fill" : "figure.run",
+                         accessibility: jumpLabel)
+        }
         if let cameraAim=NativeGameBindings.cameraAimUpdate(held:heldAim,previousHeld:lastGamepadAim,melee:usingMelee,current:aiming) {setAiming(cameraAim)}
         if guardHeld {aimButton.backgroundColor=UIColor.black.withAlphaComponent(0.7)}
         lastGamepadAim=heldAim

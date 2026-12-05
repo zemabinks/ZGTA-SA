@@ -10,6 +10,7 @@ enum NativeGameBindings {
         var nozzle = false
         var melee = false
         var guarding = false
+        var meleeBlock = false
         var working = false
         var workingIsTow = false
         var hasCoupling = false
@@ -17,6 +18,7 @@ enum NativeGameBindings {
         var passengerEntry = false
         var driving: Bool { if case .vehicle = mode { return true };return false }
         var controlsVehicle: Bool { driving && !passenger }
+        var jumpBlocksMelee: Bool { mode == .foot && melee && guarding && meleeBlock }
         var aircraft: Bool { if case .vehicle(let kind)=mode { return kind=="plane" || kind=="helicopter" };return false }
     }
     enum Action: Equatable { case jump, crouch, dive, enter, enterPassenger, meleeAlternate, weaponPrevious, weaponNext, reload, action, jobs, chat, map, animations, camera, lights, gear, unhitch, radioPrevious, radioNext, pause, attack }
@@ -55,7 +57,7 @@ enum NativeGameBindings {
         case .q:return c.driving ? nil:.weaponPrevious
         case .e:return c.driving ? nil:.weaponNext
         case .shift,.rightControl:
-            return c.driving || c.mode == .jetpack || c.mode == .parachute || (c.melee && c.guarding) ? nil:.jump
+            return c.driving || c.mode == .jetpack || c.mode == .parachute || c.jumpBlocksMelee ? nil:.jump
         case .c:return c.driving || c.mode == .climb || c.mode == .jetpack || c.mode == .parachute ? nil:(c.mode == .swim ? .dive:.crouch)
         case .control,.keypadZero:return c.mode == .swim ? .dive:nil
         default:return nil
@@ -156,7 +158,7 @@ enum NativeGameBindings {
             if c.hasCoupling,now.right && !old.right {out.append(.unhitch)}
             return out
         }
-        if now.x && !old.x && c.mode != .jetpack && c.mode != .parachute && !(c.melee && c.guarding) {out.append(.jump)}
+        if now.x && !old.x && c.mode != .jetpack && c.mode != .parachute && !c.jumpBlocksMelee {out.append(.jump)}
         if now.b && !old.b && c.mode == .swim {out.append(.dive)}
         if now.b && !old.b && c.mode == .climb {out.append(.enter)}
         if c.mode != .climb && c.mode != .swim && c.mode != .parachute {

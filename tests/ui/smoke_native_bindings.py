@@ -95,6 +95,7 @@ class FakeRenderer {
     var vehicleKind="car",isClimbing=false,swimming=false,isChuting=false,wearingJetpack=false,hasLandingGear=false,hasJetNozzle=false,vehicleLights=false
     var cancels=0,cameras=0,jumps=0,alternates=0
     var canNativeFootMeleeTarget=false,alternateAvailable=false
+    var canNativeFootMeleeGuard: Bool { canNativeFootMeleeTarget }
     var hasNativeFootWeaponTiming=false,hasNativeFootMeleeTiming=false,weaponTriggerHeld=false
     var hasVehicleWorkingControls=false,vehicleWorkingIsTow=false,canUnhitchVehicle=false,unhitches=0
     func releaseVehicleCoupling(secondOnly:Bool=false){unhitches+=1}
@@ -109,7 +110,9 @@ class FakeButton {var isHidden=false;var accessibilityLabel:String?,accessibilit
 class FakeRadio {var canSelectStation=true;var stationName="radio",previousCount=0;func previous(){previousCount += 1}}
 class FakeStatus {var text=""}
 class FakeView {var window:Int?=1}
+struct FakeOfflineRecovery {var arrestPending=false}
 class Harness:FakeResponder {
+    let offlineDeathRecovery=FakeOfflineRecovery()
  var legacyMeleeAlternateUntil:Double=0
     enum InstalledWorld { case offline, multiplayer }
     var installedWorld:InstalledWorld?, installedWorldReady=false, waitingForInstalledPlay=false, installedServerPlaced=false
