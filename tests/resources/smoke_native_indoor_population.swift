@@ -181,6 +181,30 @@ import simd
         }
         print("PASS civilian choking, moving fire damage, water extinguishing and death at 15/30/60/120 Hz")
 
+        for hz in [15, 30, 60, 120] {
+            let pop = try population("civilian")
+            step(pop, area: 0)
+            let id = pop.walkers[0].id
+            pop.applyFireStream(weapon: 37, elapsed: 1 / Double(hz), reaches: { _ in false })
+            precondition(!pop.walkers[0].burning)
+            pop.applyFireStream(weapon: 37, elapsed: 1 / Double(hz), reaches: { $0.id == id })
+            precondition(pop.walkers[0].burning && pop.walkers[0].health == 100)
+            for tick in 1...hz {
+                pop.step(time: Double(tick) / Double(hz), focus: SIMD3(0, 0, 1000), hour: 23, weekend: false,
+                         active: true, ground: { $0 }, walkSpeed: { _ in 1 }, runSpeed: { _ in 3 },
+                         lookDuration: { _ in nil }, hazardContact: { _ in .init(flame: false, gas: false, submerged: false) })
+            }
+            precondition(pop.walkers[0].health < 82 && pop.walkers[0].runBlend > 0.5)
+            let elapsed = 1 / Double(hz)
+            for _ in 0..<hz { pop.applyFireStream(weapon: 42, elapsed: elapsed, reaches: { _ in false }) }
+            precondition(pop.walkers[0].burning)
+            for _ in 0..<(hz / 2 - 1) { pop.applyFireStream(weapon: 42, elapsed: elapsed, reaches: { $0.id == id }) }
+            precondition(pop.walkers[0].burning)
+            for _ in 0..<3 { pop.applyFireStream(weapon: 42, elapsed: elapsed, reaches: { $0.id == id }) }
+            precondition(!pop.walkers[0].burning)
+        }
+        print("PASS civilian stream ignition, sustained burn, and accumulated extinguishing at 15/30/60/120 Hz")
+
         let witnesses = try NativeInstalledCivilianPopulation(graph: graph(segments: [24, 34, 44, 56]),
             tables: tables(model: "fixture"), models: ["fixture": 7])
         for time in [0.0, 1.5, 3.0, 4.5] {

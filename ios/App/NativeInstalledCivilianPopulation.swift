@@ -261,6 +261,21 @@ final class NativeInstalledCivilianPopulation {
         }
     }
 
+    func applyFireStream(weapon: Int, elapsed: Double, reaches: (Walker) -> Bool) {
+        guard activeArea != nil, elapsed.isFinite, elapsed > 0 else { return }
+        switch weapon {
+        case 37:
+            for walker in walkers where walker.health > 0 && !walker.burning && reaches(walker) {
+                walker.exposure.light(duration: NativeOriginalWorldEffects.installedFireDuration)
+            }
+        case 42:
+            for walker in walkers where walker.burning && reaches(walker) {
+                walker.exposure.douse(min(elapsed, 0.1))
+            }
+        default: break
+        }
+    }
+
     func strike(_ event: NativeMeleeEvent, damage: Double, at time: Double, loaded: (Int) -> Bool,
                 visible: (SIMD3<Float>, SIMD3<Float>) -> Bool,
                 duration: (String) -> Double?) -> Bool {

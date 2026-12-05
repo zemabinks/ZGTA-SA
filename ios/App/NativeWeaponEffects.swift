@@ -214,12 +214,7 @@ final class NativeWeaponEffects {
         var elapsed = (streamTimers[weapon] ?? 0.3) + delta
         if elapsed >= 0.3 {
             elapsed = 0
-            for target in people {
-                let offset = target.position + SIMD3(0, 0, 0.9) - origin
-                let along = simd_dot(offset, direction)
-                guard along >= 0, along <= range,
-                      simd_length(offset - direction * along) <= 0.8,
-                      clearSegment(from:origin,to:target.position+SIMD3(0,0,0.9)) else { continue }
+            for target in people where streamReaches(atFeet: target.position, stream: value) {
                 onStreamHit?(target.id, weapon)
             }
         }
@@ -229,6 +224,15 @@ final class NativeWeaponEffects {
             onDouse?(origin, delta)
         }
         return value
+    }
+
+    func streamReaches(atFeet feet: SIMD3<Float>, stream: Stream) -> Bool {
+        let centre = feet + SIMD3<Float>(0, 0, 0.9)
+        let offset = centre - stream.position
+        let along = simd_dot(offset, stream.direction)
+        return along >= 0 && along <= stream.range &&
+            simd_length(offset - stream.direction * along) <= 0.8 &&
+            clearSegment(from: stream.position, to: centre)
     }
 
     func endStream(weapon: Int? = nil) {

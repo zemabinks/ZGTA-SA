@@ -1406,6 +1406,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private(set) var installedHostedSeatDraws = Set<String>()
     private(set) var installedCiviliansEncoded = 0
     private(set) var installedFleeingCiviliansEncoded = 0
+    private(set) var isolatedCivilianHazards: [String] = []
     private(set) var installedVehiclePedestrianImpactTrace = ""
     private(set) var installedLocalTrafficImpactTrace = ""
     var installedCivilianTrace: String {
@@ -2783,6 +2784,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if let weapon {
             guard let ray=acceptedStreamRay,ray.weapon==weapon else{weaponEffects.endStream();return}
             guard let stream = weaponEffects.stream(weapon: weapon, from: ray.origin, direction: ray.direction, delta: delta) else { return }
+            if installedOffline && offlinePresentationActive {
+                installedCivilianPopulation?.applyFireStream(weapon: weapon, elapsed: Double(delta)) { walker in
+                    guard let model = pedModels[String(walker.model)], installedActors[model] != nil else { return false }
+                    return weaponEffects.streamReaches(atFeet: SIMD3<Float>(walker.feet), stream: stream)
+                }
+            }
             let name = weapon == 37 ? "flamethrower" : weapon == 41 ? "spraycan" : "extinguisher"
             let rotation = simd_quatd(from: SIMD3<Double>(0, 1, 0), to: SIMD3<Double>(stream.direction))
             particleEffects?.burst(name, at: SIMD3<Double>(stream.position), delta: Double(min(delta, 0.1)),
@@ -2829,7 +2836,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
     private func installedCivilianPose(for walker: NativeInstalledCivilianPopulation.Walker,
                                        avatar actor: NativeInstalledWalkAvatar, time: Double)
-        -> (walk: String, pose: NativeSkeletalActor.Pose, fleeing: Bool)? {
+        -> (walk: String, pose: NativeSkeletalActor.Pose, fleeing: Bool, sampledClip: String?)? {
         let gait = actor.source.locomotion, library = actor.source.library
         let walk = gait.qualified(gait.walk), idle = gait.qualified(gait.idle)
         guard let walkDuration = library.duration(of: walk), let idleDuration = library.duration(of: idle),
@@ -2863,7 +2870,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             } + [.init(clip: reaction.clip, time: min(reaction.elapsed, reaction.duration), weight: weight, zeroSide: true)]
         } ?? look ?? locomotion
         let pose = actor.gpu.actor.originalPose(blends: blends, library: library)
-        return (walk, pose, runWeight > 0.5 && walker.reaction == nil)
+        let sampled = recordIsolatedDrawing ? blends.max(by: { $0.weight < $1.weight })?.clip : nil
+        return (walk, pose, runWeight > 0.5 && walker.reaction == nil, sampled)
     }
 
     func resolveLocalShot(_ input:NativeLocalShots.Input)->NativeLocalShots.Frame? {
@@ -8750,6 +8758,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedHostedSeatDraws.removeAll(keepingCapacity: true)
         installedCiviliansEncoded = 0
         installedFleeingCiviliansEncoded = 0
+        isolatedCivilianHazards.removeAll(keepingCapacity: true)
         installedRoadVehiclesEncoded = 0
         installedTrafficTrace = ""
         legacyCustomSkinsEncoded.removeAll(keepingCapacity: true)
@@ -8796,6 +8805,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         var actorOverrides: [ActorPoseOverride] = []
         var driveByPoseClips:[String:String]=[:]
         var fleeingCivilianDraws=Set<String>()
+        var civilianHazardDraws: [String: String] = [:]
         var nextShotVehicles:[LocalShotVehicleFrame]=[]
         var nextShotOccupants:[String:[LocalShotOccupantFrame]]=[:]
         func appendPed(_ name:String,_ at:SIMD3<Float>,_ heading:Float,_ pitch:Float,_ clip:String,_ elapsed:Double,_ weapon:Int,
@@ -8917,6 +8927,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                                                               time: installedOffline ? installedPopulationSeconds : riderTime) else { continue }
                 let identity = "offline-civilian/" + String(walker.id)
                 if recordIsolatedDrawing, appearance.fleeing { fleeingCivilianDraws.insert(identity) }
+                if recordIsolatedDrawing, let clip = appearance.sampledClip,
+                   walker.burning || clip == "ped/gas_cwr" {
+                    civilianHazardDraws[identity] = String(format: "%llu,%d,%.3f,%@,%d,%d",
+                        walker.id, walker.model, walker.health, clip, walker.burning ? 1 : 0, appearance.fleeing ? 1 : 0)
+                }
                 appendPed(name, SIMD3<Float>(walker.feet), Float(walker.heading), 0, appearance.walk, walker.animationTime, 0,
                           pose: appearance.pose, original: true, identity: identity,
                           actorFire: walker.burning, actorFireLowered: walker.isDown)
@@ -9471,6 +9486,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         else if let id=queued?.identity, id.hasPrefix("offline-civilian/") {
                             installedCiviliansEncoded += 1
                             if fleeingCivilianDraws.contains(id) { installedFleeingCiviliansEncoded += 1 }
+                            if let hazard = civilianHazardDraws[id] { isolatedCivilianHazards.append(hazard) }
                         }
                         else if queued?.identity != nil {
                             installedRemoteAvatarsEncoded += 1

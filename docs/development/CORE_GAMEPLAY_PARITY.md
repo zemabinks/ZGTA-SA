@@ -3597,3 +3597,9 @@ the active reaction and plays the installed collapse clip where available.
 The host regression covers the movement, damage and extinguishing transitions
 at 15, 30, 60 and 120 Hz. Physical rendering and retail timings still require
 comparison. [Community civilian fire task](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskComplexOnFire.cpp) [Community choking task](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskSimpleChoking.cpp)
+
+In offline play, an accepted flamethrower stream can ignite a civilian. An
+extinguisher puts out an actor's fire after enough direct exposure. Both use
+the active weapon's range and check intervening geometry. Host tests cover a
+miss, blocked and unavailable geometry, ignition, and sustained extinguishing
+at four update rates. Retail stream timing still requires comparison.

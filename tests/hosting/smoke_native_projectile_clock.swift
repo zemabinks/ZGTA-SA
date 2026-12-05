@@ -9,6 +9,28 @@ func rows(_ weapon:Int,age:Float=0,lifetime:Float=0.5,lying:Bool=false)->[[Strin
     [["id":"projectile-1","weapon":weapon,"position":[10.0,20.0,30.0],"velocity":[1.0,2.0,3.0],
       "age":age,"lifetime":lifetime,"rocket":[19,20,35,36].contains(weapon),"lying":lying]]
 }
+do {
+    cases += 1
+    let effect = NativeWeaponEffects()
+    let origin = SIMD3<Float>(0, 0, 0.9)
+    let direction = SIMD3<Float>(1, 0, 0)
+    let target = NativeWeaponEffects.Target(id: "civilian", position: SIMD3(3, 0, 0))
+    var hits: [String] = []
+    effect.onStreamHit = { id, _ in hits.append(id) }
+    let flame = effect.stream(weapon: 37, from: origin, direction: direction, delta: 1 / 60, people: [target])!
+    check(hits == [target.id] && effect.streamReaches(atFeet: target.position, stream: flame),
+          "Shared stream geometry admits a visible target on the first frame")
+    check(!effect.streamReaches(atFeet: SIMD3(3, 0.81, 0), stream: flame), "Stream misses outside its contact width")
+    check(!effect.streamReaches(atFeet: SIMD3(5.2, 0, 0), stream: flame), "Flame stops at its own range")
+    check(!effect.streamReaches(atFeet: SIMD3(-1, 0, 0), stream: flame), "Stream cannot hit behind its nozzle")
+    let extinguisher = effect.stream(weapon: 42, from: origin, direction: direction, delta: 1 / 60)!
+    check(effect.streamReaches(atFeet: SIMD3(5.2, 0, 0), stream: extinguisher), "Extinguisher has its own reach")
+    effect.trace = { _, _, _ in .init(distance: 1, normal: SIMD3(-1, 0, 0)) }
+    check(!effect.streamReaches(atFeet: target.position, stream: flame), "An intervening wall blocks a fire stream")
+    effect.trace = nil
+    effect.geometryAvailable = { _, _, _ in false }
+    check(!effect.streamReaches(atFeet: target.position, stream: extinguisher), "Unavailable cells cannot extinguish someone behind them")
+}
 for weapon in [16,17,18,19,20,35,36,39] {
     cases+=1;let effect=NativeWeaponEffects();var traces=0,booms=0,trails=0
     effect.synchronizeServer(rows(weapon));effect.geometryAvailable={_,_,_ in false}

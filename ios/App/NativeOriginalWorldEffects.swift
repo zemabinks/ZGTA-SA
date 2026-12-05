@@ -3,6 +3,7 @@ import Foundation
 /// Actor fire/cough timers from the archived browser controller. These own
 /// effects only; each emitted fractional hit still passes through vitals.
 final class NativeOriginalWorldEffects {
+    static let installedFireDuration = 5.0
     /// Use the submitted actor occurrence's displayed feet, rather than its
     /// latest packet or another co-located actor's pose. GTA uses Z-up here.
     /// Human death and authoritative NPC down posture lower this origin;
@@ -39,7 +40,7 @@ final class NativeOriginalWorldEffects {
                                fireDamagePerSecond: Double = 8.25) -> [Damage] {
         guard delta.isFinite, delta > 0 else { return [] }
         if swimming { extinguish() }
-        else if touchesFlame { light(duration: 5) }
+        else if touchesFlame { light(duration: Self.installedFireDuration) }
         if inhalesGas { whiff(volume: true) }
         return step(delta: delta, fireDamagePerSecond: fireDamagePerSecond)
     }

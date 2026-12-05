@@ -3662,6 +3662,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     renderer.view.accessibilityValue? += " civilianVehicleImpact=\(renderer.installedVehiclePedestrianImpactTrace)"
                     renderer.view.accessibilityValue? += " localTrafficImpact=\(renderer.installedLocalTrafficImpactTrace)"
                     renderer.view.accessibilityValue? += " civilianPositions=\(renderer.isolatedCivilianPositions) worldHeading=\(renderer.direction)"
+                    if !renderer.isolatedCivilianHazards.isEmpty {
+                        renderer.view.accessibilityValue? += " civilianHazards=\(renderer.isolatedCivilianHazards.joined(separator: "|"))"
+                    }
                     renderer.view.accessibilityValue? += " personalScenery=\(renderer.submittedPersonalScenery.sorted().map(String.init).joined(separator: ","))"
                     if let vehicle = currentVehicle {
                         renderer.view.accessibilityValue? += " localVehicleID=\(vehicle.id) localVehicleModel=\(vehicle.code.split(separator: ".").first ?? "")"
