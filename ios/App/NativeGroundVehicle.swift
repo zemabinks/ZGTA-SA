@@ -624,7 +624,7 @@ final class NativeGroundVehicle {
     func modelLength(_ model:String)->Double? {definitions[model]?.length}
     func chassisShapes(_ model:UInt16)->[Definition.Shape]? {definitions[String(model)]?.chassis}
     /// Query another peer's existing chassis without acquiring or parking it.
-    func passengerExitPosition(id:String,model:String,wanted:SIMD3<Float>?,seat:SIMD3<Double>?,side:Int,requireClearance:Bool,animatedExit:Bool=false,
+    func passengerExitPosition(id:String,model:String,wanted:SIMD3<Float>?,seat:SIMD3<Double>?,side:Int,requireClearance:Bool,animatedExit:Bool=false,occupiedDoorOnly:Bool=false,
                               below:(SIMD3<Double>,Double)throws->Double?,
                               along:(SIMD3<Double>,SIMD3<Double>,Double)throws->Double?,
                               fits:(SIMD3<Double>,Double,UInt64)throws->Bool)throws->SIMD3<Float>? {
@@ -633,7 +633,7 @@ final class NativeGroundVehicle {
         let feet=try NativeVehicleExitPlanner.place(geometry:geometry,
             pose:.init(position:SIMD3<Double>(state.position),rotation:simd_quatd(ix:Double(q.imag.x),iy:Double(q.imag.y),iz:Double(q.imag.z),r:Double(q.real))),
             seat:seat,side:side,wanted:wanted.map{SIMD3<Double>(SwiftRapierWorld.gtaToRapier($0))},
-            requireClearance:requireClearance,animatedExit:animatedExit,below:below,along:along,fits:{try fits($0,$1,body)})
+            requireClearance:requireClearance,animatedExit:animatedExit,occupiedDoorOnly:occupiedDoorOnly,below:below,along:along,fits:{try fits($0,$1,body)})
         return SwiftRapierWorld.rapierToGTA(SIMD3<Float>(feet))
     }
     func modelFlags(_ model:String)->Int {definitions[model]?.configuration.table.modelFlags ?? 0}

@@ -453,8 +453,31 @@ import Darwin
     }
 
     static func blockedDoorOwnershipChecks() throws {
-        let owner = RendererCarrier(), playback = try F.playback(F.fixture(F.authored))
-        owner.installedOffline = true
+        let fixture = try F.fixture(F.authored)
+        let model = simd_float4x4(simd_quatf(angle: 0.3, axis: SIMD3<Float>(0, 1, 0)))
+        let driver = try F.playback(fixture)
+        let anchor = SIMD3<Float>(-0.4, 0, 0.2)
+        let root = anchor + SIMD3<Float>(fixture.1.rootPosition("invented/getout", at: fixture.2["getOut"]!))
+        let point = model * SIMD4(root, 1)
+        let ground = model * SIMD4(anchor.x, anchor.y, -0.8, 1)
+        try check(driver.doorExitFeet(side: -1, model: model).map {
+            simd_distance($0, SIMD3(point.x, point.y, ground.z)) < 0.00001
+        } == true, "Clearance must follow the end of the get-out root on the vehicle's ground plane")
+
+        for (offline, seat) in [(true, 0), (false, 0), (false, 1)] {
+            try blockedDoorOwnershipChecks(fixture: fixture, offline: offline, seat: seat)
+        }
+    }
+
+    static func blockedDoorOwnershipChecks(fixture: Fixture, offline: Bool, seat: Int) throws {
+        let owner = RendererCarrier()
+        let playback = NativeRiderPlayback(definition: fixture.0, seat: seat, library: fixture.1)!
+        owner.installedOffline = offline
+        owner.riderDefinitions = .init(models: ["invented": fixture.0])
+        owner.skeletalLibrary = fixture.1
+        owner.passengerSeat = seat == 0 ? nil : seat
+        let side: Float = seat == 0 ? -1 : 1
+        owner.ownRiderSide = -Int(side)
         owner.usesInstalledGameplay = true
         owner.nativeVehicleTransform = matrix_identity_float4x4
         owner.ownRiderPlayback = playback
@@ -474,15 +497,17 @@ import Darwin
         }
         try check(requestExit() && blocks == 1 && begins == 0 && playback.inside,
                   "A blocked door started the exit before its clearance check")
-        owner.exitGround = SIMD3(-1.5, 0, 0)
-        try check(requestExit() && begins == 1, "The cleared door did not start its animation")
+        owner.exitGround = SIMD3(side * 1.5, 0, 0)
+        try check(requestExit() && playback.state == .leaving && begins == 0 &&
+                  owner.riderWireAction == (seat == 0 ? 2 : 4),
+                  "The cleared door should animate the occupied seat without early legacy release")
         owner.exitGround = nil
         try completeAnimation()
         try check(blocks == 2 && releases == 0 && playback.inside && owner.ownRiderFeet == nil,
                   "A newly blocked door released the seat instead of restoring it")
-        let landing = SIMD3<Float>(-1.6, 0.1, 0)
+        let landing = SIMD3<Float>(side * 1.6, 0.1, 0)
         owner.exitGround = landing
-        try check(requestExit() && begins == 2, "A retried exit did not start")
+        try check(requestExit() && playback.state == .leaving && begins == 0, "A retried exit did not start")
         let startTarget = owner.lastDoorTarget!
         owner.nativeVehicleTransform!.columns.3.y += 3
         try completeAnimation()
@@ -490,6 +515,12 @@ import Darwin
                   "The validated door landing did not reach the foot handoff")
         try check(owner.lastDoorTarget == startTarget + SIMD3(0, 3, 0), "A rolling car fell back to the stale door position")
         try check(releasedAt == landing && owner.checkedDoorLanding == nil, "The checked point was not scoped to the release")
+        playback.sit()
+        owner.exitGround = nil
+        try check(owner.requestServerVehicleExit { releases += 1 } && playback.state == .leaving,
+                  "A server-directed release was blocked by the voluntary door check")
+        try completeAnimation()
+        try check(releases == 2 && blocks == 2, "Server release did not retain its emergency placement path")
     }
 
     static func groundedCrawlOwnershipChecks() throws {

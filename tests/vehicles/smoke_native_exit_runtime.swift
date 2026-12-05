@@ -148,14 +148,20 @@ for side in [-1, 1] {
         check(true, "A clear opposite door does not permit a blocked occupied door exit")
     }
 }
-do {
-    let app = try instance("411")
+for seatIndex in [0, 1, 2, 3] {
+    let app = try instance("400")
     let vehicle = app.groundVehicle!, world = vehicle.world
     let transform = vehicle.modelTransform
-    guard case .ready(let open?) = app.resolve(wanted: nil, occupiedDoorOnly: true) else {
-        fatalError("The stock driver door should open onto clear ground")
+    let expectedSide = Float(riders.models["400"]!.seats[seatIndex].side)
+    if seatIndex != 0 {
+        vehicle.parkCurrentVehicle(id: "bike", code: "400.0.0.0.", health: 875, damage: "", work: 0)
+        app.passengerSeat = seatIndex
+        app.character!.otherColliders = vehicle.otherColliders
     }
-    let centre = transform * SIMD4<Float>(-2.8, 0, 0, 1)
+    guard case .ready(let open?) = app.resolve(wanted: nil, occupiedDoorOnly: true) else {
+        fatalError("A clear occupied door should admit a landing")
+    }
+    let centre = transform * SIMD4<Float>(expectedSide * 2.8, 0, 0, 1)
     let wall = world.addBox(halfExtents: SIMD3(1.4, 3, 5),
                             position: SwiftRapierWorld.gtaToRapier(SIMD3(centre.x, centre.y, 1)))!
     world.setColliderGroups(wall, collision: 131071, solver: 0xffffffff)
@@ -163,10 +169,10 @@ do {
         check(false, "The selected exit crossed a real wall or picked a different door")
     }
     guard case .ready(let fallback?) = app.resolve(wanted: open) else { fatalError("Missing unrestricted fallback") }
-    check((transform.inverse * SIMD4(fallback, 1)).x > 0.9, "Wall fixture did not leave the passenger side open")
+    check((transform.inverse * SIMD4(fallback, 1)).x * expectedSide < -0.9, "Wall fixture did not leave the other side open")
     _ = world.removeCollider(wall)
-    guard case .ready(let clear?) = app.resolve(wanted: open, occupiedDoorOnly: true) else { fatalError("The cleared door should reopen") }
-    check(simd_distance(clear, open) < 0.01, "Retry did not reuse the original driver door landing")
+    guard case .ready(let clear?) = app.resolve(wanted: open, occupiedDoorOnly: true) else { fatalError("The cleared occupied door should reopen") }
+    check(simd_distance(clear, open) < 0.01, "Retry did not reuse the original occupied door landing")
 }
 print("PASS actual native exit runtime: \(checks) checks; real Rapier walls/floors, ten models with/without rider metadata, normal/crash/wreck/water deferred exits, stale identities and capsule-cell edges")
 // A delayed normal exit can become a wreck before geometry arrives. Resolve

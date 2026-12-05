@@ -706,7 +706,9 @@ final class NativeISOModelViewController: UIViewController, UIDocumentPickerDele
                 guard let self, self.network === client, self.currentCar?.id == car.id else { return }
                 self.finishHostedExit(notifyLegacyExit: !announced)
             }
-            if !world.beginVehicleExit(onStart: { announced = client.beginLegacyVehicleExit(car.id) }, onReady: exit) { exit() }
+            if !world.beginVehicleExit(onStart: { announced = client.beginLegacyVehicleExit(car.id) },
+                                       onBlocked: { [weak self] in self?.connectionLabel.text = "No room to exit at this door" },
+                                       onReady: exit) { exit() }
             return
         }
         guard let car = nearbyHostedCar() else { return }
