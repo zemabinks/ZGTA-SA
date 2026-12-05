@@ -3788,8 +3788,21 @@ of a stopped Infernus and declined the pullout while the exit route was
 blocked. The player drove 15 metres and stopped. The officer opened the
 driver's door, pulled the player out, and arrested them after the grounded
 knockdown. The station restart cleared the wanted star and confiscated the
-carried pistol. Direct retail timing comparisons, moving vehicle pursuit,
-roadblocks and higher-tier units remain open.
+carried pistol.
+
+The offline traffic simulation now dispatches a regional patrol car at two
+wanted stars. A unit follows connected road lanes toward the last sighting
+and checks traffic signals, resident road surfaces and nearby pedestrians.
+The host regression covers regional vehicle and driver pairing, an occupied
+spawn lane, a connected turn and preservation of the pursuit role when a
+collision hands the vehicle to physics. On iPhone 12 Pro, a rendered Los Santos
+police cruiser with a seated officer closed from 43.7 to 39.8 metres after
+the player drove away in an Infernus. A second iPhone run verified advancing
+playback of the installed patrol siren while the cruiser approached. The
+audio regression covers voice continuity after collision and release when
+the pursuit ends. Direct retail timing comparisons,
+crew exit and arrest from a patrol car, roadblocks and higher-tier
+response units remain open.
 [Community police restart reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Restart.cpp)
 [Community foot pursuit reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskComplexPolicePursuit.cpp)
 
