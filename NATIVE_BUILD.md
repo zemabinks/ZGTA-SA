@@ -84,6 +84,12 @@ install/launch an app or operate an attached device. `--derived-data PATH`
 overrides the build output directory. Generic iPhone builds disable signing;
 configure your development team in Xcode when installing on a physical phone.
 
+For an external checkout, put the absolute mount path on its own line in
+`local-only/build-volume`, or set `ZGTA_BUILD_VOLUME`. The build stops before
+creating files when the drive is unavailable or the source or output resolves
+outside it. Compiler and dependency scratch files use that drive for the build
+and are cleared when the script exits.
+
 The native physics static libraries must match the C/Swift bridge. If they are
 absent, the script invokes `native-physics/build.sh all` using the project-local
 Rust toolchain. Source stamps also detect bridge/header changes and rebuild

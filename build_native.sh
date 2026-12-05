@@ -28,6 +28,36 @@ for count in "$build_jobs" "$swift_threads"; do
     exit 2
   }
 done
+storage_volume="${ZGTA_BUILD_VOLUME:-}"
+if [[ -z "$storage_volume" && -e "$project_dir/local-only/build-volume" ]]; then
+  IFS= read -r storage_volume < "$project_dir/local-only/build-volume"
+  [[ -n "$storage_volume" ]] || { print -u2 'The local build volume is empty.'; exit 1; }
+fi
+derived_data="${derived_data:A}"
+if [[ -n "$storage_volume" ]]; then
+  scratch_root="${storage_volume:A}/.zgtasa-build-tmp"
+  # Resolve existing ancestors before creating anything. A missing external
+  # mount or a symlink out of it must not redirect a build to the boot disk.
+  /usr/bin/python3 - "$storage_volume" "$project_dir" "$derived_data" "$scratch_root" <<'PY'
+import os
+import sys
+from pathlib import Path
+
+volume, *paths = (Path(value).resolve() for value in sys.argv[1:])
+if not volume.is_mount() or volume.stat().st_dev == os.stat("/System/Volumes/Data").st_dev:
+    raise SystemExit(f"The external build volume is not mounted: {volume}")
+for path in paths:
+    existing = next(p for p in (path, *path.parents) if p.exists())
+    if not path.is_relative_to(volume) or existing.stat().st_dev != volume.stat().st_dev:
+        raise SystemExit(f"Build path is outside the configured external volume: {path}")
+PY
+  mkdir -p "$scratch_root"
+  build_tmp="$(mktemp -d "$scratch_root/build.XXXXXXXX")"
+  trap 'rm -rf -- "$build_tmp"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  export TMPDIR="$build_tmp/"
+fi
 # OWNER_MENU_SPEC_BEGIN
 project_spec=project.yml
 if test -f "$project_dir/local-only/menu-bundle/OwnerMenu/manifest.json"; then
@@ -69,8 +99,8 @@ build_platform() {
   fi
   xcodebuild -project "$project_dir/ios/ZGTASA.xcodeproj" -scheme ZGTASA -configuration "$configuration" \
     -destination "generic/platform=$platform" -derivedDataPath "$derived_data" -jobs "$build_jobs" \
-    "${compiler_flags[@]}" CODE_SIGNING_ALLOWED=NO build
+    "${compiler_flags[@]}" CODE_SIGNING_ALLOWED=NO build || return $?
   print "Native $configuration bundle: $derived_data/Build/Products/$configuration-$suffix/ZGTASA.app"
 }
-if [[ "$target" != device ]]; then build_platform 'iOS Simulator' iphonesimulator; fi
-if [[ "$target" != simulator ]]; then build_platform iOS iphoneos; fi
+if [[ "$target" != device ]]; then build_platform 'iOS Simulator' iphonesimulator || exit $?; fi
+if [[ "$target" != simulator ]]; then build_platform iOS iphoneos || exit $?; fi
