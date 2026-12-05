@@ -280,9 +280,24 @@ enum NativeRenderWareModel {
 
     /// Camera-depth fog supplied by the active world. Disabled for isolated
     /// previews, interior scenes and callers that have no world environment.
+    struct Headlight {
+        var originRange = SIMD4<Float>.zero
+        var axisPower = SIMD4<Float>.zero
+    }
     struct Environment {
         var fogColor = SIMD4<Float>(0, 0, 0, 1)
         var fogSettings = SIMD4<Float>(0, 1, 0, 0)
+        var headlight0 = Headlight()
+        var headlight1 = Headlight()
+        var headlight2 = Headlight()
+        var headlight3 = Headlight()
+
+        mutating func setHeadlights(_ lamps: [Headlight]) {
+            headlight0 = lamps.first ?? .init()
+            headlight1 = lamps.count > 1 ? lamps[1] : .init()
+            headlight2 = lamps.count > 2 ? lamps[2] : .init()
+            headlight3 = lamps.count > 3 ? lamps[3] : .init()
+        }
     }
     struct DrawOverrides {
         var visible = true

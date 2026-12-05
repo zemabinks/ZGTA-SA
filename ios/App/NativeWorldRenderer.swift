@@ -9508,9 +9508,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             do {
                 var installedEnvironment = Uniforms(viewProjection: matrix, settings: .zero)
                 configureEnvironment(&installedEnvironment)
+                var scene = NativeRenderWareModel.Environment(fogColor: installedEnvironment.fogColor,
+                    fogSettings: installedEnvironment.fogSettings)
+                scene.setHeadlights(installedHeadlights(eye: eye, hour: hour))
                 try installedSection.encode(encoder: encoder, matrix: matrix, eye: eye, hour: hour,
                     textureAnimationSeconds: Float(atmosphereMilliseconds / 1000),
-                    environment: .init(fogColor: installedEnvironment.fogColor, fogSettings: installedEnvironment.fogSettings))
+                    environment: scene)
                 installedSceneEncoded = true
             } catch {
                 let completion = installedSectionCompletion
@@ -10791,6 +10794,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         groundVehicle?.retainTrainCarriageLayouts(trainLayoutIDs)
         let pedAtlasDrawSource=pedAtlasFamilies.isEmpty ? nil:fixedCJSourceIdentity()
+        let roadCarLighting = NativeWorldEnvironment.vehicleLighting(hour: gameHour, sun: atmosphereSnapshot?.sunDirection,
+            outdoors: !isInterior, flash: weatherSnapshot?.flash == true)
+        var vehicleEnvironment = Uniforms(viewProjection: matrix, settings: .zero)
+        configureEnvironment(&vehicleEnvironment)
+        let roadCarScene = NativeRenderWareModel.Environment(fogColor: vehicleEnvironment.fogColor,
+            fogSettings: vehicleEnvironment.fogSettings)
         for (name, position, angle, pitch, clip, elapsed, weapon, vehicleContext, occurrence) in modelInstances {
             let queued = occurrence.map { actorOverrides[$0] }
             let mesh = (vehicleContext != nil ? vehicleRigMeshes[name]:nil) ?? actorMeshes[name]
@@ -10827,7 +10836,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         vehicleRigFrame(position: position, modelTransform: transform, rig: $0.rig, context: context)
                     }
                     let submitted = try originalCar.encode(appearance: context.appearanceCode, transform: transform, matrix: matrix,
-                                           encoder: encoder, pipelines: section.pipelines, frame: carFrame)
+                                           encoder: encoder, pipelines: section.pipelines, frame: carFrame,
+                                           lighting: roadCarLighting, scene: roadCarScene)
                     if submitted {
                         installedRoadVehiclesEncoded += 1
                         if let target = localShotVehicleTarget(context),
@@ -11556,6 +11566,70 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         guard let conditions, !isInterior else { return }
         uniforms.fogColor = weatherSnapshot?.flash == true ? SIMD4(1,1,1,1) : conditions.skyBottom
         uniforms.fogSettings = SIMD4(conditions.fogStart,conditions.farClip,atmosphereAir,0)
+    }
+
+    private func installedHeadlights(eye: SIMD3<Float>, hour: Float) -> [NativeRenderWareModel.Headlight] {
+        guard usesInstalledGameplay, !isInterior, let section = installedSection else { return [] }
+        typealias Candidate = (distance: Float, car: NativeInstalledRoadCar, pose: simd_float4x4, broken: [Int])
+        var candidates: [Candidate] = []
+        func add(model: String, pose: simd_float4x4, damage: String) {
+            guard let car = section.roadCars[model], !car.headlights.isEmpty else { return }
+            let origin = SIMD3(pose.columns.3.x, pose.columns.3.y, pose.columns.3.z)
+            let distance = simd_distance_squared(origin, eye)
+            guard distance < 55 * 55 else { return }
+            let broken = NativeVehicleDamage.decode(damage)?.lights ?? []
+            candidates.append((distance, car, pose, broken))
+        }
+        let ownedID = driving && !isPassenger ? currentVehicleID : nil
+        let vehicleOverrides = Dictionary(remoteVehicles.compactMap { vehicle in
+            vehicle.legacyLights.map { (vehicle.id, $0) }
+        }, uniquingKeysWith: { first, _ in first })
+        if driving, !isPassenger, vehicleHealth > 0, let pose = nativeVehicleTransform,
+           ownedID.flatMap({ vehicleOverrides[$0] }) ?? vehicleLights {
+            add(model: activeVehicleModel, pose: pose, damage: vehicleDamage)
+        }
+        var driven: Set<String> = []
+        for player in remotePlayers {
+            guard let id = player.vehicleID, id != ownedID else { continue }
+            driven.insert(id)
+            guard player.vehicleHealth > 0, vehicleOverrides[id] ?? player.lights,
+                  simd_distance_squared(player.position, eye) < 55 * 55,
+                  let frame = sharedVehicleFrame(id: id),
+                  let model = player.code.split(separator: ".").first else { continue }
+            add(model: String(model), pose: frame.transform, damage: player.vehicleDamage)
+        }
+        for vehicle in remoteVehicles where vehicle.id != ownedID && !driven.contains(vehicle.id) && vehicle.legacyLights == true {
+            guard vehicle.health > 0, simd_distance_squared(vehicle.position, eye) < 55 * 55,
+                  let frame = sharedVehicleFrame(id: vehicle.id),
+                  let model = vehicle.code.split(separator: ".").first else { continue }
+            add(model: String(model), pose: frame.transform, damage: vehicle.damage)
+        }
+        for traffic in presentedAmbientTraffic where traffic.health > 0 {
+            guard NativeAmbientTrafficPresentation.mainLamps(hour: Double(hour),
+                id: traffic.identity.id, weatherShare: Double(roadWetness)) else { continue }
+            add(model: String(traffic.identity.model), pose: ambientTrafficModel(traffic), damage: "")
+        }
+        let strength = 0.10 + 0.95 * NativeWorldEnvironment.nightShare(hour: hour)
+        var result: [NativeRenderWareModel.Headlight] = []
+        for candidate in candidates.sorted(by: { $0.distance < $1.distance }) {
+            let forward = simd_normalize(SIMD3(candidate.pose.columns.1.x, candidate.pose.columns.1.y, candidate.pose.columns.1.z))
+            let up = simd_normalize(SIMD3(candidate.pose.columns.2.x, candidate.pose.columns.2.y, candidate.pose.columns.2.z))
+            let beam = simd_normalize(forward - up * 0.075)
+            for lamp in candidate.car.headlights {
+                if candidate.broken.indices.contains(lamp.lens), candidate.broken[lamp.lens] == 1 { continue }
+                let center = candidate.pose * SIMD4(lamp.position, 1)
+                let origin = SIMD3(center.x, center.y, center.z) + forward * 0.12
+                var range: Float = 25
+                if case .hit(let wall) = worldRay(from: origin, direction: forward, distance: range, groups: 0xffff0001),
+                   abs(wall.normal.z) < 0.60 {
+                    range = min(range, wall.distance + 0.25)
+                }
+                guard range > 1.0 else { continue }
+                result.append(.init(originRange: SIMD4(origin, range), axisPower: SIMD4(beam, strength)))
+                if result.count == 4 { return result }
+            }
+        }
+        return result
     }
 
     var playsOriginalDiveSound: Bool {

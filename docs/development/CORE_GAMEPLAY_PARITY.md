@@ -56,6 +56,17 @@ through Files and reopening the app loaded the original world without the
 Mac asset server. The HUD displayed “Landstalker” when the phone joined
 the owned open.mp server with the 0.3.DL profile and boarded model 400.
 
+### Night vehicle lighting
+
+Installed vehicles shade their paint and trim with the current time of day
+and model normals. Lit lenses keep their own emitted colour. Working front
+lamps project onto the installed street from the original lens positions.
+The renderer gives nearby vehicles priority and shortens the beam when its
+forward collision ray hits a wall.
+
+Metal readback verifies the lower ambient light, forward projection, range
+cutoff and lights-off behavior. A same-camera iPhone comparison is pending.
+
 ### Getting out of vehicles
 
 An ordinary server-requested dismount now passes the completed rider's foot

@@ -304,7 +304,8 @@ if !cpuOnly, let device = MTLCreateSystemDefaultDevice() {
     require(pixels == expected, "Metal shader UV/color orientation and full-resolution texels")
     // Every following pixel assertion reads the actual render target through a
     // blit. It neither trusts uploaded CPU texture memory nor substitutes a shader.
-    func drawPixels(_ subject: Model.Uploaded, overrides: Model.DrawOverrides = Model.DrawOverrides()) throws -> [UInt8] {
+    func drawPixels(_ subject: Model.Uploaded, overrides: Model.DrawOverrides = Model.DrawOverrides(),
+                    environment: Model.Environment = .init()) throws -> [UInt8] {
         guard let command = queue.makeCommandBuffer() else { fatalError("material readback command") }
         let pass = MTLRenderPassDescriptor(); pass.colorAttachments[0].texture = color
         pass.colorAttachments[0].loadAction = .clear; pass.colorAttachments[0].storeAction = .store
@@ -314,7 +315,8 @@ if !cpuOnly, let device = MTLCreateSystemDefaultDevice() {
         guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { fatalError("material readback encoder") }
         encoder.setViewport(MTLViewport(originX: 0,originY: 0,width: 4,height: 4,znear: 0,zfar: 1))
         try subject.encode(drawIndex: 0,encoder: encoder,pipelines: pipelines,
-            viewProjection: matrix_identity_float4x4,modelTransform: matrix_identity_float4x4,overrides: overrides)
+            viewProjection: matrix_identity_float4x4,modelTransform: matrix_identity_float4x4,overrides: overrides,
+            environment: environment)
         encoder.endEncoding()
         guard let staging = device.makeBuffer(length: 256*4,options: .storageModeShared),
               let copy = command.makeBlitCommandEncoder() else { fatalError("material readback staging") }
@@ -342,6 +344,35 @@ if !cpuOnly, let device = MTLCreateSystemDefaultDevice() {
         require(value.isComplete,"authored GPU model has complete declared resources")
         return try Model.Uploaded(plan: value,device: device)
     }
+
+    let blueSurface = try uploadAuthored(flags: 0x58, rgba: SIMD4(83, 142, 167, 255))
+    var lowLight = Model.DrawOverrides()
+    lowLight.ambient = 0.25
+    let unlitPixels = try drawPixels(blueSurface)
+    let nightPixels = try drawPixels(blueSurface, overrides: lowLight)
+    solidPixels(nightPixels, SIMD4(83.0 / 1020, 142.0 / 1020, 167.0 / 1020, 1),
+                "low ambient darkens painted geometry while retaining colour and opacity")
+    var spotScene = Model.Environment()
+    let pointingAtSurface = Model.Headlight(originRange: SIMD4(0, -4, 1.5, 14),
+        axisPower: SIMD4(simd_normalize(SIMD3<Float>(0, 4, -1.5)), 1.05))
+    spotScene.setHeadlights([pointingAtSurface])
+    let projected = try drawPixels(blueSurface, overrides: lowLight, environment: spotScene)
+    require(stride(from: 0, to: projected.count, by: 4).allSatisfy {
+        projected[$0] >= nightPixels[$0] + 8 && projected[$0] < unlitPixels[$0] && projected[$0 + 3] == 255
+    }, "the actual headlight beam illuminates the forward surface without changing alpha")
+    var offAxis = pointingAtSurface
+    offAxis.axisPower.y = -offAxis.axisPower.y
+    spotScene.setHeadlights([offAxis])
+    let behind = try drawPixels(blueSurface, overrides: lowLight, environment: spotScene)
+    require(behind == nightPixels, "a headlamp cannot brighten a surface behind it")
+    var clipped = pointingAtSurface
+    clipped.originRange.w = 1.5
+    spotScene.setHeadlights([clipped])
+    let pastObstruction = try drawPixels(blueSurface, overrides: lowLight, environment: spotScene)
+    require(pastObstruction == nightPixels, "a beam limited by nearby geometry fades before a more distant surface")
+    spotScene.setHeadlights([])
+    let switchedOff = try drawPixels(blueSurface, overrides: lowLight, environment: spotScene)
+    require(switchedOff == nightPixels, "headlights switch off without retaining the previous beam")
 
     // Specific literal historical-shader negative: the old fragment samples the
     // bound white image with border addressing and discards these outside UVs.

@@ -4,6 +4,12 @@ import simd
 /// Interpolates the eight daily samples for each authored weather. The table
 /// can come from the installed PC disc or an existing prepared resource.
 final class NativeWorldEnvironment {
+    struct VehicleLighting {
+        var ambient: Float = 1
+        var diffuse: Float = 0
+        var direction = SIMD3<Float>(0, 0, 1)
+    }
+
     struct Conditions {
         let skyTop: SIMD4<Float>
         let skyBottom: SIMD4<Float>
@@ -174,5 +180,16 @@ final class NativeWorldEnvironment {
         if time < 6 || time >= 21 { return 1 }
         if time < 7 { return 7 - time }
         return time < 20 ? 0 : time - 20
+    }
+
+    static func vehicleLighting(hour: Float, sun: SIMD3<Float>?, outdoors: Bool, flash: Bool) -> VehicleLighting {
+        guard outdoors else { return .init() }
+        let daylight = 1 - nightShare(hour: hour.isFinite ? hour : 12)
+        let moon = simd_normalize(SIMD3<Float>(-0.25, 0.45, 0.85))
+        let provided = sun ?? SIMD3<Float>(0.50, -0.55, 0.80)
+        let aboveHorizon = SIMD3(provided.x, provided.y, max(0.10, provided.z))
+        let direction = simd_normalize(moon * (1 - daylight) + simd_normalize(aboveHorizon) * daylight)
+        if flash { return .init(ambient: 0.85, diffuse: 0.15, direction: direction) }
+        return .init(ambient: 0.24 + 0.42 * daylight, diffuse: 0.10 + 0.32 * daylight, direction: direction)
     }
 }
