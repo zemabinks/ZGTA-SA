@@ -433,6 +433,33 @@ import Darwin
         try near(cleared.1,0,"existing shared clock reset preserved")
         try check(local.remoteServerTimeOffsetMilliseconds==nil,"existing server clock reset preserved")
     }
+
+    static func groundedCrawlOwnershipChecks() throws {
+        let fixture = try F.fixture(F.authored, crawl: true)
+        let owner = RendererCarrier(), playback = try F.playback(fixture)
+        owner.installedOffline = true
+        owner.usesInstalledGameplay = true
+        owner.ownRiderPlayback = playback
+        owner.nativeVehicleTransform = simd_float4x4(simd_quatf(angle: .pi, axis: SIMD3<Float>(0, 1, 0)))
+        playback.sit()
+        var begins = 0, releases = 0
+        let start = { begins += 1 }, ready = { releases += 1 }
+        try check(owner.beginVehicleExit(onStart: start, onReady: ready) && playback.inside && begins == 0,
+                  "An unavailable roof exit released the native player's seat")
+        owner.exitGround = SIMD3(1.7, 0.1, 0)
+        owner.crawlClear = false
+        try check(owner.beginVehicleExit(onStart: start, onReady: ready) && playback.inside && begins == 0,
+                  "A wall across the crawl could not hold the native player's seat")
+        owner.crawlClear = true
+        try check(owner.beginVehicleExit(onStart: start, onReady: ready) && begins == 1 && releases == 0,
+                  "A clear roof exit did not start native playback")
+        for _ in 0..<90 { playback.advanceSimulation(delta: 1.0 / 60, input: .init()) }
+        try check(!owner.checkInstalledExitForTest() && releases == 0 && playback.consumeSimulationPose()?.sample.pose.base == "ped/car_crawloutrhs",
+                  "Seat released before the original crawl association completed")
+        for _ in 0..<35 { playback.advanceSimulation(delta: 1.0 / 60, input: .init()) }
+        try check(owner.checkInstalledExitForTest() && owner.pendingVehicleExit == nil && !owner.checkInstalledExitForTest(),
+                  "The completed crawl did not consume the seat-release request exactly once")
+    }
     static func remoteChecks()throws {
         let f=try F.fixture(F.authored)
         for driver in [false,true] {
@@ -580,7 +607,7 @@ import Darwin
     static func main() {
         do {
             try clockChecks();try exactSingleCallChecks();try wrapperChecks();try rejectedChecks()
-            try rateChecks();try rendererOwnershipChecks();try remoteChecks();try remoteExitPlacementChecks();try queuedExitOwnershipChecks()
+            try rateChecks();try rendererOwnershipChecks();try groundedCrawlOwnershipChecks();try remoteChecks();try remoteExitPlacementChecks();try queuedExitOwnershipChecks()
             let result:[String:Any]=["status":"PASS","checks":checks,"fixtureChecks":F.checks,
                 "authoredRateWitnesses":negativeWitnesses,
                 "literalHistoricalWitnesses":historicalExecuted ? negativeWitnesses:[],"actualPlaybackAndCLP1":true,

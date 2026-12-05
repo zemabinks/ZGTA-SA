@@ -341,3 +341,46 @@ do {
        "An exited driver retained vehicle control")
 }
 print("PASS offline pedal handoff with retained damage, same Rapier body, and driver release: \(checks) total")
+
+// A settled rollover must retain its inverted damage clock while its driver
+// waits. When the car catches fire it still needs valid ground beside the hull.
+do {
+ let app = try instance("401")
+ let vehicle = app.groundVehicle!, world = vehicle.world
+ let point = SIMD3<Float>(25, 10, 1)
+ let roof = simd_quatf(angle: .pi, axis: SIMD3<Float>(0, 0, 1))
+ let roadBody = world.addBody(kind: .kinematicPosition, position: SwiftRapierWorld.gtaToRapier(point), rotation: roof)!
+ let roadHull = world.addBox(halfExtents: SIMD3(1, 0.4, 2), body: roadBody)!
+ let source = NativeOtherVehicles.Pose(id: "offline-rollover", code: "401.0.0.0.", position: point, heading: 0,
+                                       pitch: 0, roll: .pi, health: 895, offlineDamage: true)
+ check(vehicle.others.displaceOfflineTraffic(source, wheelPhase: 0, colliders: [roadHull],
+              transition: .collision(world.bodyState(roadBody)!), roadDriver: { _, _, _, _ in nil }) {
+     world.removeBody(roadBody)
+ }, "Could not hand the overturned car to the offline physics owner")
+ let body = vehicle.others.bodyID(source.id)!
+ var heldFireDelay = true
+ for frame in 0..<900 {
+     world.step()
+     vehicle.others.synchronize([source], excluding: nil, near: point + SIMD3(20, 0, 0),
+                                delta: 1.0 / 60, now: 1_000 + Double(frame) * 1_000 / 60)
+     if frame < 500 {
+         heldFireDelay = heldFireDelay && vehicle.otherVehicle(source.id)?.burning == false
+     } else if vehicle.otherVehicle(source.id)?.burning == true { break }
+ }
+ check(heldFireDelay, "The overturned body skipped its fire delay")
+ guard let burning = vehicle.otherVehicle(source.id) else { fatalError("Missing overturned vehicle") }
+ check(burning.burning == true && burning.health == 249 && vehicle.others.bodyID(source.id) == body,
+       "The resident body did not keep its rollover fire clock")
+ let seat = SIMD3<Double>(riders.models["401"]!.seats[0].position!)
+ app.geometryReady = false
+ if case .unavailable = app.resolveTraffic(id:source.id,model:"401",seat:seat,side:-1) {} else {
+     check(false, "An overturned seat selected landing in unloaded geometry")
+ }
+ app.geometryReady = true
+ guard case .ready(let feet?) = app.resolveTraffic(id:source.id,model:"401",seat:seat,side:-1) else {
+     check(false, "An overturned car on original collision could not find clear nearby ground"); fatalError()
+ }
+ check(abs(feet.z) < 0.02 && simd_distance(feet, burning.position) < 4,
+       "The overturned car's selected landing is outside the near pavement")
+}
+print("PASS inverted body, delayed fire and collision-checked exit ground: \(checks) total")

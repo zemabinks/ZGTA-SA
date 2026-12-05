@@ -149,7 +149,7 @@ struct Player {
     var vehicleDamage=""
 }
 struct Vehicle {var damage=""}
-struct Shared {var vehicle=Vehicle()}
+struct Shared {var vehicle=Vehicle(); var transform=matrix_identity_float4x4}
 enum NativeVehicleDamage {
     struct Decoded {var open=Array(repeating:false,count:8)}
     static func decode(_ text:String)->Decoded?{Decoded()}
@@ -178,6 +178,16 @@ final class RendererCarrier {
     var ownRiderPlayback:NativeRiderPlayback?,ownRiderFeet:Feet?,ownRiderSide = -1
     var entryOrigin = SIMD3<Float>(10,20,5), entryStarted: Double = 0, controllingRCVehicle = false
     var usesInstalledGameplay = false
+    var installedOffline = false
+    var nativeVehicleTransform: simd_float4x4?
+    var exitGround: SIMD3<Float>?
+    var crawlClear = true
+    enum ExitPlacement {case ready(SIMD3<Float>?),unavailable}
+    func resolveVehicleExit(wanted:SIMD3<Float>?,requireClearance:Bool)->ExitPlacement {
+        requireClearance ? .ready(exitGround) : .unavailable
+    }
+    func supportedCrawlLanding(_ feet:SIMD3<Float>)->SIMD3<Float>? { feet }
+    func crawlExitPathClear(from:SIMD3<Float>,to:SIMD3<Float>)->Bool { crawlClear }
     var installedFeetForTest:Feet?
     var exitCaptureCount=0
     func captureInstalledExitPose(_ frame:NativeRiderPlayback.Frame){exitCaptureCount+=1}
@@ -211,7 +221,8 @@ final class RendererCarrier {
 ''' + '\n'.join(block(renderer, marker) for marker in [
     '    var boardingFacing:', '    private var boardingInProgress:', '    var passengerBoardingFeet:',
     '    var driverBoardingFeet:', '    private func startPassengerBoarding(', '    private func advancePassengerBoarding(',
-    '    func finishServerSeatPlacement(', '    func requestServerVehicleExit(', '    private func finishInstalledVehicleExit(']) + r'''
+    '    func finishServerSeatPlacement(', '    func requestServerVehicleExit(', '    private func finishInstalledVehicleExit(',
+    '    private func startLocalExitPlayback(']) + r'''
     func advancePassengerForTest(_ dt: Double) { advancePassengerBoarding(delta: dt) }
     func checkInstalledExitForTest()->Bool{finishInstalledVehicleExit()}
 ''' + block(renderer, '    var riderWireAction:Int') + '\n' + block(renderer, '    func deferVehicleExit(') + '\n' + block(renderer, '    func resetDisplayClock()') + '\n' + block(renderer, '    @discardableResult func beginVehicleExit(') + '\n' + old_begin + '\n' + block(renderer,'    private func discardOwnedVehicle()') + '\n' + revoke + r'''

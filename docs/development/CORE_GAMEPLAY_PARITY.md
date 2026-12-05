@@ -3729,3 +3729,18 @@ one star and foot pursuit. Arrests, escalation, police vehicles, measured
 retail timing and physical acceptance remain open.
 [Community police occupation reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Population.cpp)
 [Community crime-queue reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Wanted.cpp#L207-L221)
+
+Offline occupants now use the installed `ped/car_crawloutrhs` clip when the
+selected car exit requires a crawl. The player can request the exit, and a
+local traffic driver starts it when the existing vehicle fire logic calls for
+escape. The default door animation still applies to upright cars and to
+installed animation packs without the crawl. The crawl keeps its horizontal
+root motion in a ground-level frame and checks the landing again before
+releasing the seat. The native converter read the 2.17-second clip from the
+original PC animation bank and played its 1.27 metres of lateral root travel.
+
+On the host, a damaged original vehicle stayed on its roof until the fire
+delay expired and then found nearby pavement through the actual Rapier exit
+queries. The playback regression checks a blocked crawl, the transformed root,
+continuous timing, and completion at the selected ground. Device animation
+and direct retail behavior remain to be verified.
