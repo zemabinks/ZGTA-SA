@@ -11649,7 +11649,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         for candidate in candidates.sorted(by: { $0.distance < $1.distance }) {
             let forward = simd_normalize(SIMD3(candidate.pose.columns.1.x, candidate.pose.columns.1.y, candidate.pose.columns.1.z))
             let up = simd_normalize(SIMD3(candidate.pose.columns.2.x, candidate.pose.columns.2.y, candidate.pose.columns.2.z))
-            let beam = simd_normalize(forward - up * 0.075)
+            let beam = simd_normalize(forward - up * 0.14)
             for lamp in candidate.car.headlights {
                 if candidate.broken.indices.contains(lamp.lens), candidate.broken[lamp.lens] == 1 { continue }
                 let center = candidate.pose * SIMD4(lamp.position, 1)

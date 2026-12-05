@@ -354,7 +354,6 @@ if !cpuOnly, let device = MTLCreateSystemDefaultDevice() {
     let blueSurface = try uploadAuthored(flags: 0x58, rgba: SIMD4(83, 142, 167, 255))
     var lowLight = Model.DrawOverrides()
     lowLight.ambient = 0.25
-    let unlitPixels = try drawPixels(blueSurface)
     let nightPixels = try drawPixels(blueSurface, overrides: lowLight)
     solidPixels(nightPixels, SIMD4(83.0 / 1020, 142.0 / 1020, 167.0 / 1020, 1),
                 "low ambient darkens painted geometry while retaining colour and opacity")
@@ -364,8 +363,30 @@ if !cpuOnly, let device = MTLCreateSystemDefaultDevice() {
     spotScene.setHeadlights([pointingAtSurface])
     let projected = try drawPixels(blueSurface, overrides: lowLight, environment: spotScene)
     require(stride(from: 0, to: projected.count, by: 4).allSatisfy {
-        projected[$0] >= nightPixels[$0] + 8 && projected[$0] < unlitPixels[$0] && projected[$0 + 3] == 255
+        projected[$0] >= nightPixels[$0] + 8 && projected[$0 + 3] == 255
     }, "the actual headlight beam illuminates the forward surface without changing alpha")
+
+    let pavement = solidDictionary([104, 104, 104, 255])
+    let darkRoad = try uploadAuthored(flags: 0x58, rgba: white, prelit: SIMD4(8, 8, 8, 255),
+                                      name: "SOLID", dictionary: pavement)
+    let brighterRoad = try uploadAuthored(flags: 0x58, rgba: white, prelit: SIMD4(64, 64, 64, 255),
+                                          name: "SOLID", dictionary: pavement)
+    let lampHeight: Float = 0.85
+    let axis = simd_normalize(SIMD3<Float>(0, 1, -0.14))
+    let roadLamps = [-0.60 as Float, 0.60].map { x in
+        Model.Headlight(originRange: SIMD4(x, -6, lampHeight, 25), axisPower: SIMD4(axis, 1.05))
+    }
+    // At a normal headlamp height, night prelighting must not suppress the
+    // two overlapping beams or alter the reflection on the same road material.
+    spotScene.setHeadlights(roadLamps)
+    for surface in [darkRoad, brighterRoad] {
+        let roadAtNight = try drawPixels(surface, overrides: lowLight)
+        let roadWithLamps = try drawPixels(surface, overrides: lowLight, environment: spotScene)
+        require(stride(from: 0, to: roadWithLamps.count, by: 4).allSatisfy {
+            let lift = Int(roadWithLamps[$0]) - Int(roadAtNight[$0])
+            return (65...240).contains(lift) && roadWithLamps[$0 + 3] == 255
+        }, "low beams make a clear pool on night-baked asphalt")
+    }
     var offAxis = pointingAtSurface
     offAxis.axisPower.y = -offAxis.axisPower.y
     spotScene.setHeadlights([offAxis])

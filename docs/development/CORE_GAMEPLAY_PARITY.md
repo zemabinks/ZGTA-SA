@@ -84,6 +84,13 @@ On the installed map, the driver's lights default to automatic outdoors
 while the engine runs. They turn on in darkness or sufficiently wet weather.
 The existing Lights button overrides that choice for the current drive.
 
+Headlights now reflect the original surface texture independently of baked
+night shading. Their downward aim and strength on upward-facing surfaces
+produce a clearer pool on the road. Metal readback exercises two headlights
+at vehicle height on asphalt with two levels of baked shading. It also checks
+that turning a beam away, switching it off and obscuring it with a wall leave
+the corresponding test surface dark.
+
 ### Character lighting
 
 Characters on the installed map use the current time of day and posed

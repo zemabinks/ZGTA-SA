@@ -44,21 +44,12 @@ vertex NativeRWOut native_rw_model_vertex(uint index [[vertex_id]],
     out.color = (u.settings.z > 0.5f ? float4(1) : prelight) * u.color;
     return out;
 }
-static float4 nativeRWMaterial(float2 uv, float4 vertexColor, float3 normal,
-                              texture2d<float> image, sampler imageSampler,
-                              constant NativeRWUniforms &u) {
+static float4 nativeRWTexture(float2 uv, texture2d<float> image, sampler imageSampler,
+                             constant NativeRWUniforms &u) {
     // No-map materials have no texture operation. A bound identity texture
     // alone is insufficient: a border sampler can turn it into zero outside
     // the image. The fallback binding still satisfies Metal's resource ABI.
-    float4 texel = u.settings.w > 0.5f ? image.sample(imageSampler, uv) : float4(1);
-    float4 color = texel * vertexColor;
-    if (color.a < u.settings.y || color.a > u.alphaMaximum) discard_fragment();
-    float n2 = dot(normal, normal);
-    float l2 = dot(u.lightDirectionAmbient.xyz, u.lightDirectionAmbient.xyz);
-    float diffuse = n2 > 1e-12 && l2 > 1e-12
-        ? max(0.0f, dot(normal * rsqrt(n2), u.lightDirectionAmbient.xyz * rsqrt(l2))) : 0.0f;
-    color.rgb *= max(0.0f, u.lightDirectionAmbient.w + u.settings.x * diffuse);
-    return color;
+    return u.settings.w > 0.5f ? image.sample(imageSampler, uv) : float4(1);
 }
 struct NativeRWHeadlight { float4 originRange; float4 axisPower; float4 occluder; };
 struct NativeRWWorldEnvironment {
@@ -66,7 +57,8 @@ struct NativeRWWorldEnvironment {
     float4 fogSettings;
     NativeRWHeadlight headlights[4];
 };
-static float nativeRWHeadlight(float3 point, float3 normal, constant NativeRWHeadlight &lamp) {
+static float nativeRWHeadlight(float3 point, float3 normal, bool hasNormal,
+                               constant NativeRWHeadlight &lamp) {
     if (lamp.axisPower.w <= 0.0f) return 0.0f;
     const float3 fromLamp = point - lamp.originRange.xyz;
     const float squared = dot(fromLamp, fromLamp);
@@ -79,19 +71,32 @@ static float nativeRWHeadlight(float3 point, float3 normal, constant NativeRWHea
     const float3 ray = fromLamp / distance;
     const float cone = smoothstep(0.90f, 0.99f, dot(ray, lamp.axisPower.xyz));
     const float reach = (1.0f - smoothstep(range * 0.42f, range, distance)) * smoothstep(0.4f, 2.4f, distance);
-    const float n2 = dot(normal, normal);
-    const float facing = n2 > 1e-12f ? max(0.0f, dot(-ray, normal * rsqrt(n2))) : 0.3f;
+    const float facing = hasNormal ? max(0.0f, dot(-ray, normal)) : 0.3f;
     return lamp.axisPower.w * cone * reach * sqrt(facing) * visibility;
 }
 static float4 nativeRWScene(NativeRWOut in, texture2d<float> image, sampler imageSampler,
                            constant NativeRWUniforms &u, constant NativeRWWorldEnvironment &scene) {
-    float4 color = nativeRWMaterial(in.uv, in.color, in.normal, image, imageSampler, u);
+    const float4 texel = nativeRWTexture(in.uv, image, imageSampler, u);
+    float4 color = texel * in.color;
+    if (color.a < u.settings.y || color.a > u.alphaMaximum) discard_fragment();
+    const float n2 = dot(in.normal, in.normal);
+    const bool hasNormal = n2 > 1e-12f;
+    const float3 normal = hasNormal ? in.normal * rsqrt(n2) : float3(0);
+    const float l2 = dot(u.lightDirectionAmbient.xyz, u.lightDirectionAmbient.xyz);
+    const float diffuse = l2 > 1e-12f
+        ? max(0.0f, dot(normal, u.lightDirectionAmbient.xyz * rsqrt(l2))) : 0.0f;
+    color.rgb *= max(0.0f, u.lightDirectionAmbient.w + u.settings.x * diffuse);
     if (scene.headlights[0].axisPower.w > 0.0f) {
         float beam = 0.0f;
         for (uint i = 0; i < 4; ++i) {
-            beam += nativeRWHeadlight(in.worldPosition, in.normal, scene.headlights[i]);
+            beam += nativeRWHeadlight(in.worldPosition, normal, hasNormal, scene.headlights[i]);
         }
-        color.rgb += (color.rgb * 0.85f + float3(0.14f, 0.13f, 0.105f)) * min(beam, 1.65f);
+        // Added light reflects from the surface texture before baked night
+        // shading. The driving beam has a brighter pool on upward faces.
+        const float3 albedo = texel.rgb * u.color.rgb;
+        const float road = smoothstep(0.35f, 0.9f, normal.z);
+        const float3 reflected = (0.075f + albedo * mix(0.50f, 0.90f, road)) * float3(1, 0.97f, 0.91f);
+        color.rgb += reflected * min(beam * mix(1.0f, 2.5f, road), 2.6f);
     }
     float fog = scene.fogSettings.z * clamp((in.depth - scene.fogSettings.x) /
         max(1.0f, scene.fogSettings.y - scene.fogSettings.x), 0.0f, 1.0f);
