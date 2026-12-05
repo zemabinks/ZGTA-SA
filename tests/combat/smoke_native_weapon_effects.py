@@ -107,6 +107,12 @@ let grenade=NativeWeaponEffects.blast(weapon:16,position:SIMD3(0,0,0.9))
 assert(grenade.damage(atFeet:.zero)==82.5)
 assert(abs(grenade.damage(atFeet:SIMD3(4.5,0,0))-41.25)<0.0001)
 assert(grenade.damage(atFeet:SIMD3(9,0,0))==0)
+let localFlame=NativeWeaponEffects()
+localFlame.receiveBlast(weapon:18,position:.zero,owner:"test-offline-owner")
+let flameFeet=localFlame.fires[0].flames[0].position-SIMD3<Float>(0,0,1)
+assert(localFlame.flameContact(atFeet:flameFeet,visible:{_,_ in true})?.owner=="test-offline-owner")
+assert(localFlame.flameContact(atFeet:flameFeet,visible:{_,_ in false})==nil)
+assert(!localFlame.flameTouches(atFeet:flameFeet+SIMD3(25,0,0),visible:{_,_ in true}))
 let helper=NativeWeaponEffects();var hits:[String]=[]
 helper.onStreamHit={id,_ in hits.append(id)}
 let targets=[NativeWeaponEffects.Target(id:"near",position:SIMD3(2,0,0)),NativeWeaponEffects.Target(id:"wide",position:SIMD3(2,1,0)),NativeWeaponEffects.Target(id:"far",position:SIMD3(8,0,0))]

@@ -237,8 +237,8 @@ import simd
               {"key":"CITY","minimum":[0,0,-10],"maximum":[500,500,10],"populationType":0,"level":1}
             ]}
             """.utf8))
-        let sighting = SIMD3<Double>(101, 100, 0)
         for hz in [30, 60, 120] {
+            var sighting = SIMD3<Double>(101, 100, 0)
             let drivers = Drivers(graph: roads, tables: tables, models: ["copcarla": 596], driverModels: ["lapd1": 280])
             func tick(_ time: Double, level: Int = 3, heading: SIMD2<Double>? = SIMD2(1, 0), speed: Double = 10,
                       clear: Bool = true, occupied: [SIMD3<Double>] = [],
@@ -283,6 +283,18 @@ import simd
             try check(release?.generation == stationary.generation && release?.roadblock == false && release?.flags == 0
                         && (release?.speed ?? 0) > stationary.speed,
                       "Expiry or de-escalation must let the same vehicle drive away")
+
+            sighting = SIMD3<Double>(132, 100, 0)
+            let cooldown = tick(32.59)
+            try check(cooldown.map(\.generation) == [stationary.generation] && !cooldown[0].roadblock,
+                      "The released cruiser must remain present, and its replacement must wait out the cooldown")
+            let replacements = tick(32.65)
+            let active = replacements.filter(\.roadblock)
+            try check(replacements.contains { $0.generation == stationary.generation && !$0.roadblock },
+                      "A new blockade must not remove the released cruiser")
+            try check(active.count == 1 && active[0].generation != stationary.generation
+                        && active[0].body.position.x > stationary.body.position.x + 10,
+                      "A released cruiser still in view prevented a new blockade farther along the pursuit")
         }
     }
 

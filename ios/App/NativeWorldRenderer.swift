@@ -3243,7 +3243,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if driving { gameCamera.shake(at: position,strength: 0.6,nowMilliseconds: now*1000) }
     }
 
-    private static let installedProjectileOwner = "offline-player"
+    private static let installedProjectileOwner = NativeInstalledCivilianPopulation.playerAttackOwner
     private(set) var isolatedBlastWanted = ""
 
     private func projectileWorldRay(from origin: SIMD3<Float>, direction: SIMD3<Float>,
@@ -3466,7 +3466,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             guard let ray=acceptedStreamRay,ray.weapon==weapon else{weaponEffects.endStream();return}
             guard let stream = weaponEffects.stream(weapon: weapon, from: ray.origin, direction: ray.direction, delta: delta) else { return }
             if installedOffline && offlinePresentationActive {
-                installedCivilianPopulation?.applyFireStream(weapon: weapon, elapsed: Double(delta)) { walker in
+                installedCivilianPopulation?.applyFireStream(weapon: weapon, elapsed: Double(delta),
+                                                              source: Self.installedProjectileOwner) { walker in
                     guard let model = pedModels[String(walker.model)], installedActors[model] != nil else { return false }
                     return weaponEffects.streamReaches(atFeet: SIMD3<Float>(walker.feet), stream: stream)
                 }
@@ -6739,8 +6740,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 let feet = SIMD3<Float>(point)
                 let water = worldWater?.height(x: feet.x, y: feet.y, z: feet.z)
                 let submerged = water.map { $0 > feet.z + 1 } ?? false
-                return .init(flame: !submerged && weaponEffects.flameTouches(atFeet: feet, visible: hasClearShot),
-                             gas: !submerged && weaponEffects.gassed(atFeet: feet, visible: hasClearShot), submerged: submerged)
+                let flame = submerged ? nil : weaponEffects.flameContact(atFeet: feet, visible: hasClearShot)
+                return .init(flame: flame != nil,
+                             gas: !submerged && weaponEffects.gassed(atFeet: feet, visible: hasClearShot),
+                             submerged: submerged, flameSource: flame?.owner)
             } : nil
             civilians.step(time: installedOffline ? installedPopulationSeconds : time,
                             focus: SIMD3<Double>(position), hour: Double(gameHour), weekend: gameWeekend, area: installedGameplayArea,

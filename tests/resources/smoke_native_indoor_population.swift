@@ -396,6 +396,45 @@ import simd
         precondition(witnessed.wantedLevel == 2 && witnessed.roadPursuitObservation == player,
                      "Dispatch should use the observed thrower position instead of the detonation location")
         print("PASS explosive damage ownership, cover, distinct offences, deduplication and separate suspect position")
+
+        let localOwner = NativeInstalledCivilianPopulation.playerAttackOwner
+        for hz in [15, 30, 60, 120] {
+            for source in ["molotov", "stream", "ambient"] {
+                let world = try population()
+                let victim = world.walkers[0].id
+                if source == "molotov" {
+                    explode(world, owner: player, time: 0) { $0.x == 24 ? 15 : 0 }
+                }
+                func tick(_ frame: Int, flame: Bool = false, owner: String? = nil, submerged: Bool = false) {
+                    world.step(time: Double(frame) / Double(hz), focus: player, hour: 12, weekend: false,
+                        active: true, ground: { _ in nil }, policeSuspect: player, policeModelLoaded: { _ in true },
+                        policeSight: { _, _ in false }, walkSpeed: { _ in nil }, lookDuration: { _ in 0 },
+                        hazardContact: { feet in
+                            .init(flame: flame && feet.x == 24, gas: false, submerged: submerged, flameSource: owner)
+                        }, reactionDuration: { _, _ in 0.3 })
+                }
+                tick(0)
+                if source == "stream" {
+                    world.applyFireStream(weapon: 37, elapsed: 0.05, source: localOwner) { $0.id == victim }
+                    precondition(world.wantedScore == 0, "Ignition alone must not count as an injury")
+                } else {
+                    tick(1, flame: true, owner: source == "molotov" ? localOwner : "third-party")
+                    if source == "ambient" {
+                        world.applyFireStream(weapon: 37, elapsed: 0.05, source: localOwner) { $0.id == victim }
+                    }
+                }
+                for frame in 2...(hz / 2) { tick(frame) }
+                let expectedInjury = source == "ambient" ? 0 : 180
+                precondition(world.walkers[0].health < 100 && world.wantedScore == expectedInjury,
+                             "Burn injury was double-counted, lost its owner, or was wrongly credited at \(hz) Hz")
+                for frame in (hz / 2 + 1)...(hz * 5) { tick(frame) }
+                let expectedFatality = source == "ambient" ? 0 : 400
+                precondition(world.walkers[0].health == 0 && world.wantedScore == expectedFatality,
+                             "Fatal burn did not preserve its source after leaving the flame")
+                precondition(world.roadPursuitObservation == nil, "An unseen thrower was tracked from a burn location")
+            }
+        }
+        print("PASS ground and stream ignition ownership, delayed lethal damage, no duplicate impact credit and no takeover of existing fire at 15/30/60/120 Hz")
     }
 
     static func patrolHandoff() throws {

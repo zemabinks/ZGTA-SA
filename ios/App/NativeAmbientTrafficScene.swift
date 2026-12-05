@@ -302,7 +302,7 @@ final class NativeInstalledTrafficPopulation {
                         occupied: obstacles + pedestrians, ground: ground)
         }
         if let pursuit, pursuit.level >= 3, let approach = pursuit.roadblockApproach,
-           time >= nextRoadblock, !cars.contains(where: { $0.roadblock != nil }) {
+           time >= nextRoadblock, !cars.contains(where: \.blockingLane) {
             nextRoadblock = time + 2.5
             if admitRoadblock(at: time, pursuit: pursuit, approach: approach,
                               occupied: obstacles + pedestrians + cars.map(\.position),

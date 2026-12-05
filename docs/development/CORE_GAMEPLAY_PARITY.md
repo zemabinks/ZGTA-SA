@@ -3617,9 +3617,12 @@ Host tests cover unrelated blasts, cover, delayed civilian incidents, and
 separate officer injuries. An iPhone 12 Pro run confirmed build 517 installed
 and equipped a grenade. Build 518 verified an officer hit from an ordinary
 throw on the iPhone. The blast moved the offline wanted score from 0 to 180
-and raised wanted from zero to two stars. Sustained fire attribution, higher
-wanted levels, retail blast timing, and moving traffic damage still require
-verification.
+and raised wanted from zero to two stars. A player-owned Molotov flame or
+flamethrower stream now retains its source after the affected pedestrian
+moves away. An injury from the initial impact and the ensuing fire counts
+once for the same actor. Host tests verified fatal burn attribution and
+preserved unrelated fire ownership at four update rates. Higher wanted
+levels, retail blast timing and moving traffic damage remain open.
 
 Offline grenades, tear gas, Molotovs and satchel charges draw the next item
 from reserve when the existing recovery timer finishes. Older saves with an
@@ -3849,7 +3852,10 @@ offline cruiser to block a connected lane ahead. The planner checks road
 support, existing traffic, pedestrians and collision clearance. The cruiser
 drives into position and uses the existing traffic chassis owner. The crew
 releases the lane when its assignment expires or the wanted level drops.
-A collision can transfer the cruiser to the existing rigid-body owner.
+A collision can transfer the cruiser to the existing rigid-body owner. A
+released cruiser can continue down the road while a new one stages farther
+ahead after the cooldown. The regression keeps both vehicles in view and
+verifies that only the replacement blocks a lane.
 
 The host replay staged and released the cruiser on 11 compatible approaches
 sampled from the original PC road graph. A separate Rapier check verified the

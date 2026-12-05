@@ -343,8 +343,12 @@ final class NativeWeaponEffects {
     /// Offline ignition needs a nearby individual flame, with a clear path
     /// to the actor. The instant blast and its damage are handled separately.
     func flameTouches(atFeet feet: SIMD3<Float>, visible: (SIMD3<Float>, SIMD3<Float>) -> Bool) -> Bool {
+        flameContact(atFeet: feet, visible: visible) != nil
+    }
+
+    func flameContact(atFeet feet: SIMD3<Float>, visible: (SIMD3<Float>, SIMD3<Float>) -> Bool) -> Fire? {
         let centre = feet + SIMD3<Float>(0, 0, 1)
-        return fires.contains { fire in
+        return fires.first { fire in
             fire.flames.contains { flame in
                 flame.strength > 0 && simd_length_squared(flame.position - centre) < 1.2 &&
                     visible(flame.position + SIMD3(0, 0, 0.1), centre)

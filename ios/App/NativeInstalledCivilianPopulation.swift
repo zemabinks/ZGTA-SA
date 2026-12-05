@@ -7,7 +7,7 @@ import simd
 struct NativeOfflineWanted {
     enum Offence: Hashable {
         case gunfire, injury, officerInjury, stabbing, officerStabbing, fatalCollision, fatalOfficerCollision
-        case blastInjury, fatalBlast, officerBlastInjury, fatalOfficerBlast
+        case blastOrBurnInjury, fatalBlastOrBurn, officerBlastOrBurnInjury, fatalOfficerBlastOrBurn
 
         var points: Int {
             switch self {
@@ -18,10 +18,10 @@ struct NativeOfflineWanted {
             case .officerStabbing: return 100
             case .fatalCollision: return 18
             case .fatalOfficerCollision: return 80
-            case .blastInjury: return 25
-            case .fatalBlast: return 45
-            case .officerBlastInjury: return 175
-            case .fatalOfficerBlast: return 220
+            case .blastOrBurnInjury: return 25
+            case .fatalBlastOrBurn: return 45
+            case .officerBlastOrBurnInjury: return 175
+            case .fatalOfficerBlastOrBurn: return 220
             }
         }
     }
@@ -47,8 +47,8 @@ struct NativeOfflineWanted {
         let minimumScore: Int
         switch offence {
         case .officerStabbing: minimumScore = 200
-        case .officerBlastInjury: minimumScore = 180
-        case .fatalOfficerBlast: minimumScore = 220
+        case .officerBlastOrBurnInjury: minimumScore = 180
+        case .fatalOfficerBlastOrBurn: minimumScore = 220
         case .officerInjury, .fatalOfficerCollision: minimumScore = 70
         default: minimumScore = witnessed ? 70 : 0
         }
@@ -92,7 +92,9 @@ struct NativeOfflineWanted {
 /// Civilian actors for the installed offline world. Movement follows authored
 /// pedestrian links and uses the original clip's root travel for walking speed.
 final class NativeInstalledCivilianPopulation {
+    static let playerAttackOwner = "offline-player"
     enum PlayerAttack { case weapon(Int), vehicle }
+    private enum BurnDamage { case injury, fatal }
     struct VehicleImpact {
         let body: UInt64
         let speed: Double
@@ -142,6 +144,7 @@ final class NativeInstalledCivilianPopulation {
         let flame: Bool
         let gas: Bool
         let submerged: Bool
+        var flameSource: String? = nil
     }
 
     struct PursuitRoute {
@@ -745,15 +748,22 @@ final class NativeInstalledCivilianPopulation {
             guard receiveDamage(id: walker.id, from: SIMD3<Double>(incident), damage: impact,
                                 at: time, duration: duration),
                   let suspect, loaded(walker.model) else { continue }
-            let officer = isPolice(walker)
-            let fatal = walkers[index].health == 0
-            let offence: NativeOfflineWanted.Offence
-            if officer { offence = fatal ? .fatalOfficerBlast : .officerBlastInjury }
-            else { offence = fatal ? .fatalBlast : .blastInjury }
-            wanted.record(offence, actor: walker.id, at: time,
-                          witnessed: officer || witnessed, immediate: officer || witnessed)
-            if witnessed { lastKnownSuspect = suspect }
+            reportBlastOrBurn(victim: walker, fatal: walkers[index].health == 0,
+                              suspect: suspect, at: time, witnessed: witnessed)
         }
+    }
+
+    private func reportBlastOrBurn(victim: Walker, fatal: Bool, suspect: SIMD3<Double>, at time: Double,
+                                  witnessed: Bool) {
+        let officer = isPolice(victim)
+        let offence: NativeOfflineWanted.Offence
+        if officer { offence = fatal ? .fatalOfficerBlastOrBurn : .officerBlastOrBurnInjury }
+        else { offence = fatal ? .fatalBlastOrBurn : .blastOrBurnInjury }
+        // Both effects share an injury category. A Molotov's impact and its
+        // subsequent fire should count once for the same injury.
+        wanted.record(offence, actor: victim.id, at: time,
+                      witnessed: officer || witnessed, immediate: officer || witnessed)
+        if witnessed { lastKnownSuspect = suspect }
     }
 
     private func updatePolice(at time: Double, suspect: SIMD3<Double>?, vehicleDoor: SIMD3<Double>?,
@@ -856,12 +866,12 @@ final class NativeInstalledCivilianPopulation {
         }
     }
 
-    func applyFireStream(weapon: Int, elapsed: Double, reaches: (Walker) -> Bool) {
+    func applyFireStream(weapon: Int, elapsed: Double, source: String? = nil, reaches: (Walker) -> Bool) {
         guard activeArea != nil, elapsed.isFinite, elapsed > 0 else { return }
         switch weapon {
         case 37:
             for walker in walkers where walker.health > 0 && !walker.burning && reaches(walker) {
-                walker.exposure.light(duration: NativeOriginalWorldEffects.installedFireDuration)
+                walker.exposure.light(by: source, duration: NativeOriginalWorldEffects.installedFireDuration)
             }
         case 42:
             for walker in walkers where walker.burning && reaches(walker) {
@@ -1008,9 +1018,15 @@ final class NativeInstalledCivilianPopulation {
             defer { walkers[index] = walker }
             if let threat = walker.threat, time >= threat.expires { walker.threat = nil }
             if let displaced { walker.slideAfterImpact(at: time, elapsed: elapsed, gravity: gravity, move: displaced) }
-            if let hazardContact, walker.health > 0 {
-                Self.applyHazards(to: &walker, contact: hazardContact(walker.feet),
-                                  time: time, elapsed: elapsed, duration: reactionDuration)
+            if let hazardContact, walker.health > 0,
+               let burn = Self.applyHazards(to: &walker, contact: hazardContact(walker.feet),
+                                            time: time, elapsed: elapsed, duration: reactionDuration),
+               activeArea == 0, let suspect = policeSuspect, policeModelLoaded(walker.model) {
+                let actor = SIMD3<Float>(walker.feet) + SIMD3(0, 0, 1)
+                let witnessed = policeCanSee(suspect, loaded: policeModelLoaded, visible: { eye, target in
+                    policeSight(eye, target) && policeSight(eye, actor)
+                })
+                reportBlastOrBurn(victim: walker, fatal: burn == .fatal, suspect: suspect, at: time, witnessed: witnessed)
             }
             if var reaction = walker.reaction {
                 let increment = reaction.startedAt.map { min(elapsed, max(0, time - $0)) } ?? elapsed
@@ -1191,12 +1207,19 @@ final class NativeInstalledCivilianPopulation {
     }
 
     private static func applyHazards(to walker: inout Walker, contact: HazardContact, time: Double,
-                                     elapsed: Double, duration: (Int, String) -> Double?) {
-        guard contact.flame || contact.gas || walker.exposure.burning || walker.exposure.coughing else { return }
+                                     elapsed: Double, duration: (Int, String) -> Double?) -> BurnDamage? {
+        guard contact.flame || contact.gas || walker.exposure.burning || walker.exposure.coughing else { return nil }
         if contact.submerged { walker.exposure.clearGas() }
         let hits = walker.exposure.stepInstalledExposure(delta: elapsed, touchesFlame: contact.flame,
-            inhalesGas: contact.gas && !contact.submerged, swimming: contact.submerged, fireDamagePerSecond: 25)
-        walker.health = max(0, walker.health - hits.reduce(0) { $0 + $1.amount })
+            inhalesGas: contact.gas && !contact.submerged, swimming: contact.submerged,
+            fireDamagePerSecond: 25, flameSource: contact.flameSource)
+        var playerBurn: BurnDamage?
+        for hit in hits where walker.health > 0 {
+            walker.health = max(0, walker.health - hit.amount)
+            if hit.weapon == 37, hit.amount > 0, hit.source == playerAttackOwner {
+                playerBurn = walker.health == 0 ? .fatal : .injury
+            }
+        }
         if walker.health == 0 {
             walker.exposure.reset()
             walker.threat = nil
@@ -1209,7 +1232,7 @@ final class NativeInstalledCivilianPopulation {
                     length.isFinite && length > 0 ? Reaction(clip: clip, duration: length, isDown: true, startedAt: time) : nil
                 }
             }
-            return
+            return playerBurn
         }
         let cough = "ped/gas_cwr"
         if walker.burning || contact.submerged {
@@ -1218,6 +1241,7 @@ final class NativeInstalledCivilianPopulation {
                   let length = duration(walker.model, cough), length.isFinite, length > 0 {
             walker.reaction = Reaction(clip: cough, duration: length, startedAt: time)
         }
+        return playerBurn
     }
 
     private static func distanceSquared(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double {

@@ -37,10 +37,10 @@ final class NativeOriginalWorldEffects {
     }
 
     func stepInstalledExposure(delta: Double, touchesFlame: Bool, inhalesGas: Bool, swimming: Bool,
-                               fireDamagePerSecond: Double = 8.25) -> [Damage] {
+                               fireDamagePerSecond: Double = 8.25, flameSource: String? = nil) -> [Damage] {
         guard delta.isFinite, delta > 0 else { return [] }
         if swimming { extinguish() }
-        else if touchesFlame { light(duration: Self.installedFireDuration) }
+        else if touchesFlame { light(by: flameSource, duration: Self.installedFireDuration) }
         if inhalesGas { whiff(volume: true) }
         return step(delta: delta, fireDamagePerSecond: fireDamagePerSecond)
     }
