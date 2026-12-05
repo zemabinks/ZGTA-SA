@@ -29,6 +29,7 @@ struct NativeOfflineWanted {
     private struct Report {
         let offence: Offence
         let affectedActor: UInt64?
+        let roadGeneration: UInt64?
         let expires: Double
         var due: Double?
         let minimumScore: Int
@@ -41,7 +42,7 @@ struct NativeOfflineWanted {
     var level: Int { Self.thresholds.lastIndex { score >= $0 }.map { $0 + 1 } ?? 0 }
     var pursuitLimit: Int { [0, 1, 3, 4, 6, 8, 10][level] }
 
-    mutating func record(_ offence: Offence, actor: UInt64? = nil, at time: Double,
+    mutating func record(_ offence: Offence, actor: UInt64? = nil, roadGeneration: UInt64? = nil, at time: Double,
                          witnessed: Bool, immediate: Bool) {
         reports.removeAll { $0.expires <= time && $0.due == nil }
         let minimumScore: Int
@@ -52,7 +53,9 @@ struct NativeOfflineWanted {
         case .officerInjury, .fatalOfficerCollision: minimumScore = 70
         default: minimumScore = witnessed ? 70 : 0
         }
-        if let index = reports.firstIndex(where: { $0.offence == offence && $0.affectedActor == actor }) {
+        if let index = reports.firstIndex(where: {
+            $0.offence == offence && $0.affectedActor == actor && $0.roadGeneration == roadGeneration
+        }) {
             if immediate && reports[index].due != nil {
                 reports[index].due = nil
                 apply(offence, floor: minimumScore, at: time)
@@ -64,7 +67,7 @@ struct NativeOfflineWanted {
             reports.remove(at: replaceable)
         }
         if immediate { apply(offence, floor: minimumScore, at: time) }
-        reports.append(.init(offence: offence, affectedActor: actor, expires: time + 10,
+        reports.append(.init(offence: offence, affectedActor: actor, roadGeneration: roadGeneration, expires: time + 10,
                              due: immediate ? nil : time + 0.5, minimumScore: minimumScore))
     }
 
@@ -732,6 +735,16 @@ final class NativeInstalledCivilianPopulation {
         if witnessed { lastKnownSuspect = point }
     }
 
+    func reportSeatedDriverShot(generation: UInt64, officer: Bool, from point: SIMD3<Double>, at time: Double,
+                                loaded: (Int) -> Bool, visible: (SIMD3<Float>, SIMD3<Float>) -> Bool) {
+        guard generation != 0, activeArea == 0, time.isFinite, timestamp.map({ time >= $0 }) ?? true,
+              [point.x, point.y, point.z].allSatisfy(\.isFinite) else { return }
+        let witnessed = officer || policeCanSee(point, range: 14, loaded: loaded, visible: visible)
+        wanted.record(officer ? .officerInjury : .injury, roadGeneration: generation, at: time,
+                      witnessed: witnessed, immediate: witnessed)
+        if witnessed { lastKnownSuspect = point }
+    }
+
     /// Resolve pedestrian damage before recording an offence. The blast and
     /// the thrower's last visible position are separate observations.
     func applyExplosion(at incident: SIMD3<Float>, player: SIMD3<Double>?, time: Double,
@@ -794,9 +807,10 @@ final class NativeInstalledCivilianPopulation {
     /// Transfer the driver to the same grounded pedestrian simulation used by
     /// street actors. Route projection never replaces the chosen exit feet.
     func adoptEscapedDriver(model: Int, feet: SIMD3<Double>, heading: Double, danger: SIMD3<Double>,
-                            at time: Double, ground: (SIMD3<Double>) -> SIMD3<Double>?) -> UInt64? {
-        guard [danger.x, danger.y, danger.z].allSatisfy(\.isFinite),
+                            health: Double = 100, at time: Double, ground: (SIMD3<Double>) -> SIMD3<Double>?) -> UInt64? {
+        guard [danger.x, danger.y, danger.z, health].allSatisfy(\.isFinite), health > 0,
               var walker = driverOnFoot(model: model, feet: feet, heading: heading, at: time, ground: ground) else { return nil }
+        walker.health = min(100, health)
         walker.escapedVehicle = true
         walker.threat = Threat(origin: danger, expires: time + 5)
         turnAway(&walker, from: danger)
@@ -804,10 +818,12 @@ final class NativeInstalledCivilianPopulation {
     }
 
     func adoptPatrolDriver(generation: UInt64, model: Int, feet: SIMD3<Double>, heading: Double,
-                           at time: Double, minimumWantedLevel: Int = 1,
+                           health: Double = 100, at time: Double, minimumWantedLevel: Int = 1,
                            ground: (SIMD3<Double>) -> SIMD3<Double>?) -> UInt64? {
-        guard let walker = patrolDriverOnFoot(generation: generation, model: model, feet: feet, heading: heading,
+        guard health.isFinite, health > 0,
+              var walker = patrolDriverOnFoot(generation: generation, model: model, feet: feet, heading: heading,
                                                at: time, minimumWantedLevel: minimumWantedLevel, ground: ground) else { return nil }
+        walker.health = min(100, health)
         return addTransferredDriver(walker)
     }
 

@@ -39,6 +39,9 @@ import simd
                 .init(id: "car", kind: 3, wheel: 0, offlineVehicle: parked),
                 .init(id: "car", kind: 3, offlineVehicle: parked),
                 .init(id: "t5", kind: 3, offlineVehicle: traffic),
+                .init(id: "c5.0", kind: 1, offlineVehicle: traffic),
+                .init(id: "c5.0", kind: 1, offlineVehicle: traffic),
+                .init(id: "server-driver", kind: 1),
                 .init(id: "server-car", kind: 3, wheel: 1)
             ]
             var next = 0
@@ -51,6 +54,8 @@ import simd
                   "Only the accepted locally owned vehicle entities take offline damage")
             check(impacts[0].tyres == [0,2] && impacts[0].hull == 30 && impacts[1].hull == 30,
                   "Multiple wheel pellets stay distinct and do not damage the chassis")
+            check(impacts[0].driver == 0 && impacts[1].driver == 60,
+                  "A driver hit must keep its damage separate from hull and tyre damage")
             check(batch.offlineVehicleDamage(perPellet: .infinity).isEmpty,"Invalid damage did not fail closed")
             let blocked = gun.fire(input(), people: [], world: {_ in .hit(3)},
                 vehicles: {_ in [.init(distance: 5, target: targets[0])]})!
@@ -58,6 +63,17 @@ import simd
                 vehicles: {_ in [.init(distance: 5, target: targets[0])]})!
             check(blocked.offlineVehicleDamage(perPellet: 30).isEmpty && unloaded.offlineVehicleDamage(perPellet: 30).isEmpty,
                   "Near walls and missing cells prevent application of wheel damage")
+            let ray = S.Ray(origin: SIMD3(0,0,1.6), direction: SIMD3(0,1,0), range: 20, minimum: 0)
+            let seated = S.Occupant(id: "c5.0", spheres: [.init(center: SIMD3(0,6,1.6), radius: 0.16, piece: 9, bone: 5)],
+                                    offlineVehicle: traffic)
+            let opaque = S.vehicle(ray: ray, bounds: 4, target: targets[4], occupants: [seated]) {
+                .init(distance: 4, transparent: false)
+            }
+            let window = S.vehicle(ray: ray, bounds: 4, target: targets[4], occupants: [seated]) {
+                .init(distance: 4, transparent: true)
+            }
+            check(opaque?.target.kind == 3 && window?.target.kind == 1 && window?.target.offlineVehicle == traffic,
+                  "An offline driver can be hit through glass while metal shields the same posed body")
         }
         let hit=gun.fire(input(),people:[person],world:{_ in .clear})!
         check(hit.claims.count==1 && hit.claims[0].kind==1 && hit.claims[0].target?.id=="p7","typed NPC head claim")

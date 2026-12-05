@@ -155,6 +155,20 @@ import Darwin
                     NativeVehicleDamage.decode(transferred.damage)?.wheels == [0,1,0,0] &&
                     pool.offlineDriverDiagnostics(id: moving.id)?.attached == true && world.bodyState(roadBody) == nil,
                     "The moving shot lost momentum, tyre state, or its single driving owner")
+
+        var occupied = source("driver-transfer", 1000)
+        occupied.offlineDamage = true
+        let beforeShot = world.addBody(kind: .kinematicPosition, position: SIMD3(40,2,0))!
+        let cover = world.addBox(halfExtents: SIMD3(1,0.5,2), body: beforeShot)!
+        try require(pool.displaceOfflineTraffic(occupied, wheelPhase: 1, colliders: [cover],
+            transition: .driverHit(velocity: SIMD3(0,6,0), yawRate: 0.1), roadDriver: { _, _, _, _ in nil }) {
+                world.removeBody(beforeShot)
+                return true
+            }, "A driver-only hit could not transfer its physical chassis")
+        pool.releaseOfflineDriver(id: occupied.id)
+        try require(pool.snapshot(occupied.id)?.health == 1000 && pool.snapshot(occupied.id)?.velocity == SIMD3(0,6,0) &&
+                    pool.offlineDriverDiagnostics(id: occupied.id)?.attached == false && world.bodyState(beforeShot) == nil,
+                    "Losing the driver damaged the hull, stopped the car, or retained its previous owner")
     }
 
 #endif

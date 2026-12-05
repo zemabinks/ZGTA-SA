@@ -3880,6 +3880,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     if !renderer.isolatedEscapedTrafficDriver.isEmpty {
                         renderer.view.accessibilityValue? += " trafficEscape=\(renderer.isolatedEscapedTrafficDriver)"
                     }
+                    if !renderer.isolatedTrafficDriverShot.isEmpty {
+                        renderer.view.accessibilityValue? += " trafficDriverShot=\(renderer.isolatedTrafficDriverShot)"
+                    }
                     let tearGas = renderer.isolatedTearGasPositions
                     if !tearGas.isEmpty { renderer.view.accessibilityValue? += " tearGas=\(tearGas)" }
                     renderer.view.accessibilityValue? += " personalScenery=\(renderer.submittedPersonalScenery.sorted().map(String.init).joined(separator: ","))"

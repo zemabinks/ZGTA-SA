@@ -85,7 +85,10 @@ final class NativeLocalShots {
         return result
     }
     struct BodySphere {let center:V,radius:Double,piece:Int,bone:Int}
-    struct Occupant {let id:String,spheres:[BodySphere]}
+    struct Occupant {
+        let id: String, spheres: [BodySphere]
+        var offlineVehicle: OfflineVehicle? = nil
+    }
     struct Hull {let distance:Double,transparent:Bool}
     static let bodySpheres:[(bone:Int,to:Int?,radius:Double,piece:Int)]=[
         (5,nil,0.16,9),(3,4,0.19,3),(3,nil,0.2,3),(1,nil,0.2,4),
@@ -129,6 +132,9 @@ final class NativeLocalShots {
             let vehicle: OfflineVehicle
             var hull = 0.0
             var tyres: Set<Int> = []
+            var driver = 0.0
+
+            var struckChassis: Bool { hull > 0 || !tyres.isEmpty }
         }
 
         /// Online claims combine pellets by entity. Locally, each wheel hit
@@ -138,21 +144,23 @@ final class NativeLocalShots {
             var impacts: [VehicleDamage] = []
             var indexes: [OfflineVehicle: Int] = [:]
             for pellet in pellets {
-                guard !pellet.world, let target = pellet.target, target.kind == 3,
+                guard !pellet.world, let target = pellet.target, target.kind == 3 || target.kind == 1,
                       let vehicle = target.offlineVehicle else { continue }
                 let index = indexes[vehicle] ?? impacts.count
                 if index == impacts.count {
                     indexes[vehicle] = index
                     impacts.append(.init(vehicle: vehicle))
                 }
-                if let wheel = target.wheel {
+                if target.kind == 1 {
+                    impacts[index].driver += damage
+                } else if let wheel = target.wheel {
                     guard (0...3).contains(wheel) else { continue }
                     impacts[index].tyres.insert(wheel)
                 } else {
                     impacts[index].hull += damage
                 }
             }
-            return impacts.filter { $0.hull.isFinite && ($0.hull > 0 || !$0.tyres.isEmpty) }
+            return impacts.filter { $0.hull.isFinite && $0.driver.isFinite && ($0.struckChassis || $0.driver > 0) }
         }
     }
     private(set) var recoil=0.0
@@ -246,7 +254,7 @@ final class NativeLocalShots {
         for occupant in occupants {for sphere in occupant.spheres {
             guard let at=Self.sphere(ray:ray,center:sphere.center,radius:sphere.radius),at<=ray.range,
                   bodyHit.map({at<$0.distance}) ?? true else{continue}
-            bodyHit=Hit(distance:at,target:Target(id:occupant.id,kind:1,piece:sphere.piece))
+            bodyHit=Hit(distance:at,target:Target(id:occupant.id,kind:1,piece:sphere.piece,offlineVehicle:occupant.offlineVehicle))
         }}
         guard bounds.map({$0<=ray.range}) == true || bodyHit != nil else{return nil}
         let mesh=hull(),hullHit=bounds==nil ? nil:mesh
@@ -257,7 +265,8 @@ final class NativeLocalShots {
                 guard let head=occupant.spheres.first(where:{$0.bone==5}),
                       let at=Self.sphere(ray:ray,center:head.center+V(0,0,0.1),radius:0.2),at<=ray.range,
                       selected.map({at<$0.distance}) ?? true else{continue}
-                selected=Hit(distance:at,target:Target(id:occupant.id,kind:1,piece:9))
+                if occupant.offlineVehicle != nil, let hullHit, !hullHit.transparent, hullHit.distance < at { continue }
+                selected=Hit(distance:at,target:Target(id:occupant.id,kind:1,piece:9,offlineVehicle:occupant.offlineVehicle))
             }
         }
         return selected ?? hullHit.map{Hit(distance:$0.distance,target:target)}

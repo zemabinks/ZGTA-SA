@@ -536,12 +536,14 @@ import simd
                      "Missing verified geometry must leave the driver with the vehicle")
         precondition(escape.adoptEscapedDriver(model: 37, feet: doorway, heading: .pi / 2, danger: danger, at: 0,
             ground: { SIMD3($0.x, $0.y, $0.z - 4) }) == nil, "A lower floor is not the escape route")
-        let escapedID = escape.adoptEscapedDriver(model: 37, feet: doorway, heading: .pi / 2, danger: danger, at: 0, ground: { $0 })!
+        let escapedID = escape.adoptEscapedDriver(model: 37, feet: doorway, heading: .pi / 2, danger: danger,
+                                                  health: 48, at: 0, ground: { $0 })!
         let adopted = escape.walkers.first { $0.id == escapedID }!
         let transferredDemand = escape.pedestrianPageDemand(near: doorway)
         precondition(transferredDemand.escaping == [37], "The driver must keep its model page after leaving its seat")
-        precondition(adopted.model == 37 && adopted.feet == doorway && adopted.heading == .pi / 2 && adopted.threat?.origin == danger,
-                     "Preserve the model and the real door landing through ownership transfer")
+        precondition(adopted.model == 37 && adopted.feet == doorway && adopted.heading == .pi / 2 &&
+                     adopted.threat?.origin == danger && adopted.health == 48,
+                     "Preserve the model, health, and real door landing through ownership transfer")
         for frame in 1...120 {
             step(escape, time: Double(frame) / 60, area: 0, displaced: { feet, motion, _ in .init(feet: feet + motion) })
         }
