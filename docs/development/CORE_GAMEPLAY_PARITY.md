@@ -272,8 +272,22 @@ original motorcycle/quad passenger poses, van front/rear and coach restrictions,
 selected passenger weapon, held/released analog input and normal exit. Existing
 739 clips were reused; 542 resource/save entries and four preference hashes were
 preserved during the same-identity update. The separate peer remains headless.
-Local drive-by input, dedicated aim camera, shot contacts, windows/IK and matched
-retail timing remain incomplete.
+Offline car drivers can aim left or right with the contextual touch buttons,
+Q/E, or the controller shoulders. The trigger uses touch, Ctrl/Alt, mouse,
+or controller B. The driver needs an equipped supported SMG and control
+of an upright car. The seated animation supplies the firing marker and
+the hand position for the muzzle. Offline ammunition, reload and damage
+use the same inventory and hit resolver as foot combat. The shot query
+excludes the firing chassis and still checks walls and other entities.
+Host tests cover aim direction, cadence on the installed animation data,
+and wall cover. The remote passenger pose and its separate shot authority
+passed the existing host regression. On iPhone 12 Pro, build 523 fired
+through both side views using touch, fired while accelerating at 4.25 m/s,
+reloaded from reserve, and returned to foot through the regular vehicle exit.
+Online local firing, local passenger
+input, vehicle window interaction and direct retail comparisons remain open.
+
+[Rockstar vehicle control reference](https://media.rockstargames.com/rockstargames-newsite/img/manuals/en_us/GTA_SA_PS3_MANUAL_ENG.pdf#page=5)
 
 A subsequent physical build-425 control trial reproduced crouching surviving a
 Sprint request. The original PlayerControlDucked task clears duck on that input,
