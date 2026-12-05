@@ -709,6 +709,10 @@ final class NativeInstalledWorldSection {
         return region.population?.hospital(near: exteriorPoint, unlockedCityProgress: 2)
     }
 
+    func policeStationForFreeRoam(near point: SIMD3<Float>) -> NativeOriginalZoneInitialization.RestartPoint? {
+        region.population?.policeStation(near: point, unlockedCityProgress: 2)
+    }
+
     func interiorDoorway(near point: SIMD3<Float>) -> Doorway? {
         if let doors = activeInteriorDoors {
             guard let streetDoor = activeStreetDoor else { return nil }

@@ -1121,7 +1121,7 @@ enum NativeISOGeographicSection {
             }
         }
         if needsDeclarations {
-            progress("Reading original pickups and hospital restart points…")
+            progress("Reading original pickups and restart points…")
             guard let population = try loadOriginalWorldTables(from: iso, stage: work, cancellation: cancellation, includeRails: false).population else {
                 throw fail("The selected disc is missing its original free-roam declarations.")
             }

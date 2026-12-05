@@ -169,7 +169,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var vehicleTuck:Double=0
     private var heldKeys: Set<UIKeyboardHIDUsage> = []
     private var canNavigateMenus:Bool { applicationActive && viewIfLoaded?.window != nil && presentedViewController == nil }
-    private var acceptsHeldInput: Bool { canNavigateMenus && sessionPlayable && !legacySelection && !network.originalInputBlocked && renderer?.originalCoughing != true }
+    private var acceptsHeldInput: Bool {
+        canNavigateMenus && sessionPlayable && !legacySelection && !network.originalInputBlocked &&
+            !offlineDeathRecovery.arrestPending && renderer?.originalCoughing != true
+    }
     override var canBecomeFirstResponder: Bool { true }
     override var prefersPointerLocked: Bool { mouseLookInput != nil }
 
@@ -1346,7 +1349,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     }
 
     private func saveOfflinePosition() {
-        guard installedWorld == .offline, installedWorldReady, offlineSaveState == .ready, let renderer else { return }
+        guard installedWorld == .offline, installedWorldReady, offlineSaveState == .ready,
+              !offlineDeathRecovery.arrestPending, let renderer else { return }
         let grounded = !renderer.driving && renderer.installedWalkGrounded ? renderer.installedWalkResume : nil
         let rounds = weapons.offlineRounds.map { NativeInstalledWalkResume.Inventory.Rounds(id: $0.id, clip: $0.clip, reserve: $0.reserve) }
         let vitals = currentOfflineVitals
@@ -2785,6 +2789,40 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         } catch { showInstallationIssue(String(describing: error), canImport: false) }
     }
 
+    private func advanceOfflineArrest(at now: TimeInterval) {
+        guard let renderer else { return }
+        if !offlineDeathRecovery.arrestPending {
+            guard offlineDeathRecovery.canBeginArrest, network.health > 0, renderer.beginOfflineArrest() else { return }
+            offlineDeathRecovery = .arresting(since: now)
+            audio.cancelReload()
+            resetControls()
+            status.text = "BUSTED"
+            return
+        }
+        guard network.health > 0, renderer.offlineArrestIsActive else {
+            renderer.cancelOfflineArrest()
+            offlineDeathRecovery = .alive
+            if network.health > 0 { status.text = nil }
+            return
+        }
+        guard offlineDeathRecovery.arrestIsDue(at: now) else { return }
+        do {
+            try renderer.finishOfflineArrest()
+            refreshInstalledParking(renderer)
+            weapons.restoreOfflineRounds([], selected: 0)
+            applyOfflineVitals(.init(health: 100, armour: 0, damageRemainder: 0))
+            offlineDeathRecovery = .arriving(since: now)
+            worldLoading.show(title: "SAN ANDREAS", detail: "Loading the police station surroundings…")
+            previousAudioPosition = nil
+            saveOfflinePosition()
+            status.text = "RELEASED AT POLICE STATION"
+        } catch {
+            renderer.cancelOfflineArrest()
+            offlineDeathRecovery = .alive
+            status.text = "The police station entrance is unavailable."
+        }
+    }
+
     private func finishRespawn() {
         audio.cancelReload()
         resetControls()
@@ -3286,6 +3324,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         renderer?.advanceRemoteFootPresentation(at:ProcessInfo.processInfo.systemUptime,active:active)
         renderer?.advanceAmbientPedestrians(at:ProcessInfo.processInfo.systemUptime,active:populationActive)
         renderer?.advanceAmbientTraffic(at:ProcessInfo.processInfo.systemUptime,active:populationActive)
+        if offline, populationActive { advanceOfflineArrest(at: offlineActionTime.seconds) }
         if offline {
             let now = offlineActionTime.seconds
             if populationActive, offlineDeathRecovery.isDue(health: network.health, at: now) {
@@ -3324,7 +3363,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         }
         let controller = GCController.controllers().compactMap(\.extendedGamepad).first
         pollControllerMenu(controller)
-        var acceptsInput = active && presentedViewController == nil && sessionPlayable && !legacySelection && !network.originalInputBlocked
+        var acceptsInput = active && presentedViewController == nil && sessionPlayable && !legacySelection &&
+            !network.originalInputBlocked && !offlineDeathRecovery.arrestPending
         if !acceptsInput && inputWasAvailable { resetControls() }
         inputWasAvailable = acceptsInput
         if jetpackTouchControls != (currentVehicle == nil && renderer?.wearingJetpack == true) {
@@ -3688,6 +3728,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                         renderer.view.accessibilityValue? += " civilianHazards=\(renderer.isolatedCivilianHazards.joined(separator: "|"))"
                     }
                     renderer.view.accessibilityValue? += " offlineWanted=\(renderer.offlineWantedLevel) policeDraws=\(renderer.isolatedPoliceDraws.joined(separator: "|"))"
+                    renderer.view.accessibilityValue? += " offlineCustody=\(offlineDeathRecovery.arrestPending)"
                     let parkedConditions = renderer.isolatedParkedConditions
                     if !parkedConditions.isEmpty { renderer.view.accessibilityValue? += " parkedConditions=\(parkedConditions)" }
                     if !renderer.isolatedMovingTraffic.isEmpty {

@@ -296,6 +296,7 @@ final class NativeFootAnimation {
         return Self.busyKinds.contains(action.kind) || (action.kind == "fallLand" && action.time < 0.6 * duration(action.clip))
     }
     var rolling: Bool { action.map { !$0.ending && ["rollL","rollR"].contains($0.kind) } == true }
+    var knockedDown: Bool { death == nil && action.map { Self.floorKinds.contains($0.kind) } == true }
     var floored: Bool { action.map { Self.floorKinds.contains($0.kind) || ["getUp","getUpFront"].contains($0.kind) } == true }
     var awaitingKnockRecovery: Bool {
         guard let action, action.down != nil else { return false }

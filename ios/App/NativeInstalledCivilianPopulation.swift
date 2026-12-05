@@ -42,6 +42,7 @@ final class NativeInstalledCivilianPopulation {
         var startedAt: Double? = nil
         var recovery: (clip: String, duration: Double)?
         var priorPose: (clip: String, duration: Double)?
+        var holdsPose = false
     }
 
     struct Threat {
@@ -268,6 +269,8 @@ final class NativeInstalledCivilianPopulation {
     private var nextAdmission = 0.0
     private(set) var walkers: [Walker] = []
     private(set) var wantedLevel = 0
+    private(set) var arrestingOfficer: UInt64?
+    private static let arrestClip = "ped/arrestgun"
     private var reportDue: Double?
     private var lastPoliceContact = -Double.infinity
     private var lastKnownSuspect: SIMD3<Double>?
@@ -294,6 +297,7 @@ final class NativeInstalledCivilianPopulation {
     func enterArea(_ area: Int, at time: Double) {
         guard time.isFinite, (0...255).contains(area), activeArea != area else { return }
         walkers.removeAll(keepingCapacity: true)
+        arrestingOfficer = nil
         activeArea = area
         nextAdmission = time
         lastKnownSuspect = nil
@@ -302,6 +306,7 @@ final class NativeInstalledCivilianPopulation {
     }
 
     func clearWantedLevel() {
+        releaseArrest()
         wantedLevel = 0
         reportDue = nil
         lastPoliceContact = -.infinity
@@ -310,6 +315,47 @@ final class NativeInstalledCivilianPopulation {
 
     func isPolice(_ walker: Walker) -> Bool {
         pedestrianTypes[walker.model]?.lowercased() == "cop"
+    }
+
+    func beginArrest(near feet: SIMD3<Double>, at time: Double, visible: (SIMD3<Float>, SIMD3<Float>) -> Bool,
+                     clipDuration: (Int, String) -> Double?) -> Bool {
+        guard activeArea == 0, wantedLevel > 0, arrestingOfficer == nil, time.isFinite else { return false }
+        var chosen: (index: Int, distance: Double, duration: Double)?
+        for index in walkers.indices {
+            let walker = walkers[index], direction = feet - walker.feet
+            let distance = simd_length_squared(direction)
+            guard distance <= 9, abs(direction.z) <= 2, distance < (chosen?.distance ?? .infinity),
+                  isPolice(walker), walker.health > 0, walker.reaction == nil, walker.slide == nil, !walker.burning,
+                  let duration = clipDuration(walker.model, Self.arrestClip), duration.isFinite, duration > 0,
+                  visible(SIMD3<Float>(walker.feet) + SIMD3(0, 0, 1.4), SIMD3<Float>(feet) + SIMD3(0, 0, 0.3))
+            else { continue }
+            chosen = (index, distance, duration)
+        }
+        guard let chosen else { return false }
+        var walker = walkers[chosen.index]
+        let toward = feet - walker.feet
+        if hypot(toward.x, toward.y) > 0.001 { walker.heading = atan2(toward.x, toward.y) }
+        walker.pursuitRoute = nil
+        walker.walkingVelocity = .zero
+        walker.reaction = Reaction(clip: Self.arrestClip, duration: chosen.duration, startedAt: time, holdsPose: true)
+        walkers[chosen.index] = walker
+        arrestingOfficer = walker.id
+        return true
+    }
+
+    var hasActiveArrest: Bool {
+        guard let arrestingOfficer else { return false }
+        return walkers.contains {
+            $0.id == arrestingOfficer && $0.health > 0 && !$0.burning && $0.slide == nil && $0.reaction?.clip == Self.arrestClip
+        }
+    }
+
+    func releaseArrest() {
+        if let arrestingOfficer, let index = walkers.firstIndex(where: { $0.id == arrestingOfficer }),
+           walkers[index].reaction?.clip == Self.arrestClip {
+            walkers[index].reaction = nil
+        }
+        arrestingOfficer = nil
     }
 
     private func policeCanSee(_ point: SIMD3<Double>, loaded: (Int) -> Bool,
@@ -537,7 +583,7 @@ final class NativeInstalledCivilianPopulation {
             }
             if var reaction = walker.reaction {
                 let increment = reaction.startedAt.map { min(elapsed, max(0, time - $0)) } ?? elapsed
-                if walker.slide?.verticalSpeed != nil {
+                if reaction.holdsPose || walker.slide?.verticalSpeed != nil {
                     reaction.elapsed = min(reaction.duration, reaction.elapsed + increment)
                     walker.reaction = reaction
                 } else {

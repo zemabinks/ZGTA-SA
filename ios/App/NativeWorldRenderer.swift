@@ -2147,6 +2147,46 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     var offlineWantedLevel: Int { installedOffline ? installedCivilianPopulation?.wantedLevel ?? 0 : 0 }
 
+    private var arrestStation: NativeOriginalZoneInitialization.RestartPoint?
+    private var attemptedArrestDuringKnockdown = false
+
+    func beginOfflineArrest() -> Bool {
+        guard footAnimator?.knockedDown == true else {
+            attemptedArrestDuringKnockdown = false
+            return false
+        }
+        guard installedOffline, health > 0, installedWalkGrounded, !driving, !swimming,
+              !isClimbing, !personalFlight.on, !attemptedArrestDuringKnockdown,
+              let civilians = installedCivilianPopulation, civilians.wantedLevel > 0,
+              let station = installedSection?.policeStationForFreeRoam(near: position),
+              installedExteriorCollision?.containsMappedPosition(station.position) == true else { return false }
+        guard civilians.beginArrest(near: SIMD3<Double>(position), at: installedPopulationSeconds, visible: hasClearShot,
+                                    clipDuration: { [self] model, clip in
+            guard let name = pedModels[String(model)] else { return nil }
+            return installedActors[name]?.source.library.duration(of: clip)
+        }) else { return false }
+        arrestStation = station
+        attemptedArrestDuringKnockdown = true
+        return true
+    }
+
+    var offlineArrestIsActive: Bool {
+        arrestStation != nil && installedOffline && health > 0 && !driving && !swimming &&
+            installedWalkGrounded && footAnimator?.knockedDown == true && installedCivilianPopulation?.hasActiveArrest == true
+    }
+
+    func cancelOfflineArrest() {
+        arrestStation = nil
+        installedCivilianPopulation?.releaseArrest()
+    }
+
+    func finishOfflineArrest() throws {
+        guard offlineArrestIsActive, let station = arrestStation else {
+            throw NativeRenderWareCollisionWorld.Failure.invalid("police custody ended before station placement")
+        }
+        try completeInstalledRestart(at: station.position, facing: -station.headingDegrees * .pi / 180)
+    }
+
     func enableInstalledUnarmedMelee() {
         guard let melee = installedSection?.installedUnarmedMelee, let library = skeletalLibrary,
               let profile = melee.animation(duration: { library.duration(of: $0) }) else { return }
@@ -2247,20 +2287,29 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             facing = 0
             atHospital = false
         }
-        let feet = try placeInstalledPlayer(at: spawn, heading: facing, interior: 0, arrival: .restoring(room: nil, exteriorDoor: 0))
-        waitsForInteriorDoorDeparture = false
-        offlineWorldClock?.leaveHospital()
-        // The PC clock passes one second of pickup time per skipped game minute.
-        // Keep the entries so the normal distance check still governs revival.
-        collectedWeaponPickups = collectedWeaponPickups.mapValues { $0 - Double(NativeInstalledWalkResume.WorldClock.hospitalStayMinutes) }
-        droppedJetpacks.removeAll()
-        installedWeaponExposure.reset()
-        setOriginalActorEffects(burning: false, coughing: false)
-        section.stream(near: feet)
+        try completeInstalledRestart(at: spawn, facing: facing)
         return atHospital
     }
 
+    private func completeInstalledRestart(at spawn: SIMD3<Float>, facing: Float) throws {
+        let feet = try placeInstalledPlayer(at: spawn, heading: facing, interior: 0, arrival: .restoring(room: nil, exteriorDoor: 0))
+        cancelOfflineArrest()
+        attemptedArrestDuringKnockdown = false
+        installedCivilianPopulation?.clearWantedLevel()
+        waitsForInteriorDoorDeparture = false
+        offlineWorldClock?.advanceForRestart()
+        // The PC clock passes one second of pickup time per skipped game minute.
+        // Keep the entries so the normal distance check still governs revival.
+        collectedWeaponPickups = collectedWeaponPickups.mapValues { $0 - Double(NativeInstalledWalkResume.WorldClock.restartSkipMinutes) }
+        droppedJetpacks.removeAll()
+        installedWeaponExposure.reset()
+        setOriginalActorEffects(burning: false, coughing: false)
+        installedSection?.stream(near: feet)
+    }
+
     func endInstalledGameplay() {
+        cancelOfflineArrest()
+        attemptedArrestDuringKnockdown = false
         droppedJetpacks.removeAll()
         installedWeaponPickups.removeAll()
         installedGoodiePickups.removeAll()
@@ -3092,8 +3141,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         let blends = walker.reaction.map { reaction -> [NativeSkeletalBlend] in
             let fadeIn = min(1, reaction.elapsed / 0.08)
-            let holdsDownPose = reaction.isDown && reaction.priorPose == nil
-            let fadeOut = walker.health > 0 && !holdsDownPose ? min(1, (reaction.duration - reaction.elapsed) / 0.10) : 1
+            let holdsPose = reaction.holdsPose || (reaction.isDown && reaction.priorPose == nil)
+            let fadeOut = walker.health > 0 && !holdsPose ? min(1, (reaction.duration - reaction.elapsed) / 0.10) : 1
             let weight = max(0, min(fadeIn, fadeOut))
             let base = reaction.priorPose.flatMap { prior -> [NativeSkeletalBlend]? in
                 guard fadeIn < 1 else { return nil }
@@ -4806,6 +4855,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if usesClassicPlayerMovement, animator.awaitingKnockRecovery {
             animation.canStartKnockRecovery = !airborne && character?.hasStandingClearance(feet: state.feet) != false
         }
+        if offlineArrestIsActive { animation.canStartKnockRecovery = false }
         animation.fly=personalFlightAnimationInput;animation.position=SIMD3<Double>(state.feet);animation.heading=Double(actorHeading)
         animation.ratio = locomotion.ratio;animation.sprint = footSprintPace >= 1 && locomotion.pushing && !wholeBodyAim
         animation.pace = animation.sprint ? footSprintPace : 1
@@ -9365,7 +9415,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     civilianHazardDraws[identity] = String(format: "%llu,%d,%.3f,%@,%d,%d",
                         walker.id, walker.model, walker.health, clip, walker.burning ? 1 : 0, appearance.fleeing ? 1 : 0)
                 }
-                appendPed(name, SIMD3<Float>(walker.feet), Float(walker.heading), 0, appearance.walk, walker.animationTime, 0,
+                let arrestWeapon = civilians.arrestingOfficer == walker.id && walker.reaction?.holdsPose == true ? 22 : 0
+                appendPed(name, SIMD3<Float>(walker.feet), Float(walker.heading), 0, appearance.walk, walker.animationTime, arrestWeapon,
                           pose: appearance.pose, original: true, identity: identity,
                           actorFire: walker.burning, actorFireLowered: walker.isDown)
             }

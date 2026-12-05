@@ -3760,8 +3760,14 @@ opposite sidewalk, closing from 23.6 metres to the 1.4 metre stopping distance.
 The installed population receipt now carries the seven police-station
 restart points from the owned PC disc. The native reader validates and
 selects them separately from the eight hospital points. The existing
-resource refresh can add them to older receipts. The in-game arrest
-sequence still needs to call this placement path.
+resource refresh can add them to older receipts. A nearby officer with
+a clear view can now arrest a grounded wanted player during a knockdown.
+The installed arrest animation plays while the player stays down. A
+successful station placement clears wanted and confiscates carried weapons.
+An interrupted arrest or failed placement releases custody and preserves
+inventory. Host tests exercise officer availability, the timed transition
+and success and failure handling. Officer attacks, vehicle arrests, and
+physical and retail comparisons remain open.
 [Community police restart reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Restart.cpp)
 
 Offline occupants now use the installed `ped/car_crawloutrhs` clip when the

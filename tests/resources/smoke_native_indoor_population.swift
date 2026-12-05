@@ -93,6 +93,10 @@ import simd
             step(local, at: 0, suspect: focus)
             let patrol = local.walkers[0]
             let suspect = patrol.feet - SIMD3(8, 0, 0)
+            let arrestDuration: (Int, String) -> Double? = { model, clip in
+                model == patrol.model && clip == "ped/arrestgun" ? 2.0 / 3.0 : nil
+            }
+            precondition(!local.beginArrest(near: patrol.feet, at: 0, visible: { _, _ in true }, clipDuration: arrestDuration))
             local.reportPlayerOffence(suspect, at: 0, loaded: { _ in true }, visible: { _, _ in false })
             local.reportPlayerOffence(suspect, at: 0, loaded: { _ in false }, visible: { _, _ in true })
             step(local, at: 0.6, suspect: suspect)
@@ -115,12 +119,26 @@ import simd
             let pursuing = local.walkers.first { $0.id == patrol.id }!
             precondition(pursuing.feet.x < blockedFeet.x - 4 && pursuing.runBlend > 0.8 &&
                          simd_distance(pursuing.feet, suspect) >= 1.399, "The officer did not run toward the last seen player")
+            precondition(!local.beginArrest(near: pursuing.feet + SIMD3(4, 0, 0), at: 4.5,
+                                           visible: { _, _ in true }, clipDuration: arrestDuration))
+            precondition(!local.beginArrest(near: suspect, at: 4.5, visible: { _, _ in false }, clipDuration: arrestDuration))
+            precondition(!local.beginArrest(near: suspect, at: 4.5, visible: { _, _ in true }, clipDuration: { _, _ in nil }))
+            precondition(local.beginArrest(near: suspect, at: 4.5, visible: { _, _ in true }, clipDuration: arrestDuration))
+            precondition(local.arrestingOfficer == patrol.id && local.hasActiveArrest)
+            precondition(!local.beginArrest(near: suspect, at: 4.5, visible: { _, _ in true }, clipDuration: arrestDuration))
+            for frame in 1...hz { step(local, at: 4.5 + Double(frame) / rate, suspect: suspect, seen: false) }
+            let holding = local.walkers.first { $0.id == patrol.id }!
+            precondition(holding.feet == pursuing.feet && holding.reaction?.elapsed == 2.0 / 3.0 && local.hasActiveArrest)
+            precondition(local.receiveDamage(id: patrol.id, from: suspect, damage: 100, at: 5.5, duration: { _ in 1 }))
+            precondition(!local.hasActiveArrest, "A killed officer kept custody of the player")
+            local.releaseArrest()
+            precondition(local.arrestingOfficer == nil && local.walkers.first { $0.id == patrol.id }?.health == 0)
             step(local, at: 35, suspect: suspect, active: false, seen: false)
             precondition(local.wantedLevel == 1, "Pausing advanced the wanted timer")
             step(local, at: 35, suspect: suspect, seen: false)
             precondition(local.wantedLevel == 0, "Thirty seconds out of sight failed to clear wanted")
         }
-        print("PASS regional offline patrol admission, delayed witnessed offence, blocked pursuit and evasion at 15/30/60/120 Hz")
+        print("PASS regional patrol, witnessed offence, pursuit, arrest availability, pose hold and evasion at 15/30/60/120 Hz")
 
         // The two nearest endpoint candidates form their own disconnected link.
         // The direct shortcut on the connected graph goes through a wall.
