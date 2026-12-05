@@ -3896,6 +3896,17 @@ repeated the stationary Infernus test on iPhone 12 Pro with normal touch.
 QuickTime captured the left door and the trace placed the final grounded
 player 1.58 metres left of the car.
 
+For an upright, nearly stopped car in offline play, build 522 checks that
+the occupied door has a reachable landing before beginning a normal exit.
+It checks again at the end of the animation. When the door is blocked, the
+driver keeps the seat and can reposition the car. Host regression tests
+cover a blocked door with the passenger side open, a blockage that appears
+during playback, and a successful retry after the obstruction clears.
+The iPhone 12 Pro verified the clear-door route on build 522. With normal
+touch controls in offline play, the player boarded the Infernus on the
+right and landed 1.58 metres left of the car after exiting. QuickTime
+captured the driver-side animation.
+
 Offline occupants now use the installed `ped/car_crawloutrhs` clip when the
 selected car exit requires a crawl. The player can request the exit, and a
 local traffic driver starts it when the existing vehicle fire logic calls for
