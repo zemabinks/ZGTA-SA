@@ -289,6 +289,20 @@ input, vehicle window interaction and direct retail comparisons remain open.
 
 [Rockstar vehicle control reference](https://media.rockstargames.com/rockstargames-newsite/img/manuals/en_us/GTA_SA_PS3_MANUAL_ENG.pdf#page=5)
 
+Offline firearm hits now update parked cars and live road traffic. A wheel
+hit punctures that tyre, and a hull hit reduces vehicle health. Each struck
+tyre in a shotgun blast is tracked separately. The shot uses the rendered
+vehicle geometry, with nearby static walls and unresolved traffic still
+blocking fire. A hit on moving traffic transfers the current road vehicle
+to the physics solver with its speed and route. Host tests verified the
+damaged state at boarding, the original ignition owner through the fire
+timer, and single-body ownership after an accepted road transfer.
+On iPhone 12 Pro, build 525 reduced a parked stock Infernus from 1,000 to
+875 health with normal touch gunfire. The same vehicle retained 875 health
+after boarding. Live server damage continues through the server.
+
+[Vehicle bullet impact reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Weapon.cpp)
+
 A subsequent physical build-425 control trial reproduced crouching surviving a
 Sprint request. The original PlayerControlDucked task clears duck on that input,
 even when another restriction prevents sprinting. The fixed foot simulation now
@@ -3920,6 +3934,16 @@ The iPhone 12 Pro verified the clear-door route on build 522. With normal
 touch controls in offline play, the player boarded the Infernus on the
 right and landed 1.58 metres left of the car after exiting. QuickTime
 captured the driver-side animation.
+
+Upright offline cars still on their suspension now use that same door check
+while rolling. At release, the collision query uses the current chassis
+frame and passes its checked landing directly to the player. The regression
+moves the chassis during playback and verifies that a new obstruction keeps
+the driver in the car. Forced exits retain their recovery placement.
+On iPhone 12 Pro, build 526 used the right entry door and landed 1.58 metres
+left of the stopped Infernus. A second exit in the same car moved nearly ten
+metres after the button press and landed 1.59 metres left of the car.
+QuickTime captured both exit animations with normal touch controls.
 
 Offline occupants now use the installed `ped/car_crawloutrhs` clip when the
 selected car exit requires a crawl. The player can request the exit, and a

@@ -93,6 +93,7 @@ final class NativeWorldRenderer {
 final class Status {var text=""}
 final class Game:HarnessBase {
  enum InstalledWorld {case offline,multiplayer}
+ enum DriveBySide {case left}
  let installedWorld:InstalledWorld?
  let selectDiscOnOpen:Bool,updateCharactersFromDisc:Bool,updateEngineSoundsFromDisc:Bool
  let finishStagedUpdate:Bool,finishStagedRoomUpdate:Bool
@@ -102,6 +103,8 @@ final class Game:HarnessBase {
  let offlineActionTime:NativeGameplayElapsedClock
  var applicationActive=true,presentedViewController:Int?,currentVehicle:Int?,aiming=false
  var weaponCycle=NativeWeaponCycleQueue(),acceptsHeldInput=true,updates=0
+ let canUseDriverDriveBy = false
+ func toggleTouchDriveBy(_ side: DriveBySide) {preconditionFailure("Separate offline driver input gate")}
  let status=Status()
  var usingPistol:Bool{weapons.current.isGun}
  var magazine:Int{weapons.rounds};var reserve:Int{weapons.reserve}
