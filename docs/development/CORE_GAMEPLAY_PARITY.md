@@ -3809,7 +3809,24 @@ trace verified the seated Los Santos officer, the completed transfer to a
 single rendered officer on foot and a closing distance from 9.84 to 2.46
 metres while the player's car was stopped. The trace missed the intermediate
 exit frames. An arrest attributed to the transferred officer, direct retail
-timing comparisons, roadblocks and higher-tier response units remain open.
+timing comparisons and roadblocks remain open.
+
+The offline response adds a second regional cruiser at three stars and
+dispatches an Enforcer, an FBI Rancher and a Barracks transport as the wanted
+level reaches four, five and six. Each specialist has one dispatch slot
+across road traffic, physical chassis and dismounted officers. Falling below
+its tier releases the pursuit while keeping the vehicle and its occupant in
+the world. Regional dispatch still works in older installs with fewer
+resource pages.
+
+Host checks exercised all dispatch tiers on the original PC road graph.
+Each specialist covered over 18 metres before its dispatch signal cleared
+at a lower wanted level. Build 515 on iPhone 12 Pro verified the installed
+vehicle and crew catalogue and the ordinary two-star pursuit under touch
+controls. Live four-to-six-star play on the phone and retail escalation
+timings remain open. Specialist crews currently use the existing foot pursuit
+and sidearm behaviour.
+
 [Community police restart reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Restart.cpp)
 [Community foot pursuit reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskComplexPolicePursuit.cpp)
 
