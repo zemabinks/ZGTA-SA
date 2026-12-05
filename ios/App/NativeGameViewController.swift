@@ -2566,6 +2566,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     }
 
     @objc private func toggleWeapon() {
+        guard !offlineDeathRecovery.arrestPending else { return }
         if weapons.usesClientOwnedInventory {
             guard currentVehicle==nil,presentedViewController==nil else{return};resetControls()
             let menu=UIAlertController(title:"WEAPONS",message:nil,preferredStyle:.actionSheet)

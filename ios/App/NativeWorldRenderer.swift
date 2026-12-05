@@ -2187,6 +2187,50 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         try completeInstalledRestart(at: station.position, facing: -station.headingDegrees * .pi / 180)
     }
 
+    private func advanceOfflineNightsticks(_ civilians: NativeInstalledCivilianPopulation) {
+        let held = footWeaponDefinitions[equippedWeapon]?.use
+        let carriesFirearm = held == "gun" || held == "launch" || held == "throw"
+        let target: NativeMeleeTargeting.Candidate?
+        if !carriesFirearm, installedWalkGrounded, let pedestrian = localTrafficPedestrian() {
+            target = .init(id: "offline-player", feet: SIMD3<Float>(pedestrian.feet), heading: actorHeading, crouching: crouching)
+        } else {
+            target = nil
+        }
+        let impacts = civilians.advancePoliceNightsticks(at: installedPopulationSeconds, target: target,
+                                                        strike: { [self] model, index in
+            guard installedSection?.heldWeapons[3] != nil,
+                  let definition = meleeDefinitions?[3], let blow = definition.blow(swing: index, aside: nil),
+                  let swings = footWeaponDefinitions[3]?.swings, swings.indices.contains(index),
+                  let name = pedModels[String(model)], let library = installedActors[name]?.source.library,
+                  let length = library.duration(of: swings[index].clip) else { return nil }
+            let swing = swings[index], finish = min(length, swing.loop.interval)
+            guard finish.isFinite, finish > 0, swing.loop.fire <= finish else { return nil }
+            return .init(clip: swing.clip, contact: swing.loop.fire, finish: finish, reach: definition.range,
+                         radius: blow.radius, damage: blow.damage, finishesCombo: index == swings.count - 1)
+        }, visible: hasClearShot)
+        for impact in impacts {
+            guard health > 0, let animator = footAnimator, !animator.floored else { break }
+            let offset = SIMD3<Double>(position) - impact.origin
+            let side = NativeFootLocomotion.supportKnockSide(velocity: SIMD3(offset.x, 0, -offset.y), heading: Double(actorHeading))
+            let kind = ["koSkidBack", "koSpinR", "koSkidFront", "koSpinL"][side]
+            if let onLocalDamage { onLocalDamage(impact.damage, 3) }
+            else {
+                health = max(0, health - Int(impact.damage.rounded(.up)))
+                onLocalHealth?(health)
+            }
+            cancelWeaponInput()
+            if health <= 0 {
+                footDeathKind = kind
+                animator.die(kind, correctExisting: true)
+            } else if impact.knockdown {
+                crouching = false
+                _ = animator.knock(kind)
+            } else {
+                animator.flinch(["hitFront", "hitR", "hitBack", "hitL"][side], stun: true)
+            }
+        }
+    }
+
     func enableInstalledUnarmedMelee() {
         guard let melee = installedSection?.installedUnarmedMelee, let library = skeletalLibrary,
               let profile = melee.animation(duration: { library.duration(of: $0) }) else { return }
@@ -6376,6 +6420,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 guard let name = pedModels[String(id)] else { return nil }
                 return installedActors[name]?.source.library.duration(of: clip)
             })
+            if installedOffline { advanceOfflineNightsticks(civilians) }
             if ambientBodies == nil, let world = groundVehicle?.world {
                 ambientBodies = NativeAmbientPedestrianBodies(world: world)
             }
@@ -9415,8 +9460,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     civilianHazardDraws[identity] = String(format: "%llu,%d,%.3f,%@,%d,%d",
                         walker.id, walker.model, walker.health, clip, walker.burning ? 1 : 0, appearance.fleeing ? 1 : 0)
                 }
-                let arrestWeapon = civilians.arrestingOfficer == walker.id && walker.reaction?.holdsPose == true ? 22 : 0
-                appendPed(name, SIMD3<Float>(walker.feet), Float(walker.heading), 0, appearance.walk, walker.animationTime, arrestWeapon,
+                let arresting = civilians.arrestingOfficer == walker.id && walker.reaction?.holdsPose == true
+                let heldWeapon: Int
+                if arresting { heldWeapon = 22 }
+                else { heldWeapon = walker.nightstickStrike != nil ? 3 : 0 }
+                appendPed(name, SIMD3<Float>(walker.feet), Float(walker.heading), 0, appearance.walk, walker.animationTime, heldWeapon,
                           pose: appearance.pose, original: true, identity: identity,
                           actorFire: walker.burning, actorFireLowered: walker.isDown)
             }

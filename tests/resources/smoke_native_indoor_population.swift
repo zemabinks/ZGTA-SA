@@ -140,6 +140,37 @@ import simd
         }
         print("PASS regional patrol, witnessed offence, pursuit, arrest availability, pose hold and evasion at 15/30/60/120 Hz")
 
+        for hz in [15, 30, 60, 120] {
+            let local = try NativeInstalledCivilianPopulation(graph: graph(), tables: tables(model: "fixture", police: 70),
+                                                              models: officerModels, pedestrianTypes: types)
+            step(local, at: 0, suspect: focus)
+            let officer = local.walkers[0]
+            let at = officer.feet - SIMD3(1.5, 0, 0)
+            let target = NativeMeleeTargeting.Candidate(id: "offline-player", feet: SIMD3<Float>(at))
+            local.reportPlayerOffence(at, at: 0, loaded: { _ in true }, visible: { _, _ in true })
+            var hits: [NativeInstalledCivilianPopulation.NightstickImpact] = []
+            var arrestStarted = false
+            for frame in 0...(3 * hz) {
+                let time = 0.5 + Double(frame) / Double(hz)
+                step(local, at: time, suspect: at, blocked: true)
+                let impacts = local.advancePoliceNightsticks(at: time, target: target, strike: { model, index in
+                    guard model == 280, index < 3 else { return nil }
+                    return .init(clip: "fixture/swing\(index)", contact: 0.2, finish: 0.5,
+                                 reach: 1.5, radius: 0.3, damage: Double(index + 1), finishesCombo: index == 2)
+                }, visible: { _, _ in time < 0.65 || time > 0.85 })
+                hits.append(contentsOf: impacts)
+                if impacts.contains(where: \.knockdown) {
+                    arrestStarted = local.beginArrest(near: at, at: time, visible: { _, _ in true },
+                                                      clipDuration: { _, _ in 2.0 / 3.0 })
+                    break
+                }
+            }
+            precondition(hits.map(\.damage) == [2, 3], "Blocked contact was deferred or a swing fired twice at \(hz) Hz")
+            precondition(hits.map(\.knockdown) == [false, true] && arrestStarted && local.hasActiveArrest)
+            precondition(local.walkers.first { $0.id == officer.id }?.nightstickStrike == nil)
+        }
+        print("PASS visible nightstick combo, blocked marker consumption and capture from the last strike at 15/30/60/120 Hz")
+
         // The two nearest endpoint candidates form their own disconnected link.
         // The direct shortcut on the connected graph goes through a wall.
         let street = try graph(points: [SIMD2(29, 0), SIMD2(39, 0), SIMD2(39, 6), SIMD2(26, 6), SIMD2(26, 0),

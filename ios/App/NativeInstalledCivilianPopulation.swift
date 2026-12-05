@@ -61,6 +61,22 @@ final class NativeInstalledCivilianPopulation {
         var points: ArraySlice<SIMD3<Double>>
     }
 
+    struct NightstickStrike {
+        let clip: String
+        let contact: Double
+        let finish: Double
+        let reach: Float
+        let radius: Float
+        let damage: Double
+        let finishesCombo: Bool
+    }
+
+    struct NightstickImpact {
+        let origin: SIMD3<Double>
+        let damage: Double
+        let knockdown: Bool
+    }
+
     struct Walker {
         let id: UInt64
         let model: Int
@@ -78,6 +94,9 @@ final class NativeInstalledCivilianPopulation {
         var displacedFromRoute = false
         var nextRouteSearch = 0.0
         var pursuitRoute: PursuitRoute?
+        var nightstickStrike: NightstickStrike?
+        fileprivate var nightstickContactPending = false
+        fileprivate var nextNightstickStrike = 0
         var threat: Threat?
         var escapedVehicle = false
         var diedAt: Double?
@@ -307,6 +326,9 @@ final class NativeInstalledCivilianPopulation {
 
     func clearWantedLevel() {
         releaseArrest()
+        for index in walkers.indices where walkers[index].nightstickStrike != nil {
+            endNightstickStrike(at: index, advanceCombo: false)
+        }
         wantedLevel = 0
         reportDue = nil
         lastPoliceContact = -.infinity
@@ -324,14 +346,17 @@ final class NativeInstalledCivilianPopulation {
         for index in walkers.indices {
             let walker = walkers[index], direction = feet - walker.feet
             let distance = simd_length_squared(direction)
+            let finishedSwing = walker.nightstickStrike?.clip == walker.reaction?.clip &&
+                walker.nightstickStrike != nil && !walker.nightstickContactPending
             guard distance <= 9, abs(direction.z) <= 2, distance < (chosen?.distance ?? .infinity),
-                  isPolice(walker), walker.health > 0, walker.reaction == nil, walker.slide == nil, !walker.burning,
+                  isPolice(walker), walker.health > 0, walker.reaction == nil || finishedSwing, walker.slide == nil, !walker.burning,
                   let duration = clipDuration(walker.model, Self.arrestClip), duration.isFinite, duration > 0,
                   visible(SIMD3<Float>(walker.feet) + SIMD3(0, 0, 1.4), SIMD3<Float>(feet) + SIMD3(0, 0, 0.3))
             else { continue }
             chosen = (index, distance, duration)
         }
         guard let chosen else { return false }
+        endNightstickStrike(at: chosen.index, advanceCombo: false)
         var walker = walkers[chosen.index]
         let toward = feet - walker.feet
         if hypot(toward.x, toward.y) > 0.001 { walker.heading = atan2(toward.x, toward.y) }
@@ -356,6 +381,77 @@ final class NativeInstalledCivilianPopulation {
             walkers[index].reaction = nil
         }
         arrestingOfficer = nil
+    }
+
+    /// Resolution uses the same authored swing volumes as the local melee
+    /// owner, with both admission and contact checked against current cover.
+    func advancePoliceNightsticks(at time: Double, target: NativeMeleeTargeting.Candidate?,
+                                 strike: (Int, Int) -> NightstickStrike?,
+                                 visible: (SIMD3<Float>, SIMD3<Float>) -> Bool) -> [NightstickImpact] {
+        guard activeArea == 0, time.isFinite else { return [] }
+        guard wantedLevel == 1, arrestingOfficer == nil else {
+            for index in walkers.indices where walkers[index].nightstickStrike != nil {
+                endNightstickStrike(at: index, advanceCombo: false)
+            }
+            return []
+        }
+        func reaches(_ target: NativeMeleeTargeting.Candidate, from walker: Walker,
+                     using attack: NightstickStrike, heading: Double) -> Bool {
+            let event = NativeMeleeEvent(weapon: 3, attack: 1, aside: nil, feet: SIMD3<Float>(walker.feet),
+                                        heading: Float(heading), range: attack.reach, radius: attack.radius, simulationTime: time)
+            return NativeMeleeTargeting.select(event: event, candidates: [target], visible: visible) != nil
+        }
+        var impacts: [NightstickImpact] = []
+        for index in walkers.indices where isPolice(walkers[index]) {
+            var walker = walkers[index]
+            if let attack = walker.nightstickStrike {
+                guard walker.health > 0, !walker.burning, walker.slide == nil,
+                      let reaction = walker.reaction, reaction.clip == attack.clip else {
+                    endNightstickStrike(at: index, advanceCombo: false)
+                    continue
+                }
+                if walker.nightstickContactPending, reaction.elapsed >= attack.contact {
+                    walkers[index].nightstickContactPending = false
+                    if let target, reaches(target, from: walker, using: attack, heading: walker.heading) {
+                        impacts.append(.init(origin: walker.feet, damage: attack.damage, knockdown: attack.finishesCombo))
+                    }
+                }
+                if reaction.elapsed >= attack.finish {
+                    endNightstickStrike(at: index, advanceCombo: target != nil)
+                }
+                continue
+            }
+            guard let target, walker.health > 0, !walker.burning, walker.slide == nil, walker.reaction == nil,
+                  let attack = strike(walker.model, walker.nextNightstickStrike) else {
+                walkers[index].nextNightstickStrike = 0
+                continue
+            }
+            let offset = SIMD3<Double>(target.feet) - walker.feet
+            let heading = hypot(offset.x, offset.y) > 0.001 ? atan2(offset.x, offset.y) : walker.heading
+            guard reaches(target, from: walker, using: attack, heading: heading) else {
+                walkers[index].nextNightstickStrike = 0
+                continue
+            }
+            walker.heading = heading
+            walker.pursuitRoute = nil
+            walker.walkingVelocity = .zero
+            walker.nightstickStrike = attack
+            walker.nightstickContactPending = true
+            walker.reaction = Reaction(clip: attack.clip, duration: attack.finish, startedAt: time, holdsPose: true)
+            walkers[index] = walker
+        }
+        return impacts
+    }
+
+    private func endNightstickStrike(at index: Int, advanceCombo: Bool) {
+        var walker = walkers[index]
+        if let attack = walker.nightstickStrike {
+            if walker.reaction?.clip == attack.clip { walker.reaction = nil }
+            walker.nextNightstickStrike = advanceCombo && !attack.finishesCombo ? walker.nextNightstickStrike + 1 : 0
+        }
+        walker.nightstickStrike = nil
+        walker.nightstickContactPending = false
+        walkers[index] = walker
     }
 
     private func policeCanSee(_ point: SIMD3<Double>, loaded: (Int) -> Bool,

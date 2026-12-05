@@ -3766,9 +3766,14 @@ The installed arrest animation plays while the player stays down. A
 successful station placement clears wanted and confiscates carried weapons.
 An interrupted arrest or failed placement releases custody and preserves
 inventory. Host tests exercise officer availability, the timed transition
-and success and failure handling. Officer attacks, vehicle arrests, and
-physical and retail comparisons remain open.
+and success and failure handling. One-star foot patrols use the installed
+nightstick combo when the wanted player has no firearm or projectile weapon
+equipped. Each strike checks reach and cover at its animation marker.
+The last strike can knock down the player and lead into custody. Host
+regressions cover misses, one hit per marker and the handoff to arrest.
+Armed responses, vehicle arrests, and direct retail comparisons remain open.
 [Community police restart reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Restart.cpp)
+[Community foot pursuit reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskComplexPolicePursuit.cpp)
 
 Offline occupants now use the installed `ped/car_crawloutrhs` clip when the
 selected car exit requires a crawl. The player can request the exit, and a
