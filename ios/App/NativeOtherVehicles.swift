@@ -48,6 +48,7 @@ final class NativeOtherVehicles {
         case blast(velocity: SIMD3<Float>, yawRate: Double, centre: SIMD3<Float>, radius: Double,
                    visible: (SIMD3<Float>, Set<SwiftRapierWorld.ColliderID>) -> Bool)
         case collision(SwiftRapierWorld.BodyState)
+        case parkedPatrol
     }
     private final class Entry {
         let id:String,model:String
@@ -467,6 +468,11 @@ final class NativeOtherVehicles {
             pose = .init(position: V(state.position), rotation: NativeUnattendedVehicle.quaternion(state.rotation))
             linear = V(state.linearVelocity)
             angular = V(state.angularVelocity)
+            blast = nil
+        case .parkedPatrol:
+            pose = Self.pose(source)
+            linear = .zero
+            angular = .zero
             blast = nil
         }
         guard [pose.position.x, pose.position.y, pose.position.z, linear.x, linear.y, linear.z,

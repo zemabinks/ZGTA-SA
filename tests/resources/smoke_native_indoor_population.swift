@@ -352,7 +352,44 @@ import simd
         print("PASS deduplicated incidents, gradual evasion, and live two-star reinforcements at 15/30/60/120 Hz")
     }
 
+    static func patrolHandoff() throws {
+        let population = try NativeInstalledCivilianPopulation(graph: graph(segments: [22, 38]),
+            tables: tables(model: "fixture", police: 70), models: ["lapd1": 280, "fixture": 7],
+            pedestrianTypes: [280: "COP", 7: "CIVMALE"])
+        let focus = SIMD3<Double>(0, 0, 1000)
+        func step(_ time: Double, area: Int = 0) {
+            population.step(time: time, focus: focus, hour: 12, weekend: false, area: area, active: true,
+                ground: { $0 }, displaced: { feet, motion, _ in .init(feet: feet + motion) },
+                policeSuspect: focus, policeModelLoaded: { _ in true }, policeSight: { _, _ in true },
+                walkSpeed: { _ in 1.25 }, runSpeed: { _ in 3 }, lookDuration: { _ in 0 })
+        }
+        step(0)
+        let doorway = SIMD3<Double>(23, 1, 1000)
+        precondition(!population.canAdoptPatrolDriver(generation: 12, model: 280, feet: doorway, heading: -.pi / 2,
+            at: 0, ground: { _ in nil }), "A missing sidewalk cannot admit an officer")
+        precondition(population.adoptPatrolDriver(generation: 12, model: 7, feet: doorway, heading: -.pi / 2,
+            at: 0, ground: { $0 }) == nil, "A civilian cannot take the police handoff")
+        let before = population.walkers.count
+        precondition(population.canAdoptPatrolDriver(generation: 12, model: 280, feet: doorway, heading: -.pi / 2,
+            at: 0, ground: { $0 }) && population.walkers.count == before, "Preflight cannot create a pedestrian")
+        let id = population.adoptPatrolDriver(generation: 12, model: 280, feet: doorway, heading: -.pi / 2, at: 0, ground: { $0 })!
+        precondition(population.adoptPatrolDriver(generation: 12, model: 280, feet: doorway, heading: -.pi / 2,
+            at: 0, ground: { $0 }) == nil && population.activeDismountedPatrols == 1, "The same unit dismounted twice")
+        let joined = population.walkers.first { $0.id == id }!
+        precondition(joined.feet == doorway && joined.threat == nil && !joined.escapedVehicle,
+                     "Dismount snapped the officer to a path or gave the officer a fleeing task")
+        population.reportPlayerGunfire(focus, at: 0, loaded: { _ in true }, visible: { _, _ in true })
+        for frame in 1...120 { step(Double(frame) / 60) }
+        let pursuing = population.walkers.first { $0.id == id }!
+        precondition(simd_distance(pursuing.feet, focus) < simd_distance(doorway, focus) - 2,
+                     "A dismounted officer did not join the normal foot pursuit")
+        step(2.1, area: 18)
+        precondition(population.activeDismountedPatrols == 0, "Leaving the exterior kept the old scene's officer")
+        print("PASS one supported mounted-to-foot patrol handoff, pursuit and area retirement")
+    }
+
     static func main() throws {
+        try patrolHandoff()
         try policeResponse()
         try wantedEscalation()
         // Population.cpp at community reference353a8eee: interior eligibility,

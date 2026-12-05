@@ -1397,6 +1397,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         var lastUpdate: Double?
         var nextClearanceCheck = 0.0
         var exitSide: Int?
+        var exitingForPursuit = false
         var dead = false
 
         init(generation: UInt64, skin: Int, vehicleModel: String, leavesAfterBlast: Bool, policeTrafficID: UInt16?) {
@@ -1408,6 +1409,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
     }
     private var installedTrafficDrivers: [String: InstalledTrafficDriver] = [:]
+    private var nextPatrolStopCheck = 0.0
     var remoteVehicles: [RemoteVehicle] = [] {didSet{recordLocalShotRegisteredOwners();receiveRegisteredTrafficDrivers()}}
     var currentVehicleID: String?
     var objective: SIMD2<Float>?
@@ -1448,6 +1450,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private(set) var installedFleeingCiviliansEncoded = 0
     private(set) var isolatedCivilianHazards: [String] = []
     private(set) var isolatedPoliceDraws: [String] = []
+    private(set) var isolatedPoliceHandoff = ""
     private(set) var installedVehiclePedestrianImpactTrace = ""
     private(set) var installedLocalTrafficImpactTrace = ""
     var installedCivilianTrace: String {
@@ -2053,6 +2056,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedLocalTrafficImpactTrace = ""
         installedTrafficPopulation = nil
         installedTrafficDrivers.removeAll()
+        nextPatrolStopCheck = 0
+        isolatedPoliceHandoff = ""
         isolatedTrafficCollision = ""
         isolatedEscapedTrafficDriver = ""
     }
@@ -2170,7 +2175,33 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var installedRoadPursuit: NativeInstalledTrafficPopulation.Pursuit? {
         guard installedOffline, installedGameplayArea == 0, health > 0,
               let civilians = installedCivilianPopulation, let target = civilians.roadPursuitObservation else { return nil }
-        return .init(lastSeen: target, level: civilians.wantedLevel)
+        let current = SIMD3<Double>(position)
+        let onFoot = !driving && installedWalkGrounded && !swimming && !isClimbing && !personalFlight.on
+        let stoppedCar = driving && !isPassenger && vehicleKind == "car"
+            && groundVehicle.map { $0.active && !$0.lostInWater
+                && Double($0.speedMagnitude) <= NativeInstalledTrafficPopulation.dismountSpeed } == true
+            && (nativeVehicleTransform?.columns.2.z ?? 0) > 0.7
+        let stopNear = (onFoot || stoppedCar) && simd_distance_squared(current, target) < 3 * 3 ? target : nil
+        return .init(lastSeen: target, level: civilians.wantedLevel, stopNear: stopNear)
+    }
+
+    private func patrolCanExit(from point: SIMD3<Float>, speed: Double, stoppingNear target: SIMD3<Double>,
+                               excluding hull: Set<UInt64>) -> Bool {
+        !hull.isEmpty && NativeInstalledTrafficPopulation.isReadyToDismount(from: SIMD3<Double>(point),
+            speed: speed, near: target)
+            && hasClearShot(from: point + SIMD3(0, 0, 1.15), to: SIMD3<Float>(target) + SIMD3(0, 0, 1), excluding: hull)
+    }
+
+    private func registerStoppedPatrols() {
+        guard let stop = installedRoadPursuit?.stopNear, let body = ambientTrafficBodies,
+              installedPopulationSeconds >= nextPatrolStopCheck else { return }
+        nextPatrolStopCheck = installedPopulationSeconds + 0.2
+        for frame in presentedAmbientTraffic where frame.police && frame.health > 0 {
+            let hull = body.colliderIDs(id: frame.identity.id, generation: frame.generation)
+            guard patrolCanExit(from: SIMD3<Float>(frame.body.position), speed: frame.speed, stoppingNear: stop,
+                                excluding: hull) else { continue }
+            displaceInstalledTraffic(frame, transition: .parkedPatrol)
+        }
     }
 
     private func roadPoliceSeeing(_ suspect: SIMD3<Double>) -> SIMD3<Double>? {
@@ -3344,6 +3375,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             point = SwiftRapierWorld.rapierToGTA(state.position)
             angles = NativeUnattendedVehicle.euler(NativeUnattendedVehicle.quaternion(state.rotation))
             leavesAfterBlast = false
+        case .parkedPatrol:
+            point = SIMD3<Float>(frame.body.position)
+            angles = (frame.body.pitch, -frame.body.heading, 0)
+            leavesAfterBlast = false
         }
         let id = NativeInstalledTrafficPopulation.displacedVehiclePrefix + "\(generation)/\(UUID().uuidString)"
         guard let vehicle = RemoteVehicle(row: [id, car.source.modelName, frame.code,
@@ -3381,6 +3416,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             case .collision(let state):
                 isolatedTrafficCollision = String(format: "%@,%llu,%u,%.3f,%.3f", id, generation, frame.identity.model,
                     simd_length(state.linearVelocity), groundVehicle.otherVehicle(id).map { simd_length($0.velocity) } ?? -1)
+            case .parkedPatrol:
+                break
             }
         }
     }
@@ -7136,18 +7173,21 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             } else {
                 obstacles.append(SIMD3<Double>(position))
             }
-            if installedOffline, let population = installedCivilianPopulation {
-                pedestrians += population.walkers.compactMap { walker in
+            let civilians = installedOffline ? installedCivilianPopulation : nil
+            if let civilians {
+                pedestrians += civilians.walkers.compactMap { walker in
                     guard walker.health > 0, !walker.isDown,
                           let model = pedModels[String(walker.model)], installedActors[model] != nil else { return nil }
                     return walker.feet
                 }
             }
+            let respondingUnits = installedTrafficDrivers.values.lazy.filter { $0.police && !$0.dead }.count
+                + (civilians?.activeDismountedPatrols ?? 0)
             presentedAmbientTraffic = population.advance(at: installedOffline ? installedPopulationSeconds : time,
                 near: SIMD3<Double>(position),
                 hour: Double(gameHour), weekend: gameWeekend, active: active, obstacles: obstacles,
                 pedestrians: pedestrians, pursuit: installedRoadPursuit,
-                displacedPolice: installedTrafficDrivers.values.lazy.filter { $0.police && !$0.dead && $0.exitSide == nil }.count,
+                otherPatrols: respondingUnits,
                 policeReady: { model, skin in
                     riderDefinitions?.models[String(model)] != nil && installedCivilianModelLoaded(skin)
                 }, length: { model in
@@ -7163,6 +7203,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 })
             synchronizeAmbientTrafficContacts(active: active)
             if installedOffline {
+                registerStoppedPatrols()
                 trafficOccupantSeats = presentedAmbientTraffic.compactMap { frame in
                     frame.driverSkin.map { skin in
                         NativeTrafficOccupants.Seat(id: frame.identity.id, generation: frame.generation, model: frame.identity.model,
@@ -7236,15 +7277,34 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             func supported(_ feet: SIMD3<Float>) -> SIMD3<Float>? {
                 section.support(near: feet, above: 0.25, below: 0.4, excluding: excluded)
             }
+            func ground(_ point: SIMD3<Double>) -> SIMD3<Double>? {
+                section.support(near: SIMD3<Float>(point), above: 1, below: 1.5, excluding: excluded).map { SIMD3<Double>($0) }
+            }
             if playback.inside, hull.health <= 0 { driver.dead = true }
-            let leaving = driver.leavesAfterBlast ? hull.health < 1000 : hull.burning == true
-            if playback.inside, !driver.dead, leaving, simd_length(car.velocity) < 3,
-               now >= driver.nextClearanceCheck {
+            if playback.inside, !driver.dead, now >= driver.nextClearanceCheck {
                 driver.nextClearanceCheck = now + 0.2
-                if case .ready(let exit?) = resolveVehicleExit(wanted: nil, requireClearance: true, traffic: traffic),
+                let speed = Double(simd_length(car.velocity))
+                let escapingDamage = (driver.leavesAfterBlast ? hull.health < 1000 : hull.burning == true) && speed < 3
+                let bodyColliders = groundVehicle.shotVehicleColliders(id: id)
+                let patrolExit: Bool
+                if driver.police, !escapingDamage, let stop = installedRoadPursuit?.stopNear, car.transform.columns.2.z > 0.7,
+                   hull.burning != true, (groundVehicle.others.offlineDriverDiagnostics(id: id)?.wheels ?? 0) >= 3 {
+                    patrolExit = patrolCanExit(from: hull.position, speed: speed, stoppingNear: stop, excluding: bodyColliders)
+                } else {
+                    patrolExit = false
+                }
+                if escapingDamage || patrolExit,
+                   case .ready(let exit?) = resolveVehicleExit(wanted: nil, requireClearance: true, traffic: traffic),
                    let landing = supported(exit) {
                     let local = car.transform.inverse * SIMD4(landing, 1)
                     let side = local.x < 0 ? -1 : 1
+                    if patrolExit {
+                        guard let door = playback.driverArrestAccess(model: car.transform), side == door.side,
+                              crawlExitPathClear(from: door.feet, to: landing, excluding: bodyColliders),
+                              civilians.canAdoptPatrolDriver(generation: driver.generation, model: driver.skin,
+                                  feet: SIMD3<Double>(landing), heading: Double(car.vehicle.heading), at: now,
+                                  ground: ground) else { continue }
+                    }
                     if playback.needsGroundedCrawl(vehicle: car.transform, side: side) {
                         guard let crawlLanding = supportedCrawlLanding(landing) else { continue }
                         let hull = groundVehicle.shotVehicleColliders(id: id)
@@ -7254,8 +7314,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         guard started else { continue }
                     } else {
                         playback.leave(side: side, leaveOpen: true)
+                        if patrolExit && playback.state != .leaving {
+                            playback.sit()
+                            continue
+                        }
                     }
                     driver.exitSide = side
+                    driver.exitingForPursuit = patrolExit
                     groundVehicle.others.releaseOfflineDriver(id: id)
                 }
             }
@@ -7276,6 +7341,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             driver.presented = (name, pose, riderModel, frame)
             guard frame.state == .stood, let side = driver.exitSide, now >= driver.nextClearanceCheck else { continue }
             driver.nextClearanceCheck = now + 0.2
+            if driver.exitingForPursuit && simd_length(car.velocity) > 2 { continue }
             let landed = actor.riderFeet(pose: pose, model: riderModel, origin: Float(definition.origin))
             let feet: SIMD3<Float>
             if let crawlLanding = playback.crawlLanding {
@@ -7288,14 +7354,23 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 feet = ground
             }
             let heading = landed?.heading ?? car.vehicle.heading + Float(side) * .pi / 2
-            guard let civilianID = civilians.adoptEscapedDriver(model: driver.skin, feet: SIMD3<Double>(feet), heading: Double(heading),
-                danger: SIMD3<Double>(hull.position), at: now, ground: { point in
-                    section.support(near: SIMD3<Float>(point), above: 1, below: 1.5, excluding: excluded).map { SIMD3<Double>($0) }
-                }) else { continue }
+            let pedestrianID: UInt64?
+            if driver.exitingForPursuit {
+                let local = car.transform.inverse * SIMD4(feet, 1)
+                guard local.x * Float(side) > 0 else { continue }
+                pedestrianID = civilians.adoptPatrolDriver(generation: driver.generation, model: driver.skin,
+                    feet: SIMD3<Double>(feet), heading: Double(heading), at: now, ground: ground)
+            } else {
+                pedestrianID = civilians.adoptEscapedDriver(model: driver.skin, feet: SIMD3<Double>(feet),
+                    heading: Double(heading), danger: SIMD3<Double>(hull.position), at: now, ground: ground)
+            }
+            guard let pedestrianID else { continue }
             installedTrafficDrivers[id] = nil
             if recordIsolatedDrawing {
-                isolatedEscapedTrafficDriver = String(format: "%llu,%d,%llu,%.3f,%.3f,%.3f",
-                    driver.generation, driver.skin, civilianID, feet.x, feet.y, feet.z)
+                let receipt = String(format: "%llu,%d,%llu,%.3f,%.3f,%.3f",
+                    driver.generation, driver.skin, pedestrianID, feet.x, feet.y, feet.z)
+                if driver.exitingForPursuit { isolatedPoliceHandoff = receipt }
+                else { isolatedEscapedTrafficDriver = receipt }
             }
         }
     }

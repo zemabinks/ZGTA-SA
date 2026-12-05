@@ -3765,6 +3765,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                         renderer.view.accessibilityValue? += " civilianHazards=\(renderer.isolatedCivilianHazards.joined(separator: "|"))"
                     }
                     renderer.view.accessibilityValue? += " offlineWanted=\(renderer.offlineWantedLevel) policeDraws=\(renderer.isolatedPoliceDraws.joined(separator: "|"))"
+                    if !renderer.isolatedPoliceHandoff.isEmpty {
+                        renderer.view.accessibilityValue? += " policeHandoff=\(renderer.isolatedPoliceHandoff)"
+                    }
                     renderer.view.accessibilityValue? += " offlineCustody=\(offlineDeathRecovery.arrestPending)"
                     if let target = renderer.isolatedOfflineVehicleArrestTarget {
                         renderer.view.accessibilityValue? += " offlineVehicleArrestTarget=\(target) offlineVehicleArrestGate=\(renderer.isolatedOfflineVehicleArrestGate)"

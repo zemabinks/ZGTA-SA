@@ -207,6 +207,7 @@ final class NativeInstalledCivilianPopulation {
         var hasSidearmVisible: Bool { sidearmAction != nil }
         var threat: Threat?
         var escapedVehicle = false
+        var roadPatrolGeneration: UInt64?
         var diedAt: Double?
         fileprivate let exposure = NativeOriginalWorldEffects()
         var burning: Bool { health > 0 && exposure.burning }
@@ -398,6 +399,9 @@ final class NativeInstalledCivilianPopulation {
     private var wanted = NativeOfflineWanted()
     var wantedLevel: Int { wanted.level }
     var roadPursuitObservation: SIMD3<Double>? { wantedLevel >= 2 ? lastKnownSuspect : nil }
+    var activeDismountedPatrols: Int {
+        walkers.lazy.filter { $0.roadPatrolGeneration != nil && $0.health > 0 }.count
+    }
     private(set) var arrestingOfficer: UInt64?
     private static let arrestClip = "ped/arrestgun"
     private var arrestActionClip: String?
@@ -732,8 +736,40 @@ final class NativeInstalledCivilianPopulation {
     /// street actors. Route projection never replaces the chosen exit feet.
     func adoptEscapedDriver(model: Int, feet: SIMD3<Double>, heading: Double, danger: SIMD3<Double>,
                             at time: Double, ground: (SIMD3<Double>) -> SIMD3<Double>?) -> UInt64? {
+        guard [danger.x, danger.y, danger.z].allSatisfy(\.isFinite),
+              var walker = driverOnFoot(model: model, feet: feet, heading: heading, at: time, ground: ground) else { return nil }
+        walker.escapedVehicle = true
+        walker.threat = Threat(origin: danger, expires: time + 5)
+        turnAway(&walker, from: danger)
+        return addTransferredDriver(walker)
+    }
+
+    func adoptPatrolDriver(generation: UInt64, model: Int, feet: SIMD3<Double>, heading: Double,
+                           at time: Double, ground: (SIMD3<Double>) -> SIMD3<Double>?) -> UInt64? {
+        guard let walker = patrolDriverOnFoot(generation: generation, model: model, feet: feet, heading: heading,
+                                               at: time, ground: ground) else { return nil }
+        return addTransferredDriver(walker)
+    }
+
+    func canAdoptPatrolDriver(generation: UInt64, model: Int, feet: SIMD3<Double>, heading: Double,
+                              at time: Double, ground: (SIMD3<Double>) -> SIMD3<Double>?) -> Bool {
+        patrolDriverOnFoot(generation: generation, model: model, feet: feet, heading: heading,
+                           at: time, ground: ground) != nil
+    }
+
+    private func patrolDriverOnFoot(generation: UInt64, model: Int, feet: SIMD3<Double>, heading: Double,
+                                    at time: Double, ground: (SIMD3<Double>) -> SIMD3<Double>?) -> Walker? {
+        guard generation != 0, pedestrianTypes[model]?.lowercased() == "cop",
+              !walkers.contains(where: { $0.roadPatrolGeneration == generation }),
+              var walker = driverOnFoot(model: model, feet: feet, heading: heading, at: time, ground: ground) else { return nil }
+        walker.roadPatrolGeneration = generation
+        return walker
+    }
+
+    private func driverOnFoot(model: Int, feet: SIMD3<Double>, heading: Double, at time: Double,
+                              ground: (SIMD3<Double>) -> SIMD3<Double>?) -> Walker? {
         guard activeArea == 0, time.isFinite, timestamp.map({ time >= $0 }) ?? true,
-              [feet.x, feet.y, feet.z, heading, danger.x, danger.y, danger.z].allSatisfy(\.isFinite) else { return nil }
+              [feet.x, feet.y, feet.z, heading].allSatisfy(\.isFinite) else { return nil }
         let candidates = graph.pedestrianLinks(near: feet, minimumRange: 0, maximumRange: 28)
         let nearest = candidates.compactMap { link -> (Walker, Double)? in
             var walker = Walker(id: nextID &+ 1, model: model, feet: feet, heading: heading, link: link, travelled: 0)
@@ -743,11 +779,12 @@ final class NativeInstalledCivilianPopulation {
             return (walker, Self.distanceSquared(projection.point, feet))
         }.min { $0.1 < $1.1 }
         guard var walker = nearest?.0 else { return nil }
-        nextID = walker.id
         walker.displacedFromRoute = true
-        walker.escapedVehicle = true
-        walker.threat = Threat(origin: danger, expires: time + 5)
-        turnAway(&walker, from: danger)
+        return walker
+    }
+
+    private func addTransferredDriver(_ walker: Walker) -> UInt64 {
+        nextID = walker.id
         walkers.append(walker)
         return walker.id
     }

@@ -129,7 +129,26 @@ final class NativeInstalledTrafficPopulation {
     struct Pursuit {
         let lastSeen: SIMD3<Double>
         let level: Int
+        var stopNear: SIMD3<Double>?
         var vehicleLimit: Int { level < 2 ? 0 : level == 2 ? 1 : 2 }
+    }
+    static let dismountRange = 14.0
+    static let dismountSpeed = 0.6
+
+    static func pursuitStopClearance(from origin: SIMD3<Double>, along forward: SIMD2<Double>,
+                                    near stop: SIMD3<Double>?) -> Double? {
+        guard let stop else { return nil }
+        let offset = stop - origin
+        let along = offset.x * forward.x + offset.y * forward.y
+        let cross = offset.x * forward.y - offset.y * forward.x
+        guard along >= 0, abs(cross) < 4.5, abs(offset.z) < 2.5 else { return nil }
+        return max(0, along - 9)
+    }
+
+    static func isReadyToDismount(from origin: SIMD3<Double>, speed: Double, near stop: SIMD3<Double>?) -> Bool {
+        guard let stop else { return false }
+        return abs(speed) <= dismountSpeed && abs(origin.z - stop.z) < 2.5
+            && simd_distance_squared(origin, stop) <= dismountRange * dismountRange
     }
 
     struct Car {
@@ -221,7 +240,7 @@ final class NativeInstalledTrafficPopulation {
 
     func advance(at time: Double, near viewer: SIMD3<Double>, hour: Double, weekend: Bool,
                  active: Bool, obstacles: [SIMD3<Double>], pedestrians: [SIMD3<Double>],
-                 pursuit: Pursuit? = nil, displacedPolice: Int = 0,
+                 pursuit: Pursuit? = nil, otherPatrols: Int = 0,
                  policeReady: (UInt16, Int) -> Bool = { _, _ in true }, length: (UInt16) -> Double?,
                  ground: (SIMD3<Double>) -> SIMD3<Double>?,
                  ray: @escaping NativeAmbientTrafficPresentation.DownRay) -> [NativeAmbientTrafficScene.Frame] {
@@ -239,7 +258,7 @@ final class NativeInstalledTrafficPopulation {
         }
         if let pursuit, time >= nextDispatch {
             nextDispatch = time + 2.5
-            if cars.lazy.filter(\.police).count + displacedPolice < pursuit.vehicleLimit {
+            if cars.lazy.filter(\.police).count + otherPatrols < pursuit.vehicleLimit {
                 admitPolice(near: viewer, lastSeen: pursuit.lastSeen, occupied: obstacles + pedestrians, ground: ground)
             }
         }
@@ -263,6 +282,9 @@ final class NativeInstalledTrafficPopulation {
             if let redDistance { available = min(available, redDistance) }
             let nearby = obstacles + traffic.filter { $0.0 != car.id }.map(\.1)
             available = min(available, Self.clearance(aheadOf: car.position, along: forward, points: nearby, gap: length))
+            if car.police, let stop = Self.pursuitStopClearance(from: car.position, along: forward, near: pursuit?.stopNear) {
+                available = min(available, stop)
+            }
             let pedestrianClearance = Self.clearance(aheadOf: car.position, along: forward,
                                                      points: pedestrians, gap: length * 0.5 + 0.85)
             let limit = Self.roadLimit(highway: car.link.highway, pursuing: suspect != nil)
@@ -424,6 +446,9 @@ final class NativeInstalledTrafficPopulation {
         let stop = link.distanceToRedLight(at: time, travelled: travelled, vehicleLength: length)
             ?? next?.distanceToRedLight(at: time, travelled: 0, vehicleLength: length).map { remaining + $0 }
         if let stop { available = min(available, stop) }
+        if route.police, let stop = Self.pursuitStopClearance(from: position, along: forward, near: pursuit?.stopNear) {
+            available = min(available, stop)
+        }
         let limit = Self.roadLimit(highway: link.highway, pursuing: suspect != nil) * max(0.32, cos(headingError))
         let wanted = Self.targetSpeed(limit: limit, clearance: min(available, clearance(forward, length)))
         guard wanted > 0.08 else { return hold }

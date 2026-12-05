@@ -342,6 +342,40 @@ do {
 }
 print("PASS offline pedal handoff with retained damage, same Rapier body, and driver release: \(checks) total")
 
+do {
+ let app = try instance("420")
+ let vehicle = app.groundVehicle!, world = vehicle.world
+ let point = SIMD3<Float>(25, 10, 0)
+ let roadBody = world.addBody(kind: .kinematicPosition, position: SwiftRapierWorld.gtaToRapier(point))!
+ let roadHull = world.addBox(halfExtents: SIMD3(1, 0.4, 2), body: roadBody)!
+ let source = NativeOtherVehicles.Pose(id: "offline-parked-patrol", code: "420.0.0.0.", position: point, heading: 0,
+                                       pitch: 0, roll: 0, health: 923, offlineDamage: true)
+ func park(release: Bool) -> Bool {
+     vehicle.others.displaceOfflineTraffic(source, wheelPhase: 1.4, colliders: [roadHull], transition: .parkedPatrol,
+                                            roadDriver: { _, _, _, _ in nil }) {
+         release && world.removeBody(roadBody)
+     }
+ }
+ check(!park(release: false) && vehicle.others.bodyID(source.id) == nil && world.bodyState(roadBody) != nil,
+       "A failed stopped-patrol handoff removed the compact vehicle or published a replacement")
+ check(park(release: true) && world.bodyState(roadBody) == nil, "The stopped patrol did not have a single physics owner")
+ let replacement = vehicle.others.bodyID(source.id)!
+ let frame = world.bodyState(replacement)!
+ check(frame.linearVelocity == .zero && frame.angularVelocity == .zero && vehicle.otherVehicle(source.id)?.health == 923,
+       "Voluntary stopping changed velocity or damage during the transfer")
+ for _ in 0..<90 { world.step() }
+ guard let seat = app.riderDefinitions?.models["420"]?.seats.first, let anchor = seat.position,
+       case .ready(let feet?) = app.resolveTraffic(id: source.id, model: "420", seat: SIMD3<Double>(anchor), side: seat.side) else {
+     throw NSError(domain: "A stopped patrol could not resolve a supported driver exit", code: 1)
+ }
+ vehicle.others.releaseOfflineDriver(id: source.id)
+ world.step()
+ check(abs(feet.z - point.z) < 0.001 && vehicle.others.bodyID(source.id) == replacement
+       && vehicle.others.offlineDriverDiagnostics(id: source.id)?.attached == false,
+       "The driver exit removed the chassis, kept its controls or lost the floor")
+}
+print("PASS stationary patrol transfer, supported door exit and one parked Rapier body: \(checks) total")
+
 // A settled rollover must retain its inverted damage clock while its driver
 // waits. When the car catches fire it still needs valid ground beside the hull.
 do {

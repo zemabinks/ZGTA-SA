@@ -113,7 +113,7 @@ import simd
             func tick(_ time: Double, pursuit: Drivers.Pursuit? = dispatch, ready: Bool = true,
                       displaced: Int = 0, obstacles: [SIMD3<Double>] = []) -> [NativeAmbientTrafficScene.Frame] {
                 population.advance(at: time, near: viewer, hour: 12, weekend: false, active: true,
-                    obstacles: obstacles, pedestrians: [], pursuit: pursuit, displacedPolice: displaced,
+                    obstacles: obstacles, pedestrians: [], pursuit: pursuit, otherPatrols: displaced,
                     policeReady: { _, _ in ready }, length: { _ in 4 },
                     ground: { $0 }, ray: { origin, _ in origin.z })
             }
@@ -123,8 +123,10 @@ import simd
             try check(tick(5.3, ready: false).isEmpty && population.cars.count == 1,
                       "A dispatched car must wait for both installed meshes before appearing")
             var north: NativeAmbientTrafficScene.Frame?
+            var elapsed = 5.3
             for frame in 1...(13 * hz) {
-                let result = tick(5.3 + Double(frame) / Double(hz), obstacles: [suspect])
+                elapsed = 5.3 + Double(frame) / Double(hz)
+                let result = tick(elapsed, obstacles: [suspect])
                 if let unit = result.first, unit.body.position.y > 112 {
                     north = unit
                     break
@@ -134,13 +136,33 @@ import simd
             try check(unit.police && unit.identity.model == 596 && unit.driverSkin == 280,
                       "Road pursuit lost its regional vehicle and driver pairing")
             try check(unit.flags & 2 != 0, "An active pursuit must request the installed siren")
-            let cleared = tick(20, pursuit: nil).first
-            try check(cleared?.identity.id == unit.identity.id && cleared?.flags == 0,
-                      "Ending the dispatch must switch off the same car's siren")
             try check(population.cars.count == 1 && population.collisionRoute(id: unit.identity.id, generation: unit.generation)?.police == true,
                       "The street unit and physics handoff must share its one pursuit role")
             try check(population.collisionRoute(id: unit.identity.id, generation: unit.generation + 1) == nil,
                       "A stale traffic frame cannot acquire the pursuit")
+            var stopping = dispatch
+            stopping.stopNear = suspect
+            var stopped: NativeAmbientTrafficScene.Frame?
+            for frame in 1...(8 * hz) {
+                let result = tick(elapsed + Double(frame) / Double(hz), pursuit: stopping)
+                if let car = result.first, Drivers.isReadyToDismount(from: car.body.position, speed: car.speed, near: suspect) {
+                    stopped = car
+                    elapsed += Double(frame) / Double(hz)
+                    break
+                }
+            }
+            guard let stopped else { throw NSError(domain: "Police failed to stop at the sighted pursuit target", code: hz) }
+            try check(stopped.identity.id == unit.identity.id && (8.5...10).contains(simd_distance(stopped.body.position, suspect)),
+                      "The same cruiser must stop with room for its officer and the target")
+            try check(!Drivers.isReadyToDismount(from: stopped.body.position, speed: 5, near: suspect)
+                      && !Drivers.isReadyToDismount(from: stopped.body.position, speed: 0, near: nil)
+                      && Drivers.pursuitStopClearance(from: stopped.body.position, along: .init(1, 0), near: suspect + .init(0, 0, 5)) == nil,
+                      "An active driver cannot leave a moving car or respond across floors")
+            let cleared = tick(elapsed + 0.05, pursuit: nil).first
+            try check(cleared?.identity.id == unit.identity.id && cleared?.flags == 0,
+                      "Ending the dispatch before the officer exits must release the stationary command and siren")
+            try check((cleared?.speed ?? 0) > stopped.speed,
+                      "The police unit failed to resume its road assignment after the target left")
         }
     }
 

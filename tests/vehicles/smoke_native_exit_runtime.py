@@ -39,6 +39,7 @@ def main():
  var onReloadTaskCancelled:(()->Void)?
  var actionTimeRemaining:Float=0,manualAnimation=false,footReloadRequested=false,footReloadWasActive=false
  var riderDefinitions:NativeRiderDefinitions?
+ func cancelOfflineVehicleCapture(){}
  struct LegacyCameraCollision {var cameraExcludedColliderIDs=Set<UInt64>();func metadata(collider:UInt64)->Int?{nil}}
  var passiveCameraTrace:NativePassiveCameraTrace?,passiveCameraRay:NativePassiveCameraTrace.Ray?
  var legacyCollisionWorld:LegacyCameraCollision?
