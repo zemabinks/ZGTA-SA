@@ -55,6 +55,7 @@ final class Harness {
     var presentedRemotePlayers:[RemotePlayer]{get{remotePlayers}set{remotePlayers=newValue}}
     var remoteVehicles:[RemoteVehicle]=[]{didSet{recordLocalShotRegisteredOwners()}}
     var presentedAmbientTraffic:[NativeAmbientTrafficScene.Frame]=[]
+    var installedOffline = false
     var skeletalActors:[String:NativeSkeletalActor]=[:],pedModels=["7":"ped"]
     var localShotMeshes:[String:NativeLocalShotMesh]=[:],vehicleRigs:[String:NativeVehicleRig]=[:]
     var vehicleRigMeshes:[String:Int]=[:],remoteRiderPlayback:[String:(String,Playback)]=[:]
@@ -227,6 +228,16 @@ final class Harness {
         h=base(traffic:true);h.trafficRiderRetention.thrown=true;check(occupantCount(h)==0,"Detached traffic crew supplied old seated body")
         h=base(traffic:true);h.trafficOccupantSeats[0].skin=8;check(occupantCount(h)==0,"Traffic crew replacement reused old skin")
         h=base(traffic:true);h.presentedAmbientTraffic=[];check(h.currentLocalShotVehicleFrames().isEmpty,"Missing admitted compact presentation reused body")
+        h=base(traffic:true)
+        h.installedOffline = true
+        h.ambientTraffic.traffic.actors.removeAll()
+        frames=h.currentLocalShotVehicleFrames()
+        check(frames.count == 1, "Offline traffic required a hosted actor to admit its hull")
+        check(h.localVehicleShotHits(ray(0),frames:frames).first?.target.offlineVehicle == .traffic(id:3,generation:42),
+              "The offline hull lost the identity of its living traffic generation")
+        let previous = h.presentedAmbientTraffic[0]
+        h.presentedAmbientTraffic = [.init(identity: previous.identity, generation: 43, code: previous.code, body: previous.body)]
+        check(h.currentLocalShotVehicleFrames().isEmpty, "The offline hull survived an identity replacement")
         h=base();h.source="source-B";check(h.currentLocalShotVehicleFrames().isEmpty,"Changed resource source retained frame")
         print("PASS \(checks) actual owner/current-body/triangle/tyre/lifetime checks; authored snapshot and identity boundaries, no App/retail claim")
     }
