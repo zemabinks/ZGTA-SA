@@ -492,7 +492,7 @@ final class NativeInstalledCivilianPopulation {
         guard let index = walkers.indices.filter({ index in
             let walker = walkers[index], offset = access - walker.feet
             return pursuingOfficers.contains(walker.id) && walker.health > 0 && !walker.burning && walker.slide == nil &&
-                walker.reaction == nil && simd_length_squared(offset) <= 1.5 * 1.5 && abs(offset.z) <= 0.6 &&
+                walker.reaction == nil && simd_length_squared(offset) <= 0.75 * 0.75 && abs(offset.z) <= 0.6 &&
                 simd_distance_squared(walker.feet, landing) <= 9 &&
                 (simd_length_squared(offset) < 0.001 ||
                  visible(SIMD3<Float>(walker.feet) + SIMD3(0, 0, 1), SIMD3<Float>(access) + SIMD3(0, 0, 1)))
@@ -959,8 +959,9 @@ final class NativeInstalledCivilianPopulation {
             if pursuingOfficers.contains(walker.id),
                let target = lastKnownSuspect, abs(target.z - walker.feet.z) <= 4, let displaced {
                 let run = runSpeed(walker.model).flatMap { (0.2...8).contains($0) ? $0 : nil }
+                let atVehicleDoor = policeVehicleDoor.map { Self.distanceSquared($0, target) < 0.01 } ?? false
                 pursue(&walker, target: target, at: time, elapsed: elapsed, pace: run ?? pace, running: run != nil,
-                        turningRate: turn, ground: ground, move: displaced)
+                        stopDistance: atVehicleDoor ? 0.35 : 1.4, turningRate: turn, ground: ground, move: displaced)
                 continue
             }
             walker.pursuitRoute = nil
@@ -1012,13 +1013,13 @@ final class NativeInstalledCivilianPopulation {
     }
 
     private func pursue(_ walker: inout Walker, target: SIMD3<Double>, at time: Double, elapsed: Double,
-                         pace: Double, running: Bool, turningRate: Double,
+                         pace: Double, running: Bool, stopDistance: Double, turningRate: Double,
                          ground: (SIMD3<Double>) -> SIMD3<Double>?, move: Displacement) {
         if let route = walker.pursuitRoute, Self.distanceSquared(route.target, target) > 4 {
             walker.pursuitRoute = nil
         }
         let waypoint = walker.pursuitRoute?.points.first
-        switch walker.followSuspect(at: waypoint ?? target, stop: waypoint == nil ? 1.4 : 0.18,
+        switch walker.followSuspect(at: waypoint ?? target, stop: waypoint == nil ? stopDistance : 0.18,
                                     elapsed: elapsed, pace: pace, running: running, turningRate: turningRate, move: move) {
         case .moving:
             break

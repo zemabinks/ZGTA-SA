@@ -2163,6 +2163,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     private var offlineVehicleCapture: OfflineVehicleCapture?
     var offlineVehicleCapturePending: Bool { offlineVehicleCapture != nil }
+    private(set) var isolatedOfflineVehicleArrestGate = ""
     var isolatedOfflineVehicleArrestTarget: String? {
         guard let access = offlineVehicleArrestAccess else { return nil }
         return String(format: "%d,%.3f,%.3f,%.3f", access.side, access.feet.x, access.feet.y, access.feet.z)
@@ -2179,6 +2180,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private func officerAnimationDuration(_ model: Int, _ clip: String) -> Double? {
         guard let name = pedModels[String(model)] else { return nil }
         return installedActors[name]?.source.library.duration(of: clip)
+    }
+
+    private func recordVehicleArrestGate(_ state: String) {
+        if recordIsolatedDrawing { isolatedOfflineVehicleArrestGate = state }
     }
 
     func advanceOfflineVehicleCapture(onStart: () -> Void, onReady: @escaping () -> Void) {
@@ -2216,7 +2221,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
               let transform = nativeVehicleTransform, let definition = riderDefinitions?.models[activeVehicleModel],
               let seat = definition.seats.first, let group = definition.group, let library = skeletalLibrary,
               let station = installedSection?.policeStationForFreeRoam(near: position),
-              installedExteriorCollision?.containsMappedPosition(station.position) == true else { return }
+              installedExteriorCollision?.containsMappedPosition(station.position) == true else {
+            recordVehicleArrestGate("vehicle-or-station")
+            return
+        }
         let (access, side) = approach
         let clipIndex = side < 0 ? 0 : 1
         func clip(_ paths: [String]) -> String? {
@@ -2227,26 +2235,44 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         guard let pull = clip(group.pullOut),
               let ejection = NativeRiderDefinitions.DriverEjection(definition: definition, side: side, doorOpen: open,
                     duration: library.duration(of:), root: library.rootPosition(_:at:)),
-              let sample = ejection.sample(at: ejection.opening + ejection.length) else { return }
+              let sample = ejection.sample(at: ejection.opening + ejection.length) else {
+            recordVehicleArrestGate("driver-clip")
+            return
+        }
         let end = sample.anchor + SIMD3<Float>(library.rootPosition(ejection.clip, at: sample.time))
         let projected = transform * SIMD4(end, 1)
         let target = SIMD3(projected.x, projected.y, projected.z)
-        guard case .ready(let feet?) = resolveVehicleExit(wanted: target, requireClearance: true, side: side),
-              let grounded = supportedCrawlLanding(feet) else { return }
+        guard case .ready(let feet?) = resolveVehicleExit(wanted: target, requireClearance: true, side: side) else {
+            recordVehicleArrestGate("exit-clearance")
+            return
+        }
+        guard let grounded = supportedCrawlLanding(feet) else {
+            recordVehicleArrestGate("exit-support")
+            return
+        }
         let local = transform.inverse * SIMD4(grounded, 1)
         guard local.x * Float(side) > 0, simd_distance(grounded, access) <= 2.5,
-              crawlExitPathClear(from: access, to: grounded, excluding: groundVehicle?.chassisColliders ?? [])
-        else { return }
+              crawlExitPathClear(from: access, to: grounded, excluding: groundVehicle?.chassisColliders ?? []) else {
+            recordVehicleArrestGate("exit-route")
+            return
+        }
         let initialClip = ejection.opening == 0 ? pull : clip(group.open)
-        guard let initialClip,
-              civilians.beginVehicleCapture(near: SIMD3<Double>(access), facing: SIMD3<Double>(position),
+        guard let initialClip else {
+            recordVehicleArrestGate("officer-door-clip")
+            return
+        }
+        guard civilians.beginVehicleCapture(near: SIMD3<Double>(access), facing: SIMD3<Double>(position),
                     landing: SIMD3<Double>(grounded), at: installedPopulationSeconds,
                     clip: initialClip, pullClip: pull, clipDuration: officerAnimationDuration,
-                    visible: hasClearShot) else { return }
+                    visible: hasClearShot) else {
+            recordVehicleArrestGate("officer-approach-or-clip")
+            return
+        }
         if let frame = ownRiderPlayback?.simulationFrame(in: .inside) { captureInstalledExitPose(frame) }
         ownRiderSide = side
         offlineVehicleCapture = .init(vehicle: id, startPosition: position, startedAt: installedPopulationSeconds,
             ejection: ejection, pullClip: pull, landing: SIMD3(Double(local.x), Double(local.y), ejection.ground))
+        recordVehicleArrestGate("capture")
         onStart()
     }
 
