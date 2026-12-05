@@ -3769,10 +3769,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                                 throttle: forward, health: renderer.vehicleHealth, delta: delta,
                                 snapshot:renderer.nativeVehicleAudioSnapshot,hull:renderer.takeVehicleHullAudio(),ear:renderer.audioEar,
                                 engineRunning:renderer.vehicleEngineRunning)
-            audio.horn(model:currentVehicle.flatMap {Int($0.code.split(separator:".").first ?? "")},active:renderer.vehicleHorn,
+            audio.horn(model:currentVehicle.flatMap {Int($0.code.split(separator:".").first ?? "")},
+                       active:renderer.vehicleHorn && (renderer.vehicleSiren || hornVehicle?.legacyAlarm != true),
                        siren:renderer.vehicleSiren,sirenInstalled:hornVehicle?.legacySirenInstalled == true)
             audio.updateRemoteVehicles(network.orderedPlayers,traffic:renderer.trafficVehicleAudioSources,ear:renderer.audioEar,forward:renderer.audioForward,
                                        top:{renderer.remoteVehicleAudioTop($0)})
+            audio.updateVehicleAlarms(network.orderedVehicles,ear:renderer.audioEar)
             audio.updateSwimmers(renderer.audibleSwimmers(at: ProcessInfo.processInfo.systemUptime), delta: Double(delta))
             audio.updateContacts(delta:Double(delta))
             audio.updateFlightPacks(renderer.flightAudioVoices,delta:Double(delta))

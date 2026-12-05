@@ -123,6 +123,30 @@ final class SupportRuntime {
    _ = app.tick(displacement:SIMD3(0.08,0,0),jump:6.07)
    check(app.footWireSupport==nil && character.state.rising>0,"Jump away from model \(model) kept its attachment")
   }
+  for rate in [15,30,60,120] {
+   let app=try SupportRuntime(root),ground=app.groundVehicle!,character=app.character!
+   app.remotePlayers=[.init(id:"driver",vehicleID:"banshee")]
+   app.sync("banshee",model:"429")
+   let floor=ground.world.addBox(halfExtents:SIMD3(30,0.1,30),position:SIMD3(0,2.9,0))!
+   ground.world.setColliderGroups(floor,collision:131071,solver:0xffffffff)
+   precondition(ground.world.step())
+   character.reset(feet:SIMD3(1.62,0,3.015),grounded:true)
+   let delta=1/Double(rate)
+   for frame in 0..<rate {
+    _ = app.tick(delta,displacement:Double(frame)*delta<17.0/60 ? SIMD3(Float(-3.6*delta),0,0):.zero,
+                 jump:frame==0 ? 6.07:0)
+    if app.footWireSupport != nil{break}
+   }
+   check(app.footWireSupport?.id=="banshee","Street jump missed Banshee at \(rate) Hz")
+   for _ in 0..<rate*2 {
+    _ = app.tick(delta,displacement:SIMD3(Float(3.6*delta),0,0))
+    if app.footWireSupport==nil{break}
+   }
+   check(app.footWireSupport==nil,"Walking off Banshee retained support at \(rate) Hz")
+   for _ in 0..<rate*2 { _ = app.tick(delta) }
+   check(character.state.grounded && character.state.feet.z<3.1 && app.footWireSupport==nil,
+         "Walk-off failed to settle on the road at \(rate) Hz: \(character.state.feet)")
+  }
   for rate in [20,30,60,90,120] {
    let app=try SupportRuntime(root),ground=app.groundVehicle!,character=app.character!,scene=app.supportScene!,support=app.movingSupport!
    app.remotePlayers=[.init(id:"driver",vehicleID:"truck",velocity:SIMD3(1,0,0))]

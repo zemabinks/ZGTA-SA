@@ -11513,9 +11513,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
         }
         if let id=context.heldDoorID, let vehicle=remoteVehicles.first(where: { $0.id == id }),
-           vehicle.legacyLights != nil || vehicle.legacyDoors?.contains(where: { $0 != nil }) == true {
+           vehicle.legacyLights != nil || vehicle.legacyAlarm == true || vehicle.legacyDoors?.contains(where: { $0 != nil }) == true {
             let doors = NativeVehicleDamage(mass:1000,flags:groundVehicle?.modelFlags(String(rig.document.id)) ?? 0,model:rig.document.id).doors
-            input.applyServerControls(lights:vehicle.legacyLights,doors:vehicle.legacyDoors ?? [],
+            let lamps=NativeVehicleAlarmController.lights(alarm:vehicle.legacyAlarm,health:vehicle.health,
+                milliseconds:ProcessInfo.processInfo.systemUptime*1000) ?? vehicle.legacyLights
+            input.applyServerControls(lights:lamps,doors:vehicle.legacyDoors ?? [],
                                       limits:doors.map { ($0.closed,$0.open,$0.axis) })
         }
         if let heldID=context.heldDoorID,let held=riderDoorHolds[heldID] {
@@ -11628,7 +11630,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         let ownedID = driving && !isPassenger ? currentVehicleID : nil
         let vehicleOverrides = Dictionary(remoteVehicles.compactMap { vehicle in
-            vehicle.legacyLights.map { (vehicle.id, $0) }
+            (NativeVehicleAlarmController.lights(alarm:vehicle.legacyAlarm,health:vehicle.health,
+                milliseconds:ProcessInfo.processInfo.systemUptime*1000) ?? vehicle.legacyLights).map { (vehicle.id, $0) }
         }, uniquingKeysWith: { first, _ in first })
         if driving, !isPassenger, vehicleHealth > 0, let pose = nativeVehicleTransform,
            ownedID.flatMap({ vehicleOverrides[$0] }) ?? vehicleLights {
@@ -11643,7 +11646,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                   let model = player.code.split(separator: ".").first else { continue }
             add(owner: .registered(id), model: String(model), pose: frame.transform, damage: player.vehicleDamage)
         }
-        for vehicle in remoteVehicles where vehicle.id != ownedID && !driven.contains(vehicle.id) && vehicle.legacyLights == true {
+        for vehicle in remoteVehicles where vehicle.id != ownedID && !driven.contains(vehicle.id) && vehicleOverrides[vehicle.id] == true {
             guard vehicle.health > 0, simd_distance_squared(vehicle.position, eye) < 55 * 55,
                   let frame = sharedVehicleFrame(id: vehicle.id),
                   let model = vehicle.code.split(separator: ".").first else { continue }

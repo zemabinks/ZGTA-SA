@@ -64,6 +64,7 @@ struct RemotePlayer {
  var heading:Float=0,pitch:Float=0,roll:Float=0,speed:Float=0
  var vehicleHealth=1000,horn=0
  var legacyEngine:Bool?
+ var legacyAlarm:Bool?
  var legacySirenInstalled=false
 }
 final class VoiceSink {

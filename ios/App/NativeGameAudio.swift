@@ -75,6 +75,8 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
     private var sirens:[String:String]=[:]
     private var sirenModels=Set<Int>()
     private let hornController=NativeVehicleHornController()
+    private let vehicleAlarmController=NativeVehicleAlarmController()
+    private var soundingVehicleAlarms=Set<String>()
     private var footstepSettings: Footsteps?
     private var footstepAudio: NativeFootstepAudio?
     private var swimMixer = NativeContactAudio.SwimMixer()
@@ -326,6 +328,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         suspended = true
         weather.stop();rateAudio.stop();vehicleLoops.stopAll(immediate:true)
         remoteEngines.removeAll()
+        vehicleAlarmController.reset();soundingVehicleAlarms.removeAll()
         spatialShotGroups=[];spatialShotLayers=[:]
         swimMixer = NativeContactAudio.SwimMixer()
         _ = contactAudio?.quiet();flightPackIdle.removeAll()
@@ -915,6 +918,39 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         preload(names+["138_2","138_4","138_6","138_8","138_10","138_11","138_17","138_19","138_20","138_24","138_26","39_3","39_66"])
     }
 
+    func updateVehicleAlarms(_ vehicles: [RemoteVehicle], ear: SIMD3<Float>) {
+        guard !suspended else { return }
+        let active=vehicles.filter { vehicle in
+            guard vehicle.legacyAlarm == true, vehicle.health > 0 else { return false }
+            let model=Int(vehicle.code.split(separator:".").first ?? "")
+            return !(vehicle.legacySiren?.value == true &&
+                (vehicle.legacySirenInstalled || model.map { sirenModels.contains($0) } == true))
+        }
+        let pulses=vehicleAlarmController.update(active:Set(active.map(\.id)),
+            milliseconds:ProcessInfo.processInfo.systemUptime*1000)
+        let nearby=active.compactMap { vehicle -> (vehicle:RemoteVehicle,horn:Int,pitch:Double)? in
+            guard simd_distance_squared(vehicle.position,ear)<110*110,
+                  let model=vehicle.code.split(separator:".").first.map(String.init),
+                  let row=road[model],row.count>=6,row[4].intValue>=0 else { return nil }
+            return (vehicle,row[4].intValue,row[5].doubleValue==0 ? 1:row[5].doubleValue)
+        }.sorted { simd_distance_squared($0.vehicle.position,ear)<simd_distance_squared($1.vehicle.position,ear) }.prefix(4)
+        var live=Set<String>()
+        for source in nearby {
+            let vehicle=source.vehicle
+            let prefix="alarm:"+vehicle.id
+            live.insert(prefix)
+            let layers:[NativeVehicleAudioDynamics.Layer]=pulses[vehicle.id] == true ?
+                [.init(name:"horn",sound:"74_\(source.horn)",rate:source.pitch,gain:0.9)]:[]
+            applyVehiclePlan(.init(layers:layers),prefix:prefix,
+                position:SIMD3<Double>(SwiftRapierWorld.gtaToRapier(vehicle.position)),
+                panner:NativeVehicleAudioSpatial.panner(kind:.road))
+        }
+        for prefix in soundingVehicleAlarms.subtracting(live) {
+            vehicleLoops.apply(.init(layers:[]),prefix:prefix)
+        }
+        soundingVehicleAlarms=live
+    }
+
     func updateRemoteVehicles(_ players:[RemotePlayer],traffic:[NativeVehicleAudioSpatial.Source]=[],ear:SIMD3<Float>,forward:SIMD3<Float>,top:(String)->Double?) {
         guard !suspended else{return}
         typealias D=NativeVehicleAudioDynamics
@@ -923,10 +959,11 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         vehicleLoops.listener(position:listener,forward:SIMD3<Double>(SwiftRapierWorld.gtaToRapier(forward)))
         let sources=players.filter{!$0.code.hasPrefix("s")}.compactMap{player -> S.Source? in
             guard let model=Int(player.code.split(separator:".").first ?? "") else{return nil}
+            let siren=player.horn&2 != 0 && (player.legacySirenInstalled || sirenModels.contains(model))
             return .init(identity:.player(player.id),model:model,gtaPosition:player.position,
                 heading:Double(player.heading),pitch:Double(player.pitch),roll:Double(player.roll),
-                speed:Double(player.speed),health:Double(player.vehicleHealth),horn:player.horn&1 != 0,
-                siren:player.horn&2 != 0 && (player.legacySirenInstalled || sirenModels.contains(model)),
+                speed:Double(player.speed),health:Double(player.vehicleHealth),horn:player.horn&1 != 0 && (siren || player.legacyAlarm != true),
+                siren:siren,
                 engineRunning:player.legacyEngine ?? true)
         }+traffic
         // A genuine siren can sound before that model has an engine voice.

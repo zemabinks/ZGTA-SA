@@ -15,8 +15,27 @@ The test uses the game's character controller and local vehicle geometry.
 An independent run on iPhone 12 Pro build 539 used ordinary inputs to jump
 from the street onto the Infernus. The browser driver turned 52° and traveled
 18 metres while the native rider stayed attached, then the rider jumped back
-to the street. That run covers the existing Infernus route. The new
-Banshee collision path and direct retail comparison still need device tests.
+to the street. Build 540 repeated normal jumping, riding and release on a
+Banshee during a 52° turn over 16 metres. The native regression also walks off
+the Banshee and settles on the road at 15, 30, 60 and 120 Hz. The exact rounded
+edge contact is verified by the physics test. The phone run covers the broader
+Banshee interaction. Direct retail comparison remains open.
+
+### Vehicle alarms
+
+Legacy vehicle alarm updates now reach the native horn and lamps. The horn
+waits through the first half of a 750 ms counter interval. Lamp flashing uses
+the separate 256 ms timer bit. The sound uses the model's installed horn and
+spatial position, including when its engine is off. Alarm-off, stream removal,
+wrecking and an active emergency siren release the alarm voice.
+
+The host regression exercises the actual audio consumer with an inert output
+and authored sound routes. It covers timing boundaries, frame rates, voice
+selection and cleanup. The iPhone SDK build passed and build 541 was installed
+in place with its existing app data preserved. Actual server acceptance,
+audible output and retail timing comparison remain open.
+[Community PC horn reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Audio/Entities/AEVehicleAudioEntity.cpp),
+[community PC vehicle lamp reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Entity/Vehicle/Vehicle.cpp).
 
 ### Definitive Edition title reference
 

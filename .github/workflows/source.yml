@@ -24,6 +24,7 @@ jobs:
       - run: python3 tests/hosting/smoke_public_source.py
       - run: python3 tests/hosting/smoke_de_menu_import.py
       - run: python3 tests/hosting/smoke_native_project.py
+      - run: python3 tests/hosting/smoke_external_development.py
       - run: python3 tests/hosting/smoke_host.py
       - run: python3 tests/resources/test_native_stock_package.py
       - run: python3 -m pip install Pillow==11.3.0
@@ -113,6 +114,7 @@ jobs:
       - run: python3 tests/vehicles/smoke_native_passenger_controls.py
       - run: python3 tests/vehicles/smoke_native_siren.py
       - run: python3 tests/audio/smoke_native_traffic_audio.py
+      - run: python3 tests/audio/smoke_native_vehicle_alarm.py
       - run: python3 tests/audio/smoke_native_swimmer_audio.py
       - name: Test original vehicle text decoding
         run: |

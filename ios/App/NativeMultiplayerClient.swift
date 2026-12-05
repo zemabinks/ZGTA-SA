@@ -150,6 +150,7 @@ struct RemotePlayer {
     /// Stock in-car sync sends the driver's stick position, not a measured wheel angle.
     var legacySteering: (start:Float,target:Float,changedAt:Double)?
     var legacyEngine: Bool?
+    var legacyAlarm: Bool?
     var legacySirenInstalled = false
     var legacyAirClip: String?
     var legacyFootSupport: (id:UInt16,offset:SIMD3<Float>)?
@@ -169,6 +170,7 @@ struct RemoteVehicle {
     var damage = ""
     /// Explicit stock-server overrides; absent states retain native behavior.
     var legacyLights: Bool?
+    var legacyAlarm: Bool?
     var legacyEngine: Bool?
     var legacySiren: (value: Bool, revision: UInt64)?
     var legacySirenInstalled = false

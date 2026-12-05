@@ -63,7 +63,13 @@ import simd
             try check(!stopped.contains{$0.requiresEngine},"Actual remote consumer retained engine voices after server power OFF")
             try check(stopped.contains{$0.name==(signals==1 ? "horn":"siren")},"Power OFF disabled an electrical sound owner")
         }
-        human.legacyEngine=true
+        human.legacyAlarm=true;human.horn=1
+        audio.updateRemoteVehicles([human],ear:.zero,forward:SIMD3(0,1,0),top:{_ in nil})
+        try check(!audio.plans["remote:player:traffic:7"]!.layers.contains{$0.name=="horn"},"Alarm mixed a second manual horn owner")
+        human.horn=3
+        audio.updateRemoteVehicles([human],ear:.zero,forward:SIMD3(0,1,0),top:{_ in nil})
+        try check(audio.plans["remote:player:traffic:7"]!.layers.contains{$0.sound=="authored-yelp"},"Alarm suppressed the emergency signal's horn priority")
+        human.legacyAlarm=nil;human.legacyEngine=true
         audio.updateRemoteVehicles([human],traffic:S.trafficSources([car(7,10)],listener:.zero),ear:.zero,forward:SIMD3(0,1,0),top:{_ in nil})
         try check(audio.plans["remote:player:traffic:7"]!.layers.contains{$0.requiresEngine},"Remote engine voices did not resume after power ON")
         human.code="523.1.0";human.horn=2;human.legacyEngine=false

@@ -307,6 +307,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                     row.horn = (p.driverSignals & 1) | (siren ? 2 : 0)
                     row.legacySirenInstalled = vehicle?.sirenInstalled ?? false
                     row.legacyEngine = vehicle?.parameters.engine ?? (self.client.manualVehicleEngineAndLights ? false : nil)
+                    row.legacyAlarm = vehicle?.parameters.alarm
                     row.legacySteering = p.driverSteering.map { ($0.start,$0.target,$0.changedAt) }
                 }
                 row.weaponSkills = p.weaponSkills
@@ -350,6 +351,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 var row = RemoteVehicle(row:[String(v.id),"Vehicle \(v.model)","\(v.model).\(v.colors[0]).\(v.colors[1]).0.",p.x,p.y,p.z,-v.heading,v.pitch,-v.roll,Int(max(0,min(1000,v.health)))])
                 row?.damage = v.damage.nativeAppearance
                 row?.legacyLights = v.parameters.lights ?? (self.client.manualVehicleEngineAndLights ? false : nil)
+                row?.legacyAlarm = v.parameters.alarm
                 row?.legacyEngine = v.parameters.engine ?? (self.client.manualVehicleEngineAndLights ? false : nil)
                 row?.legacySiren = (v.parameters.siren ?? false, v.sirenRevision)
                 row?.legacySirenInstalled = v.sirenInstalled
