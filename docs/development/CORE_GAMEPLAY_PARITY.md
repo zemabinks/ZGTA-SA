@@ -3771,7 +3771,22 @@ nightstick combo when the wanted player has no firearm or projectile weapon
 equipped. Each strike checks reach and cover at its animation marker.
 The last strike can knock down the player and lead into custody. Host
 regressions cover misses, one hit per marker and the handoff to arrest.
-Armed responses, vehicle arrests, and direct retail comparisons remain open.
+
+Armed foot patrols use the installed police pistol data and firing animation
+when the player has a firearm equipped. An iPhone 12 Pro run confirmed a
+pistol hit, a switch to nightstick pursuit after the player holstered, and
+recovery at a police station. A separate iPhone run confirmed one witnessed
+shot raised the first star, a subsequent knife hit on an officer raised the
+second, and a second officer joined the armed response. Pursuit and decay
+tests run at 15, 30, 60 and 120 Hz.
+
+Stopped-car arrests use the occupied driver's seat to choose the approach,
+door animation, pullout and collision-checked landing. Host tests cover entry
+through the passenger door followed by a driver-side pullout, safe
+cancellation and station dispatch. The first iPhone run reached an upright
+stopped car and exposed the approach using the passenger door. The revised
+door selection needs an on-device retest. Direct retail timing comparisons,
+moving vehicle pursuit, roadblocks and higher-tier units remain open.
 [Community police restart reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Restart.cpp)
 [Community foot pursuit reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskComplexPolicePursuit.cpp)
 

@@ -2163,14 +2163,17 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     private var offlineVehicleCapture: OfflineVehicleCapture?
     var offlineVehicleCapturePending: Bool { offlineVehicleCapture != nil }
+    var isolatedOfflineVehicleArrestTarget: String? {
+        guard let access = offlineVehicleArrestAccess else { return nil }
+        return String(format: "%d,%.3f,%.3f,%.3f", access.side, access.feet.x, access.feet.y, access.feet.z)
+    }
 
-    private var offlineVehicleArrestDoor: SIMD3<Float>? {
+    private var offlineVehicleArrestAccess: (feet: SIMD3<Float>, side: Int)? {
         guard installedOffline, installedGameplayArea == 0, offlineWantedLevel > 0, driving, !isPassenger,
               vehicleKind == "car", let vehicle = groundVehicle, vehicle.active,
               vehicle.speedMagnitude <= 0.6, vehicleHealth > 0, vehicle.lostInWater == false,
-              let transform = nativeVehicleTransform, transform.columns.2.z > 0.7,
-              let playback = ownRiderPlayback, playback.inside else { return nil }
-        return playback.beside(side: ownRiderSide, model: transform)
+              let transform = nativeVehicleTransform, transform.columns.2.z > 0.7 else { return nil }
+        return ownRiderPlayback?.driverArrestAccess(model: transform)
     }
 
     private func officerAnimationDuration(_ model: Int, _ clip: String) -> Double? {
@@ -2186,7 +2189,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 return
             }
             guard !capture.pulling else { return }
-            guard offlineVehicleArrestDoor != nil, simd_distance(position, capture.startPosition) <= 0.65 else {
+            guard offlineVehicleArrestAccess != nil, simd_distance(position, capture.startPosition) <= 0.65 else {
                 cancelOfflineVehicleCapture()
                 return
             }
@@ -2208,13 +2211,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
             return
         }
-        guard let id = currentVehicleID, let access = offlineVehicleArrestDoor, health > 0,
+        guard let id = currentVehicleID, let approach = offlineVehicleArrestAccess, health > 0,
               pendingVehicleExit == nil, pendingExitPlacement == nil,
               let transform = nativeVehicleTransform, let definition = riderDefinitions?.models[activeVehicleModel],
               let seat = definition.seats.first, let group = definition.group, let library = skeletalLibrary,
               let station = installedSection?.policeStationForFreeRoam(near: position),
               installedExteriorCollision?.containsMappedPosition(station.position) == true else { return }
-        let side = seat.side == 0 ? ownRiderSide : seat.side
+        let (access, side) = approach
         let clipIndex = side < 0 ? 0 : 1
         func clip(_ paths: [String]) -> String? {
             guard paths.indices.contains(clipIndex), !paths[clipIndex].isEmpty else { return nil }
@@ -2228,7 +2231,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let end = sample.anchor + SIMD3<Float>(library.rootPosition(ejection.clip, at: sample.time))
         let projected = transform * SIMD4(end, 1)
         let target = SIMD3(projected.x, projected.y, projected.z)
-        guard case .ready(let feet?) = resolveVehicleExit(wanted: target, requireClearance: true),
+        guard case .ready(let feet?) = resolveVehicleExit(wanted: target, requireClearance: true, side: side),
               let grounded = supportedCrawlLanding(feet) else { return }
         let local = transform.inverse * SIMD4(grounded, 1)
         guard local.x * Float(side) > 0, simd_distance(grounded, access) <= 2.5,
@@ -2241,6 +2244,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     clip: initialClip, pullClip: pull, clipDuration: officerAnimationDuration,
                     visible: hasClearShot) else { return }
         if let frame = ownRiderPlayback?.simulationFrame(in: .inside) { captureInstalledExitPose(frame) }
+        ownRiderSide = side
         offlineVehicleCapture = .init(vehicle: id, startPosition: position, startedAt: installedPopulationSeconds,
             ejection: ejection, pullClip: pull, landing: SIMD3(Double(local.x), Double(local.y), ejection.ground))
         onStart()
@@ -5932,7 +5936,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             retry()
         }
     }
-    private func resolveVehicleExit(wanted:SIMD3<Float>?,requireClearance:Bool=false,
+    private func resolveVehicleExit(wanted:SIMD3<Float>?,requireClearance:Bool=false,side:Int?=nil,
                                     traffic: (id: String, model: String, seat: SIMD3<Double>, side: Int)? = nil)->NativeVehicleExitPlanner.Placement {
         guard let groundVehicle,(traffic != nil || groundVehicle.active || isPassenger),let character else {
             return traffic == nil ? .ready(wanted) : .unavailable
@@ -5958,10 +5962,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 feet=try groundVehicle.passengerExitPosition(id:traffic.id,model:traffic.model,wanted:wanted,seat:traffic.seat,side:traffic.side,
                     requireClearance:requireClearance,below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,fits:fits)
             } else if isPassenger,let id=currentVehicleID {
-                feet=try groundVehicle.passengerExitPosition(id:id,model:activeVehicleModel,wanted:wanted,seat:seat,side:ownRiderSide,
+                feet=try groundVehicle.passengerExitPosition(id:id,model:activeVehicleModel,wanted:wanted,seat:seat,side:side ?? ownRiderSide,
                     requireClearance:requireClearance,below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,fits:fits)
             } else {
-                feet=try groundVehicle.exitPosition(wanted:wanted,seat:seat,side:ownRiderSide,
+                feet=try groundVehicle.exitPosition(wanted:wanted,seat:seat,side:side ?? ownRiderSide,
                     requireClearance:requireClearance,below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,fits:fits)
             }
             guard let feet else{return .unavailable}
@@ -6629,7 +6633,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         return .init(feet: point, supported: false)
                     }.map { .init(feet: SIMD3<Double>($0.feet), supported: $0.supported) }
                 }
-            }, policeSuspect: suspect, policeVehicleDoor: offlineVehicleArrestDoor.map { SIMD3<Double>($0) },
+            }, policeSuspect: suspect, policeVehicleDoor: offlineVehicleArrestAccess.map { SIMD3<Double>($0.feet) },
                policeModelLoaded: installedCivilianModelLoaded, policeSight: hasClearShot,
                gravity: groundVehicle?.world.verticalGravityAcceleration ?? 20, walkSpeed: { [self] id in
                 guard let name = pedModels[String(id)], let actor = installedActors[name]?.source else { return nil }

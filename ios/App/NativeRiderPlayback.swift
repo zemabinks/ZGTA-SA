@@ -173,6 +173,13 @@ final class NativeRiderPlayback {
         let point=model*SIMD4(SIMD3<Float>(at),1)
         return SIMD3(point.x,point.y,point.z)
     }
+    func driverArrestAccess(model: simd_float4x4) -> (feet: SIMD3<Float>, side: Int)? {
+        guard configuration.seat == 0 else { return nil }
+        let authoredSide = definition.seats[0].side
+        let side = authoredSide == 0 ? -1 : authoredSide
+        guard let feet = beside(side: side, model: model) else { return nil }
+        return (feet, side)
+    }
     func sit(){timedCommandAt=nil;crawlingExit=nil;queue=[];phase=nil;state = .inside;capture=nil;transition=1;turn=definition.seats[configuration.seat].turn ?? 0}
     func enter(side:Int = -1,jack:Bool=false,doorOpen:Double=0){
         timedCommandAt=nil;crawlingExit=nil

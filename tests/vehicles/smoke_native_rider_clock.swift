@@ -237,7 +237,14 @@ import Darwin
         for schedule in schedules {
             let value = try playback(fixture)
             try check(!value.beginDriverPullout(ejection, landing: landing), "An unoccupied seat started a pullout")
-            value.sit()
+            try check(value.driverArrestAccess(model: matrix_identity_float4x4) == nil,
+                      "An unoccupied driver's seat exposed a custody target")
+            value.enter(side: 1)
+            _ = try advance(value, to: 5, schedule: schedule)
+            let access = value.driverArrestAccess(model: matrix_identity_float4x4)
+            let entryDoor = value.beside(side: 1, model: matrix_identity_float4x4)
+            try check(access?.side == -1 && (access?.feet.x ?? 0) < 0 && (entryDoor?.x ?? 0) > 0,
+                      "The custody approach followed the passenger-side entry instead of the occupied seat")
             try check(value.beginDriverPullout(ejection, landing: landing), "The seated player could not be pulled out")
             let start = value.update(delta: 0, input: .init())!
             try check(start.state == .leaving && start.sample.pose.base == "invented/jacked" && start.doorPart == 2,
@@ -247,6 +254,13 @@ import Darwin
             let end = value.update(delta: 0.011, input: .init())!
             try check(end.state == .stood && end.sample.anchor == landing && end.releasedDoor?.0 == 2 && end.releasedDoor?.1 == 1,
                       "Pullout did not release its own door at the checked landing")
+        }
+        if let passenger = NativeRiderPlayback(definition: fixture.0, seat: 1, library: fixture.1) {
+            passenger.sit()
+            try check(passenger.driverArrestAccess(model: matrix_identity_float4x4) == nil,
+                      "A passenger seat exposed a driver custody target")
+        } else {
+            throw Failure(message: "Passenger seat fixture unavailable")
         }
     }
 
