@@ -33,6 +33,7 @@ private func snapshot(_ player: RemotePlayer, current: [RemotePlayer]? = nil) ->
     let usesClassicPlayerMovement = false  // This trace uses the hosted multiplayer packet decoder.
     let footPosition = player.position, groundContext = false, riderTime = 1.0
     let humanShots = NativeHumanShots()
+    let support: NativeRemoteFootAnimation.Support? = nil // Armour fixtures are on foot without a moving carrier.
     let skill: Int? = nil, installedWeaponAnimations: [Int:[Int:NativeFootWeaponAnimation]] = [:]
 """ + counts + renderer[a:b] + '\nreturn state\n}\n'
     source=paths[18].read_text()
