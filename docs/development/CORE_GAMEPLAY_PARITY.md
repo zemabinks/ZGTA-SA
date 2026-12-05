@@ -3645,4 +3645,12 @@ The driver then stayed at the exit position and stopped drawing in the crowded
 scene. The pedestrian page queue now gives escaping drivers priority during
 their threat response, and remaining civilians are requested by distance.
 Host tests verify the priority survives the ownership transfer and expires
-with the threat. The original-scene running check is pending for build 485.
+with the threat. On an iPhone 12 Pro, build 485 drew the escaped driver in
+41 on-foot samples. The driver moved 0.33 metres from the checked exit point
+before stalling. Sustained escape movement still requires handset verification.
+
+An escaping driver now checks alternate original pedestrian links when the
+standing capsule cannot reach the first pavement. Candidates require same-floor
+support and a clear initial sweep. The driver moves through the regular
+collision and animation update. A host regression covers a blocked first path
+and a reachable alternative at 15, 30, 60 and 120 Hz.

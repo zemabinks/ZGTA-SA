@@ -86,6 +86,22 @@ import simd
         let unknown=try population(nil);step(unknown,area:18);precondition(unknown.walkers.isEmpty)
         step(unknown,time:1,area:0);precondition(unknown.walkers.count==1)
         for hz in [15,30,60,120] {
+            let blockedEscape = try NativeInstalledCivilianPopulation(graph: graph(segments: [30, 45]),
+                tables: tables(model: "fixture"), models: ["fixture": 7])
+            blockedEscape.enterArea(0, at: 0)
+            let driver = blockedEscape.adoptEscapedDriver(model: 37, feet: doorway, heading: -.pi,
+                danger: danger, at: 0, ground: { $0 })!
+            for frame in 0...(3 * hz) {
+                step(blockedEscape, time: Double(frame) / Double(hz), area: 0, displaced: { feet, motion, _ in
+                    let proposed = feet + motion
+                    if feet.x >= 33, proposed.x < 34.12, proposed.y < 0.54 { return .init(feet: feet) }
+                    return .init(feet: proposed)
+                })
+            }
+            let rerouted = blockedEscape.walkers.first { $0.id == driver }!
+            precondition(rerouted.feet.x > 36 && rerouted.link.start.x >= 45,
+                         "A blocked door-to-pavement path needs a reachable alternate link at \(hz) Hz: \(rerouted.feet)")
+
             let pop=try population("civmale");step(pop,area:18)
             precondition(pop.walkers.count==1);let first=pop.walkers[0].id
             // No simulation step: this is the renderer's area-change notification.

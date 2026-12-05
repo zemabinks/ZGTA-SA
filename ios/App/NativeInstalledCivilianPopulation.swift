@@ -141,27 +141,31 @@ final class NativeInstalledCivilianPopulation {
             return (route.start + vector * (along / length), along)
         }
 
+        /// Returns whether an attempted step failed to make progress toward the link.
         mutating func rejoinRoute(elapsed: Double, pace: Double, turningRate: Double, running: Bool,
-                                  move: Displacement) {
+                                  move: Displacement) -> Bool {
             let (point, along) = projection(on: link)
             let delta = SIMD3(point.x - feet.x, point.y - feet.y, 0)
             let distance = hypot(delta.x, delta.y)
             guard distance > 0.02 else {
                 travelled = along
                 displacedFromRoute = false
-                return
+                return false
             }
             let toward = atan2(delta.x, delta.y)
             let error = atan2(sin(toward - heading), cos(toward - heading))
             heading += min(turningRate * elapsed, max(-turningRate * elapsed, error))
             let before = feet
-            if abs(error) < 0.65, let next = move(feet, delta * min(1, pace * elapsed / distance), .standing),
+            let attempting = abs(error) < 0.65
+            if attempting, let next = move(feet, delta * min(1, pace * elapsed / distance), .standing),
                next.supported {
                 feet = next.feet
             }
             let advanced = hypot(feet.x - before.x, feet.y - before.y)
             animationTime += advanced / pace
             blendMotion(elapsed: elapsed, moving: advanced > 0.001, running: running)
+            let remaining = hypot(point.x - feet.x, point.y - feet.y)
+            return attempting && distance - remaining < 0.001
         }
 
         mutating func advance(at time: Double, elapsed: Double, pace: Double, lookDuration: Double, turningRate: Double = 4,
@@ -480,7 +484,14 @@ final class NativeInstalledCivilianPopulation {
                     walker.blendMotion(elapsed: elapsed, moving: false, running: false)
                     continue
                 }
-                walker.rejoinRoute(elapsed: elapsed, pace: run ?? pace, turningRate: turn, running: run != nil, move: displaced)
+                let blocked = walker.rejoinRoute(elapsed: elapsed, pace: run ?? pace, turningRate: turn,
+                                                running: run != nil, move: displaced)
+                if blocked, walker.escapedVehicle, let origin, time >= walker.nextRouteSearch {
+                    walker.nextRouteSearch = time + 1
+                    if let (link, along) = reachableEscapeLink(for: walker, from: origin, ground: ground, move: displaced) {
+                        walker.continueOn(link, at: along)
+                    }
+                }
                 continue
             }
             let duration = lookDuration(walker.model).flatMap { (0...10).contains($0) ? $0 : nil } ?? 0
@@ -543,6 +554,33 @@ final class NativeInstalledCivilianPopulation {
                                     ground: (SIMD3<Double>) -> SIMD3<Double>?) -> Bool {
         guard let floor = ground(point) else { return false }
         return abs(floor.z - feet.z) <= 0.65
+    }
+
+    /// A wreck can block the nearest pavement even after the door exit fits.
+    /// Use the standing sweep to find another original link the actor can approach.
+    private func reachableEscapeLink(for walker: Walker, from danger: SIMD3<Double>,
+                                     ground: (SIMD3<Double>) -> SIMD3<Double>?, move: Displacement)
+        -> (NativeOriginalPathGraph.PedestrianLink, Double)? {
+        let safety = Self.distanceSquared(walker.feet, danger)
+        let routes = graph.pedestrianLinks(near: walker.feet, minimumRange: 0, maximumRange: 28)
+        let candidates = routes.filter { link in
+            (link.from != walker.link.from || link.to != walker.link.to) &&
+            (link.from != walker.link.to || link.to != walker.link.from)
+        }.map { ($0, walker.projection(on: $0)) }.sorted {
+            Self.distanceSquared($0.1.point, walker.feet) < Self.distanceSquared($1.1.point, walker.feet)
+        }
+        for (link, projection) in candidates.prefix(8) {
+            let offset = SIMD3(projection.point.x - walker.feet.x, projection.point.y - walker.feet.y, 0)
+            let distance = hypot(offset.x, offset.y)
+            guard distance > 0.02, Self.distanceSquared(projection.point, danger) >= safety,
+                  Self.isSameFloor(projection.point, as: walker.feet, ground: ground) else { continue }
+            let direction = offset / distance
+            let reach = min(0.9, distance)
+            guard let next = move(walker.feet, direction * reach, .standing), next.supported,
+                  simd_dot(next.feet - walker.feet, direction) >= reach * 0.75 else { continue }
+            return (link, projection.distance)
+        }
+        return nil
     }
 
     private func turnAway(_ walker: inout Walker, from origin: SIMD3<Double>) {
