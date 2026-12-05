@@ -455,6 +455,12 @@ final class NativeOtherVehicles {
         return true
     }
 
+    func releaseDoor(_ id: String, part: Int, amount: Double) {
+        guard let entry = entries[id], entry.source.offlineDamage, let damage = entry.rig?.damage,
+              damage.doors.indices.contains(part) else { return }
+        damage.letGo(part, angle: damage.doors[part].open * amount)
+    }
+
     func claimOfflineDamage(id: String) { entries[id]?.source.offlineDamage = true }
     func shove(body:SwiftRapierWorld.BodyID,direction:SIMD2<Double>,point:V,speed:Double){
         guard let entry=order.compactMap({entries[$0]}).first(where:{$0.bodyID==body}),entry.health>0,

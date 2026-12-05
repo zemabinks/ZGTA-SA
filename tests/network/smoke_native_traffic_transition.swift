@@ -35,6 +35,23 @@ import simd
     static func main(){do{try run()}catch{print("FAIL \(error)");exit(1)}}
 
     #if !HISTORICAL_TRAFFIC_SCENE
+    static func checkInstalledDriverSelection() throws {
+        let groups: [(models: [String], weight: UInt8)] = [
+            (["missing"], 50), (["a", "b"], 4), (["c"], 2), (["b"], 0)
+        ]
+        let available = ["a": 21, "b": 37, "c": 55]
+        typealias Drivers = NativeInstalledTrafficPopulation
+        var drawLimits: [Int] = []
+        let sameGroup = Drivers.chooseDriver(from: groups, available: available) { bound in
+            drawLimits.append(bound)
+            return bound == 6 ? 3 : 1
+        }
+        try check(sameGroup == 37 && drawLimits == [6, 2], "Choose an available skin inside the weighted population group")
+        let nextGroup = Drivers.chooseDriver(from: groups, available: available) { $0 == 6 ? 4 : 0 }
+        try check(nextGroup == 55, "Select the second supported population group at the weight boundary")
+        try check(Drivers.chooseDriver(from: groups, available: [:]) == nil, "Missing driver model pages cannot introduce a fallback character")
+    }
+
     static func checkPedestrianBraking() throws {
         typealias Drivers = NativeInstalledTrafficPopulation
         let forward = SIMD2<Double>(1, 0)
@@ -93,6 +110,8 @@ import simd
         try check(abs(atan2(sin(result[0].body.heading-expected),cos(result[0].body.heading-expected)))<1e-8,"Lane body used authoritative flags instead of predicted lane flags")
         #if !HISTORICAL_TRAFFIC_SCENE
         try checkPedestrianBraking()
+        try checkInstalledDriverSelection()
+        try check(result[0].driverSkin == nil, "A hosted traffic row must not acquire an offline driver")
         #endif
         print("PASS native traffic scene: \(checks) checks; no UI or retail acceptance")
     }

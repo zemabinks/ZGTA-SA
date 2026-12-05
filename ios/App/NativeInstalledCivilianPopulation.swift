@@ -250,6 +250,29 @@ final class NativeInstalledCivilianPopulation {
         timestamp = nil
     }
 
+    /// Transfer the driver to the same grounded pedestrian simulation used by
+    /// street actors. Route projection never replaces the chosen exit feet.
+    func adoptEscapedDriver(model: Int, feet: SIMD3<Double>, heading: Double, danger: SIMD3<Double>,
+                            at time: Double, ground: (SIMD3<Double>) -> SIMD3<Double>?) -> UInt64? {
+        guard activeArea == 0, time.isFinite, timestamp.map({ time >= $0 }) ?? true,
+              [feet.x, feet.y, feet.z, heading, danger.x, danger.y, danger.z].allSatisfy(\.isFinite) else { return nil }
+        let candidates = graph.pedestrianLinks(near: feet, minimumRange: 0, maximumRange: 28)
+        let nearest = candidates.compactMap { link -> (Walker, Double)? in
+            var walker = Walker(id: nextID &+ 1, model: model, feet: feet, heading: heading, link: link, travelled: 0)
+            let projection = walker.projection(on: link)
+            guard Self.isSameFloor(projection.point, as: feet, ground: ground) else { return nil }
+            walker.travelled = projection.distance
+            return (walker, Self.distanceSquared(projection.point, feet))
+        }.min { $0.1 < $1.1 }
+        guard var walker = nearest?.0 else { return nil }
+        nextID = walker.id
+        walker.displacedFromRoute = true
+        walker.threat = Threat(origin: danger, expires: time + 5)
+        turnAway(&walker, from: danger)
+        walkers.append(walker)
+        return walker.id
+    }
+
     /// An accepted local firearm event alerts only the current offline scene.
     func hearGunfire(from origin: SIMD3<Double>, at time: Double) {
         guard activeArea != nil, time.isFinite, timestamp.map({ time >= $0 }) ?? true,

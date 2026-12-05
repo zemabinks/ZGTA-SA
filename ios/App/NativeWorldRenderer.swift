@@ -1369,6 +1369,26 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private(set) var installedLastTrafficPull:String?
     private var observedReleasedDriver:(destination:NativeTrafficRiderHandoff.Destination,car:String,skin:UInt16)?
     private(set) var installedLastDriverRecovery:String?
+    private final class InstalledTrafficDriver {
+        let generation: UInt64
+        let skin: Int
+        let vehicleModel: String
+        var playback: NativeRiderPlayback?
+        var previousPose: NativeSkeletalActor.Pose?
+        var capturedPose: NativeSkeletalActor.Pose?
+        var presented: (name: String, pose: NativeSkeletalActor.Pose, transform: simd_float4x4, frame: NativeRiderPlayback.Frame)?
+        var lastUpdate: Double?
+        var nextClearanceCheck = 0.0
+        var exitSide: Int?
+        var dead = false
+
+        init(generation: UInt64, skin: Int, vehicleModel: String) {
+            self.generation = generation
+            self.skin = skin
+            self.vehicleModel = vehicleModel
+        }
+    }
+    private var installedTrafficDrivers: [String: InstalledTrafficDriver] = [:]
     var remoteVehicles: [RemoteVehicle] = [] {didSet{recordLocalShotRegisteredOwners();receiveRegisteredTrafficDrivers()}}
     var currentVehicleID: String?
     var objective: SIMD2<Float>?
@@ -1440,6 +1460,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private(set) var installedTrafficTrace = ""
     private(set) var isolatedMovingTraffic: [String] = []
     private(set) var isolatedTrafficBlast = ""
+    private(set) var isolatedOfflineTrafficDriverDraws: Set<String> = []
+    private(set) var isolatedEscapedTrafficDriver = ""
     private(set) var installedHeldWeaponsEncoded: Set<Int> = []
     private var installedSectionCollision: NativeInstalledSectionCollision?
     private var installedExteriorCollision: NativeInstalledSectionCollision?
@@ -1905,6 +1927,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         for vehicle in remoteVehicles where simd_distance_squared(vehicle.position,position)<=limit {
             if let occupant=registeredTrafficDrivers[vehicle.id],!occupant.finished{candidates.append(occupant.skin)}
         }
+        if installedOffline {
+            candidates += installedTrafficDrivers.keys.sorted().compactMap { installedTrafficDrivers[$0]?.skin }
+        }
         if let population = installedCivilianPopulation { candidates.append(contentsOf: population.walkers.map(\.model)) }
         var seen = Set<Int>()
         desiredInstalledPedestrians = []
@@ -1981,6 +2006,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedVehiclePedestrianImpactTrace = ""
         installedLocalTrafficImpactTrace = ""
         installedTrafficPopulation = nil
+        installedTrafficDrivers.removeAll()
+        isolatedEscapedTrafficDriver = ""
     }
 
     func enableInstalledCivilianPopulation() {
@@ -2838,6 +2865,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
             guard accepted else { continue }
             presentedAmbientTraffic.removeAll { $0.identity.id == trafficID && $0.generation == generation }
+            trafficOccupantSeats.removeAll { $0.id == trafficID && $0.generation == generation }
+            if let skin = frame.driverSkin {
+                let rider = InstalledTrafficDriver(generation: generation, skin: skin, vehicleModel: String(frame.identity.model))
+                rider.previousPose = trafficRiderOwners["c\(trafficID).0"]?.heldOutput?.pose
+                installedTrafficDrivers[id] = rider
+            }
             remoteVehicles.append(vehicle)
             onInstalledTrafficDisplaced?(vehicle)
             if recordIsolatedDrawing {
@@ -5216,6 +5249,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     func registeredVehicleReadyForEntry(_ vehicle:RemoteVehicle, serverDriver: Bool = false)->Bool {
+        if installedOffline, installedTrafficDrivers[vehicle.id] != nil { return false }
         let model=String(vehicle.code.split(separator:".").first ?? "")
         if let section = installedSection {
             guard let definition = section.roadCars[model]?.physics,
@@ -5433,8 +5467,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             retry()
         }
     }
-    private func resolveVehicleExit(wanted:SIMD3<Float>?,requireClearance:Bool=false)->NativeVehicleExitPlanner.Placement {
-        guard let groundVehicle,(groundVehicle.active || isPassenger),let character else{return .ready(wanted)}
+    private func resolveVehicleExit(wanted:SIMD3<Float>?,requireClearance:Bool=false,
+                                    traffic: (id: String, model: String, seat: SIMD3<Double>, side: Int)? = nil)->NativeVehicleExitPlanner.Placement {
+        guard let groundVehicle,(traffic != nil || groundVehicle.active || isPassenger),let character else {
+            return traffic == nil ? .ready(wanted) : .unavailable
+        }
         let seats=riderDefinitions?.models[activeVehicleModel]?.seats
         let seat=seats.flatMap{$0.indices.contains(passengerSeat ?? 0) ? $0[passengerSeat ?? 0].position:nil}.map{SIMD3<Double>($0)}
         func ray(_ p:SIMD3<Double>,_ way:SIMD3<Double>,_ distance:Double)throws->Double? {
@@ -5452,7 +5489,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 return character.motor.fits(p,widening:widening,excludingBody:body)
             }
             let feet:SIMD3<Float>?
-            if isPassenger,let id=currentVehicleID {
+            if let traffic {
+                feet=try groundVehicle.passengerExitPosition(id:traffic.id,model:traffic.model,wanted:wanted,seat:traffic.seat,side:traffic.side,
+                    requireClearance:requireClearance,below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,fits:fits)
+            } else if isPassenger,let id=currentVehicleID {
                 feet=try groundVehicle.passengerExitPosition(id:id,model:activeVehicleModel,wanted:wanted,seat:seat,side:ownRiderSide,
                     requireClearance:requireClearance,below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,fits:fits)
             } else {
@@ -6478,6 +6518,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         character?.otherColliders.subtract(retired)
         character?.motor.installedTrafficColliders.removeAll()
         presentedAmbientTraffic.removeAll()
+        if installedOffline {
+            trafficOccupantSeats.removeAll()
+            installedTrafficDrivers.removeAll()
+        }
     }
     func advanceAmbientTraffic(at time:Double,active:Bool) {
         if installedOffline && installedGameplayArea != 0 { return }
@@ -6519,6 +6563,15 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     }
                 })
             synchronizeAmbientTrafficContacts(active: active)
+            if installedOffline {
+                trafficOccupantSeats = presentedAmbientTraffic.compactMap { frame in
+                    frame.driverSkin.map { skin in
+                        NativeTrafficOccupants.Seat(id: frame.identity.id, generation: frame.generation, model: frame.identity.model,
+                                                   index: 0, skin: skin, dead: false)
+                    }
+                }
+                advanceInstalledTrafficDrivers()
+            }
             return
         }
         if active{loadTrafficOccupantsIfNeeded()}
@@ -6558,6 +6611,77 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             admitted:active ? Set(presentedAmbientTraffic.map{$0.identity.id}):nil)
         updateTrafficOccupantSeats()
     }
+    private func advanceInstalledTrafficDrivers() {
+        guard let groundVehicle, let section = installedSectionCollision, let civilians = installedCivilianPopulation,
+              let library = skeletalLibrary else { return }
+        let now = installedPopulationSeconds
+        for (id, driver) in installedTrafficDrivers {
+            guard let car = sharedVehicleFrame(id: id), currentVehicleID != id else {
+                installedTrafficDrivers[id] = nil
+                continue
+            }
+            let delta = min(0.5, max(0, now - (driver.lastUpdate ?? now)))
+            driver.lastUpdate = now
+            guard let definition = riderDefinitions?.models[driver.vehicleModel], let seat = definition.seats.first,
+                  let seatPosition = seat.position, let name = pedModels[String(driver.skin)],
+                  let actor = installedActors[name]?.gpu.actor, let hull = groundVehicle.otherVehicle(id) else { continue }
+            if driver.playback == nil, let playback = NativeRiderPlayback(definition: definition, library: library) {
+                playback.sit()
+                driver.playback = playback
+            }
+            guard let playback = driver.playback else { continue }
+            let traffic = (id: id, model: driver.vehicleModel, seat: SIMD3<Double>(seatPosition), side: seat.side)
+            var excluded = groundVehicle.otherColliders.union(groundVehicle.chassisColliders)
+            excluded.formUnion(ambientTrafficBodies?.colliders ?? [])
+            if let queries = character?.queries { excluded.formUnion([queries.walker, queries.probe]) }
+            func supported(_ feet: SIMD3<Float>) -> SIMD3<Float>? {
+                section.support(near: feet, above: 0.25, below: 0.4, excluding: excluded)
+            }
+            if playback.inside, hull.health <= 0 { driver.dead = true }
+            if playback.inside, !driver.dead, hull.health < 1000, simd_length(car.velocity) < 3,
+               now >= driver.nextClearanceCheck {
+                driver.nextClearanceCheck = now + 0.2
+                if case .ready(let exit?) = resolveVehicleExit(wanted: nil, requireClearance: true, traffic: traffic),
+                   supported(exit) != nil {
+                    let local = car.transform.inverse * SIMD4(exit, 1)
+                    let side = local.x < 0 ? -1 : 1
+                    driver.exitSide = side
+                    playback.leave(side: side, leaveOpen: true)
+                }
+            }
+            let release = playback.advanceSimulation(delta: delta, input: .init(speed: Double(car.speed), dead: driver.dead))
+            if let release { groundVehicle.others.releaseDoor(id, part: release.0, amount: release.1) }
+            guard let frame = playback.consumeSimulationPose() else { continue }
+            if let capture = frame.capture {
+                switch capture {
+                case .current: driver.capturedPose = driver.previousPose
+                case .sample(let sample):
+                    driver.capturedPose = actor.riderPose(frame: sample.pose, library: library, figurePosition: SIMD3<Float>(sample.anchor))
+                }
+            }
+            let pose = actor.riderPose(frame: frame.sample.pose, library: library, figurePosition: SIMD3<Float>(frame.sample.anchor),
+                figureTurn: Float(frame.turn), previous: frame.transitioning ? driver.capturedPose : nil, transition: frame.transition)
+            driver.previousPose = pose
+            driver.presented = (name, pose, car.transform, frame)
+            guard frame.state == .stood, let side = driver.exitSide, now >= driver.nextClearanceCheck else { continue }
+            driver.nextClearanceCheck = now + 0.2
+            let landed = actor.riderFeet(pose: pose, model: car.transform, origin: Float(definition.origin))
+            let destination = (id: id, model: driver.vehicleModel, seat: SIMD3<Double>(seatPosition), side: side)
+            guard case .ready(let exit?) = resolveVehicleExit(wanted: landed?.position, requireClearance: true, traffic: destination),
+                  let feet = supported(exit) else { continue }
+            let heading = landed?.heading ?? car.vehicle.heading + Float(side) * .pi / 2
+            guard let civilianID = civilians.adoptEscapedDriver(model: driver.skin, feet: SIMD3<Double>(feet), heading: Double(heading),
+                danger: SIMD3<Double>(hull.position), at: now, ground: { point in
+                    section.support(near: SIMD3<Float>(point), above: 1, below: 1.5, excluding: excluded).map { SIMD3<Double>($0) }
+                }) else { continue }
+            installedTrafficDrivers[id] = nil
+            if recordIsolatedDrawing {
+                isolatedEscapedTrafficDriver = String(format: "%llu,%d,%llu,%.3f,%.3f,%.3f",
+                    driver.generation, driver.skin, civilianID, feet.x, feet.y, feet.z)
+            }
+        }
+    }
+
     private func updateTrafficOccupantSeats() {
         guard let catalog=trafficOccupantCatalog,catalog.source==fixedCJSourceIdentity()else{trafficOccupantSeats=[];return}
         let vehicles=presentedAmbientTraffic.map{frame -> NativeTrafficOccupants.Vehicle in
@@ -8842,6 +8966,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedRemoteDriveByDraws.removeAll(keepingCapacity:true)
         installedHostedNPCDraws.removeAll(keepingCapacity: true)
         installedHostedTrafficDraws.removeAll(keepingCapacity: true)
+        isolatedOfflineTrafficDriverDraws.removeAll(keepingCapacity: true)
         installedHostedSeatDraws.removeAll(keepingCapacity: true)
         installedCiviliansEncoded = 0
         installedFleeingCiviliansEncoded = 0
@@ -9367,6 +9492,16 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
         }
         let drivenVehicleIDs = Set(remotePlayers.compactMap(\.vehicleID))
+        if installedOffline {
+            for (id, driver) in installedTrafficDrivers {
+                guard let draw = driver.presented else { continue }
+                let transform = draw.transform, point = transform.columns.3
+                if let part = draw.frame.doorPart { riderDoorHolds[id, default: [:]][part] = draw.frame.doorOpen }
+                appendPed(draw.name, SIMD3(point.x, point.y, point.z), 0, 0, "", 0, 0, pose: draw.pose,
+                    transform: transform, original: true,
+                    identity: "offlineTrafficDriver/\(driver.generation)/\(driver.skin)/\(draw.frame.state.rawValue)")
+            }
+        }
         for (id,driver) in registeredTrafficDrivers {
             if driver.finished{continue}
             guard let draw=registeredTrafficPose(id:id,driver:driver,time:riderTime) else{continue}
@@ -9558,7 +9693,19 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                             installedHostedNPCDraws.insert("\(id)/\(actor.source.modelID)")
                         }
                         if recordIsolatedDrawing, let seat = queued?.trafficOccupant, let actor = localAvatar {
-                            installedHostedSeatDraws.insert("\(seat.id)/\(seat.seat)/\(actor.source.modelID)")
+                            if installedOffline {
+                                isolatedOfflineTrafficDriverDraws.insert("\(seat.generation)/\(actor.source.modelID)/road")
+                            } else {
+                                installedHostedSeatDraws.insert("\(seat.id)/\(seat.seat)/\(actor.source.modelID)")
+                            }
+                        }
+                        if recordIsolatedDrawing, installedOffline, let identity = queued?.identity {
+                            if identity.hasPrefix("offlineTrafficDriver/") {
+                                isolatedOfflineTrafficDriverDraws.insert(String(identity.dropFirst("offlineTrafficDriver/".count)))
+                            } else if identity.hasPrefix("offline-civilian/"), !isolatedEscapedTrafficDriver.isEmpty,
+                                      isolatedEscapedTrafficDriver.split(separator: ",").dropFirst(2).first.map(String.init) == identity.split(separator: "/").last.map(String.init) {
+                                isolatedOfflineTrafficDriverDraws.insert("escaped/\(identity)")
+                            }
                         }
                         if queued?.ownFoot == true {
                             installedAvatarEncoded = true

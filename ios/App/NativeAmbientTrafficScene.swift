@@ -14,6 +14,7 @@ final class NativeAmbientTrafficScene {
         let flags:UInt8,crewCount:UInt8?,deadSeats:UInt8,plate:String?
         var braking=false
         var velocity=SIMD3<Double>.zero
+        var driverSkin: Int?
         var code:String{"\(identity.model).\(identity.first).\(identity.second).0."}
     }
     private struct Pending {let event:Wire.Event,now:Double,received:Double}
@@ -128,6 +129,7 @@ final class NativeInstalledTrafficPopulation {
         let id: UInt16
         let generation: UInt64
         let model: UInt16
+        let driverSkin: Int?
         var link: NativeOriginalPathGraph.VehicleLink
         var distance: Double
         var position: SIMD3<Double>
@@ -140,6 +142,7 @@ final class NativeInstalledTrafficPopulation {
     private let graph: NativeOriginalPathGraph
     private let tables: NativeOriginalPopulationTables
     private let models: [String: UInt16]
+    private let driverModels: [String: Int]
     private var serial: UInt64 = 0
     private var lastTime: Double?
     private var nextAdmission = 0.0
@@ -154,10 +157,29 @@ final class NativeInstalledTrafficPopulation {
         return true
     }
 
-    init(graph: NativeOriginalPathGraph, tables: NativeOriginalPopulationTables, models: [String: UInt16]) {
+    init(graph: NativeOriginalPathGraph, tables: NativeOriginalPopulationTables, models: [String: UInt16],
+         driverModels: [String: Int] = [:]) {
         self.graph = graph
         self.tables = tables
         self.models = models
+        self.driverModels = driverModels
+    }
+
+    static func chooseDriver(from groups: [(models: [String], weight: UInt8)], available: [String: Int],
+                             draw: (Int) -> Int = { Int.random(in: 0..<$0) }) -> Int? {
+        let eligible = groups.compactMap { group -> (skins: [Int], weight: Int)? in
+            let skins = group.models.compactMap { available[$0] }
+            guard !skins.isEmpty, group.weight > 0 else { return nil }
+            return (skins, Int(group.weight))
+        }
+        let total = eligible.reduce(0) { $0 + $1.weight }
+        guard total > 0 else { return nil }
+        var sample = draw(total)
+        for group in eligible {
+            if sample < group.weight { return group.skins[draw(group.skins.count)] }
+            sample -= group.weight
+        }
+        return nil
     }
 
     func advance(at time: Double, near viewer: SIMD3<Double>, hour: Double, weekend: Bool,
@@ -225,7 +247,7 @@ final class NativeInstalledTrafficPopulation {
                 visible.append(.init(identity: .init(id: car.id, model: car.model, first: 0, second: 0),
                     generation: car.generation, body: body, speed: car.speed, health: 1000,
                     flags: 0, crewCount: nil, deadSeats: 0, plate: nil, braking: braking,
-                    velocity: SIMD3(car.direction.x * car.speed, car.direction.y * car.speed, 0)))
+                    velocity: SIMD3(car.direction.x * car.speed, car.direction.y * car.speed, 0), driverSkin: car.driverSkin))
             }
             cars[index] = car
         }
@@ -290,8 +312,10 @@ final class NativeInstalledTrafficPopulation {
             serial &+= 1
             let id = UInt16(truncatingIfNeeded: serial)
             guard !cars.contains(where: { $0.id == id }) else { return }
-            cars.append(.init(id: id, generation: serial, model: model, link: link, distance: link.length * 0.5,
-                              position: feet, direction: link.direction))
+            let driver = Self.chooseDriver(from: tables.civilianGroups(at: SIMD3<Float>(feet), hour: hour, weekend: weekend),
+                                           available: driverModels)
+            cars.append(.init(id: id, generation: serial, model: model, driverSkin: driver,
+                              link: link, distance: link.length * 0.5, position: feet, direction: link.direction))
             return
         }
     }

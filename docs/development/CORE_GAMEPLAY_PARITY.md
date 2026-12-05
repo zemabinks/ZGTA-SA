@@ -3627,3 +3627,14 @@ and the traffic owner continues its route. Server replicas keep their previous
 ownership. Rapier tests cover successful and rejected handoffs, the retained
 motion, blast torque, and the first vehicle registry refresh. Matched retail
 explosion timing and driver reactions still require verification.
+
+Offline traffic now chooses a stable driver from the installed area and time
+population tables. The existing original pedestrian and seat rigs present the
+same driver when the car transfers to local physics. A damaged driver checks
+for a grounded, clear exit as the car slows. The original vehicle exit clips
+and door release play before the civilian population takes over that driver at
+the checked door position. A blocked or unloaded exit leaves the driver with
+the vehicle. The host fixtures verify weighted asset selection, floor and area
+constraints, retention of the skin and landing, and movement away in the
+civilian simulation. Vehicle-specific retail occupation choices and reaction
+timing remain open. [Community vehicle-on-fire event](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Events/EventVehicleOnFire.cpp)

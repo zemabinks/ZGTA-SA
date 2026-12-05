@@ -57,6 +57,26 @@ import simd
             let outside=try population(type);step(outside,area:0)
             precondition(outside.walkers.count==1,"Indoor policy incorrectly changed outdoor admission: \(type)")
         }
+        let escape = try population("civmale")
+        escape.enterArea(0, at: 0)
+        let doorway = SIMD3<Double>(34, 0.6, 1000)
+        let danger = SIMD3<Double>(29, 0.6, 1000)
+        precondition(escape.adoptEscapedDriver(model: 37, feet: doorway, heading: .pi / 2, danger: danger, at: 0, ground: { _ in nil }) == nil,
+                     "Missing verified geometry must leave the driver with the vehicle")
+        precondition(escape.adoptEscapedDriver(model: 37, feet: doorway, heading: .pi / 2, danger: danger, at: 0,
+            ground: { SIMD3($0.x, $0.y, $0.z - 4) }) == nil, "A lower floor is not the escape route")
+        let escapedID = escape.adoptEscapedDriver(model: 37, feet: doorway, heading: .pi / 2, danger: danger, at: 0, ground: { $0 })!
+        let adopted = escape.walkers.first { $0.id == escapedID }!
+        precondition(adopted.model == 37 && adopted.feet == doorway && adopted.heading == .pi / 2 && adopted.threat?.origin == danger,
+                     "Preserve the model and the real door landing through ownership transfer")
+        for frame in 1...120 {
+            step(escape, time: Double(frame) / 60, area: 0, displaced: { feet, motion, _ in .init(feet: feet + motion) })
+        }
+        let fled = escape.walkers.first { $0.id == escapedID }!
+        precondition(fled.feet.x > doorway.x + 2 && fled.runBlend > 0.7, "An escaped driver must flee through the pedestrian simulation")
+        escape.enterArea(3, at: 2)
+        precondition(escape.walkers.isEmpty && escape.adoptEscapedDriver(model: 37, feet: doorway, heading: 0,
+            danger: danger, at: 2, ground: { $0 }) == nil, "An exterior exit must not populate the active interior")
         let unknown=try population(nil);step(unknown,area:18);precondition(unknown.walkers.isEmpty)
         step(unknown,time:1,area:0);precondition(unknown.walkers.count==1)
         for hz in [15,30,60,120] {

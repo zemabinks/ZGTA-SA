@@ -307,7 +307,9 @@ final class NativeInstalledWorldSection {
         for car in roadCars.values where car.physics?.configuration.kind == "car" {
             cars[car.source.modelName] = UInt16(car.source.modelID)
         }
-        return cars.isEmpty ? nil : NativeInstalledTrafficPopulation(graph: graph, tables: tables, models: cars)
+        guard !cars.isEmpty else { return nil }
+        let drivers = Dictionary(uniqueKeysWithValues: region.pedestrianPages.values.map { ($0.entry.model, $0.entry.id) })
+        return NativeInstalledTrafficPopulation(graph: graph, tables: tables, models: cars, driverModels: drivers)
     }
     var originalParticles: NativeOriginalParticleResources.Assets? { region.originalParticles }
     var originalHUD: NativeOriginalGameplayHUD.Assets? {region.originalHUD}
