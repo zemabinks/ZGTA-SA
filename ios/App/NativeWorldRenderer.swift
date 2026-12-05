@@ -8218,10 +8218,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             return legacy.root(supportRoot: root).map(NativeSAMPPedCoordinates.feet)
         }
         guard let id = player.supportVehicleID else { return nil }
-        let transform:simd_float4x4?
-        if driving,currentVehicleID==id,groundVehicle?.active==true {transform=groundVehicle?.modelTransform}
-        else{transform=groundVehicle?.otherVehicle(id)?.transform}
-        guard let transform else{return nil}
+        // The visible roof follows its driver's presented pose. The
+        // independently predicted collision body can be ahead of that pose.
+        let isLocalSupport = driving && currentVehicleID == id && groundVehicle?.active == true
+        guard let transform = sharedVehicleFrame(id: id)?.transform ??
+            (isLocalSupport ? groundVehicle?.modelTransform : groundVehicle?.otherVehicle(id)?.transform) else { return nil }
         if let legacy {
             return legacy.root(supportRoot: SIMD3(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z))
                 .map(NativeSAMPPedCoordinates.feet)

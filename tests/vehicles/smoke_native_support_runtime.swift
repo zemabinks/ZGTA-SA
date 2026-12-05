@@ -20,6 +20,10 @@ final class SupportRuntime {
  let footLocomotion=NativeFootLocomotion()
  var actorHeading:Float=0,crouching=false,footAnimator:SupportAnimatorProbe?=SupportAnimatorProbe()
  var remotePlayers:[RemotePlayer]=[],currentVehicleID:String?
+ struct PresentedVehicle { let transform: simd_float4x4 }
+ var renderedVehicles: [String: PresentedVehicle] = [:]
+ func sharedVehicleFrame(id: String) -> PresentedVehicle? { renderedVehicles[id] }
+ func displaceClosingInstalledTraffic(delta: Double) { precondition(ambientTrafficBodies == nil) }
  init(_ root:URL) throws {
   let ground=NativeGroundVehicle()!,scene=NativeVehicleSupportScene(world:ground.world)
   groundVehicle=ground;character=NativeCharacterController(world:ground.world)!;supportScene=scene;movingSupport=NativeMovingSupport(scene:scene)
@@ -139,6 +143,22 @@ final class SupportRuntime {
    app.footAnimator!.floored=true;character.onSupportMotion?(0,SIMD3(-8,0,0))
    check(app.footAnimator!.knocks.count==1,"Already floored actor was knocked again")
   }
+  let poseApp = try SupportRuntime(root)
+  poseApp.sync("truck", model: "403")
+  let simulatedPose = poseApp.groundVehicle!.otherVehicle("truck")!.transform
+  let relative = SIMD3<Float>(1, 2, 3)
+  var walker = RemotePlayer(id: "walker", vehicleID: nil, supportVehicleID: "truck", supportOffset: relative)
+  poseApp.renderedVehicles["truck"] = .init(transform: simd_float4x4(columns: (
+   SIMD4(0, -1, 0, 0), SIMD4(1, 0, 0, 0), SIMD4(0, 0, 1, 0), SIMD4(50, 60, 7, 1))))
+  check(poseApp.remoteAt(walker) == SIMD3<Float>(52, 59, 10),
+        "A walking passenger used the collision body's pose instead of the rendered vehicle")
+  walker.legacyFootSupport = .init(id: 1, offset: relative)
+  let origin = simulatedPose.columns.3
+  let visibleLegacyFeet = NativeSAMPPedCoordinates.feet(SIMD3<Float>(50, 60, 7) + relative)
+  check(poseApp.remoteAt(walker) == visibleLegacyFeet, "Legacy surfing rotated its world-axis offset or lost the visible origin")
+  poseApp.renderedVehicles.removeAll()
+  let simulatedLegacyFeet = NativeSAMPPedCoordinates.feet(SIMD3(origin.x, origin.y, origin.z) + relative)
+  check(poseApp.remoteAt(walker) == simulatedLegacyFeet, "Legacy surfing lost its collision-only support fallback")
   let app=try SupportRuntime(root)
   app.sync("boat",model:"453");let frame=app.groundVehicle!.supportFrames().first!
   check(frame.kind=="boat","Imported boat kind missing")
