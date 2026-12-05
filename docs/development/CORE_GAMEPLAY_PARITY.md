@@ -3757,6 +3757,13 @@ side of the capsule as it clears the curb. In the iPhone rerun with the
 first descent fix, the same officer crossed the road and climbed the
 opposite sidewalk, closing from 23.6 metres to the 1.4 metre stopping distance.
 
+The installed population receipt now carries the seven police-station
+restart points from the owned PC disc. The native reader validates and
+selects them separately from the eight hospital points. The existing
+resource refresh can add them to older receipts. The in-game arrest
+sequence still needs to call this placement path.
+[Community police restart reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Restart.cpp)
+
 Offline occupants now use the installed `ped/car_crawloutrhs` clip when the
 selected car exit requires a crawl. The player can request the exit, and a
 local traffic driver starts it when the existing vehicle fire logic calls for
