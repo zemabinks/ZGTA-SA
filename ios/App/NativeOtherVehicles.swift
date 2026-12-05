@@ -192,7 +192,7 @@ final class NativeOtherVehicles {
             let installedRail = definition.trainConfiguration != nil && definition.configuration.wheels.isEmpty
             // A locally simulated body survives distance culling until the
             // source rest/fall demotion rules have run below.
-            if entries[source.id]?.rig == nil && simd_distance(source.position,viewer)>=160{continue}
+            if entries[source.id]?.rig == nil && simd_distance(source.position,viewer)>=Float(Self.registrationDistance){continue}
             wanted.insert(source.id)
             if let old=entries[source.id],old.model != model{remove(source.id)}
             if let entry=entries[source.id]{
@@ -251,7 +251,8 @@ final class NativeOtherVehicles {
             }
         }
         for id in Array(order) where !wanted.contains(id) && entries[id]?.rig == nil{remove(id)}
-        update(delta:max(0,delta),near:promoteNear.map{V(SwiftRapierWorld.gtaToRapier($0))},now:now)
+        update(delta:max(0,delta),near:promoteNear.map{V(SwiftRapierWorld.gtaToRapier($0))},
+               viewer:V(SwiftRapierWorld.gtaToRapier(viewer)),now:now)
     }
     private static func pose(_ p:Pose)->Pose3{.init(position:V(SwiftRapierWorld.gtaToRapier(p.position)),rotation:NativeUnattendedVehicle.rotation(heading:Double(p.heading),pitch:Double(p.pitch),roll:Double(p.roll)))}
     /// Original non-derailed trains reconstruct their pose from the rails even
@@ -281,7 +282,8 @@ final class NativeOtherVehicles {
         pose.position.y=(front+rear+r+l)/4
         pose.rotation=NativeUnattendedVehicle.rotation(heading:-heading,pitch:atan2(front-rear,2*length),roll:-atan2(r-l,2*width));return true
     }
-    func update(delta:Double,near:V?,now:Double){
+    private static let registrationDistance = 160.0
+    private func update(delta:Double,near:V?,viewer:V,now:Double){
         self.now=now
         for id in order {guard let entry=entries[id] else{continue}
             if entry.rig == nil,entry.rotor>0 {
@@ -313,7 +315,12 @@ final class NativeOtherVehicles {
                 let localBurn = entry.source.offlineDamage && rig.damage.burning
                 entry.rest=slow && (far || (wreck && entry.source.offlineDamage)) ? entry.rest+delta:0
                 let fell=far && below(entry.pose.position,400)==nil
-                let idle = !rig.followingRoad && entry.rest > 1.5
+                // A stopped driver may still be waiting for a clear, loaded
+                // lane. Preserve the supported solver within the streamed
+                // area so that driver can resume without a player approaching.
+                let waitingDriver = entry.roadDriver != nil && !wreck
+                    && simd_distance_squared(entry.pose.position,viewer) < Self.registrationDistance * Self.registrationDistance
+                let idle = !rig.followingRoad && !waitingDriver && entry.rest > 1.5
                 if (wreck && !entry.source.offlineDamage) || (!localBurn && !entry.hauled && (idle || fell)) {
                     demote(entry);onMove?(entry.id,packet(entry))
                 }else if now-entry.sentAt>100 {

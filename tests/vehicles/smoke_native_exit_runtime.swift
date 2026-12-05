@@ -294,15 +294,26 @@ do {
  let roadHull = world.addBox(halfExtents: SIMD3(1, 0.4, 2), body: roadBody)!
  let source = NativeOtherVehicles.Pose(id: "offline-contact", code: "420.0.0.0.", position: point, heading: 0,
                                        pitch: 0, roll: 0, health: 875, offlineDamage: true)
+ var laneOpen = false
  var pedalSteps = 0
  let accepted = vehicle.others.displaceOfflineTraffic(source, wheelPhase: 1.4, colliders: [roadHull],
      transition: .collision(world.bodyState(roadBody)!), roadDriver: { _, _, stable, _ in
-         guard stable else { return nil }
+         guard stable && laneOpen else { return nil }
          pedalSteps += 1
          return .init(throttle: 0.42, steer: 0, handbrake: false, pedals: SIMD2(0.42, 0))
      }) { world.removeBody(roadBody) }
  check(accepted, "The original road chassis was not handed to the driver")
  let replacement = vehicle.others.bodyID(source.id)!
+ let observer = point + SIMD3(24, 0, 0)
+ for step in 0..<240 {
+     world.step()
+     vehicle.others.synchronize([source], excluding: nil, near: observer, delta: 1.0 / 60,
+                                now: 1_000 + Double(step) * 1_000 / 60)
+ }
+ check(vehicle.others.bodyID(source.id) == replacement && vehicle.otherVehicle(source.id)?.dynamic == true,
+       "A driver waiting for a closed lane lost the physical chassis while the player was still nearby")
+ check(pedalSteps == 0, "A waiting driver commanded pedals before the lane opened")
+ laneOpen = true
  for _ in 0..<230 { world.step() }
  let recovered = vehicle.otherVehicle(source.id)!
  check(pedalSteps > 30 && recovered.position.y > point.y + 3 && recovered.followingRoad,

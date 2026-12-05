@@ -3701,9 +3701,16 @@ relinquishes the pedals when the door-exit animation starts.
 
 Build 490 preserved the original car and driver through a collision on the
 iPhone 12 Pro. The truck resumed applying road controls briefly and then
-stopped. Its health stayed at 1000, and the final diagnostic recorded zero
-grounded wheels. Recovery after a damaging collision still needs a physical
-acceptance run.
+stopped. Its diagnostic changed from a dynamic body with four grounded wheels
+to a parked representation with the driver still seated. Its health stayed
+at 1000. Recovery after a damaging collision still needs a physical acceptance
+run.
+
+The parked-body update now keeps the physical chassis while its seated driver
+waits in the loaded area. The Rapier smoke test lets the car wait for four
+seconds with the player outside the ordinary promotion radius, then opens the
+lane. The driver accelerates the same chassis with its 875 HP intact. The
+usual distance limit and control release still allow the body to retire.
 
 Offline play now admits street officers using the installed population table,
 the current region, and its original pedestrian models. A confirmed hit on an

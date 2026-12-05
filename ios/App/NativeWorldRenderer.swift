@@ -1467,9 +1467,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         return installedTrafficDrivers.keys.sorted().compactMap { id -> String? in
             guard let car = groundVehicle.otherVehicle(id),
                   let driver = groundVehicle.others.offlineDriverDiagnostics(id: id) else { return nil }
-            return String(format: "%@,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d",
+            return String(format: "%@,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%d",
                           id, car.position.x, car.position.y, car.position.z, car.heading, car.pitch, car.roll,
-                          car.health, driver.attached ? 1 : 0, driver.wheels)
+                          car.health, driver.attached ? 1 : 0, driver.wheels, car.dynamic ? 1 : 0)
         }.joined(separator: "|")
     }
     var isolatedTearGasPositions: String {
@@ -6650,6 +6650,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         presentedAmbientTraffic.removeAll()
         if installedOffline {
             trafficOccupantSeats.removeAll()
+            for id in installedTrafficDrivers.keys { groundVehicle?.others.releaseOfflineDriver(id: id) }
             installedTrafficDrivers.removeAll()
         }
     }
