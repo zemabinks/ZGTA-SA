@@ -24,13 +24,7 @@ enum NativeRenderWarePedModel {
         let model: NativeRenderWareModel.Plan
     }
 
-    /// Uses the same clip-W distance and linear fog interval as ordinary
-    /// actors. Kept separate from material tint, alpha and directional light.
-    /// The default preserves isolated resource previews and verifier draws.
-    struct Environment {
-        var fogColor = SIMD4<Float>(0, 0, 0, 1)
-        var fogSettings = SIMD4<Float>(0, 1, 0, 0)
-    }
+    typealias Environment = NativeRenderWareModel.Environment
 
     static func prepare(dff: NativeRenderWareDFF, txd: NativeRenderWareTXD.TextureDictionary?,
                         rigLimits: NativeRenderWareSkeleton.Limits = .init(),
@@ -171,8 +165,7 @@ enum NativeRenderWarePedModel {
             encoder.setVertexBuffer(resources.geometries[0].vertices, offset: 0, index: 0)
             encoder.setVertexBytes(&uniforms, length: MemoryLayout<NativeRenderWareModel.Uniforms>.stride, index: 1)
             encoder.setFragmentBytes(&uniforms, length: MemoryLayout<NativeRenderWareModel.Uniforms>.stride, index: 1)
-            // Every draw binds its scene, including the disabled default. A
-            // prior character's fog may never leak into another render owner.
+            // Every draw binds its scene, including the unlit preview default.
             var scene = environment
             encoder.setFragmentBytes(&scene, length: MemoryLayout<Environment>.stride, index: 4)
             actor.bind(pose: pose, encoder: encoder)

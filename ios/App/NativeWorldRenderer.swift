@@ -10823,7 +10823,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         groundVehicle?.retainTrainCarriageLayouts(trainLayoutIDs)
         let pedAtlasDrawSource=pedAtlasFamilies.isEmpty ? nil:fixedCJSourceIdentity()
-        let roadCarLighting = NativeWorldEnvironment.vehicleLighting(hour: gameHour, sun: atmosphereSnapshot?.sunDirection,
+        let modelLighting = NativeWorldEnvironment.modelLighting(hour: gameHour, sun: atmosphereSnapshot?.sunDirection,
             outdoors: !isInterior, flash: weatherSnapshot?.flash == true)
         for (name, position, angle, pitch, clip, elapsed, weapon, vehicleContext, occurrence) in modelInstances {
             let queued = occurrence.map { actorOverrides[$0] }
@@ -10866,7 +10866,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     }
                     let submitted = try originalCar.encode(appearance: context.appearanceCode, transform: transform, matrix: matrix,
                                            encoder: encoder, pipelines: section.pipelines, frame: carFrame,
-                                           lighting: roadCarLighting, scene: roadCarScene)
+                                           lighting: modelLighting, scene: roadCarScene)
                     if submitted {
                         installedRoadVehiclesEncoded += 1
                         if let target = localShotVehicleTarget(context),
@@ -10958,7 +10958,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             if let customPed {
                 guard let pose,let pipelines=localAvatar?.pipelines ?? fixedPlayer?.gpu.pipelines ?? legacyPedPipelines else{continue}
                 var overrides=NativeRenderWareModel.DrawOverrides();overrides.tint.w=opacity
-                let environment=NativeRenderWarePedModel.Environment(fogColor:uniforms.fogColor,fogSettings:uniforms.fogSettings)
+                if usesInstalledGameplay {
+                    overrides.ambient = modelLighting.ambient
+                    overrides.diffuse = modelLighting.diffuse
+                    overrides.lightDirection = modelLighting.direction
+                }
                 do {for index in customPed.plan.model.draws.indices {
                     try customPed.encode(drawIndex:index,pose:pose,encoder:encoder,pipelines:pipelines,viewProjection:matrix,worldTransform:transform,overrides:overrides,environment:environment)
                     actorDrawSubmitted=true

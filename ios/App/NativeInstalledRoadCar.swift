@@ -189,7 +189,7 @@ final class NativeInstalledRoadCar {
 
     @discardableResult func encode(appearance: String, transform: simd_float4x4, matrix: simd_float4x4,
                            encoder: MTLRenderCommandEncoder, pipelines: NativeRenderWareModel.Pipelines, frame: NativeVehicleRig.Frame?,
-                           lighting: NativeWorldEnvironment.VehicleLighting = .init(),
+                           lighting: NativeWorldEnvironment.ModelLighting = .init(),
                            scene: NativeRenderWareModel.Environment = .init()) throws -> Bool {
         let paint = source.paint
         let colors = paint?.colors(code: appearance, model: source.modelID)

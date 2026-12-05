@@ -84,6 +84,16 @@ On the installed map, the driver's lights default to automatic outdoors
 while the engine runs. They turn on in darkness or sufficiently wet weather.
 The existing Lights button overrides that choice for the current drive.
 
+### Character lighting
+
+Characters on the installed map use the current time of day and posed
+surface normals for ambient and directional light. The Metal character and
+world shaders share the same headlight projection, collision mask and fog.
+This applies to installed characters and compatible skinned replacements.
+The skinned Metal regression covers a headlight on the posed mesh, a wall
+blocking the beam, alpha preservation and an isolated preview after a lit
+draw.
+
 ### Getting out of vehicles
 
 An ordinary server-requested dismount now passes the completed rider's foot

@@ -83,11 +83,8 @@ static float nativeRWHeadlight(float3 point, float3 normal, constant NativeRWHea
     const float facing = n2 > 1e-12f ? max(0.0f, dot(-ray, normal * rsqrt(n2))) : 0.3f;
     return lamp.axisPower.w * cone * reach * sqrt(facing) * visibility;
 }
-fragment float4 native_rw_model_fragment(NativeRWOut in [[stage_in]],
-                                        texture2d<float> image [[texture(0)]],
-                                        sampler imageSampler [[sampler(0)]],
-                                        constant NativeRWUniforms &u [[buffer(1)]],
-                                        constant NativeRWWorldEnvironment &scene [[buffer(4)]]) {
+static float4 nativeRWScene(NativeRWOut in, texture2d<float> image, sampler imageSampler,
+                           constant NativeRWUniforms &u, constant NativeRWWorldEnvironment &scene) {
     float4 color = nativeRWMaterial(in.uv, in.color, in.normal, image, imageSampler, u);
     if (scene.headlights[0].axisPower.w > 0.0f) {
         float beam = 0.0f;
@@ -102,18 +99,16 @@ fragment float4 native_rw_model_fragment(NativeRWOut in [[stage_in]],
     return color;
 }
 
-// The skinned stage adds clip-W depth. Both fragments share the material operation.
-struct NativeRWPedSceneOut {
-    float4 position [[position]]; float2 uv; float4 color; float3 normal; float depth;
-};
-struct NativeRWPedEnvironment { float4 fogColor; float4 fogSettings; };
-fragment float4 native_rw_ped_fragment(NativeRWPedSceneOut in [[stage_in]],
+fragment float4 native_rw_model_fragment(NativeRWOut in [[stage_in]],
     texture2d<float> image [[texture(0)]], sampler imageSampler [[sampler(0)]],
     constant NativeRWUniforms &u [[buffer(1)]],
-    constant NativeRWPedEnvironment &scene [[buffer(4)]]) {
-    float4 color = nativeRWMaterial(in.uv, in.color, in.normal, image, imageSampler, u);
-    float fog = scene.fogSettings.z * clamp((in.depth - scene.fogSettings.x) /
-        max(1.0f, scene.fogSettings.y - scene.fogSettings.x), 0.0f, 1.0f);
-    color.rgb = mix(color.rgb, scene.fogColor.rgb, fog);
-    return color;
+    constant NativeRWWorldEnvironment &scene [[buffer(4)]]) {
+    return nativeRWScene(in, image, imageSampler, u, scene);
+}
+
+fragment float4 native_rw_ped_fragment(NativeRWOut in [[stage_in]],
+    texture2d<float> image [[texture(0)]], sampler imageSampler [[sampler(0)]],
+    constant NativeRWUniforms &u [[buffer(1)]],
+    constant NativeRWWorldEnvironment &scene [[buffer(4)]]) {
+    return nativeRWScene(in, image, imageSampler, u, scene);
 }
