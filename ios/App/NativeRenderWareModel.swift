@@ -278,12 +278,13 @@ enum NativeRenderWareModel {
         [m.columns.0, m.columns.1, m.columns.2, m.columns.3].allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite && $0.w.isFinite }
     }
 
-    /// Camera-depth fog supplied by the active world. Disabled for isolated
-    /// previews, interior scenes and callers that have no world environment.
     struct Headlight {
         var originRange = SIMD4<Float>.zero
         var axisPower = SIMD4<Float>.zero
+        /// A lamp-relative plane facing the emitter. A zero normal leaves the beam unoccluded.
+        var occluder = SIMD4<Float>.zero
     }
+    /// Camera-depth fog and local light supplied by the active world.
     struct Environment {
         var fogColor = SIMD4<Float>(0, 0, 0, 1)
         var fogSettings = SIMD4<Float>(0, 1, 0, 0)

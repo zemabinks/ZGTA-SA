@@ -61,11 +61,22 @@ the owned open.mp server with the 0.3.DL profile and boarded model 400.
 Installed vehicles shade their paint and trim with the current time of day
 and model normals. Lit lenses keep their own emitted colour. Working front
 lamps project onto the installed street from the original lens positions.
-The renderer gives nearby vehicles priority and shortens the beam when its
-forward collision ray hits a wall.
+The renderer gives nearby vehicles priority. A forward world collision
+clips the beam behind the hit plane and leaves the hit surface lit. Installed
+vehicles receive light from other vehicles' lamps.
 
 Metal readback verifies the lower ambient light, forward projection, range
-cutoff and lights-off behavior. A same-camera iPhone comparison is pending.
+cutoff and lights-off behavior. Build 533 repeated the comparison on the
+iPhone 12 Pro with the browser driving the same stationary Infernus. At
+02:00 the sampled blue paint had 26% of its noon image brightness. Switching
+the browser headlights on raised the sampled patch of road by 40%. The
+patch returned to its original image brightness when the lights switched
+off again.
+
+The Metal regression moves a lit headlight closer to a wall and then points
+it away. It verifies that the wall receives the beam while lit, geometry
+behind it stays dark, and the original wall darkens when the lamp turns.
+Wall occlusion uses one collision plane per lamp.
 
 ### Getting out of vehicles
 

@@ -60,7 +60,7 @@ static float4 nativeRWMaterial(float2 uv, float4 vertexColor, float3 normal,
     color.rgb *= max(0.0f, u.lightDirectionAmbient.w + u.settings.x * diffuse);
     return color;
 }
-struct NativeRWHeadlight { float4 originRange; float4 axisPower; };
+struct NativeRWHeadlight { float4 originRange; float4 axisPower; float4 occluder; };
 struct NativeRWWorldEnvironment {
     float4 fogColor;
     float4 fogSettings;
@@ -72,13 +72,16 @@ static float nativeRWHeadlight(float3 point, float3 normal, constant NativeRWHea
     const float squared = dot(fromLamp, fromLamp);
     const float range = lamp.originRange.w;
     if (squared <= 0.01f || squared >= range * range) return 0.0f;
+    const float planeSide = dot(lamp.occluder.xyz, fromLamp) - lamp.occluder.w;
+    const float visibility = smoothstep(-0.2f, -0.05f, planeSide);
+    if (visibility <= 0.0f) return 0.0f;
     const float distance = sqrt(squared);
     const float3 ray = fromLamp / distance;
     const float cone = smoothstep(0.90f, 0.99f, dot(ray, lamp.axisPower.xyz));
     const float reach = (1.0f - smoothstep(range * 0.42f, range, distance)) * smoothstep(0.4f, 2.4f, distance);
     const float n2 = dot(normal, normal);
     const float facing = n2 > 1e-12f ? max(0.0f, dot(-ray, normal * rsqrt(n2))) : 0.3f;
-    return lamp.axisPower.w * cone * reach * sqrt(facing);
+    return lamp.axisPower.w * cone * reach * sqrt(facing) * visibility;
 }
 fragment float4 native_rw_model_fragment(NativeRWOut in [[stage_in]],
                                         texture2d<float> image [[texture(0)]],

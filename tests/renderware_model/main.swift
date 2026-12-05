@@ -54,6 +54,9 @@ require(MemoryLayout<Model.Uniforms>.offset(of: \.textureBasis) == 240, "texture
 require(MemoryLayout<Model.Uniforms>.offset(of: \.textureOffset) == 256, "texture offset ABI")
 require(MemoryLayout<Model.Uniforms>.offset(of: \.nightShare) == 264, "night share ABI")
 require(MemoryLayout<Model.Uniforms>.offset(of: \.alphaMaximum) == 268, "alpha interval occupies the uniform tail padding")
+require(MemoryLayout<Model.Headlight>.stride == 48 &&
+        MemoryLayout<Model.Headlight>.offset(of: \.occluder) == 32, "Metal headlight ABI")
+require(MemoryLayout<Model.Environment>.stride == 224, "Metal scene ABI")
 
 let untextured = try Model.prepare(dff: clump(geometry()), txd: nil)
 require(untextured.isComplete && untextured.textures.isEmpty, "untextured materials valid")
@@ -305,7 +308,8 @@ if !cpuOnly, let device = MTLCreateSystemDefaultDevice() {
     // Every following pixel assertion reads the actual render target through a
     // blit. It neither trusts uploaded CPU texture memory nor substitutes a shader.
     func drawPixels(_ subject: Model.Uploaded, overrides: Model.DrawOverrides = Model.DrawOverrides(),
-                    environment: Model.Environment = .init()) throws -> [UInt8] {
+                    environment: Model.Environment = .init(),
+                    modelTransform: simd_float4x4 = matrix_identity_float4x4) throws -> [UInt8] {
         guard let command = queue.makeCommandBuffer() else { fatalError("material readback command") }
         let pass = MTLRenderPassDescriptor(); pass.colorAttachments[0].texture = color
         pass.colorAttachments[0].loadAction = .clear; pass.colorAttachments[0].storeAction = .store
@@ -314,8 +318,10 @@ if !cpuOnly, let device = MTLCreateSystemDefaultDevice() {
         pass.depthAttachment.storeAction = .dontCare; pass.depthAttachment.clearDepth = 1
         guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { fatalError("material readback encoder") }
         encoder.setViewport(MTLViewport(originX: 0,originY: 0,width: 4,height: 4,znear: 0,zfar: 1))
+        var viewProjection = modelTransform.inverse
+        viewProjection.columns.3.z += 0.5
         try subject.encode(drawIndex: 0,encoder: encoder,pipelines: pipelines,
-            viewProjection: matrix_identity_float4x4,modelTransform: matrix_identity_float4x4,overrides: overrides,
+            viewProjection: viewProjection,modelTransform: modelTransform,overrides: overrides,
             environment: environment)
         encoder.endEncoding()
         guard let staging = device.makeBuffer(length: 256*4,options: .storageModeShared),
@@ -369,7 +375,34 @@ if !cpuOnly, let device = MTLCreateSystemDefaultDevice() {
     clipped.originRange.w = 1.5
     spotScene.setHeadlights([clipped])
     let pastObstruction = try drawPixels(blueSurface, overrides: lowLight, environment: spotScene)
-    require(pastObstruction == nightPixels, "a beam limited by nearby geometry fades before a more distant surface")
+    require(pastObstruction == nightPixels, "a surface outside the beam range remains dark")
+    let vertical = simd_float4x4(simd_quatf(angle: .pi / 2, axis: SIMD3<Float>(1, 0, 0)))
+    let worldSurface = vertical * SIMD4(0, 0, blueSurface.plan.geometries[0].vertices[0].position.z, 1)
+    var wallLamp = Model.Headlight(originRange: SIMD4(0, worldSurface.y - 5, 0, 25),
+        axisPower: SIMD4(0, 1, 0, 1.05))
+    spotScene.setHeadlights([wallLamp])
+    let unobstructedWall = try drawPixels(blueSurface, overrides: lowLight, environment: spotScene, modelTransform: vertical)
+    require(unobstructedWall[0] > nightPixels[0] + 8, "forward beam lights the close vertical surface")
+    wallLamp.occluder = SIMD4(0, -1, 0, -5)
+    spotScene.setHeadlights([wallLamp])
+    let reflectingWall = try drawPixels(blueSurface, overrides: lowLight, environment: spotScene, modelTransform: vertical)
+    require(reflectingWall == unobstructedWall, "the wall clipping the beam still receives full light")
+    var approaching = wallLamp
+    approaching.originRange.y += 1
+    approaching.occluder.w += 1
+    spotScene.setHeadlights([approaching])
+    let approachingWall = try drawPixels(blueSurface, overrides: lowLight, environment: spotScene, modelTransform: vertical)
+    require(approachingWall[0] > nightPixels[0] + 8, "the hit surface stays illuminated as the car approaches")
+    var screened = vertical
+    screened.columns.3.y = 0.6
+    let screenedPixels = try drawPixels(blueSurface, overrides: lowLight, environment: spotScene, modelTransform: screened)
+    require(screenedPixels == nightPixels, "geometry beyond the lit wall receives no beam")
+    var turned = approaching
+    turned.axisPower = SIMD4(1, 0, 0, approaching.axisPower.w)
+    turned.occluder = .zero
+    spotScene.setHeadlights([turned])
+    let turnedAway = try drawPixels(blueSurface, overrides: lowLight, environment: spotScene, modelTransform: vertical)
+    require(turnedAway == nightPixels, "rotating the headlamp moves its light off the old wall")
     spotScene.setHeadlights([])
     let switchedOff = try drawPixels(blueSurface, overrides: lowLight, environment: spotScene)
     require(switchedOff == nightPixels, "headlights switch off without retaining the previous beam")
