@@ -351,6 +351,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         suspended = true
         weather.stop();rateAudio.stop();vehicleLoops.stopAll(immediate:true)
         remoteEngines.removeAll()
+        vehicleAlarmController.reset();soundingVehicleAlarms.removeAll()
         spatialShotGroups=[];spatialShotLayers=[:]
         swimMixer = NativeContactAudio.SwimMixer()
         _ = contactAudio?.quiet();flightPackIdle.removeAll()

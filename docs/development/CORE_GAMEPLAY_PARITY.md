@@ -34,6 +34,10 @@ and authored sound routes. It covers timing boundaries, frame rates, voice
 selection and cleanup. The iPhone SDK build passed and build 541 was installed
 in place with its existing app data preserved. Actual server acceptance,
 audible output and retail timing comparison remain open.
+The current source also clears alarm owners and horn timing on a full audio
+stop. The actual reload/audio lifecycle regression verifies suspend, stop and
+resume with the real alarm controller. This follow-up awaits the next device
+SDK and hardware batch; it is not part of installed build 541.
 [Community PC horn reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Audio/Entities/AEVehicleAudioEntity.cpp),
 [community PC vehicle lamp reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Entity/Vehicle/Vehicle.cpp).
 

@@ -87,6 +87,8 @@ final class Audio {
  var spatialShotGroups=["old-shot"],spatialShotLayers:[String:Set<String>]=["old-shot":["body"]]
  let rateAudio=Graph(),weather=Graph(),vehicleLoops=Graph()
  var contactAudio:Graph?=Graph(),remoteEngines:[String:Int]=[:],flightPackIdle:[String:Double]=[:]
+ let vehicleAlarmController=NativeVehicleAlarmController()
+ var soundingVehicleAlarms=Set<String>()
  var loops=Set<String>(),vehicleModel:Int?,distanceSinceStep:Float=0,lastEvent=""
  var deferFetch=false,requests:[String]=[],pending:[(String,(Data?)->Void)]=[]
  func fetch(_ name:String,completion:@escaping(Data?)->Void){
@@ -135,8 +137,12 @@ sameID.cancelReload();sameID.reload(weapon:22);DispatchQueue.main.drain();sameID
 check(Sink.played==["143_11","143_12"],"same-ID reload is a distinct owner")
 for stopKind in [0,1]{
  let audio=fresh();audio.deferFetch=true;audio.reload(weapon:22)
+ _ = audio.vehicleAlarmController.update(active:["old-alarm"],milliseconds:0)
+ check(audio.vehicleAlarmController.update(active:["old-alarm"],milliseconds:600)["old-alarm"]==true,"alarm fixture did not enter sounding phase")
+ audio.soundingVehicleAlarms.insert("alarm:old-alarm")
  if stopKind==0{audio.suspend()}else{audio.stop()}
  check(audio.spatialShotGroups.isEmpty && audio.spatialShotLayers.isEmpty,"stop/suspend retained old positioned shot owners")
+ check(audio.soundingVehicleAlarms.isEmpty && audio.vehicleAlarmController.update(active:["old-alarm"],milliseconds:600)["old-alarm"]==false,"stop/suspend retained the old alarm owner or horn phase")
  audio.resume();DispatchQueue.main.drain();audio.releaseSamples()
  check(Sink.played.isEmpty,"stop/suspend then resume revived old reload")
  audio.deferFetch=false;audio.reload(weapon:25);DispatchQueue.main.drain()
@@ -409,7 +415,7 @@ def main():
     args = parser.parse_args()
     inputs = {name: (ROOT / name).read_bytes() for name in [
         'ios/App/NativeGameAudio.swift', 'ios/App/NativeAudioEnvelope.swift',
-        'ios/App/NativeTrafficVehicleEntry.swift',
+        'ios/App/NativeTrafficVehicleEntry.swift', 'ios/App/NativeVehicleHornController.swift',
         'ios/App/NativeGameViewController.swift', 'tests/audio/smoke_native_reload_audio.py']}
     source = inputs['ios/App/NativeGameAudio.swift'].decode()
     vc = inputs['ios/App/NativeGameViewController.swift'].decode()
@@ -436,7 +442,7 @@ def main():
             binary = work / 'verify'
             build = subprocess.run(['xcrun', 'swiftc', '-j', '1', '-whole-module-optimization', '-Onone',
                 '-num-threads', '1', '-module-cache-path', str(Path(folder) / 'modules'),
-                str(ROOT/'ios/App/NativeTrafficVehicleEntry.swift'),str(entry), '-o', str(binary)], text=True, capture_output=True, timeout=900)
+                str(ROOT/'ios/App/NativeTrafficVehicleEntry.swift'),str(ROOT/'ios/App/NativeVehicleHornController.swift'),str(entry), '-o', str(binary)], text=True, capture_output=True, timeout=900)
             (OUT / (mode + '-build.log')).write_text(build.stdout + build.stderr)
             if build.returncode:
                 print(build.stdout + build.stderr, end='')
