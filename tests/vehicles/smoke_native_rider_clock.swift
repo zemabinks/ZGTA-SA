@@ -223,9 +223,37 @@ import Darwin
         }
     }
 
+    static func driverPulloutChecks() throws {
+        var roles = authored
+        roles["jacked"] = 1.65
+        var fixture = try fixture(roles)
+        fixture.0.group?.jacked = ["invented/jacked", nil]
+        guard let ejection = NativeRiderDefinitions.DriverEjection(definition: fixture.0, side: -1, doorOpen: false,
+                duration: fixture.1.duration(of:), root: fixture.1.rootPosition(_:at:)) else {
+            throw Failure(message: "Driver pullout association missing")
+        }
+        try near(ejection.opening, fixture.2["open"]!, "Closed door should open before the victim moves")
+        let landing = SIMD3<Double>(-1.6, 0.1, ejection.ground)
+        for schedule in schedules {
+            let value = try playback(fixture)
+            try check(!value.beginDriverPullout(ejection, landing: landing), "An unoccupied seat started a pullout")
+            value.sit()
+            try check(value.beginDriverPullout(ejection, landing: landing), "The seated player could not be pulled out")
+            let start = value.update(delta: 0, input: .init())!
+            try check(start.state == .leaving && start.sample.pose.base == "invented/jacked" && start.doorPart == 2,
+                      "The forced exit selected a voluntary exit or the wrong door")
+            let held = try advance(value, to: ejection.length - 0.01, schedule: schedule)
+            try check(held.state == .leaving && held.doorOpen == 1, "The door released before the victim left the seat")
+            let end = value.update(delta: 0.011, input: .init())!
+            try check(end.state == .stood && end.sample.anchor == landing && end.releasedDoor?.0 == 2 && end.releasedDoor?.1 == 1,
+                      "Pullout did not release its own door at the checked landing")
+        }
+    }
+
     static func main() {
         do {
             try scheduleChecks(fixture(authored));try captureChecks();try interruptionChecks();try seatTurnBoundaryChecks();try emptyChecks();try crawlChecks()
+            try driverPulloutChecks()
             var metadata=false
             if CommandLine.arguments.count>1 {
                 let data=try Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[1]))

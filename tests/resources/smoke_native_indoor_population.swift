@@ -322,7 +322,22 @@ import simd
                 firingOfficers.formUnion(shots.map(\.officer))
             }
             precondition(firingOfficers.count == 3, "Two stars did not admit its available foot reinforcement at \(hz) Hz")
-            tick(4.01, suspect: at, area: 18)
+            _ = local.advancePoliceSidearms(at: 4, target: nil, profile: { _ in nil }, visible: { _, _ in true })
+            let access = at
+            precondition(!local.beginVehicleCapture(near: access, facing: officer.feet, landing: access, at: 4,
+                clip: "fixture/door", pullClip: "fixture/pull", clipDuration: { _, _ in 1 }, visible: { _, _ in false }))
+            precondition(!local.beginVehicleCapture(near: access, facing: officer.feet, landing: access, at: 4,
+                clip: "fixture/door", pullClip: "fixture/pull", clipDuration: { _, name in name == "fixture/door" ? 0.5 : nil },
+                visible: { _, _ in true }))
+            precondition(local.beginVehicleCapture(near: access, facing: officer.feet, landing: access, at: 4,
+                clip: "fixture/door", pullClip: "fixture/pull", clipDuration: { _, _ in 1 }, visible: { _, _ in true }))
+            precondition(local.arrestingOfficer == officer.id && local.hasActiveArrest && !local.officerHoldingArrestAim)
+            precondition(local.continueVehicleCapture(at: 4.5, clip: "fixture/pull", clipDuration: { _, _ in 1.2 }))
+            precondition(local.walkers[0].reaction?.clip == "fixture/pull" && local.hasActiveArrest)
+            local.releaseArrest()
+            precondition(local.beginArrest(near: access, at: 4.8, visible: { _, _ in true }, clipDuration: { _, _ in 2.0 / 3.0 }))
+            precondition(local.officerHoldingArrestAim)
+            tick(4.9, suspect: at, area: 18)
             precondition(local.walkers.allSatisfy { !local.isPolice($0) } && local.wantedLevel == 2)
             local.clearWantedLevel()
             precondition(local.wantedLevel == 0)

@@ -189,6 +189,27 @@ final class NativeRiderPlayback {
         state=phase==nil ? .stood:.leaving;transition=0;serial+=1;capture = .current
     }
 
+    func beginDriverPullout(_ ejection: NativeRiderDefinitions.DriverEjection, landing: SIMD3<Double>) -> Bool {
+        guard inside, configuration.seat == 0, !definition.astride, definition.afloat != true,
+              landing.x.isFinite, landing.y.isFinite, landing.z.isFinite else { return false }
+        let end = min(ejection.length, 1.7)
+        guard end > 0 else { return false }
+        timedCommandAt = nil
+        crawlingExit = nil
+        queue.removeAll(keepingCapacity: true)
+        let seat = configuration.seats[0]
+        phase = .init(clip: ejection.clip, anchor: ejection.start,
+                      lower: SIMD4(ejection.start.z, ejection.ground, max(0, end - 0.5), end),
+                      door: seat.opens ? SIMD4(1, 1, 0, 0) : nil, part: seat.door)
+        anchor = landing
+        elapsed = 0
+        state = .leaving
+        transition = 0
+        serial += 1
+        capture = .current
+        return true
+    }
+
     func needsGroundedCrawl(vehicle: simd_float4x4, side: Int) -> Bool {
         guard let crawlLength, crawlLength > 0, !definition.astride, definition.afloat != true,
               [-1, 1].contains(side), vehicle.columns.2.z < 0.3 else { return false }

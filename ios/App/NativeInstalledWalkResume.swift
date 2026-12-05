@@ -8,7 +8,7 @@ struct NativeInstalledWalkResume: Codable, Equatable {
     /// available for a manual retry without repeating disk access every frame.
     enum DeathRecovery {
         case alive, dying(since: TimeInterval, previousArrival: TimeInterval?), attempted, arriving(since: TimeInterval)
-        case arresting(since: TimeInterval)
+        case vehicleCapture, arresting(since: TimeInterval)
 
         private static let hold: TimeInterval = 3
         private static let darken: TimeInterval = 2
@@ -24,7 +24,7 @@ struct NativeInstalledWalkResume: Codable, Equatable {
                 return min(1, max(0, (now - start - Self.hold) / Self.darken))
             case .arriving(let start):
                 return min(1, max(0, 1 - (now - start) / Self.reveal))
-            case .alive, .attempted:
+            case .alive, .attempted, .vehicleCapture:
                 return 0
             }
         }
@@ -36,6 +36,11 @@ struct NativeInstalledWalkResume: Codable, Equatable {
 
         var arrestPending: Bool {
             if case .arresting = self { return true }
+            return vehicleCapturePending
+        }
+
+        var vehicleCapturePending: Bool {
+            if case .vehicleCapture = self { return true }
             return false
         }
 

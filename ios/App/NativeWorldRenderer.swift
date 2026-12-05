@@ -2151,6 +2151,116 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var arrestStation: NativeOriginalZoneInitialization.RestartPoint?
     private var attemptedArrestDuringKnockdown = false
 
+    private struct OfflineVehicleCapture {
+        let vehicle: String
+        let startPosition: SIMD3<Float>
+        let startedAt: Double
+        let ejection: NativeRiderDefinitions.DriverEjection
+        let pullClip: String
+        let landing: SIMD3<Double>
+        var pulling = false
+    }
+
+    private var offlineVehicleCapture: OfflineVehicleCapture?
+    var offlineVehicleCapturePending: Bool { offlineVehicleCapture != nil }
+
+    private var offlineVehicleArrestDoor: SIMD3<Float>? {
+        guard installedOffline, installedGameplayArea == 0, offlineWantedLevel > 0, driving, !isPassenger,
+              vehicleKind == "car", let vehicle = groundVehicle, vehicle.active,
+              vehicle.speedMagnitude <= 0.6, vehicleHealth > 0, vehicle.lostInWater == false,
+              let transform = nativeVehicleTransform, transform.columns.2.z > 0.7,
+              let playback = ownRiderPlayback, playback.inside else { return nil }
+        return playback.beside(side: ownRiderSide, model: transform)
+    }
+
+    private func officerAnimationDuration(_ model: Int, _ clip: String) -> Double? {
+        guard let name = pedModels[String(model)] else { return nil }
+        return installedActors[name]?.source.library.duration(of: clip)
+    }
+
+    func advanceOfflineVehicleCapture(onStart: () -> Void, onReady: @escaping () -> Void) {
+        guard installedOffline, driving, let civilians = installedCivilianPopulation else { return }
+        if var capture = offlineVehicleCapture {
+            guard health > 0, capture.vehicle == currentVehicleID, civilians.hasActiveArrest else {
+                cancelOfflineVehicleCapture()
+                return
+            }
+            guard !capture.pulling else { return }
+            guard offlineVehicleArrestDoor != nil, simd_distance(position, capture.startPosition) <= 0.65 else {
+                cancelOfflineVehicleCapture()
+                return
+            }
+            guard installedPopulationSeconds - capture.startedAt >= capture.ejection.opening else { return }
+            guard let playback = ownRiderPlayback, playback.inside,
+                  civilians.continueVehicleCapture(at: installedPopulationSeconds, clip: capture.pullClip,
+                                                  clipDuration: officerAnimationDuration),
+                  playback.beginDriverPullout(capture.ejection, landing: capture.landing) else {
+                cancelOfflineVehicleCapture()
+                return
+            }
+            capture.pulling = true
+            offlineVehicleCapture = capture
+            let serial = vehicleExitSerial
+            pendingVehicleExit = { [weak self, weak playback] in
+                guard let self, let playback, self.vehicleExitSerial == serial,
+                      self.driving, self.ownRiderPlayback === playback else { return }
+                onReady()
+            }
+            return
+        }
+        guard let id = currentVehicleID, let access = offlineVehicleArrestDoor, health > 0,
+              pendingVehicleExit == nil, pendingExitPlacement == nil,
+              let transform = nativeVehicleTransform, let definition = riderDefinitions?.models[activeVehicleModel],
+              let seat = definition.seats.first, let group = definition.group, let library = skeletalLibrary,
+              let station = installedSection?.policeStationForFreeRoam(near: position),
+              installedExteriorCollision?.containsMappedPosition(station.position) == true else { return }
+        let side = seat.side == 0 ? ownRiderSide : seat.side
+        let clipIndex = side < 0 ? 0 : 1
+        func clip(_ paths: [String]) -> String? {
+            guard paths.indices.contains(clipIndex), !paths[clipIndex].isEmpty else { return nil }
+            return paths[clipIndex].replacingOccurrences(of: ":", with: "/")
+        }
+        let open = seat.door.map { groundVehicle?.damageController?.state.isOpen($0) ?? false } ?? false
+        guard let pull = clip(group.pullOut),
+              let ejection = NativeRiderDefinitions.DriverEjection(definition: definition, side: side, doorOpen: open,
+                    duration: library.duration(of:), root: library.rootPosition(_:at:)),
+              let sample = ejection.sample(at: ejection.opening + ejection.length) else { return }
+        let end = sample.anchor + SIMD3<Float>(library.rootPosition(ejection.clip, at: sample.time))
+        let projected = transform * SIMD4(end, 1)
+        let target = SIMD3(projected.x, projected.y, projected.z)
+        guard case .ready(let feet?) = resolveVehicleExit(wanted: target, requireClearance: true),
+              let grounded = supportedCrawlLanding(feet) else { return }
+        let local = transform.inverse * SIMD4(grounded, 1)
+        guard local.x * Float(side) > 0, simd_distance(grounded, access) <= 2.5,
+              crawlExitPathClear(from: access, to: grounded, excluding: groundVehicle?.chassisColliders ?? [])
+        else { return }
+        let initialClip = ejection.opening == 0 ? pull : clip(group.open)
+        guard let initialClip,
+              civilians.beginVehicleCapture(near: SIMD3<Double>(access), facing: SIMD3<Double>(position),
+                    landing: SIMD3<Double>(grounded), at: installedPopulationSeconds,
+                    clip: initialClip, pullClip: pull, clipDuration: officerAnimationDuration,
+                    visible: hasClearShot) else { return }
+        if let frame = ownRiderPlayback?.simulationFrame(in: .inside) { captureInstalledExitPose(frame) }
+        offlineVehicleCapture = .init(vehicle: id, startPosition: position, startedAt: installedPopulationSeconds,
+            ejection: ejection, pullClip: pull, landing: SIMD3(Double(local.x), Double(local.y), ejection.ground))
+        onStart()
+    }
+
+    func cancelOfflineVehicleCapture() {
+        guard offlineVehicleCapture != nil else { return }
+        offlineVehicleCapture = nil
+        installedCivilianPopulation?.releaseArrest()
+    }
+
+    @discardableResult func finishOfflineVehicleCapture() -> Bool {
+        guard offlineVehicleCapture != nil else { return false }
+        let officerReady = installedCivilianPopulation?.hasActiveArrest == true
+        cancelOfflineVehicleCapture()
+        guard officerReady, !driving, health > 0 else { return false }
+        prepareFootAnimation()
+        return footAnimator?.knock("koSkidBack") == true
+    }
+
     func beginOfflineArrest() -> Bool {
         guard footAnimator?.knockedDown == true else {
             attemptedArrestDuringKnockdown = false
@@ -4346,7 +4456,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     input.accelerate = Double(roadPedals.x) / 255
                     input.brake = Double(roadPedals.y) / 255
                 }
-                input.lean = Double(lookVertical); input.handbrake = vehicleHandbrake
+                input.lean = Double(lookVertical); input.handbrake = vehicleHandbrake || offlineVehicleCapturePending
                 input.controllerAxes = vehicleControllerInput; input.wetness = Double(roadWetness)
                 input.hop = vehicleHop && vehicleKind == "bicycle"
                 input.pitch = Double(lookVertical); input.roll = Double(turn)
@@ -5954,6 +6064,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let wrecked=wrecked || groundVehicle?.damageController?.state.wrecked == true
         let water=water || groundVehicle?.lostInWater == true
         let forced=ejection != nil || wrecked || water
+        if forced { cancelOfflineVehicleCapture() }
         let exactFeet=ownRiderPlayback?.state == .stood ? ownRiderFeet:nil
         let wanted:SIMD3<Float>? = forced ? { () -> SIMD3<Float> in
             if let transform=groundVehicle?.modelTransform,
@@ -6051,6 +6162,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     /// Despawning/losing ownership must not manufacture a parked body or play
     /// a queued exit after the old vehicle has already ceased to exist.
     private func discardOwnedVehicle() {
+        cancelOfflineVehicleCapture()
         vehicleCoupling?.setOwnedVehicle(nil)
         groundVehicle?.exit()
         passengerSeat=nil;passengerFrame=nil;passengerAccumulator=0
@@ -6517,7 +6629,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         return .init(feet: point, supported: false)
                     }.map { .init(feet: SIMD3<Double>($0.feet), supported: $0.supported) }
                 }
-            }, policeSuspect: suspect, policeModelLoaded: installedCivilianModelLoaded, policeSight: hasClearShot,
+            }, policeSuspect: suspect, policeVehicleDoor: offlineVehicleArrestDoor.map { SIMD3<Double>($0) },
+               policeModelLoaded: installedCivilianModelLoaded, policeSight: hasClearShot,
                gravity: groundVehicle?.world.verticalGravityAcceleration ?? 20, walkSpeed: { [self] id in
                 guard let name = pedModels[String(id)], let actor = installedActors[name]?.source else { return nil }
                 return actor.locomotion.pathSpeed(in: actor.library)
@@ -9577,7 +9690,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     civilianHazardDraws[identity] = String(format: "%llu,%d,%.3f,%@,%d,%d",
                         walker.id, walker.model, walker.health, clip, walker.burning ? 1 : 0, appearance.fleeing ? 1 : 0)
                 }
-                let arresting = civilians.arrestingOfficer == walker.id && walker.reaction?.holdsPose == true
+                let arresting = civilians.arrestingOfficer == walker.id && civilians.officerHoldingArrestAim
                 let heldWeapon: Int
                 if arresting || walker.hasSidearmVisible { heldWeapon = 22 }
                 else { heldWeapon = walker.nightstickStrike != nil ? 3 : 0 }

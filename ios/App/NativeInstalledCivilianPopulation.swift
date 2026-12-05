@@ -399,6 +399,7 @@ final class NativeInstalledCivilianPopulation {
     var wantedLevel: Int { wanted.level }
     private(set) var arrestingOfficer: UInt64?
     private static let arrestClip = "ped/arrestgun"
+    private var arrestActionClip: String?
     private var lastKnownSuspect: SIMD3<Double>?
     private var nextPoliceScan = 0.0
     private var pursuingOfficers: Set<UInt64> = []
@@ -425,6 +426,7 @@ final class NativeInstalledCivilianPopulation {
         guard time.isFinite, (0...255).contains(area), activeArea != area else { return }
         walkers.removeAll(keepingCapacity: true)
         arrestingOfficer = nil
+        arrestActionClip = nil
         activeArea = area
         nextAdmission = time
         pursuingOfficers.removeAll()
@@ -479,22 +481,61 @@ final class NativeInstalledCivilianPopulation {
         walker.reaction = Reaction(clip: Self.arrestClip, duration: chosen.duration, startedAt: time, holdsPose: true)
         walkers[chosen.index] = walker
         arrestingOfficer = walker.id
+        arrestActionClip = Self.arrestClip
         return true
     }
 
+    func beginVehicleCapture(near access: SIMD3<Double>, facing door: SIMD3<Double>, landing: SIMD3<Double>,
+                             at time: Double, clip: String, pullClip: String, clipDuration: (Int, String) -> Double?,
+                             visible: (SIMD3<Float>, SIMD3<Float>) -> Bool) -> Bool {
+        guard activeArea == 0, wantedLevel > 0, arrestingOfficer == nil, time.isFinite else { return false }
+        guard let index = walkers.indices.filter({ index in
+            let walker = walkers[index], offset = access - walker.feet
+            return pursuingOfficers.contains(walker.id) && walker.health > 0 && !walker.burning && walker.slide == nil &&
+                walker.reaction == nil && simd_length_squared(offset) <= 1.5 * 1.5 && abs(offset.z) <= 0.6 &&
+                simd_distance_squared(walker.feet, landing) <= 9 &&
+                (simd_length_squared(offset) < 0.001 ||
+                 visible(SIMD3<Float>(walker.feet) + SIMD3(0, 0, 1), SIMD3<Float>(access) + SIMD3(0, 0, 1)))
+        }).min(by: { simd_distance_squared(walkers[$0].feet, access) < simd_distance_squared(walkers[$1].feet, access) }),
+              let duration = clipDuration(walkers[index].model, clip), duration.isFinite, duration > 0,
+              let pullDuration = clipDuration(walkers[index].model, pullClip), pullDuration.isFinite, pullDuration > 0 else { return false }
+        var walker = walkers[index]
+        let toward = door - walker.feet
+        if hypot(toward.x, toward.y) > 0.001 { walker.heading = atan2(toward.x, toward.y) }
+        walker.walkingVelocity = .zero
+        walker.pursuitRoute = nil
+        walker.reaction = .init(clip: clip, duration: duration, startedAt: time, holdsPose: true)
+        walkers[index] = walker
+        arrestingOfficer = walker.id
+        arrestActionClip = clip
+        return true
+    }
+
+    func continueVehicleCapture(at time: Double, clip: String, clipDuration: (Int, String) -> Double?) -> Bool {
+        guard time.isFinite, hasActiveArrest, arrestActionClip != Self.arrestClip, let arrestingOfficer,
+              let index = walkers.firstIndex(where: { $0.id == arrestingOfficer }),
+              let duration = clipDuration(walkers[index].model, clip), duration.isFinite, duration > 0 else { return false }
+        arrestActionClip = clip
+        walkers[index].reaction = .init(clip: clip, duration: duration, startedAt: time, holdsPose: true)
+        return true
+    }
+
+    var officerHoldingArrestAim: Bool { arrestActionClip == Self.arrestClip && hasActiveArrest }
+
     var hasActiveArrest: Bool {
-        guard let arrestingOfficer else { return false }
+        guard let arrestingOfficer, let arrestActionClip else { return false }
         return walkers.contains {
-            $0.id == arrestingOfficer && $0.health > 0 && !$0.burning && $0.slide == nil && $0.reaction?.clip == Self.arrestClip
+            $0.id == arrestingOfficer && $0.health > 0 && !$0.burning && $0.slide == nil && $0.reaction?.clip == arrestActionClip
         }
     }
 
     func releaseArrest() {
         if let arrestingOfficer, let index = walkers.firstIndex(where: { $0.id == arrestingOfficer }),
-           walkers[index].reaction?.clip == Self.arrestClip {
+           walkers[index].reaction?.clip == arrestActionClip {
             walkers[index].reaction = nil
         }
         arrestingOfficer = nil
+        arrestActionClip = nil
     }
 
     /// Resolution uses the same authored swing volumes as the local melee
@@ -665,7 +706,7 @@ final class NativeInstalledCivilianPopulation {
         if witnessed { lastKnownSuspect = point }
     }
 
-    private func updatePolice(at time: Double, suspect: SIMD3<Double>?, loaded: (Int) -> Bool,
+    private func updatePolice(at time: Double, suspect: SIMD3<Double>?, vehicleDoor: SIMD3<Double>?, loaded: (Int) -> Bool,
                               visible: (SIMD3<Float>, SIMD3<Float>) -> Bool) {
         guard let suspect else { return }
         let previousLevel = wantedLevel
@@ -677,7 +718,9 @@ final class NativeInstalledCivilianPopulation {
         if previousLevel > 0, wantedLevel == 0 { lastKnownSuspect = nil }
         guard wantedLevel > 0, time >= nextPoliceScan else { return }
         nextPoliceScan = time + 0.1
-        if activeArea == 0, policeCanSee(suspect, loaded: loaded, visible: visible) {
+        if activeArea == 0, let vehicleDoor, policeCanSee(vehicleDoor, loaded: loaded, visible: visible) {
+            lastKnownSuspect = vehicleDoor
+        } else if activeArea == 0, policeCanSee(suspect, loaded: loaded, visible: visible) {
             lastKnownSuspect = suspect
         }
     }
@@ -830,6 +873,7 @@ final class NativeInstalledCivilianPopulation {
     func step(time: Double, focus: SIMD3<Double>, hour: Double, weekend: Bool, area: Int = 0,
               active: Bool, ground: (SIMD3<Double>) -> SIMD3<Double>?, displaced: Displacement? = nil,
               policeSuspect: SIMD3<Double>? = nil,
+              policeVehicleDoor: SIMD3<Double>? = nil,
               policeModelLoaded: (Int) -> Bool = { _ in false },
               policeSight: (SIMD3<Float>, SIMD3<Float>) -> Bool = { _, _ in false },
               gravity: Double = 20,
@@ -848,7 +892,7 @@ final class NativeInstalledCivilianPopulation {
             simd_distance_squared($0.feet, focus) > 85 * 85 ||
                 ($0.diedAt.map { time - $0 >= 12 } ?? false)
         }
-        updatePolice(at: time, suspect: policeSuspect, loaded: policeModelLoaded, visible: policeSight)
+        updatePolice(at: time, suspect: policeSuspect, vehicleDoor: policeVehicleDoor, loaded: policeModelLoaded, visible: policeSight)
         if time >= nextAdmission {
             nextAdmission = time + 1.5
             admit(at: focus, hour: hour, weekend: weekend, area: area, withPolice: policeSuspect != nil,

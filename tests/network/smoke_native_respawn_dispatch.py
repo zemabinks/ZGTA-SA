@@ -85,6 +85,21 @@ final class Renderer {
     var networkInterior:Int?,rejectInstalled=false
     var localRespawns=0, atHospital=true
     var offerArrest=false, offlineArrestIsActive=false, cancelledArrests=0, stationRestarts=0
+    var driving = false, offerVehicleCapture = false, offlineVehicleCapturePending = false
+    var vehiclePulloutDidEnd: (() -> Void)?
+    func advanceOfflineVehicleCapture(onStart: () -> Void, onReady: @escaping () -> Void) {
+        guard offerVehicleCapture, !offlineVehicleCapturePending else { return }
+        offlineVehicleCapturePending = true
+        vehiclePulloutDidEnd = onReady
+        onStart()
+    }
+    func cancelOfflineVehicleCapture() { offlineVehicleCapturePending = false }
+    func finishOfflineVehicleCapture() -> Bool {
+        guard offlineVehicleCapturePending else { return false }
+        cancelOfflineVehicleCapture()
+        offerArrest = true
+        return true
+    }
     func beginOfflineArrest() -> Bool {
         guard offerArrest else { return false }
         offerArrest=false; offlineArrestIsActive=true
@@ -143,6 +158,11 @@ final class Game {
     }
     func showInstallationIssue(_ explanation:String,canImport:Bool){issue=explanation}
     var acceptsHeldInput=true,currentVehicle:Int?=42,renderer:Renderer?=Renderer(),weaponCycle=WeaponCycle()
+    func completeVehicleExit(afterExit: () -> Void) {
+        currentVehicle = nil
+        renderer?.driving = false
+        afterExit()
+    }
     let originalEffects=NativeOriginalWorldEffects()
     let audio=ReloadAudio()
     var originalExitToken:UInt64?
@@ -329,6 +349,28 @@ final class Game {
                       arsenal.ownsOfflineWeapon(22) && game.offlineSaves.isEmpty, "Interrupted custody confiscated inventory or saved")
             }
         }
+        let captured = Game()
+        captured.installedWorld = .offline
+        captured.network.health = 100
+        captured.renderer!.driving = true
+        captured.renderer!.offerVehicleCapture = true
+        captured.advanceOfflineArrest(at: 0)
+        check(captured.offlineDeathRecovery.vehicleCapturePending && !captured.heldFire,
+              "Driver capture failed to hold vehicle inputs")
+        captured.advanceOfflineArrest(at: 8)
+        check(captured.offlineDeathRecovery.blackOpacity(at: 8) == 0 && captured.currentVehicle == 42 &&
+              captured.renderer!.stationRestarts == 0 && captured.offlineSaves.isEmpty,
+              "Driver capture restarted before vehicle egress")
+        captured.renderer!.vehiclePulloutDidEnd?()
+        check(captured.currentVehicle == nil && !captured.offlineDeathRecovery.arrestPending,
+              "Driver capture failed to hand back to foot ownership")
+        captured.advanceOfflineArrest(at: 8)
+        captured.advanceOfflineArrest(at: 12.9)
+        check(captured.offlineDeathRecovery.arrestPending && captured.renderer!.stationRestarts == 0,
+              "Foot custody inherited the driver's elapsed fade")
+        captured.advanceOfflineArrest(at: 13)
+        check(captured.renderer!.stationRestarts == 1 && captured.offlineSaves.count == 1,
+              "Driver exit never reached verified station placement")
         var overnight = NativeInstalledWalkResume.WorldClock(restored: 7*1_440_000 - 60_000 + 450, epochMilliseconds:0)
         overnight.advanceForRestart()
         check(overnight.milliseconds == 660_000, "Hospital stay missed week rollover or retained a partial game minute")

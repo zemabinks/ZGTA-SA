@@ -2794,6 +2794,33 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
 
     private func advanceOfflineArrest(at now: TimeInterval) {
         guard let renderer else { return }
+        if renderer.driving && (offlineDeathRecovery.canBeginArrest || offlineDeathRecovery.vehicleCapturePending) {
+            renderer.advanceOfflineVehicleCapture(onStart: {
+                self.offlineDeathRecovery = .vehicleCapture
+                self.audio.cancelReload()
+                self.resetControls()
+                self.status.text = "POLICE AT DRIVER DOOR"
+            }, onReady: { [weak self, weak renderer] in
+                guard let self, let renderer, self.renderer === renderer else { return }
+                self.completeVehicleExit(afterExit: { [weak self, weak renderer] in
+                    guard let self, let renderer, self.renderer === renderer else { return }
+                    let pulled = renderer.finishOfflineVehicleCapture()
+                    if self.offlineDeathRecovery.vehicleCapturePending {
+                        self.offlineDeathRecovery = .alive
+                        if !pulled { self.status.text = nil }
+                    }
+                })
+            })
+            if offlineDeathRecovery.vehicleCapturePending && !renderer.offlineVehicleCapturePending {
+                offlineDeathRecovery = .alive
+                status.text = nil
+            }
+            return
+        }
+        if offlineDeathRecovery.vehicleCapturePending {
+            renderer.cancelOfflineVehicleCapture()
+            offlineDeathRecovery = .alive
+        }
         if !offlineDeathRecovery.arrestPending {
             guard offlineDeathRecovery.canBeginArrest, network.health > 0, renderer.beginOfflineArrest() else { return }
             offlineDeathRecovery = .arresting(since: now)
