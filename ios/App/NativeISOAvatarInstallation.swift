@@ -16,7 +16,7 @@ enum NativeISOAvatarInstallation {
         "sunbathe": ["parksit_m_in", "parksit_m_out", "parksit_w_in", "parksit_w_out"],
         "beach": ["parksit_m_loop", "parksit_w_loop"]
     ]
-    static let currentActivityRevision = 5
+    static let currentActivityRevision = 6
     struct Locomotion: Codable, Equatable {
         let walk: String
         let run: String
@@ -596,6 +596,7 @@ enum NativeISOAvatarInstallation {
         result += ["fight_e/fightkick", "fight_e/fightkick_b", "ped/gun_butt", "ped/gun_butt_crouch"]
         result += NativeDriveByResources.requiredClips
         result += ["spraycan/spraycan_fire", "spraycan/spraycan_full"]
+        result += ["grenade/weapon_throw", "rocket/rocketfire"]
         return result
     }()
 

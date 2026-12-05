@@ -18,6 +18,28 @@ var checks = 0
 func require(_ value: @autoclosure () -> Bool, _ label: String) {
     checks += 1; precondition(value(), label)
 }
+enum NativeDriveByResources { static let requiredClips: [String] = [] }
+enum ActivityUpgradeFixture {
+    private static let parkSittingClips: [String: [String]] = [:]
+    struct ClipLibrary {
+        let missing: String?
+        func contains(_ clip: String) -> Bool { clip != missing }
+    }
+    struct Avatar { let library: ClipLibrary }
+    static func restore(_ bytes: Data) throws -> Avatar {
+        let absentClip = String(data: bytes, encoding: .utf8)
+        return Avatar(library: ClipLibrary(missing: absentClip))
+    }
+    // ACTUAL_REQUIRED_ACTIVITY_CLIPS
+    // ACTUAL_ACTIVITY_CHECK
+}
+for clip in ["grenade/weapon_throw", "rocket/rocketfire"] {
+    let stale = try ActivityUpgradeFixture.hasCurrentActivityAnimations(in: Data(clip.utf8))
+    require(!stale, "An older pack missing \(clip) must be rebuilt")
+}
+let currentActivityPack = try ActivityUpgradeFixture.hasCurrentActivityAnimations(in: Data())
+require(currentActivityPack, "An updated animation pack is reused")
+
 func row(_ flags: String, group: String = "flame", end: Int = 18) -> Data {
     // All tuning and marker values in this authored row are invented.
     Data("$ TEST_HEAVY INSTANT_HIT 30 40 362 -1 7 \(group) 40 20 0.4 0 0.2 1 0 0.8 0.7 9 \(end) 10 9 \(end) 10 24 \(flags)\n".utf8)
