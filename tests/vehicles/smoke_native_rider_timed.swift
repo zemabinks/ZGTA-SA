@@ -264,6 +264,24 @@ import Darwin
         }
 
         clock.riderDefinitions = .init(models:["invented":f.0])
+        let crossed = RendererCarrier(), crossedDriver = try F.playback(f)
+        crossed.riderDefinitions = clock.riderDefinitions
+        crossed.ownRiderSide = 1
+        crossed.ownRiderPlayback = crossedDriver
+        crossedDriver.enter(side: 1)
+        let entry = crossedDriver.update(delta: 0, input: .init())
+        try check(entry?.doorPart == 3 && crossed.riderWireAction == 3,
+                  "Passenger-side driver entry did not use the passenger door")
+        for _ in 0..<240 { crossedDriver.advanceSimulation(delta: 1.0 / 60, input: .init()) }
+        try check(crossedDriver.inside && crossed.riderWireAction == 0, "Cross-seat driver did not reach occupancy")
+        try check(crossed.beginVehicleExit(onReady: {}), "Driver could not leave after a cross-seat entry")
+        let leavingCrossedSeat = crossedDriver.update(delta: 0.02, input: .init())
+        try check(leavingCrossedSeat?.doorPart == 2 && crossed.riderWireAction == 2,
+                  "Driver exit did not switch from the approach door to the occupied seat door")
+        for _ in 0..<180 { crossedDriver.advanceSimulation(delta: 1.0 / 60, input: .init()) }
+        try check(crossedDriver.state == .stood && crossed.riderWireAction == 2,
+                  "The driver-side exit action was lost before foot placement")
+
         clock.now=100;_=clock.successfulDraw()
         let own=try F.playback(f);own.sit(at:100);clock.ownRiderPlayback=own
         var ready=0, starts=0;clock.now=100.19

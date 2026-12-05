@@ -81,7 +81,7 @@ for changed in ["renderer","vehicleID","sameIDnewGeneration","discard"] {
 // Place the preferred side just inside a loaded cell. Only its widened
 // capsule corner crosses the boundary; unknown space must still defer.
 do {
- let app=try instance();app.ownRiderSide=1;app.ownRiderPlayback=nil
+ let app=try instance(metadata:false);app.ownRiderSide=1;app.ownRiderPlayback=nil
  guard case .ready(let first?)=app.resolve(wanted:nil) else{fatalError()}
  let position=app.groundVehicle!.modelPosition+SIMD3(-first.x-0.1,0,0)
  check(app.groundVehicle!.enter(model:"420",modelPosition:position,heading:0.7),"Boundary setup")
@@ -93,6 +93,25 @@ do {
  let controller=BikeExitController();controller.renderer=app;controller.leave(nil)
  check(app.driving && controller.network.packets.isEmpty && app.pendingExitPlacement != nil,"Capsule corner crossed missing geometry")
  check(cells.isSubset(of:app.requestedCells),"Missing capsule corner cell was not requested")
+}
+for seatIndex in [0, 1] {
+    let app = try instance("400")
+    let vehicle = app.groundVehicle!
+    let expectedSide = riders.models["400"]!.seats[seatIndex].side
+    app.ownRiderSide = -expectedSide
+    let transform = vehicle.modelTransform
+    if seatIndex != 0 {
+        vehicle.parkCurrentVehicle(id: "bike", code: "400.0.0.0.", health: 875, damage: "", work: 0)
+        app.passengerSeat = seatIndex
+        app.character!.otherColliders = vehicle.otherColliders
+    }
+    guard case .ready(let feet?) = app.resolve(wanted: nil) else { fatalError("Missing occupied-seat exit") }
+    let localFeet = transform.inverse * SIMD4(feet, 1)
+    check(localFeet.x * Float(expectedSide) > 0.9, "Placement followed the approach side instead of the occupied seat")
+    let controller = BikeExitController()
+    controller.renderer = app
+    controller.leave(nil)
+    check(!app.driving && simd_distance(app.camera, feet) < 0.001, "Actual exit did not land outside the occupied seat")
 }
 print("PASS actual native exit runtime: \(checks) checks; real Rapier walls/floors, ten models with/without rider metadata, normal/crash/wreck/water deferred exits, stale identities and capsule-cell edges")
 // A delayed normal exit can become a wreck before geometry arrives. Resolve

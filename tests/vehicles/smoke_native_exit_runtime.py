@@ -23,6 +23,7 @@ def main():
  source+='\nenum NativeGameCamera {\n'+function(before['ios/App/NativeGameCamera.swift'].decode(),'    struct VehicleObservation:')+'\n}\n'
  source+='\n'+before['ios/App/NativePassiveCameraTrace.swift'].decode()
  harness=before['tests/vehicles/smoke_native_bike_exit.swift'].decode().split('let root=URL(')[0]
+ harness=harness.replace(' var ownRiderExitSide: Int { ownRiderSide }',function(renderer,'    private var ownRiderExitSide:')).replace('case stood,seated','case leaving,stood,seated')
  harness=harness.replace(' func resolveVehicleExit(wanted:SIMD3<Float>?)->NativeVehicleExitPlanner.Placement{.ready(wanted)}',function(renderer,'    private func resolveVehicleExit('))
  harness=harness.replace(' func dispatch(){dispatchOwnedVehicleExit()}', ' func dispatch(){dispatchOwnedVehicleExit()}\n'
     + function(renderer, '    private func crawlExitPathClear(') + '''

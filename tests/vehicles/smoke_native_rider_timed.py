@@ -161,7 +161,12 @@ final class DamageState {
     func letGo(_ part:Int,angle:Double){releases.append((part,angle))}
 }
 final class DamageController {let state=DamageState()}
-final class Ground {let damageController:DamageController?=DamageController();func exit(){}}
+final class Ground {
+    let damageController: DamageController? = DamageController()
+    let chassisColliders = Set<UInt64>()
+    func shotVehicleColliders(_ id: String) -> Set<UInt64> { [] }
+    func exit() {}
+}
 final class Coupling {func setOwnedVehicle(_ id:String?){}}
 final class RendererCarrier {
 ''' + declarations + r'''
@@ -183,11 +188,11 @@ final class RendererCarrier {
     var exitGround: SIMD3<Float>?
     var crawlClear = true
     enum ExitPlacement {case ready(SIMD3<Float>?),unavailable}
-    func resolveVehicleExit(wanted:SIMD3<Float>?,requireClearance:Bool)->ExitPlacement {
+    func resolveVehicleExit(wanted:SIMD3<Float>?,requireClearance:Bool,side:Int?=nil)->ExitPlacement {
         requireClearance ? .ready(exitGround) : .unavailable
     }
     func supportedCrawlLanding(_ feet:SIMD3<Float>)->SIMD3<Float>? { feet }
-    func crawlExitPathClear(from:SIMD3<Float>,to:SIMD3<Float>)->Bool { crawlClear }
+    func crawlExitPathClear(from:SIMD3<Float>,to:SIMD3<Float>,excluding:Set<UInt64>=[])->Bool { crawlClear }
     var installedFeetForTest:Feet?
     var exitCaptureCount=0
     func captureInstalledExitPose(_ frame:NativeRiderPlayback.Frame){exitCaptureCount+=1}
@@ -195,6 +200,7 @@ final class RendererCarrier {
     var entryFacing: Float = 0, health = 100
     var skeletalLibrary: NativeSkeletalAnimationLibrary?
     func advanceDriverBoarding(delta: Double) {}
+    func cancelOfflineVehicleCapture() {}
     var ownRiderCapture:Int?,ownRiderPrevious:Int?,ownRiderAnimation:Int?
     var passengerAccumulator:Double=0,drivingSpeed:Float=0,flightVerticalSpeed:Float=0
     var vehiclePitch:Float=0,vehicleFallbackRoll:Float=0,activeModelOrigin:Float=0,pendingVehicleSnapshot:Int?
@@ -222,7 +228,7 @@ final class RendererCarrier {
     '    var boardingFacing:', '    private var boardingInProgress:', '    var passengerBoardingFeet:',
     '    var driverBoardingFeet:', '    private func startPassengerBoarding(', '    private func advancePassengerBoarding(',
     '    func finishServerSeatPlacement(', '    func requestServerVehicleExit(', '    private func finishInstalledVehicleExit(',
-    '    private func startLocalExitPlayback(']) + r'''
+    '    private var ownRiderExitSide:', '    private func startLocalExitPlayback(']) + r'''
     func advancePassengerForTest(_ dt: Double) { advancePassengerBoarding(delta: dt) }
     func checkInstalledExitForTest()->Bool{finishInstalledVehicleExit()}
 ''' + block(renderer, '    var riderWireAction:Int') + '\n' + block(renderer, '    func deferVehicleExit(') + '\n' + block(renderer, '    func resetDisplayClock()') + '\n' + block(renderer, '    @discardableResult func beginVehicleExit(') + '\n' + old_begin + '\n' + block(renderer,'    private func discardOwnedVehicle()') + '\n' + revoke + r'''

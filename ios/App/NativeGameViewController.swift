@@ -3706,7 +3706,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 let mode = renderer.driving ? "driving" : renderer.installedWalkGrounded ? "grounded" : "airborne"
                 renderer.view.accessibilityValue = String(format: "%@ %.3f %.3f %.3f speed=%.3f airborneFrames=%d",
                                                            mode, p.x, p.y, p.z, renderer.drivingSpeed, airborneFrames)
-                if !renderer.driving {
+                if renderer.driving {
+                    renderer.view.accessibilityValue? += " riderAction=\(renderer.riderWireAction)"
+                } else {
                     let facing = renderer.installedFootHeadings
                     renderer.view.accessibilityValue? += String(format: " actorYaw=%.5f cameraYaw=%.5f cameraPitch=%.5f", facing.actor, facing.camera, facing.pitch)
                 }

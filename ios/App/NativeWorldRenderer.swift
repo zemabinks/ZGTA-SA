@@ -5995,6 +5995,18 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         return 0
     }
 
+    private var ownRiderExitSide: Int {
+        // The approach can be on the opposite side of the occupied seat.
+        // Keep a selected exit side only once its animation has started.
+        if let state = ownRiderPlayback?.state, state == .leaving || state == .stood {
+            return ownRiderSide
+        }
+        let seat = passengerSeat ?? 0
+        guard let seats = riderDefinitions?.models[activeVehicleModel]?.seats,
+              seats.indices.contains(seat), seats[seat].side != 0 else { return ownRiderSide }
+        return seats[seat].side
+    }
+
     /// Keep ownership while the public get-out/door-close queue plays. Forced
     /// exits may still call exitVehicle directly (death/teleport/disconnect).
     @discardableResult func beginVehicleExit(onStart:(()->Void)?=nil,onReady:@escaping()->Void)->Bool {
@@ -6017,21 +6029,24 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     private func startLocalExitPlayback(_ playback: NativeRiderPlayback, leaveOpen: Bool) -> Bool {
         let vehicle = isPassenger ? passengerFrame?.transform : nativeVehicleTransform
+        let preferredSide = ownRiderExitSide
         if installedOffline, vehicleKind == "car", let vehicle,
-           playback.needsGroundedCrawl(vehicle: vehicle, side: ownRiderSide) {
-            guard case .ready(let feet?) = resolveVehicleExit(wanted: nil, requireClearance: true),
+           playback.needsGroundedCrawl(vehicle: vehicle, side: preferredSide) {
+            guard case .ready(let feet?) = resolveVehicleExit(wanted: nil, requireClearance: true, side: preferredSide),
                   let landing = supportedCrawlLanding(feet) else { return false }
             let side = (vehicle.inverse * SIMD4(landing, 1)).x < 0 ? -1 : 1
-            ownRiderSide = side
             if playback.needsGroundedCrawl(vehicle: vehicle, side: side) {
                 guard let groundVehicle else { return false }
                 let hull = isPassenger ? currentVehicleID.map(groundVehicle.shotVehicleColliders) ?? [] : groundVehicle.chassisColliders
-                return playback.crawlOut(vehicle: vehicle, side: side, landing: landing) {
+                let started = playback.crawlOut(vehicle: vehicle, side: side, landing: landing) {
                     crawlExitPathClear(from: $0, to: $1, excluding: hull)
                 }
+                if started { ownRiderSide = side }
+                return started
             }
         }
-        playback.leave(at: riderMonotonicNow(), side: ownRiderSide, leaveOpen: leaveOpen)
+        ownRiderSide = preferredSide
+        playback.leave(at: riderMonotonicNow(), side: preferredSide, leaveOpen: leaveOpen)
         return true
     }
 
@@ -6091,10 +6106,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 feet=try groundVehicle.passengerExitPosition(id:traffic.id,model:traffic.model,wanted:wanted,seat:traffic.seat,side:traffic.side,
                     requireClearance:requireClearance,below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,fits:fits)
             } else if isPassenger,let id=currentVehicleID {
-                feet=try groundVehicle.passengerExitPosition(id:id,model:activeVehicleModel,wanted:wanted,seat:seat,side:side ?? ownRiderSide,
+                feet=try groundVehicle.passengerExitPosition(id:id,model:activeVehicleModel,wanted:wanted,seat:seat,side:side ?? ownRiderExitSide,
                     requireClearance:requireClearance,below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,fits:fits)
             } else {
-                feet=try groundVehicle.exitPosition(wanted:wanted,seat:seat,side:side ?? ownRiderSide,
+                feet=try groundVehicle.exitPosition(wanted:wanted,seat:seat,side:side ?? ownRiderExitSide,
                     requireClearance:requireClearance,below:{try ray($0,SIMD3(0,-1,0),$1)},along:ray,fits:fits)
             }
             guard let feet else{return .unavailable}
@@ -6201,7 +6216,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let exactFeet=ownRiderPlayback?.state == .stood ? ownRiderFeet:nil
         let wanted:SIMD3<Float>? = forced ? { () -> SIMD3<Float> in
             if let transform=groundVehicle?.modelTransform,
-               let beside=ownRiderPlayback?.beside(side:ownRiderSide,model:transform){return beside}
+               let beside=ownRiderPlayback?.beside(side:ownRiderExitSide,model:transform){return beside}
             return ownRiderFeet?.position ?? camera
         }():exactFeet?.position
         let placedFeet:SIMD3<Float>?
