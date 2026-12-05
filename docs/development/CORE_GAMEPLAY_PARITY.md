@@ -78,6 +78,10 @@ it away. It verifies that the wall receives the beam while lit, geometry
 behind it stays dark, and the original wall darkens when the lamp turns.
 Wall occlusion uses one collision plane per lamp.
 
+On the installed map, the driver's lights default to automatic outdoors
+while the engine runs. They turn on in darkness or sufficiently wet weather.
+The existing Lights button overrides that choice for the current drive.
+
 ### Getting out of vehicles
 
 An ordinary server-requested dismount now passes the completed rider's foot

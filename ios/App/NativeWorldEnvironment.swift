@@ -182,6 +182,11 @@ final class NativeWorldEnvironment {
         return time < 20 ? 0 : time - 20
     }
 
+    static func automaticVehicleLights(hour: Float, roadWetness: Float, outdoors: Bool, engineRunning: Bool) -> Bool {
+        guard outdoors, engineRunning else { return false }
+        return nightShare(hour: hour.isFinite ? hour : 12) >= 0.5 || roadWetness >= 0.5
+    }
+
     static func vehicleLighting(hour: Float, sun: SIMD3<Float>?, outdoors: Bool, flash: Bool) -> VehicleLighting {
         guard outdoors else { return .init() }
         let daylight = 1 - nightShare(hour: hour.isFinite ? hour : 12)

@@ -971,7 +971,15 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private(set) var vehicleHealth = 1000
     private var activeVehicleDamage = ""
     var vehicleDamage: String { groundVehicle?.damageController?.state.text() ?? activeVehicleDamage }
-    var vehicleLights = false
+    private var vehicleLightOverride: Bool?
+    var vehicleLights: Bool {
+        get {
+            guard driving, !isPassenger, vehicleHealth > 0 else { return false }
+            return vehicleLightOverride ?? (usesInstalledGameplay && NativeWorldEnvironment.automaticVehicleLights(
+                hour: gameHour, roadWetness: roadWetness, outdoors: !isInterior, engineRunning: vehicleEngineRunning))
+        }
+        set { vehicleLightOverride = newValue }
+    }
     var vehicleEngineRunning = true
     var vehicleHorn = false
     var vehicleSiren=false
@@ -6136,7 +6144,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         drivingSpeed = 0
         vehicleHealth = vehicle.health
         activeVehicleDamage = vehicle.damage
-        vehicleHorn = false;vehicleSiren=false;vehicleLights = false;vehicleJetControl = 0
+        vehicleHorn = false;vehicleSiren=false;vehicleLightOverride = nil;vehicleJetControl = 0
         verticalSpeed = 0
         flightVerticalSpeed = 0
         flightStartHeight = vehicle.position.z
