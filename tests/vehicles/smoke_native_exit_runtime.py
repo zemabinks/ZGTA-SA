@@ -56,8 +56,9 @@ def main():
  func resolve(wanted:SIMD3<Float>?,occupiedDoorOnly:Bool=false)->NativeVehicleExitPlanner.Placement {
   resolveVehicleExit(wanted:wanted,occupiedDoorOnly:occupiedDoorOnly)
  }
- func resolveTraffic(id: String, model: String, seat: SIMD3<Double>, side: Int) -> NativeVehicleExitPlanner.Placement {
-  resolveVehicleExit(wanted: nil, requireClearance: true, traffic: (id, model, seat, side))
+ func resolveTraffic(id: String, model: String, seat: SIMD3<Double>, side: Int,
+                     occupiedDoorOnly: Bool = false) -> NativeVehicleExitPlanner.Placement {
+  resolveVehicleExit(wanted: nil, requireClearance: true, occupiedDoorOnly: occupiedDoorOnly, traffic: (id, model, seat, side))
  }
  let collision:ExitCollision?=ExitCollision()''')
  camera=' func configureCameraTrace(){\n'+function(renderer,'        gameCamera.trace =')+'\n}\n'+'\n'+function(renderer,'    private func cameraRay(')

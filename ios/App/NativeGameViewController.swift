@@ -3191,6 +3191,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             return
         }
         if installedWorld == .offline {
+            guard renderer.prepareOfflineDriverEntry(nearest) else {
+                status.text = "MOVE BESIDE THE DRIVER'S DOOR"
+                return
+            }
             enterAsDriver(nearest)
             return
         }

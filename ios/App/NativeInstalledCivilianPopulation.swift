@@ -817,6 +817,31 @@ final class NativeInstalledCivilianPopulation {
         return addTransferredDriver(walker)
     }
 
+    func canAdoptPulledDriver(model: Int, feet: SIMD3<Double>, heading: Double, at time: Double,
+                              ground: (SIMD3<Double>) -> SIMD3<Double>?) -> Bool {
+        driverOnFoot(model: model, feet: feet, heading: heading, at: time, ground: ground) != nil
+    }
+
+    func adoptPulledDriver(model: Int, feet: SIMD3<Double>, heading: Double, danger: SIMD3<Double>,
+                          health: Double, clip: String, length: Double, at time: Double,
+                          ground: (SIMD3<Double>) -> SIMD3<Double>?, duration: (String) -> Double?) -> UInt64? {
+        guard health.isFinite, health >= 0, length.isFinite, length > 0,
+              [danger.x, danger.y, danger.z].allSatisfy(\.isFinite),
+              var walker = driverOnFoot(model: model, feet: feet, heading: heading, at: time, ground: ground) else { return nil }
+        walker.health = min(100, health)
+        var reaction = Reaction(clip: clip, duration: length + 0.3, elapsed: length, isDown: true)
+        if health > 0 {
+            let recovery = "ped/getup"
+            if let span = duration(recovery), span.isFinite, span > 0 { reaction.recovery = (recovery, span) }
+            walker.escapedVehicle = true
+            walker.threat = Threat(origin: danger, expires: time + 5)
+        } else {
+            walker.diedAt = time
+        }
+        walker.reaction = reaction
+        return addTransferredDriver(walker)
+    }
+
     func adoptPatrolDriver(generation: UInt64, model: Int, feet: SIMD3<Double>, heading: Double,
                            health: Double = 100, at time: Double, minimumWantedLevel: Int = 1,
                            ground: (SIMD3<Double>) -> SIMD3<Double>?) -> UInt64? {

@@ -346,6 +346,10 @@ for model in ["420","411","522"] {
 do {
  let app = try instance("420")
  let vehicle = app.groundVehicle!
+ let transform = vehicle.modelTransform
+ let world = vehicle.world
+ let collider = vehicle.chassisColliders.first!
+ let rotation = world.bodyState(world.colliderInfo(collider)!.body!)!.rotation
  vehicle.parkCurrentVehicle(id: "offline-traffic", code: "420.0.0.0.", health: 200, damage: "", work: 0)
  app.driving = false
  app.installedOffline = true
@@ -363,6 +367,21 @@ do {
  }
  check(abs(feet.z) < 0.00001 && vehicle.others.bodyID("offline-traffic") == physical,
        "Driver exit must use the original ground and retain the same chassis")
+ let centre = transform * SIMD4<Float>(Float(seat.side) * 2.8, 0, 0, 1)
+ let wall = world.addBox(halfExtents: SIMD3(1.4, 3, 5),
+                         position: SwiftRapierWorld.gtaToRapier(SIMD3(centre.x, centre.y, 1)), rotation: rotation)!
+ world.setColliderGroups(wall, collision: 131071, solver: 0xffffffff)
+ if case .unavailable = app.resolveTraffic(id: "offline-traffic", model: "420", seat: anchor,
+                                           side: seat.side, occupiedDoorOnly: true) {} else {
+     check(false, "Pull-out preflight sold a blocked door as an exit via the opposite side")
+ }
+ _ = world.removeCollider(wall)
+ guard case .ready(let clear?) = app.resolveTraffic(id: "offline-traffic", model: "420", seat: anchor,
+                                                     side: seat.side, occupiedDoorOnly: true) else {
+     fatalError("Opening the occupied traffic door should allow a supported landing")
+ }
+ check((transform.inverse * SIMD4(clear, 1)).x * Float(seat.side) > 0.9 && vehicle.others.bodyID("offline-traffic") == physical,
+       "Pull-out preflight changed the registered chassis or chose the wrong side")
 }
 print("PASS passenger exit keeps shared chassis and publishes foot/seat release only: \(checks) total actual runtime checks")
 

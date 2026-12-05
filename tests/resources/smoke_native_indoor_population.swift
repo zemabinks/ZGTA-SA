@@ -532,6 +532,28 @@ import simd
         escape.enterArea(0, at: 0)
         let doorway = SIMD3<Double>(34, 0.6, 1000)
         let danger = SIMD3<Double>(29, 0.6, 1000)
+        let pulled = try population("civmale")
+        pulled.enterArea(0, at: 0)
+        precondition(!pulled.canAdoptPulledDriver(model: 37, feet: doorway, heading: 0, at: 0, ground: { _ in nil }))
+        precondition(pulled.canAdoptPulledDriver(model: 37, feet: doorway, heading: 0, at: 0, ground: { $0 }))
+        precondition(pulled.walkers.isEmpty, "A clearance probe must not create a pedestrian")
+        let wounded = pulled.adoptPulledDriver(model: 37, feet: doorway, heading: 0, danger: danger,
+            health: 48, clip: "fixture/pulled", length: 1, at: 0, ground: { $0 }, duration: { _ in 0.6 })!
+        let corpsePosition = doorway + SIMD3(0, 0.6, 0)
+        let corpse = pulled.adoptPulledDriver(model: 37, feet: corpsePosition, heading: 0, danger: danger,
+            health: 0, clip: "fixture/pulled", length: 1, at: 0, ground: { $0 }, duration: { _ in 0.6 })!
+        let woundedAtDoor = pulled.walkers.first { $0.id == wounded }!
+        precondition(woundedAtDoor.feet == doorway && woundedAtDoor.health == 48 &&
+                     woundedAtDoor.isDown && woundedAtDoor.reaction?.elapsed == 1)
+        for frame in 1...198 {
+            step(pulled, time: Double(frame) / 60, area: 0, displaced: { feet, motion, _ in .init(feet: feet + motion) })
+        }
+        let fleeing = pulled.walkers.first { $0.id == wounded }!
+        let dead = pulled.walkers.first { $0.id == corpse }!
+        precondition(fleeing.feet.x > doorway.x && fleeing.reaction == nil && fleeing.health == 48,
+                     "A wounded driver should recover and flee without resetting health")
+        precondition(dead.feet == corpsePosition && dead.health == 0 && dead.reaction?.clip == "fixture/pulled",
+                     "A pulled-out corpse must remain at the door with no get-up")
         let reported = try population("cop")
         reported.enterArea(0, at: 0)
         reported.reportSeatedDriverShot(generation: 17, officer: true, from: danger, at: 0, loaded: { _ in true },
