@@ -158,6 +158,10 @@ import simd
                       && !Drivers.isReadyToDismount(from: stopped.body.position, speed: 0, near: nil)
                       && Drivers.pursuitStopClearance(from: stopped.body.position, along: .init(1, 0), near: suspect + .init(0, 0, 5)) == nil,
                       "An active driver cannot leave a moving car or respond across floors")
+            try check(Drivers.pursuitStopClearance(from: .zero, along: .init(1, 0), near: .init(18, 5.4, 0)) == 9
+                      && Drivers.isReadyToDismount(from: .zero, speed: 0, near: .init(18, 5.4, 0))
+                      && !Drivers.isReadyToDismount(from: .zero, speed: 0, near: .init(24, 5.4, 0)),
+                      "A stationary cruiser can respond across an adjacent lane without dismounting at a distant sighting")
             let cleared = tick(elapsed + 0.05, pursuit: nil).first
             try check(cleared?.identity.id == unit.identity.id && cleared?.flags == 0,
                       "Ending the dispatch before the officer exits must release the stationary command and siren")

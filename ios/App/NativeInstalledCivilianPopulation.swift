@@ -946,6 +946,9 @@ final class NativeInstalledCivilianPopulation {
             }
             pursuingOfficers = Set(candidates.sorted {
                 let first = simd_distance_squared($0.feet, suspect), second = simd_distance_squared($1.feet, suspect)
+                let firstPatrol = $0.roadPatrolGeneration != nil && first <= 24 * 24
+                let secondPatrol = $1.roadPatrolGeneration != nil && second <= 24 * 24
+                if firstPatrol != secondPatrol { return firstPatrol }
                 return first == second ? $0.id < $1.id : first < second
             }.prefix(wanted.pursuitLimit).map(\.id))
         } else { pursuingOfficers.removeAll() }

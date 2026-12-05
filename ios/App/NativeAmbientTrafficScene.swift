@@ -132,7 +132,7 @@ final class NativeInstalledTrafficPopulation {
         var stopNear: SIMD3<Double>?
         var vehicleLimit: Int { level < 2 ? 0 : level == 2 ? 1 : 2 }
     }
-    static let dismountRange = 14.0
+    static let dismountRange = 20.0
     static let dismountSpeed = 0.6
 
     static func pursuitStopClearance(from origin: SIMD3<Double>, along forward: SIMD2<Double>,
@@ -141,7 +141,7 @@ final class NativeInstalledTrafficPopulation {
         let offset = stop - origin
         let along = offset.x * forward.x + offset.y * forward.y
         let cross = offset.x * forward.y - offset.y * forward.x
-        guard along >= 0, abs(cross) < 4.5, abs(offset.z) < 2.5 else { return nil }
+        guard along >= 0, abs(cross) < 6.5, abs(offset.z) < 2.5 else { return nil }
         return max(0, along - 9)
     }
 
