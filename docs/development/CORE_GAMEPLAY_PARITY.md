@@ -3808,8 +3808,8 @@ checks run before the same officer joins the foot pursuit. The iPhone 12 Pro
 trace verified the seated Los Santos officer, the completed transfer to a
 single rendered officer on foot and a closing distance from 9.84 to 2.46
 metres while the player's car was stopped. The trace missed the intermediate
-exit frames. An arrest attributed to the transferred officer, direct retail
-timing comparisons and roadblocks remain open.
+exit frames. An arrest attributed to the transferred officer and direct
+retail timing comparisons remain open.
 
 The offline response adds a second regional cruiser at three stars and
 dispatches an Enforcer, an FBI Rancher and a Barracks transport as the wanted
@@ -3826,6 +3826,20 @@ vehicle and crew catalogue and the ordinary two-star pursuit under touch
 controls. Live four-to-six-star play on the phone and retail escalation
 timings remain open. Specialist crews currently use the existing foot pursuit
 and sidearm behaviour.
+
+At three stars and above, a confirmed moving car sighting can dispatch one
+offline cruiser to block a connected lane ahead. The planner checks road
+support, existing traffic, pedestrians and collision clearance. The cruiser
+drives into position and uses the existing traffic chassis owner. The crew
+releases the lane when its assignment expires or the wanted level drops.
+A collision can transfer the cruiser to the existing rigid-body owner.
+
+The host replay staged and released the cruiser on 11 compatible approaches
+sampled from the original PC road graph. A separate Rapier check verified the
+renderer clearance probes against side and centre obstructions and missing
+collision coverage. On iPhone 12 Pro, build 516 kept a moving two-star
+pursuit active without placing a roadblock. A live three-star roadblock on
+the phone, multi-vehicle formations and direct retail comparisons remain open.
 
 [Community police restart reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Restart.cpp)
 [Community foot pursuit reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Tasks/TaskTypes/TaskComplexPolicePursuit.cpp)
