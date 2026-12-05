@@ -38,6 +38,12 @@ final class NativeAmbientTrafficBodies {
     func colliderIDs(id:UInt16,generation:UInt64)->Set<UInt64> {
         guard let body=bodies[id],body.generation==generation else{return []};return body.colliders
     }
+    func remove(id: UInt16, generation: UInt64) -> Set<UInt64> {
+        guard let body = bodies[id], body.generation == generation else { return [] }
+        world.removeBody(body.body)
+        bodies[id] = nil
+        return body.colliders
+    }
     /// Native streaming policy: nearest24 inside40m. These are runtime work
     /// caps, not asserted original-game population/physics thresholds.
     func synchronize(_ frames:[Snapshot],near origin:SIMD3<Float>,enabled:Bool,installedTime:Double?=nil,shapes:(UInt16)->[Shape]?) {

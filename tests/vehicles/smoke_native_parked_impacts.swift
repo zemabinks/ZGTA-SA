@@ -67,6 +67,56 @@ import simd
               "Cover, replica authority, and distance must protect the other cars")
         pool.clear()
     }
+    static func checkMovingTrafficBlast() {
+        let world = SwiftRapierWorld(gravity: SIMD3(0, -18, 0))!
+        let pool = NativeOtherVehicles(world: world)
+        pool.load(["900": definition()])
+        let trafficBody = world.addBody(kind: .kinematicPosition, position: SIMD3(0, 0.55, 0))!
+        let chassis = world.addBox(halfExtents: SIMD3(0.7, 0.32, 1.3), body: trafficBody, position: .zero, friction: 0.5)!
+        var source = NativeOtherVehicles.Pose(id: "local-traffic/1", code: "900.0.0.0.",
+            position: SIMD3(0, 0, 0.55), heading: 0.25, pitch: 0.10, roll: 0, offlineDamage: true)
+        let velocity = SIMD3<Float>(3, 10, 0.4)
+        var releases = 0
+        func attempt(centre: SIMD3<Float>, uncovered: Bool = true, canRelease: Bool = true) -> Bool {
+            pool.displaceOfflineTraffic(source, velocity: velocity, yawRate: 0.35, wheelPhase: -7.25,
+                                        colliders: [chassis], centre: centre, radius: 9, visible: { _, excluded in
+                check(excluded == [chassis], "Cover must exclude exactly the traffic chassis")
+                return uncovered
+            }, releaseTraffic: {
+                releases += 1
+                if canRelease { world.removeBody(trafficBody) }
+                return canRelease
+            })
+        }
+        check(!attempt(centre: SIMD3(25, 0, 0)), "Remote blast must leave traffic on its route")
+        let centre = SIMD3<Float>(4, 1, 0.75)
+        check(!attempt(centre: centre, uncovered: false), "Cover must leave traffic on its route")
+        source.offlineDamage = false
+        check(!attempt(centre: centre), "Replica must retain server ownership")
+        source.offlineDamage = true
+        source.occupied = true
+        check(!attempt(centre: centre), "Occupied car cannot transfer to this solver")
+        source.occupied = false
+        check(releases == 0 && pool.snapshot(source.id) == nil, "Rejected traffic must not stage a persistent hull")
+        check(!attempt(centre: centre, canRelease: false), "Retired generation must abort the transfer")
+        check(releases == 1 && pool.colliders.isEmpty && world.colliderInfo(chassis)?.body == trafficBody,
+              "Failed handoff must release only the new solver")
+        check(attempt(centre: centre), "Exposed, owned moving traffic should transfer successfully")
+        check(releases == 2 && world.bodyState(trafficBody) == nil && pool.colliders.count == 1,
+              "Successful handoff must leave exactly one chassis")
+        let snapshot = pool.snapshot(source.id)!
+        check(snapshot.dynamic && snapshot.velocity == velocity, "Traffic momentum must survive the blast handoff")
+        check(snapshot.position == source.position && abs(snapshot.heading - source.heading) < 0.0001 &&
+              abs(snapshot.pitch - source.pitch) < 0.0001, "Original posed chassis was re-aligned during handoff")
+        check(snapshot.frontSpin == -7.25 && snapshot.rearSpin == -7.25, "Wheels lost their animation phase")
+        let state = pool.bodyState(source.id)!
+        check(simd_length(state.angularVelocity - SIMD3(0, 0.35, 0)) > 0.01, "Blast failed to add angular impulse")
+        check(!attempt(centre: centre) && releases == 2, "Same displaced identity transferred twice")
+        pool.synchronize([source], excluding: nil, near: .zero, now: 0)
+        check(pool.snapshot(source.id)?.dynamic == true, "First installed registry refresh dropped the dynamic owner")
+        pool.clear()
+    }
+
     static func main() {
         let gravities: [Float?] = [nil,0,0.008,-0.008]
         for gravity in gravities {
@@ -121,6 +171,7 @@ import simd
             rig.dispose()
         }
         checkOfflineBlast()
+        checkMovingTrafficBlast()
         print("PASS \(checks) actual Rapier contact, parked blast, and terminal damage checks; authored geometry, no retail or hardware claim")
     }
 }

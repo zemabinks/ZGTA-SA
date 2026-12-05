@@ -332,15 +332,27 @@ final class NativeOtherVehicles {
     private func promote(_ entry:Entry){
         guard entry.rig == nil,entry.definition.configuration.kind != "train" else{return}
         if let body=entry.body{world.removeBody(body);entry.body=nil;entry.solids=[]}
-        entry.rig=NativeUnattendedVehicle(world:world,definition:entry.definition,pose:entry.pose,health:Double(entry.health),damage:entry.damage,fallen:entry.fallen,rotor:entry.rotor,gearUp:entry.gearUp,
-            waterLevel:{[weak self] in self?.waterLevel?($0)},waterWave:{[weak self] in self?.waterWave?($0) ?? .init(height:0,normal:V(0,1,0))})
-        entry.rig?.restoreWheelSpin(front:entry.frontSpin,rear:entry.rearSpin)
-        entry.rig?.random=random;entry.rest=0;entry.sentAt = -Double.infinity
-        if let rig=entry.rig{entry.fallen=rig.fallen}else{makeKinematic(entry)}
+        if !beginUnattendedPhysics(entry) { makeKinematic(entry) }
         applyWorkingCollisionPose(entry)
         updateTrailerSupport(entry)
         rebuildColliders()
     }
+    /// Success leaves a real body ready to step. The caller publishes the
+    /// entry only after any previous simulation owner has released it.
+    private func beginUnattendedPhysics(_ entry: Entry, linear: V? = nil, angular: V? = nil) -> Bool {
+        guard let rig = NativeUnattendedVehicle(world:world,definition:entry.definition,pose:entry.pose,
+            linear:linear,angular:angular,health:Double(entry.health),damage:entry.damage,fallen:entry.fallen,
+            rotor:entry.rotor,gearUp:entry.gearUp,waterLevel:{[weak self] in self?.waterLevel?($0)},
+            waterWave:{[weak self] in self?.waterWave?($0) ?? .init(height:0,normal:V(0,1,0))}) else { return false }
+        rig.restoreWheelSpin(front: entry.frontSpin, rear: entry.rearSpin)
+        rig.random = random
+        entry.rig = rig
+        entry.fallen = rig.fallen
+        entry.rest = 0
+        entry.sentAt = -.infinity
+        return true
+    }
+
     private func demote(_ entry:Entry){
         guard let rig=entry.rig else{return}
         removeTrailerSupport(entry)
@@ -378,30 +390,69 @@ final class NativeOtherVehicles {
         for point in newWrecks { onOfflineWreck?(point) }
     }
 
+    private func offlineBlast(_ source: Pose, definition: NativeGroundVehicle.Definition, pose: Pose3,
+                              centre: V, radius: Double, excluding: Set<SwiftRapierWorld.ColliderID>,
+                              visible: (SIMD3<Float>, Set<SwiftRapierWorld.ColliderID>) -> Bool) -> NativeVehicleDamage.Explosion? {
+        guard source.offlineDamage, !source.occupied, !source.foreignAI, !source.kept,
+              definition.configuration.kind != "train", radius.isFinite, radius > 0 else { return nil }
+        let up = pose.rotation.act(V(0, 1, 0))
+        let point = pose.position + up * definition.configuration.origin
+        let body = NativeVehicleDamage.Body(position: point, right: pose.rotation.act(V(1, 0, 0)),
+            forward: pose.rotation.act(V(0, 0, -1)), up: up, move: .zero, turn: .zero)
+        guard let effect = NativeVehicleDamage.explosion(body: body, minimum: definition.blastMinimum,
+            maximum: definition.blastMaximum, mass: definition.configuration.table.mass,
+            centre: centre, radius: min(radius, 9)),
+            visible(SwiftRapierWorld.rapierToGTA(SIMD3<Float>(point)), excluding) else { return nil }
+        return effect
+    }
+
     func applyOfflineBlast(centre: SIMD3<Float>, radius: Double,
                            visible: (SIMD3<Float>, Set<SwiftRapierWorld.ColliderID>) -> Bool) {
-        guard radius.isFinite, radius > 0 else { return }
         let blast = V(SwiftRapierWorld.gtaToRapier(centre))
-        let radius = min(radius, 9)
         for id in order {
-            guard let entry = entries[id], entry.source.offlineDamage, entry.health > 0, entry.bodyID != nil,
-                  !entry.source.occupied, !entry.source.foreignAI, !entry.source.kept,
-                  entry.definition.configuration.kind != "train" else { continue }
-            let rotation = entry.pose.rotation, up = rotation.act(V(0, 1, 0))
-            let point = entry.pose.position + up * entry.definition.configuration.origin
-            guard simd_length_squared(point - blast) < radius * radius else { continue }
-            let body = NativeVehicleDamage.Body(position: point, right: rotation.act(V(1, 0, 0)),
-                forward: rotation.act(V(0, 0, -1)), up: up, move: .zero, turn: .zero)
-            guard let effect = NativeVehicleDamage.explosion(body: body, minimum: entry.definition.blastMinimum,
-                maximum: entry.definition.blastMaximum, mass: entry.definition.configuration.table.mass,
-                centre: blast, radius: radius),
-                visible(SwiftRapierWorld.rapierToGTA(SIMD3<Float>(point)), entry.colliderIDs) else { continue }
+            guard let entry = entries[id], entry.health > 0, entry.bodyID != nil,
+                  let effect = offlineBlast(entry.source, definition: entry.definition, pose: entry.pose,
+                    centre: blast, radius: radius, excluding: entry.colliderIDs, visible: visible) else { continue }
             if entry.rig == nil { promote(entry) }
-            guard let rig = entry.rig else { continue }
-            rig.applyBlast(effect)
-            entry.shovedAt = now
-            entry.rest = 0
+            applyOfflineBlast(effect, to: entry)
         }
+    }
+
+    private func applyOfflineBlast(_ effect: NativeVehicleDamage.Explosion, to entry: Entry) {
+        guard let rig = entry.rig else { return }
+        rig.applyBlast(effect)
+        entry.shovedAt = now
+        entry.rest = 0
+    }
+
+    /// Acquire a moving offline car only after cover and the new solver pass.
+    /// A failed transfer leaves the traffic body's lifetime with its caller.
+    func displaceOfflineTraffic(_ source: Pose, velocity: SIMD3<Float>, yawRate: Double, wheelPhase: Double,
+                                colliders: Set<SwiftRapierWorld.ColliderID>, centre: SIMD3<Float>, radius: Double,
+                                visible: (SIMD3<Float>, Set<SwiftRapierWorld.ColliderID>) -> Bool,
+                                releaseTraffic: () -> Bool) -> Bool {
+        let model = String(source.code.prefix { $0 != "." })
+        guard entries[source.id] == nil, source.health > 0, !colliders.isEmpty,
+              [source.position.x, source.position.y, source.position.z, source.heading, source.pitch, source.roll,
+               velocity.x, velocity.y, velocity.z].allSatisfy(\.isFinite), yawRate.isFinite, wheelPhase.isFinite,
+              let definition = definitions[model] else { return false }
+        let pose = Self.pose(source)
+        let blast = V(SwiftRapierWorld.gtaToRapier(centre))
+        guard let effect = offlineBlast(source, definition: definition, pose: pose,
+            centre: blast, radius: radius, excluding: colliders, visible: visible) else { return false }
+        let entry = Entry(source, model: model, definition: definition, pose: pose)
+        entry.floorAligned = true
+        entry.frontSpin = wheelPhase * 0.36 / (definition.bikeConfiguration?.front.radius ?? 0.36)
+        entry.rearSpin = wheelPhase * 0.36 / (definition.bikeConfiguration?.rear.radius ?? 0.36)
+        guard beginUnattendedPhysics(entry, linear: V(SwiftRapierWorld.gtaToRapier(velocity)), angular: V(0, yawRate, 0)) else { return false }
+        guard releaseTraffic() else { entry.rig?.dispose(); return false }
+        entries[source.id] = entry
+        order.append(source.id)
+        applyOfflineBlast(effect, to: entry)
+        applyWorkingCollisionPose(entry)
+        updateTrailerSupport(entry)
+        rebuildColliders()
+        return true
     }
 
     func claimOfflineDamage(id: String) { entries[id]?.source.offlineDamage = true }
@@ -433,11 +484,7 @@ final class NativeOtherVehicles {
         entry.floorAligned=true;entries[source.id]=entry;order.append(source.id)
         if definition.configuration.kind=="train"{makeKinematic(entry)}
         else {
-            entry.rig=NativeUnattendedVehicle(world:world,definition:definition,pose:entry.pose,linear:linear,angular:angular,health:Double(source.health),damage:source.damage,rotor:rotor,gearUp:gearUp,
-                waterLevel:{[weak self] in self?.waterLevel?($0)},waterWave:{[weak self] in self?.waterWave?($0) ?? .init(height:0,normal:V(0,1,0))})
-            entry.rig?.restoreWheelSpin(front:entry.frontSpin,rear:entry.rearSpin)
-            entry.rig?.random=random;entry.sentAt = -Double.infinity
-            if let rig=entry.rig{entry.fallen=rig.fallen}else{makeKinematic(entry)}
+            if !beginUnattendedPhysics(entry, linear: linear, angular: angular) { makeKinematic(entry) }
             applyWorkingCollisionPose(entry)
             updateTrailerSupport(entry)
             rebuildColliders()

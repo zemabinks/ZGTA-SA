@@ -540,6 +540,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 self.network.sendVehicleMove(id, state: state)
             }
         }
+        renderer?.onInstalledTrafficDisplaced = { [weak self] vehicle in
+            guard let self, self.installedWorld == .offline else { return }
+            self.offlineVehicles.append(vehicle)
+        }
         renderer?.onContactAudio = { [weak self] collisions,body in self?.audio.vehicleContacts(collisions,body:body) }
         renderer?.onLocalImpact = { [weak self] value in self?.network.reportImpactDamage(value) }
         renderer?.onLocalHealth = { [weak self] value in self?.network.reportLocalHealth(value) }
@@ -1117,6 +1121,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
            let previous = offlineParkingFocus, simd_distance_squared(previous, focus) < 32 * 32 { return }
         offlineParkingFocus = focus
         offlineParkingVehicleGeneration = renderer.installedVehicleGeneration
+        let displacedPrefix = NativeInstalledTrafficPopulation.displacedVehiclePrefix
+        offlineVehicles.removeAll { vehicle in
+            guard vehicle.id.hasPrefix(displacedPrefix), vehicle.id != currentVehicle?.id else { return false }
+            let point = renderer.installedParkedState(for: vehicle.id)?.position ?? vehicle.position
+            guard simd_distance_squared(point, focus) > 140 * 140 else { return false }
+            renderer.removeVehicle(id: vehicle.id)
+            return true
+        }
         let generated = "zgta-original-parked/"
         var vehicles = offlineVehicles.filter { !$0.id.hasPrefix(generated) }
         vehicles += renderer.installedParkedVehicles(near: focus).filter {
@@ -3677,6 +3689,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     }
                     let parkedConditions = renderer.isolatedParkedConditions
                     if !parkedConditions.isEmpty { renderer.view.accessibilityValue? += " parkedConditions=\(parkedConditions)" }
+                    if !renderer.isolatedMovingTraffic.isEmpty {
+                        renderer.view.accessibilityValue? += " movingTraffic=\(renderer.isolatedMovingTraffic.joined(separator: "|"))"
+                    }
+                    if !renderer.isolatedTrafficBlast.isEmpty {
+                        renderer.view.accessibilityValue? += " trafficBlast=\(renderer.isolatedTrafficBlast)"
+                    }
                     let tearGas = renderer.isolatedTearGasPositions
                     if !tearGas.isEmpty { renderer.view.accessibilityValue? += " tearGas=\(tearGas)" }
                     renderer.view.accessibilityValue? += " personalScenery=\(renderer.submittedPersonalScenery.sorted().map(String.init).joined(separator: ","))"

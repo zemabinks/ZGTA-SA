@@ -145,6 +145,14 @@ final class NativeInstalledTrafficPopulation {
     private var nextAdmission = 0.0
     private var frame = 0
     private(set) var cars: [Car] = []
+    static let displacedVehiclePrefix = "zgta-displaced-traffic/"
+
+    /// Only the car that produced the frame can relinquish its road route.
+    func removeForPhysics(id: UInt16, generation: UInt64) -> Bool {
+        guard let index = cars.firstIndex(where: { $0.id == id && $0.generation == generation }) else { return false }
+        cars.remove(at: index)
+        return true
+    }
 
     init(graph: NativeOriginalPathGraph, tables: NativeOriginalPopulationTables, models: [String: UInt16]) {
         self.graph = graph

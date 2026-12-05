@@ -3611,3 +3611,19 @@ wreck and updates the car's condition in the offline session. The Rapier fixture
 checks chassis promotion, angular impulse, shielding, terminal damage and
 preservation of server-owned replicas. Vehicle-specific retail blast timing and
 moving traffic damage still require verification.
+
+On an iPhone 12 Pro, a normal throw from isolated inventory turned the same
+original parked car from an undamaged kinematic body into a burning dynamic
+car and then a stationary wreck. A flamethrower run rendered an original
+civilian `woman_run` clip during ignition and sustained damage. In a separate
+run, two civilians rendered their coughing clips and lost health beside a
+settled canister. Each test reused the local ISO installation in offline play.
+
+An exposed offline traffic car can now leave its route and enter the same
+unattended physics solver at its traffic pose, linear velocity, yaw rate, and
+wheel phase. The transfer checks loaded chassis, cover, and the traffic
+identity and generation. An unsuccessful handoff discards the staged chassis
+and the traffic owner continues its route. Server replicas keep their previous
+ownership. Rapier tests cover successful and rejected handoffs, the retained
+motion, blast torque, and the first vehicle registry refresh. Matched retail
+explosion timing and driver reactions still require verification.
