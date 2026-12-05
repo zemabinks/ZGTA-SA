@@ -15,6 +15,7 @@ struct ExitVehicle {
  var health=1000,damage=""
 }
 final class BikeExitRenderer {
+ var installedOffline = false
  var entryFlightKit:[Float]?
  let groundVehicle:NativeGroundVehicle?,character:NativeCharacterController?
  let ownCameraVisibility=ExitOwner(),vehicleCoupling:ExitOwner?=ExitOwner(),gameCamera=ExitCamera(),pedestrian=ExitPedestrian()

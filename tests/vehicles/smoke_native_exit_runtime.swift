@@ -258,4 +258,27 @@ for model in ["420","411","522"] {
  check(controller.network.packets.isEmpty && controller.network.passengerPackets==[app.camera],"Passenger exit published a driver parked snapshot")
  check(app.character!.motor.fits(SIMD3<Double>(SwiftRapierWorld.gtaToRapier(app.camera)),excludingBody:shared),"Passenger exits into original hull or wall")
 }
+// A driver from displaced traffic checks the registered hull while the
+// player is on foot. Unavailable geometry keeps that hull and its occupant.
+do {
+ let app = try instance("420")
+ let vehicle = app.groundVehicle!
+ vehicle.parkCurrentVehicle(id: "offline-traffic", code: "420.0.0.0.", health: 200, damage: "", work: 0)
+ app.driving = false
+ app.installedOffline = true
+ let seat = riders.models["420"]!.seats[0]
+ let anchor = SIMD3<Double>(seat.position!)
+ let physical = vehicle.others.bodyID("offline-traffic")!
+ app.geometryReady = false
+ if case .unavailable = app.resolveTraffic(id: "offline-traffic", model: "420", seat: anchor, side: seat.side) {} else {
+  check(false, "Offline traffic driver passed through unavailable exit geometry")
+ }
+ app.geometryReady = true
+ guard case .ready(let feet?) = app.resolveTraffic(id: "offline-traffic", model: "420", seat: anchor, side: seat.side) else {
+  check(false, "Offline traffic driver could not find a clear door on loaded ground")
+  fatalError()
+ }
+ check(abs(feet.z) < 0.00001 && vehicle.others.bodyID("offline-traffic") == physical,
+       "Driver exit must use the original ground and retain the same chassis")
+}
 print("PASS passenger exit keeps shared chassis and publishes foot/seat release only: \(checks) total actual runtime checks")
