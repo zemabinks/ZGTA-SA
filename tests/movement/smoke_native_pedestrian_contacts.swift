@@ -52,6 +52,7 @@ import simd
         testLedgeSweep()
         testStandingCurb()
         testInstalledTrafficContact()
+        testClosingTrafficChassis()
     }
 
     static func testBetweenStepVehicleContact() {
@@ -244,5 +245,48 @@ import simd
         traffic.removeAll()
         precondition(traffic.installedChassisByBody.isEmpty && world.step())
         print("PASS installed traffic point velocity, contact deduplication, generation removal and hosted isolation")
+    }
+
+    static func testClosingTrafficChassis() {
+        let world = SwiftRapierWorld(gravity: .zero)!
+        let traffic = NativeAmbientTrafficBodies(world: world)
+        let dt = Double(SwiftRapierWorld.timestep)
+        let half = SIMD3<Float>(repeating: 0.5)
+        let mass = SwiftRapierWorld.Mass(value: 1000, turnMass: 1000)
+        let player = world.addBody(position: .zero, mass: mass)!
+        let chassis = world.addBox(halfExtents: half, body: player, friction: 0, restitution: 0)!
+        func stage(_ x: Double, time: Double?) {
+            traffic.synchronize([.init(id: 3, generation: 7, model: 411, position: SIMD3(x, 0, 0), heading: 0, pitch: 0)],
+                                near: .zero, enabled: true, installedTime: time) { _ in
+                [.init(kind: "box", centre: .zero, halfExtents: half, radius: 0, friction: 0, restitution: 0, piece: 1)]
+            }
+            traffic.advanceInstalled(by: dt)
+        }
+        func contacts() -> [NativeAmbientTrafficBodies.ClosingContact] {
+            traffic.closingContacts(with: player, chassis: [chassis], radius: simd_length(half), delta: dt)
+        }
+        stage(1.32, time: 0)
+        precondition(world.step())
+        stage(1.18, time: dt)
+        precondition(world.setVelocities(player, linear: SIMD3(-12, 0, 0), angular: .zero))
+        precondition(contacts().isEmpty, "A separating car acquired local physics")
+        precondition(world.setVelocities(player, linear: SIMD3(12, 0, 0), angular: .zero))
+        let hits = contacts()
+        precondition(hits.count == 1, "The approaching hulls should transfer before the contact step")
+        let transfer = hits[0]
+        precondition(transfer.id == 3 && transfer.generation == 7 &&
+                     abs(transfer.body.position.x - 1.32) < 0.001 && abs(transfer.body.linearVelocity.x + 8.4) < 0.001)
+        let replacement = world.addBody(position: transfer.body.position, rotation: transfer.body.rotation, mass: mass)!
+        precondition(world.addBox(halfExtents: half, body: replacement, friction: 0, restitution: 0) != nil)
+        precondition(world.setVelocities(replacement, linear: transfer.body.linearVelocity, angular: transfer.body.angularVelocity))
+        precondition(traffic.remove(id: transfer.id, generation: transfer.generation).count == 1 && contacts().isEmpty)
+        for _ in 0..<4 { precondition(world.step()) }
+        let playerSpeed = world.bodyState(player)!.linearVelocity.x
+        let trafficSpeed = world.bodyState(replacement)!.linearVelocity.x
+        precondition(playerSpeed < 8 && trafficSpeed > -5 && abs(playerSpeed + trafficSpeed - 3.6) < 0.05,
+                     "Two finite chassis should receive reciprocal momentum after the handoff")
+        stage(1.18, time: nil)
+        precondition(contacts().isEmpty, "Hosted traffic may not be handed to the offline solver")
+        print("PASS offline closing chassis, pose and motion transfer, two-body momentum, and hosted isolation")
     }
 }

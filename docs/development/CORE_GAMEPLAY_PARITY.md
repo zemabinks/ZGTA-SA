@@ -3665,3 +3665,14 @@ A separate Rapier regression identified a standing capsule that stopped on a
 radius and verifies headroom before taking the existing stride at the raised
 height. Actual Rapier contacts verify the curb at 15, 30, 60 and 120 Hz, and
 block the step when an overhead obstruction takes up the available room.
+Build 487 rendered a driver crossing a 17.6-centimetre curb on an iPhone 12
+Pro. The same driver continued along the installed sidewalk after the climb.
+
+An approaching local chassis can now hand an offline traffic car to the
+unattended physics solver before the contact step. The new body starts at the
+last physical pose with the staged linear and angular velocities. This lets
+Rapier solve the contact with both vehicle masses. The driver and its seated
+animation remain attached to the same car. Fire can trigger the grounded exit.
+Actual Rapier tests measure momentum exchange and cover a separating pair and
+the hosted traffic gate. Retail response timing and resumption of AI driving
+after a minor collision remain open. [Community simple-car collision reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Entity/Physical.cpp#L230-L250)

@@ -43,6 +43,11 @@ final class NativeOtherVehicles {
         var velocity=SIMD3<Float>.zero
         var railPosition:NativeTrainDynamics.RailPosition?=nil
     }
+    enum OfflineTrafficTransition {
+        case blast(velocity: SIMD3<Float>, yawRate: Double, centre: SIMD3<Float>, radius: Double,
+                   visible: (SIMD3<Float>, Set<SwiftRapierWorld.ColliderID>) -> Bool)
+        case collision(SwiftRapierWorld.BodyState)
+    }
     private final class Entry {
         let id:String,model:String
         let definition:NativeGroundVehicle.Definition
@@ -425,30 +430,45 @@ final class NativeOtherVehicles {
         entry.rest = 0
     }
 
-    /// Acquire a moving offline car only after cover and the new solver pass.
-    /// A failed transfer leaves the traffic body's lifetime with its caller.
-    func displaceOfflineTraffic(_ source: Pose, velocity: SIMD3<Float>, yawRate: Double, wheelPhase: Double,
-                                colliders: Set<SwiftRapierWorld.ColliderID>, centre: SIMD3<Float>, radius: Double,
-                                visible: (SIMD3<Float>, Set<SwiftRapierWorld.ColliderID>) -> Bool,
+    /// Stage the new chassis and publish it only once the road owner releases its generation.
+    func displaceOfflineTraffic(_ source: Pose, wheelPhase: Double, colliders: Set<SwiftRapierWorld.ColliderID>,
+                                transition: OfflineTrafficTransition,
                                 releaseTraffic: () -> Bool) -> Bool {
         let model = String(source.code.prefix { $0 != "." })
-        guard entries[source.id] == nil, source.health > 0, !colliders.isEmpty,
-              [source.position.x, source.position.y, source.position.z, source.heading, source.pitch, source.roll,
-               velocity.x, velocity.y, velocity.z].allSatisfy(\.isFinite), yawRate.isFinite, wheelPhase.isFinite,
+        guard source.offlineDamage, !source.occupied, !source.foreignAI, !source.kept,
+              entries[source.id] == nil, source.health > 0, !colliders.isEmpty, wheelPhase.isFinite,
               let definition = definitions[model] else { return false }
-        let pose = Self.pose(source)
-        let blast = V(SwiftRapierWorld.gtaToRapier(centre))
-        guard let effect = offlineBlast(source, definition: definition, pose: pose,
-            centre: blast, radius: radius, excluding: colliders, visible: visible) else { return false }
+        let pose: Pose3, linear: V, angular: V
+        let blast: NativeVehicleDamage.Explosion?
+        switch transition {
+        case let .blast(velocity, yawRate, centre, radius, visible):
+            pose = Self.pose(source)
+            linear = V(SwiftRapierWorld.gtaToRapier(velocity))
+            angular = V(0, yawRate, 0)
+            guard let effect = offlineBlast(source, definition: definition, pose: pose,
+                centre: V(SwiftRapierWorld.gtaToRapier(centre)), radius: radius,
+                excluding: colliders, visible: visible) else { return false }
+            blast = effect
+        case .collision(let state):
+            pose = .init(position: V(state.position), rotation: NativeUnattendedVehicle.quaternion(state.rotation))
+            linear = V(state.linearVelocity)
+            angular = V(state.angularVelocity)
+            blast = nil
+        }
+        guard [pose.position.x, pose.position.y, pose.position.z, linear.x, linear.y, linear.z,
+               angular.x, angular.y, angular.z, pose.rotation.real, pose.rotation.imag.x,
+               pose.rotation.imag.y, pose.rotation.imag.z].allSatisfy(\.isFinite) else { return false }
+
         let entry = Entry(source, model: model, definition: definition, pose: pose)
         entry.floorAligned = true
         entry.frontSpin = wheelPhase * 0.36 / (definition.bikeConfiguration?.front.radius ?? 0.36)
         entry.rearSpin = wheelPhase * 0.36 / (definition.bikeConfiguration?.rear.radius ?? 0.36)
-        guard beginUnattendedPhysics(entry, linear: V(SwiftRapierWorld.gtaToRapier(velocity)), angular: V(0, yawRate, 0)) else { return false }
+        guard beginUnattendedPhysics(entry, linear: linear, angular: angular) else { return false }
         guard releaseTraffic() else { entry.rig?.dispose(); return false }
         entries[source.id] = entry
         order.append(source.id)
-        applyOfflineBlast(effect, to: entry)
+        if let blast { applyOfflineBlast(blast, to: entry) }
+        else { entry.shovedAt = now }
         applyWorkingCollisionPose(entry)
         updateTrailerSupport(entry)
         rebuildColliders()

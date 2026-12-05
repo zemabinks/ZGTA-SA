@@ -2,8 +2,8 @@
 import Foundation
 import simd
 
-/// Nearby traffic uses original converted chassis shapes, as kinematic
-/// replicas of the server world. Contacts never grant local traffic authority.
+/// Nearby traffic uses kinematic chassis shapes. Only installed offline
+/// traffic supplies candidates for a transition to local rigid-body physics.
 final class NativeAmbientTrafficBodies {
     struct Shape {
         let kind:String,centre:SIMD3<Float>,halfExtents:SIMD3<Float>,radius:Float
@@ -13,12 +13,16 @@ final class NativeAmbientTrafficBodies {
         let id:UInt16,generation:UInt64,model:UInt16
         let position:SIMD3<Double>,heading:Double,pitch:Double
     }
+    struct ClosingContact {
+        let id:UInt16,generation:UInt64
+        let body:SwiftRapierWorld.BodyState
+    }
     private struct Pose {
         let position: SIMD3<Float>
         let rotation: simd_quatf
     }
     private struct Body {
-        let generation:UInt64,model:UInt16,body:UInt64,colliders:Set<UInt64>
+        let generation:UInt64,model:UInt16,body:UInt64,colliders:Set<UInt64>,radius:Float
         var previous: Pose?
         var target: Pose?
     }
@@ -85,7 +89,10 @@ final class NativeAmbientTrafficBodies {
                     made.insert(collider)
                 }
                 guard made.count==shapes.count else{world.removeBody(body);continue}
-                bodies[frame.id]=Body(generation:frame.generation,model:frame.model,body:body,colliders:made)
+                let radius = shapes.reduce(Float.zero) { bound, shape in
+                    max(bound, simd_length(shape.centre) + (shape.kind == "sphere" ? shape.radius : simd_length(shape.halfExtents)))
+                }
+                bodies[frame.id]=Body(generation:frame.generation,model:frame.model,body:body,colliders:made,radius:radius)
             }
             guard var body = bodies[frame.id] else { continue }
             let pose = Pose(position: position, rotation: rotation)
@@ -115,6 +122,42 @@ final class NativeAmbientTrafficBodies {
             let rotation = simd_slerp(from.rotation, to.rotation, alpha)
             world.setNextKinematicPose(body.body, position: position, rotation: rotation)
             world.setBrowserNextKinematicRotation(body.body, rotation: rotation)
+        }
+    }
+
+    /// Identify an approaching pair before the solver sees a kinematic car
+    /// as an immovable mass. Use the same staged road pose and actual hulls.
+    func closingContacts(with player: UInt64, chassis: Set<UInt64>, radius: Float, delta: Double) -> [ClosingContact] {
+        guard let interval, interval.end > interval.start, !chassis.isEmpty,
+              delta.isFinite, delta > 0, let driven = world.bodyState(player) else { return [] }
+        let dt = Float(delta)
+        let alpha = Float(max(0, (interval.simulated - interval.start) / (interval.end - interval.start)))
+        return bodies.keys.sorted().compactMap { id in
+            guard let car = bodies[id], let from = car.previous, let to = car.target,
+                  var current = world.bodyState(car.body) else { return nil }
+            current.linearVelocity = (from.position + (to.position - from.position) * alpha - current.position) / dt
+            let rotation = simd_slerp(from.rotation, to.rotation, alpha) * current.rotation.inverse
+            let axisLength = simd_length(rotation.imag)
+            let angle = 2 * atan2(axisLength, abs(rotation.real))
+            current.angularVelocity = axisLength > 0.00001
+                ? rotation.imag * (angle / (axisLength * dt) * (rotation.real < 0 ? -1 : 1)) : .zero
+
+            let relative = current.linearVelocity - driven.linearVelocity
+            let reach = (simd_length(relative) + car.radius * simd_length(current.angularVelocity)
+                + radius * simd_length(driven.angularVelocity)) * dt
+            guard reach > 0.0001,
+                  simd_distance(current.position, driven.position) <= radius + car.radius + reach else { return nil }
+            let closing = chassis.contains { own in
+                car.colliders.contains { other in
+                    guard let contact = world.contact(own, other, prediction: reach),
+                          abs(contact.normal2.y) <= 0.8,
+                          let ownVelocity = world.velocity(at: contact.point1, of: player) else { return false }
+                    let otherVelocity = current.linearVelocity + simd_cross(current.angularVelocity, contact.point2 - current.position)
+                    let speed = simd_dot(otherVelocity - ownVelocity, contact.normal2)
+                    return speed > 0 && contact.distance <= speed * dt
+                }
+            }
+            return closing ? ClosingContact(id: id, generation: car.generation, body: current) : nil
         }
     }
 }

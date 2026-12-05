@@ -1373,6 +1373,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let generation: UInt64
         let skin: Int
         let vehicleModel: String
+        let leavesAfterBlast: Bool
         var playback: NativeRiderPlayback?
         var previousPose: NativeSkeletalActor.Pose?
         var capturedPose: NativeSkeletalActor.Pose?
@@ -1382,10 +1383,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         var exitSide: Int?
         var dead = false
 
-        init(generation: UInt64, skin: Int, vehicleModel: String) {
+        init(generation: UInt64, skin: Int, vehicleModel: String, leavesAfterBlast: Bool) {
             self.generation = generation
             self.skin = skin
             self.vehicleModel = vehicleModel
+            self.leavesAfterBlast = leavesAfterBlast
         }
     }
     private var installedTrafficDrivers: [String: InstalledTrafficDriver] = [:]
@@ -1460,6 +1462,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private(set) var installedTrafficTrace = ""
     private(set) var isolatedMovingTraffic: [String] = []
     private(set) var isolatedTrafficBlast = ""
+    private(set) var isolatedTrafficCollision = ""
     private(set) var isolatedOfflineTrafficDriverDraws: Set<String> = []
     private(set) var isolatedEscapedTrafficDriver = ""
     private(set) var installedHeldWeaponsEncoded: Set<Int> = []
@@ -2009,6 +2012,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedLocalTrafficImpactTrace = ""
         installedTrafficPopulation = nil
         installedTrafficDrivers.removeAll()
+        isolatedTrafficCollision = ""
         isolatedEscapedTrafficDriver = ""
     }
 
@@ -2667,8 +2671,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         objectiveMarker = makeObjectiveMarker()
         groundVehicle?.onKinematicStep = {[weak self] delta in
-            self?.ambientTrafficBodies?.advanceInstalled(by: delta)
-            guard let self,let at=self.legacyObjectClock.advance(delta:delta,now:ProcessInfo.processInfo.systemUptime)else{return}
+            guard let self else { return }
+            self.ambientTrafficBodies?.advanceInstalled(by: delta)
+            self.displaceClosingInstalledTraffic(delta: delta)
+            guard let at=self.legacyObjectClock.advance(delta:delta,now:ProcessInfo.processInfo.systemUptime)else{return}
             self.synchronizeLegacyObjectPhysics(at:at)
         }
         groundVehicle?.onContactForces = { [weak self] _, vehicle, _ in
@@ -2842,42 +2848,75 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     private func displaceInstalledTraffic(near centre: SIMD3<Float>, radius: Double,
-                                          visible: (SIMD3<Float>, Set<UInt64>) -> Bool) {
-        guard installedOffline, installedGameplayArea == 0, let population = installedTrafficPopulation,
-              let colliders = ambientTrafficBodies, let groundVehicle, let section = installedSection else { return }
+                                          visible: @escaping (SIMD3<Float>, Set<UInt64>) -> Bool) {
         for frame in presentedAmbientTraffic {
-            let point = SIMD3<Float>(frame.body.position)
-            guard let car = section.roadCars[String(frame.identity.model)] else { continue }
-            let generation = frame.generation, trafficID = frame.identity.id
-            let oldChassis = colliders.colliderIDs(id: trafficID, generation: generation)
-            guard !oldChassis.isEmpty else { continue }
-            let id = NativeInstalledTrafficPopulation.displacedVehiclePrefix + "\(generation)/\(UUID().uuidString)"
-            guard let vehicle = RemoteVehicle(row: [id, car.source.modelName, frame.code,
-                       point.x, point.y, point.z, -frame.body.heading, frame.body.pitch, 0, Int(frame.health)]) else { continue }
-            let source = NativeOtherVehicles.Pose(id: id, code: vehicle.code, position: vehicle.position,
-                heading: vehicle.heading, pitch: vehicle.pitch, roll: vehicle.roll, health: vehicle.health, offlineDamage: true)
-            let accepted = groundVehicle.others.displaceOfflineTraffic(source,
-                velocity: SIMD3<Float>(frame.velocity), yawRate: frame.body.spin, wheelPhase: frame.body.wheelPhase,
-                colliders: oldChassis, centre: centre, radius: radius, visible: visible) {
-                guard population.removeForPhysics(id: trafficID, generation: generation) else { return false }
-                let retired = colliders.remove(id: trafficID, generation: generation)
-                character?.motor.installedTrafficColliders.subtract(retired)
-                character?.otherColliders.subtract(retired)
-                return true
-            }
-            guard accepted else { continue }
-            presentedAmbientTraffic.removeAll { $0.identity.id == trafficID && $0.generation == generation }
-            trafficOccupantSeats.removeAll { $0.id == trafficID && $0.generation == generation }
-            if let skin = frame.driverSkin {
-                let rider = InstalledTrafficDriver(generation: generation, skin: skin, vehicleModel: String(frame.identity.model))
-                rider.previousPose = trafficRiderOwners["c\(trafficID).0"]?.heldOutput?.pose
-                installedTrafficDrivers[id] = rider
-            }
-            remoteVehicles.append(vehicle)
-            onInstalledTrafficDisplaced?(vehicle)
-            if recordIsolatedDrawing {
+            displaceInstalledTraffic(frame, transition: .blast(velocity: SIMD3<Float>(frame.velocity),
+                yawRate: frame.body.spin, centre: centre, radius: radius, visible: visible))
+        }
+    }
+
+    private func displaceClosingInstalledTraffic(delta: Double) {
+        guard installedOffline, installedGameplayArea == 0, driving, !isPassenger, health > 0,
+              let groundVehicle, let player = groundVehicle.collisionDriverBody, let traffic = ambientTrafficBodies else { return }
+        for contact in traffic.closingContacts(with: player.id, chassis: groundVehicle.chassisColliders,
+                                              radius: player.radius, delta: delta) {
+            guard let frame = presentedAmbientTraffic.first(where: { $0.identity.id == contact.id && $0.generation == contact.generation }) else { continue }
+            displaceInstalledTraffic(frame, transition: .collision(contact.body))
+        }
+    }
+
+    private func displaceInstalledTraffic(_ frame: NativeAmbientTrafficScene.Frame,
+                                          transition: NativeOtherVehicles.OfflineTrafficTransition) {
+        guard installedOffline, installedGameplayArea == 0, let population = installedTrafficPopulation,
+              let colliders = ambientTrafficBodies, let groundVehicle, let section = installedSection,
+              let car = section.roadCars[String(frame.identity.model)] else { return }
+        let generation = frame.generation, trafficID = frame.identity.id
+        let oldChassis = colliders.colliderIDs(id: trafficID, generation: generation)
+        guard !oldChassis.isEmpty else { return }
+        let point: SIMD3<Float>, angles: (pitch: Double, heading: Double, roll: Double)
+        let leavesAfterBlast: Bool
+        switch transition {
+        case .blast:
+            point = SIMD3<Float>(frame.body.position)
+            angles = (frame.body.pitch, -frame.body.heading, 0)
+            leavesAfterBlast = true
+        case .collision(let state):
+            point = SwiftRapierWorld.rapierToGTA(state.position)
+            angles = NativeUnattendedVehicle.euler(NativeUnattendedVehicle.quaternion(state.rotation))
+            leavesAfterBlast = false
+        }
+        let id = NativeInstalledTrafficPopulation.displacedVehiclePrefix + "\(generation)/\(UUID().uuidString)"
+        guard let vehicle = RemoteVehicle(row: [id, car.source.modelName, frame.code,
+                   point.x, point.y, point.z, angles.heading, angles.pitch, angles.roll, Int(frame.health)]) else { return }
+        let source = NativeOtherVehicles.Pose(id: id, code: vehicle.code, position: vehicle.position,
+            heading: vehicle.heading, pitch: vehicle.pitch, roll: vehicle.roll, health: vehicle.health, offlineDamage: true)
+        let accepted = groundVehicle.others.displaceOfflineTraffic(source, wheelPhase: frame.body.wheelPhase,
+            colliders: oldChassis, transition: transition) {
+            guard population.removeForPhysics(id: trafficID, generation: generation) else { return false }
+            let retired = colliders.remove(id: trafficID, generation: generation)
+            character?.motor.installedTrafficColliders.subtract(retired)
+            character?.otherColliders.subtract(retired)
+            return true
+        }
+        guard accepted else { return }
+        presentedAmbientTraffic.removeAll { $0.identity.id == trafficID && $0.generation == generation }
+        trafficOccupantSeats.removeAll { $0.id == trafficID && $0.generation == generation }
+        if let skin = frame.driverSkin {
+            let rider = InstalledTrafficDriver(generation: generation, skin: skin, vehicleModel: String(frame.identity.model),
+                                               leavesAfterBlast: leavesAfterBlast)
+            rider.previousPose = trafficRiderOwners["c\(trafficID).0"]?.heldOutput?.pose
+            installedTrafficDrivers[id] = rider
+        }
+        remoteVehicles.append(vehicle)
+        onInstalledTrafficDisplaced?(vehicle)
+        if recordIsolatedDrawing {
+            switch transition {
+            case .blast:
                 isolatedTrafficBlast = String(format: "%@,%llu,%u,%.3f,%.3f", id, generation, frame.identity.model,
                     simd_length(frame.velocity), groundVehicle.otherVehicle(id).map { Double(simd_length($0.velocity)) } ?? -1)
+            case .collision(let state):
+                isolatedTrafficCollision = String(format: "%@,%llu,%u,%.3f,%.3f", id, generation, frame.identity.model,
+                    simd_length(state.linearVelocity), groundVehicle.otherVehicle(id).map { simd_length($0.velocity) } ?? -1)
             }
         }
     }
@@ -6640,7 +6679,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 section.support(near: feet, above: 0.25, below: 0.4, excluding: excluded)
             }
             if playback.inside, hull.health <= 0 { driver.dead = true }
-            if playback.inside, !driver.dead, hull.health < 1000, simd_length(car.velocity) < 3,
+            let leaving = driver.leavesAfterBlast ? hull.health < 1000 : hull.burning == true
+            if playback.inside, !driver.dead, leaving, simd_length(car.velocity) < 3,
                now >= driver.nextClearanceCheck {
                 driver.nextClearanceCheck = now + 0.2
                 if case .ready(let exit?) = resolveVehicleExit(wanted: nil, requireClearance: true, traffic: traffic),

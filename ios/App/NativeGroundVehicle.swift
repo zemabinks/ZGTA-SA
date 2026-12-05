@@ -326,6 +326,11 @@ final class NativeGroundVehicle {
     private var loadedCells: Set<String> = []
     private var rigid: SwiftRapierWorld.BodyID?
     private(set) var chassisColliders: Set<SwiftRapierWorld.ColliderID> = []
+    var collisionDriverBody: (id: SwiftRapierWorld.BodyID, radius: Float)? {
+        guard let rigid, world.bodyKind(rigid) == .dynamic, let definition = definitions[model] else { return nil }
+        let bound = simd_max(simd_abs(definition.bounds.minimum), simd_abs(definition.bounds.maximum))
+        return (rigid, simd_length(bound) + Float(abs(definition.configuration.origin)))
+    }
     var onContactForces: (([SwiftRapierWorld.ContactForceEvent], SwiftRapierWorld.BodyID, Double) -> Void)?
     private(set) var damageController: NativeVehicleDamageController?
     var onDamageEvents: (([NativeVehicleDamage.Event], NativeVehicleDamage.Body) -> Void)?
