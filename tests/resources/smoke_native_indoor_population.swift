@@ -354,8 +354,8 @@ import simd
 
     static func patrolHandoff() throws {
         let population = try NativeInstalledCivilianPopulation(graph: graph(segments: [22, 38]),
-            tables: tables(model: "fixture", police: 70), models: ["lapd1": 280, "fixture": 7],
-            pedestrianTypes: [280: "COP", 7: "CIVMALE"])
+            tables: tables(model: "fixture", police: 70), models: ["lapd1": 280, "swat": 285, "fixture": 7],
+            pedestrianTypes: [280: "COP", 285: "COP", 7: "CIVMALE"])
         let focus = SIMD3<Double>(0, 0, 1000)
         func step(_ time: Double, area: Int = 0) {
             population.step(time: time, focus: focus, hour: 12, weekend: false, area: area, active: true,
@@ -374,7 +374,7 @@ import simd
             at: 0, ground: { $0 }) && population.walkers.count == before, "Preflight cannot create a pedestrian")
         let id = population.adoptPatrolDriver(generation: 12, model: 280, feet: doorway, heading: -.pi / 2, at: 0, ground: { $0 })!
         precondition(population.adoptPatrolDriver(generation: 12, model: 280, feet: doorway, heading: -.pi / 2,
-            at: 0, ground: { $0 }) == nil && population.activeDismountedPatrols == 1, "The same unit dismounted twice")
+            at: 0, ground: { $0 }) == nil && population.dismountedPatrolSkins == [280], "The same unit dismounted twice")
         let joined = population.walkers.first { $0.id == id }!
         precondition(joined.feet == doorway && joined.threat == nil && !joined.escapedVehicle,
                      "Dismount snapped the officer to a path or gave the officer a fleeing task")
@@ -383,8 +383,15 @@ import simd
         let pursuing = population.walkers.first { $0.id == id }!
         precondition(simd_distance(pursuing.feet, focus) < simd_distance(doorway, focus) - 2,
                      "A dismounted officer did not join the normal foot pursuit")
+        let specialist = population.adoptPatrolDriver(generation: 13, model: 285, feet: doorway, heading: -.pi / 2,
+            at: 2, minimumWantedLevel: 4, ground: { $0 })!
+        precondition(population.dismountedPatrolSkins.contains(285), "The specialist lost its dispatch identity on foot")
+        precondition(!population.beginArrest(near: doorway, at: 2, visible: { _, _ in true },
+            clipDuration: { model, _ in model == 285 ? 1 : nil }), "A specialist arrested below the assigned tier")
+        precondition(population.walkers.contains { $0.id == specialist && $0.feet == doorway },
+                     "Reducing the response removed the existing officer")
         step(2.1, area: 18)
-        precondition(population.activeDismountedPatrols == 0, "Leaving the exterior kept the old scene's officer")
+        precondition(population.dismountedPatrolSkins.isEmpty, "Leaving the exterior kept the old scene's officer")
         print("PASS one supported mounted-to-foot patrol handoff, pursuit and area retirement")
     }
 

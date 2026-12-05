@@ -207,7 +207,7 @@ final class NativeInstalledCivilianPopulation {
         var hasSidearmVisible: Bool { sidearmAction != nil }
         var threat: Threat?
         var escapedVehicle = false
-        var roadPatrolGeneration: UInt64?
+        var roadPatrol: (generation: UInt64, minimumLevel: Int)?
         var diedAt: Double?
         fileprivate let exposure = NativeOriginalWorldEffects()
         var burning: Bool { health > 0 && exposure.burning }
@@ -399,8 +399,8 @@ final class NativeInstalledCivilianPopulation {
     private var wanted = NativeOfflineWanted()
     var wantedLevel: Int { wanted.level }
     var roadPursuitObservation: SIMD3<Double>? { wantedLevel >= 2 ? lastKnownSuspect : nil }
-    var activeDismountedPatrols: Int {
-        walkers.lazy.filter { $0.roadPatrolGeneration != nil && $0.health > 0 }.count
+    var dismountedPatrolSkins: [Int] {
+        walkers.compactMap { $0.roadPatrol != nil && $0.health > 0 ? $0.model : nil }
     }
     private(set) var arrestingOfficer: UInt64?
     private static let arrestClip = "ped/arrestgun"
@@ -457,6 +457,10 @@ final class NativeInstalledCivilianPopulation {
         pedestrianTypes[walker.model]?.lowercased() == "cop"
     }
 
+    private func canRespond(_ walker: Walker) -> Bool {
+        isPolice(walker) && wantedLevel >= (walker.roadPatrol?.minimumLevel ?? 0)
+    }
+
     func beginArrest(near feet: SIMD3<Double>, at time: Double, visible: (SIMD3<Float>, SIMD3<Float>) -> Bool,
                      clipDuration: (Int, String) -> Double?) -> Bool {
         guard activeArea == 0, wantedLevel > 0, arrestingOfficer == nil, time.isFinite else { return false }
@@ -468,7 +472,7 @@ final class NativeInstalledCivilianPopulation {
                 walker.nightstickStrike != nil && !walker.nightstickContactPending
             let holdingSidearm = walker.sidearmAction?.clip == walker.reaction?.clip && walker.sidearmAction != nil
             guard distance <= 9, abs(direction.z) <= 2, distance < (chosen?.distance ?? .infinity),
-                  isPolice(walker), walker.health > 0, walker.reaction == nil || finishedSwing || holdingSidearm,
+                  canRespond(walker), walker.health > 0, walker.reaction == nil || finishedSwing || holdingSidearm,
                   walker.slide == nil, !walker.burning,
                   let duration = clipDuration(walker.model, Self.arrestClip), duration.isFinite, duration > 0,
                   visible(SIMD3<Float>(walker.feet) + SIMD3(0, 0, 1.4), SIMD3<Float>(feet) + SIMD3(0, 0, 0.3))
@@ -675,11 +679,13 @@ final class NativeInstalledCivilianPopulation {
         walker.sidearmAction = nil
     }
 
-    private func policeCanSee(_ point: SIMD3<Double>, range: Double = 28, loaded: (Int) -> Bool,
+    private func policeCanSee(_ point: SIMD3<Double>, range: Double = 28, respondingOnly: Bool = false,
+                              loaded: (Int) -> Bool,
                               visible: (SIMD3<Float>, SIMD3<Float>) -> Bool) -> Bool {
         walkers.contains { walker in
             let offset = point - walker.feet
-            return isPolice(walker) && walker.health > 0 && !walker.isDown && !walker.burning &&
+            return isPolice(walker) && (!respondingOnly || canRespond(walker)) &&
+                walker.health > 0 && !walker.isDown && !walker.burning &&
                 abs(offset.z) <= 4 && simd_length_squared(offset) <= range * range && loaded(walker.model) &&
                 visible(SIMD3<Float>(walker.feet) + SIMD3(0, 0, 1.5), SIMD3<Float>(point) + SIMD3(0, 0, 1))
         }
@@ -718,16 +724,16 @@ final class NativeInstalledCivilianPopulation {
         let previousLevel = wantedLevel
         let roadOfficerNearby = roadObserver.map { simd_distance_squared($0, suspect) <= 18 * 18 } ?? false
         let nearby = activeArea == 0 && (roadOfficerNearby || walkers.contains {
-            isPolice($0) && $0.health > 0 && !$0.isDown && !$0.burning && loaded($0.model) &&
+            canRespond($0) && $0.health > 0 && !$0.isDown && !$0.burning && loaded($0.model) &&
                 simd_distance_squared($0.feet, suspect) <= 18 * 18
         })
         wanted.advance(to: time, policeNearby: nearby, sheltered: activeArea != 0)
         if previousLevel > 0, wantedLevel == 0 { lastKnownSuspect = nil }
         guard wantedLevel > 0, time >= nextPoliceScan else { return }
         nextPoliceScan = time + 0.1
-        if activeArea == 0, let vehicleDoor, policeCanSee(vehicleDoor, loaded: loaded, visible: visible) {
+        if activeArea == 0, let vehicleDoor, policeCanSee(vehicleDoor, respondingOnly: true, loaded: loaded, visible: visible) {
             lastKnownSuspect = vehicleDoor
-        } else if activeArea == 0, roadObserver != nil || policeCanSee(suspect, loaded: loaded, visible: visible) {
+        } else if activeArea == 0, roadObserver != nil || policeCanSee(suspect, respondingOnly: true, loaded: loaded, visible: visible) {
             lastKnownSuspect = suspect
         }
     }
@@ -745,24 +751,27 @@ final class NativeInstalledCivilianPopulation {
     }
 
     func adoptPatrolDriver(generation: UInt64, model: Int, feet: SIMD3<Double>, heading: Double,
-                           at time: Double, ground: (SIMD3<Double>) -> SIMD3<Double>?) -> UInt64? {
+                           at time: Double, minimumWantedLevel: Int = 1,
+                           ground: (SIMD3<Double>) -> SIMD3<Double>?) -> UInt64? {
         guard let walker = patrolDriverOnFoot(generation: generation, model: model, feet: feet, heading: heading,
-                                               at: time, ground: ground) else { return nil }
+                                               at: time, minimumWantedLevel: minimumWantedLevel, ground: ground) else { return nil }
         return addTransferredDriver(walker)
     }
 
     func canAdoptPatrolDriver(generation: UInt64, model: Int, feet: SIMD3<Double>, heading: Double,
-                              at time: Double, ground: (SIMD3<Double>) -> SIMD3<Double>?) -> Bool {
+                              at time: Double, minimumWantedLevel: Int = 1,
+                              ground: (SIMD3<Double>) -> SIMD3<Double>?) -> Bool {
         patrolDriverOnFoot(generation: generation, model: model, feet: feet, heading: heading,
-                           at: time, ground: ground) != nil
+                           at: time, minimumWantedLevel: minimumWantedLevel, ground: ground) != nil
     }
 
     private func patrolDriverOnFoot(generation: UInt64, model: Int, feet: SIMD3<Double>, heading: Double,
-                                    at time: Double, ground: (SIMD3<Double>) -> SIMD3<Double>?) -> Walker? {
-        guard generation != 0, pedestrianTypes[model]?.lowercased() == "cop",
-              !walkers.contains(where: { $0.roadPatrolGeneration == generation }),
+                                    at time: Double, minimumWantedLevel: Int,
+                                    ground: (SIMD3<Double>) -> SIMD3<Double>?) -> Walker? {
+        guard generation != 0, (1...6).contains(minimumWantedLevel), pedestrianTypes[model]?.lowercased() == "cop",
+              !walkers.contains(where: { $0.roadPatrol?.generation == generation }),
               var walker = driverOnFoot(model: model, feet: feet, heading: heading, at: time, ground: ground) else { return nil }
-        walker.roadPatrolGeneration = generation
+        walker.roadPatrol = (generation, minimumWantedLevel)
         return walker
     }
 
@@ -942,12 +951,12 @@ final class NativeInstalledCivilianPopulation {
         }
         if area == 0, let suspect = policeSuspect, wantedLevel > 0 {
             let candidates = walkers.filter {
-                isPolice($0) && $0.health > 0 && !$0.burning && !$0.isDown && policeModelLoaded($0.model)
+                canRespond($0) && $0.health > 0 && !$0.burning && !$0.isDown && policeModelLoaded($0.model)
             }
             pursuingOfficers = Set(candidates.sorted {
                 let first = simd_distance_squared($0.feet, suspect), second = simd_distance_squared($1.feet, suspect)
-                let firstPatrol = $0.roadPatrolGeneration != nil && first <= 24 * 24
-                let secondPatrol = $1.roadPatrolGeneration != nil && second <= 24 * 24
+                let firstPatrol = $0.roadPatrol != nil && first <= 24 * 24
+                let secondPatrol = $1.roadPatrol != nil && second <= 24 * 24
                 if firstPatrol != secondPatrol { return firstPatrol }
                 return first == second ? $0.id < $1.id : first < second
             }.prefix(wanted.pursuitLimit).map(\.id))

@@ -111,14 +111,14 @@ import simd
         for hz in [15, 30, 60, 120] {
             let population = Drivers(graph: roads, tables: tables, models: ["copcarla": 596], driverModels: ["lapd1": 280])
             func tick(_ time: Double, pursuit: Drivers.Pursuit? = dispatch, ready: Bool = true,
-                      displaced: Int = 0, obstacles: [SIMD3<Double>] = []) -> [NativeAmbientTrafficScene.Frame] {
+                      displaced: [Int] = [], obstacles: [SIMD3<Double>] = []) -> [NativeAmbientTrafficScene.Frame] {
                 population.advance(at: time, near: viewer, hour: 12, weekend: false, active: true,
                     obstacles: obstacles, pedestrians: [], pursuit: pursuit, otherPatrols: displaced,
                     policeReady: { _, _ in ready }, length: { _ in 4 },
                     ground: { $0 }, ray: { origin, _ in origin.z })
             }
             try check(tick(0, pursuit: nil).isEmpty, "A session without a dispatch cannot create a police car")
-            try check(tick(0.1, displaced: 1).isEmpty, "A physically displaced patrol still occupies the wanted-level quota")
+            try check(tick(0.1, displaced: [280]).isEmpty, "A physically displaced patrol still occupies the wanted-level quota")
             try check(tick(2.7, obstacles: [SIMD3(48, 100, 0)]).isEmpty, "A unit cannot spawn on an occupied road")
             try check(tick(5.3, ready: false).isEmpty && population.cars.count == 1,
                       "A dispatched car must wait for both installed meshes before appearing")
@@ -168,6 +168,61 @@ import simd
             try check((cleared?.speed ?? 0) > stopped.speed,
                       "The police unit failed to resume its road assignment after the target left")
         }
+    }
+
+    static func checkReinforcementDispatch() throws {
+        typealias Drivers = NativeInstalledTrafficPopulation
+        let graph = try pursuitRoads()
+        let tables = try JSONDecoder().decode(NativeOriginalPopulationTables.self, from: Data("""
+            {"pedestrianGroups":[],"vehicleGroups":[],"cycleRows":[],"zones":[],"mapZones":[
+              {"key":"CITY","minimum":[0,0,-10],"maximum":[500,500,10],"populationType":0,"level":1}
+            ]}
+            """.utf8))
+        let models: [String: UInt16] = ["copcarla": 596, "enforcer": 427, "fbiranch": 490, "barracks": 433]
+        let skins = ["lapd1": 280, "swat": 285, "fbi": 286, "army": 287]
+        let viewer = SIMD3<Double>(100, 100, 0)
+        let sighting = SIMD3<Double>(103, 118, 0)
+        let population = Drivers(graph: graph, tables: tables, models: models, driverModels: skins)
+        func tick(_ time: Double, _ level: Int, _ assigned: [Int], ready: Bool = true) -> [NativeAmbientTrafficScene.Frame] {
+            population.advance(at: time, near: viewer, hour: 12, weekend: false, active: true,
+                obstacles: [], pedestrians: [], pursuit: .init(lastSeen: sighting, level: level),
+                otherPatrols: assigned, policeReady: { _, _ in ready }, length: { _ in 5 },
+                ground: { $0 }, ray: { origin, _ in origin.z })
+        }
+
+        try check(tick(0, 1, []).isEmpty, "A one-star response dispatched a pursuit vehicle")
+        try check(tick(0, 2, [280]).isEmpty, "A regional response duplicated its existing patrol")
+        let second = tick(2.6, 3, [280]).first!
+        try check(second.identity.model == 596, "Three stars should add a regional cruiser")
+        try check(population.removeForPhysics(id: second.identity.id, generation: second.generation),
+                  "Regional transfer failed before escalation")
+
+        var assigned = [280, 280]
+        for (index, pair) in [(427, 285), (490, 286), (433, 287)].enumerated() {
+            let (model, driver) = pair
+            let level = index + 4
+            let time = 5.2 + Double(index) * 2.6
+            try check(tick(time, level, assigned, ready: false).isEmpty && population.cars.count == 1,
+                      "A reinforcement must wait for its vehicle and driver assets")
+            let unit = tick(time + 0.02, level, assigned).first!
+            try check(Int(unit.identity.model) == model && unit.driverSkin == driver && unit.flags & 2 != 0,
+                      "Reinforcement model, crew or response state disagreed with the current tier")
+            let relaxed = tick(time + 0.04, level - 1, assigned).first!
+            try check(relaxed.generation == unit.generation && relaxed.flags & 2 == 0,
+                      "A lower wanted level should stop the assignment without replacing its hull")
+            let route = population.collisionRoute(id: unit.identity.id, generation: unit.generation)
+            try check(route?.police == true && route?.minimumWantedLevel == level,
+                      "The physical route did not retain the dispatch tier")
+            try check(population.removeForPhysics(id: unit.identity.id, generation: unit.generation),
+                      "An escalated unit could not leave the compact traffic owner")
+            assigned.append(driver)
+        }
+        try check(tick(13.1, 6, assigned).isEmpty, "An off-road or dismounted reinforcement opened a duplicate dispatch slot")
+        let legacy = Drivers(graph: graph, tables: tables, models: ["copcarla": 596], driverModels: ["lapd1": 280])
+        let ordinary = legacy.advance(at: 0, near: viewer, hour: 12, weekend: false, active: true,
+            obstacles: [], pedestrians: [], pursuit: .init(lastSeen: sighting, level: 6),
+            otherPatrols: [280], length: { _ in 5 }, ground: { $0 }, ray: { origin, _ in origin.z })
+        try check(ordinary.map(\.identity.model) == [596], "An older install without specialist resources lost its regional response")
     }
 
     static func checkCollisionRecovery() throws {
@@ -276,6 +331,7 @@ import simd
         try checkPedestrianBraking()
         try checkInstalledDriverSelection()
         try checkRoadPursuit()
+        try checkReinforcementDispatch()
         try checkCollisionRecovery()
         try check(result[0].driverSkin == nil, "A hosted traffic row must not acquire an offline driver")
         #endif
