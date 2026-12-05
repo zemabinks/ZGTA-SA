@@ -3968,7 +3968,21 @@ if the door is blocked. The legacy exit notification waits for successful
 placement on this path. Server-directed release can still use a safe
 alternate landing. The rider and Rapier regressions exercised a blockage
 before and during the clip, a moving chassis, and all four doors of an
-imported SUV. Those checks do not establish rendered multiplayer behavior.
+imported SUV. Build 528 repeated the right-door entry and left-door exit on
+the iPhone 12 Pro, with QuickTime captures for both the stopped and rolling
+Infernus. Rendered multiplayer verification is pending.
+
+A stopped, upright offline traffic car with an existing physics body now
+allows entry at the driver's door. The player pulls the occupant out before
+taking the seat. The original registered vehicle keeps its condition, and
+the pedestrian simulation keeps the removed driver's health. Build 529
+verified this on iPhone with a stopped Perennial. The incapacitated driver
+landed on the pavement beside the open driver door and the player took the
+same car with its hull still at 1,000 health. The host checks also covered a
+blocked door, a living driver recovering and fleeing, and a dead driver
+remaining at the landing. Moving traffic, cars still using the lightweight
+traffic simulation, and multiplayer carjacking require separate integration
+and verification.
 
 Offline occupants now use the installed `ped/car_crawloutrhs` clip when the
 selected car exit requires a crawl. The player can request the exit, and a
