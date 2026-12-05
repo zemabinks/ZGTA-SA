@@ -67,7 +67,7 @@ class Renderer {
  func fireWeapon(clip:String,duration:Float){}
 }
 class Queue {var busy=false}
-class Audio {var hits=0;func meleeHit(){hits+=1}}
+class Audio {var hits=0;func meleeHit(weapon: Int){hits+=1}}
 class Status {var text:String?}
 enum ControlState{case normal}
 class Button {func setTitle(_ name:String,for state:ControlState){}}
@@ -76,6 +76,7 @@ struct Ray{}
 struct NativeWeaponAnimation {var fire="",crouchFire="";static func forWeapon(_ weapon:Int)->Self{Self()}}
 enum InstalledWorld {case offline}
 class Harness {
+ func detonateSatchels() { network.detonateSatchels() }
  var acceptsHeldInput=true,applicationActive=true,presentedViewController:Int?,currentVehicle:Int?
  var installedWorld:InstalledWorld?
  var installedWorldReady=true,recordIsolatedGameplay=true,isolatedUnarmedStrikes=0

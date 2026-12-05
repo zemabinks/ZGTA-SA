@@ -34,6 +34,7 @@ final class Renderer {
     var isClimbing=false,swimming=false,isChuting=false,crouching=false
     var starts=0,cancels=0
     func fireWeapon(clip:String,duration:Double){starts+=1}
+    func playInstalledReload() -> Bool { false }
     func cancelReloadAnimation(){cancels+=1}
     func cancelWeaponInput(){}
 }
@@ -49,6 +50,7 @@ final class DispatchGameplay {
     func complete(_ result:Bool?){let callback=pending.removeFirst();callback(result)}
 }
 final class Harness {
+    func detonateSatchels() { network.detonateSatchels() }
     var acceptsHeldInput=true,currentVehicle:Int?=nil
     var renderer:Renderer?=Renderer()
     let network=Network(),gameplay=DispatchGameplay(),audio=Audio(),status=Status()

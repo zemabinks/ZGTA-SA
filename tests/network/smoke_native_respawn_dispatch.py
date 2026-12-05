@@ -113,6 +113,7 @@ final class Renderer {
 final class ReloadAudio {var cancels=0;func cancelReload(){cancels+=1}}
 enum InstalledWorld {case offline,multiplayer}
 final class Game {
+    func detonateSatchels() { network.detonateSatchels() }
     let worldLoading=Loading()
     let offlineActionTime=NativeGameplayElapsedClock()
     final class Fade {var alpha=CGFloat.zero}

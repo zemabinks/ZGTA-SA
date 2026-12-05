@@ -246,6 +246,7 @@ typealias RemoteVehicle=Vehicle
 enum InstalledWorld {case offline,multiplayer}
 final class HostedScenery {func cancel(){}}
 final class Controller {
+ func detonateSatchels() { network.detonateSatchels() }
  var installedWorld:InstalledWorld?,installedServerPlaced=false
  var hostedScenery:HostedScenery?
  var pendingLegacySpawn:(id:UUID,point:SIMD3<Float>,heading:Float?)?

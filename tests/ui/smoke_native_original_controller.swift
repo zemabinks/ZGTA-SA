@@ -68,7 +68,7 @@ final class NativeWorldRenderer {
  var hasNativeFootWeaponTiming=true,canEmitFootWeaponShot=true,weaponReady=false
  var muzzleAvailable=true,clear=true
  var aimDirection=SIMD3<Float>(0,1,0)
- var records=0,cancels=0,reloadCancels=0,fireStarts=0,civilianAlerts=0
+ var records=0,cancels=0,reloadCancels=0,fireStarts=0,civilianAlerts=0,satchelDetonations=0
  typealias PopulationCompletion = (Data?, URLResponse?, Error?) -> Void
  typealias PopulationRequest = (URLRequest, Int, @escaping PopulationCompletion) -> NativeBoundedResourceTask
  var hostedPopulationConnection: (origin:ServerAddress, request:PopulationRequest)?
@@ -82,6 +82,8 @@ final class NativeWorldRenderer {
  func presentLocalShot(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input,left:Bool,beforePellets:()->Void){preconditionFailure("Separate local-shot gate")}
  func applyInstalledCivilianShots(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input){preconditionFailure("Separate local-shot gate")}
  func alertInstalledCivilians(from muzzle: SIMD3<Float>) { civilianAlerts += 1 }
+ func fireInstalledProjectile(weapon: Int, ray: NativeShotTargeting.Ray) { preconditionFailure("Separate projectile launch gate") }
+ func detonateInstalledSatchels() { satchelDetonations += 1 }
  func recordWeaponShot(weapon:Int,origin:SIMD3<Float>,direction:SIMD3<Float>){records+=1}
  func cancelWeaponInput(){cancels+=1}
  func cancelReloadAnimation(){reloadCancels+=1}
@@ -128,6 +130,12 @@ check(hosted.hostedScenery?.server == world && stock.hostedScenery == nil && off
       "Only the independent session owns scenery, using the gameplay server address")
 check(!hosted.selectDiscOnOpen && !hosted.finishStagedUpdate && !hosted.finishStagedRoomUpdate && hosted.renderer?.hostedPopulationConnection?.origin.url == world.url,
       "Hosted installed world uses the selected server for its population data")
+offline.detonateSatchels()
+check(offline.renderer?.satchelDetonations == 1 && offline.network.detonations == 0,
+      "Offline charges detonate through the local renderer")
+hosted.detonateSatchels()
+check(hosted.renderer?.satchelDetonations == 0 && hosted.network.detonations == 1,
+      "Hosted charges detonate through the multiplayer connection")
 var clock=0.0
 let defs:[NativeOriginalWorldArsenal.Definition]=[
  .init(id:22,slot:2,capacity:17,kind:"INSTANT_HIT",wait:0,reload:1),
