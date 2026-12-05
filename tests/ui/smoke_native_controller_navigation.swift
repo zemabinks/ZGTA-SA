@@ -85,6 +85,7 @@ final class Renderer {
         vehicleInput=input
     }
     var offlinePresentationActive=true
+    var offlineVehicleCapturePending = false
     var vehicleEngineRunning=true
     func setOfflinePresentationActive(_ active:Bool){offlinePresentationActive=active}
     var originalCoughing=false,vehicleLights=false,isClimbing=false,swimming=false,isChuting=false,wearingJetpack=false
@@ -97,6 +98,7 @@ final class Renderer {
     func jump(){jumps+=1};func releaseVehicleCoupling(){}
     func requestFootMeleeAttack(alternate:Bool=false)->Bool {false}
     func cancelCameraInput(){};func cancelGameplayInput(){};func cancelWeaponInput(){}
+    func cancelDriverDriveBy() {}
     func streamWeapon(_ weapon:Int?,delta:Float){}
 }
 final class Audio {
@@ -112,6 +114,14 @@ struct PollFrame {let allowed:Bool,forward:Float,sideways:Float,running:Bool,fir
 final class Harness:UIViewController {
     var gameStopped = false
     enum InstalledWorld {case offline, multiplayer}
+    struct OfflineDeathRecovery { var arrestPending = false }
+    var offlineDeathRecovery = OfflineDeathRecovery()
+    enum DriveBySide: String { case left }
+    var canUseDriverDriveBy = false
+    var touchDriveBySide: DriveBySide?
+    var driverDriveBySide: DriveBySide? { touchDriveBySide }
+    struct MouseInput { let leftButton = ButtonInput() }
+    var availableMouseInput: MouseInput?
     var footMovementFromStick = false, mouseOwnsFootLook = false
     var sampledKeys=NativeSAMPInput.Frame()
     var installedWorld:InstalledWorld?
