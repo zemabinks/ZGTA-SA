@@ -22,6 +22,9 @@ an absent or internal volume and paths escaping through symlinks. It puts
 temporary files and common Python, Go, Node and compiler caches on that drive,
 then removes the command's temporary directory. Keep explicit output paths,
 browser profiles and Xcode derived data/result bundles there too.
+The host-side Swift pack-header cache also follows the launcher's
+`ZGTA_DEVELOPMENT_CACHE_DIRECTORY`; an invalid explicit destination disables
+that optional cache instead of falling back to the Mac's Library folder.
 It does not relocate macOS-managed Simulator installations or service caches.
 Verify an external Simulator's boot, app installation and saved state before
 retiring its internal copy. Close task-owned browsers after QA and avoid

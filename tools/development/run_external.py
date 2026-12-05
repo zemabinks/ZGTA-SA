@@ -15,6 +15,7 @@ CACHES = {
     'GOMODCACHE': 'go-modules', 'CCACHE_DIR': 'ccache',
     'HOMEBREW_CACHE': 'homebrew', 'CLANG_MODULE_CACHE_PATH': 'clang',
     'SWIFT_MODULECACHE_PATH': 'swift',
+    'ZGTA_DEVELOPMENT_CACHE_DIRECTORY': 'foundation',
 }
 
 

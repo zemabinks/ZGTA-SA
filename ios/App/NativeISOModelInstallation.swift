@@ -539,8 +539,20 @@ enum NativeISOModelInstallation {
         private var storedBytes: Int
         private var dirty = false
 
+        static var defaultDirectory: URL? {
+            #if os(macOS)
+            // Host-side Swift acceptance also uses Foundation, which does not
+            // honor the command launcher's XDG_CACHE_HOME on macOS.
+            if let path = ProcessInfo.processInfo.environment["ZGTA_DEVELOPMENT_CACHE_DIRECTORY"] {
+                guard path.hasPrefix("/") else { return nil }
+                return URL(fileURLWithPath: path, isDirectory: true)
+            }
+            #endif
+            return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+        }
+
         init?(source: FileHandle, packDigest: String, slot: Int, kind: Kind = .pairs,
-              directory: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first) {
+              directory: URL? = PackManifestCache.defaultDirectory) {
             guard let directory, (0..<Self.maximumSlots).contains(slot), NativeResourceManifest.validDigest(packDigest),
                   let g = Generation(source.fileDescriptor) else { return nil }
             self.source = source; self.kind = kind; generation = g
