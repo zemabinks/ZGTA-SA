@@ -29,3 +29,30 @@ final class NativeVehicleHornController {
         return Frame(horn:pressed && milliseconds-(began ?? milliseconds)>=250,siren:siren)
     }
 }
+
+/// A triggered car alarm owns a separate horn cadence from driver input.
+/// The PC sound controller waits half of its 750 ms horn-counter interval.
+final class NativeVehicleAlarmController {
+    private var deadlines: [String: Double] = [:]
+
+    func reset() { deadlines.removeAll() }
+
+    func update(active: Set<String>, milliseconds: Double) -> [String: Bool] {
+        guard milliseconds.isFinite, milliseconds >= 0 else { reset(); return [:] }
+        deadlines = deadlines.filter { active.contains($0.key) }
+        var result: [String: Bool] = [:]
+        for id in active {
+            var deadline = deadlines[id] ?? milliseconds + 750
+            if milliseconds > deadline || deadline > milliseconds + 750 { deadline = milliseconds + 750 }
+            deadlines[id] = deadline
+            result[id] = deadline < milliseconds + 375
+        }
+        return result
+    }
+
+    /// Vehicle lamps use a 256 ms timer bit independently of horn timing.
+    static func lights(alarm: Bool?, health: Int, milliseconds: Double) -> Bool? {
+        guard alarm == true, health > 0, milliseconds.isFinite, milliseconds >= 0 else { return nil }
+        return milliseconds.truncatingRemainder(dividingBy: 512) >= 256
+    }
+}

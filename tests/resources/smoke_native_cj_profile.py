@@ -42,7 +42,7 @@ def main():
     paths=[ROOT/'ios/App'/(n+'.swift')for n in NAMES+['NativeCJProfile']]+[ROOT/'tests/resources/smoke_native_cj_profile.swift']
     watched=paths+[Path(__file__),ROOT/'tools/assets/prepare_native_cj_profile.py',ROOT/'tests/resources/smoke_native_cj_assembly.py']
     hashes={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in watched}
-    run=subprocess.run(['xcrun','swiftc','-Onone','-j','1','-parse-as-library','-module-cache-path','/private/tmp/zgtasa-core-swift-modules',*map(str,paths),'-o',str(work/'verify')],capture_output=True,text=True,timeout=240)
+    run=subprocess.run(['xcrun','swiftc','-Onone','-j','1','-parse-as-library','-module-cache-path',str(ROOT / 'local-only/swift-modules'),*map(str,paths),'-o',str(work/'verify')],capture_output=True,text=True,timeout=240)
     (work/'compile.log').write_text(run.stdout+run.stderr);run.check_returncode()
     run=subprocess.run([str(work/'verify'),str(body),str(work/'report.json')],capture_output=True,text=True,timeout=90)
     (work/'runtime.log').write_text(run.stdout+run.stderr);run.check_returncode()

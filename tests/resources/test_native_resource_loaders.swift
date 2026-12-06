@@ -98,6 +98,13 @@ private final class Wire:URLProtocol {
         atmosphere.load(server:server){loaded+=1};water.load(server:server){loaded+=1};weather.load(server:server){loaded+=1};environment.load(server:server){loaded+=1}
         try wait{loaded==6};try check(Wire.count==0,"all six static loader invocations stay installed-local")
         try check(atmosphere.isLoaded && water.isLoaded && environment.isLoaded,"real authored loader tables accepted")
+        for (hour, wetness, outdoors, engine, expected) in [(12 as Float, 0 as Float, true, true, false),
+            (20.49, 0, true, true, false), (20.5, 0, true, true, true), (2, 0, true, true, true),
+            (6.51, 0, true, true, false), (12, 0.5, true, true, true),
+            (2, 1, false, true, false), (2, 1, true, false, false)] {
+            try check(NativeWorldEnvironment.automaticVehicleLights(hour: hour, roadWetness: wetness,
+                outdoors: outdoors, engineRunning: engine) == expected, "automatic lamps follow light and weather outdoors")
+        }
         try check(localRequests.filter{$0=="/game/native/camera.json"}.count==2,"both camera instances use resolver")
         try check(Set(localRequests)==Set(["/game/native/camera.json","/game/native/atmosphere.json","/game/native/water-waves.json","/game/native/environment.json"]),"all affected static paths use resolver")
         func metadata(_ path:String,maximum:Int=16*1024*1024)throws->Result<Data,Error> {

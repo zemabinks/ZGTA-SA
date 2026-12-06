@@ -29,7 +29,7 @@ OUT = ROOT / 'local-only/research/runtime-skeleton'
 
 
 def fixture(order=(0, 1, 2), reverse_palette=False, scale=1., root_id=0, pelvis_id=1,
-            inverse_scale=1., empty=False, extreme=False):
+            inverse_scale=1., empty=False, extreme=False, texture=None):
     identity = [1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 0.]
     matrices = [identity[:], identity[:], identity[:]]
     matrices[0][0] = scale
@@ -48,10 +48,14 @@ def fixture(order=(0, 1, 2), reverse_palette=False, scale=1., root_id=0, pelvis_
     frame_list = chunk(14, chunk(1, frames) + b''.join(extensions[source] for source in order))
     faces = [] if empty else [(0, 1, 2, 0), (0, 2, 3, 1)]
     points = [(1001. if extreme else 0., -1., 0.), (1., -1., 0.), (0., 1., 0.), (0., -1., 1.)]
-    geometry = pack('HBBIII', 2, 0, 0, len(faces), 4, 1)
+    geometry = pack('HBBIII', 6 if texture else 2, int(bool(texture)), 0, len(faces), 4, 1)
+    if texture:
+        geometry += pack('8f', 0, 0, 1, 0, 1, 1, 0, 1)
     geometry += b''.join(pack('4H', b, a, mat, c) for a, b, c, mat in faces)
     geometry += pack('4fII', 0, 0, 0, 2, 1, 0) + b''.join(pack('3f', *point) for point in points)
-    material = chunk(7, chunk(1, pack('I4BII3f', 0, 100, 120, 140, 255, 0, 0, 1, 1, 1)) + chunk(3))
+    slot = (chunk(6, chunk(1, pack('I', 0x1102)) + chunk(2, texture + b'\0') + chunk(2, b'\0') + chunk(3))
+            if texture else b'')
+    material = chunk(7, chunk(1, pack('I4BII3f', 0, 100, 120, 140, 255, 0, int(bool(texture)), 1, 1, 1)) + slot + chunk(3))
     materials = chunk(8, chunk(1, pack('Iii', 2, -1, 0)) + material)
     skin = pack('4B2B', 2, 2, 1, 0, 0, 1) + bytes([0, 0, 0, 0] + [1, 0, 0, 0] * 3)
     skin += pack('16f', *([1., 0., 0., 0.] * 4))

@@ -126,6 +126,13 @@ final class NativeGameManagementController: NativeDEPanelViewController, UITextF
             let next=NativeGameFilesViewController();next.modalPresentationStyle = .fullScreen
             self.present(next,animated:!self.menuMotionReduced)
         }
+        button("MOD LIBRARY") { [weak self] in
+            guard let self, self.active, self.presentedViewController == nil else { return }
+            let library = NativeModManagerViewController()
+            let navigation = UINavigationController(rootViewController: library)
+            navigation.modalPresentationStyle = .fullScreen
+            self.present(navigation, animated: !self.menuMotionReduced)
+        }.accessibilityIdentifier = "game.modLibrary"
         for (title, page) in [("LOCAL PROFILE", Page.profile), ("STATISTICS", .statistics),
                               ("SERVER INFORMATION", .server), ("LEARN TO PLAY", .learn), ("CREDITS", .credits)] {
             button(title) { [weak self] in self?.open(page) }

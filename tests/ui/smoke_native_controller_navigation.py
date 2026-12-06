@@ -28,7 +28,7 @@ def main():
     inputs['ios/App/NativeTrafficVehicleEntry.swift']=traffic.read_text()
     availability=vc.index('        var acceptsInput = active && presentedViewController == nil &&')
     availability_end=vc.index('\n',vc.index('        inputWasAvailable = acceptsInput',availability))
-    select='        let controller = GCController.controllers().compactMap(\\.extendedGamepad).first'
+    select='        updateControllerPresentation()' if '        updateControllerPresentation()\n        let controller = activeGameController?.extendedGamepad' in vc else '        let controller = GCController.controllers().compactMap(\\.extendedGamepad).first'
     owner_new='        pollControllerMenu(controller)' in vc
     top=vc[vc.rfind(select,0,availability):availability_end] if owner_new else vc[availability:availability_end]
     local_start=vc.index('        var forward = Float(-stick.value.y)',availability)
@@ -56,6 +56,9 @@ def main():
     pedal_end=vc.index('        let walking =',horn_end)
     pedals=vc[horn_end:pedal_end]
     pad_owner=next(line for line in vc.splitlines() if 'renderer?.vehicleControllerInput =' in line)
+    brake_start=vc.index('        let handbrakeInput = ')
+    handbrake=vc[brake_start:vc.index('        renderer?.vehicleControllerInput =',brake_start)]
+
     move_start=vc.index('            renderer?.move(forward: forward',pedal_end)
     move=vc[move_start:vc.index('\n            reconcileAimOwnership()',move_start)]
     if 'surfaceSwimStick:' in move:
@@ -75,11 +78,18 @@ def main():
     if 'renderer?.updateJetpackSteering(' in vc:
         held_aim = next(line for line in vc.splitlines() if line.strip().startswith('let heldAim='))
         routing = method(vc, '        if jetpackTouchControls, acceptsInput {')
-        running = held_aim + '\n' + routing + '\n' + running
+        aim_update = next(line for line in vc.splitlines() if line.strip().startswith('if let cameraAim=NativeGameBindings.cameraAimUpdate('))
+        aim_previous = next(line for line in vc.splitlines() if line.strip() == 'lastGamepadAim=heldAim')
+        running = held_aim + '\n' + aim_update + '\n' + aim_previous + '\n' + routing + '\n' + running
     markers=['private var canNavigateMenus:','private var acceptsHeldInput:','private func resetControls()',
              'private func performBinding(','@objc private func jump()',
              'override func present(_ viewControllerToPresent:']
     if owner_new:markers+=['private func resetControllerMenuInput()','private func pollControllerMenu(']
+    if 'private func updateControllerPresentation()' in vc:markers+=['private func updateControllerPresentation()']
+    drag_method = 'private func usesFootLookDrag(' if 'private func usesFootLookDrag(' in vc else 'private func usesTouchPitchDrag('
+    touch_pitch = drag_method in vc
+    if touch_pitch:
+        markers.extend(['private var canUseMouseLook:', drag_method])
     if 'private func cancelTrafficApproach()' in vc:
         markers.append('private func cancelTrafficApproach()')
     methods='\n'.join(method(vc,m) for m in markers)
@@ -104,22 +114,44 @@ def main():
     func poll(milliseconds:Double=0) -> PollFrame {
         let active=applicationActive && view.window != nil
         let delta:Float=1.0/60.0,link=Link(timestamp:milliseconds/1000)
-'''+top+'\n'+locals_+'\n'+gate+'\n'+blocked+'\n'+vc[horn_start:horn_end]+'\n'+pedals+'\n'+running+'\n'+engine_owner+'\n'+pad_owner+'\n'+vc[fight_start:fight_end]+'\n'+wire_pedals+'\n        let step = Double(delta)\n'+move+'''
+'''+top+'\n'+locals_+'\n'+gate+'\n'+blocked+'\n'+vc[horn_start:horn_end]+'\n'+pedals+'\n'+running+'\n'+engine_owner+'\n'+handbrake+'\n'+pad_owner+'\n'+vc[fight_start:fight_end]+'\n'+wire_pedals+'\n        let step = Double(delta)\n'+move+'''
         return PollFrame(allowed:controllerAllowed,forward:forward,sideways:sideways,running:running,
                          firing:renderer?.weaponTriggerHeld == true,horn:renderer?.vehicleHorn == true,siren:renderer?.vehicleSiren == true)
     }
 '''
     generated=generated.replace('// ACTUAL_POLL_OWNER',body)
+    if 'private func selectMenuButton(' in (root/'ios/App/NativePausePanel.swift').read_text():
+        pause='ios/App/NativePausePanel.swift';inputs[pause]=(root/pause).read_text()
+        pause_methods='\n'.join(method(inputs[pause],marker) for marker in ['private func restoreMenuHandlers()','private func selectMenuButton(','private func installMenuHandlers()'])
+        generated=generated.replace('// ACTUAL_PAUSE_MENU_METHODS',pause_methods)
+
+    if 'private func updateControllerPresentation()' in vc:
+        support='ios/App/NativeControllerSupport.swift'
+        inputs[support]=(root/support).read_text()
+        generated=generated.replace('// ACTUAL_CONTROLLER_SUPPORT',inputs[support].replace('import UIKit','').replace('import GameController',''))
+    else:
+        generated=generated.replace('// ACTUAL_CONTROLLER_SUPPORT','enum NativePhysicalController {static func active()->GCController? {GCController.controllers().first}}')
+
     generated=generated.replace('// EXPECTED_HISTORICAL',f'let expectedHistorical={str(a.expect_historical_drop).lower()}')
+    # Historical carriers must use the property names of their supplied source.
+    # Keep the older Menu regression runnable as camera ownership expands.
+    if 'mouseOwnsCameraLook' not in vc:
+        generated=generated.replace('mouseOwnsCameraLook','mouseOwnsFootLook')
+    if 'var acceptsMouseLook:' not in render:
+        generated=generated.replace('acceptsMouseLook','acceptsFootMouseLook')
     work=pathlib.Path(tempfile.mkdtemp(prefix='controller-owner-',dir=out));(work/'main.swift').write_text(generated)
     compile_inputs=[]
-    for name in names[1:4]:
+    for name in [*names[1:4],'ios/App/NativeAppSettings.swift']:
+        if name not in inputs:inputs[name]=(root/name).read_text()
         target=work/pathlib.Path(name).name;target.write_text(inputs[name]);compile_inputs.append(str(target))
     samp_name='ios/App/NativeSAMPInput.swift'
     inputs[samp_name]=(ROOT/samp_name).read_text()
     samp_copy=work/'NativeSAMPInput.swift';samp_copy.write_text(inputs[samp_name]);compile_inputs.append(str(samp_copy))
     traffic_copy=work/'NativeTrafficVehicleEntry.swift';traffic_copy.write_text(inputs['ios/App/NativeTrafficVehicleEntry.swift']);compile_inputs.append(str(traffic_copy))
     exe=work/'verify';command=['xcrun','swiftc','-j','1','-O','-whole-module-optimization','-num-threads','1','-swift-version','5','-module-cache-path',str(out/'modules'),*compile_inputs,str(work/'main.swift'),'-o',str(exe)]
+    if 'private func updateControllerPresentation()' in vc: command.extend(['-D','CONTROLLER_PROFILES'])
+    if touch_pitch: command.extend(['-D','RELATIVE_FOOT_PITCH'])
+    if 'private func usesFootLookDrag(' in vc: command.extend(['-D','RELATIVE_FOOT_LOOK'])
     manifest={'prepared':True,'compiled':False,'executed':False,'sourceRoot':str(root),'historical':a.expect_historical_drop,
               'sourceHashes':{n:hashlib.sha256(v.encode()).hexdigest() for n,v in inputs.items()},
               'testHashes':{n:hashlib.sha256((ROOT/n).read_bytes()).hexdigest() for n in ['tests/ui/smoke_native_controller_navigation.py','tests/ui/smoke_native_controller_navigation.swift']},

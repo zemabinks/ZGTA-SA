@@ -89,7 +89,8 @@ def main():
             'contentID':digest,'resources':[{'path':'reference/weapons/25.png','bytes':len(icon),'sha256':digest,'required':False}]},
             'files':{digest:{'path':str(icon_file),'bytes':len(icon)}}}))
         subprocess.run([sys.executable, str(root / 'host.py'), 'doctor'], check=True)
-        environment = dict(os.environ, ZGTA_BROWSER_TASK_POLICY_PLAN='', ZGTA_CONNECTED='1', ZGTA_JOIN_CODE='stale-shell-code',
+        environment = dict(os.environ, ZGTA_BROWSER_TASK_POLICY_PLAN='', ZGTA_SERVER_SCENERY='0',
+                           ZGTA_CONNECTED='1', ZGTA_JOIN_CODE='stale-shell-code',
                            ZGTA_SOURCE_URL='https://source.example/my-fork')
 
         def start(arguments):
@@ -124,6 +125,7 @@ def main():
             status = json.loads(body)
             assert code == 200 and status['selfhost'] and not status['discordLoginAvailable']
             assert not status['joinCodeRequired'], 'Stale shell access codes must not change the launcher mode'
+            assert request(number, '/api/local/scenery')[0] == 404
             code, headers, body = request(number, '/api/auth/me')
             assert code == 200 and json.loads(body)['loggedIn']
             assert headers['Set-Cookie'].startswith('zgta_local=')

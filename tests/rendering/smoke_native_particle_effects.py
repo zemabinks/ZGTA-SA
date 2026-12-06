@@ -57,9 +57,9 @@ for frame in 0..<2400 {
 print("PASS: 2400 original particle core frames, \(states) live particle snapshots, \(checks) emission/lifetime/motion/size/color/rotation checks; maxerror \(maximum)")
 '''
 def main():
- work=Path('/private/tmp/zgta-particle-effects-debug');work.mkdir(exist_ok=True);(work/'reference.js').write_text(JS)
+ work=(ROOT / 'local-only/research/legacy-particle-effects');work.mkdir(parents=True,exist_ok=True);(work/'reference.js').write_text(JS)
  subprocess.run(['node',str(work/'reference.js'),str(work/'reference.json')],cwd=ROOT,check=True)
  (work/'verify.swift').write_text((ROOT/'ios/App/NativeParticleEffects.swift').read_text()+FOOT_SWIFT[:FOOT_SWIFT.index('let root=')]+SWIFT)
- subprocess.run(['swiftc','-Onone','-whole-module-optimization','-module-cache-path','/private/tmp/zgta-macos-swift-modules',str(work/'verify.swift'),'-o',str(work/'verify')],check=True)
+ subprocess.run(['swiftc','-Onone','-whole-module-optimization','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(work/'verify.swift'),'-o',str(work/'verify')],check=True)
  subprocess.run([str(work/'verify'),str(ROOT),str(work/'reference.json')],check=True)
 if __name__=='__main__':main()

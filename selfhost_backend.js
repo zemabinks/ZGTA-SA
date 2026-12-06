@@ -1189,7 +1189,7 @@ class LocalGame {
     // ammunition, damage, range, visibility or one-use ticket authority.
     const admittedPiece=authorized?.ordinaryPiece;
     const piece=Number.isInteger(admittedPiece)&&admittedPiece>=3&&admittedPiece<=9?admittedPiece:3;
-    if(this.population.damage(message.to,damage,{weapon,from:[from.x,from.y,from.z],now,piece})){
+    if(this.population.damage(message.to,damage,{weapon,from:[from.x,from.y,from.z],now,piece,melee})){
       this.setWanted(peer.player,Math.max(1,peer.player.wanted+1));this.publishPopulation(now,false);this.save();
     }
   }
@@ -3531,6 +3531,7 @@ class LocalGame {
         peer.browserSwimRecovery=message.surfaceSwim===1;
       }
       if(!peer.positionAckEnabled&&!peer.browserRecoveryEnabled)peer.player.insideHome = null;
+      peer.browserSceneryEnabled=peer.browserRecoveryEnabled&&message.sceneryVersion===1&&!!this.sceneryID;
       peer.inventoryEnabled = peer.inventoryEnabled || message.nativeInventory === true;
       peer.populationEnabled=!!this.population&&(!peer.inventoryEnabled||message.npcProtocol===38);
       peer.driverRecoveryEnabled=peer.inventoryEnabled && message.driverRecovery===1;
@@ -3562,6 +3563,7 @@ class LocalGame {
         ...(peer.trafficEnabled?{roads:this.traffic.graph.crc32,trafficProtocol:38,trafficDoorBrake:1}:{}),
         ...(peer.inventoryAckEnabled ? {inventoryAck:1,inventoryConnection:peer.inventoryConnection}: {}),
         ...(peer.ordinaryShotGroupsEnabled?{ordinaryShots:1}:{}),
+        ...(message.sceneryVersion === 1 && this.sceneryID ? {sceneryID: this.sceneryID} : {}),
         ...(placement?{positionAck:1,placement:placement.placement}:{}),
         ...(browserPlacement?{browserRecovery:1,browserPlacement}:{}),
         ...(peer.couplingAckEnabled?{couplingAck:1}:{})});
@@ -3748,6 +3750,7 @@ class LocalGame {
         if(this.browserPlacement.observe(peer,message)){
           if(this.browserPlacement.state(peer).changed)this.save();
           if(pending)peer.send({t:'browserPlacement',accepted:true,
+            ...(peer.browserSceneryEnabled?{sceneryExterior:!peer.player.insideHome}:{}),
             browserPlacement:this.browserPlacement.view(peer)});
         }else if(pending)peer.send({t:'browserPlacement',accepted:false,
           browserPlacement:this.browserPlacement.view(peer)});

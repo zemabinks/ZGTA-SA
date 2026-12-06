@@ -14,6 +14,13 @@ struct NativeFlightAssets: Decodable {
     func jetPose(_ jet:NativeFlightAnimation.Jet)->[simd_float4x4] {
         Self.jetPose(jet, nodes: nodes)
     }
+    static func forEachNozzle(nodes: [Node], poses: [simd_float4x4], parent: simd_float4x4,
+                              _ emit: (simd_float4x4) -> Void) {
+        guard nodes.count == poses.count else { return }
+        for (index, node) in nodes.enumerated() where node.name == "jetball1" || node.name == "jetball2" {
+            emit(parent * poses[index])
+        }
+    }
     static func jetPose(_ jet: NativeFlightAnimation.Jet, nodes: [Node]) -> [simd_float4x4] {
         var result:[simd_float4x4]=[]
         for (index,node)in nodes.enumerated() {

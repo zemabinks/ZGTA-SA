@@ -44,12 +44,12 @@ def main():
         if not valid:raise RuntimeError('Executable reuse requires exact retained/current Swift source, harness and binary proof')
         report['reusedExecutable']={'receipt':str(prior/'acceptance.json'),'receiptSHA256':sha((prior/'acceptance.json').read_bytes()),'swiftSourceIdentical':True}
     else:
-        standalone=['xcrun','swiftc','-swift-version','5','-typecheck','-module-cache-path','/private/tmp/zgtasa-core-swift-modules',str(snapshot/'ios/App/ServerAddress.swift')]
+        standalone=['xcrun','swiftc','-swift-version','5','-typecheck','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(snapshot/'ios/App/ServerAddress.swift')]
         report['standaloneFoundation']=run(standalone,out/'standalone.log',900);save()
         if report['standaloneFoundation']['exitCode'] or report['standaloneFoundation']['timedOut']:
             report['status']='STANDALONE_FAILED';save();print((out/'standalone.log').read_text()[-5000:]);raise SystemExit(1)
         executable=out/'bounded-tests'
-        command=['xcrun','swiftc','-swift-version','5','-parse-as-library','-whole-module-optimization','-Onone','-num-threads','1','-module-cache-path','/private/tmp/zgtasa-core-swift-modules']+[str(snapshot/'ios/App'/n) for n in SOURCES]+[str(snapshot/'tests/resources/test_native_bounded_resources.swift'),'-o',str(executable)]
+        command=['xcrun','swiftc','-swift-version','5','-parse-as-library','-whole-module-optimization','-Onone','-num-threads','1','-module-cache-path',str(ROOT / 'local-only/swift-modules')]+[str(snapshot/'ios/App'/n) for n in SOURCES]+[str(snapshot/'tests/resources/test_native_bounded_resources.swift'),'-o',str(executable)]
         report['compile']=run(command,out/'compile.log',900);save()
         if report['compile']['exitCode'] or report['compile']['timedOut']:
             report['status']='COMPILE_FAILED';save();print((out/'compile.log').read_text()[-5000:]);raise SystemExit(1)

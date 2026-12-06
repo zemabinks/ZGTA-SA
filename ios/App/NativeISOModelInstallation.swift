@@ -219,6 +219,7 @@ enum NativeISOModelInstallation {
         }
 
         let dictionary: DictionaryPage
+        let texturePath: String
         let clump: SharedClump?
         let bounds: NativeRenderWareModel.Bounds
 
@@ -538,8 +539,20 @@ enum NativeISOModelInstallation {
         private var storedBytes: Int
         private var dirty = false
 
+        static var defaultDirectory: URL? {
+            #if os(macOS)
+            // Host-side Swift acceptance also uses Foundation, which does not
+            // honor the command launcher's XDG_CACHE_HOME on macOS.
+            if let path = ProcessInfo.processInfo.environment["ZGTA_DEVELOPMENT_CACHE_DIRECTORY"] {
+                guard path.hasPrefix("/") else { return nil }
+                return URL(fileURLWithPath: path, isDirectory: true)
+            }
+            #endif
+            return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+        }
+
         init?(source: FileHandle, packDigest: String, slot: Int, kind: Kind = .pairs,
-              directory: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first) {
+              directory: URL? = PackManifestCache.defaultDirectory) {
             guard let directory, (0..<Self.maximumSlots).contains(slot), NativeResourceManifest.validDigest(packDigest),
                   let g = Generation(source.fileDescriptor) else { return nil }
             self.source = source; self.kind = kind; generation = g
@@ -719,24 +732,8 @@ enum NativeISOModelInstallation {
     /// The body and flash share the retained original texture dictionary.
     static func prepareWeaponFlash(_ model: NativeRenderWareDFF,
                                    textures: NativeRenderWareTXD.TextureDictionary) throws -> NativeRenderWareModel.Plan? {
-        var atomics: [NativeRenderWareDFF.Atomic] = []
-        for atomic in model.atomics {
-            var frame = atomic.frame, visited = 0
-            while frame >= 0 {
-                guard model.frames.indices.contains(frame), visited < model.frames.count else {
-                    throw invalid("Invalid original weapon flash frame hierarchy.")
-                }
-                let node = model.frames[frame]
-                if node.name?.lowercased().contains("flash") == true {
-                    atomics.append(atomic)
-                    break
-                }
-                frame = node.parent; visited += 1
-            }
-        }
-        guard !atomics.isEmpty else { return nil }
-        let flash = NativeRenderWareDFF(version: model.version, frames: model.frames,
-                                       geometries: model.geometries, atomics: atomics)
+        let flash = try model.weaponClump(flash: true)
+        guard !flash.atomics.isEmpty else { return nil }
         let plan = try NativeRenderWareModel.prepare(dff: flash, txd: textures)
         guard plan.isComplete else { throw invalid("Original weapon flash has incomplete geometry or textures.") }
         return plan
@@ -746,19 +743,7 @@ enum NativeISOModelInstallation {
                               excludeFlashFrames: Bool = false) throws -> (NativeRenderWareDFF, NativeRenderWareModel.Plan) {
         do {
             let model = try NativeRenderWareDFF.decode(dff)
-            let visible: NativeRenderWareDFF
-            if excludeFlashFrames {
-                let atomics = model.atomics.filter { atomic in
-                    var index = atomic.frame
-                    while index >= 0 {
-                        let frame = model.frames[index]
-                        if frame.name?.lowercased().contains("flash") == true { return false }
-                        index = frame.parent
-                    }
-                    return true
-                }
-                visible = .init(version: model.version, frames: model.frames, geometries: model.geometries, atomics: atomics)
-            } else { visible = model }
+            let visible = excludeFlashFrames ? try model.weaponClump(flash: false) : model
             let plan = try NativeRenderWareModel.prepare(dff: visible, txd: textures)
             guard !plan.draws.isEmpty else { throw invalid("The original clump has no supported draws.") }
             let missing = Set(plan.diagnostics.compactMap { issue -> String? in

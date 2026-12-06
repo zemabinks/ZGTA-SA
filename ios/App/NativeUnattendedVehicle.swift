@@ -30,6 +30,7 @@ final class NativeUnattendedVehicle {
     var centre:V {bike?.centre ?? car!.centre}
     var rotor:Double {car?.flight?.turning ?? 0}
     var gearUp:Bool {car?.flight?.gearUp ?? false}
+    var flightEnvironment=NativeFlightDynamics.Environment()
     init?(world:SwiftRapierWorld,definition:NativeGroundVehicle.Definition,pose:Pose,
           linear:V?=nil,angular:V?=nil,health:Double,damage:String,fallen:Bool=false,rotor:Double=0,gearUp:Bool=false,
           waterLevel:@escaping(V)->Double?={_ in nil},waterWave:@escaping(V)->NativeVehicleBuoyancy.Wave={_ in .init(height:0,normal:V(0,1,0))}) {
@@ -41,7 +42,7 @@ final class NativeUnattendedVehicle {
         if let car {
             if let parameters=definition.flightParameters {
                 car.flight=NativeFlightDynamics(parameters:parameters,kind:definition.configuration.kind,rearExtent:definition.rearExtent,
-                    jets:definition.configuration.table.model==520,hover:definition.configuration.table.model==539)
+                    jets:definition.configuration.table.model==520,hover:definition.configuration.table.model==539,model:definition.configuration.table.model)
                 car.flight?.setTurning(rotor)
                 car.flight?.setGear(gearUp && [476,519,577,520,553,592].contains(definition.configuration.table.model))
             }
@@ -94,11 +95,28 @@ final class NativeUnattendedVehicle {
         input.pedals=SIMD2(0,brake);input.drive = .init(throttle:0,steer:0,handbrake:false,pedals:SIMD2(0,brake));input.wetness=wetness
         return input
     }
-    func beforeStep(delta:Double,wetness:Double=0,held:Bool=false) {
+    typealias RoadDriver = (SwiftRapierWorld.BodyState, SwiftRapierWorld.BodyID, Bool, Double) -> NativeVehicleDynamics.Input.Drive?
+    private(set) var followingRoad = false
+
+    func beforeStep(delta:Double,wetness:Double=0,held:Bool=false,roadDriver:RoadDriver?=nil) {
         guard let current=state else{return}
+        car?.flight?.environment=flightEnvironment
         car?.setTyres(damage.wheels);bike?.setTyres(damage.wheels)
         speedWas=V(current.linearVelocity)
         var input=Self.controls(velocity:speedWas!,wetness:wetness,held:held,fallen:fallen)
+        followingRoad = false
+        if let roadDriver, !held, !damage.wrecked, !damage.burning, damage.health > 0 {
+            let groundedWheels = output?.wheels.filter { $0.compression < 1 }.count ?? 0
+            let stable = !fallen && current.rotation.act(SIMD3(0, 1, 0)).y > 0.75
+                && groundedWheels >= (bike == nil ? 2 : 1)
+                && simd_length(current.angularVelocity) < 1.8 && abs(current.linearVelocity.y) < 1.3
+            if let drive = roadDriver(current, body, stable, delta) {
+                followingRoad = true
+                input.nobody = false
+                input.abandoned = false
+                input.drive = drive
+            }
+        }
         if held,let towingBody,let parent=world.bodyState(towingBody) {
             input.movingTow=parent.linearVelocity != .zero
         }
@@ -106,7 +124,8 @@ final class NativeUnattendedVehicle {
         let ray:(V,V,Double)->NativeVehicleDynamics.RayHit? = {[world,body] origin,direction,distance in
             guard let hit=world.raycast(origin:SIMD3<Float>(origin),direction:SIMD3<Float>(direction),distance:Float(distance),excludingBody:body) else{return nil}
             let velocity=hit.body.flatMap { world.velocity(at:hit.point,of:$0) }.map { V($0) } ?? .zero
-            return .init(distance:Double(hit.distance),normal:V(hit.normal),surface:hit.coarseSurface,material:hit.coarseMaterial,surfaceVelocity:velocity)
+            return NativeVehicleDynamics.RayHit.fromCollision(distance:Double(hit.distance),normal:V(hit.normal),
+                surface:hit.surface,material:hit.material,fallbackSurface:hit.coarseSurface,surfaceVelocity:velocity)
         }
         let gravity=world.legacyGravity.map(Double.init)
         let result=bike?.step(delta:delta,input:input,body:state,gravity:gravity,raycast:ray) ?? car!.step(delta:delta,input:input,body:state,gravity:gravity ?? 0.008,raycast:ray)
@@ -136,10 +155,19 @@ final class NativeUnattendedVehicle {
         }
         return force
     }
+
+    func applyBlast(_ result: NativeVehicleDamage.Explosion) {
+        guard let current = state else { return }
+        damage.inflict(result.damage * (definition.configuration.table.model == 432 ? 0.3 : 1))
+        guard let force = result.force, let point = result.point, turnMass > 0 else { return }
+        let arm = point - Self.quaternion(current.rotation).act(centre)
+        let turn = V(current.angularVelocity) + simd_cross(arm, force) / turnMass * 50
+        world.setVelocities(body, linear: current.linearVelocity, angular: SIMD3<Float>(turn))
+    }
     /// Originalea deliberately uses the old displayed group pose for axes and
     /// damage origin, while velocity/support position come from the new body.
-    func afterStep(delta:Double,reference:Pose) {
-        guard let current=state else{return}
+    @discardableResult func afterStep(delta:Double,reference:Pose,resolveTerminalDamage:Bool = false) -> Bool {
+        guard let current=state else{return false}
         let velocity=V(current.linearVelocity),spin=V(current.angularVelocity)
         let gravity=world.verticalGravityAcceleration
         let baseline=impactBaseline
@@ -154,6 +182,13 @@ final class NativeUnattendedVehicle {
         }
         let frame=NativeVehicleDamage.Body(position:reference.position+up*definition.configuration.origin,right:right,forward:forward,up:up,move:velocity/50,turn:spin/50)
         damage.process(body:frame,ticks:50*delta,drowning:car?.buoyancy?.drowning ?? false,random:random)
+        let blewUp = resolveTerminalDamage && !damage.wrecked && damage.events.contains { $0.type == "blow" }
+        if blewUp {
+            damage.blowUp(random: random)
+            if ![481, 509, 510].contains(definition.configuration.table.model) {
+                world.setVelocities(body, linear: current.linearVelocity + SIMD3(0, 6.5, 0), angular: current.angularVelocity)
+            }
+        }
         for event in damage.events where event.type=="sparks" {onSparks?(event,frame)}
         damage.events.removeAll()
         if definition.configuration.kind=="car" || definition.configuration.kind=="trailer",let output {
@@ -163,5 +198,6 @@ final class NativeUnattendedVehicle {
                 if front {frontSpin -= speed*delta/0.36}else{rearSpin -= speed*delta/0.36}
             }
         }
+        return blewUp && damage.wrecked
     }
 }

@@ -102,6 +102,7 @@ final class VCSettingsHarness {
     var settingsObserver:NSObjectProtocol?
     init(_ settings:NativeAppSettings){appSettings=settings;radio.radio=true}
     deinit {if let settingsObserver {NotificationCenter.default.removeObserver(settingsObserver)}}
+    func updateControllerPresentation() {} // Separate controller-owner regression covers this live handoff.
     func observe() {
 '''+observer+'''
     }

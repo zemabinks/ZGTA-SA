@@ -54,8 +54,8 @@ assert(painted>0,"Original texture arrays and shader must draw visible particles
 print("PASS: \(renderer.document.sheets.count) exact original FX texture arrays, 1120 instances/89,600 attribute bytes, original rank packing and Metal draw; \(painted) lit pixels")
 '''
 def main():
- work=Path('/private/tmp/zgta-particle-renderer-debug');work.mkdir(exist_ok=True)
+ work=(ROOT / 'local-only/research/legacy-particle-renderer');work.mkdir(parents=True,exist_ok=True)
  (work/'verify.swift').write_text((ROOT/'ios/App/NativeParticleEffects.swift').read_text()+(ROOT/'ios/App/NativeParticleRenderer.swift').read_text()+SWIFT)
- subprocess.run(['swiftc','-Onone','-whole-module-optimization','-module-cache-path','/private/tmp/zgta-macos-swift-modules',str(work/'verify.swift'),'-o',str(work/'verify')],check=True)
+ subprocess.run(['swiftc','-Onone','-whole-module-optimization','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(work/'verify.swift'),'-o',str(work/'verify')],check=True)
  subprocess.run([str(work/'verify'),str(ROOT)],check=True)
 if __name__=='__main__':main()

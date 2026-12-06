@@ -20,9 +20,9 @@ struct NativeInstalledWalkAvatar {
 
     init(source: NativeISOAvatarInstallation.Avatar, device: MTLDevice,
          sharedPipelines: NativeRenderWarePedModel.Pipelines? = nil,
+         personalResources: NativePersonalModLibrary.OfflineResources = .empty,
          cancellation: NativeISOExtraction.Cancellation? = nil) throws {
         try cancellation?.check()
-        self.source = source
         if let sharedPipelines {
             pipelines = sharedPipelines
         } else {
@@ -33,18 +33,37 @@ struct NativeInstalledWalkAvatar {
         }
         var others: [String: NativeInstalledWalkAvatar] = [:]
         for peer in source.peers.values {
-            others[peer.modelName] = try .init(source: peer, device: device, sharedPipelines: pipelines, cancellation: cancellation)
+            others[peer.modelName] = try .init(source: peer, device: device, sharedPipelines: pipelines,
+                                               personalResources: personalResources, cancellation: cancellation)
         }
         peers = others
         try cancellation?.check()
-        gpu = try .init(plan: source.plan, device: device)
         let roles = source.locomotion
-        for clip in [roles.idle, roles.walk, roles.run, roles.sprint] {
-            guard gpu.actor.pose(clip: clip, elapsed: 0, library: source.library) != nil else {
-                throw NativeRenderWarePedModel.Failure.incompatible("missing \(clip) pose for the installed character")
+        if let (plan, uploaded) = Self.replacement(personalResources.pedestrianSource(named: source.modelName),
+                                                   modelID: source.modelID, gait: roles, library: source.library, device: device) {
+            self.source = .init(modelID: source.modelID, modelName: source.modelName, plan: plan,
+                                library: source.library, locomotion: roles, peers: source.peers, playerIssue: source.playerIssue)
+            gpu = uploaded
+        } else {
+            self.source = source
+            gpu = try .init(plan: source.plan, device: device)
+            for clip in [roles.idle, roles.walk, roles.run, roles.sprint] {
+                guard gpu.actor.pose(clip: clip, elapsed: 0, library: source.library) != nil else {
+                    throw NativeRenderWarePedModel.Failure.incompatible("missing \(clip) pose for the installed character")
+                }
             }
         }
         try cancellation?.check()
+    }
+
+    static func replacement(_ source: NativePersonalModLibrary.ModelSource?, modelID: Int,
+                            gait: NativeISOAvatarInstallation.Locomotion, library: NativeSkeletalAnimationLibrary,
+                            device: MTLDevice) -> (NativeRenderWarePedModel.Plan, NativeRenderWarePedModel.Uploaded)? {
+        guard modelID > 0, let source, let plan = try? source.pedestrianPlan(),
+              let uploaded = try? NativeRenderWarePedModel.Uploaded(plan: plan, device: device) else { return nil }
+        let clips = [gait.idle, gait.walk, gait.run, gait.sprint].map(gait.qualified)
+        guard clips.allSatisfy({ uploaded.actor.pose(clip: $0, elapsed: 0, library: library) != nil }) else { return nil }
+        return (plan, uploaded)
     }
 }
 
@@ -72,7 +91,8 @@ private struct NativeInstalledJetpack {
     }
 
     func encode(_ jet: NativeFlightAnimation.Jet, encoder: MTLRenderCommandEncoder, pipelines: NativeRenderWareModel.Pipelines,
-                matrix: simd_float4x4, transform: simd_float4x4, opacity: Float) throws {
+                matrix: simd_float4x4, transform: simd_float4x4, opacity: Float,
+                exhaust: (simd_float4x4) -> Void) throws {
         let poses = NativeFlightAssets.jetPose(jet, nodes: nodes)
         guard poses.count == nodes.count else { throw NativeRenderWareModel.Failure.malformed("invalid original jetpack pose") }
         for (index, draw) in mesh.plan.draws.enumerated() {
@@ -82,6 +102,7 @@ private struct NativeInstalledJetpack {
             try mesh.encode(drawIndex: index, encoder: encoder, pipelines: pipelines,
                             viewProjection: matrix, modelTransform: transform, overrides: overrides)
         }
+        NativeFlightAssets.forEachNozzle(nodes: nodes, poses: poses, parent: transform, exhaust)
     }
 }
 
@@ -114,6 +135,7 @@ final class NativeInstalledWorldSection {
     var streamIssue: String? { geometry.streamIssue }
     var residentModelCount: Int { geometry.residentModelCount }
     var residentPlacementCount: Int { geometry.residentPlacementCount }
+    var submittedPersonalModelIDs: Set<Int> { geometry.submittedPersonalModelIDs }
     func trafficSignalLamps(eye: SIMD3<Float>, forward: SIMD3<Float>, matrix: simd_float4x4,
                             hour: Float, time: TimeInterval) -> [NativeInstalledWorldGeometry.SignalLamp] {
         geometry.trafficSignalLamps(eye: eye, forward: forward, matrix: matrix, hour: hour, time: time)
@@ -145,7 +167,13 @@ final class NativeInstalledWorldSection {
                 return .init(plan: try page.plan(textures: page.dictionary.textures), collisions: [collision])
             }
         }
-        return try legacyAddOn.get()?.prepare(id, retailDictionary: { try self.legacyRetailDictionaries.data(named: $0) })
+        let retailStock = NativeSAMPInstalledAddOn.RetailStock()
+        if let local = try? retailStock.load(id) { return local }
+        if let addOn = try legacyAddOn.get()?.prepare(id, retailDictionary: { try self.legacyRetailDictionaries.data(named: $0) }) {
+            return addOn
+        }
+        try? retailStock.request(id)
+        return nil
     }
     private var verifiedVehicleOrigins: [Int: Float] = [:]
     private weak var vehicleCoordinateSession: NativeSAMPWorldConnection?
@@ -175,6 +203,9 @@ final class NativeInstalledWorldSection {
         return skins
     }
     func pedestrianPage(_ id: Int) -> NativeISOAvatarInstallation.PedestrianPage? { region.pedestrianPages[id] }
+    func personalPedestrian(named name: String) -> NativePersonalModLibrary.ModelSource? {
+        personalResources.pedestrianSource(named: name)
+    }
     func pedestrianTurningRate(model: String) -> Double? {
         region.pedestrianHeadingRates[model].map { NativeFootAnimationStyle.radiansPerSecond(headingChange: $0) }
     }
@@ -276,8 +307,11 @@ final class NativeInstalledWorldSection {
         for car in roadCars.values where car.physics?.configuration.kind == "car" {
             cars[car.source.modelName] = UInt16(car.source.modelID)
         }
-        return cars.isEmpty ? nil : NativeInstalledTrafficPopulation(graph: graph, tables: tables, models: cars)
+        guard !cars.isEmpty else { return nil }
+        let drivers = Dictionary(uniqueKeysWithValues: region.pedestrianPages.values.map { ($0.entry.model, $0.entry.id) })
+        return NativeInstalledTrafficPopulation(graph: graph, tables: tables, models: cars, driverModels: drivers)
     }
+    var originalParticles: NativeOriginalParticleResources.Assets? { region.originalParticles }
     var originalHUD: NativeOriginalGameplayHUD.Assets? {region.originalHUD}
     var installedFootSFX: NativeOriginalFootSFX.Library? { region.installedFootSFX }
     let installedVehicleSFX: NativeOriginalVehicleSFX.Library?
@@ -324,6 +358,13 @@ final class NativeInstalledWorldSection {
             return .init(source: source, weapon: weapon)
         }
     }
+    func pickupVisible(_ id: Int, at point: SIMD3<Float>, eye: SIMD3<Float>) -> Bool {
+        let offset = point - eye
+        let horizontalSquared = offset.x * offset.x + offset.y * offset.y
+        let modelDistance = region.weaponAssets.pickupDrawDistances[id] ?? 45
+        return horizontalSquared < 100 * 100 && simd_length_squared(offset) < modelDistance * modelDistance
+    }
+
     func goodiePickups() -> [NativeOriginalZoneInitialization.GoodiePickup] {
         (region.population?.goodiePickups ?? []).filter { goodieModels[$0.kind.model] != nil }
     }
@@ -334,7 +375,59 @@ final class NativeInstalledWorldSection {
     private(set) var roadCars: [String: NativeInstalledRoadCar]
     private let device: MTLDevice
     private let vehicleLoader = DispatchQueue(label: "zgtasa.installed-vehicles", qos: .userInitiated)
-    private let vehicleCacheBudget = 48 << 20
+    private static let vehicleCacheBudget = 48 << 20
+    private let vehicleMods: VehicleModProfile
+    private let personalResources: NativePersonalModLibrary.OfflineResources
+    private let personalCollisions: [String: NativeRenderWareCollision.Model]
+
+    private struct VehicleModProfile {
+        let resources: NativePersonalModLibrary.OfflineResources
+        let shared: [String: NativeRenderWareTXD.Texture]
+        let handling: [String: NativeOriginalVehicleHandling]
+
+        init(_ resources: NativePersonalModLibrary.OfflineResources) {
+            self.resources = resources
+            shared = (try? resources.textureSource(for: "models/generic/vehicle.txd")?.textures()) ?? [:]
+            handling = resources.vehicleHandlingRows()
+        }
+
+        static func cost(_ asset: NativeISOVehicleInstallation.Asset) -> Int {
+            (asset.plan.meshByteCount + asset.plan.textureByteCount) * 2 + (asset.physicsInputs?.dff.count ?? 0)
+        }
+
+        private func bind(_ asset: NativeISOVehicleInstallation.Asset, device: MTLDevice) throws -> NativeInstalledRoadCar {
+            if let row = handling[asset.handlingIdentifier.lowercased()], let tuned = asset.applyingHandling(row),
+               let car = try? NativeInstalledRoadCar(source: tuned, device: device), car.physics != nil, car.warning == nil {
+                return car
+            }
+            return try NativeInstalledRoadCar(source: asset, device: device)
+        }
+
+        func upload(_ stock: NativeISOVehicleInstallation.Asset, device: MTLDevice,
+                    maximumBytes: Int, overrideBudget: Int) throws -> (NativeInstalledRoadCar, Int)? {
+            let stockBytes = Self.cost(stock)
+            let fixedBytes = stockBytes - stock.plan.textureByteCount * 2
+            guard (1...maximumBytes).contains(stockBytes) else { return nil }
+            let own = (try? resources.textureSource(for: stock.textureName + ".txd")?.textures()) ?? [:]
+            if overrideBudget > 0, let source = resources.vehicleSource(named: stock.modelName),
+               let input = try? source.contents(),
+               let modified = try? stock.replacingModel(input.model, dictionary: input.dictionary,
+                                                        ownOverrides: own, sharedOverrides: shared),
+               Self.cost(modified) <= overrideBudget,
+               let car = try? bind(modified, device: device),
+               car.physics != nil, car.warning == nil {
+                return (car, Self.cost(modified))
+            }
+            if fixedBytes < overrideBudget {
+                let available = (overrideBudget - fixedBytes) / 2
+                if let modified = stock.replacingTextures(own: own, shared: shared, maximumTextureBytes: available),
+                   let car = try? bind(modified, device: device) {
+                    return (car, Self.cost(modified))
+                }
+            }
+            return (try bind(stock, device: device), stockBytes)
+        }
+    }
     private var streamedVehicles: [String: Int] = [:]
     private var requestedVehicles: [String] = []
     private var unavailableVehicles = Set<String>()
@@ -357,17 +450,27 @@ final class NativeInstalledWorldSection {
     init(region: NativeISORegionInstallation.Region, device: MTLDevice, streaming: Bool = false,
          interiors: [String: NativeISORegionInstallation.Region] = [:], updatedEngineSounds: NativeOriginalVehicleSFX.Library? = nil,
          deferExteriorUpload: Bool = false,
+         personalResources: NativePersonalModLibrary.OfflineResources = .empty,
          cancellation: NativeISOExtraction.Cancellation? = nil) throws {
         try cancellation?.check()
+        self.personalResources = personalResources
         self.installedVehicleSFX = updatedEngineSounds ?? region.installedVehicleSFX
         self.region = region
         self.device = device
+        let vehicleMods = VehicleModProfile(personalResources)
+        self.vehicleMods = vehicleMods
+        var collisionOccurrences: [String: Int] = [:]
+        if personalResources.hasCollision {
+            for source in [region] + Array(interiors.values) {
+                for row in source.instances where source.collisions[row.modelID] != nil || source.collisionPages[row.modelID] != nil {
+                    if let name = row.modelName?.lowercased() { collisionOccurrences[name, default: 0] += 1 }
+                }
+            }
+        }
+        personalCollisions = personalResources.collisionModels(occurrences: collisionOccurrences)
         guard let library = device.makeDefaultLibrary() else { throw NativeRenderWareModel.Failure.gpu("missing model shaders") }
         let modelPipelines = try NativeRenderWareModel.Pipelines(device: device, library: library, color: .bgra8Unorm)
         pipelines = modelPipelines
-        if region.weaponAssets.flashes.isEmpty { weaponFlashPipelines = nil }
-        else { weaponFlashPipelines = try NativeRenderWareModel.Pipelines(device: device, library: library,
-                                                                          color: .bgra8Unorm, additive: true) }
         waterTexture = try region.waterSurfaceTexture.map { surface in
             guard surface.hasValidLayout else { throw NativeRenderWareModel.Failure.malformed("invalid original water texture") }
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: surface.width, height: surface.height, mipmapped: false)
@@ -379,23 +482,51 @@ final class NativeInstalledWorldSection {
             return texture
         }
         var cars: [String: NativeInstalledRoadCar] = [:]
-        for (id, asset) in region.installedVehicles {
+        var extraResidentBytes = Self.vehicleCacheBudget
+        for id in region.installedVehicles.keys.sorted() {
             try cancellation?.check()
-            cars[String(id)] = try NativeInstalledRoadCar(source: asset, device: device)
+            guard let asset = region.installedVehicles[id] else { continue }
+            let stockBytes = VehicleModProfile.cost(asset)
+            if let (car, bytes) = try vehicleMods.upload(asset, device: device, maximumBytes: Int.max,
+                                                        overrideBudget: stockBytes + extraResidentBytes) {
+                cars[String(id)] = car
+                extraResidentBytes -= max(0, bytes - stockBytes)
+            }
         }
         roadCars = cars
-        heldWeapons = try region.installedWeapons.mapValues { try .init(plan: $0, device: device) }
+        var weapons: [Int: NativeRenderWareModel.Uploaded] = [:]
+        var flashes: [Int: NativeRenderWareModel.Uploaded] = [:]
+        var weaponModBudget = 24 << 20
+        for (id, stock) in region.installedWeapons.sorted(by: { $0.key < $1.key }) {
+            try cancellation?.check()
+            if let name = NativeISOWeaponModels.resourceName(for: id),
+               let source = personalResources.source(named: name),
+               let plans = try? source.weaponPlans(budget: weaponModBudget),
+               let replacement = try? Self.uploadWeapon(body: plans.body, flash: plans.flash, device: device) {
+                weapons[id] = replacement.body
+                flashes[id] = replacement.flash
+                weaponModBudget -= plans.cost
+            } else {
+                let weapon = try Self.uploadWeapon(body: stock, flash: region.weaponAssets.flashes[id], device: device)
+                weapons[id] = weapon.body
+                flashes[id] = weapon.flash
+            }
+        }
+        heldWeapons = weapons
+        heldWeaponFlashes = flashes
+        weaponFlashPipelines = try flashes.isEmpty ? nil : NativeRenderWareModel.Pipelines(device: device, library: library,
+                                                                                          color: .bgra8Unorm, additive: true)
         goodieModels = try region.weaponAssets.goodies.mapValues { try .init(plan: $0, device: device) }
-        heldWeaponFlashes = try region.weaponAssets.flashes.mapValues { try .init(plan: $0, device: device) }
         doorMarker = region.doorMarker.flatMap { try? NativeRenderWareModel.Uploaded(plan: $0, device: device) }
         installedJetpack = try region.weaponAssets.jetpack.map { try NativeInstalledJetpack($0, device: device) }
         flightCanopy = try region.weaponAssets.canopy.map { try .init(plan: $0, device: device, allowAccessory: true) }
         var warnings = cars.keys.sorted().compactMap { cars[$0]?.warning }
         if let issue=region.hudIssue {warnings.append("Original HUD unavailable: " + issue)}
+        if let issue = region.particleIssue { warnings.append("Original particles unavailable: " + issue) }
         if let issue = region.footSoundIssue { warnings.append("Original footsteps unavailable: " + issue) }
         if let issue = region.vehicleSoundIssue { warnings.append("Original vehicle audio unavailable: " + issue) }
         exteriorGeometry = try NativeInstalledWorldGeometry(region: region, device: device, pipelines: pipelines,
-            streaming: streaming, deferInitialUpload: deferExteriorUpload, cancellation: cancellation)
+            streaming: streaming, deferInitialUpload: deferExteriorUpload, personalResources: personalResources, cancellation: cancellation)
         interiorRegions = interiors
         exteriorDoorways = interiors.keys.sorted().flatMap { room -> [Doorway] in
             guard let doors = interiors[room]?.interiorDoors else { return [] }
@@ -403,13 +534,19 @@ final class NativeInstalledWorldSection {
         }
         interiorGeometry = try interiors.mapValues {
             try NativeInstalledWorldGeometry(region: $0, device: device, pipelines: modelPipelines,
-                                             streaming: true, deferInitialUpload: true, cancellation: cancellation)
+                                             streaming: true, deferInitialUpload: true,
+                                             personalResources: personalResources, cancellation: cancellation)
         }
         let filename = region.exteriorTileStartIndex == nil ? URL(fileURLWithPath: region.placementPath).lastPathComponent : "San Andreas exterior"
         let physicalCount = region.collisions.values.filter(\.hasCollisionVolumes).count + region.collisionPages.values.filter { $0.bounds != nil }.count
         let collision = physicalCount == 0 ? "" : " · \(physicalCount) collision models"
         let omitted = region.skipped.isEmpty ? "" : " · \(region.skipped.count) placements omitted"
         summary = "Rendered \(filename) · \(region.instances.count) placements · \(exteriorGeometry.totalModelCount) models\(collision)\(omitted)" + warnings.map { "\n" + $0 }.joined()
+    }
+
+    private static func uploadWeapon(body: NativeRenderWareModel.Plan, flash: NativeRenderWareModel.Plan?, device: MTLDevice)
+        throws -> (body: NativeRenderWareModel.Uploaded, flash: NativeRenderWareModel.Uploaded?) {
+        (try .init(plan: body, device: device), try flash.map { try .init(plan: $0, device: device) })
     }
 
     var hasAdditionalVehicles: Bool { !region.vehiclePages.isEmpty }
@@ -459,18 +596,18 @@ final class NativeInstalledWorldSection {
               let id = Int(model), let page = region.vehiclePages[id] else { return }
         loadingVehicle = model
         let device = self.device
-        let budget = self.vehicleCacheBudget
+        let budget = Self.vehicleCacheBudget
+        let protectedBytes = requestedVehicles.prefix { $0 != model }.reduce(0) { $0 + (streamedVehicles[$1] ?? 0) }
+        let vehicleMods = self.vehicleMods
         vehicleLoader.async { [weak self] in
             guard self != nil else { return }
             let prepared = autoreleasepool { () -> (NativeInstalledRoadCar, Int)? in
                 do {
-                    let source = try page.load()
                     // Both the CPU plan and GPU packet survive while the car
-                    // is visible. The same source textures may be shared.
-                    let bytes = (source.plan.meshByteCount + source.plan.textureByteCount) * 2
-                        + (source.physicsInputs?.dff.count ?? 0)
-                    guard (1...budget).contains(bytes) else { return nil }
-                    return (try NativeInstalledRoadCar(source: source, device: device), bytes)
+                    // is visible. Keep higher-priority vehicles resident when
+                    // optional textures take more memory than the original.
+                    return try vehicleMods.upload(page.load(), device: device, maximumBytes: budget,
+                                                  overrideBudget: budget - protectedBytes)
                 } catch { return nil }
             }
             DispatchQueue.main.async { [weak self] in
@@ -572,6 +709,10 @@ final class NativeInstalledWorldSection {
         return region.population?.hospital(near: exteriorPoint, unlockedCityProgress: 2)
     }
 
+    func policeStationForFreeRoam(near point: SIMD3<Float>) -> NativeOriginalZoneInitialization.RestartPoint? {
+        region.population?.policeStation(near: point, unlockedCityProgress: 2)
+    }
+
     func interiorDoorway(near point: SIMD3<Float>) -> Doorway? {
         if let doors = activeInteriorDoors {
             guard let streetDoor = activeStreetDoor else { return nil }
@@ -608,6 +749,7 @@ final class NativeInstalledWorldSection {
         guard let world else { throw NativeRenderWareCollisionWorld.Failure.bridge("local physics world") }
         let collision = try NativeInstalledSectionCollision(world: world, instances: source.instances,
                                                            sourceSlots: source.sourceSlots, collisions: source.collisions, collisionPages: source.collisionPages,
+                                                           overrides: personalCollisions,
                                                            walkingAreas: source.cells.map { ($0.center, $0.radius) },
                                                            usesAuthoredFootprintCoverage: source.hasCompleteExteriorReceipts,
                                                            streamingNear: streaming ? source.cells.first?.center : nil,
@@ -689,10 +831,10 @@ final class NativeInstalledWorldSection {
     }
 
     func encodeJetpack(_ jet: NativeFlightAnimation.Jet, encoder: MTLRenderCommandEncoder, matrix: simd_float4x4,
-                       transform: simd_float4x4, opacity: Float) throws -> Bool {
+                       transform: simd_float4x4, opacity: Float, exhaust: (simd_float4x4) -> Void) throws -> Bool {
         guard let installedJetpack, jet.visible else { return false }
         try installedJetpack.encode(jet, encoder: encoder, pipelines: pipelines,
-                                    matrix: matrix, transform: transform, opacity: opacity)
+                                    matrix: matrix, transform: transform, opacity: opacity, exhaust: exhaust)
         return true
     }
 }

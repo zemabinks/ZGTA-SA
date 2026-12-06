@@ -21,7 +21,7 @@ def execute(label,command,timeout):
     return result.stdout
 
 binary=OUT/'stock-access-tests'
-execute('build',['xcrun','swiftc','-Onone','-module-cache-path','/private/tmp/zgtasa-core-swift-modules',
+execute('build',['xcrun','swiftc','-Onone','-module-cache-path',str(ROOT / 'local-only/swift-modules'),
                  str(ROOT/'ios/App/NativeStockAssetAccess.swift'),str(ROOT/'tests/stock_asset_access/main.swift'),'-o',str(binary)],90)
 boundary=json.loads(execute('boundary',[str(binary)],30))
 execute('loader',['python3','tests/network/test_samp_stock_asset_loader.py'],360)
@@ -34,7 +34,7 @@ sdk=execute('sdk',['xcrun','--sdk','iphoneos','--show-sdk-path'],30).strip()
 names=['NativeStockAssetAccess.swift','NativeSAMPStockModels.swift','NativeRenderWareDFF.swift','NativeRenderWareTXD.swift',
        'NativeRenderWareModel.swift','NativeRenderWareCollision.swift','NativeSAMPStockAssetLoader.swift']
 execute('ios-typecheck',['xcrun','swiftc','-typecheck','-target','arm64-apple-ios15.0','-sdk',sdk,
-                        '-module-cache-path','/private/tmp/zgtasa-core-swift-modules',*[str(ROOT/'ios/App'/name) for name in names]],120)
+                        '-module-cache-path',str(ROOT / 'local-only/swift-modules'),*[str(ROOT/'ios/App'/name) for name in names]],120)
 report={'status':'PASS','cookieBoundaryChecks':boundary['checks'],'stockLoaderChecks':loader['checks'],
         'stockLoaderHTTPRequests':loader['httpRequests'],'stockServerChecks':server['checks'],
         'ownedHTTPResources':server['ownedHTTPResources'],'defaultStockAccess':'credential-free',

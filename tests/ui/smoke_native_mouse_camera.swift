@@ -42,6 +42,8 @@ final class Renderer {
     var driving = false, isPassenger = false, legacySpectating = false
     var legacyCameraSample: Sample?, appPreferences = Settings()
     let gameCamera = NativeGameCamera(persistViews: false)
+    var installedWalkSafeFeet:SIMD3<Float>? = .zero
+    var cameraLookDirection:String?
     var heading:Float = 0, cameraPitch:Float = 0
     init() { gameCamera.setInstalledWorldProfile(true); gameCamera.resetFoot(heading:0,pitch:0) }
     // RENDERER
@@ -92,7 +94,105 @@ for hz in [30,60,120] {
     check(close(pose!.pitch, 0.3168) && close(pose!.heading,0.1584),"split mouse displacement differs at \(hz) Hz")
     for _ in 0..<hz {_=r.gameCamera.followFoot(foot,delta:1/Float(hz))};check(close(r.gameCamera.pitch,0.3168),"stationary mouse repeats a delta")
 }
+// The actual relative mouse owner must route seated input to the vehicle
+// camera without rotating the on-foot actor or replaying one delta twice.
+var car=NativeGameCamera.Vehicle(position:SIMD3(0,0,1.3),forward:SIMD3(0,1,0),right:SIMD3(1,0,0),
+    bounds:.init(maxX:1,minY:-2.2,maxZ:1.2))
+var observed:NativeGameCamera.VehicleObservation?
+r.gameCamera.onVehicleObservation={observed=$0}
+c.viewIfLoaded!.window!.windowScene!.pointerLockState!.isLocked=true
+input.rightButton!.isPressed=false
+for passenger in [false,true] {
+    c.viewIfLoaded!.window!.windowScene!.pointerLockState!.isLocked=true
+    input.rightButton!.isPressed=false
+    let previous=input.mouseMovedHandler;c.updateMouseLook(enabled:false)
+    c.currentVehicle=1;r.driving=true;r.isPassenger=passenger;car.passenger=passenger
+    r.gameCamera.beginVehicle();_=r.gameCamera.followVehicle(car,delta:1/60)
+    c.updateMouseLook(enabled:true)
+    previous?(input,50,50);_=r.gameCamera.followVehicle(car,delta:1/60)
+    check(observed?.orbitPixels==[0,0],"On-foot callback survived entering the vehicle")
+    let h=r.heading,p=r.cameraPitch
+    input.move(10,20);_=r.gameCamera.followVehicle(car,delta:1/60)
+    check(observed?.orbitPixels==[10,-20],"Seated mouse was not delivered once with the OS axis convention")
+    check(r.heading==h && r.cameraPitch==p,"Vehicle camera input rotated the saved foot actor")
+    _=r.gameCamera.followVehicle(car,delta:1/60)
+    check(observed?.orbitPixels==[0,0],"Seated mouse displacement repeated without another event")
+    r.appPreferences.cameraSensitivity=2;r.appPreferences.invertY=true
+    input.move(3,4);_=r.gameCamera.followVehicle(car,delta:1/60)
+    check(observed?.orbitPixels==[6,8],"Seated mouse invert/sensitivity applied incorrectly")
+    r.appPreferences.cameraSensitivity=1;r.appPreferences.invertY=false
+    r.lookInstalledWalk(delta:CGPoint(x:6,y:-4));_=r.gameCamera.followVehicle(car,delta:1/60)
+    check(observed?.orbitPixels==[9,-6],"Local Game Files drag bypassed the vehicle camera")
+    check(r.heading==h && r.cameraPitch==p,"Local vehicle drag changed the on-foot actor")
+    r.installedWalkSafeFeet=nil;r.lookInstalledWalk(delta:CGPoint(x:90,y:90));_=r.gameCamera.followVehicle(car,delta:1/60)
+    check(observed?.orbitPixels==[0,0],"Local drag ran without an installed walk")
+    r.installedWalkSafeFeet = .zero
+    input.move(90,90);r.cameraLookDirection="behind";r.cancelCameraInput()
+    _=r.gameCamera.followVehicle(car,delta:1/60)
+    check(observed?.orbitPixels==[0,0] && r.cameraLookDirection==nil,"Control reset retained queued vehicle look")
+    c.viewIfLoaded!.window!.windowScene!.pointerLockState!.isLocked=false
+    input.move(50,50);_=r.gameCamera.followVehicle(car,delta:1/60)
+    check(observed?.orbitPixels==[0,0],"Vehicle HUD hover moved an unlocked camera")
+    input.rightButton!.isPressed=true;input.move(2,0);_=r.gameCamera.followVehicle(car,delta:1/60)
+    check(observed?.orbitPixels==[2,0],"Intentional unlocked vehicle mouse drag was lost")
+    r.legacyCameraSample=Sample(active:true);input.move(50,50);_=r.gameCamera.followVehicle(car,delta:1/60)
+    check(observed?.orbitPixels==[0,0],"Mouse overrode the server's scripted vehicle camera")
+    r.legacyCameraSample=nil;r.legacySpectating=true;input.move(50,50);_=r.gameCamera.followVehicle(car,delta:1/60)
+    check(observed?.orbitPixels==[0,0],"Vehicle mouse overrode spectator ownership")
+    r.legacySpectating=false
+    let staleVehicle=input.mouseMovedHandler;c.updateMouseLook(enabled:false)
+    c.currentVehicle=nil;r.driving=false;r.isPassenger=false;c.updateMouseLook(enabled:true)
+    let saved=r.cameraPitch;staleVehicle?(input,0,90)
+    check(r.cameraPitch==saved,"Vehicle callback survived the actual control-reset boundary")
+}
+var vehicleHeadings:[Float]=[]
+c.viewIfLoaded!.window!.windowScene!.pointerLockState!.isLocked=true
+for hz in [30,60,120] {
+    c.updateMouseLook(enabled:false);c.currentVehicle=1;r.driving=true;r.isPassenger=false;car.passenger=false
+    r.gameCamera.beginVehicle();_=r.gameCamera.followVehicle(car,delta:1/Float(hz));c.updateMouseLook(enabled:true)
+    var result:NativeGameCamera.Frame?
+    for _ in 0..<hz {input.move(72/Float(hz),0);result=r.gameCamera.followVehicle(car,delta:1/Float(hz))}
+    check(result != nil,"Installed vehicle camera did not produce a frame")
+    vehicleHeadings.append(result!.heading)
+}
+check(vehicleHeadings.allSatisfy{abs($0-vehicleHeadings[0])<0.0001},"Mouse displacement changed with vehicle frame rate")
+c.updateMouseLook(enabled:false);c.currentVehicle=nil;r.driving=false;r.isPassenger=false;c.updateMouseLook(enabled:true)
+r.gameCamera.onVehicleObservation=nil
+print("PASS driver/passenger mouse routing, axis/invert/sensitivity, ownership, single consumption and 30/60/120 Hz displacement")
+
 var stick = NativeVirtualStickState()
+#if RELATIVE_FOOT_LOOK
+for height: CGFloat in [320, 390, 430] {
+    for subdivisions in [1, 6, 30, 120] {
+        let origin = CGPoint(x: 70, y: 70)
+        let travel = 0.084 * height
+        let travelX = 0.06 * (844.0 / 390.0) * height
+        let expectedHeading = 1.2 + Float(travelX / height) * 5.5
+        let bounds = CGRect(x: 0, y: 0, width: 150, height: 155)
+        stick.begin(at: origin, bounds: bounds)
+        r.gameCamera.resetFoot(heading: 1.2, pitch: .pi / 4)
+        for i in 1...subdivisions {
+            let share = CGFloat(i) / CGFloat(subdivisions)
+            let point = CGPoint(x: origin.x + travelX * share, y: origin.y + travel * share)
+            r.dragFootLook(stick.move(to: point), viewportHeight: height)
+        }
+        let expected = Float.pi / 4 - 0.084 * 2 * Float.pi
+        check(close(r.gameCamera.pitch, expected), "Vertical drag changed with touch event count or viewport height")
+        for _ in 0..<120 {
+            r.dragFootLook(stick.move(to: CGPoint(x: origin.x + travelX, y: origin.y + travel)), viewportHeight: height)
+            _ = r.gameCamera.followFoot(foot, delta: 1/60)
+        }
+        check(close(r.gameCamera.pitch, expected) && close(r.gameCamera.heading, expectedHeading), "Stationary finger continued turning")
+        r.appPreferences.invertY = true
+        r.dragFootLook(stick.move(to: origin), viewportHeight: height)
+        check(close(r.cameraPitch, expected - 0.084 * 2 * .pi) && close(r.heading, 1.2), "Vertical inversion changed horizontal drag")
+        r.appPreferences.invertY = false
+        stick.reset()
+        check(stick.move(to: origin) == .zero, "Cancelled touch leaked travel")
+    }
+}
+print("PASS relative foot touch yaw, pitch and held-finger stability")
+#endif
 stick.begin(at: CGPoint(x: 70, y: 70), bounds: CGRect(x: 0, y: 0, width: 140, height: 140))
 stick.move(to: CGPoint(x: 70, y: 70 - NativeVirtualStickState.travel / 2))
 let touchUp = Float(-stick.value.y)
@@ -116,5 +216,5 @@ for hz in [30,60,120] {
         }
     }
 }
-print("PASS event-driven mouse discovery (zero queries across 120 no-mouse and 120 mouse frames), pointer ownership, and rendered touch, pad and mouse pitch at 30/60/120 Hz")
+print("PASS mouse ownership and analog camera at 30/60/120 Hz")
 #endif

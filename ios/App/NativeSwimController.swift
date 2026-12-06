@@ -6,7 +6,20 @@ import simd
 final class NativeSwimController {
     typealias V = SIMD3<Double>
     enum State: Int { case tread = 1, breast, crawl, dive, under, glide, out }
-    struct Output { var move: V = .zero;var rise: Double = 0;var hurt: Double = 0 }
+    struct Output {
+        var move: V = .zero
+        var rise: Double = 0
+        var hurt: Double = 0
+        var beganDive = false
+
+        /// GTA world coordinates. Place the dive effect at the water surface,
+        /// ahead of the swimmer even when the camera orbits independently.
+        func diveSplash(feet: V, heading: Double, waterLevel: Double, camera: V) -> V? {
+            guard beganDive else { return nil }
+            let point = V(feet.x + 0.4 * sin(heading), feet.y + 0.4 * cos(heading), waterLevel)
+            return simd_distance_squared(camera, point) <= 625 ? point : nil
+        }
+    }
     private struct Haul { var from: V;var to: V;var time: Double }
     private(set) var on = false
     private(set) var state: State = .tread
@@ -25,7 +38,7 @@ final class NativeSwimController {
     /// The original player uses swim sprint for underwater strokes. The network
     /// clients also allow directional input to propel the character.
     var usesOriginalStrokeControl = false
-    /// The offline pad branch eases a neutral surface stick down to tread.
+    /// The classic pad branch eases a released surface stick down to tread.
     var usesSurfaceStickRelease = false
     private var requestedPitch: Double = 0
     private var velocity = V.zero
@@ -34,7 +47,22 @@ final class NativeSwimController {
     private var underSpeed = 2.5/1.5
     private var originalDiveDuration: Double?
     var under: Bool { on && (state == .under || state == .glide) }
-    var pitch: Double { state == .under || state == .glide ? angle : 0 }
+    var surfacePitch: Double? {
+        guard on, usesOriginalStrokeControl, state == .crawl || state == .breast || state == .tread else { return nil }
+        return angle
+    }
+    var pitch: Double { surfacePitch ?? (state == .under || state == .glide ? angle : 0) }
+
+    /// The PC crawl samples water one metre ahead of and behind the ped origin.
+    /// Keep the last slope if either end of the swimmer is outside mapped water.
+    func sampleCrawlSurface(feet: SIMD3<Float>, heading: Float, height: (SIMD3<Float>) -> Float?) {
+        guard on, usesOriginalStrokeControl, state == .crawl else { return }
+        let center = feet + SIMD3(0, 0, 1)
+        let forward = SIMD3(sin(heading), cos(heading), 0)
+        guard let front = height(center + forward), let rear = height(center - forward),
+              front.isFinite, rear.isFinite else { return }
+        angle = atan2(Double(front) - Double(rear), 2)
+    }
     var pace: Double { max(1,sprint) }
     var breath: Double { oxygen/1150 }
     /// Match the pedestrian status owner: keep the bar while oxygen recovers
@@ -94,7 +122,7 @@ final class NativeSwimController {
     }
     func step(delta: Double,depth: Double?,grounded: Bool = false,heading: Double = 0,
               feet: V? = nil,jump: Bool = false,ledge: (() -> V?)? = nil,dead: Bool = false,
-              strokeEffort: Double = 0) -> Output? {
+              strokeEffort: Double = 0, surfaceSubmergence: Double = 0.55) -> Output? {
         guard on,delta > 0,delta.isFinite else { return nil }
         var result = Output();let dive = diveRequested;diveRequested = false
         if var hauling = haul {
@@ -117,7 +145,10 @@ final class NativeSwimController {
                         haul = Haul(from: feet,to: top,time: 0);velocity = .zero;return result
                     }
                     velocity.y = 8.0/70*50
-                } else if dive { state = .dive;elapsed = 0;ratio = 0;splashed = true }
+                } else if dive {
+                    state = .dive; elapsed = 0; ratio = 0; splashed = true
+                    result.beganDive = true
+                }
             }
             var forward = V(-sin(heading),0,-cos(heading))
             if state == .tread || state == .breast || state == .crawl {
@@ -128,8 +159,15 @@ final class NativeSwimController {
                     ratio = push-ratio > amount ? ratio+amount : push
                 }
                 state = sprint != 0 ? .crawl : ratio > 0.5 ? .breast : .tread
-                angle *= pow(0.95,ticks)
-                surfaceOffset += clamp(offset(state)-surfaceOffset,-delta,delta);desiredOffset = surfaceOffset
+                if !usesOriginalStrokeControl || state != .crawl {
+                    angle = usesOriginalStrokeControl && abs(angle) <= 0.01 ? 0 : angle * pow(0.95,ticks)
+                }
+                if usesOriginalStrokeControl {
+                    desiredOffset = surfaceSubmergence
+                } else {
+                    surfaceOffset += clamp(offset(state)-surfaceOffset,-delta,delta)
+                    desiredOffset = surfaceOffset
+                }
                 let speed = state == .crawl ? crawlSpeed*max(1,sprint) : state == .breast ? breastSpeed*min(1,ratio) : 0
                 velocity = velocity*drag+forward*(speed*(1-drag))
             } else if state == .dive {
@@ -165,12 +203,26 @@ final class NativeSwimController {
                 // The PC breath owner samples the existing swim stroke association
                 // before advancing the next animation frame, including its fade.
                 let multiplier = usesOriginalStrokeControl ? 1 + max(0, strokeEffort) : (state == .under ? 2 : 1)
-                oxygen = max(0,oxygen-ticks*multiplier)
-                if oxygen <= 0 { result.hurt = 49.5*delta }
+                if usesOriginalStrokeControl {
+                    if oxygen > 0 {
+                        oxygen = max(0, oxygen - ticks * multiplier)
+                    } else {
+                        // The PC player breath task issues a whole-number damage
+                        // factor only when this simulation tick starts out of air.
+                        // The native foot motor owns the fixed simulation cadence.
+                        let factor = (3 * ticks * multiplier).rounded(.down)
+                        result.hurt = factor * 0.33
+                    }
+                } else {
+                    oxygen = max(0, oxygen - ticks * multiplier)
+                    if oxygen <= 0 { result.hurt = 49.5 * delta }
+                }
             } else { oxygen = min(1150,oxygen+2*ticks) }
         }
         if desiredOffset > 0 {
-            let limit: Double = dead ? 1.2 : 5
+            // In PC units the target vertical speed is capped at 0.1 per
+            // 50 Hz time step. Our velocity is in metres per second.
+            let limit: Double = dead ? 1.2 : usesOriginalStrokeControl ? 5 * ticks : 5
             let desired = clamp((surface-desiredOffset)/delta,-limit,limit)
             velocity.y += clamp(desired-velocity.y,-50*delta,50*delta)
         }

@@ -43,9 +43,12 @@ final class NativeWeaponEffects {
 
         /// The public client uses a centre 0.9 m above pedestrian feet and
         /// linear radial falloff. Its private server may validate differently.
-        func damage(atFeet feet: SIMD3<Float>) -> Float {
-            let distance = simd_distance(position, feet + SIMD3(0, 0, 0.9))
-            return radius > 0 && distance < radius ? maximumDamage * (1 - distance / radius) : 0
+        func damage(atFeet feet: SIMD3<Float>, visible: ((SIMD3<Float>, SIMD3<Float>) -> Bool)? = nil) -> Float {
+            let centre = feet + SIMD3<Float>(0, 0, 0.9)
+            let distance = simd_distance(position, centre)
+            guard radius > 0, distance < radius,
+                  distance < 0.0001 || visible?(position, centre) != false else { return 0 }
+            return maximumDamage * (1 - distance / radius)
         }
     }
     struct Flame {
@@ -93,7 +96,6 @@ final class NativeWeaponEffects {
     private(set) var projectiles: [Projectile] = []
     private(set) var fires: [Fire] = []
     private(set) var streams: [Stream] = []
-    private var streamHeld: [Int: Float] = [:]
     private var streamTimers: [Int: Float] = [:]
     private var nextID: UInt64 = 1
     private var simulationRemainder:Double=0
@@ -164,10 +166,11 @@ final class NativeWeaponEffects {
 
     @discardableResult
     func lob(weapon: Int, from origin: SIMD3<Float>, direction: SIMD3<Float>,
-             owner: String? = nil) -> UInt64? {
+             owner: String? = nil, charge: Float? = nil) -> UInt64? {
         guard [16, 17, 18, 39].contains(weapon), let model = Self.model(for: weapon),
-              let direction = Self.unit(direction), Self.valid(origin) else { return nil }
-        var velocity = direction * Self.throwSpeed + SIMD3<Float>(0, 0, Self.throwLift)
+              let direction = Self.unit(direction), Self.valid(origin), charge?.isFinite != false else { return nil }
+        let strength = charge.map { 0.6 + 0.8 * min(1, max(0, $0)) } ?? 1
+        var velocity = (direction * Self.throwSpeed + SIMD3<Float>(0, 0, Self.throwLift)) * strength
         if weapon == 39 { velocity *= 0.6 }
         let lifetime: Float = weapon == 16 ? 2 : weapon == 17 ? 20 : weapon == 39 ? 120 : 6
         let id = allocateID()
@@ -195,28 +198,23 @@ final class NativeWeaponEffects {
     /// Call each frame while the trigger is held. As in the public client,
     /// hit checks occur immediately on a new stream then every 0.3 seconds.
     /// The caller maps the returned hit to its server's damage request.
+    @discardableResult
     func stream(weapon: Int, from origin: SIMD3<Float>, direction: SIMD3<Float>,
-                delta: Float, people: [Target] = []) {
+                delta: Float, people: [Target] = []) -> Stream? {
         guard [37, 41, 42].contains(weapon), let direction = Self.unit(direction),
-              Self.valid(origin), delta.isFinite, delta > 0 else { return }
+              Self.valid(origin), delta.isFinite, delta > 0 else { return nil }
         let range: Float = weapon == 37 ? 5.1 : weapon == 41 ? 6.1 : 10.1
-        let held = (streamHeld[weapon] ?? 0) + delta
-        streamHeld[weapon] = held
+        // The local holder owns one emitter clock, including direct weapon switches.
+        let held = (streams.first?.held ?? 0) + min(delta, 0.1)
         let value = Stream(weapon: weapon, position: origin, direction: direction,
             range: range, held: held, lifetime: 1,
             speed: weapon == 37 ? 0.5 : weapon == 41 ? 0.05 : 0.1,
             radius: weapon == 37 ? 0.0075 : 0.5, spread: weapon == 37 ? 2 : 0.01)
-        streams.removeAll { $0.weapon == weapon }
-        streams.append(value)
+        streams = [value]
         var elapsed = (streamTimers[weapon] ?? 0.3) + delta
         if elapsed >= 0.3 {
             elapsed = 0
-            for target in people {
-                let offset = target.position + SIMD3(0, 0, 0.9) - origin
-                let along = simd_dot(offset, direction)
-                guard along >= 0, along <= range,
-                      simd_length(offset - direction * along) <= 0.8,
-                      clearSegment(from:origin,to:target.position+SIMD3(0,0,0.9)) else { continue }
+            for target in people where streamReaches(atFeet: target.position, stream: value) {
                 onStreamHit?(target.id, weapon)
             }
         }
@@ -225,15 +223,24 @@ final class NativeWeaponEffects {
             extinguish(origin: origin, direction: direction, range: range, delta: delta)
             onDouse?(origin, delta)
         }
+        return value
+    }
+
+    func streamReaches(atFeet feet: SIMD3<Float>, stream: Stream) -> Bool {
+        let centre = feet + SIMD3<Float>(0, 0, 0.9)
+        let offset = centre - stream.position
+        let along = simd_dot(offset, stream.direction)
+        return along >= 0 && along <= stream.range &&
+            simd_length(offset - stream.direction * along) <= 0.8 &&
+            clearSegment(from: stream.position, to: centre)
     }
 
     func endStream(weapon: Int? = nil) {
         if let weapon {
-            streamHeld.removeValue(forKey: weapon)
             streamTimers.removeValue(forKey: weapon)
             streams.removeAll { $0.weapon == weapon }
         } else {
-            streamHeld.removeAll(); streamTimers.removeAll(); streams.removeAll()
+            streamTimers.removeAll(); streams.removeAll()
         }
     }
 
@@ -314,11 +321,12 @@ final class NativeWeaponEffects {
 
     /// Tear gas uses the public client's rectangular volume while a settled
     /// canister is active. It expires without an explosion at20seconds.
-    func gassed(atFeet feet: SIMD3<Float>) -> Bool {
+    func gassed(atFeet feet: SIMD3<Float>, visible: ((SIMD3<Float>, SIMD3<Float>) -> Bool)? = nil) -> Bool {
         projectiles.contains { value in
             value.weapon == 17 && value.lying &&
                 abs(value.position.x - feet.x) < 6 && abs(value.position.y - feet.y) < 6 &&
-                abs(value.position.z - feet.z) < 5
+                abs(value.position.z - feet.z) < 5 &&
+                visible?(value.position + SIMD3(0, 0, 0.1), feet + SIMD3(0, 0, 1)) != false
         }
     }
 
@@ -329,6 +337,22 @@ final class NativeWeaponEffects {
             if fire.burst > 0 && abs(fire.position.x - feet.x) < extent &&
                 abs(fire.position.y - feet.y) < extent && abs(fire.position.z - centre.z) < 5 { return true }
             return fire.flames.contains { $0.strength > 0 && simd_distance($0.position, centre) < sqrt(1.2) }
+        }
+    }
+
+    /// Offline ignition needs a nearby individual flame, with a clear path
+    /// to the actor. The instant blast and its damage are handled separately.
+    func flameTouches(atFeet feet: SIMD3<Float>, visible: (SIMD3<Float>, SIMD3<Float>) -> Bool) -> Bool {
+        flameContact(atFeet: feet, visible: visible) != nil
+    }
+
+    func flameContact(atFeet feet: SIMD3<Float>, visible: (SIMD3<Float>, SIMD3<Float>) -> Bool) -> Fire? {
+        let centre = feet + SIMD3<Float>(0, 0, 1)
+        return fires.first { fire in
+            fire.flames.contains { flame in
+                flame.strength > 0 && simd_length_squared(flame.position - centre) < 1.2 &&
+                    visible(flame.position + SIMD3(0, 0, 0.1), centre)
+            }
         }
     }
 

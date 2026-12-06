@@ -234,6 +234,7 @@ final class NativeSAMPArtworkSession {
             if needsRebuild {
                 let files = Set(requiredModels.flatMap { [$0.dff, $0.txd] })
                 guard files.reduce(UInt64(0), { $0 + UInt64($1.size) }) <= limits.maximumRequiredBytes else { throw Failure.limit }
+                cache.protectRequiredFiles(files)
                 for model in catalog.values.sorted(by: { $0.pool < $1.pool }) { try artwork.receiveModel(wire(model)) }
                 artwork.begin(world: world); needsRebuild = false
             }
@@ -249,15 +250,19 @@ final class NativeSAMPArtworkSession {
                 guard let dff = receipts[model.dff], let txd = receipts[model.txd] else { continue }
                 let job = ImportJob(token: UUID(), deadline: clock() + limits.importTimeout), epoch = generation
                 imports[model.pool] = job
-                importer(model, dff.url, txd.url) { [weak self] result in DispatchQueue.main.async {
-                    guard let self, self.generation == epoch, !self.cancelled, self.failure == nil,
-                          self.imports[model.pool]?.token == job.token else { return }
-                    self.imports.removeValue(forKey: model.pool)
-                    switch result {
-                    case .success: self.imported.insert(model.pool); self.schedule()
-                    case .failure(let error): self.fail(.importer(model.customID, String(describing: error)))
+                cache.protectImport([dff.file, txd.file], token: job.token)
+                importer(model, dff.url, txd.url) { [weak self, cache] result in
+                    cache.finishImport(job.token)
+                    DispatchQueue.main.async {
+                        guard let self, self.generation == epoch, !self.cancelled, self.failure == nil,
+                              self.imports[model.pool]?.token == job.token else { return }
+                        self.imports.removeValue(forKey: model.pool)
+                        switch result {
+                        case .success: self.imported.insert(model.pool); self.schedule()
+                        case .failure(let error): self.fail(.importer(model.customID, String(describing: error)))
+                        }
                     }
-                } }
+                }
             }
             if imported.count == requiredModels.count, pending.isEmpty, imports.isEmpty, finish == nil {
                 if let request = try artwork.finishRequest() {

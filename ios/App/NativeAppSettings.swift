@@ -1,8 +1,8 @@
 import Foundation
 import CoreGraphics
 
-/// Player preferences only. No simulation, server authority or control bindings
-/// are changed by this store. The normalized audio defaults preserve Core82's
+/// Player preferences only. Simulation and server authority remain separate
+/// from presentation and physical input preferences. Audio defaults preserve Core82's
 /// existing 0.7 effects gain and 0.6 radio gain.
 final class NativeAppSettings {
     struct Snapshot: Codable, Equatable {
@@ -10,6 +10,9 @@ final class NativeAppSettings {
         var frameRate: Int = 60
         var cameraSensitivity: Double = 1
         var invertY = false
+        var controllerPreset = 0 // 0 Modern, 1 Classic; unknown values recover to Modern.
+        var touchControlsAlwaysVisible = false
+        var controllerDeadzone: Double = 0.05
         var footView: Int = 2
         var vehicleView: Int = 2
         var radarVisible = true
@@ -39,6 +42,8 @@ final class NativeAppSettings {
             value.renderScale = bounded(renderScale, 0.5...1, fallback: 1)
             value.frameRate = min(120, max(30, frameRate))
             value.cameraSensitivity = bounded(cameraSensitivity, 0.25...3, fallback: 1)
+            value.controllerPreset = controllerPreset == 1 ? 1:0
+            value.controllerDeadzone = bounded(controllerDeadzone, 0...0.4, fallback: 0.05)
             value.footView = min(3, max(1, footView))
             value.vehicleView = min(6, max(1, vehicleView))
             value.radarSpan = bounded(radarSpan, 200...1200, fallback: Self().radarSpan)
@@ -70,6 +75,7 @@ final class NativeAppSettings {
         init() {}
         private enum CodingKeys: String, CodingKey, CaseIterable {
             case renderScale, frameRate, cameraSensitivity, invertY, footView, vehicleView
+            case controllerPreset, touchControlsAlwaysVisible, controllerDeadzone
             case radarVisible, radarCircular, radarSpan, radarWorldMarkers, regionalWeather, reduceMenuMotion
             case masterVolume, effectsVolume, radioVolume
         }
@@ -82,6 +88,9 @@ final class NativeAppSettings {
             frameRate = (try? values.decode(Int.self, forKey: .frameRate)) ?? frameRate
             cameraSensitivity = (try? values.decode(Double.self, forKey: .cameraSensitivity)) ?? cameraSensitivity
             invertY = (try? values.decode(Bool.self, forKey: .invertY)) ?? invertY
+            controllerPreset = (try? values.decode(Int.self, forKey: .controllerPreset)) ?? controllerPreset
+            touchControlsAlwaysVisible = (try? values.decode(Bool.self, forKey: .touchControlsAlwaysVisible)) ?? touchControlsAlwaysVisible
+            controllerDeadzone = (try? values.decode(Double.self, forKey: .controllerDeadzone)) ?? controllerDeadzone
             footView = (try? values.decode(Int.self, forKey: .footView)) ?? footView
             vehicleView = (try? values.decode(Int.self, forKey: .vehicleView)) ?? vehicleView
             radarVisible = (try? values.decode(Bool.self, forKey: .radarVisible)) ?? radarVisible

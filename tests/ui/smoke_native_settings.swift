@@ -19,6 +19,7 @@ func verifySettingsStore() throws {
     let memory = SettingsMemory(), center = NotificationCenter()
     let store = NativeAppSettings(storage: memory, notifications: center)
     settingsCheck(store.snapshot == NativeAppSettings.defaults, "fresh installation defaults")
+    settingsCheck(store.snapshot.controllerPreset==0 && !store.snapshot.touchControlsAlwaysVisible && store.snapshot.controllerDeadzone==0.05,"Modern and Auto are persistent new-install defaults")
     settingsCheck(store.snapshot.radarSpan == 360, "original on-foot radar diameter")
     settingsClose(Double(store.snapshot.effectiveEffectsGain), 0.7, "old effects default preserved")
     settingsClose(Double(store.snapshot.effectiveRadioGain), 0.6, "old radio default preserved")
@@ -33,6 +34,7 @@ func verifySettingsStore() throws {
         $0.renderScale = 0.7; $0.frameRate = 120; $0.cameraSensitivity = 1.7; $0.invertY = true
         $0.footView = 3; $0.vehicleView = 6; $0.radarVisible = false; $0.radarCircular = false
         $0.radarSpan = 850; $0.radarWorldMarkers = false; $0.regionalWeather = true; $0.reduceMenuMotion = true
+        $0.controllerPreset=1;$0.touchControlsAlwaysVisible=true;$0.controllerDeadzone=0.15
         $0.masterVolume = 0.5; $0.effectsVolume = 0.4; $0.radioVolume = 0.2
     }
     settingsCheck(changes == 1, "one complete snapshot notification")
@@ -74,9 +76,11 @@ func verifySettingsStore() throws {
     for number in [-Double.infinity, Double.infinity, .nan, -100, 0, 0.4, 0.75, 1, 2, 100] {
         var value = NativeAppSettings.defaults
         value.renderScale = number; value.cameraSensitivity = number; value.radarSpan = number
+        value.controllerDeadzone=number
         value.masterVolume = number; value.effectsVolume = number; value.radioVolume = number
         store.replace(value)
         let valid = store.snapshot
+        settingsCheck(valid.controllerDeadzone.isFinite && (0...0.4).contains(valid.controllerDeadzone),"finite bounded controller deadzone")
         settingsCheck(valid.renderScale.isFinite && (0.5...1).contains(valid.renderScale), "finite render scale")
         settingsCheck(valid.cameraSensitivity.isFinite && (0.25...3).contains(valid.cameraSensitivity), "finite sensitivity")
         settingsCheck(valid.radarSpan.isFinite && (200...1200).contains(valid.radarSpan), "bounded radar range")
@@ -87,8 +91,10 @@ func verifySettingsStore() throws {
     }
     for integer in [Int.min, -1, 0, 1, 2, 3, 6, 30, 60, 120, Int.max] {
         var value = NativeAppSettings.defaults
+        value.controllerPreset=integer
         value.frameRate = integer; value.footView = integer; value.vehicleView = integer
         store.replace(value)
+        settingsCheck(store.snapshot.controllerPreset==(integer==1 ? 1:0),"Invalid saved preset returns to usable Modern layout")
         settingsCheck((30...120).contains(store.snapshot.frameRate), "bounded requested FPS")
         settingsCheck((1...3).contains(store.snapshot.footView), "bounded foot view")
         settingsCheck((1...6).contains(store.snapshot.vehicleView), "bounded vehicle view")

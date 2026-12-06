@@ -252,6 +252,17 @@ final class NativeVehicleDamage {
         guard !godly,!wrecked,amount > 0 else { return }
         health = max(0,health-amount);if health < 250 { warmFire() }
     }
+    /// Local gunfire only. Original non-RC plane/heli hulls receive 40 percent
+    /// intensity; tyre hits, explosions and authoritative health are separate.
+    /// `kind` is the canonical physics class, including car-class hovercraft.
+    func inflictOfflineBullet(_ amount:Double,kind:String) {
+        guard amount.isFinite,amount > 0 else { return }
+        let aircraft = kind == "plane" || kind == "heli"
+        let remoteControlled = model == 464 || model == 465 || model == 501
+        let intensity = aircraft && !remoteControlled ? Double(Float(amount)*0.4) : amount
+        guard intensity.isFinite else { return }
+        inflict(intensity)
+    }
     @discardableResult func burst(_ wheel:Int) -> Bool {
         guard !godly,!wrecked,wheels.indices.contains(wheel),wheels[wheel] == 0 else { return false }
         wheels[wheel] = 1;events.append(Event(type:"look"));return true

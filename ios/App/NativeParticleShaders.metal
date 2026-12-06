@@ -5,7 +5,16 @@ using namespace metal;
 // dimensions/layers are preserved in up to eight original texture arrays.
 struct NativeFXInstance {float4 place,size,color,way,kind;};
 struct NativeFXUniforms {float4x4 projection,viewRotation;float4 fogColor,fog;};
-struct NativeFXRaster {float4 position [[position]];float2 uv;float4 color;float3 pick;float depth;};
+struct NativeFXRaster {
+    float4 position [[position]];
+    float2 uv;
+    float4 color;
+    // These are per-instance labels. Interpolating a layer such as 2.0
+    // can round below 2 and select the preceding texture on a tile GPU.
+    uint2 textureIndex [[flat]];
+    float additive [[flat]];
+    float depth;
+};
 NativeFXRaster nativeFXPlace(uint id,NativeFXInstance p,constant NativeFXUniforms& u) {
     constexpr uint indices[6]={0,1,2,0,2,3};
     constexpr float2 corners[4]={float2(-0.5,-0.5),float2(0.5,-0.5),float2(0.5,0.5),float2(-0.5,0.5)};
@@ -29,7 +38,7 @@ NativeFXRaster nativeFXPlace(uint id,NativeFXInstance p,constant NativeFXUniform
         view=(u.viewRotation*float4(p.place.xyz,0)).xyz;
         view.xy+=float2(cos(rotation)*aligned.x-sin(rotation)*aligned.y,sin(rotation)*aligned.x+cos(rotation)*aligned.y);
     }
-    return {u.projection*float4(view,1),uvs[corner],p.color,p.kind.xyw,-view.z};
+    return {u.projection*float4(view,1),uvs[corner],p.color,uint2(p.kind.xy),p.kind.w,-view.z};
 }
 vertex NativeFXRaster nativeFXVertex(uint id [[vertex_id]],uint instance [[instance_id]],
                                     device const NativeFXInstance* particles [[buffer(0)]],constant NativeFXUniforms& u [[buffer(1)]]) {
@@ -42,7 +51,7 @@ fragment half4 nativeFXFragment(NativeFXRaster in [[stage_in]],constant NativeFX
  texture2d_array<float> t0 [[texture(0)]],texture2d_array<float> t1 [[texture(1)]],texture2d_array<float> t2 [[texture(2)]],texture2d_array<float> t3 [[texture(3)]],
  texture2d_array<float> t4 [[texture(4)]],texture2d_array<float> t5 [[texture(5)]],texture2d_array<float> t6 [[texture(6)]],texture2d_array<float> t7 [[texture(7)]],
  sampler s0 [[sampler(0)]],sampler s1 [[sampler(1)]],sampler s2 [[sampler(2)]],sampler s3 [[sampler(3)]],sampler s4 [[sampler(4)]],sampler s5 [[sampler(5)]],sampler s6 [[sampler(6)]],sampler s7 [[sampler(7)]]) {
-    float2 dx=dfdx(in.uv),dy=dfdy(in.uv);uint layer=uint(in.pick.x);int sheet=int(in.pick.y+0.5);float4 texel;
+    float2 dx=dfdx(in.uv),dy=dfdy(in.uv);uint layer=in.textureIndex.x,sheet=in.textureIndex.y;float4 texel;
     switch(sheet) {
         case 0:texel=t0.sample(s0,in.uv,layer,gradient2d(dx,dy));break;
         case 1:texel=t1.sample(s1,in.uv,layer,gradient2d(dx,dy));break;
@@ -57,7 +66,7 @@ fragment half4 nativeFXFragment(NativeFXRaster in [[stage_in]],constant NativeFX
     color.rgb=nativeFXOutput(color.rgb);
     float3 clear=color.rgb;
     color.rgb=mix(color.rgb,u.fogColor.rgb,smoothstep(u.fog.x,u.fog.y,in.depth)*u.fog.z);
-    color.rgb=mix(color.rgb,clear,in.pick.z);
+    color.rgb=mix(color.rgb,clear,in.additive);
     float strength=clamp(color.a,0.0,1.0);
-    return half4(half3(clamp(color.rgb,0.0,1.0)*strength),half(strength*(1-in.pick.z)));
+    return half4(half3(clamp(color.rgb,0.0,1.0)*strength),half(strength*(1-in.additive)));
 }

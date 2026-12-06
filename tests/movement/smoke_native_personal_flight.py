@@ -77,5 +77,5 @@ def main():
   subprocess.run(['node',str(work/'reference.js'),str(work/'fixture.json')],cwd=ROOT,check=True)
   helper=FOOT_SWIFT[:FOOT_SWIFT.index('let root=')]
   (work/'verify.swift').write_text((ROOT/'ios/App/NativePersonalFlightController.swift').read_text()+helper+SWIFT)
-  subprocess.run(['swift','-module-cache-path','/private/tmp/zgta-macos-swift-modules',str(work/'verify.swift'),str(work/'fixture.json')],check=True)
+  subprocess.run(['swift','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(work/'verify.swift'),str(work/'fixture.json')],check=True)
 if __name__=='__main__':main()

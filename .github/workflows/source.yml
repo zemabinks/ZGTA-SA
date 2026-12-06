@@ -24,6 +24,7 @@ jobs:
       - run: python3 tests/hosting/smoke_public_source.py
       - run: python3 tests/hosting/smoke_de_menu_import.py
       - run: python3 tests/hosting/smoke_native_project.py
+      - run: python3 tests/hosting/smoke_external_development.py
       - run: python3 tests/hosting/smoke_host.py
       - run: python3 tests/resources/test_native_stock_package.py
       - run: python3 -m pip install Pillow==11.3.0
@@ -79,6 +80,7 @@ jobs:
       - run: node tests/network/smoke_selfhost_position_resume.js
       - run: node tests/server/smoke_selfhost_mission_persistence.js
       - run: node tests/browser/smoke_browser_recovery.js
+      - run: node --test tests/browser/smoke_browser_scenery.js
       - run: node tests/browser/smoke_browser_entry_epochs.js
       - run: node tests/browser/smoke_browser_task_policy_http.js
   native-foundation:
@@ -101,17 +103,26 @@ jobs:
           python3 build_samp_transport.py --platform host --test
           python3 tests/network/smoke_samp_lifecycle.py
           python3 tests/network/smoke_samp_vehicle_condition.py
+          python3 tests/network/smoke_samp_combat_damage.py
       - name: Test offline gameplay saves
         run: |
           swiftc ios/App/NativeInstalledWalkResume.swift ios/App/NativeGameInput.swift tests/ui/smoke_native_installed_walk_resume.swift -o "$RUNNER_TEMP/walk-resume"
           "$RUNNER_TEMP/walk-resume" "$RUNNER_TEMP"
       - run: python3 tests/vehicles/smoke_native_vehicle_power.py
+      - run: python3 tests/vehicles/smoke_native_original_aircraft.py
+      - run: python3 tests/rendering/smoke_native_original_wind.py
       - run: python3 tests/vehicles/smoke_native_driveby_selection.py
       - run: python3 tests/vehicles/smoke_native_driveby_clock.py
       - run: python3 tests/vehicles/smoke_native_driveby_presentation.py
       - run: python3 tests/vehicles/smoke_native_passenger_controls.py
       - run: python3 tests/vehicles/smoke_native_siren.py
       - run: python3 tests/audio/smoke_native_traffic_audio.py
+      - run: python3 tests/audio/smoke_native_vehicle_alarm.py
+      - run: python3 tests/audio/smoke_native_swimmer_audio.py
+      - name: Test original vehicle text decoding
+        run: |
+          swiftc -whole-module-optimization -j 1 native-installer/swift/NativeOriginalVehicleHandling.swift tests/resources/smoke_native_original_vehicle_labels.swift -o "$RUNNER_TEMP/vehicle-labels"
+          "$RUNNER_TEMP/vehicle-labels"
       - run: python3 tests/resources/smoke_native_indoor_population.py
       - run: python3 tests/resources/smoke_native_packed_model_headers.py
       - run: python3 tests/ui/smoke_native_installed_play_gate.py
@@ -125,11 +136,16 @@ jobs:
       - run: python3 tests/combat/smoke_native_installed_legacy_weapons.py
       - run: python3 tests/network/smoke_native_samp_weapon_slots.py
       - run: python3 tests/resources/smoke_native_world_placement.py
+      - run: python3 tests/resources/smoke_native_fxp.py
+      - run: python3 tests/resources/smoke_native_fx_textures.py
+      - run: python3 tests/resources/smoke_native_original_particles.py
+      - run: python3 tests/rendering/smoke_native_simple_shadows.py --projection-only
       - run: python3 tests/movement/smoke_native_remote_foot_clock.py
       - run: python3 tests/audio/smoke_native_installed_melee_audio.py
       - run: python3 tests/audio/smoke_original_audio_routing.py
       - run: python3 tests/resources/smoke_native_original_pickups.py
       - run: python3 tests/resources/smoke_native_pickup_clock.py
+      - run: python3 tests/resources/smoke_native_mod_library.py
       - run: python3 tests/movement/smoke_installed_jetpack.py
       - run: python3 tests/combat/smoke_native_weapon_slot_zero.py
       - run: python3 tests/resources/smoke_native_installed_weapon_flash.py

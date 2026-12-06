@@ -11,7 +11,75 @@ final class NativeContactAudio {
         var rate=1.0,gain=1.0,start=0.0,delay=0.0,near=8.0,reach=160.0
     }
     private struct Crash {var since=0.0,scraping=false,told=0.0;var at:V;var sound=0,rate=0.0,decibels=0.0}
-    private struct Wake {var at:V,decibels = -46.0,told=0.0}
+    private struct Wake {
+        var at: V
+        var decibels = -46.0
+        var told = 0.0
+
+        mutating func event(id: String, delta: Double, freshDuration: Double) -> Event {
+            let fade = delta - freshDuration
+            decibels = min(-26, decibels + 30 * freshDuration) - 30 * fade
+            if fade > 0 && decibels <= -46 {
+                return Event(kind: "drop", id: id, sample: "", position: at)
+            }
+            return Event(kind: "hold", id: id, sample: "39_3", position: at,
+                         rate: 0.75, gain: wetDB(decibels), near: 3, reach: 45)
+        }
+    }
+
+    struct Swimmer {
+        let id: String
+        let state: Int
+        let origin: V
+    }
+
+    /// The PC sound belongs to a pedestrian. A submerged dive starts one whole
+    /// sample, and both surface strokes refresh the same positional wake.
+    struct SwimMixer {
+        private struct Voice {
+            var diving = false
+            var splash = 0
+            var wake: Wake?
+        }
+        private var voices: [String: Voice] = [:]
+
+        mutating func update(_ swimmers: [Swimmer], delta: Double,
+                             random: () -> Double = { Double.random(in: 0..<1) }) -> [Event] {
+            guard delta.isFinite, delta > 0 else { return [] }
+            var events: [Event] = []
+            var present = Set<String>()
+            for swimmer in swimmers where present.insert(swimmer.id).inserted {
+                let key = "swimmer:" + swimmer.id
+                let known = voices[swimmer.id] != nil
+                var voice = voices[swimmer.id] ?? Voice()
+                let diving = swimmer.state == 4
+                if diving && known && !voice.diving {
+                    voice.splash = (voice.splash + 1) % 5
+                    events.append(Event(kind: "once", id: key, sample: "128_\(voice.splash)",
+                                        position: swimmer.origin, rate: 1 + (2 * random() - 1) * 0.0588,
+                                        gain: wetDB(-3), near: 3, reach: 45))
+                }
+                voice.diving = diving
+                let surfaceStroke = swimmer.state == 2 || swimmer.state == 3
+                if surfaceStroke && voice.wake == nil { voice.wake = Wake(at: swimmer.origin) }
+                if var wake = voice.wake {
+                    wake.at = swimmer.origin
+                    let fresh = surfaceStroke ? delta : min(delta, max(0, 0.1 - wake.told))
+                    wake.told = surfaceStroke ? 0 : wake.told + delta
+                    let event = wake.event(id: key, delta: delta, freshDuration: fresh)
+                    events.append(event)
+                    voice.wake = event.kind == "drop" ? nil : wake
+                }
+                voices[swimmer.id] = voice
+            }
+            for id in voices.keys where !present.contains(id) {
+                if let wake = voices.removeValue(forKey: id)?.wake {
+                    events.append(Event(kind: "drop", id: "swimmer:" + id, sample: "", position: wake.at))
+                }
+            }
+            return events
+        }
+    }
     private let config:Configuration
     private let available:Set<Int>
     private var crashes:[String:Crash]=[:],crashOrder:[String]=[]
@@ -88,14 +156,10 @@ final class NativeContactAudio {
         for id in wakeOrder {
             guard var value=wakes[id] else{continue}
             value.told += delta
-            let fresh=value.told<=0.1
-            value.decibels=fresh ? min(-26,value.decibels+30*delta):value.decibels-30*delta
-            if !fresh && value.decibels<=(-46) {
-                events.append(Event(kind:"drop",id:id,sample:"",position:value.at));wakes.removeValue(forKey:id)
-            } else {
-                events.append(Event(kind:"hold",id:id,sample:"39_3",position:value.at,rate:0.75,gain:Self.wetDB(value.decibels),near:3,reach:45))
-                wakes[id]=value
-            }
+            let event = value.event(id: id, delta: delta, freshDuration: value.told <= 0.1 ? delta : 0)
+            events.append(event)
+            if event.kind == "drop" { wakes.removeValue(forKey: id) }
+            else { wakes[id] = value }
         }
         wakeOrder.removeAll{wakes[$0]==nil}
         for id in crashOrder {

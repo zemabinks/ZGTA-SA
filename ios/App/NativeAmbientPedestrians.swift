@@ -13,6 +13,7 @@ final class NativeAmbientPedestrians {
         let state:Wire.State?
         // Local admission lifetime; never changes the wire target namespace.
         var generation:UInt64=0
+        var bodyGeneration:UInt64=0
         var admittedAt:Double=0
         // nil means free motion/no next edge. An existing next edge with no
         // matching graph link uses kind0, matching the graph query fallback.
@@ -68,6 +69,7 @@ final class NativeAmbientPedestrians {
     private struct Actor {
         var identity:Wire.Identity,motion:Motion,serverAt:Double,received:Double
         var generation:UInt64
+        var bodyGeneration:UInt64
         var state:Wire.State?,residual=SIMD3<Double>.zero,correctionAt:Double
         var heading:Double?,lastDisplay:Double?
         var admittedAt:Double,arrivalUntil:Double?
@@ -77,10 +79,15 @@ final class NativeAmbientPedestrians {
     private(set) var graph:NativeAmbientPedestrianPaths?
     private var actors:[UInt16:Actor]=[:]
     private var generation:UInt64=0
+    private var bodyGeneration:UInt64=0
     private var pending:[(Wire.Event,Double,Double)]=[]
     private var pendingCount=0
     var count:Int{actors.count}
     func contains(id:UInt16,generation:UInt64)->Bool{actors[id]?.generation==generation}
+    func isBodyCurrent(id:UInt16,skin:UInt16,generation:UInt64)->Bool {
+        guard let actor=actors[id] else{return false}
+        return actor.identity.skin==skin && actor.identity.flags&8==0 && actor.bodyGeneration==generation
+    }
     func reset(){actors.removeAll();pending.removeAll();pendingCount=0;graph=nil;pathsHash=nil;level=0}
     @discardableResult func configure(level:Double,paths:String?)->Bool {
         let hash=paths ?? pathsHash
@@ -141,8 +148,11 @@ final class NativeAmbientPedestrians {
         let same=old?.identity.skin==identity.skin && old?.identity.seed==identity.seed
         if !same{generation &+= 1;if generation==0{generation=1}}
         let lifetime=same ? old!.generation:generation
+        let sameBody=same && old!.identity.flags&8==identity.flags&8
+        if !sameBody {bodyGeneration &+= 1;if bodyGeneration==0{bodyGeneration=1}}
+        let bodyLifetime=sameBody ? old!.bodyGeneration:bodyGeneration
         // Retain packet age in the monotonic origin; clamp small future skew.
-        var value=Actor(identity:identity,motion:motion,serverAt:time,received:received-max(0,serverNow-time)/1000,generation:lifetime,
+        var value=Actor(identity:identity,motion:motion,serverAt:time,received:received-max(0,serverNow-time)/1000,generation:lifetime,bodyGeneration:bodyLifetime,
             state:same ? old?.state:nil,correctionAt:received,heading:same ? old?.heading:nil,lastDisplay:same ? old?.lastDisplay:nil,
             admittedAt:same ? old!.admittedAt:received,arrivalUntil:same ? old?.arrivalUntil:nil)
         if same,let old,let before=predicted(old,at:received,graph:graph),let after=predicted(value,at:received,graph:graph) {
@@ -196,7 +206,7 @@ final class NativeAmbientPedestrians {
             let velocity=actor.identity.flags&9 != 0 ? .zero:SIMD3(travelDirection.x*speed,travelDirection.y*speed,0)
             result.append(.init(id:id,skin:actor.identity.skin,seed:actor.identity.seed,flags:actor.identity.flags,
                 position:position,velocity:velocity,heading:actor.heading ?? desired,state:actor.state,
-                generation:actor.generation,admittedAt:actor.admittedAt,waitingLinkKind:waitingLinkKind))
+                generation:actor.generation,bodyGeneration:actor.bodyGeneration,admittedAt:actor.admittedAt,waitingLinkKind:waitingLinkKind))
         }
         return result
     }

@@ -5,6 +5,102 @@ import simd
 /// Uses the tester's own ISO and its extracted GTA3 IMG. The output directory
 /// is temporary and contains only the catalogue prepared during this run.
 @main enum OriginalVehicleCatalogueSmoke {
+    static func checkModelOverrides(_ installed: NativeISOVehicleInstallation.Installed, archive: NativeISOArchiveModel,
+                                    cancellation: NativeISOExtraction.Cancellation) throws {
+        let stock = installed.resident[411]!
+        let donor = try archive.sourcePair(modelName: "cheetah", textureName: "cheetah", cancellation: cancellation)
+        let mod = try stock.replacingModel(donor.dff, dictionary: donor.txd)!
+        let source = mod.physicsInputs!
+        precondition(mod.isPersonalReplacement && !stock.isPersonalReplacement && mod.modelID == stock.modelID && mod.modelName == stock.modelName)
+        precondition(source.dff == donor.dff && source.dff != stock.physicsInputs!.dff)
+        let mass = source.handling.values["mass"] as? Double
+        precondition(source.ide == stock.physicsInputs!.ide && mass != nil && mass == stock.physicsInputs!.handling.values["mass"] as? Double)
+        let dff = try NativeRenderWareDFF.decode(source.dff)
+        do {
+            _ = try NativeOriginalCarPhysics.make(ide: source.ide, dff: source.dff, handling: source.handling,
+                                                  decodedModel: dff, modelID: mod.modelID)
+            fatalError("Original vehicle inputs accepted a different collision identity")
+        } catch NativeOriginalCarPhysics.Failure.collision {}
+        let physical = try NativeOriginalCarPhysics.make(ide: source.ide, dff: source.dff, handling: source.handling,
+                                                         decodedModel: dff, modelID: mod.modelID, modelOrigin: .personalReplacement)
+        let rig = try NativeInstalledVehicleRig(model: dff, plan: mod.plan, modelID: mod.modelID)
+        precondition(rig.rig.document.joints.wheels.count == 4 && (physical["seatPositions"] as? [SIMD3<Float>])?.count == 2)
+        precondition(mod.plan.geometries.map(\.indices) != stock.plan.geometries.map(\.indices))
+
+        let page = installed.pages[400]!
+        let landstalker = try page.load()
+        let dffOnly = try landstalker.replacingModel(landstalker.physicsInputs!.dff, dictionary: nil)!
+        precondition(dffOnly.plan.textures == landstalker.plan.textures && dffOnly.modelID == 400)
+        do {
+            _ = try stock.replacingModel(Data([0]), dictionary: donor.txd)
+            fatalError("A malformed replacement vehicle was accepted")
+        } catch NativeRenderWareDFF.Failure.malformed {}
+        print("PASS alternate original vehicle mesh, stock handling and replacement rig; paged DFF-only original texture dependencies")
+
+        let dinghy = try installed.resident[473] ?? installed.pages[473]!.load()
+        let squalo = try archive.sourcePair(modelName: "squalo", textureName: "squalo", cancellation: cancellation)
+        let boat = try dinghy.replacingModel(squalo.dff, dictionary: squalo.txd)!
+        let boatSource = boat.physicsInputs!
+        let boatModel = try NativeRenderWareDFF.decode(boatSource.dff)
+        let hull = try NativeOriginalCarPhysics.make(ide: boatSource.ide, dff: boatSource.dff, handling: boatSource.handling,
+            decodedModel: boatModel, modelID: boat.modelID, boatParameters: boat.boatParameters, modelOrigin: .personalReplacement)
+        precondition(boat.isPersonalReplacement && boat.modelID == 473 && boatSource.dff == squalo.dff)
+        precondition(boat.plan.geometries.map(\.indices) != dinghy.plan.geometries.map(\.indices))
+        precondition(hull["kind"] as? String == "boat" && (hull["wheels"] as? [[String: Any]])?.isEmpty == true)
+        let seat = boatModel.frames.first { $0.name == "ped_frontseat" }!.worldTransform.columns.3
+        precondition(hull["seatPositions"] as? [SIMD3<Float>] == [SIMD3(seat.x, seat.y, seat.z)])
+        precondition((hull["boat"] as? [String: Any])?["moveRes"] as? [Double] == dinghy.boatParameters!["moveRes"] as? [Double])
+        print("PASS original replacement boat hull, driver seat and buoyancy handling")
+
+        var fields = source.handling.row.split(separator: " ").map(String.init)
+        fields[13] = "45"
+        fields[31] = "0"
+        fields[35] = "99"
+        let handling = try NativeOriginalVehicleHandling.personalBaseRows(Data(fields.joined(separator: " ").utf8))
+        let tuned = mod.applyingHandling(handling[mod.handlingIdentifier.lowercased()]!)!
+        let tunedSource = tuned.physicsInputs!
+        let tunedPhysics = try NativeOriginalCarPhysics.make(ide: tunedSource.ide, dff: tunedSource.dff, handling: tunedSource.handling,
+            decodedModel: dff, modelID: tuned.modelID, modelOrigin: .personalReplacement)
+        let tunedTable = tunedPhysics["table"] as! [String: Any]
+        precondition(tunedTable["acceleration"] as? Double == 45 && mass == tunedTable["mass"] as? Double)
+        precondition(physical["seatPositions"] as? [SIMD3<Float>] == tunedPhysics["seatPositions"] as? [SIMD3<Float>])
+        precondition(tunedSource.handling.animationGroup == source.handling.animationGroup &&
+                     tunedSource.handling.values["modelFlags"] as? Int == source.handling.values["modelFlags"] as? Int)
+        precondition(stock.physicsInputs!.handling.values["acceleration"] as? Double != 45)
+        print("PASS handled vehicle pack changes solver parameters with original animation binding and immutable stock source")
+    }
+
+    static func checkTextureOverrides(_ installed: NativeISOVehicleInstallation.Installed) throws {
+        func swatch(_ source: NativeRenderWareTXD.Texture, rgb: [UInt8]) -> NativeRenderWareTXD.Texture {
+            let pixel = rgb + [255]
+            let mip = NativeRenderWareTXD.MipLevel(width: 1, height: 1, encodedByteCount: 4,
+                                                   rgba8: Data(pixel), containsTransparentPixels: false)
+            return .init(name: source.name, maskName: "", filterAddressing: source.filterAddressing,
+                         rasterFormat: 0x500, d3dFormat: 21, depth: 32, nativeFlags: 1, mipLevels: [mip])
+        }
+        for id in [411, 400] {
+            let stock = try installed.resident[id] ?? installed.pages[id]!.load()
+            let names = stock.plan.textures
+            let shared = names.first { stock.sharedTextureNames.contains($0.lookupName) }!
+            let dedicated = names.first { !stock.sharedTextureNames.contains($0.lookupName) }!
+            let paint = swatch(dedicated, rgb: [255, 16, 215])
+            let wrongDictionary = swatch(shared, rgb: [1, 2, 3])
+            let own = [dedicated.lookupName: paint, shared.lookupName: wrongDictionary]
+            let ownOnly = stock.replacingTextures(own: own, shared: [:], maximumTextureBytes: Int.max)!
+            precondition(ownOnly.plan.textures.first { $0.lookupName == shared.lookupName } == shared)
+            precondition(stock.replacingTextures(own: [:], shared: [dedicated.lookupName: paint], maximumTextureBytes: Int.max) == nil)
+            precondition(stock.replacingTextures(own: own, shared: [:], maximumTextureBytes: 0) == nil)
+            let commonPaint = swatch(shared, rgb: [8, 198, 229])
+            let modified = stock.replacingTextures(own: own, shared: [shared.lookupName: commonPaint], maximumTextureBytes: Int.max)!
+            precondition(modified.plan.textures.first { $0.lookupName == dedicated.lookupName }?.mipLevels == paint.mipLevels)
+            precondition(modified.plan.textures.first { $0.lookupName == shared.lookupName }?.mipLevels == commonPaint.mipLevels)
+            precondition(modified.plan.geometries.map(\.indices) == stock.plan.geometries.map(\.indices))
+            precondition(modified.plan.instances.map(\.frameTransform) == stock.plan.instances.map(\.frameTransform))
+            precondition(modified.bodyOrigin == stock.bodyOrigin && modified.physicsInputs?.dff == stock.physicsInputs?.dff)
+        }
+        print("PASS original resident and paged vehicles use their matching TXD layers without changing mesh, pivots or physics inputs")
+    }
+
     static func checkOpenVehicles(_ installed: NativeISOVehicleInstallation.Installed,
                                   clips: NativeSkeletalAnimationLibrary? = nil) throws {
         for id in [424, 457, 552, 583] {
@@ -187,6 +283,7 @@ import simd
         let decodedSize = try roundTrip.validatedSize()
         precondition(decodedSize == size)
         precondition(Set(roundTrip.cars.map(\.modelID)) == Set(400...611))
+        precondition(roundTrip.displayNames == catalogue.displayNames && roundTrip.displayNames?[400] == "Landstalker")
         let input = try FileHandle(forReadingFrom: url)
         let fileSize = try input.seekToEnd()
         precondition(fileSize == UInt64(size))
@@ -194,6 +291,10 @@ import simd
         let receipt = try NativeISOModelInstallation.ReceiptFile(file: input, length: Int64(size))
         let installed = try NativeISOVehicleInstallation.restoreCatalog(roundTrip, from: input, receipt: receipt, verifyAllSources: true, cancellation: cancellation)
         precondition(installed.resident.count == 18 && installed.pages.count == 194)
+        try checkTextureOverrides(installed)
+        try checkModelOverrides(installed, archive: archive, cancellation: cancellation)
+        let originalSUV = try installed.pages[400]?.load()
+        precondition(originalSUV?.displayName == "Landstalker" && installed.resident[411]?.displayName == roundTrip.displayNames?[411])
         try checkOpenVehicles(installed)
         try checkBoats(installed)
         try checkRadioControlledVehicles(installed)

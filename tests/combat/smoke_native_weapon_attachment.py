@@ -67,7 +67,7 @@ print("PASS actual native effective-property/flight-visibility contracts: \\(che
 '''
  with tempfile.TemporaryDirectory(prefix='policy-',dir=out) as temporary:
   work=Path(temporary);(work/'main.swift').write_text(source)
-  subprocess.run(['swiftc','-module-cache-path','/private/tmp/zgtasa-core-swift-modules',str(work/'main.swift'),'-o',str(work/'verify')],check=True)
+  subprocess.run(['swiftc','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(work/'main.swift'),'-o',str(work/'verify')],check=True)
   subprocess.run([str(work/'verify'),str(ROOT/'local-only/site/game/native/foot-animation.json'),str(out/'native-policy.json')],check=True)
  assert '? 0:effectiveWireWeapon' in renderer
  assert 'weapon:renderer.effectiveWireWeapon' in (ROOT/'ios/App/NativeGameViewController.swift').read_text()
@@ -91,7 +91,7 @@ final class MTLDevice {
  source+='\n'+(ROOT/'tests/combat/smoke_native_weapon_attachment.swift').read_text()
  with tempfile.TemporaryDirectory(prefix='run-',dir=out) as temporary:
   work=Path(temporary);(work/'main.swift').write_text(source)
-  subprocess.run(['swiftc','-O','-module-cache-path','/private/tmp/zgtasa-core-swift-modules',str(work/'main.swift'),'-o',str(work/'verify')],check=True)
+  subprocess.run(['swiftc','-O','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(work/'main.swift'),'-o',str(work/'verify')],check=True)
   subprocess.run([str(work/'verify'),str(ROOT),str(out/'attachment-reference.json'),str(out/'report.json')],check=True)
  # Narrow source integration contract. Event-time muzzle code is deliberately
  # outside the edited block; left-hand gun attachment retains its existing API.

@@ -116,7 +116,15 @@ private struct TransparentVehicleDraw {}
 // actual-source gates; these declarations are opaque type boundaries.
 private struct LocalShotVehicleFrame {}
 private struct LocalShotOccupantFrame {}
+private struct LocalShotPersonKey: Hashable {}
+private struct LocalShotPersonFrame {}
 private enum NativeLocalShots { struct Occupant {} }
+private final class OwnedShotSceneBoundary {
+    var frames = 0
+    func beginFrame(owner: Int?) { frames += 1 }
+}
+private let ownedVehicleShots = OwnedShotSceneBoundary()
+private func ownedVehicleShotOwner() -> Int? { nil }
 private struct Observation {
     let name: String, position: SIMD3<Float>, angle: Float, pitch: Float
     let clip: String, elapsed: Double, weapon: Int
@@ -183,6 +191,7 @@ CHECKS = r'''
             var observed: [[String:Any]] = []
             for frame in 0..<3 {
                 let rows=productionFrame(frame)
+                // OWNED_SCENE_RESET_CHECK
                 let pedCount=frame == 1 ? 0:4
                 try check(rows.count == pedCount+__NONPED_COUNT__,"all explicit non-ped producers and expected pedestrians")
                 for (index,row) in rows.enumerated() {
@@ -267,6 +276,7 @@ def carrier(parts):
     canopy = 'var canopySamples:' in parts['override']
     occupant = 'var trafficOccupant:' in parts['override']
     shot_seat = 'var shotSeat:' in parts['override']
+    owned_reset = 'ownedVehicleShots.beginFrame(' in parts['queue']
     remote_id='c3.0'if occupant else'remote'
     invocation=invocation.replace('__REMOTE_ID__',remote_id).replace('__TRAFFIC_OCCUPANT_ARGUMENT__',
         ',trafficOccupant:(3,UInt64(20+frame),2,9,frame==2)'if occupant else'')
@@ -292,7 +302,7 @@ def carrier(parts):
     return (PRELUDE + '\n' + parts['override'] + '\nprivate func productionFrame(_ frame:Int) -> [Observation] {\n' +
             parts['queue'] + invocation + '\n    var observations:[Observation]=[]\n' + parts['consume'] +
             '\n            observations.append(.init(name:name,position:position,angle:angle,pitch:pitch,clip:clip,elapsed:elapsed,weapon:weapon,vehicleContext:vehicleContext,queued:queued))\n' +
-            '        }\n    return observations\n}\n' + CHECKS.replace('// CANOPY_CHECKS',canopy_checks).replace('// TRAFFIC_PROVENANCE_CHECKS',occupant_checks).replace('// SHOT_SEAT_CHECKS',shot_checks).replace('__REMOTE_ID__',remote_id).replace('__NONPED_COUNT__',str(6 if traffic else 5)))
+            '        }\n    return observations\n}\n' + CHECKS.replace('// OWNED_SCENE_RESET_CHECK','try check(ownedVehicleShots.frames == frame+1,"owned shot staging resets once per occurrence frame")' if owned_reset else '').replace('// CANOPY_CHECKS',canopy_checks).replace('// TRAFFIC_PROVENANCE_CHECKS',occupant_checks).replace('// SHOT_SEAT_CHECKS',shot_checks).replace('__REMOTE_ID__',remote_id).replace('__NONPED_COUNT__',str(6 if traffic else 5)))
 
 def private_output(value):
     output = Path(os.path.abspath(value))

@@ -11,7 +11,11 @@ import simd
 // implement simulation, rig sampling, geometry or production owner predicates.
 final class NativeSkeletalActor {}
 final class NativeVehicleRig {}
-final class Playback {enum State {case out,entering,inside,leaving,stood};var state:State = .inside}
+final class Playback {
+    enum State {case out,entering,inside,leaving,stood}
+    var state: State = .inside
+    var inside: Bool { state == .inside }
+}
 struct TrafficActor {var generation:UInt64=42,flags:UInt8=0,deadSeats:UInt8=0,crewCount:UInt8?=3}
 final class Traffic {var actors:[UInt16:TrafficActor]=[:]}
 final class NativeAmbientTrafficScene {
@@ -20,6 +24,7 @@ final class NativeAmbientTrafficScene {
         struct Body {var position:SIMD3<Double>;var heading:Double=0,pitch:Double=0}
         let identity:Identity,generation:UInt64,code:String
         var body:Body
+        var driverSkin: Int? = nil
     }
     let traffic=Traffic()
 }
@@ -42,6 +47,9 @@ final class Retention {var thrown=false;func isThrown(id:UInt16,generation:UInt6
 final class Harness {
     // ACTUAL_OCCUPANT_FRAME
     // ACTUAL_VEHICLE_FRAME
+    // ACTUAL_PERSON_FRAME
+    // ACTUAL_PERSON_KEY
+    var localShotPeople:[LocalShotPersonKey:LocalShotPersonFrame]=[:]
     struct OwnVehicleDrawSnapshot {}
     // ACTUAL_PARKED_SNAPSHOT
     // ACTUAL_DRAW_CONTEXT
@@ -55,7 +63,19 @@ final class Harness {
     var presentedRemotePlayers:[RemotePlayer]{get{remotePlayers}set{remotePlayers=newValue}}
     var remoteVehicles:[RemoteVehicle]=[]{didSet{recordLocalShotRegisteredOwners()}}
     var presentedAmbientTraffic:[NativeAmbientTrafficScene.Frame]=[]
+    let ambientPedestrians=NativeAmbientPedestrians()
+    var presentedAmbientPedestrians:[NativeAmbientPedestrians.Frame]=[]
+    var installedOffline = false
+    var currentVehicleID: String?
+    struct InstalledDriver {
+        let skin: Int
+        var dead = false
+        var playback: Playback? = Playback()
+        var exitSide: Int?
+    }
+    var installedTrafficDrivers: [String: InstalledDriver] = [:]
     var skeletalActors:[String:NativeSkeletalActor]=[:],pedModels=["7":"ped"]
+    var vehicleModels:[String:String]=[:]
     var localShotMeshes:[String:NativeLocalShotMesh]=[:],vehicleRigs:[String:NativeVehicleRig]=[:]
     var vehicleRigMeshes:[String:Int]=[:],remoteRiderPlayback:[String:(String,Playback)]=[:]
     let ambientTraffic=NativeAmbientTrafficScene(),trafficRiderRetention=Retention()
@@ -74,6 +94,9 @@ final class Harness {
     func fixedCJSourceIdentity()->String{source}
     func riderMonotonicNow()->Double{now}
     // ACTUAL_DRIVER_ROLE
+    // ACTUAL_FOOT_ROLE
+    // ACTUAL_ACTOR_NAME
+    // ACTUAL_PERSON_QUERY
     // ACTUAL_PLAYER_ADMISSION
     // ACTUAL_VEHICLE_ADMISSION
     // ACTUAL_VEHICLE_INCARNATION
@@ -144,7 +167,75 @@ final class Harness {
     }
     static func occupantCount(_ h:Harness)->Int{h.currentLocalShotVehicleFrames().reduce(0){$0+$1.occupants.count}}
     static func ray(_ x:Double)->NativeLocalShots.Ray{.init(origin:SIMD3(x,-5,0),direction:SIMD3(0,1,0),range:20,minimum:0)}
+    static func pedestrianOwners(){
+        func foot()->Harness {
+            let h=base()
+            var p=player(id:"p1");p.ridingVehicleID=nil
+            h.remotePlayers=[p]
+            h.localShotPeople[.player("p1")] = .init(owner:.player(id:"p1",skin:7),model:"ped",
+                actor:h.skeletalActors["ped"]!,incarnation:h.localShotPlayerOwners.generation("p1")!,
+                spheres:[.init(center:SIMD3(1,2,3),radius:0.15,piece:9,bone:5)])
+            return h
+        }
+        var h=foot()
+        check(h.currentLocalShotPersonBody(.player("p1"))?.first?.center==SIMD3(1,2,3),"Completed live foot geometry was rejected")
+        h.remotePlayers[0].position.x=10
+        check(h.currentLocalShotPersonBody(.player("p1"))?.first?.center==SIMD3(1,2,3),"A collision query stepped/rebased a completed pose")
+        h=foot();h.remotePlayers[0].life=0
+        check(h.currentLocalShotPersonBody(.player("p1"))==nil,"A dead player retained a completed foot target")
+        h.remotePlayers[0].life=100
+        check(h.currentLocalShotPersonBody(.player("p1"))==nil,"Same-ID revival inherited a pre-death pose")
+        h=foot();let playerBefore=h.remotePlayers[0];h.remotePlayers=[];h.remotePlayers=[playerBefore]
+        check(h.currentLocalShotPersonBody(.player("p1"))==nil,"Removed/readmitted foot player inherited old geometry")
+        h=foot();var reskinned=player(id:"p1",skin:8);reskinned.ridingVehicleID=nil;h.remotePlayers=[reskinned]
+        check(h.currentLocalShotPersonBody(.player("p1"))==nil,"Reskinned player inherited old geometry")
+        h=foot();h.remotePlayers[0].ridingVehicleID="car"
+        check(h.currentLocalShotPersonBody(.player("p1"))==nil,"Passenger inherited the standing foot body")
+        h=foot();h.remotePlayers=[player(id:"p1",driver:true)]
+        check(h.currentLocalShotPersonBody(.player("p1"))==nil,"Driver inherited the standing foot body")
+        h=foot();h.skeletalActors["ped"]=NativeSkeletalActor()
+        check(h.currentLocalShotPersonBody(.player("p1"))==nil,"Replaced skeletal resource inherited old body")
+        h=foot();h.pedModels["7"]="replacement"
+        check(h.currentLocalShotPersonBody(.player("p1"))==nil,"Changed model mapping inherited old body")
+        h=foot();h.source="source-B"
+        check(h.currentLocalShotPersonBody(.player("p1"))==nil,"Changed resource installation inherited old body")
+        let bytes="53445044010000000200000002000000000000000000000000000000000000000800100018005000a000f00000000000010000000200000000000000081000000100000003010000"
+        let chars=Array(bytes),data=Data(stride(from:0,to:chars.count,by:2).map{UInt8(String(chars[$0...$0+1]),radix:16)!})
+        let graph=try! NativeAmbientPedestrianPaths(data:data,expectedCRC:"410b5926")
+        typealias Wire=NativeAmbientPedestrianProtocol
+        let walking=Wire.Free(identity:.init(id:1,skin:7,flags:0,seed:119),feet:SIMD3(0,0,0),goal:SIMD2(10,0),speed:0,desiredSpeed:2)
+        h=foot();h.ambientPedestrians.configure(level:1,paths:graph.crc32);_=h.ambientPedestrians.install(graph)
+        h.ambientPedestrians.receive(.free(atServerMilliseconds:100000,[walking]),serverNow:100000,received:100)
+        h.presentedAmbientPedestrians=h.ambientPedestrians.frames(at:100,near:.zero)
+        let npc=h.presentedAmbientPedestrians[0]
+        h.localShotPeople[.ambient(1)] = .init(owner:.ambient(id:1,skin:7),model:"ped",actor:h.skeletalActors["ped"]!,
+            incarnation:npc.bodyGeneration,spheres:[.init(center:SIMD3(4,5,6),radius:0.15,piece:9,bone:5)])
+        check(h.currentLocalShotPersonBody(.ambient(1))?.first?.center==SIMD3(4,5,6),"Admitted NPC lost its completed geometry")
+        check(h.currentLocalShotPersonBody(.player("p1"))?.first?.center==SIMD3(1,2,3),"Hosted NPC target name collided with a player cache key")
+        let frame=h.localShotPeople[.ambient(1)]!
+        h.localShotPeople[.player("wrong-kind")]=frame
+        check(h.currentLocalShotPersonBody(.player("wrong-kind"))==nil,"Cross-kind owner was admitted under a player key")
+        h.ambientPedestrians.receive(.free(atServerMilliseconds:100001,[walking]),serverNow:100001,received:100.001)
+        check(h.currentLocalShotPersonBody(.ambient(1)) != nil,"Motion-only update retired NPC completed geometry")
+        let dead=Wire.Free(identity:.init(id:1,skin:7,flags:8,seed:119),feet:walking.feet,goal:walking.goal,speed:0,desiredSpeed:0)
+        h.ambientPedestrians.receive(.free(atServerMilliseconds:100002,[dead]),serverNow:100002,received:100.002)
+        check(h.currentLocalShotPersonBody(.ambient(1))==nil,"NPC death retained geometry before presentation refreshed")
+        h.ambientPedestrians.receive(.free(atServerMilliseconds:100003,[walking]),serverNow:100003,received:100.003)
+        check(h.currentLocalShotPersonBody(.ambient(1))==nil,"NPC revival inherited pre-death geometry between draws")
+        h.presentedAmbientPedestrians=h.ambientPedestrians.frames(at:100.003,near:.zero)
+        check(h.currentLocalShotPersonBody(.ambient(1))==nil,"New NPC presentation accepted old completed body generation")
+        let revived=h.presentedAmbientPedestrians[0]
+        h.localShotPeople[.ambient(1)] = .init(owner:frame.owner,model:frame.model,actor:frame.actor,
+            incarnation:revived.bodyGeneration,spheres:frame.spheres)
+        check(h.currentLocalShotPersonBody(.ambient(1)) != nil,"Fresh post-revival draw was rejected")
+        h.presentedAmbientPedestrians=[]
+        check(h.currentLocalShotPersonBody(.ambient(1))==nil,"Unpresented NPC retained a target")
+        h.presentedAmbientPedestrians=[revived]
+        h.ambientPedestrians.receive(.gone([1]),serverNow:100004,received:100.004)
+        check(h.currentLocalShotPersonBody(.ambient(1))==nil,"Removed NPC retained its previous completed geometry")
+    }
     static func main(){
+        pedestrianOwners()
         var h=base(driver:true);h.remotePlayers[0].position.x=10
         var frames=h.currentLocalShotVehicleFrames()
         check(frames.count==1 && close(origin(frames[0].body),SIMD3(10,0,0)),"Moving owner kept its previous draw body")
@@ -227,6 +318,29 @@ final class Harness {
         h=base(traffic:true);h.trafficRiderRetention.thrown=true;check(occupantCount(h)==0,"Detached traffic crew supplied old seated body")
         h=base(traffic:true);h.trafficOccupantSeats[0].skin=8;check(occupantCount(h)==0,"Traffic crew replacement reused old skin")
         h=base(traffic:true);h.presentedAmbientTraffic=[];check(h.currentLocalShotVehicleFrames().isEmpty,"Missing admitted compact presentation reused body")
+        h=base(traffic:true)
+        h.installedOffline = true
+        h.ambientTraffic.traffic.actors.removeAll()
+        h.presentedAmbientTraffic[0].driverSkin = 7
+        frames=h.currentLocalShotVehicleFrames()
+        check(frames.count == 1 && occupantCount(h) == 1, "Offline traffic required a hosted actor to admit its hull or driver")
+        check(h.localVehicleShotHits(ray(0),frames:frames).first?.target.offlineVehicle == .traffic(id:3,generation:42),
+              "The offline hull lost the identity of its living traffic generation")
+        let previous = h.presentedAmbientTraffic[0]
+        h.presentedAmbientTraffic = [.init(identity: previous.identity, generation: 43, code: previous.code, body: previous.body)]
+        check(h.currentLocalShotVehicleFrames().isEmpty, "The offline hull survived an identity replacement")
+        h=base(installed:true)
+        h.installedOffline = true
+        h.remotePlayers = []
+        h.installedTrafficDrivers["car"] = .init(skin: 7)
+        let installedDriver = Harness.LocalShotOccupantFrame.Owner.offlineDriver(vehicle: "car", skin: 7)
+        let snapshot = h.localShotVehicles[0].occupants[0]
+        h.localShotVehicles[0].occupants = [.init(owner: installedDriver, model: snapshot.model,
+            actor: snapshot.actor, incarnation: h.localShotVehicleIncarnation(.registered("car", "420"))!, hit: snapshot.hit)]
+        check(occupantCount(h) == 1, "A physical controller lost the driver after taking ownership")
+        h.installedTrafficDrivers["car"]?.dead = true
+        check(h.currentLocalShotVehicleFrames().count == 1 && occupantCount(h) == 0,
+              "A dead physical driver retained a seat target or disabled chassis cover")
         h=base();h.source="source-B";check(h.currentLocalShotVehicleFrames().isEmpty,"Changed resource source retained frame")
         print("PASS \(checks) actual owner/current-body/triangle/tyre/lifetime checks; authored snapshot and identity boundaries, no App/retail claim")
     }

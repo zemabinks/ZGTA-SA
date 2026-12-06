@@ -34,6 +34,7 @@ final class Renderer {
     var isClimbing=false,swimming=false,isChuting=false,crouching=false
     var starts=0,cancels=0
     func fireWeapon(clip:String,duration:Double){starts+=1}
+    func playInstalledReload() -> Bool { false }
     func cancelReloadAnimation(){cancels+=1}
     func cancelWeaponInput(){}
 }
@@ -49,7 +50,12 @@ final class DispatchGameplay {
     func complete(_ result:Bool?){let callback=pending.removeFirst();callback(result)}
 }
 final class Harness {
+    func detonateSatchels() { network.detonateSatchels() }
     var acceptsHeldInput=true,currentVehicle:Int?=nil
+    enum DriveBySide {case left}
+    var canUseDriverDriveBy = false
+    var driveBySide: DriveBySide?
+    func toggleTouchDriveBy(_ side: DriveBySide) { driveBySide = side }
     var renderer:Renderer?=Renderer()
     let network=Network(),gameplay=DispatchGameplay(),audio=Audio(),status=Status()
     let weapons=NativeWeaponState(catalog:[
@@ -107,6 +113,9 @@ final class Harness {
             h.renderer!.isClimbing=context=="climb";h.renderer!.swimming=context=="swim";h.renderer!.isChuting=context=="chute"
             h.reload();check(h.gameplay.calls==0 && h.renderer!.starts==0 && h.audio.reloads==0,"Reload escaped \(context) guard")
         }
+        let driver=Harness();driver.baseline();driver.currentVehicle=1;driver.canUseDriverDriveBy=true;driver.reload()
+        check(driver.driveBySide == .left && driver.gameplay.calls == 0 && driver.audio.reloads == 0,
+              "The drive-by action entered the foot reload path")
         let satchel=Harness();satchel.baseline(selected:39,clip:1,rest:0);satchel.reload()
         check(satchel.network.detonations==1 && satchel.gameplay.calls==0 && satchel.renderer!.starts==0,"Satchel detonation became a reload")
         print("PASS actual reload dispatch: \(checks) checks; real inline HTTP rejection, delayed result, reconnect, guard matrix")

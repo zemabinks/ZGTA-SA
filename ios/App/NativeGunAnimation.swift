@@ -41,12 +41,68 @@ struct NativeFootWeaponAnimation: Decodable {
     var requiresAim: Bool { flags?["firstPerson"] == true }
     /// Only a known original firearm flag can deny crouching here. Melee,
     /// utility and the spray-can exception retain their own eligibility.
-    var forbidsOriginalCrouch: Bool { use == "gun" && id != 41 && flags?["crouchFire"] == false }
+    var forbidsOriginalCrouch: Bool {
+        ["gun", "stream", "launch", "throw"].contains(use ?? "") && id != 41 && flags?["crouchFire"] == false
+    }
     func clip(_ name: String) -> String? { clips?[name] ?? nil }
     static func load(data: Data) throws -> [Int: NativeFootWeaponAnimation] {
         struct Document: Decodable { let weapons: [NativeFootWeaponAnimation] }
         let doc = try JSONDecoder().decode(Document.self, from: data)
         return Dictionary(uniqueKeysWithValues: doc.weapons.map { ($0.id, $0) })
+    }
+}
+
+/// Original-style throw timing on the foot simulation clock. The release
+/// marker and both pose durations come from the installed weapon and clips.
+struct NativeThrowAnimation {
+    struct Configuration {
+        let windup: Double
+        let release: Double
+        let recovery: Double
+    }
+
+    struct Frame {
+        let windingUp: Bool
+        let clipTime: Double
+        let charge: Float?
+    }
+
+    private static let maximumHold = 0.533
+    private var requested = false
+    private var elapsed: Double?
+    private var heldTime = 0.0
+    private var released = false
+
+    var active: Bool { requested || elapsed != nil }
+
+    mutating func request() -> Bool {
+        guard !active else { return false }
+        requested = true
+        return true
+    }
+
+    mutating func cancel() { self = Self() }
+
+    mutating func step(delta: Double, held: Bool, configuration: Configuration) -> Frame? {
+        guard delta.isFinite, delta > 0 else { return nil }
+        if requested {
+            requested = false
+            elapsed = 0
+            heldTime = 0
+            released = false
+        }
+        guard let previous = elapsed else { return nil }
+        let marker = configuration.windup + configuration.release
+        let end = configuration.windup + configuration.recovery
+        let next = min(end, previous + delta)
+        if !held { released = true }
+        if !released, previous < marker {
+            heldTime = min(Self.maximumHold, heldTime + min(next, marker) - previous)
+        }
+        let charge = previous <= marker && next > marker ? Float(heldTime / Self.maximumHold) : nil
+        let windingUp = next < configuration.windup
+        elapsed = next < end ? next : nil
+        return Frame(windingUp: windingUp, clipTime: windingUp ? next : next - configuration.windup, charge: charge)
     }
 }
 

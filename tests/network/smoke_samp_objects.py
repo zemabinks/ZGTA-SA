@@ -72,7 +72,7 @@ def main():
         for name in [n for n in names if n.startswith('ios/App/')]:
             path=work/Path(name).name;path.write_bytes(before[name]);sources.append(str(path))
         (work/'main.swift').write_bytes(before['tests/network/smoke_samp_objects.swift'])
-        result=subprocess.run(['xcrun','swiftc','-Onone','-module-cache-path','/private/tmp/zgtasa-core-swift-modules',*sources,str(work/'main.swift'),'-o',str(work/'verify')],capture_output=True,text=True)
+        result=subprocess.run(['xcrun','swiftc','-Onone','-module-cache-path',str(ROOT / 'local-only/swift-modules'),*sources,str(work/'main.swift'),'-o',str(work/'verify')],capture_output=True,text=True)
         (out/'compile.log').write_text(result.stdout+result.stderr)
         if result.returncode:print(result.stdout+result.stderr);result.check_returncode()
         result=subprocess.run([str(work/'verify'),str(work/'goldens.json')],capture_output=True,text=True)

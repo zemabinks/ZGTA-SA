@@ -20,6 +20,10 @@ final class SwiftRapierWorld {
                              excludingBodies: Set<UInt64> = []) -> [ColliderInfo] {
         fatalError("Collision queries are outside this presentation gate; use the actual Rapier jump-clearance gate")
     }
+    func intersections(center: SIMD3<Float>, halfHeight: Float, radius: Float,
+                       flags: UInt32, excludingColliders: Set<UInt64>) -> [ColliderInfo] {
+        fatalError("Standing clearance belongs to the actual Rapier foot collision test")
+    }
 }
 final class NativeRapierCharacterQueries {
     let walker: UInt64 = 1, probe: UInt64 = 2

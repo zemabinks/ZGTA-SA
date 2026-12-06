@@ -1,3 +1,32 @@
+## 562–563 — selectable controller profiles and centralized gameplay touch ownership
+
+Modern and Classic now enter the same gameplay action/frame boundary. Persistent
+Auto/Always Show and radial deadzone settings accompany capability/identity-based
+physical-pad selection and one hidden, non-interactive gameplay touch parent.
+Controller and preference handoffs cancel held input and require neutral. The
+Pause menu supports controller focus/confirm/back and retains access to real
+context actions. The prior independent-transport compile failure is corrected
+through the existing legacy connection protocol. Focused actual-source host
+checks, the iPhone SDK and matching-identity update passed. A physical PlayStation
+pad on iPhone 12 Pro verified Auto-hide, BMX movement/dismount and Pause → Options;
+hidden touch regions rejected gameplay gestures. Wider physical actions and
+disconnect recovery remain open. A held-aim transition regression is corrected,
+with focused tests and SDK 563 passing; its device update and current published
+CI remain separate gates. The next audit is vehicle entry/exit pose continuity.
+
+## Core561 — native legacy parked-body motion
+
+
+The existing native physics callback now reaches the legacy adapter with exact
+pose and momentum, role/proximity eligibility and separate coupled ownership.
+Owned stock 0.3.7, 0.3.DL and official open.mp sessions passed the actual server
+transitions, including retained packet-210 towing. Original-resource iPhone
+normal-touch acceptance verified a blocked nearer-peer phase, a real push/turn,
+seated driver entry and driver-side exit. The exact prior data was restored.
+The [current matrix](CORE_GAMEPLAY_PARITY.md) records limits; this is not full
+unoccupied-system, rendered-PC or retail parity. Controller profiles and
+centralized touchscreen presentation are the next broad usability priority.
+
 ## Core210 forward obstacle jumps — focused validation passed
 
 A separate forward head probe now selects the upward obstacle-jump variant

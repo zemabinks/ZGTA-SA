@@ -5,6 +5,11 @@ import simd
 /// One original road car. A legacy visual installation can draw the same
 /// model while a fresh installation also supplies its physics and seat data.
 final class NativeInstalledRoadCar {
+    struct HeadlightSocket {
+        let lens: Int
+        let position: SIMD3<Float>
+    }
+
     let source: NativeISOVehicleInstallation.Asset
     let physics: NativeGroundVehicle.Definition?
     let rig: NativeInstalledVehicleRig?
@@ -13,6 +18,7 @@ final class NativeInstalledRoadCar {
     let shotTyres: [NativeLocalShots.Tyre]
     let warning: String?
     let shotGeometry: NativeInstalledVehicleShotGeometry?
+    let headlights: [HeadlightSocket]
     private(set) var shotMesh: NativeLocalShotMesh?
     private var requestedShotGeometry = false
     private static let shotPreparation = DispatchQueue(label: "com.zema.zgtasa.installed-vehicle-shot-mesh", qos: .utility)
@@ -24,6 +30,7 @@ final class NativeInstalledRoadCar {
         self.source = source
         let plan = source.plan
         shotGeometry = NativeInstalledVehicleShotGeometry(plan: plan)
+        headlights = Self.headlightSockets(plan)
         let uploaded = try NativeRenderWareModel.Uploaded(plan: plan, device: device)
         car = uploaded
         litCarTexture = plan.textures.firstIndex { $0.lookupName == "vehiclelightson128" }.map { uploaded.textures[$0] }
@@ -46,7 +53,8 @@ final class NativeInstalledRoadCar {
                                                             decodedModel: model, modelID: source.modelID,
                                                             bicycleParameters: source.bicycleParameters,
                                                             boatParameters: source.boatParameters,
-                                                            flightParameters: source.flightParameters)
+                                                            flightParameters: source.flightParameters,
+                                                            modelOrigin: source.isPersonalReplacement ? .personalReplacement : .installed)
                 guard let vehicle = NativeGroundVehicle.Definition(row), let positions = row["seatPositions"] as? [SIMD3<Float>],
                       let doors = row["doorPositions"] as? [SIMD3<Float>] else {
                     throw NativeRenderWareModel.Failure.malformed("installed vehicle physics")
@@ -118,6 +126,30 @@ final class NativeInstalledRoadCar {
         warning = issue
     }
 
+    private static func headlightSockets(_ plan: NativeRenderWareModel.Plan) -> [HeadlightSocket] {
+        var bounds: [Int: (minimum: SIMD3<Float>, maximum: SIMD3<Float>)] = [:]
+        for draw in plan.draws {
+            let instance = plan.instances[draw.instance]
+            if instance.frameName?.hasSuffix("_dam") == true { continue }
+            let geometry = plan.geometries[instance.geometry]
+            let part = geometry.parts[draw.part]
+            guard let slot = NativeRenderWareVehicle.lightSlot(geometry.materials[part.material].source), slot < 2 else { continue }
+            for index in part.indexStart..<(part.indexStart + part.indexCount) {
+                let vertex = geometry.vertices[Int(geometry.indices[index])].position
+                let transformed = instance.frameTransform * SIMD4(vertex, 1)
+                let point = SIMD3(transformed.x, transformed.y, transformed.z)
+                if let previous = bounds[slot] {
+                    bounds[slot] = (simd_min(previous.minimum, point), simd_max(previous.maximum, point))
+                } else {
+                    bounds[slot] = (point, point)
+                }
+            }
+        }
+        return (0..<2).compactMap { lens in
+            bounds[lens].map { .init(lens: lens, position: ($0.minimum + $0.maximum) * 0.5) }
+        }
+    }
+
     func rider(library: NativeSkeletalAnimationLibrary?) -> NativeRiderDefinitions.Definition? {
         guard let physics else { return nil }
         if let bike = physics.bikeConfiguration, let name = source.riderAnimationGroup {
@@ -156,7 +188,9 @@ final class NativeInstalledRoadCar {
     }
 
     @discardableResult func encode(appearance: String, transform: simd_float4x4, matrix: simd_float4x4,
-                           encoder: MTLRenderCommandEncoder, pipelines: NativeRenderWareModel.Pipelines, frame: NativeVehicleRig.Frame?) throws -> Bool {
+                           encoder: MTLRenderCommandEncoder, pipelines: NativeRenderWareModel.Pipelines, frame: NativeVehicleRig.Frame?,
+                           lighting: NativeWorldEnvironment.ModelLighting = .init(),
+                           scene: NativeRenderWareModel.Environment = .init()) throws -> Bool {
         let paint = source.paint
         let colors = paint?.colors(code: appearance, model: source.modelID)
         var submitted = false
@@ -168,6 +202,9 @@ final class NativeInstalledRoadCar {
             let pose = drawPose(instance: draw.instance, frame: frame)
             if !pose.visible { continue }
             state.transform = pose.transform
+            state.ambient = lighting.ambient
+            state.diffuse = lighting.diffuse
+            state.lightDirection = lighting.direction
             let alpha = Float(material.color.w) / 255
             if material.textureName?.lowercased() == "vehiclelights128" {
                 // Lamp material RGB identifies the lens. The unlit dictionary
@@ -177,13 +214,15 @@ final class NativeInstalledRoadCar {
                    let litCarTexture {
                     state.textureOverride = litCarTexture
                     state.ignoreVertexColor = true
+                    state.ambient = 1
+                    state.diffuse = 0
                 }
             } else if let paint, let colors, let slot = NativeRenderWareVehicle.paintSlot(material.color),
                       let rgb = paint.encodedColor(slot: slot, colors: colors) {
                 state.materialColorOverride = SIMD4(rgb, alpha)
             }
             try car.encode(drawIndex: i, encoder: encoder, pipelines: pipelines, viewProjection: matrix,
-                           modelTransform: transform, overrides: state)
+                           modelTransform: transform, overrides: state, environment: scene)
             submitted = true
         }
         return submitted

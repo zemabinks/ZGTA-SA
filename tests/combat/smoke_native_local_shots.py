@@ -9,7 +9,7 @@ def main():
     parser.add_argument('--reference',type=Path);args=parser.parse_args()
     os.setpriority(os.PRIO_PROCESS,0,15)
     out=ROOT/'local-only/research/local-shots-172'/str(time.time_ns());out.mkdir(parents=True)
-    names=['NativeAmbientPedestrianProtocol','NativeAmbientTrafficProtocol','NativeOrdinaryShot','NativeLocalShots','NativeLocalShotMesh','NativeLocalShotPackets']
+    names=['NativeAmbientPedestrianProtocol','NativeAmbientTrafficProtocol','NativeOrdinaryShot','NativeLocalShots','NativeLocalShotMesh','NativeLocalShotPackets','NativeOwnedVehicleShotScene']
     sources=[ROOT/'ios/App'/(n+'.swift')for n in names]+[Path(__file__).with_suffix('.swift')]
     inputs=[*sources,Path(__file__).resolve()]+([args.reference.resolve()]if args.reference else[])
     frozen={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in inputs}

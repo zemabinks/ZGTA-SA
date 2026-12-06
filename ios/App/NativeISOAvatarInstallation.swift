@@ -8,7 +8,7 @@ import simd
 /// uses the same animation sampler, skeleton palette and Metal skinning as stock peds.
 enum NativeISOAvatarInstallation {
     static let activityGroups = ["swim", "car", "biked", "bikeh", "bikes", "bikev", "bmx", "choppa", "mtb", "wayfarer", "quad",
-                                 "buddy", "colt45", "flame", "python", "rifle", "shotgun", "silenced", "sniper", "tec", "uzi", "wuzi",
+                                 "buddy", "colt45", "flame", "grenade", "python", "rifle", "rocket", "shotgun", "silenced", "sniper", "spraycan", "tec", "uzi", "wuzi",
                                  "parachute", "skate", "truck", "bus", "coach", "dozer", "bf_injection", "kart", "tank", "van",
                                  "baseball", "knife", "sword", "dildo", "flowers", "chainsaw", "beach", "sunbathe",
                                  "fight_b", "fight_c", "fight_d", "fight_e", "drivebys", "bike_dbz", "cop_dvbyz", "quad_dbz"]
@@ -16,7 +16,7 @@ enum NativeISOAvatarInstallation {
         "sunbathe": ["parksit_m_in", "parksit_m_out", "parksit_w_in", "parksit_w_out"],
         "beach": ["parksit_m_loop", "parksit_w_loop"]
     ]
-    static let currentActivityRevision = 3
+    static let currentActivityRevision = 6
     struct Locomotion: Codable, Equatable {
         let walk: String
         let run: String
@@ -35,12 +35,19 @@ enum NativeISOAvatarInstallation {
             return style
         }
 
-        func pathSpeed(in library: NativeSkeletalAnimationLibrary) -> Double? {
-            let clip = qualified(walk)
+        func pathSpeed(in library: NativeSkeletalAnimationLibrary, clip selected: String? = nil) -> Double? {
+            let clip = selected ?? qualified(walk)
             guard let duration = library.duration(of: clip), duration.isFinite, duration > 0 else { return nil }
             let speed = simd_length(library.cycleTravel(clip)) / duration
             // Joggers and roller skaters use their own fast gait even in the walk slot.
             return (0.2...8).contains(speed) ? speed : nil
+        }
+
+        func runningPath(in library: NativeSkeletalAnimationLibrary) -> (clip: String, speed: Double)? {
+            for clip in [qualified(run), "ped/run_civi"] {
+                if let speed = pathSpeed(in: library, clip: clip) { return (clip, speed) }
+            }
+            return nil
         }
         // Early installed characters have no crossing role. They used the standard pedestrian look.
         var crossingClip: String { roadCross.map(qualified) ?? "ped/roadcross" }
@@ -49,10 +56,18 @@ enum NativeISOAvatarInstallation {
         let modelID: Int
         let modelName: String
         let plan: NativeRenderWarePedModel.Plan
-        let library: NativeSkeletalAnimationLibrary
+        var library: NativeSkeletalAnimationLibrary
         let locomotion: Locomotion
         var peers: [Int: Avatar] = [:]
         var playerIssue: String?
+
+        func withAnimationLibrary(_ effective: NativeSkeletalAnimationLibrary) -> Avatar {
+            guard library !== effective else { return self }
+            var copy = self
+            copy.library = effective
+            copy.peers = peers.mapValues { $0.withAnimationLibrary(effective) }
+            return copy
+        }
     }
     private struct Peer: Codable {
         let id: Int
@@ -580,6 +595,8 @@ enum NativeISOAvatarInstallation {
         }
         result += ["fight_e/fightkick", "fight_e/fightkick_b", "ped/gun_butt", "ped/gun_butt_crouch"]
         result += NativeDriveByResources.requiredClips
+        result += ["spraycan/spraycan_fire", "spraycan/spraycan_full"]
+        result += ["grenade/weapon_throw", "rocket/rocketfire"]
         return result
     }()
 

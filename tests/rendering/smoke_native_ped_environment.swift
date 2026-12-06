@@ -18,13 +18,16 @@ private func clips()->NativeSkeletalAnimationLibrary {
 private struct Scene {
     var color=SIMD4<Float>(0,1,0,0.17)
     var settings=SIMD4<Float>(100,200,1,0)
+    #if !HISTORICAL_PED_SCENE
+    var headlights: [NativeRenderWareModel.Headlight] = []
+    #endif
 }
 private struct Case {
     let name:String
     var depth:Float=150
     var scene=Scene()
     var overrides=NativeRenderWareModel.DrawOverrides()
-    var useDefault=false,empty=false
+    var useDefault=false,empty=false,receivesHeadlight=false
     var expected=SIMD4<Int>(128,128,0,255)
 }
 
@@ -60,8 +63,10 @@ private struct Case {
             if c.useDefault {
                 try ped.encode(drawIndex:index,pose:pose,encoder:encoder,pipelines:pipelines,viewProjection:matrix,worldTransform:matrix_identity_float4x4,overrides:c.overrides)
             } else {
+                var environment = NativeRenderWarePedModel.Environment(fogColor: c.scene.color, fogSettings: c.scene.settings)
+                environment.setHeadlights(c.scene.headlights)
                 try ped.encode(drawIndex:index,pose:pose,encoder:encoder,pipelines:pipelines,viewProjection:matrix,worldTransform:matrix_identity_float4x4,overrides:c.overrides,
-                    environment:.init(fogColor:c.scene.color,fogSettings:c.scene.settings))
+                    environment:environment)
             }
             #endif
             draws+=1
@@ -94,7 +99,12 @@ private struct Case {
             for y in 0..<side {for x in 0..<side {
                 let offset=y*rowBytes+(x+i*side)*4
                 guard p[offset+3]>0 else{continue};count+=1
-                require((0..<4).allSatisfy{abs(Int(p[offset+$0])-c.expected[$0])<=2},"Imported character scene pixel differs: \(c.name), actual \((0..<4).map{p[offset+$0]}), expected \(c.expected)")
+                if c.receivesHeadlight {
+                    require(p[offset] > 90 && p[offset+1] > 8 && p[offset+3] == 255,
+                            "Forward lamp illuminates the skinned silhouette without changing opacity")
+                } else {
+                    require((0..<4).allSatisfy{abs(Int(p[offset+$0])-c.expected[$0])<=2},"Imported character scene pixel differs: \(c.name), actual \((0..<4).map{p[offset+$0]}), expected \(c.expected)")
+                }
             }}
             require(c.empty ? count==0:count>20,"Actual rig coverage/cutout differs: \(c.name)")
         }
@@ -115,7 +125,21 @@ private struct Case {
     c = .init(name:"fully-fogged-first",depth:250,expected:SIMD4(0,255,0,255))
     try render([c,.init(name:"same-encoder-default-isolation",useDefault:true,expected:SIMD4(255,0,0,255)),.init(name:"same-encoder-new-scene")])
     #if !HISTORICAL_PED_SCENE
-    require(MemoryLayout<NativeRenderWarePedModel.Environment>.stride==32,"Swift/Metal scene ABI")
+    require(MemoryLayout<NativeRenderWarePedModel.Environment>.stride==224,"Shared Swift/Metal scene ABI")
+    let lamp = NativeRenderWareModel.Headlight(originRange: SIMD4(center + SIMD3(0, 0, 6), 25),
+                                                axisPower: SIMD4(0, 0, -1, 1))
+    var relit = Case(name: "headlight on skinned model", receivesHeadlight: true)
+    relit.scene.settings.z = 0
+    relit.scene.headlights = [lamp]
+    relit.overrides.ambient = 0.25
+    var isolated = Case(name: "isolated draw after headlight", useDefault: true, expected: SIMD4(64, 0, 0, 255))
+    isolated.overrides.ambient = 0.25
+    try render([relit, isolated])
+    var occluded = Case(name: "skinned model behind a wall", expected: SIMD4(64, 0, 0, 255))
+    occluded.scene = relit.scene
+    occluded.overrides = relit.overrides
+    occluded.scene.headlights[0].occluder = SIMD4(0, 0, 1, -3)
+    try render([occluded])
     let descriptor=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:1,height:1,mipmapped:false);descriptor.usage = .renderTarget
     let pass=MTLRenderPassDescriptor();pass.colorAttachments[0].texture=device.makeTexture(descriptor:descriptor)
     let command=queue.makeCommandBuffer()!,encoder=command.makeRenderCommandEncoder(descriptor:pass)!

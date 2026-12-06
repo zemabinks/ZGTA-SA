@@ -37,6 +37,30 @@ private func compare(_ cache: Cache?, file: FileHandle, expected: [Model.Manifes
     return sourceReads
 }
 private let expected = try rows.map { try decode($0, using: file, cache: nil) }
+#if os(macOS)
+// Exercise the real implicit destination rather than only passing explicit
+// fixture directories. No write may escape the child process's private store.
+private let previousDevelopmentCache = ProcessInfo.processInfo.environment["ZGTA_DEVELOPMENT_CACHE_DIRECTORY"]
+private let hostCache = work.appendingPathComponent("host-default-cache")
+precondition(setenv("ZGTA_DEVELOPMENT_CACHE_DIRECTORY", hostCache.path, 1) == 0)
+private let hostDefault = Cache(source: file, packDigest: packDigest, slot: 1)!
+_ = try decode(row, using: file, cache: hostDefault)
+hostDefault.persist()
+precondition(fm.fileExists(atPath: hostCache.appendingPathComponent("ZGTA-WorldPairHeaders-v1/pack-1").path))
+private let hostReopened = Cache(source: file, packDigest: packDigest, slot: 1)!
+sourceReads = 0
+_ = try decode(row, using: file, cache: hostReopened)
+precondition(sourceReads == 0)
+for invalid in ["", "relative/cache"] {
+    precondition(setenv("ZGTA_DEVELOPMENT_CACHE_DIRECTORY", invalid, 1) == 0)
+    precondition(Cache(source: file, packDigest: packDigest, slot: 1) == nil)
+}
+if let previousDevelopmentCache {
+    precondition(setenv("ZGTA_DEVELOPMENT_CACHE_DIRECTORY", previousDevelopmentCache, 1) == 0)
+} else {
+    precondition(unsetenv("ZGTA_DEVELOPMENT_CACHE_DIRECTORY") == 0)
+}
+#endif
 private let cold = openCache(file)
 private let coldReads = try compare(cold, file: file, expected: expected)
 precondition(coldReads == 2 * rows.count)

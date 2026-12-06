@@ -97,9 +97,36 @@ public OnPlayerCommandText(playerid, cmdtext[])
         PutPlayerInVehicle(playerid, QA_Vehicle, 1);
         return 1;
     }
+    if (!strcmp(cmdtext, "/qa_clear_other"))
+    {
+        for (new target = 0; target < MAX_PLAYERS; target++)
+        {
+            if (target != playerid && IsPlayerConnected(target))
+            {
+                ClearAnimations(target, SYNC_ALL);
+                break;
+            }
+        }
+        return 1;
+    }
+    if (!strcmp(cmdtext, "/qa_force_unseat"))
+    {
+        RemovePlayerFromVehicle(playerid, true);
+        return 1;
+    }
     if (!strcmp(cmdtext, "/qa_unseat"))
     {
         RemovePlayerFromVehicle(playerid);
+        return 1;
+    }
+    if (!strcmp(cmdtext, "/qa_ground"))
+    {
+        SetPlayerPosFindZ(playerid, 1512.0, -1718.0, 40.0);
+        return 1;
+    }
+    if (!strcmp(cmdtext, "/qa_relocate"))
+    {
+        SetPlayerPos(playerid, 1512.0, -1718.0, 13.5);
         return 1;
     }
     if (!strcmp(cmdtext, "/qa_far"))

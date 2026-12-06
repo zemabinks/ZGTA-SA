@@ -14,10 +14,12 @@ OUT=ROOT/'local-only/native-physics/tests/hit-runtime'
 def main():
     OUT.mkdir(parents=True,exist_ok=True)
     names=['NativeCombatEligibility','NativeGunAnimation','NativeSwimAnimation','NativeFlightAnimation','NativeFootAnimation','NativePersonalFlightController','NativeFootLocomotion','NativeHeadingContinuity','NativeSprintController','NativeMelee','NativeMeleeInput','NativeFallDamage','NativeLocalHitReaction','NativePedestrianReaction','NativeOriginalWorldVitals']
-    physics=['SwiftRapierWorld','NativeCharacterMotor','NativeRapierCharacterQueries','NativeCharacterController','NativeClimbController','NativeRapierClimbQueries']
+    physics=['SwiftRapierWorld','NativeCharacterMotor','NativeRapierCharacterQueries','NativeCharacterController','NativeClimbController','NativeRapierClimbQueries',
+             'NativeAmbientPedestrianProtocol','NativeAmbientPedestrianPaths','NativeAmbientPedestrians','NativeAmbientPedestrianBodies']
     paths=[f'ios/App/{name}.swift' for name in names+physics]+['ios/App/NativeMultiplayerClient.swift','ios/App/NativeSkeletalActor.swift','ios/App/NativeWorldRenderer.swift','tests/movement/smoke_native_climb_runtime.swift','tests/combat/smoke_native_hit_runtime.py','tests/combat/smoke_native_hit_runtime.swift']
     before={p:(ROOT/p).read_bytes() for p in paths};renderer=before['ios/App/NativeWorldRenderer.swift'].decode()
     markers=['private func combatEligibility(','var canEmitFootWeaponShot:','var canEmitFootCombatMarker:','var hasNativeFootWeaponTiming:','private func footMotion(','private func beginClimb(','private func climbingMotion(','private func emitFootWeaponEvents(','func cancelWeaponInput(','func cancelGameplayInput(','func letGoOfLedge(','private var activeFootWeaponProfile:','private var activeMeleeDefinition:','var hasNativeFootMeleeTiming:','var canNativeFootMeleeAlternate:','var canNativeFootMeleeGuard:','private func meleeControls(','private func advanceMelee(','func receiveHit(','var footWireDown:','private func cancelFootAimForTask(']
+    markers += ['func localTrafficPedestrian(', 'func applyLocalTrafficImpact(']
     methods='\n'.join(function(renderer,marker) for marker in markers)
     methods=renderer[renderer.index('    private var weaponEventFeet:'):renderer.index('    func weaponMuzzle(',renderer.index('    private var weaponEventFeet:'))]+'\n'+methods
     skeletal=before['ios/App/NativeSkeletalActor.swift'].decode()
@@ -27,7 +29,8 @@ def main():
     client=before['ios/App/NativeMultiplayerClient.swift'].decode()
     source+='\n'+function(client,'struct NativeHealthPrediction {')+'\n'+function(client,'struct NativeIncomingHit {')
     harness=before['tests/movement/smoke_native_climb_runtime.swift'].decode().split('@main enum ClimbRuntimeSmoke')[0]
-    harness=harness.replace('final class ClimbRuntimeHarness {','final class ClimbRuntimeHarness {\n    let localHitReaction=NativeLocalHitReaction()')
+    harness=harness.replace('final class ClimbRuntimeHarness {',
+                            'final class ClimbRuntimeHarness {\n    let localHitReaction=NativeLocalHitReaction()\n    var installedOffline=true, characterActive=true')
     source+='\n'+harness.replace('// ACTUAL_RENDERER_METHODS',methods)+'\n'+before['tests/combat/smoke_native_hit_runtime.swift'].decode()
     with tempfile.TemporaryDirectory(prefix='snapshot-',dir=OUT) as temp:
         work=Path(temp);(work/'main.swift').write_text(source);sources=[]

@@ -12,7 +12,7 @@ def main():
            'NativeOriginalWorldCommands','NativeOriginalWorldVitals','NativeSAMPProtocol',
            'NativeSAMPGameplayCommands','NativeSAMPLocalVitals','NativeAmbientPedestrianProtocol',
            'NativeAmbientTrafficProtocol','NativeOrdinaryShot','NativeLocalShots',
-           'NativeLocalShotPackets','NativeMultiplayerClient']
+           'NativeLocalShotPackets','NativeMultiplayerClient','NativeSAMPCombatSync','NativeSAMPBulletReplay']
     native=[ROOT/'ios/App'/(n+'.swift')for n in names]
     backend=[ROOT/n for n in ['selfhost_backend.js','optional_discord.js','weapon_inventory.js',
                              'world_collision.js','local_projectiles.js','player_placement.js']]

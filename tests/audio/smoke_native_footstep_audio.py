@@ -38,5 +38,5 @@ with tempfile.TemporaryDirectory(prefix='zgtasa-foot-audio-') as tmp:
  p=Path(tmp);(p/'fixture.cjs').write_text(JS)
  subprocess.run(['node',str(p/'fixture.cjs'),str(ROOT),str(p/'fixture.json')],check=True)
  (p/'main.swift').write_text((ROOT/'ios/App/NativeFootstepAudio.swift').read_text()+'\n'+SWIFT)
- subprocess.run(['swiftc','-module-cache-path','/private/tmp/zgtasa-foot-audio-modules',str(p/'main.swift'),'-o',str(p/'check')],check=True)
+ subprocess.run(['swiftc','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(p/'main.swift'),'-o',str(p/'check')],check=True)
  subprocess.run([str(p/'check'),str(p/'fixture.json')],check=True)

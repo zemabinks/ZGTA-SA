@@ -12,6 +12,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private let finishStagedRoomUpdate: Bool
     private let updateEngineSoundsFromDisc: Bool
     private let updateCharactersFromDisc: Bool
+    private let updateWeatherFromDisc: Bool
     private var didOpenDiscPicker = false
     private var waitingForInstalledPlay = false
     private let worldLoading = NativeWorldLoadingView()
@@ -31,12 +32,13 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var installedServerPlaced = false
     private enum ClassScenery { case waiting, placed, unavailable }
     private var legacyClassScenery = ClassScenery.waiting
-    private var pendingLegacySpawn: (id: UUID, point: SIMD3<Float>, heading: Float?)?
+    private var pendingLegacySpawn: (id: UUID, point: SIMD3<Float>, heading: Float?, ground: Bool)?
     private var offlineVehicles: [RemoteVehicle] = []
     private var offlineParkingFocus: SIMD3<Float>?
     private var offlineParkingVehicleGeneration: Int?
     private var relocatedOfflineVehicles: [String: RemoteVehicle] = [:]
     private var offlineDamageRemainder: Double = 0
+    private var offlineArmourDamageRemainder: Double?
     private var offlineDeathRecovery = NativeInstalledWalkResume.DeathRecovery.alive
     private let offlineDeathFade = UIView()
     private var installationIssue: String?
@@ -55,6 +57,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
 
     private let server: ServerAddress
     private let network: NativeMultiplayerClient
+    private let hostedScenery: NativeServerScenery.Loader?
     private let gameplay: NativeGameplayClient
     private let radio: NativeVehicleRadio
     private let weapons: NativeWeaponState
@@ -109,6 +112,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var nearbyMissionPayload: [String:Any] = [:]
     private var displayLink: CADisplayLink?
     private var frameClock = NativeGameFrameClock()
+    private let gameplayTouchControls=NativeGameplayTouchLayer()
+    private var activeGameController:GCController?
+    private var controllerConfiguration=(preset:0,alwaysShow:false,deadzone:0.05)
+    private var controllerPreset:NativeGameBindings.ControllerPreset {
+        NativeGameBindings.ControllerPreset(rawValue:appSettings.snapshot.controllerPreset) ?? .modern
+    }
     private var controllerGate = NativeControllerInputGate()
     private weak var menuControllerPad:GCExtendedGamepad?
     private var controllerMenuEdge=NativeReleaseEdge(pressed:true)
@@ -157,6 +166,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var guardWeapon:Int?
     private var pauseEscapeHandoff:NativeModalKeyHandoff?
     private var firePressed = false
+    private var touchDriveBySide: NativeDriveByResources.Side?
     private var lastCrouchButton = false
     private var lastGamepadAim = false
     private var lastCameraButton = false
@@ -167,15 +177,23 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var vehicleTuck:Double=0
     private var heldKeys: Set<UIKeyboardHIDUsage> = []
     private var canNavigateMenus:Bool { applicationActive && viewIfLoaded?.window != nil && presentedViewController == nil }
-    private var acceptsHeldInput: Bool { canNavigateMenus && sessionPlayable && !legacySelection && !network.originalInputBlocked && renderer?.originalCoughing != true }
+    private var acceptsHeldInput: Bool {
+        canNavigateMenus && sessionPlayable && !legacySelection && !network.originalInputBlocked &&
+            !offlineDeathRecovery.arrestPending && renderer?.originalCoughing != true
+    }
     override var canBecomeFirstResponder: Bool { true }
     override var prefersPointerLocked: Bool { mouseLookInput != nil }
 
     private var canUseMouseLook: Bool {
-        installedWorld != nil && !gameStopped && acceptsHeldInput && currentVehicle == nil && renderer?.acceptsFootMouseLook == true
+        guard installedWorld != nil, !gameStopped, acceptsHeldInput, let renderer,
+              renderer.driving == (currentVehicle != nil) else { return false }
+        return renderer.acceptsMouseLook
+    }
+    private func usesFootLookDrag(in mode: NativeGameBindings.Mode) -> Bool {
+        mode == .foot && !aiming && canUseMouseLook
     }
 
-    private var mouseOwnsFootLook: Bool {
+    private var mouseOwnsCameraLook: Bool {
         guard canUseMouseLook, let input = mouseLookInput else { return false }
         return viewIfLoaded?.window?.windowScene?.pointerLockState?.isLocked == true || input.rightButton?.isPressed == true
     }
@@ -212,7 +230,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 guard let self, self.mouseLookGeneration == generation, self.mouseLookInput === input else { return }
                 // The OS can decline pointer lock. Leave the cursor available for the HUD
                 // in that case and only orbit while the secondary button is held.
-                guard self.mouseOwnsFootLook else { return }
+                guard self.mouseOwnsCameraLook else { return }
                 self.renderer?.lookMouse(deltaX: dx, deltaY: dy)
             }
         }
@@ -268,7 +286,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     @objc private func applicationReturned() {
         guard !gameStopped else{return}
         NativeGameplayIdleTimer.shared.setActive(idleOwner,true)
-        applicationActive = true;if networkStarted {network.setApplicationActive(true)}; frameClock.reset();renderer?.resetDisplayClock(); resetControls()
+        applicationActive = true;if networkStarted {network.setApplicationActive(true)}; frameClock.reset();renderer?.resetDisplayClock(); resetControls();updateControllerPresentation()
     }
     private var trafficVehicleEntry=NativeTrafficVehicleEntry()
     private func cancelTrafficApproach() {
@@ -288,6 +306,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         run = false; gasPressed = false; brakePressed = false; handbrakePressed = false
         autoReloadWeapon=nil
         hornPressed = false; bunnyHopPressed=false; nozzleUpPressed = false; nozzleDownPressed = false; firePressed = false
+        touchDriveBySide = nil
+        renderer?.cancelDriverDriveBy()
         lastVehicleButton = false; lastJobsButton = false; lastGearButton = false; lastLightsButton = false
         lastJumpButton = false; lastAttackButton = false; lastWeaponButton = false; lastReloadButton = false
         lastCrouchButton = false; lastGamepadAim = false; lastCameraButton = false
@@ -329,19 +349,27 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         // Keyboard input belongs to the game. Forwarding a handled key can
         // invoke the presenting connection/menu controller behind this screen.
     }
+    private var bindingMode: NativeGameBindings.Mode {
+        if currentVehicle != nil { return .vehicle(renderer?.vehicleKind ?? "car") }
+        if renderer?.isClimbing == true { return .climb }
+        if renderer?.swimming == true { return .swim }
+        if renderer?.isChuting == true { return .parachute }
+        if renderer?.wearingJetpack == true { return .jetpack }
+        return .foot
+    }
     private var bindingContext:NativeGameBindings.Context {
-        var mode:NativeGameBindings.Mode = .foot
-        if currentVehicle != nil {mode = .vehicle(renderer?.vehicleKind ?? "car")}
-        else if renderer?.isClimbing == true {mode = .climb}
-        else if renderer?.swimming == true {mode = .swim}
-        else if renderer?.isChuting == true {mode = .parachute}
-        else if renderer?.wearingJetpack == true {mode = .jetpack}
+        let mode = bindingMode
         let canGuard=usingMelee && renderer?.canNativeFootMeleeTarget == true && network.health>0 && !network.passive
         let keyboardAim=heldKeys.contains { [NativeGameBindings.Key.delete.rawValue,NativeGameBindings.Key.caps.rawValue].contains(Int($0.rawValue)) }
-        return .init(mode:mode,landingGear:renderer?.hasLandingGear == true,nozzle:renderer?.hasJetNozzle == true,
-                     melee:canGuard,guarding:canGuard && (touchMeleeGuard || keyboardAim || lastGamepadAim),
-                     working:currentVehicle != nil && renderer?.hasVehicleWorkingControls == true,
-                     workingIsTow:renderer?.vehicleWorkingIsTow == true,hasCoupling:currentVehicle != nil && renderer?.canUnhitchVehicle == true)
+        let passenger = renderer?.isPassenger == true
+        let driver = currentVehicle != nil && !passenger
+        return .init(mode:mode,landingGear:driver && renderer?.hasLandingGear == true,nozzle:driver && renderer?.hasJetNozzle == true,
+                     melee:canGuard,gun:usingPistol,guarding:canGuard && (touchMeleeGuard || keyboardAim || lastGamepadAim),
+                     meleeBlock:mode == .foot && renderer?.canNativeFootMeleeGuard == true,
+                     working:driver && renderer?.hasVehicleWorkingControls == true,
+                     workingIsTow:driver && renderer?.vehicleWorkingIsTow == true,
+                     hasCoupling:driver && renderer?.canUnhitchVehicle == true,passenger:passenger,
+                     passengerEntry:mode == .foot && network.legacy != nil,driverDriveBy:canUseDriverDriveBy)
     }
     private func performBinding(_ action:NativeGameBindings.Action) {
         if action == .pause {if canNavigateMenus {openPause()};return}
@@ -350,6 +378,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         case .jump:jump()
         case .crouch,.dive:toggleCrouch()
         case .enter:toggleVehicle()
+        case .enterPassenger:enterAsPassenger()
         case .meleeAlternate:
             if renderer?.requestFootMeleeAttack(alternate:true) == true {legacyMeleeAlternateUntil=ProcessInfo.processInfo.systemUptime+0.12}
             else {status.text="SPECIAL MELEE ATTACK IS NOT AVAILABLE FOR THIS PROFILE"}
@@ -362,7 +391,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         case .map:openMap()
         case .animations:openAnimations()
         case .camera:cycleCameraPreference()
-        case .lights:renderer?.vehicleLights.toggle()
+        case .lights:if bindingContext.controlsVehicle {renderer?.vehicleLights.toggle()}
         case .gear:toggleGear()
         case .unhitch:renderer?.releaseVehicleCoupling()
         case .radioPrevious:
@@ -414,13 +443,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
          networkServer: ServerAddress? = nil, networkSession: URLSession = .shared,
          flavor: NativeMultiplayerClient.Flavor = .selfHost, legacy:NativeLegacyWorldConnection?=nil,
          installedWorld: InstalledWorld? = nil, selectDiscOnOpen: Bool = false, updateCharactersFromDisc: Bool = false,
-         updateEngineSoundsFromDisc: Bool = false, finishStagedUpdate: Bool = false,
+         updateEngineSoundsFromDisc: Bool = false, updateWeatherFromDisc: Bool = false, finishStagedUpdate: Bool = false,
          finishStagedRoomUpdate: Bool = false) {
         self.installedWorld = installedWorld
         self.finishStagedUpdate = finishStagedUpdate && installedWorld == .offline
         self.finishStagedRoomUpdate = finishStagedRoomUpdate && installedWorld == .offline
         self.updateEngineSoundsFromDisc = updateEngineSoundsFromDisc && installedWorld == .offline
-        self.selectDiscOnOpen = (selectDiscOnOpen || updateCharactersFromDisc || updateEngineSoundsFromDisc) && installedWorld == .offline
+        self.updateWeatherFromDisc = updateWeatherFromDisc && installedWorld == .offline
+        self.selectDiscOnOpen = (selectDiscOnOpen || updateCharactersFromDisc || updateEngineSoundsFromDisc || updateWeatherFromDisc) && installedWorld == .offline
         self.updateCharactersFromDisc = updateCharactersFromDisc && installedWorld == .offline
         self.server = server
         self.appSettings = settings
@@ -428,6 +458,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         self.gameplay = NativeGameplayClient(server: networkServer ?? server, session: networkSession)
         self.radio = installedWorld == nil ? NativeVehicleRadio(server:server) : NativeVehicleRadio(server:server,local:.forInstalledGameplay(),installedPacksOnly:true)
         let original:Bool = {if case .originalWorld=flavor{return true};return false}()
+        self.hostedScenery = installedWorld != .offline && legacy == nil && !original
+            ? NativeServerScenery.Loader(server: networkServer ?? server, configuration: networkSession.configuration)
+            : nil
         let actionTime = NativeGameplayElapsedClock()
         self.offlineActionTime = actionTime
         if installedWorld == .offline {
@@ -508,9 +541,33 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             guard let self,let renderer=self.renderer else {return}
             self.audio.footstep(kind,material:renderer.groundMaterial,surface:renderer.groundSurface,wading:renderer.isWading)
         }
-        renderer?.onSplash = { [weak self] in self?.audio.land(water:true) }
+        renderer?.onSplash = { [weak self] in
+            guard let self, self.renderer?.playsOriginalDiveSound != true else { return }
+            self.audio.land(water: true)
+        }
         renderer?.onVehicleExplosion = { [weak self] _ in self?.audio.explosion(weapon:51) }
-        renderer?.onVehicleMove = { [weak self] id,state in self?.network.sendVehicleMove(id,state:state) }
+        renderer?.canSimulateUnoccupiedVehicle = { [weak self] id in
+            guard let self else{return false}
+            return self.installedWorld == .offline || self.network.canSimulateUnoccupiedVehicle(id)
+        }
+        renderer?.onVehicleMove = { [weak self] id, state in
+            guard let self else { return }
+            if self.installedWorld == .offline {
+                guard let moved = self.renderer?.installedParkedState(for: id),
+                      let index = self.offlineVehicles.firstIndex(where: { $0.id == id }) else { return }
+                self.offlineVehicles[index] = moved
+                if id.hasPrefix("zgta-original-parked/") { self.relocatedOfflineVehicles[id] = moved }
+            } else {
+                if self.network.legacy is NativeSAMPWorldConnection {
+                    guard let exact=self.renderer?.unoccupiedVehicleState(id)else{return}
+                    self.network.sendVehicleMove(id,state:exact)
+                }else{self.network.sendVehicleMove(id, state: state)}
+            }
+        }
+        renderer?.onInstalledTrafficDisplaced = { [weak self] vehicle in
+            guard let self, self.installedWorld == .offline else { return }
+            self.offlineVehicles.append(vehicle)
+        }
         renderer?.onContactAudio = { [weak self] collisions,body in self?.audio.vehicleContacts(collisions,body:body) }
         renderer?.onLocalImpact = { [weak self] value in self?.network.reportImpactDamage(value) }
         renderer?.onLocalHealth = { [weak self] value in self?.network.reportLocalHealth(value) }
@@ -557,6 +614,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         network.onOriginalGuns = { [weak self] rows,back in _ = self?.weapons.applyOriginalGuns(rows,back:back) }
         network.onOriginalCommand = { [weak self] in self?.renderer?.receiveTrafficCrews($0) }
         network.onAuthenticationRequired = { [weak self] in self?.status.text="SIGN IN TO THE ORIGINAL SERVER AGAIN TO CONTINUE" }
+        (network.legacy as? NativeSAMPWorldConnection)?.onRequestedVehicleExit = { [weak self] release in
+            self?.renderer?.requestServerVehicleExit(release) ?? false
+        }
+        (network.legacy as? NativeSAMPWorldConnection)?.supportedObjectRoot = { [weak self] id in
+            self?.renderer?.legacySupportedObjectRoot(id)
+        }
         network.onLegacyEvent = { [weak self] in self?.receiveLegacyEvent($0) }
         network.onOriginalVehicleHit = { [weak self] in _ = self?.renderer?.receiveOriginalVehicleHit($0) }
         network.onOriginalHit = { [weak self] in self?.receiveOriginalHit($0) }
@@ -572,27 +635,40 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 guard let self, amount.isFinite, amount > 0, self.network.health > 0 else { return }
                 // The original jetpack task remains equipped on the ground and rejects fall injuries until dropped.
                 if weapon == 54, self.renderer?.wearingJetpack == true { return }
-                let remaining = max(0, Double(self.network.health) - self.offlineDamageRemainder - amount)
-                let next = remaining < 1 ? 0 : Int(remaining.rounded())
-                self.offlineDamageRemainder = next == 0 ? 0 : Double(next) - remaining
-                if next != self.network.health { self.network.reportLocalHealth(next) }
+                let bypassArmour = weapon == 53 || weapon == 54
+                self.applyOfflineVitals(self.currentOfflineVitals.damaging(amount, bypassArmour: bypassArmour))
+                if weapon == 3 { self.audio.meleeHit(weapon: weapon) }
             }
         } else if network.usesOriginalWorldProtocol {
             renderer?.onLocalDamage = { [weak self] damage,weapon in
                 guard let self else{return};_=self.network.applyOriginalDamage(.init(damage:damage,weapon:weapon,quiet:true),context:.init(swimming:self.renderer?.swimming==true))
             }
         }else if network.legacy != nil {
+            network.resolveLegacyBullet = { [weak self] in self?.renderer?.resolveLegacyBullet($0) }
+            network.resolveLegacyVehicleBullet = { [weak self] in self?.renderer?.resolveLegacyVehicleBullet($0) }
+            network.onLegacyVehicleHit = { [weak self] in self?.renderer?.receiveLegacyVehicleHit($0) }
             renderer?.onLocalDamage = { [weak self] damage,weapon in
                 _=self?.network.reportLegacyDamage(damage,weapon:weapon)
             }
             renderer?.onLocalFatal = {[weak self] weapon in _=self?.network.reportLegacyFatal(weapon:weapon)}
         }
-        if let legacy=network.legacy as?NativeSAMPWorldConnection {legacy.weaponDamage = { [weak self] in self?.weapons.damage(for:$0) }}
+        if let legacy=network.legacy as?NativeSAMPWorldConnection {
+            legacy.remoteDriverRoot = { [weak self] in self?.renderer?.legacyRemoteDriverRoot($0) }
+            legacy.weaponDamage = { [weak self] in self?.weapons.damage(for:$0) }
+            legacy.meleeIntensity = { [weak self] weapon,attack,aside in
+                self?.renderer?.legacyMeleeIntensity(weapon:weapon,attack:attack,aside:aside)
+            }
+        }
         network.onProjectiles = { [weak self] rows in self?.renderer?.synchronizeProjectiles(rows) }
         network.onBlast = { [weak self] weapon, position in
-            self?.renderer?.showBlast(weapon:weapon,position:position)
-            let distance = self?.renderer.map { simd_distance($0.position,position) } ?? 0
-            self?.audio.explosion(weapon:weapon,distance:distance)
+            guard let self, self.installedWorld != .offline else { return }
+            self.renderer?.showBlast(weapon:weapon,position:position)
+            let distance = self.renderer.map { simd_distance($0.position,position) } ?? 0
+            self.audio.explosion(weapon:weapon,distance:distance)
+        }
+        renderer?.onInstalledBlast = { [weak self] weapon, position in
+            guard let self, let renderer = self.renderer else { return }
+            self.audio.explosion(weapon: weapon, distance: simd_distance(renderer.position, position))
         }
         network.onWeaponSound = { [weak self] weapon in self?.audio.shot(weapon:weapon) }
         network.onOriginalShot = {[weak self] shot in self?.renderer?.receiveOriginalShot(shot)}
@@ -623,6 +699,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 visible:renderer.hasClearShot) != nil
         }
         network.onConnectionState = { [weak self] state in self?.connectionChanged(state) }
+        network.onHostedScenery = { [weak self] revision in self?.updateHostedScenery(revision) }
         network.onStatus = { [weak self] text in
             guard let self else { return }
             if self.installedWorld == .multiplayer, self.installedWorldReady,
@@ -691,8 +768,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 self.status.text = "VEHICLE ACCESS DENIED"
                 return
             }
+            let placed = self.network.serverPlacingLegacyDriver
+            if placed, self.renderer?.finishServerSeatPlacement(vehicle: id, seat: 0) == true { return }
             guard self.admitInstalledSeat(vehicle, seat: 0) else { return }
-            self.enterAsDriver(vehicle)
+            if placed, self.currentVehicle != nil { self.renderer?.revokeVehicleForServerPlacement() }
+            self.enterAsDriver(vehicle, serverPlacement: placed)
         }
         network.onPassengerEnter = { [weak self] id,seat,accepted in
             guard let self,let renderer=self.renderer else{return}
@@ -703,6 +783,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 }
                 self.status.text="PASSENGER SEAT UNAVAILABLE";return
             }
+            if self.network.serverPlacedLegacyPassenger,
+               renderer.finishServerSeatPlacement(vehicle: id, seat: seat) { return }
             guard let vehicle = self.network.vehicles[id], self.admitInstalledSeat(vehicle, seat: seat) else { return }
             if self.network.legacy != nil, self.currentVehicle != nil {
                 renderer.revokeVehicleForServerPlacement()
@@ -712,8 +794,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 self.gameHUD.updateVehicle(name: nil, speed: 0)
                 self.radio.stop()
             }
-            guard renderer.enterPassenger(vehicle, seat: seat, kind: self.vehicleModelType(vehicle)) else {
-                self.network.sendPassengerExit(renderer.position, heading: renderer.direction)
+            guard renderer.enterPassenger(vehicle, seat: seat, kind: self.vehicleModelType(vehicle), serverPlacement: self.network.serverPlacedLegacyPassenger) else {
+                self.network.sendPassengerExit(renderer.position, heading: renderer.direction, notifyLegacyExit: false)
                 self.status.text = "PASSENGER RESOURCES ARE NOT READY"
                 return
             }
@@ -726,27 +808,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             self.updateRadioControl()
         }
         network.onTeleport = { [weak self] point, heading in
-            guard let self else{return}
-            if self.network.positionAcknowledgements {
-                // The server has already revoked occupancy. An ordinary Exit
-                // would emit stale reports and choose a different foot offset.
-                self.renderer?.revokeVehicleForServerPlacement()
-                self.currentVehicle=nil;self.setDrivingControls(false)
-                self.vehicleButton.setTitle("ENTER CAR",for:.normal)
-                self.gameHUD.updateVehicle(name:nil,speed:0);self.radio.stop()
-                self.previousAudioPosition=nil
-            }else if self.renderer?.isPassenger==true {
-                self.network.sendPassengerExit(point,heading:heading ?? self.renderer?.direction ?? 0)
-                self.renderer?.revokePassenger(at:point);self.currentVehicle=nil;self.setDrivingControls(false)
-                self.vehicleButton.setTitle("ENTER CAR",for:.normal);self.gameHUD.updateVehicle(name:nil,speed:0);self.radio.stop()
-            }
-            self.resetControls()
-            self.audio.cancelReload()
-            if self.installedWorld == .multiplayer, let legacy = self.network.legacy as? NativeSAMPWorldConnection {
-                self.placeLegacyServerPlayer(at: point, heading: heading, client: legacy.client)
-            } else {
-                _ = self.placeServerPlayer(at: point, heading: heading)
-            }
+            self?.receiveNetworkPosition(point, heading: heading, ground: false)
+        }
+        network.onGroundTeleport = { [weak self] point, heading in
+            self?.receiveNetworkPosition(point, heading: heading, ground: true)
         }
         network.onEnvironment = { [weak self] weather, shift, hold in
             guard let self else{return}
@@ -823,9 +888,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
               let device = renderer.view.device else { return }
         let operation = NativeISOExtraction.Cancellation()
         let store = NativeResourceStore.shared
+        let usePersonalResources = installedWorld == .offline
         let updateSounds = updateEngineSoundsFromDisc
         let updateCharacters = updateCharactersFromDisc
-        let installsFullWorld = !updateCharacters && !updateSounds
+        let updateWeather = updateWeatherFromDisc
+        let installsFullWorld = !updateCharacters && !updateSounds && !updateWeather
         let finishingRooms = url == nil && finishStagedRoomUpdate
         let finishingUpdate = url == nil && (finishStagedUpdate || finishingRooms)
         installation = operation
@@ -846,7 +913,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             showInstalledArtwork()
             var identifiedISO: NativeRawResourceStore.IdentifiedISO?
             let result = Result { () throws -> (NativeInstalledWorldSection, NativeInstalledWalkAvatar, String?) in
-                let region: NativeISORegionInstallation.Region
+                var region: NativeISORegionInstallation.Region
                 let actor: NativeISOAvatarInstallation.Avatar
                 var warning: String?
                 let progress: (String) -> Void = { [weak self] text in
@@ -869,6 +936,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                             cancellation: operation, progress: progress)
                         try NativeISOGeographicSection.updateInstalledCombat(from: url, store: store,
                             cancellation: operation, progress: progress)
+                        do {
+                            warning = try NativeISOGeographicSection.updateInstalledRetailStock(from: url, store: store,
+                                cancellation: operation, progress: progress)
+                        } catch NativeISOExtraction.Failure.cancelled {
+                            throw NativeISOExtraction.Failure.cancelled
+                        } catch {
+                            warning = "Some original multiplayer objects could not be installed. " + error.localizedDescription
+                        }
                     }
                     let installed: NativeISORegionInstallation.Region?
                     if finishingRooms {
@@ -887,6 +962,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     }
                     region = installed
                     actor = try NativeISOAvatarInstallation.restore(receipt)
+                }
+                if let url,updateWeather {
+                    guard let base=region.originalWeather else {throw NativeISOExtraction.Failure.invalid("Install the original world weather before updating it.")}
+                    region.originalWeather=try NativeISOGeographicSection.updateInstalledWeather(from:url,base:base,in:store.root,cancellation:operation,progress:progress)
+                } else {
+                    region.originalWeather=NativeISOGeographicSection.updatedWeather(for:region.originalWeather,in:store.root) ?? region.originalWeather
                 }
                 guard !operation.isCancelled else { throw NativeISOExtraction.Failure.cancelled }
                 typealias Installation = NativeISORegionInstallation
@@ -915,10 +996,23 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     sounds = NativeISOGeographicSection.updatedEngineSounds(for:region.installedVehicleSFX,in:store.root)
                 }
                 progress("Preparing nearby scenery and character models…")
+                var personalResources = NativePersonalModLibrary.OfflineResources.empty
+                if usePersonalResources {
+                    do {
+                        let library = NativePersonalModLibrary(root: NativeResourceProfile.current.root(.personalMods))
+                        personalResources = try library.offlineResources()
+                    } catch {
+                        let issue = "Could not read the offline mod profile. Using installed scenery."
+                        warning = [warning, issue].compactMap { $0 }.joined(separator: "\n")
+                    }
+                }
                 let section = try NativeInstalledWorldSection(region: region, device: device, streaming: true,
-                    interiors: interiors, updatedEngineSounds: sounds, deferExteriorUpload: true, cancellation: operation)
+                    interiors: interiors, updatedEngineSounds: sounds, deferExteriorUpload: true,
+                    personalResources: personalResources, cancellation: operation)
                 try operation.check()
-                let avatar = try NativeInstalledWalkAvatar(source: actor, device: device, cancellation: operation)
+                let animations = try personalResources.animationLibrary(over: actor.library, cancellation: operation)
+                let avatar = try NativeInstalledWalkAvatar(source: actor.withAnimationLibrary(animations), device: device,
+                                                          personalResources: personalResources, cancellation: operation)
                 return (section, avatar, warning)
             }
             DispatchQueue.main.async { [weak self, identifiedISO] in
@@ -941,7 +1035,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                         }
                         self.applyOriginalGameplayMedia(section)
                         let originalFirearms = section.installedFirearms.compactMap { id, variants in
-                            renderer.hasInstalledFirearmAnimation(id) ? variants.first { $0.skill == 1 } : nil
+                            let installedDetonator = id == 40 && self.installedWorld == .offline && section.heldWeapons[id] != nil
+                            return renderer.hasInstalledFirearmAnimation(id) || installedDetonator ? variants.first { $0.skill == 1 } : nil
                         }
                         self.weapons.useInstalledPresentation(originalFirearms.map(self.installedFirearmPresentation))
                         if self.network.legacy != nil {
@@ -954,8 +1049,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                                       capacity:0,interval:0,animation:weapon.definition.combo.group,fireKind:"MELEE")
                             })
                             var definitions: [NativeOriginalWorldArsenal.Definition] = originalFirearms.map { row in
-                                .init(id:row.id,slot:row.slot,capacity:row.capacity,kind:"INSTANT_HIT",
-                                      wait:0,reload:renderer.installedReloadDuration(row.id) ?? row.interval)
+                                .init(id:row.id,slot:row.slot,capacity:row.capacity,kind:row.fireKind,
+                                      wait:0,reload:row.fireKind == "AREA_EFFECT" ? row.originalReloadDelay
+                                          : (renderer.installedReloadDuration(row.id) ?? row.interval))
                             }
                             definitions += melee.map { .init(id:$0.id,slot:$0.slot,capacity:0,kind:"MELEE",wait:0,reload:0) }
                             if renderer.hasInstalledMeleeAnimation(0) {
@@ -1007,8 +1103,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                                 .init(id: $0.id, slot: $0.slot, capacity: 0, kind: "MELEE", wait: 0, reload: 0)
                             }
                             self.weapons.configureOfflineArsenal(originalFirearms.map { row in
-                                .init(id: row.id, slot: row.slot, capacity: row.capacity, kind: "INSTANT_HIT",
-                                      wait: 0, reload: renderer.installedReloadDuration(row.id) ?? row.interval)
+                                .init(id: row.id, slot: row.slot, capacity: row.capacity, kind: row.fireKind,
+                                      wait: 0, reload: row.fireKind == "AREA_EFFECT" ? row.originalReloadDelay
+                                          : (renderer.installedReloadDuration(row.id) ?? row.interval))
                             } + meleeInventory)
                             if let inventory = saved?.inventory {
                                 self.weapons.restoreOfflineRounds(inventory.weapons.map { ($0.id, $0.clip, $0.reserve) },
@@ -1065,6 +1162,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
            let previous = offlineParkingFocus, simd_distance_squared(previous, focus) < 32 * 32 { return }
         offlineParkingFocus = focus
         offlineParkingVehicleGeneration = renderer.installedVehicleGeneration
+        let displacedPrefix = NativeInstalledTrafficPopulation.displacedVehiclePrefix
+        offlineVehicles.removeAll { vehicle in
+            guard vehicle.id.hasPrefix(displacedPrefix), vehicle.id != currentVehicle?.id else { return false }
+            let point = renderer.installedParkedState(for: vehicle.id)?.position ?? vehicle.position
+            guard simd_distance_squared(point, focus) > 140 * 140 else { return false }
+            renderer.removeVehicle(id: vehicle.id)
+            return true
+        }
         let generated = "zgta-original-parked/"
         var vehicles = offlineVehicles.filter { !$0.id.hasPrefix(generated) }
         vehicles += renderer.installedParkedVehicles(near: focus).filter {
@@ -1080,14 +1185,38 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         renderer.remoteVehicles = registeredCars
     }
 
-    private func placeLegacyServerPlayer(at point: SIMD3<Float>, heading: Float?, client: NativeSAMPClient) {
+    private func receiveNetworkPosition(_ point: SIMD3<Float>, heading: Float?, ground: Bool) {
+        let legacySeat = network.legacy is NativeSAMPWorldConnection && currentVehicle != nil
+        if network.positionAcknowledgements || legacySeat {
+            // The server has already revoked occupancy. An ordinary Exit
+            // would emit stale reports and choose a different foot offset.
+            renderer?.revokeVehicleForServerPlacement()
+            currentVehicle=nil;setDrivingControls(false)
+            vehicleButton.setTitle("ENTER CAR",for:.normal)
+            gameHUD.updateVehicle(name:nil,speed:0);radio.stop()
+            previousAudioPosition=nil
+        }else if renderer?.isPassenger==true {
+            network.sendPassengerExit(point,heading:heading ?? renderer?.direction ?? 0,notifyLegacyExit:false)
+            renderer?.revokePassenger(at:point);currentVehicle=nil;setDrivingControls(false)
+            vehicleButton.setTitle("ENTER CAR",for:.normal);gameHUD.updateVehicle(name:nil,speed:0);radio.stop()
+        }
+        resetControls()
+        audio.cancelReload()
+        if installedWorld == .multiplayer, let legacy = network.legacy as? NativeSAMPWorldConnection {
+            placeLegacyServerPlayer(at: point, heading: heading, client: legacy.client, ground: ground)
+        } else {
+            _ = placeServerPlayer(at: point, heading: heading, ground: ground)
+        }
+    }
+
+    private func placeLegacyServerPlayer(at point: SIMD3<Float>, heading: Float?, client: NativeSAMPClient, ground: Bool = false) {
         guard let renderer else { return }
         let area = renderer.networkInterior ?? 0
         pendingLegacySpawn = nil
         if client.state == .selecting || client.state == .spawning {
             // SetPlayerPos during class selection stages the preview, before admission.
             do {
-                try renderer.placeInstalledNetworkPlayer(at: point, heading: heading, interior: area)
+                try renderer.placeInstalledNetworkPlayer(at: point, heading: heading, interior: area, ground: ground)
                 legacyClassScenery = .placed
             } catch {
                 legacyClassScenery = .unavailable
@@ -1104,16 +1233,16 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             // Stock servers can change the interior in OnPlayerSpawn after sending
             // the class spawn point. Keep the requested position until then.
             let id = UUID()
-            pendingLegacySpawn = (id, point, heading)
+            pendingLegacySpawn = (id, point, heading, ground)
             worldLoading.show(title: "JOINING MULTIPLAYER", detail: "Waiting for the server’s spawn interior…")
             DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
                 guard let self, !self.gameStopped, self.pendingLegacySpawn?.id == id else { return }
                 self.pendingLegacySpawn = nil
-                _ = self.placeServerPlayer(at: point, heading: heading)
+                _ = self.placeServerPlayer(at: point, heading: heading, ground: ground)
             }
             return
         }
-        _ = placeServerPlayer(at: point, heading: heading)
+        _ = placeServerPlayer(at: point, heading: heading, ground: ground)
     }
 
     private func placeServerPlayer(at point: SIMD3<Float>, heading: Float?, ground: Bool = false) -> Bool {
@@ -1258,10 +1387,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     }
 
     private func saveOfflinePosition() {
-        guard installedWorld == .offline, installedWorldReady, offlineSaveState == .ready, let renderer else { return }
+        guard installedWorld == .offline, installedWorldReady, offlineSaveState == .ready,
+              !offlineDeathRecovery.arrestPending, let renderer else { return }
         let grounded = !renderer.driving && renderer.installedWalkGrounded ? renderer.installedWalkResume : nil
         let rounds = weapons.offlineRounds.map { NativeInstalledWalkResume.Inventory.Rounds(id: $0.id, clip: $0.clip, reserve: $0.reserve) }
-        let vitals = NativeInstalledWalkResume.Vitals(health: network.health, armour: network.armour, damageRemainder: offlineDamageRemainder)
+        let vitals = currentOfflineVitals
         guard let saved = NativeInstalledWalkResume.checkpoint(grounded: grounded, previous: lastWrittenPosition,
                     rounds: rounds, selected: weapons.selected, pickups: renderer.installedPickupCooldowns, vitals: vitals,
                     worldClockMilliseconds: renderer.offlineClockMilliseconds),
@@ -1270,8 +1400,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         catch { status.text = "Could not save offline progress. " + error.localizedDescription }
     }
 
+    private var currentOfflineVitals: NativeInstalledWalkResume.Vitals {
+        .init(health: network.health, armour: network.armour, damageRemainder: offlineDamageRemainder,
+              armourDamageRemainder: offlineArmourDamageRemainder)
+    }
+
     private func applyOfflineVitals(_ vitals: NativeInstalledWalkResume.Vitals) {
         offlineDamageRemainder = vitals.damageRemainder
+        offlineArmourDamageRemainder = vitals.armourDamageRemainder
         network.syncVitals(from: ["health": NSNumber(value: vitals.health), "armour": NSNumber(value: vitals.armour)])
     }
 
@@ -1283,8 +1419,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
 
     private func collectOfflineGoodie(_ kind: NativeOriginalZoneInitialization.Goodie) -> Bool {
         guard installedWorld == .offline, installedWorldReady, acceptsHeldInput else { return false }
-        let current = NativeInstalledWalkResume.Vitals(health: network.health, armour: network.armour,
-                                                       damageRemainder: offlineDamageRemainder)
+        let current = currentOfflineVitals
         let restored = kind == .health ? current.restoringHealth() : current.restoringArmour()
         guard let restored else { return false }
         applyOfflineVitals(restored)
@@ -1310,6 +1445,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         gameHUD.radar.showWorldMarkers = snapshot.radarWorldMarkers
         audio.applySettings(snapshot)
         radio.applySettings(snapshot)
+        updateControllerPresentation()
     }
 
     private func cycleCameraPreference() {
@@ -1331,6 +1467,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             lastNetwork=0;lastGameplay=0;gameplay.refresh()
             return
         }
+        hostedScenery?.cancel()
+        renderer?.clearHostedScenery()
         installedServerPlaced = false
         pendingLegacySpawn = nil
         legacyClassScenery = .waiting
@@ -1355,6 +1493,23 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         }
     }
 
+    private func updateHostedScenery(_ revision: String?) {
+        guard let hostedScenery, let renderer else { return }
+        guard let revision else {
+            hostedScenery.cancel()
+            renderer.clearHostedScenery()
+            return
+        }
+        hostedScenery.load(revision) { [weak self, weak renderer] result in
+            guard let self, let renderer, !self.gameStopped else { return }
+            do { try renderer.installHostedScenery(result.get()) }
+            catch {
+                renderer.clearHostedScenery()
+                self.status.text = "SERVER SCENERY UNAVAILABLE"
+            }
+        }
+    }
+
     private func vehicleRemoved(_ id:String) {
         guard renderer?.removeVehicle(id:id) == true else{return}
         currentVehicle=nil
@@ -1372,6 +1527,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         saveOfflinePosition()
         renderer?.endInstalledGameplay()
         gameStopped=true;NativeGameplayIdleTimer.shared.release(idleOwner)
+        hostedScenery?.cancel()
+        renderer?.clearHostedScenery()
         legacyClassSkin=nil;renderer?.cancelActorSelection()
         legacyArtwork?.cancel();legacyArtwork=nil;renderer?.clearLegacyWorld()
         gameplay.setConnectionReady(false)
@@ -1384,18 +1541,27 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     }
 
     private func installHUD() {
+        gameplayTouchControls.translatesAutoresizingMaskIntoConstraints=false
+        gameplayTouchControls.accessibilityIdentifier="gameplay.touchControls"
+        view.addSubview(gameplayTouchControls)
+        NSLayoutConstraint.activate([
+            gameplayTouchControls.leadingAnchor.constraint(equalTo:view.leadingAnchor),
+            gameplayTouchControls.trailingAnchor.constraint(equalTo:view.trailingAnchor),
+            gameplayTouchControls.topAnchor.constraint(equalTo:view.topAnchor),
+            gameplayTouchControls.bottomAnchor.constraint(equalTo:view.bottomAnchor)
+        ])
         let menu = button("MENU", action: #selector(openPause))
         menu.accessibilityIdentifier = "gameplay.menu"
         styleControl(menu, icon: "Touch_pause", fallback: "pause.fill", accessibility: "Open game menu")
-        view.addSubview(menu)
+        gameplayTouchControls.addSubview(menu)
         let missions = button("JOBS / GARAGE", action: #selector(openGameplay))
         styleControl(missions, icon: nil, fallback: "briefcase.fill", accessibility: "Jobs and garage")
         missions.isHidden = installedWorld == .offline
-        view.addSubview(missions)
+        gameplayTouchControls.addSubview(missions)
         let chat = button("CHAT", action: #selector(openChat))
         styleControl(chat, icon: nil, fallback: "bubble.left.and.bubble.right.fill", accessibility: "Open multiplayer chat")
         chat.isHidden = installedWorld == .offline
-        view.addSubview(chat)
+        gameplayTouchControls.addSubview(chat)
         status.text = "LOADING LOCAL CITY"
         status.textColor = .white
         status.font = .systemFont(ofSize: 12, weight: .bold, width: .condensed)
@@ -1428,7 +1594,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         mapButton.translatesAutoresizingMaskIntoConstraints = false
         mapButton.accessibilityLabel = "Open city map"
         mapButton.addTarget(self, action: #selector(openMap), for: .touchUpInside)
-        view.addSubview(mapButton)
+        gameplayTouchControls.addSubview(mapButton)
         stick.accessibilityIdentifier = "gameplay.move"
         stick.accessibilityLabel = "Move"
         stick.isAccessibilityElement = true
@@ -1437,23 +1603,27 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         gasButton.accessibilityIdentifier = "gameplay.gas"
         brakeButton.accessibilityIdentifier = "gameplay.brake"
         stick.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stick)
+        gameplayTouchControls.addSubview(stick)
         let look = lookStick
+        look.onDrag = { [weak self] travel in
+            guard let self,!self.gameplayTouchControls.isHidden,self.gameplayTouchControls.isUserInteractionEnabled, self.usesFootLookDrag(in: self.bindingMode) else { return }
+            self.renderer?.dragFootLook(travel, viewportHeight: self.view.bounds.height)
+        }
         stick.accessibilityLabel = "Movement stick"; look.accessibilityLabel = "Camera look stick"
         look.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(look)
+        gameplayTouchControls.addSubview(look)
         runButton.setTitle("RUN", for: .normal)
         runButton.addTarget(self, action: #selector(toggleRun), for: .touchUpInside)
         styleControl(runButton, icon: nil, fallback: "figure.run", accessibility: "Toggle sprint")
         runButton.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(runButton)
+        gameplayTouchControls.addSubview(runButton)
         jumpButton.setTitle("JUMP", for: .normal)
         jumpButton.translatesAutoresizingMaskIntoConstraints = false
         jumpButton.addTarget(self, action: #selector(jump), for: .touchDown)
         jumpButton.addTarget(self, action: #selector(pressHandbrake), for: .touchDown)
         jumpButton.addTarget(self, action: #selector(releaseHandbrake), for: [.touchUpInside,.touchUpOutside,.touchCancel])
         styleControl(jumpButton, icon: "Touch_jump", fallback: "figure.run", accessibility: "Jump")
-        view.addSubview(jumpButton)
+        gameplayTouchControls.addSubview(jumpButton)
         gasButton.setTitle("GAS", for: .normal)
         gasButton.translatesAutoresizingMaskIntoConstraints = false
         styleControl(gasButton, icon: "Touch_gas", fallback: "pedal.accelerator.fill",
@@ -1462,7 +1632,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         gasButton.addTarget(self, action: #selector(releaseGas),
                             for: [.touchUpInside, .touchUpOutside, .touchCancel])
         gasButton.isHidden = true
-        view.addSubview(gasButton)
+        gameplayTouchControls.addSubview(gasButton)
         brakeButton.setTitle("BRAKE", for: .normal)
         brakeButton.translatesAutoresizingMaskIntoConstraints = false
         styleControl(brakeButton, icon: nil, fallback: "minus.circle.fill",
@@ -1471,7 +1641,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         brakeButton.addTarget(self, action: #selector(releaseBrake),
                               for: [.touchUpInside, .touchUpOutside, .touchCancel])
         brakeButton.isHidden = true
-        view.addSubview(brakeButton)
+        gameplayTouchControls.addSubview(brakeButton)
         handbrakeButton.translatesAutoresizingMaskIntoConstraints = false
         styleControl(handbrakeButton, icon: nil, fallback: "p.circle.fill",
                      accessibility: "Hold handbrake")
@@ -1479,23 +1649,24 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         handbrakeButton.addTarget(self, action: #selector(releaseHandbrake),
                                  for: [.touchUpInside, .touchUpOutside, .touchCancel])
         handbrakeButton.isHidden = true
-        view.addSubview(handbrakeButton)
+        gameplayTouchControls.addSubview(handbrakeButton)
         attackButton.setTitle("HIT", for: .normal)
         attackButton.setTitleColor(.white, for: .normal)
         attackButton.titleLabel?.font = .systemFont(ofSize: 18, weight: .black, width: .condensed)
         styleControl(attackButton, icon: nil, fallback: "hand.raised.fingers.spread.fill", accessibility: "Hit")
         attackButton.translatesAutoresizingMaskIntoConstraints = false
         attackButton.addTarget(self, action: #selector(pressFire), for: .touchDown)
-        attackButton.addTarget(self, action: #selector(releaseFire), for: [.touchUpInside, .touchUpOutside, .touchCancel])
-        view.addSubview(attackButton)
+        attackButton.addTarget(self, action: #selector(releaseFire), for: [.touchUpInside, .touchUpOutside])
+        attackButton.addTarget(self, action: #selector(cancelFirePress), for: .touchCancel)
+        gameplayTouchControls.addSubview(attackButton)
         aimButton.translatesAutoresizingMaskIntoConstraints = false
         styleControl(aimButton, icon: nil, fallback: "viewfinder", accessibility: "Toggle aim")
         aimButton.addTarget(self, action: #selector(toggleAim), for: .touchUpInside)
-        view.addSubview(aimButton)
+        gameplayTouchControls.addSubview(aimButton)
         crouchButton.translatesAutoresizingMaskIntoConstraints = false
         styleControl(crouchButton, icon: nil, fallback: "arrow.down.to.line", accessibility: "Toggle crouch")
         crouchButton.addTarget(self, action: #selector(toggleCrouch), for: .touchUpInside)
-        view.addSubview(crouchButton)
+        gameplayTouchControls.addSubview(crouchButton)
         reloadButton.accessibilityIdentifier = "gameplay.reload"
         for (control, title, action) in [(weaponButton, "PISTOL", #selector(toggleWeapon)),
                                          (reloadButton, "RELOAD", #selector(reload))] {
@@ -1509,7 +1680,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             control.addTarget(self, action: action, for: .touchUpInside)
             control.addTarget(self, action: control === weaponButton ? #selector(pressNozzleUp) : #selector(pressNozzleDown), for: .touchDown)
             control.addTarget(self, action: control === weaponButton ? #selector(releaseNozzleUp) : #selector(releaseNozzleDown), for: [.touchUpInside,.touchUpOutside,.touchCancel])
-            view.addSubview(control)
+            gameplayTouchControls.addSubview(control)
         }
         updateWeaponHUD()
         vehicleButton.setTitle("ENTER CAR", for: .normal)
@@ -1520,7 +1691,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         vehicleButton.translatesAutoresizingMaskIntoConstraints = false
         vehicleButton.addTarget(self, action: #selector(toggleVehicle), for: .touchUpInside)
         vehicleButton.isHidden = true
-        view.addSubview(vehicleButton)
+        gameplayTouchControls.addSubview(vehicleButton)
         updateRadioControl()
         radioButton.setTitleColor(.white, for: .normal)
         radioButton.titleLabel?.font = .systemFont(ofSize: 12, weight: .black, width: .condensed)
@@ -1529,14 +1700,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         radioButton.translatesAutoresizingMaskIntoConstraints = false
         radioButton.isHidden = true
         radioButton.addTarget(self, action: #selector(nextRadioStation), for: .touchUpInside)
-        view.addSubview(radioButton)
+        gameplayTouchControls.addSubview(radioButton)
         missionButton.setTitle("OBJECTIVE", for: .normal)
         missionButton.translatesAutoresizingMaskIntoConstraints = false
         styleControl(missionButton, icon: nil, fallback: "hand.point.up.left.fill",
                      accessibility: "Use nearby mission objective")
         missionButton.addTarget(self, action: #selector(performNearbyMissionAction), for: .touchUpInside)
         missionButton.isHidden = true
-        view.addSubview(missionButton)
+        gameplayTouchControls.addSubview(missionButton)
         NSLayoutConstraint.activate([
             menu.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
             menu.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 6),
@@ -1684,10 +1855,17 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         heldKeys.removeAll();firePressed = false;handbrakePressed = false
         let panel = NativePausePanel();panel.driving = currentVehicle != nil
         panel.escapeHandoff=escapeState
-        panel.controlsHint=NativeGameBindings.legend(bindingContext)
+        panel.controlsHint=NativeGameBindings.legend(bindingContext,preset:controllerPreset)
         panel.cameraName = { [weak self] in self?.renderer?.cameraViewName ?? "middle" }
         if installedWorld != .offline { panel.onJobs = { [weak self] in self?.openGameplay() } }
         panel.onCamera = { [weak self] in self?.cycleCameraPreference() }
+        if installedWorld != .offline {panel.onChat = { [weak self] in self?.openChat() }}
+        if nearbyMissionAction != nil {panel.onContextAction = { [weak self] in self?.performNearbyMissionAction() }}
+        if bindingContext.controlsVehicle {
+            panel.onLights = { [weak self] in self?.performBinding(.lights) }
+            if bindingContext.landingGear {panel.onGear = { [weak self] in self?.performBinding(.gear) }}
+            if bindingContext.hasCoupling {panel.onUnhitch = { [weak self] in self?.performBinding(.unhitch) }}
+        }
         panel.onMap = { [weak self] in self?.openMap() }
         panel.onOptions = { [weak self] in self?.openOptions() }
         panel.onAnimations = { [weak self] in self?.openAnimations() }
@@ -1770,7 +1948,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     /// Sample the real current state at an owner boundary, so an already-held
     /// Menu is consumed while the next genuinely new press remains available.
     private func resetControllerMenuInput() {
-        let pad=GCController.controllers().compactMap(\.extendedGamepad).first
+        let pad=NativePhysicalController.active()?.extendedGamepad
         menuControllerPad=pad
         controllerMenuEdge=NativeReleaseEdge(pressed:pad?.buttonMenu.isPressed ?? true)
     }
@@ -1785,7 +1963,21 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let fresh=controllerMenuEdge.update(pressed:pad.buttonMenu.isPressed)
         if fresh,canNavigateMenus {performBinding(.pause)}
     }
-    @objc private func controllerChanged() { resetControls(); status.text = GCController.controllers().isEmpty ? "TOUCH CONTROLS ACTIVE" : "CONTROLLER CONNECTED" }
+    private func updateControllerPresentation() {
+        let next=NativePhysicalController.active(), snapshot=appSettings.snapshot
+        let configuration=(preset:snapshot.controllerPreset,alwaysShow:snapshot.touchControlsAlwaysVisible,deadzone:snapshot.controllerDeadzone)
+        let visible=NativeTouchControlPolicy.visible(physicalController:next != nil,alwaysShow:configuration.alwaysShow)
+        let changed=next !== activeGameController || configuration != controllerConfiguration || gameplayTouchControls.isHidden == visible
+        activeGameController=next;controllerConfiguration=configuration
+        if changed {resetControls()}
+        if gameplayTouchControls.isHidden == visible || gameplayTouchControls.isUserInteractionEnabled != visible {
+            gameplayTouchControls.setGameplayVisible(visible)
+        }
+    }
+    @objc private func controllerChanged() {
+        updateControllerPresentation()
+        status.text=activeGameController == nil ? "TOUCH CONTROLS ACTIVE":"CONTROLLER CONNECTED"
+    }
     @objc private func toggleRun() {
         guard acceptsHeldInput, !jetpackTouchControls, renderer?.wearingJetpack != true else { return }
         run.toggle()
@@ -1795,7 +1987,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     }
     @objc private func jump() {
         guard acceptsHeldInput, renderer?.wearingJetpack != true else { return }
-        guard !(bindingContext.melee && bindingContext.guarding) else{return}
+        guard !bindingContext.jumpBlocksMelee else { return }
         renderer?.jump()
     }
     @objc private func pressGas() { if acceptsHeldInput { gasPressed = true } }
@@ -1902,7 +2094,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     }
 
     private func updateWeaponHUD() {
-        guard currentVehicle == nil else { return }
+        guard currentVehicle == nil else {
+            if canUseDriverDriveBy {
+                gameHUD.updateWeapon(id: weapons.selected, name: weapons.current.name, magazine: magazine, reserve: reserve)
+            }
+            return
+        }
         weaponButton.setTitle(weapons.current.name.uppercased(), for: .normal)
         weaponButton.accessibilityLabel = "Choose weapon. \(weapons.current.name) equipped"
         reloadButton.isHidden = currentVehicle != nil || !usingPistol ||
@@ -1992,6 +2189,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             renderer?.vehicleWorkingControl=0;renderer?.vehicleJetControl=0
         }
         let dead=network.health<=0
+        weaponButton.accessibilityTraits = .button
+        reloadButton.accessibilityTraits = .button
         if renderer?.isPassenger==true {
             weaponButton.isHidden=true;reloadButton.isHidden=true;aimButton.isHidden=true;crouchButton.isHidden=true
             attackButton.isHidden = !dead
@@ -2000,22 +2199,32 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         }
         if driving {
             let bicycle=renderer?.vehicleKind == "bicycle",unhitch=renderer?.canUnhitchVehicle == true
-            weaponButton.isHidden = !working && !nozzle
-            reloadButton.isHidden = !working && !nozzle
+            let driveBy = !dead && canUseDriverDriveBy
+            let firingFromSeat = driveBy && driverDriveBySide != nil
+            weaponButton.isHidden = !working && !nozzle && !driveBy
+            reloadButton.isHidden = !working && !nozzle && !driveBy
             aimButton.isHidden = bicycle
             crouchButton.isHidden = !unhitch && renderer?.hasLandingGear != true
-            attackButton.isHidden = !dead && !bicycle && renderer?.hasVehicleHorn != true
+            attackButton.isHidden = !dead && !bicycle && !firingFromSeat && renderer?.hasVehicleHorn != true
             styleControl(crouchButton,icon:nil,fallback:unhitch ? "link":"airplane.circle",
                          accessibility:unhitch ? "Unhitch vehicle":"Toggle landing gear")
             styleControl(aimButton,icon:nil,fallback:"light.max",accessibility:"Toggle vehicle lights")
-            styleControl(attackButton,icon:nil,fallback:dead ? "arrow.clockwise":bicycle ? "arrow.up.circle.fill":"speaker.wave.2.fill",
-                         accessibility:dead ? "Respawn":bicycle ? "Hold and release bunny hop":"Hold horn")
+            styleControl(attackButton,icon:firingFromSeat ? "Touch_fire" : nil,
+                         fallback:dead ? "arrow.clockwise":bicycle ? "arrow.up.circle.fill":firingFromSeat ? "scope":"speaker.wave.2.fill",
+                         accessibility:dead ? "Respawn":bicycle ? "Hold and release bunny hop":firingFromSeat ? "Hold drive-by fire":"Hold horn")
             if working {
                 styleControl(weaponButton,icon:nil,fallback:"arrow.up",accessibility:tow ? "Hold to raise tow bar":"Hold to raise working part")
                 styleControl(reloadButton,icon:nil,fallback:"arrow.down",accessibility:tow ? "Hold to lower tow bar":"Hold to lower working part")
             } else if nozzle {
                 styleControl(weaponButton,icon:nil,fallback:"arrow.up.right",accessibility:"Hold to rotate jets forward")
                 styleControl(reloadButton,icon:nil,fallback:"arrow.down",accessibility:"Hold to rotate jets downward")
+            } else if driveBy {
+                styleControl(reloadButton,icon:nil,fallback:"arrow.left",accessibility:"Aim drive-by left")
+                styleControl(weaponButton,icon:nil,fallback:"arrow.right",accessibility:"Aim drive-by right")
+                reloadButton.backgroundColor = UIColor.black.withAlphaComponent(touchDriveBySide == .left ? 0.7 : 0.3)
+                weaponButton.backgroundColor = UIColor.black.withAlphaComponent(touchDriveBySide == .right ? 0.7 : 0.3)
+                reloadButton.accessibilityTraits = touchDriveBySide == .left ? [.button, .selected] : .button
+                weaponButton.accessibilityTraits = touchDriveBySide == .right ? [.button, .selected] : .button
             }
             return
         }
@@ -2024,7 +2233,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let detonator = weapons.selected == 40
         let canGuard=renderer?.canNativeFootMeleeTarget == true
         weaponButton.isHidden = chuting
-        reloadButton.isHidden = dead || chuting || !usingPistol || (weapons.selected != 39 && (magazine>=weapons.current.capacity || reserve==0))
+        reloadButton.isHidden = dead || chuting || !usingPistol || !weapons.permitsManualReload || (weapons.selected != 39 && (magazine>=weapons.current.capacity || reserve==0))
         aimButton.isHidden = dead || chuting || (!canGuard && (!usingPistol || renderer?.supportsFootWeaponAim != true))
         crouchButton.isHidden = chuting || jetpackTouchControls
         attackButton.isHidden = !dead && (chuting ? !deploy : !detonator && !weapons.current.supportsAttack)
@@ -2149,7 +2358,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         renderer?.networkInterior = interior
         if let arrival = pendingLegacySpawn, let interior, previous != interior {
             pendingLegacySpawn = nil
-            _ = placeServerPlayer(at: arrival.point, heading: arrival.heading)
+            _ = placeServerPlayer(at: arrival.point, heading: arrival.heading, ground: arrival.ground)
             return
         }
         if let client = (network.legacy as? NativeSAMPWorldConnection)?.client,
@@ -2166,7 +2375,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             : (weapons.definition(for: row.id)?.pellets ?? 1)
         return .init(id: row.id, name: row.name, model: row.model, range: row.range,
                      capacity: row.capacity, interval: row.interval, animation: row.animationGroup,
-                     fireKind: "INSTANT_HIT", damage: row.damage, pellets: pellets, accuracy: row.accuracy)
+                     fireKind: row.fireKind, damage: row.damage, pellets: pellets, accuracy: row.accuracy)
     }
 
     private func applyLegacyWeaponSkills(_ levels: [UInt16]) {
@@ -2247,8 +2456,17 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 if let object=try NativeSAMPObjects.decode(rpc){try renderer?.receiveLegacyObject(object)}
                 else if let ui=try NativeSAMPServerUI.decode(rpc){applyLegacyUI(ui)}
             }catch{status.text="INVALID SERVER WORLD OR MENU MESSAGE"}
+        case "sampLocalTasksCleared":
+            renderer?.clearLegacyActorTasks()
         case "exitForced":
-            if currentVehicle != nil{completeVehicleExit()}
+            if currentVehicle != nil {
+                renderer?.releaseServerVehicle(useStandingPose: event["useStandingPose"] as? Bool == true)
+                currentVehicle = nil
+                vehicleButton.setTitle("ENTER CAR", for: .normal)
+                gameHUD.updateVehicle(name: nil, speed: 0)
+                setDrivingControls(false)
+                radio.stop()
+            }
         default:break
         }
     }
@@ -2434,6 +2652,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     }
 
     @objc private func toggleWeapon() {
+        guard !offlineDeathRecovery.arrestPending else { return }
+        if canUseDriverDriveBy { toggleTouchDriveBy(.right); return }
         if weapons.usesClientOwnedInventory {
             guard currentVehicle==nil,presentedViewController==nil else{return};resetControls()
             let menu=UIAlertController(title:"WEAPONS",message:nil,preferredStyle:.actionSheet)
@@ -2471,7 +2691,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
 
     @objc private func toggleAim() {
         guard acceptsHeldInput else { return }
-        if currentVehicle != nil { renderer?.vehicleLights.toggle();return }
+        if currentVehicle != nil {
+            if renderer?.isPassenger == false { renderer?.vehicleLights.toggle() }
+            return
+        }
         if renderer?.canNativeFootMeleeTarget == true {
             touchMeleeGuard.toggle();setAiming(false)
             aimButton.backgroundColor=UIColor.black.withAlphaComponent(touchMeleeGuard ? 0.7:0.3)
@@ -2479,7 +2702,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     }
     @objc private func toggleGear() {
         guard acceptsHeldInput else { return }
-        if renderer?.hasLandingGear == true { renderer?.toggleLandingGear() }
+        if renderer?.isPassenger == false, renderer?.hasLandingGear == true { renderer?.toggleLandingGear() }
     }
     @objc private func pressNozzleUp() { if acceptsHeldInput && currentVehicle != nil && (renderer?.hasJetNozzle == true || renderer?.hasVehicleWorkingControls == true) { nozzleUpPressed = true } }
     @objc private func pressNozzleDown() { if acceptsHeldInput && currentVehicle != nil && (renderer?.hasJetNozzle == true || renderer?.hasVehicleWorkingControls == true) { nozzleDownPressed = true } }
@@ -2503,21 +2726,46 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private func reconcileAimOwnership() {
         if aiming && renderer?.canMaintainFootAim != true {setAiming(false)}
     }
+    private var canUseDriverDriveBy: Bool {
+        installedWorld == .offline && currentVehicle != nil && !network.passive && network.health > 0 &&
+            renderer?.hasVehicleWorkingControls != true && renderer?.hasJetNozzle != true && renderer?.canDriverDriveBy == true
+    }
+
+    private var driverDriveBySide: NativeDriveByResources.Side? {
+        (renderer?.cameraLookDirection ?? touchDriveBySide?.rawValue).flatMap(NativeDriveByResources.Side.init(rawValue:))
+    }
+
+    private func toggleTouchDriveBy(_ side: NativeDriveByResources.Side) {
+        guard acceptsHeldInput else { return }
+        firePressed = false
+        hornPressed = false
+        touchDriveBySide = touchDriveBySide == side ? nil : side
+        renderer?.cameraLookDirection = touchDriveBySide?.rawValue
+        updateAuxiliaryControls()
+    }
+
     @objc private func pressFire() {
         guard acceptsHeldInput else { return }
         if currentVehicle != nil && network.health>0 {
-            if renderer?.vehicleKind == "bicycle" {bunnyHopPressed=true}else{hornPressed = true}
+            if canUseDriverDriveBy && driverDriveBySide != nil { firePressed = true }
+            else if renderer?.vehicleKind == "bicycle" { bunnyHopPressed = true }
+            else { hornPressed = true }
             return
         }
         firePressed = true;attack()
     }
     @objc private func releaseFire() { firePressed = false;hornPressed = false;bunnyHopPressed=false }
+    @objc private func cancelFirePress() {
+        releaseFire()
+        if installedWorld == .offline, [16, 17, 18, 39].contains(weapons.selected) { renderer?.cancelWeaponInput() }
+    }
 
     @objc private func reload() {
         guard acceptsHeldInput else{return}
+        if canUseDriverDriveBy { toggleTouchDriveBy(.left); return }
         guard currentVehicle == nil,renderer?.isClimbing != true,renderer?.swimming != true,renderer?.isChuting != true else { return }
-        if weapons.selected == 39 { network.detonateSatchels(); return }
-        guard usingPistol else { return }
+        if weapons.selected == 39 { detonateSatchels(); return }
+        guard usingPistol, weapons.permitsManualReload else { return }
         guard !weapons.reloading, magazine < weapons.current.capacity, reserve > 0 else { return }
         if weapons.usesClientOwnedInventory {
             if weapons.reloadOriginal() {
@@ -2570,7 +2818,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         guard !renderer.swimming,!renderer.isClimbing else { return }
         if weapons.selected==40 {
             guard weapons.synchronized,renderer.canUseFootUtility else{return}
-            network.detonateSatchels();return
+            detonateSatchels();return
         }
         if usingPistol && renderer.hasNativeFootWeaponTiming {
             _ = renderer.requestFootWeaponFire()
@@ -2590,8 +2838,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let now = ProcessInfo.processInfo.systemUptime
         let firedWeapon=weapons.current
         guard now - lastAttackTime >= firedWeapon.interval,let ray=currentShotRay(weapon:weapons.selected,left:false) else { return }
-        let ticket=network.reserveShot()
-        guard (network.usesClientOwnedWeapons || ticket != nil),weapons.fire(ticket:ticket) else{return}
+        let ticket = weapons.usesClientOwnedInventory ? nil : network.reserveShot()
+        guard (weapons.usesClientOwnedInventory || ticket != nil),weapons.fire(ticket:ticket) else{return}
         lastAttackTime = now
         if firedWeapon.isGun {
             updateWeaponHUD()
@@ -2601,6 +2849,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             emitWeaponShot(weapon: firedWeapon.id, left: false,ticket:ticket,ray:ray)
             return
         }
+    }
+
+    private func detonateSatchels() {
+        if installedWorld == .offline { renderer?.detonateInstalledSatchels() }
+        else { network.detonateSatchels() }
     }
 
     private var meleeCandidates:[NativeMeleeTargeting.Candidate] {
@@ -2645,6 +2898,67 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         } catch { showInstallationIssue(String(describing: error), canImport: false) }
     }
 
+    private func advanceOfflineArrest(at now: TimeInterval) {
+        guard let renderer else { return }
+        if renderer.driving && (offlineDeathRecovery.canBeginArrest || offlineDeathRecovery.vehicleCapturePending) {
+            renderer.advanceOfflineVehicleCapture(onStart: {
+                self.offlineDeathRecovery = .vehicleCapture
+                self.audio.cancelReload()
+                self.resetControls()
+                self.status.text = "POLICE AT DRIVER DOOR"
+            }, onReady: { [weak self, weak renderer] in
+                guard let self, let renderer, self.renderer === renderer else { return }
+                self.completeVehicleExit(afterExit: { [weak self, weak renderer] in
+                    guard let self, let renderer, self.renderer === renderer else { return }
+                    let pulled = renderer.finishOfflineVehicleCapture()
+                    if self.offlineDeathRecovery.vehicleCapturePending {
+                        self.offlineDeathRecovery = .alive
+                        if !pulled { self.status.text = nil }
+                    }
+                })
+            })
+            if offlineDeathRecovery.vehicleCapturePending && !renderer.offlineVehicleCapturePending {
+                offlineDeathRecovery = .alive
+                status.text = nil
+            }
+            return
+        }
+        if offlineDeathRecovery.vehicleCapturePending {
+            renderer.cancelOfflineVehicleCapture()
+            offlineDeathRecovery = .alive
+        }
+        if !offlineDeathRecovery.arrestPending {
+            guard offlineDeathRecovery.canBeginArrest, network.health > 0, renderer.beginOfflineArrest() else { return }
+            offlineDeathRecovery = .arresting(since: now)
+            audio.cancelReload()
+            resetControls()
+            status.text = "BUSTED"
+            return
+        }
+        guard network.health > 0, renderer.offlineArrestIsActive else {
+            renderer.cancelOfflineArrest()
+            offlineDeathRecovery = .alive
+            if network.health > 0 { status.text = nil }
+            return
+        }
+        guard offlineDeathRecovery.arrestIsDue(at: now) else { return }
+        do {
+            try renderer.finishOfflineArrest()
+            refreshInstalledParking(renderer)
+            weapons.restoreOfflineRounds([], selected: 0)
+            applyOfflineVitals(.init(health: 100, armour: 0, damageRemainder: 0))
+            offlineDeathRecovery = .arriving(since: now)
+            worldLoading.show(title: "SAN ANDREAS", detail: "Loading the police station surroundings…")
+            previousAudioPosition = nil
+            saveOfflinePosition()
+            status.text = "RELEASED AT POLICE STATION"
+        } catch {
+            renderer.cancelOfflineArrest()
+            offlineDeathRecovery = .alive
+            status.text = "The police station entrance is unavailable."
+        }
+    }
+
     private func finishRespawn() {
         audio.cancelReload()
         resetControls()
@@ -2687,7 +3001,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         // A valid miss still advances the remote animation counter. Damage
         // remains conditional on a selected visible victim and live transport.
         guard let target=NativeMeleeTargeting.select(event:event,candidates:meleeCandidates,visible:renderer.hasClearShot),
-              network.sendMeleeHit(to:target.id,weapon:event.weapon) else{return true}
+              network.sendMeleeHit(to:target.id,weapon:event.weapon,attack:event.attack,aside:event.aside) else{return true}
         audio.meleeHit(weapon:event.weapon)
         status.text="MELEE ATTACK ON \(network.players[target.id]?.name.uppercased() ?? "PEDESTRIAN")"
         return true
@@ -2719,6 +3033,27 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let ray:NativeShotTargeting.Ray
         let ordinary:NativeLocalShots.Input?
     }
+
+    private func advanceDriverCombat(delta: Double, side: NativeDriveByResources.Side?, firing: Bool) {
+        guard let renderer else { return }
+        guard canUseDriverDriveBy, acceptsHeldInput, !weaponCycle.busy else {
+            touchDriveBySide = nil
+            renderer.cancelDriverDriveBy()
+            return
+        }
+        let weapon = weapons.current
+        if firing && magazine == 0 && reserve > 0 && !weapons.reloading,
+           weapons.reloadOriginal() {
+            audio.reload(weapon: weapon.id)
+            updateWeaponHUD()
+        }
+        renderer.advanceDriverDriveBy(delta: delta, side: side, firing: firing, weapon: weapon, ready: weapons.canFire) { input, ray in
+            NativeWeaponShotDelivery.deliver(weapon: weapon.id, left: false, inventory: weapons,
+                readiness: { _ in }, emission: { [self] weapon, left in
+                    emitWeaponShot(weapon: weapon, left: left, ticket: nil, ray: .init(ray: ray, ordinary: input))
+                })
+        }
+    }
     private func currentShotRay(weapon:Int,left:Bool)->CapturedWeaponShot? {
         guard let renderer,let muzzle=renderer.weaponMuzzle(weapon:weapon,left:left),
               let definition=weapons.definition(for:weapon) else{return nil}
@@ -2740,9 +3075,17 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         guard let renderer,let definition=weapons.definition(for:weapon) else { return }
         let ray=captured.ray
         renderer.recordWeaponShot(weapon:weapon,origin:ray.origin,direction:ray.direction)
+        if installedWorld == .offline, definition.fireKind == "INSTANT_HIT" {
+            renderer.alertInstalledCivilians(from: ray.origin)
+        }
         if definition.fireKind == "PROJECTILE" {
-            network.sendWeaponShot(weapon: weapon, from: ray.origin,
-                to: ray.point(at:max(5,min(100,ray.range))), player: nil,ticket:ticket)
+            if installedWorld == .offline {
+                renderer.fireInstalledProjectile(weapon: weapon, ray: ray)
+                audio.shot(weapon: weapon)
+            } else {
+                network.sendWeaponShot(weapon: weapon, from: ray.origin,
+                    to: ray.point(at:max(5,min(100,ray.range))), player: nil,ticket:ticket)
+            }
             return
         }
         if let input=captured.ordinary {
@@ -2750,7 +3093,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             renderer.presentLocalShot(frame,input:input,left:left,beforePellets:{[audio]in
                 if weapon == 38 { audio.acceptedMinigunShot() } else { audio.shot(weapon:weapon) }
             })
-            if installedWorld == .offline { renderer.applyInstalledCivilianShots(frame, input: input) }
+            if installedWorld == .offline { renderer.applyInstalledShots(frame, input: input) }
             else { network.sendOrdinaryShotBatch(weapon:weapon,claims:frame.claims,ticket:ticket) }
             return
         }
@@ -2803,7 +3146,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     }
 
     private var nearbyTrafficVehicleForEntry:NativeAmbientTrafficScene.Frame? {
-        guard network.canRequestTrafficVehicle,let renderer else{return nil}
+        guard let renderer else { return nil }
+        if installedWorld == .offline { return renderer.stoppedAmbientTrafficForEntry }
+        guard network.canRequestTrafficVehicle else { return nil }
         return renderer.presentedAmbientTraffic.filter {
             simd_distance(SIMD3<Float>($0.body.position),renderer.position)<=8
         }.min {
@@ -2820,15 +3165,23 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         if renderer.canDropJetpack {network.sendChat("/dropjetpack");return}
         if trafficVehicleEntry.pending != nil{cancelTrafficApproach();status.text="VEHICLE ENTRY CANCELLED";return}
         if network.pendingVehicleEntry != nil{network.cancelVehicleEntry();status.text="VEHICLE ENTRY CANCELLED";return}
-        if currentVehicle != nil {
+        if let car = currentVehicle {
             if [1,3,5,6].contains(renderer.riderWireAction) {status.text="ENTERING VEHICLE";return}
-            if renderer.beginVehicleExit(onReady:{[weak self] in self?.completeVehicleExit()}) {return}
+            var announced = false
+            if renderer.beginVehicleExit(onStart: { announced = self.network.beginLegacyVehicleExit(car.id) },
+                                         onBlocked: { [weak self] in self?.status.text = "NO ROOM TO EXIT AT THIS DOOR" },
+                                         onReady: { [weak self] in self?.completeVehicleExit(notifyLegacyExit: !announced) }) {return}
             completeVehicleExit();return
         }
         let registered = nearestRegisteredVehicleForEntry(using: renderer)
         if let traffic=nearbyTrafficVehicleForEntry {
             let distance = registered.map { simd_distance($0.position, renderer.position) } ?? .infinity
             if simd_distance(SIMD3<Float>(traffic.body.position),renderer.position)<distance {
+                if installedWorld == .offline {
+                    if let vehicle = renderer.promoteStoppedTrafficForEntry(traffic) { requestRegisteredVehicle(vehicle) }
+                    else { status.text = "MOVE BESIDE THE DRIVER'S DOOR" }
+                    return
+                }
                 if trafficVehicleEntry.request(traffic.identity.id,at:ProcessInfo.processInfo.systemUptime) {
                     if network.requestTrafficVehicle(traffic.identity.id){status.text="APPROACHING VEHICLE"}
                     else{trafficVehicleEntry.cancel();status.text="VEHICLE REQUEST COULD NOT BE SENT"}
@@ -2856,13 +3209,13 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         return false
     }
 
-    private func enterAsDriver(_ vehicle: RemoteVehicle) {
+    private func enterAsDriver(_ vehicle: RemoteVehicle, serverPlacement: Bool = false) {
         saveOfflinePosition()
         cancelTrafficApproach()
         currentVehicle = vehicle
         audio.cancelReload()
         let kind = vehicleModelType(vehicle)
-        renderer?.enter(vehicle, kind: kind)
+        renderer?.enter(vehicle, kind: kind, serverPlacement: serverPlacement)
         vehicleButton.setTitle(kind == "bicycle" ? "DISMOUNT" : kind == "boat" ? "EXIT BOAT" : "EXIT CAR", for: .normal)
         let modelName = vehicleModelName(vehicle)
         status.text = kind == "plane" ? "PILOTING \(modelName.uppercased()) · RIGHT STICK UP TO CLIMB" :
@@ -2875,7 +3228,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         updateRadioControl()
     }
 
-    private func nearestRegisteredVehicleForEntry(using renderer: NativeWorldRenderer, matching targetID: String? = nil) -> RemoteVehicle? {
+    private func nearestRegisteredVehicleForEntry(using renderer: NativeWorldRenderer, matching targetID: String? = nil,
+                                                 passengerOnly: Bool = false) -> RemoteVehicle? {
         let withinReach = registeredCars.filter { targetID == nil || $0.id == targetID }
             .map(renderer.predictedVehicle)
             .map { (vehicle: $0, distance: simd_distance_squared($0.position, renderer.position)) }
@@ -2886,14 +3240,21 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             }
             .sorted { $0.distance < $1.distance }
         return withinReach.first {
-            installedWorld == nil || renderer.registeredVehicleReadyForEntry($0.vehicle)
+            (installedWorld == nil || renderer.registeredVehicleReadyForEntry($0.vehicle))
+                && (!passengerOnly || renderer.availablePassengerSeat(vehicle: $0.vehicle) != nil)
         }?.vehicle
     }
 
-    private func requestRegisteredVehicle(_ candidate: RemoteVehicle?) {
+    private func enterAsPassenger() {
+        guard acceptsHeldInput, bindingContext.passengerEntry, network.health > 0,
+              network.pendingVehicleEntry == nil, trafficVehicleEntry.pending == nil, let renderer else { return }
+        requestRegisteredVehicle(nearestRegisteredVehicleForEntry(using: renderer, passengerOnly: true), passengerOnly: true)
+    }
+
+    private func requestRegisteredVehicle(_ candidate: RemoteVehicle?, passengerOnly: Bool = false) {
         guard acceptsHeldInput, currentVehicle == nil, let renderer else { return }
         guard let nearest = candidate else {
-            status.text = "NO AVAILABLE VEHICLE WITHIN 8 M"
+            status.text = passengerOnly ? "NO AVAILABLE PASSENGER SEAT WITHIN 8 M" : "NO AVAILABLE VEHICLE WITHIN 8 M"
             return
         }
         if nearest.legacyLocked == true {
@@ -2901,11 +3262,15 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             return
         }
         if installedWorld == .offline {
+            guard renderer.prepareOfflineDriverEntry(nearest) else {
+                status.text = "MOVE BESIDE THE DRIVER'S DOOR"
+                return
+            }
             enterAsDriver(nearest)
             return
         }
         let occupied=nearest.driverID != nil || network.orderedPlayers.contains{$0.vehicleID==nearest.id}
-        if occupied {
+        if passengerOnly || occupied {
             guard let seat=renderer.availablePassengerSeat(vehicle:nearest)else{status.text="NO PASSENGER SEAT AVAILABLE";return}
             _=network.requestEnter(nearest,seat:seat)
         }else{_=network.requestEnter(nearest)}
@@ -2919,10 +3284,16 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         }
         if renderer.isPassenger {
             network.sendPassengerPosition(renderer.passengerWirePosition,heading:renderer.direction,action:renderer.riderWireAction,velocity:renderer.passengerVelocity,paused:paused,
-                weapon:renderer.effectiveWireWeapon,keys:legacyKeys,axes:legacyAxes)
+                weapon:renderer.effectiveWireWeapon,keys:legacyKeys,axes:legacyAxes,
+                boardingFeet:renderer.passengerBoardingFeet, boardingHeading: renderer.boardingFacing,legacyRoot:renderer.legacySeatedPedRoot)
             return
         }
-            network.sendPosition(currentVehicle == nil ? renderer.position : renderer.vehicleWirePosition, heading: renderer.direction, moving: moving,
+        if network.legacy != nil, let feet = renderer.driverBoardingFeet {
+            network.sendPosition(feet, heading: renderer.boardingFacing, moving: false, running: false,
+                                 weapon: renderer.effectiveWireWeapon, paused: paused)
+            return
+        }
+        network.sendPosition(currentVehicle == nil ? renderer.position : renderer.vehicleWirePosition, heading: renderer.direction, moving: moving,
                                  running: running,
                                  vehicle: currentVehicle, speed: renderer.drivingSpeed,
                                  steer: renderer.steeringInput,
@@ -2981,7 +3352,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         }
     }
 
-    private func completeVehicleExit(ejection:NativeBikeEjection.Event?=nil,wrecked:Bool=false,water:Bool=false,afterExit:(()->Void)?=nil) {
+    private func completeVehicleExit(ejection:NativeBikeEjection.Event?=nil,wrecked:Bool=false,water:Bool=false,
+                                     notifyLegacyExit:Bool=true,afterExit:(()->Void)?=nil) {
         guard let renderer,currentVehicle != nil else{return}
         let passenger=renderer.isPassenger
         let parked = renderer.vehicleWirePosition, heading = renderer.direction
@@ -2992,7 +3364,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             let vehicleID=currentVehicle?.id
             renderer.deferVehicleExit { [weak self,weak renderer] in
                 guard let self,let renderer,self.renderer === renderer,self.currentVehicle?.id==vehicleID else{return}
-                self.completeVehicleExit(ejection:ejection,wrecked:wrecked,water:water,afterExit:afterExit)
+                self.completeVehicleExit(ejection:ejection,wrecked:wrecked,water:water,notifyLegacyExit:notifyLegacyExit,afterExit:afterExit)
             }
             return
         }
@@ -3010,9 +3382,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             }
             renderer.remoteVehicles = registeredCars
         } else if let currentVehicle {
-            if passenger{network.sendPassengerExit(renderer.position,heading:renderer.direction)}else{network.sendExit(renderer.position, parked: parked, heading: heading, pitch: pitch, roll: roll,
+            let notify = notifyLegacyExit && ejection == nil && !wrecked && !water
+            if passenger{network.sendPassengerExit(renderer.position,heading:renderer.direction,notifyLegacyExit:notify)}else{network.sendExit(renderer.position, parked: parked, heading: heading, pitch: pitch, roll: roll,
                              vehicle: currentVehicle, vehicleHealth:health,vehicleDamage:damage,vehicleWork:work,
-                             footHeading:renderer.direction,legacyRotation:legacyRotation)}
+                             footHeading:renderer.direction,legacyRotation:legacyRotation,notifyLegacyExit:notify)}
         }
         currentVehicle = nil
         vehicleButton.setTitle("ENTER CAR", for: .normal)
@@ -3118,8 +3491,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             renderer?.advanceOfflineClock(by: timing.delta)
         }
         renderer?.advanceRemoteFootPresentation(at:ProcessInfo.processInfo.systemUptime,active:active)
-        renderer?.advanceAmbientPedestrians(at:ProcessInfo.processInfo.systemUptime,active:populationActive)
+        renderer?.advanceAmbientPedestrians(at: ProcessInfo.processInfo.systemUptime, active: populationActive,
+                                            offlineDelta: timing.delta)
         renderer?.advanceAmbientTraffic(at:ProcessInfo.processInfo.systemUptime,active:populationActive)
+        if offline, populationActive { advanceOfflineArrest(at: offlineActionTime.seconds) }
         if offline {
             let now = offlineActionTime.seconds
             if populationActive, offlineDeathRecovery.isDue(health: network.health, at: now) {
@@ -3156,9 +3531,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             if let rows=weapons.outgoingOriginalGuns(),network.sendOriginalGuns(rows){weapons.originalGunsSent(rows)}
             gameHUD.updateCash(network.cash)
         }
-        let controller = GCController.controllers().compactMap(\.extendedGamepad).first
+        updateControllerPresentation()
+        let controller = activeGameController?.extendedGamepad
         pollControllerMenu(controller)
-        var acceptsInput = active && presentedViewController == nil && sessionPlayable && !legacySelection && !network.originalInputBlocked
+        var acceptsInput = active && presentedViewController == nil && sessionPlayable && !legacySelection &&
+            !network.originalInputBlocked && !offlineDeathRecovery.arrestPending
         if !acceptsInput && inputWasAvailable { resetControls() }
         inputWasAvailable = acceptsInput
         if jetpackTouchControls != (currentVehicle == nil && renderer?.wearingJetpack == true) {
@@ -3167,19 +3544,21 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         // Over-full-screen panels leave the game visible, so UIKit does not
         // always repeat viewDidAppear when keyboard input should resume.
         if acceptsInput,view.window != nil,!isFirstResponder { becomeFirstResponder() }
-        if acceptsInput && firePressed && weapons.selected != 40 && renderer?.hasNativeFootWeaponTiming != true && renderer?.hasNativeFootMeleeTiming != true { attack() }
+        if acceptsInput && firePressed && weapons.selected != 40 && renderer?.hasNativeFootWeaponTiming != true &&
+            renderer?.hasNativeFootMeleeTiming != true && currentVehicle == nil { attack() }
         if stick.value != .zero { footMovementFromStick = true }
         var forward = Float(-stick.value.y)
         var sideways = Float(stick.value.x)
-        var steering = Float(lookStick.value.x)
-        var lookVertical = Float(-lookStick.value.y)
+        let context=bindingContext
+        let analogLook = usesFootLookDrag(in: context.mode) ? CGPoint.zero : lookStick.value
+        var steering = Float(analogLook.x)
+        var lookVertical = Float(-analogLook.y)
         var cameraLookX: Float = currentVehicle != nil ? steering : 0
         var cameraLookY: Float = currentVehicle != nil ? lookVertical : 0
         if currentVehicle != nil {
             steering = sideways;lookVertical = forward;forward = 0
         }
         var lift: Float = 0
-        let context=bindingContext
         let keyboard=NativeGameBindings.keyboard(Set(heldKeys.map {Int($0.rawValue)}),context:context)
         var horn = currentVehicle != nil && (hornPressed || keyboard.horn)
         var jets: Float = context.nozzle && !context.working ? (nozzleUpPressed ? 1:0)-(nozzleDownPressed ? 1:0):0
@@ -3206,6 +3585,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         var gamepadAttacking = keyboard.attack
         var vehiclePadAxes = (steering: false, pitch: false)
         var triggerPedals = SIMD2<Float>.zero
+        var padFrame=NativeGameBindings.ControllerFrame()
         var controllerAllowed = false
         if let pad = controller {
             let pressed = [pad.buttonA,pad.buttonB,pad.buttonX,pad.buttonY,pad.leftShoulder,pad.rightShoulder,
@@ -3216,29 +3596,31 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             controllerAllowed = controllerGate.accepts(active: acceptsInput,
                 left: SIMD2(pad.leftThumbstick.xAxis.value,pad.leftThumbstick.yAxis.value),
                 right: SIMD2(pad.rightThumbstick.xAxis.value,pad.rightThumbstick.yAxis.value),
-                triggers: SIMD2(pad.leftTrigger.value,pad.rightTrigger.value), pressed: pressed)
+                triggers: SIMD2(pad.leftTrigger.value,pad.rightTrigger.value), pressed: pressed, deadzone:Float(appSettings.snapshot.controllerDeadzone))
         } else { controllerGate.reset() }
         if controllerAllowed, let pad = controller {
             let buttons=NativeGameBindings.Pad(a:pad.buttonA.isPressed,b:pad.buttonB.isPressed,x:pad.buttonX.isPressed,y:pad.buttonY.isPressed,
                 lb:pad.leftShoulder.isPressed,rb:pad.rightShoulder.isPressed,leftClick:pad.leftThumbstickButton?.isPressed == true,
                 rightClick:pad.rightThumbstickButton?.isPressed == true,menu:false,options:pad.buttonOptions?.isPressed == true,
-                up:pad.dpad.up.isPressed,down:pad.dpad.down.isPressed,left:pad.dpad.left.isPressed,right:pad.dpad.right.isPressed)
+                up:pad.dpad.up.isPressed,down:pad.dpad.down.isPressed,left:pad.dpad.left.isPressed,right:pad.dpad.right.isPressed,
+                lt:pad.leftTrigger.isPressed,rt:pad.rightTrigger.isPressed)
+            padFrame=NativeGameBindings.controller(buttons,triggers:SIMD2(pad.rightTrigger.value,pad.leftTrigger.value),context:context,preset:controllerPreset)
             var padContext=context
-            padContext.guarding=context.melee && (touchMeleeGuard || keyboard.aim || pad.leftTrigger.isPressed)
-            let actions=NativeGameBindings.padActions(buttons,previous:previousPad,context:padContext)
+            padContext.guarding=context.melee && (touchMeleeGuard || keyboard.aim || padFrame.aim)
+            let actions=NativeGameBindings.padActions(buttons,previous:previousPad,context:padContext,preset:controllerPreset)
             previousPad=buttons
             for action in actions {performBinding(action);if presentedViewController != nil {break}}
-            if let direction=NativeGameBindings.padLook(buttons,context:context) {renderer?.cameraLookDirection=direction}
+            if let direction=NativeGameBindings.padLook(buttons,context:context,preset:controllerPreset) {renderer?.cameraLookDirection=direction}
             working=NativeGameBindings.workingControl(context:context,keyboard:keyboard.working,
                 touchRaise:nozzleUpPressed,touchLower:nozzleDownPressed,pad:buttons)
-            let left = NativeInputMath.stick(x: pad.leftThumbstick.xAxis.value, y: pad.leftThumbstick.yAxis.value)
+            let left = NativeInputMath.stick(x: pad.leftThumbstick.xAxis.value, y: pad.leftThumbstick.yAxis.value,deadzone:Float(appSettings.snapshot.controllerDeadzone))
             let lx = left.x, ly = left.y
             if currentVehicle == nil, left != .zero {
                 forward = ly
                 sideways = lx
                 footMovementFromStick = true
             }
-            let right = NativeInputMath.stick(x: pad.rightThumbstick.xAxis.value, y: pad.rightThumbstick.yAxis.value)
+            let right = NativeInputMath.stick(x: pad.rightThumbstick.xAxis.value, y: pad.rightThumbstick.yAxis.value,deadzone:Float(appSettings.snapshot.controllerDeadzone))
             // The radial filter owns the deadzone. A second per-axis threshold
             // drops valid diagonals and changes their direction. As with the
             // left stick, an engaged stick supplies its complete vector.
@@ -3246,10 +3628,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 if currentVehicle != nil { cameraLookX = right.x; cameraLookY = right.y }
                 else { steering = right.x; lookVertical = right.y }
             }
-            gamepadRunning = pad.buttonA.isPressed && context.mode != .vehicle("bicycle")
-            gamepadHop = pad.buttonA.isPressed && context.mode == .vehicle("bicycle")
-            gamepadJumping = pad.buttonX.isPressed
-            jetpackPadActive = left != .zero || right != .zero || gamepadRunning || gamepadJumping || pad.leftTrigger.isPressed
+            gamepadRunning = padFrame.sprint
+            gamepadHop = padFrame.hop
+            gamepadJumping = padFrame.jump
+            jetpackPadActive = left != .zero || right != .zero || gamepadRunning || gamepadJumping || padFrame.aim
             if currentVehicle != nil {
                 // A resting axis leaves the touch or keyboard control available.
                 // Keep small components of a pad diagonal when that axis is otherwise idle.
@@ -3261,14 +3643,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     lookVertical = ly
                     vehiclePadAxes.pitch = true
                 }
-                let rudder:Float=(pad.rightShoulder.isPressed ? 1:0)-(pad.leftShoulder.isPressed ? 1:0)
-                if buttons.rb || buttons.lb { sideways = rudder }
-                horn = horn || (buttons.leftClick && !context.landingGear)
+                let rudder=padFrame.rudder
+                if rudder != 0 { sideways = rudder }
+                horn = horn || padFrame.horn
                 if context.nozzle && !context.working && (buttons.left || buttons.down) {
                     jets = (buttons.left ? 1 : 0) - (buttons.down ? 1 : 0)
                 }
-                let throttle = pad.rightTrigger.value
-                let braking = pad.leftTrigger.value
+                let throttle = padFrame.pedals.x
+                let braking = padFrame.pedals.y
                 triggerPedals = SIMD2(throttle, braking)
                 if helicopter {
                     if throttle > 0.05 || braking > 0.05 { lift = throttle - braking }
@@ -3276,15 +3658,21 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     if throttle > 0.05 || braking > 0.05 { forward = throttle - braking }
                 }
             } else {
-                gamepadAttacking = gamepadAttacking || pad.rightTrigger.isPressed || (pad.buttonB.isPressed && context.mode != .swim && context.mode != .climb)
+                gamepadAttacking = gamepadAttacking || padFrame.attack
             }
         }
         acceptsInput = acceptsInput && presentedViewController == nil
         reconcileAimOwnership()
-        let heldAim=acceptsInput && (keyboard.aim || (controllerAllowed && controller?.leftTrigger.isPressed == true))
+        let heldAim=acceptsInput && (keyboard.aim || (controllerAllowed && padFrame.aimHeld))
         let guardHeld=acceptsInput && context.melee && (touchMeleeGuard || heldAim)
+        let canBlock = guardHeld && context.meleeBlock
         renderer?.meleeGuardHeld=guardHeld
-        renderer?.meleeBlockHeld=guardHeld && ((!jetpackTouchControls && handbrakePressed) || gamepadJumping || keyboard.jump) && !(firePressed || gamepadAttacking)
+        renderer?.meleeBlockHeld=canBlock && (handbrakePressed || gamepadJumping || keyboard.jump) && !(firePressed || gamepadAttacking)
+        let jumpLabel = canBlock ? "Hold to block" : "Jump"
+        if jumpButton.accessibilityLabel != jumpLabel {
+            styleControl(jumpButton, icon: canBlock ? nil : "Touch_jump", fallback: canBlock ? "shield.fill" : "figure.run",
+                         accessibility: jumpLabel)
+        }
         if let cameraAim=NativeGameBindings.cameraAimUpdate(held:heldAim,previousHeld:lastGamepadAim,melee:usingMelee,current:aiming) {setAiming(cameraAim)}
         if guardHeld {aimButton.backgroundColor=UIColor.black.withAlphaComponent(0.7)}
         lastGamepadAim=heldAim
@@ -3296,6 +3684,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             gamepadJumping = false; gamepadAttacking = false;gamepadHop=false
             renderer?.cameraLookDirection=nil
         }
+        let driveBySide = acceptsInput && canUseDriverDriveBy ? driverDriveBySide : nil
+        if let driveBySide { renderer?.cameraLookDirection = driveBySide.rawValue }
+        let driveByFiring = driveBySide != nil && (firePressed || keyboard.driveByFire ||
+            (controllerAllowed && padFrame.driveByFire) || availableMouseInput?.leftButton.isPressed == true)
         // Pad jump edges are dispatched by padActions; keyboard edges by pressesBegan.
         lastJumpButton = gamepadJumping
         let hornVehicle=currentVehicle.flatMap { network.vehicles[$0.id] }
@@ -3303,9 +3695,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             identity:currentVehicle?.id,pressed:acceptsInput && horn && renderer?.hasVehicleHorn == true,milliseconds:link.timestamp*1000,
             sirenInstalled:hornVehicle?.legacySirenInstalled == true,serverSiren:hornVehicle?.legacySiren)
         renderer?.vehicleHorn=hornState.horn;renderer?.vehicleSiren=hornState.siren
-        renderer?.vehicleJetControl = acceptsInput ? jets:0
-        renderer?.vehicleWorkingControl = acceptsInput && network.health>0 ? working:0
-        renderer?.vehicleHop = acceptsInput && context.mode == .vehicle("bicycle") && (bunnyHopPressed || gamepadHop || keyboard.hop)
+        renderer?.vehicleJetControl = acceptsInput && context.controlsVehicle ? jets:0
+        renderer?.vehicleWorkingControl = acceptsInput && context.controlsVehicle && network.health>0 ? working:0
+        let hopInput = acceptsInput && context.mode == .vehicle("bicycle") && (bunnyHopPressed || gamepadHop || keyboard.hop)
+        renderer?.vehicleHop = context.controlsVehicle && hopInput
         if NativeGameBindings.shouldRequestAttack(held:gamepadAttacking,wasHeld:lastAttackButton,
             nativeGun:renderer?.hasNativeFootWeaponTiming == true,nativeMelee:renderer?.hasNativeFootMeleeTiming == true,
             edgeOnlyUtility:weapons.selected==40) {attack()}
@@ -3329,7 +3722,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         if !acceptsInput {
             forward = 0;sideways = 0;steering = 0;lookVertical = 0;lift = 0;cameraLookX = 0;cameraLookY = 0
         }
-        if network.usesOriginalWorldProtocol,renderer?.originalCoughing==true{forward=0;sideways=0;gamepadJumping=false;gamepadAttacking=false}
+        if renderer?.originalCoughing == true { forward = 0; sideways = 0; gamepadJumping = false; gamepadAttacking = false }
         let walking = abs(forward) + abs(sideways) > 0.05
         if jetpackTouchControls, acceptsInput {
             let cameraActive = stick.value != .zero || lookStick.value != .zero || gasPressed || brakePressed || handbrakePressed ||
@@ -3347,13 +3740,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         } else { renderer?.vehicleEngineRunning = true }
         if availableMouseInput != nil { updateMouseLook(enabled: acceptsInput && canUseMouseLook) }
         if currentVehicle != nil { renderer?.lookCamera(x:cameraLookX,y:cameraLookY,delta:delta) }
-        renderer?.vehicleHandbrake = acceptsInput && currentVehicle != nil &&
-            (handbrakePressed || gamepadJumping || keyboard.handbrake)
-        if network.originalFatal != nil,currentVehicle != nil{renderer?.vehicleHandbrake=true}
-        renderer?.vehicleControllerInput = acceptsInput ? vehiclePadAxes : (false, false)
+        let handbrakeInput = acceptsInput && currentVehicle != nil && (handbrakePressed || padFrame.handbrake || keyboard.handbrake)
+        renderer?.vehicleHandbrake = context.controlsVehicle && (handbrakeInput || network.originalFatal != nil)
+        renderer?.vehicleControllerInput = acceptsInput && context.controlsVehicle ? vehiclePadAxes : (false, false)
         renderer?.personalFlightDown=acceptsInput && (touchJump || gamepadJumping || keyboard.jump)
         renderer?.jumpHeld=acceptsInput && renderer?.originalCoughing != true && (touchJump || gamepadJumping || keyboard.jump)
-        renderer?.personalFlightBrake=acceptsInput && ((jetpackTouchControls && handbrakePressed) || keyboard.flightBrake)
+        renderer?.personalFlightBrake=acceptsInput && ((jetpackTouchControls && handbrakePressed) || padFrame.flightBrake || keyboard.flightBrake)
         vehicleTuck=acceptsInput ? Double(lookVertical):0
         let canFight = acceptsInput && !weaponCycle.busy && currentVehicle == nil && renderer?.isClimbing != true && renderer?.originalCoughing != true && network.health > 0 && !network.passive &&
             renderer?.swimming != true && renderer?.isChuting != true &&
@@ -3376,23 +3768,24 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         legacyInput.sprint=running;legacyInput.jump=renderer?.jumpHeld==true
         legacyInput.aim=aiming || (canFight && guardHeld)
         legacyInput.enterExit=canFight && ProcessInfo.processInfo.systemUptime<legacyMeleeAlternateUntil
-        legacyInput.handbrake=renderer?.vehicleHandbrake==true
+        legacyInput.handbrake=handbrakeInput || (context.controlsVehicle && network.originalFatal != nil)
         legacyInput.horn=horn;legacyInput.walk=renderer?.walkHeld==true
         legacyInput.look=renderer?.cameraLookDirection
-        legacyInput.action=currentVehicle != nil ? renderer?.vehicleHop==true:heldKeys.contains(.keyboardTab)
+        legacyInput.action=currentVehicle != nil ? hopInput:heldKeys.contains(.keyboardTab)
         legacyInput.special=NativeSAMPInput.specialKey(heldHID:Set(heldKeys.map{Int($0.rawValue)}))
         let legacyFrame=NativeSAMPInput.encode(legacyInput)
         legacyKeys=legacyFrame.keys;legacyAxes=SIMD2(legacyFrame.leftRight,legacyFrame.upDown);legacySpecialKeys=legacyFrame.special
         renderer?.weaponReloading = weapons.reloading
         renderer?.weaponReady = (weapons.canFire || canUseOfflineMelee) && !weaponCycle.busy
         if !acceptsInput || currentVehicle != nil { footMovementFromStick = false }
-        let surfaceSwimStick = footMovementFromStick && !mouseOwnsFootLook
+        let surfaceSwimStick = footMovementFromStick && !mouseOwnsCameraLook
         renderer?.beginGameplayFrame()
         for step in timing.steps {
             renderer?.move(forward: forward, sideways: sideways,
                            turn: steering, delta: Float(step), running: running,
                            lookVertical: lookVertical, lift: lift, roadPedals: roadPedals, surfaceSwimStick: surfaceSwimStick)
             reconcileAimOwnership()
+            if currentVehicle != nil { advanceDriverCombat(delta: step, side: driveBySide, firing: driveByFiring) }
         }
         if acceptsInput, installedWorld == .offline {
             if currentVehicle == nil, let renderer {
@@ -3444,10 +3837,13 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                                 throttle: forward, health: renderer.vehicleHealth, delta: delta,
                                 snapshot:renderer.nativeVehicleAudioSnapshot,hull:renderer.takeVehicleHullAudio(),ear:renderer.audioEar,
                                 engineRunning:renderer.vehicleEngineRunning)
-            audio.horn(model:currentVehicle.flatMap {Int($0.code.split(separator:".").first ?? "")},active:renderer.vehicleHorn,
+            audio.horn(model:currentVehicle.flatMap {Int($0.code.split(separator:".").first ?? "")},
+                       active:renderer.vehicleHorn && (renderer.vehicleSiren || hornVehicle?.legacyAlarm != true),
                        siren:renderer.vehicleSiren,sirenInstalled:hornVehicle?.legacySirenInstalled == true)
             audio.updateRemoteVehicles(network.orderedPlayers,traffic:renderer.trafficVehicleAudioSources,ear:renderer.audioEar,forward:renderer.audioForward,
                                        top:{renderer.remoteVehicleAudioTop($0)})
+            audio.updateVehicleAlarms(network.orderedVehicles,ear:renderer.audioEar)
+            audio.updateSwimmers(renderer.audibleSwimmers(at: ProcessInfo.processInfo.systemUptime), delta: Double(delta))
             audio.updateContacts(delta:Double(delta))
             audio.updateFlightPacks(renderer.flightAudioVoices,delta:Double(delta))
             previousAudioPosition = renderer.position
@@ -3461,9 +3857,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 let mode = renderer.driving ? "driving" : renderer.installedWalkGrounded ? "grounded" : "airborne"
                 renderer.view.accessibilityValue = String(format: "%@ %.3f %.3f %.3f speed=%.3f airborneFrames=%d",
                                                            mode, p.x, p.y, p.z, renderer.drivingSpeed, airborneFrames)
-                if !renderer.driving {
+                if renderer.driving {
+                    renderer.view.accessibilityValue? += " riderAction=\(renderer.riderWireAction) driverAim=\(renderer.driverDriveByClip ?? "none") driverAmmo=\(magazine),\(reserve)"
+                } else {
                     let facing = renderer.installedFootHeadings
-                    renderer.view.accessibilityValue? += String(format: " actorYaw=%.5f cameraYaw=%.5f", facing.actor, facing.camera)
+                    renderer.view.accessibilityValue? += String(format: " actorYaw=%.5f cameraYaw=%.5f cameraPitch=%.5f", facing.actor, facing.camera, facing.pitch)
                 }
                 renderer.view.accessibilityValue? += " meleeVariant=\(renderer.nativeMeleeVariant ?? -1) footAnimation=\(renderer.nativeFootPoseClip ?? renderer.animationName) weapon=\(weapons.selected) crouching=\(renderer.crouching) worldGravity=\(renderer.nativeWorldGravity ?? .nan)"
                 let resident = renderer.installedResidency
@@ -3471,7 +3869,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     renderer.remotePlayers.contains { $0.id == voice.id }
                 }
                 renderer.view.accessibilityValue? += " remoteJetpack=\(remoteJetpack)"
-                renderer.view.accessibilityValue? += " gpu=\(renderer.installedGameplayFrameCompleted) actor=\(renderer.installedAvatarEncoded) models=\(resident.models) placements=\(resident.placements) bodies=\(resident.bodies) seatedDriver=\(renderer.installedSeatedDriverEncoded) seatedPassenger=\(renderer.installedSeatedPassengerEncoded) remoteActors=\(renderer.installedRemoteAvatarsEncoded) cars=\(renderer.installedRoadVehiclesEncoded) held=\(renderer.installedHeldWeaponsEncoded.sorted().map(String.init).joined(separator: ",")) playable=\(sessionPlayable)"
+                renderer.view.accessibilityValue? += " serverScenery=\(renderer.submittedHostedScenery.sorted().joined(separator: ","))"
+                renderer.view.accessibilityValue? += " gpu=\(renderer.installedGameplayFrameCompleted) actor=\(renderer.installedAvatarEncoded) models=\(resident.models) placements=\(resident.placements) bodies=\(resident.bodies) seatedDriver=\(renderer.installedSeatedDriverEncoded) seatedPassenger=\(renderer.installedSeatedPassengerEncoded) remoteActors=\(renderer.installedRemoteAvatarsEncoded) cars=\(renderer.installedRoadVehiclesEncoded) shadows=\(renderer.installedGroundShadowTriangles) animatedShadow=\(renderer.installedAnimatedShadowEncoded) held=\(renderer.installedHeldWeaponsEncoded.sorted().map(String.init).joined(separator: ",")) playable=\(sessionPlayable)"
                 renderer.view.accessibilityValue? += " transportReady=\(network.isReady) admitted=\(installedServerPlaced) serverPlacements=\(isolatedPlacementCount) steps=\(isolatedSimulationSteps) baselines=\(network.connectionBaselineStatus)"
                 if let failure = (network.legacy as? NativeSAMPWorldConnection)?.client.lastFailure {
                     renderer.view.accessibilityValue? += " legacyFailure64=\(Data(failure.utf8.prefix(2048)).base64EncodedString())"
@@ -3494,6 +3893,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 }
                 if !renderer.installedWaterWeather.isEmpty {
                     renderer.view.accessibilityValue? += " originalWeather=\(renderer.installedWaterWeather) lastSwimStroke=\(renderer.installedLastSwimStroke)"
+                    let wind=renderer.installedOriginalWind
+                    renderer.view.accessibilityValue? += String(format:" originalWind=%.6f,%.6f,%.6f windReady=%@",wind.x,wind.y,wind.z,String(renderer.installedOriginalWindReady))
                 }
                 if !renderer.installedHostedNPCDraws.isEmpty {
                     renderer.view.accessibilityValue? += " originalHostedNPCs=\(renderer.installedHostedNPCDraws.sorted().joined(separator: ","))"
@@ -3511,11 +3912,69 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     renderer.view.accessibilityValue? += " originalDriverRecovery=\(recovery)"
                 }
                 if installedWorld == .offline {
-                    renderer.view.accessibilityValue? += " civilianTrace=\(renderer.installedCivilianTrace) unarmedStrikes=\(isolatedUnarmedStrikes) trafficTrace=\(renderer.installedTrafficTrace) pickupModel=\(renderer.installedPickupModel ?? 0)"
+                    renderer.view.accessibilityValue? += " civilianTrace=\(renderer.installedCivilianTrace) civiliansFleeing=\(renderer.installedFleeingCiviliansEncoded) unarmedStrikes=\(isolatedUnarmedStrikes) trafficTrace=\(renderer.installedTrafficTrace) pickupModel=\(renderer.installedPickupModel ?? 0)"
+                    renderer.view.accessibilityValue? += " civilianVehicleImpact=\(renderer.installedVehiclePedestrianImpactTrace)"
+                    renderer.view.accessibilityValue? += " localTrafficImpact=\(renderer.installedLocalTrafficImpactTrace)"
+                    renderer.view.accessibilityValue? += " civilianPositions=\(renderer.isolatedCivilianPositions) worldHeading=\(renderer.direction)"
+                    if !renderer.isolatedCivilianHazards.isEmpty {
+                        renderer.view.accessibilityValue? += " civilianHazards=\(renderer.isolatedCivilianHazards.joined(separator: "|"))"
+                    }
+                    renderer.view.accessibilityValue? += " offlineWanted=\(renderer.offlineWantedLevel) policeDraws=\(renderer.isolatedPoliceDraws.joined(separator: "|"))"
+                    if !renderer.isolatedPoliceHandoff.isEmpty {
+                        renderer.view.accessibilityValue? += " policeHandoff=\(renderer.isolatedPoliceHandoff)"
+                    }
+                    if !renderer.isolatedPatrolStop.isEmpty {
+                        renderer.view.accessibilityValue? += " patrolStop=\(renderer.isolatedPatrolStop)"
+                    }
+                    if let block = renderer.isolatedRoadblock {
+                        renderer.view.accessibilityValue? += " roadblock=\(block)"
+                    }
+                    if !renderer.isolatedBlastWanted.isEmpty {
+                        renderer.view.accessibilityValue? += " blastWanted=\(renderer.isolatedBlastWanted)"
+                    }
+                    renderer.view.accessibilityValue? += " offlineCustody=\(offlineDeathRecovery.arrestPending)"
+                    if let target = renderer.isolatedOfflineVehicleArrestTarget {
+                        renderer.view.accessibilityValue? += " offlineVehicleArrestTarget=\(target) offlineVehicleArrestGate=\(renderer.isolatedOfflineVehicleArrestGate)"
+                    }
+                    let parkedConditions = renderer.isolatedParkedConditions
+                    if !parkedConditions.isEmpty { renderer.view.accessibilityValue? += " parkedConditions=\(parkedConditions)" }
+                    if !renderer.isolatedMovingTraffic.isEmpty {
+                        renderer.view.accessibilityValue? += " movingTraffic=\(renderer.isolatedMovingTraffic.joined(separator: "|"))"
+                    }
+                    if !renderer.isolatedRoadPursuit.isEmpty {
+                        renderer.view.accessibilityValue? += " roadPursuit=\(renderer.isolatedRoadPursuit.joined(separator: "|"))"
+                    }
+                    if let siren = audio.isolatedTrafficSirenProbe {
+                        renderer.view.accessibilityValue? += String(format: " trafficSiren=%@,%.1f,%.4f", siren.sound, siren.frame, siren.gain)
+                    }
+                    if !renderer.isolatedTrafficBlast.isEmpty {
+                        renderer.view.accessibilityValue? += " trafficBlast=\(renderer.isolatedTrafficBlast)"
+                    }
+                    if !renderer.isolatedTrafficCollision.isEmpty {
+                        renderer.view.accessibilityValue? += " trafficCollision=\(renderer.isolatedTrafficCollision)"
+                    }
+                    let trafficRecovery = renderer.isolatedTrafficRoadDrivers
+                    if !trafficRecovery.isEmpty { renderer.view.accessibilityValue? += " trafficRoadDrivers=\(trafficRecovery)" }
+                    let trafficStates = renderer.isolatedTrafficRoadStates
+                    if !trafficStates.isEmpty { renderer.view.accessibilityValue? += " trafficRoadStates=\(trafficStates)" }
+                    if !renderer.isolatedOfflineTrafficDriverDraws.isEmpty {
+                        renderer.view.accessibilityValue? += " trafficDrivers=\(renderer.isolatedOfflineTrafficDriverDraws.sorted().joined(separator: "|"))"
+                    }
+                    if !renderer.isolatedEscapedTrafficDriver.isEmpty {
+                        renderer.view.accessibilityValue? += " trafficEscape=\(renderer.isolatedEscapedTrafficDriver)"
+                    }
+                    if !renderer.isolatedTrafficDriverShot.isEmpty {
+                        renderer.view.accessibilityValue? += " trafficDriverShot=\(renderer.isolatedTrafficDriverShot)"
+                    }
+                    let tearGas = renderer.isolatedTearGasPositions
+                    if !tearGas.isEmpty { renderer.view.accessibilityValue? += " tearGas=\(tearGas)" }
+                    renderer.view.accessibilityValue? += " personalScenery=\(renderer.submittedPersonalScenery.sorted().map(String.init).joined(separator: ","))"
                     if let vehicle = currentVehicle {
-                        renderer.view.accessibilityValue? += " localVehicleID=\(vehicle.id) localVehicleModel=\(vehicle.code.split(separator: ".").first ?? "")"
+                        let tyres = NativeVehicleDamage.decode(renderer.vehicleDamage)?.wheels.map(String.init).joined() ?? "0000"
+                        renderer.view.accessibilityValue? += " localVehicleID=\(vehicle.id) localVehicleModel=\(vehicle.code.split(separator: ".").first ?? "") localVehicleHealth=\(renderer.vehicleHealth) localVehicleTyres=\(tyres)"
                     }
                     renderer.view.accessibilityValue? += " localAmmo=\(weapons.selected),\(magazine),\(reserve)"
+                    renderer.view.accessibilityValue? += " localVitals=\(network.health),\(network.armour) actorEffects=\(renderer.footWireAction) blast=\(renderer.installedBlastTrace) throwLaunch=\(renderer.installedThrowTrace)"
                 } else if network.legacy != nil {
                     renderer.view.accessibilityValue? += " originalRemoteSeats=\(renderer.installedRemoteSeatDraws.sorted().joined(separator: ","))"
                     renderer.view.accessibilityValue? += " originalDriveBy=\(renderer.installedRemoteDriveByDraws.sorted().joined(separator: ","))"
@@ -3545,8 +4004,13 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             gameHUD.radar.vehicles = registeredCars.map { SIMD2($0.position.x, $0.position.y) }
             gameHUD.updateVehicle(name: currentVehicle.map(vehicleModelName), speed: renderer.drivingSpeed)
             gameHUD.updateClock(hour: renderer.gameHour)
+            if installedWorld == .offline { gameHUD.updateWanted(renderer.offlineWantedLevel) }
             gameHUD.updateBreath(renderer.swimmingBreath)
             updateAuxiliaryControls()
+            if currentVehicle != nil, contextActionShown != nil {
+                vehicleButton.menu = nil
+                contextActionShown = nil
+            }
             if currentVehicle == nil {
                 let climbing=renderer.isClimbing
                 let dropping = installedWorld == .offline ? renderer.canDropInstalledJetpack : renderer.canDropJetpack
@@ -3554,6 +4018,13 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 let context=climbing ? "climb":dropping ? "drop":special ? "melee":"enter"
                 if context != contextActionShown {
                     contextActionShown=context
+                    if context == "enter", bindingContext.passengerEntry {
+                        vehicleButton.menu = UIMenu(children: [
+                            UIAction(title: "Ride as passenger", image: UIImage(systemName: "person.2")) { [weak self] _ in
+                                self?.enterAsPassenger()
+                            }
+                        ])
+                    } else { vehicleButton.menu = nil }
                     styleControl(vehicleButton,icon:context == "enter" ? "Touch_enter_exit":nil,
                         fallback:climbing ? "hand.raised.slash":dropping ? "arrow.down.to.line":special ? "figure.martial.arts":"car.side.fill",
                         accessibility:climbing ? "Let go":dropping ? "Remove jetpack":special ? "Special melee attack":"Enter vehicle")

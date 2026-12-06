@@ -72,5 +72,5 @@ def main():
   actor=(ROOT/'ios/App/NativeSkeletalActor.swift').read_text()
   combined=(ROOT/'ios/App/NativeActorAnimation.swift').read_text()+actor+(ROOT/'ios/App/NativeGunAnimation.swift').read_text()+(ROOT/'ios/App/NativeSwimAnimation.swift').read_text()+(ROOT/'ios/App/NativeFlightAnimation.swift').read_text()+(ROOT/'ios/App/NativeFootAnimation.swift').read_text()+rider.read_text()+FOOT_SWIFT[:FOOT_SWIFT.index('let root=')]+SWIFT
   (work/'verify.swift').write_text(combined)
-  subprocess.run(['swift','-module-cache-path','/private/tmp/zgta-macos-swift-modules',str(work/'verify.swift'),str(ROOT),str(work/'reference.json')],check=True)
+  subprocess.run(['swift','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(work/'verify.swift'),str(ROOT),str(work/'reference.json')],check=True)
 if __name__=='__main__':main()

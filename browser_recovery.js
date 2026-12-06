@@ -139,8 +139,10 @@
           target.protocol===(root.location.protocol==='https:'?'wss:':'ws:');
         if(!own)return;
         if(active)active.recovery.close();
+        const scenery=root.ZGTABrowserScenery;
         let handler=null;
         const session={socket:this,recovery:null,pointerLockOwner:null};active=session;
+        scenery?.connect(session);
         session.recovery=coordinator({send:value=>Native.prototype.send.call(this,JSON.stringify(value)),
           status,onReady:()=>{established=true;},isCurrent:()=>active===session&&this.readyState===Native.OPEN});
         this._zgtaRecovery=session.recovery;
@@ -148,9 +150,17 @@
         Native.prototype.addEventListener.call(this,'message',event=>{
           if(active!==session)return;
           let value;try{value=JSON.parse(event.data);}catch{handler?.call(this,event);return;}
+          const wasReady=session.recovery.phase==='ready';
           session.recovery.receive(value,()=>handler?.call(this,event));
+          if(!scenery || active!==session || !session.sceneryRequested)return;
+          if(value?.t==='hello'&&session.recovery.placement&&session.recovery.phase!=='failed')
+            scenery.catalogue(session,value.sceneryID);
+          if(wasReady&&session.recovery.phase!=='ready')scenery.show(session,false);
+          else if(session.recovery.phase==='ready'&&value?.t==='browserPlacement'&&value.accepted===true&&
+            same(session.recovery.placement,value.browserPlacement))
+            scenery.show(session,value.sceneryExterior===true);
         });
-        Native.prototype.addEventListener.call(this,'close',()=>{session.recovery.close();if(active===session){active=null;
+        Native.prototype.addEventListener.call(this,'close',()=>{session.recovery.close();if(active===session){active=null;scenery?.disconnect(session);
           // Use the existing browser's ordinary loss/pause lifecycle. Never
           // synthesize releases, mutate its held state, or auto-request lock.
           if(established&&session.pointerLockOwner&&root.document?.pointerLockElement===session.pointerLockOwner){
@@ -166,6 +176,10 @@
         if(value?.t==='hi'&&!hookReady)status('Verified reconnect adapter unavailable; using the existing legacy connection.');
         const packet=this._zgtaRecovery.outgoing(value,hookReady);
         if(packet){
+          if(packet.t==='hi'&&packet.browserRecovery===1&&active?.socket===this&&root.ZGTABrowserScenery?.supported()){
+            active.sceneryRequested=true;
+            packet.sceneryVersion=1;
+          }
           const lock=root.document?.pointerLockElement;
           if(active?.socket===this&&packet.t==='me'&&packet.paused!==true&&
             (packet.walking===true||packet.driving===true)&&lock?.tagName==='CANVAS')active.pointerLockOwner=lock;

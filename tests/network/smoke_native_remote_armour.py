@@ -10,24 +10,39 @@ from tests.network.smoke_native_remote_motion import block
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--reference',type=Path);args=parser.parse_args()
     os.setpriority(os.PRIO_PROCESS,0,15)
-    names=['NativeSkeletalActor','NativeGunAnimation','NativeSwimAnimation','NativeFlightAnimation','NativeFootAnimation','NativePedestrianReaction','NativeRemoteFootAnimation','NativeAmbientPedestrianProtocol','NativeAmbientTrafficProtocol','NativeOrdinaryShot','NativeHumanShots','NativeMultiplayerClient','NativeActorAnimation','NativeOriginalWorldCommands','NativeWorldRenderer']
-    paths=[ROOT/'ios/App'/(n+'.swift')for n in names]+[ROOT/'tests/network/smoke_native_remote_motion.swift',ROOT/'tests/movement/smoke_native_remote_struck.swift',Path(__file__),Path(__file__).with_suffix('.swift')]
+    controllers=['NativeGunAnimation','NativeSwimAnimation','NativeFlightAnimation','NativeFootAnimation','NativePedestrianReaction','NativeRemoteFootAnimation','NativeAmbientPedestrianProtocol','NativeAmbientTrafficProtocol','NativeOrdinaryShot','NativeHumanShots']
+    names=['NativeSkeletalActor',*controllers,'NativeMultiplayerClient','NativeActorAnimation','NativeOriginalWorldCommands','NativeWorldRenderer']
+    sources={n:ROOT/'ios/App'/(n+'.swift')for n in names}
+    packet_fixture=ROOT/'tests/network/smoke_native_remote_motion.swift'
+    clip_fixture=ROOT/'tests/movement/smoke_native_remote_struck.swift'
+    harness=Path(__file__).with_suffix('.swift')
+    paths=[*sources.values(),packet_fixture,clip_fixture,Path(__file__),harness]
     paths.append(ROOT/'ios/App/NativeWeaponAttachment.swift')
     if args.reference:paths.append(args.reference.resolve())
     paths += [ROOT/'ios/App'/(n+'.swift') for n in ['NativeMelee','NativeMeleeInput']]
     sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest();frozen={str(p):sha(p)for p in paths}
-    actor=paths[0].read_text();common=actor[:actor.index('struct NativeSkinVertex')].replace('import Metal','')
+    actor=sources['NativeSkeletalActor'].read_text();common=actor[:actor.index('struct NativeSkinVertex')].replace('import Metal','')
     common+='\nfinal class NativeSkeletalActor {\n'+actor[actor.index('    struct OriginalAim {'):actor.index('    struct Pose {')]+'}\n'
-    common+='\n'+'\n'.join(p.read_text()for p in paths[1:11])
+    common+='\n'+'\n'.join(sources[n].read_text()for n in controllers)
     common+='\n'+(ROOT/'ios/App/NativeWeaponAttachment.swift').read_text()
     common+='\n'+'\n'.join((ROOT/'ios/App'/(n+'.swift')).read_text() for n in ['NativeMelee','NativeMeleeInput'])
-    network=paths[11].read_text();common+='\n'+'\n'.join(block(network,n)for n in ['struct NativeVehicleSeatSession {','struct RemotePlayer {','struct RemoteVehicle {','struct NativeHealthPrediction {'])
-    common+='\n'+block(paths[12].read_text(),'struct NativePedestrianMotion {')+'\n'+paths[13].read_text()
-    owner=block(paths[15].read_text(),'private final class PacketOwner {').replace('// ACTUAL_PACKET',block(network,'    private func updateRows(').replace('ProcessInfo.processInfo.systemUptime','receiptTime'))
-    renderer=paths[14].read_text();a=renderer.index('                    let state=NativeRemoteFootAnimation.Snapshot(');b=renderer.index('                    sampledRemoteFootIDs.insert',a)
-    snapshot='private func snapshot(_ player:RemotePlayer)->NativeRemoteFootAnimation.Snapshot {\nlet footPosition=player.position,groundContext=false,riderTime=1.0\nlet humanShots=NativeHumanShots()\nlet skill:Int?=nil,installedWeaponAnimations:[Int:[Int:NativeFootWeaponAnimation]]=[:]\n'+renderer[a:b]+'\nreturn state\n}\n'
-    source=paths[18].read_text()
-    for marker,value in [('COMMON',common),('PACKET_OWNER',owner),('RENDER_SNAPSHOT',snapshot),('FIXTURE_LIBRARY',block(paths[16].read_text(),'func fixture()'))]:
+    network=sources['NativeMultiplayerClient'].read_text();common+='\n'+'\n'.join(block(network,n)for n in ['struct NativeVehicleSeatSession {','struct RemotePlayer {','struct RemoteVehicle {','struct NativeHealthPrediction {'])
+    common+='\n'+block(sources['NativeActorAnimation'].read_text(),'struct NativePedestrianMotion {')+'\n'+sources['NativeOriginalWorldCommands'].read_text()
+    owner=block(packet_fixture.read_text(),'private final class PacketOwner {').replace('// ACTUAL_PACKET',block(network,'    private func updateRows(').replace('ProcessInfo.processInfo.systemUptime','receiptTime'))
+    renderer=sources['NativeWorldRenderer'].read_text();a=renderer.index('                    let state=NativeRemoteFootAnimation.Snapshot(');b=renderer.index('                    sampledRemoteFootIDs.insert',a)
+    start=renderer.index('        let latestStreamShots =')
+    counts=renderer[start:renderer.index('        var sampledRemoteFootIDs',start)]
+    snapshot = """
+private func snapshot(_ player: RemotePlayer, current: [RemotePlayer]? = nil) -> NativeRemoteFootAnimation.Snapshot {
+    let remotePlayers = current ?? [player]
+    let usesClassicPlayerMovement = false  // This trace uses the hosted multiplayer packet decoder.
+    let footPosition = player.position, groundContext = false, riderTime = 1.0
+    let humanShots = NativeHumanShots()
+    let support: NativeRemoteFootAnimation.Support? = nil // Armour fixtures are on foot without a moving carrier.
+    let skill: Int? = nil, installedWeaponAnimations: [Int:[Int:NativeFootWeaponAnimation]] = [:]
+""" + counts + renderer[a:b] + '\nreturn state\n}\n'
+    source=harness.read_text()
+    for marker,value in [('COMMON',common),('PACKET_OWNER',owner),('RENDER_SNAPSHOT',snapshot),('FIXTURE_LIBRARY',block(clip_fixture.read_text(),'func fixture()'))]:
         assert '// ACTUAL_'+marker in source;source=source.replace('// ACTUAL_'+marker,value)
     out=ROOT/'local-only/research/remote-armour-test'/str(time.time_ns());out.mkdir(parents=True);(out/'Gate.swift').write_text(source)
     report=dict(status='RUNNING',sourceHashes=frozen,scope='Literal packet decoder with receipt-clock seam, complete row structs, literal renderer snapshot with real empty recent-hit store, and actual CLP/foot/remote/reaction controllers. Authored numeric values and clip tracks; optional private selected scalar records. Type-only skeletal boundary; no GPU, real socket, browser UI, device, local damage authority or retail acceptance.')

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Darwin
 import Foundation
+import simd
 
 /// Original road-car resources from the supplied PC archive and cabinet.
 /// New catalogs store the common sources once. Older single-car receipts remain readable.
@@ -94,20 +95,83 @@ enum NativeISOVehicleInstallation {
         var modelPath: String { "models/gta3.img/" + name + ".dff" }
         var texturePath: String { "models/gta3.img/" + name + ".txd" }
     }
+    fileprivate struct ModelDependencies {
+        let descriptor: Descriptor
+        let shared: NativeRenderWareTXD.TextureDictionary
+        let originalDictionary: () throws -> Data
+    }
+
     struct Asset {
         let modelID: Int
         let modelName: String
-        var textureName: String { modelName }
+        var displayName: String? = nil
+        let textureName: String
+        let sharedTextureNames: Set<String>
         let handlingIdentifier: String
         let riderAnimationGroup: String?
-        let plan: NativeRenderWareModel.Plan
+        private(set) var plan: NativeRenderWareModel.Plan
         let colors: Data
         let paint: NativeVehiclePaint?
         let bodyOrigin: Float
-        let physicsInputs: (ide: Data, dff: Data, handling: NativeOriginalVehicleHandling)?
+        private(set) var physicsInputs: (ide: Data, dff: Data, handling: NativeOriginalVehicleHandling)?
         let bicycleParameters: [String: Double]?
         let boatParameters: [String: Any]?
         let flightParameters: [String: Any]?
+        private(set) var isPersonalReplacement = false
+        fileprivate var modelDependencies: ModelDependencies? = nil
+
+        func applyingHandling(_ override: NativeOriginalVehicleHandling) -> Self? {
+            guard let input = physicsInputs else { return nil }
+            let handling = input.handling.applyingPersonalDrivingValues(from: override)
+            var result = self
+            result.physicsInputs = (input.ide, input.dff, handling)
+            return result
+        }
+
+        func replacingModel(_ dff: Data, dictionary: Data?, ownOverrides: [String: NativeRenderWareTXD.Texture] = [:],
+                            sharedOverrides: [String: NativeRenderWareTXD.Texture] = [:]) throws -> Self? {
+            guard let dependencies = modelDependencies, let inputs = physicsInputs else { return nil }
+            let shared = Self.overlay(sharedOverrides, onto: dependencies.shared)
+            let source = try dictionary ?? dependencies.originalDictionary()
+            let own = try Self.overlay(ownOverrides, onto: NativeISOVehicleInstallation.decodeDictionary(source, alongside: shared))
+            var replacement = try NativeISOVehicleInstallation.asset(dependencies.descriptor, ide: inputs.ide,
+                dff: dff, own: own, shared: shared, colors: colors, handling: inputs.handling,
+                bicycleParameters: bicycleParameters, boatParameters: boatParameters, flightParameters: flightParameters)
+            let originalBounds = try NativeRenderWareModel.Bounds(plan: plan)
+            let replacementBounds = try NativeRenderWareModel.Bounds(plan: replacement.plan)
+            guard replacementBounds.radius <= max(4, originalBounds.radius * 4),
+                  simd_distance(replacementBounds.center, originalBounds.center) <= max(4, originalBounds.radius * 2)
+            else { return nil }
+            replacement.displayName = displayName
+            replacement.isPersonalReplacement = true
+            return replacement
+        }
+
+        private static func overlay(_ rasters: [String: NativeRenderWareTXD.Texture],
+                                    onto dictionary: NativeRenderWareTXD.TextureDictionary) -> NativeRenderWareTXD.TextureDictionary {
+            guard !rasters.isEmpty else { return dictionary }
+            var remaining = rasters
+            let original = dictionary.textures.map { remaining.removeValue(forKey: $0.lookupName) ?? $0 }
+            let textures = original + remaining.keys.sorted().compactMap { remaining[$0] }
+            let bytes = textures.reduce(0) { count, texture in
+                count + texture.mipLevels.reduce(0) { $0 + ($1.rgba8?.count ?? 0) }
+            }
+            return .init(version: dictionary.version, deviceID: dictionary.deviceID, textures: textures, decodedByteCount: bytes)
+        }
+
+        func replacingTextures(own: [String: NativeRenderWareTXD.Texture],
+                               shared: [String: NativeRenderWareTXD.Texture],
+                               maximumTextureBytes: Int) -> Self? {
+            // The common dictionary takes precedence over the vehicle's own
+            // dictionary, even when both contain the same raster name.
+            var rasters = own.filter { !sharedTextureNames.contains($0.key) }
+            for name in sharedTextureNames { rasters[name] = shared[name] }
+            guard let replacement = plan.replacingRasters(rasters, excluding: []),
+                  replacement.plan.textureByteCount <= maximumTextureBytes else { return nil }
+            var asset = self
+            asset.plan = replacement.plan
+            return asset
+        }
     }
     static let catalogStagedName = "original-road-cars-v1.resources"
     private static let commonNames = ["data/vehicles.ide", "models/generic/vehicle.txd", "data/carcols.dat", "data/handling.cfg"]
@@ -143,7 +207,7 @@ enum NativeISOVehicleInstallation {
                 ["car", "bike", "bmx", "boat", "plane", "heli", "mtruck", "quad", "trailer", "train"].contains(sourceClass)
         }
 
-        static func read(_ data: Data) throws -> [Int: Self] {
+        static func read(_ data: Data, onTextKey: ((Int, String) -> Void)? = nil) throws -> [Int: Self] {
             guard data.count <= limits[0], let text = String(data: data, encoding: .isoLatin1) else {
                 throw fail("Invalid original vehicle definitions.")
             }
@@ -166,6 +230,7 @@ enum NativeISOVehicleInstallation {
                 guard descriptor.isValid, result.updateValue(descriptor, forKey: id) == nil else {
                     throw fail("Invalid or duplicate original vehicle definition \(id).")
                 }
+                onTextKey?(id, fields[5].uppercased())
             }
             return result
         }
@@ -195,6 +260,7 @@ enum NativeISOVehicleInstallation {
         let common: [Part]
         let cars: [CarIndex]
         var version: Int? = nil
+        var displayNames: [Int: String]? = nil
 
         func validatedSize() throws -> Int {
             let expanded = version == 2
@@ -205,6 +271,13 @@ enum NativeISOVehicleInstallation {
                 throw fail("Invalid original vehicle catalog.")
             }
             var total = 0
+            if let displayNames {
+                let ids = Set(cars.map(\.modelID))
+                guard displayNames.count <= ids.count, displayNames.allSatisfy({ id, text in
+                    ids.contains(id) && (1...96).contains(text.utf8.count) &&
+                        text.utf8.allSatisfy { (32...126).contains($0) }
+                }) else { throw fail("Invalid installed vehicle display names.") }
+            }
             func add(_ part: Part, name: String, limit: Int) throws {
                 guard part.name == name, (1...limit).contains(part.bytes), NativeResourceManifest.validDigest(part.sha256),
                       part.bytes <= budget - total else { throw fail("Invalid source in original vehicle catalog: " + name) }
@@ -255,14 +328,79 @@ enum NativeISOVehicleInstallation {
     private static func check(_ cancellation: NativeISOExtraction.Cancellation?) throws {
         if cancellation?.isCancelled == true { throw NativeISOExtraction.Failure.cancelled }
     }
+    private static let textTableName = "text/american.gxt"
+
+    private static func textTableEntry(_ entries: [NativeISOExtraction.Entry]) throws -> NativeISOExtraction.Entry? {
+        let matches = entries.filter { $0.path.lowercased() == textTableName }
+        guard matches.count <= 1 else { throw fail("Ambiguous original vehicle text table.") }
+        guard let entry = matches.first else { return nil }
+        guard entry.source == .cabinet, (1...UInt64(4 << 20)).contains(entry.bytes) else {
+            throw fail("Invalid original vehicle text table.")
+        }
+        return entry
+    }
+
+    private static func displayNames(table: Data, keys: [Int: String], models: Set<Int>) throws -> [Int: String] {
+        let names = try NativeOriginalVehicleLabels.labels(table: table, keys: Set(keys.values))
+        var result: [Int: String] = [:]
+        for model in models {
+            if let key = keys[model], let name = names[key], name.utf8.count <= 96 {
+                result[model] = name
+            }
+        }
+        return result
+    }
+
+    static func updateDisplayNames(matching originalIDE: Part, models: Set<Int>, from iso: URL, in work: URL,
+                                   cancellation: NativeISOExtraction.Cancellation) throws -> [Int: String] {
+        guard originalIDE.name == commonNames[0], (1...commonLimits[0]).contains(originalIDE.bytes),
+              models.allSatisfy({ (400...611).contains($0) }) else { throw fail("Invalid installed vehicle definitions.") }
+        return try NativeISOExtraction.withCoordinatedRead(of: iso) { source in
+            let reader = try NativeISOExtraction(source: source, cancellation: cancellation)
+            guard let text = try textTableEntry(reader.entries) else { return [:] }
+            let ides = reader.entries.filter { $0.path.lowercased() == commonNames[0] }
+            guard !ides.isEmpty else { return [:] }
+            guard ides.count == 1, let ide = ides.first, ide.source == .cabinet,
+                  ide.bytes == UInt64(originalIDE.bytes) else { throw fail("The selected vehicle definitions do not match this installation.") }
+            let directory = work.appendingPathComponent("vehicle-text", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            try reader.extract(indices: [ide.index, text.index], to: directory)
+            let definitions = try Data(contentsOf: directory.appendingPathComponent(ide.path))
+            guard Section.digest(definitions) == originalIDE.sha256 else { throw fail("The selected vehicle definitions do not match this installation.") }
+            var keys: [Int: String] = [:]
+            _ = try Descriptor.read(definitions) { keys[$0] = $1 }
+            let table = try Data(contentsOf: directory.appendingPathComponent(text.path))
+            do {
+                return try displayNames(table: table, keys: keys, models: models)
+            } catch is NativeOriginalVehicleLabels.Failure {
+                return [:]
+            }
+        }
+    }
+    /// Optional family. Validate every matching member even if another is missing.
+    static func originalEffectEntries(in entries: [NativeISOExtraction.Entry]) throws -> [NativeISOExtraction.Entry]? {
+        var selected: [NativeISOExtraction.Entry] = []
+        for (path, limit) in NativeOriginalParticleResources.sourceFiles {
+            let matches = entries.filter { $0.path.lowercased() == path }
+            guard matches.count <= 1 else { throw fail("Ambiguous original effect source: " + path) }
+            guard let entry = matches.first else { continue }
+            guard entry.source == .cabinet, entry.bytes > 0, entry.bytes <= UInt64(limit) else {
+                throw fail("Invalid original effect source: " + path)
+            }
+            selected.append(entry)
+        }
+        return selected.count == NativeOriginalParticleResources.sourceFiles.count ? selected : nil
+    }
     static func stageCatalog(from iso: URL, archive: NativeISOArchiveModel, into stage: URL,
                              cancellation: NativeISOExtraction.Cancellation,
                              preparingHUD: ((Data, Data, Data) throws -> Void)? = nil,
+                             preparingEffects: ((Data, Data, Data) throws -> Void)? = nil,
                              preparingFootsteps: ((Data, Data, URL, URL, Data, Data) throws -> Void)? = nil,
                              preparingSounds: ((Data, Data, URL, URL?) throws -> Void)? = nil) throws -> Catalog? {
         try check(cancellation)
         let directory = stage.appendingPathComponent("vehicle-cabinet", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
+        var textTable: Data?
         let selected = try NativeISOExtraction.withCoordinatedRead(of: iso) { source -> [NativeISOExtraction.Entry]? in
             let reader = try NativeISOExtraction(source: source, cancellation: cancellation)
             var entries: [NativeISOExtraction.Entry] = []
@@ -318,7 +456,22 @@ enum NativeISOVehicleInstallation {
                     hud.append(entry)
                 }
             }
-            try reader.extract(indices: (entries + sounds + foot + hud + executable).map(\.index), to: directory)
+            var effects: [NativeISOExtraction.Entry] = []
+            if preparingEffects != nil {
+                effects = try originalEffectEntries(in: reader.entries) ?? []
+            }
+            var selected = entries
+            let text = try? textTableEntry(reader.entries)
+            if let text { selected.append(text) }
+            for group in [sounds, foot, hud, executable, effects] {
+                selected.append(contentsOf: group)
+            }
+            try reader.extract(indices: selected.map(\.index), to: directory)
+            if let text { textTable = try Data(contentsOf: directory.appendingPathComponent(text.path)) }
+            if effects.count == 3, let preparingEffects {
+                let files = try effects.map { try Data(contentsOf: directory.appendingPathComponent($0.path)) }
+                try preparingEffects(files[0], files[1], files[2])
+            }
             if hud.count==3,let preparingHUD {
                 let files=hud.map{directory.appendingPathComponent($0.path)}
                 try preparingHUD(Data(contentsOf:files[0]),Data(contentsOf:files[1]),Data(contentsOf:files[2]))
@@ -359,7 +512,8 @@ enum NativeISOVehicleInstallation {
             common.append(try write(data, name: commonNames[i], limit: commonLimits[i]))
         }
         var cars: [CarIndex] = []
-        let descriptors = try Descriptor.read(ide).values.sorted { $0.modelID < $1.modelID }
+        var textKeys: [Int: String] = [:]
+        let descriptors = try Descriptor.read(ide) { textKeys[$0] = $1 }.values.sorted { $0.modelID < $1.modelID }
         for v in descriptors {
             try check(cancellation)
             guard !v.needsHandling || common.count == 4,
@@ -374,7 +528,9 @@ enum NativeISOVehicleInstallation {
             cars.append(record)
         }
         guard !cars.isEmpty else { return nil }
-        let catalog = Catalog(common: common, cars: cars, version: 2)
+        // Text is optional. Preserve original models and their fallback names on discs with unsupported text encodings.
+        let names = textTable.flatMap { try? displayNames(table: $0, keys: textKeys, models: Set(cars.map(\.modelID))) } ?? [:]
+        let catalog = Catalog(common: common, cars: cars, version: 2, displayNames: names)
         guard try catalog.validatedSize() == written else { throw fail("Vehicle source catalog size mismatch.") }
         try output.synchronize()
         return catalog
@@ -385,8 +541,9 @@ enum NativeISOVehicleInstallation {
         let shared: NativeRenderWareTXD.TextureDictionary
         let colors: Data
         let handling: Data?
+        let displayNames: [Int: String]
 
-        func asset(_ v: Descriptor, dff: Data, texture: Data) throws -> Asset {
+        func asset(_ v: Descriptor, dff: Data, texture: Data, originalDictionary: @escaping () throws -> Data) throws -> Asset {
             let bicycle = try (v.riderAnimationGroup != nil ? handling : nil).map {
                 try NativeOriginalVehicleHandling.bicycleParameters(table: $0, identifier: v.handling)
             }
@@ -405,9 +562,13 @@ enum NativeISOVehicleInstallation {
                 }
                 return nil
             }
-            return try NativeISOVehicleInstallation.asset(v, ide: ide, dff: dff, ownBytes: texture, shared: shared,
+            let own = try NativeISOVehicleInstallation.decodeDictionary(texture, alongside: shared)
+            var asset = try NativeISOVehicleInstallation.asset(v, ide: ide, dff: dff, own: own, shared: shared,
                 colors: colors, handling: try handling.map { try NativeOriginalVehicleHandling(table: $0, identifier: v.handling) },
                 bicycleParameters: bicycle, boatParameters: boat, flightParameters: flight)
+            asset.displayName = displayNames[v.modelID]
+            asset.modelDependencies = .init(descriptor: v, shared: shared, originalDictionary: originalDictionary)
+            return asset
         }
     }
 
@@ -422,10 +583,13 @@ enum NativeISOVehicleInstallation {
 
         func load() throws -> Asset {
             let dff = try verified(index.dff, at: offset)
-            let texture = try verified(index.txd, at: offset + UInt64(index.dff.bytes))
-            let asset = try conversion.asset(descriptor, dff: dff, texture: texture)
+            let asset = try conversion.asset(descriptor, dff: dff, texture: originalDictionary(), originalDictionary: originalDictionary)
             try index.verifyBodyOrigin(asset.bodyOrigin, dff: dff)
             return asset
+        }
+
+        fileprivate func originalDictionary() throws -> Data {
+            try verified(index.txd, at: offset + UInt64(index.dff.bytes))
         }
 
         private func verified(_ part: Part, at start: UInt64) throws -> Data {
@@ -457,7 +621,7 @@ enum NativeISOVehicleInstallation {
         let shared = try NativeRenderWareTXD.decode(read(catalog.common[1]), limits: textureLimits)
         let colors = try read(catalog.common[2])
         let handling = catalog.common.count == 4 ? try read(catalog.common[3]) : nil
-        let conversion = Conversion(ide: ide, shared: shared, colors: colors, handling: handling)
+        let conversion = Conversion(ide: ide, shared: shared, colors: colors, handling: handling, displayNames: catalog.displayNames ?? [:])
         let descriptors = try Descriptor.read(ide)
         var installed = Installed()
         for car in catalog.cars {
@@ -466,31 +630,36 @@ enum NativeISOVehicleInstallation {
                   car.descriptor.map({ $0 == v }) ?? (Vehicle(rawValue: car.modelID).map { matches(v, $0) } ?? false) else {
                 throw fail("Unbound installed vehicle model.")
             }
-            let resident = Vehicle(rawValue: car.modelID) != nil
-            if resident {
+            let start = try file.offset()
+            let page = Page(descriptor: v, bodyOrigin: car.bodyOrigin, index: car, file: receipt,
+                            offset: start, conversion: conversion)
+            if Vehicle(rawValue: car.modelID) != nil {
                 let dff = try read(car.dff), texture = try read(car.txd)
-                installed.resident[car.modelID] = try conversion.asset(v, dff: dff, texture: texture)
+                installed.resident[car.modelID] = try conversion.asset(v, dff: dff, texture: texture,
+                                                                       originalDictionary: page.originalDictionary)
             } else {
-                let start = try file.offset()
                 if verifyAllSources {
                     try autoreleasepool { _ = try read(car.dff); _ = try read(car.txd) }
                 } else {
                     try file.seek(toOffset: start + UInt64(car.dff.bytes + car.txd.bytes))
                 }
-                installed.pages[car.modelID] = Page(descriptor: v, bodyOrigin: car.bodyOrigin, index: car, file: receipt,
-                                                    offset: start, conversion: conversion)
+                installed.pages[car.modelID] = page
             }
         }
         return installed
     }
 
-    private static func asset(_ v: Descriptor, ide: Data, dff: Data, ownBytes: Data,
+    private static func decodeDictionary(_ bytes: Data, alongside shared: NativeRenderWareTXD.TextureDictionary)
+        throws -> NativeRenderWareTXD.TextureDictionary {
+        var limit = NativeRenderWareTXD.Limits.default
+        limit.maximumDecodedBytes = (32<<20) - shared.decodedByteCount
+        return try NativeRenderWareTXD.decode(bytes, limits: limit)
+    }
+
+    private static func asset(_ v: Descriptor, ide: Data, dff: Data, own: NativeRenderWareTXD.TextureDictionary,
                               shared: NativeRenderWareTXD.TextureDictionary, colors: Data,
                               handling: NativeOriginalVehicleHandling?, bicycleParameters: [String: Double]? = nil,
                               boatParameters: [String: Any]? = nil, flightParameters: [String: Any]? = nil, requirePalette: Bool = true) throws -> Asset {
-        var limit = NativeRenderWareTXD.Limits.default
-        limit.maximumDecodedBytes = (32<<20) - shared.decodedByteCount
-        let own = try NativeRenderWareTXD.decode(ownBytes, limits: limit)
         let model = try NativeRenderWareDFF.decode(dff)
         let paint = NativeVehiclePaint(original: colors, modelName: v.model, allowUnlistedModel: v.sourceClass == "trailer")
         // An authored fixed livery needs no colour variants. A paint-slot
@@ -501,9 +670,12 @@ enum NativeISOVehicleInstallation {
         guard !requirePalette || !needsPalette || paint != nil else {
             throw fail("Cannot resolve the original vehicle palette for " + v.model + ".")
         }
-        return Asset(modelID: v.modelID, modelName: v.model, handlingIdentifier: v.handling, riderAnimationGroup: v.sourceClass == "quad" ? v.animation : v.riderAnimationGroup,
-            plan: try NativeRenderWareVehicle.prepare(model: model, own: own, shared: shared,
-                wheelHandlingFlags: handling?.values["flags"] as? Int, includeDamageVariants: handling != nil && ["car", "quad", "mtruck"].contains(v.sourceClass), modelID: v.modelID),
+        let plan = try NativeRenderWareVehicle.prepare(model: model, own: own, shared: shared,
+            wheelHandlingFlags: handling?.values["flags"] as? Int,
+            includeDamageVariants: handling != nil && ["car", "quad", "mtruck"].contains(v.sourceClass), modelID: v.modelID)
+        let sharedTextureNames = Set(shared.textures.map(\.lookupName)).intersection(plan.textures.map(\.lookupName))
+        return Asset(modelID: v.modelID, modelName: v.model, textureName: v.dictionary, sharedTextureNames: sharedTextureNames,
+            handlingIdentifier: v.handling, riderAnimationGroup: v.sourceClass == "quad" ? v.animation : v.riderAnimationGroup, plan: plan,
             colors: colors, paint: paint, bodyOrigin: try NativeRenderWareVehicle.bodyOrigin(model: model),
             physicsInputs: handling.map { (ide: ide, dff: dff, handling: $0) }, bicycleParameters: bicycleParameters,
             boatParameters: boatParameters, flightParameters: flightParameters)
@@ -526,8 +698,10 @@ enum NativeISOVehicleInstallation {
         limits.maximumDecodedBytes = 32<<20
         let shared = try NativeRenderWareTXD.decode(verified(3), limits: limits)
         let colors = try verified(4)
-        return try asset(v, ide: ide, dff: dff, ownBytes: own, shared: shared, colors: colors,
-                         handling: try index.handling.map { try NativeOriginalVehicleHandling(row: $0.row, identifier: "INFERNUS") }, requirePalette: false)
+        var asset = try asset(v, ide: ide, dff: dff, own: decodeDictionary(own, alongside: shared), shared: shared, colors: colors,
+            handling: try index.handling.map { try NativeOriginalVehicleHandling(row: $0.row, identifier: "INFERNUS") }, requirePalette: false)
+        asset.modelDependencies = .init(descriptor: v, shared: shared, originalDictionary: { own })
+        return asset
     }
 
     private static func matches(_ descriptor: Descriptor, _ vehicle: Vehicle) -> Bool {

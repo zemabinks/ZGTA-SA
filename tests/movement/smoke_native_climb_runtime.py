@@ -107,7 +107,7 @@ def main():
  (evidence_directory/'runtime-source.swift').write_text(source)
  with tempfile.TemporaryDirectory(prefix='zgtasa-climb-runtime-') as temporary:
   work=Path(temporary);(work/'main.swift').write_text(source)
-  command=['swiftc','-parse-as-library','-whole-module-optimization','-Onone','-num-threads','1','-module-cache-path','/private/tmp/zgtasa-core-swift-modules',
+  command=['swiftc','-parse-as-library','-whole-module-optimization','-Onone','-num-threads','1','-module-cache-path',str(ROOT / 'local-only/swift-modules'),
     '-I',str(ROOT/'native-physics/include'),str(ROOT/'ios/App/SwiftRapierWorld.swift'),str(ROOT/'ios/App/NativeCharacterMotor.swift'),
     str(ROOT/'ios/App/NativeRapierCharacterQueries.swift'),str(ROOT/'ios/App/NativeCharacterController.swift'),
     str(ROOT/'ios/App/NativeClimbController.swift'),str(ROOT/'ios/App/NativeRapierClimbQueries.swift'),str(work/'main.swift'),

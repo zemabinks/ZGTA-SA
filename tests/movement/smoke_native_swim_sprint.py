@@ -138,17 +138,17 @@ def installed_controls():
     assert 'NativeInstalledPlayerMode(offline: self.installedWorld == .offline,' in view
     assert 'legacySAMP: self.network.legacy is NativeSAMPWorldConnection)' in view
     assert 'playerMode: playerMode)' in view and 'installedPlayerMode = playerMode' in world
-    assert 'strokeEffort:previousStrokeEffort)' in world
+    assert 'strokeEffort:previousStrokeEffort,surfaceSubmergence:surfaceSubmergence)' in world
     assert 'diveDuration:library.duration(of:"swim/swim_dive_under")' in world
     assert 'surfaceSwimStick: surfaceSwimStick)' in view
-    assert 'guard self.mouseOwnsFootLook else' in view
+    assert 'guard self.mouseOwnsCameraLook else' in view
     assert 'pointerLockState?.isLocked == true || input.rightButton?.isPressed == true' in view
     fragments = {
         'SURFACE_TOUCH': line(view, 'if stick.value != .zero { footMovementFromStick = true }'),
         'SURFACE_KEY': between(view, 'if keyboard.moving {', '        if context.aircraft'),
         'SURFACE_PAD': between(view, 'if currentVehicle == nil, left != .zero {', '            let right = NativeInputMath.stick'),
         'SURFACE_OWNER': between(view, 'if !acceptsInput || currentVehicle != nil { footMovementFromStick = false }', '        renderer?.beginGameplayFrame()'),
-        'SURFACE_POLICY': line(world, 'swimController.usesSurfaceStickRelease = installedOffline && surfaceSwimStick'),
+        'SURFACE_POLICY': line(world, 'swimController.usesSurfaceStickRelease = '),
         'MODE': between(world,'enum NativeInstalledPlayerMode {','\n}').strip()+'\n}',
         'POLICY': between(world,'private var installedPlayerMode:','private var usesClassicPlayerMovement:')+line(world,'private var usesClassicPlayerMovement:'),
         'TOUCH': between(view[view.index('@objc private func toggleRun()'):],'guard acceptsHeldInput','runButton.layer.borderColor'),

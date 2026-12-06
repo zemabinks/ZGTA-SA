@@ -216,7 +216,9 @@ enum NativeInstalledCarRider {
             }
             let hasDoor = doors.indices.contains(index)
             return .init(at: [p.x,p.y,p.z], side: oneDoorSeat && abs(p.x) < 0.15 ? 0 : (index.isMultiple(of: 2) ? -1 : 1), rear: index >= 2,
-                         opens: hasDoor, door: hasDoor ? index + 2 : nil)
+                         opens: hasDoor, door: hasDoor ? index + 2 : nil,
+                         shift: animationGroup == 13 && index == 2 ? [0,0.6,0] : nil,
+                         turn: animationGroup == 13 && index >= 2 ? (index == 2 ? -Double.pi/2 : Double.pi/2) : nil)
         }
         let selected = originalDoors(group, family: animationGroup, library: library)
         clips["entry"] = selected.getIn.first

@@ -86,7 +86,10 @@ final class NativeFootAnimation {
     /// Hold the non-looping fall association until the foot task releases it.
     static let fallingWireAnimation = "ped/fall_fall/h/0"
     struct GunAim { var pitch: Double = 0; var yaw: Double = 0 }
-    struct GunControl { var fire = false; var aim = false; var held = false; var pushed = false; var ready = true }
+    struct GunControl {
+        var fire = false; var aim = false; var held = false; var pushed = false; var ready = true
+        var throwEligible = true
+    }
     struct Input {
         var ratio: Double = 0
         var sprint = false
@@ -96,6 +99,8 @@ final class NativeFootAnimation {
         /// Sampled on contact by the installed offline on-foot task. Other
         /// destinations and special activities keep their own landing timing.
         var originalLandingSprintHeld: Bool?
+        var alignKnockRecoveryToPose = false
+        var canStartKnockRecovery = true
         var crouch = false
         var strafe: SIMD2<Double>?
         var look: Double = 0
@@ -127,6 +132,7 @@ final class NativeFootAnimation {
         var shotLeft = false
         /// One event per emitted projectile/stream tick; true is left hand.
         var shots:[Bool] = []
+        var throwCharge: Float? = nil
         var hiddenBones: Set<Int> = []
         var figurePitch: Float = 0
         var figureRoll: Float = 0
@@ -207,6 +213,7 @@ final class NativeFootAnimation {
     private var gunSpare: Double = 0
     private var gunStream: Double = 0
     private let gunCycle = NativeGunAnimation()
+    private var throwCycle = NativeThrowAnimation()
     private var gunControl: GunControl?
     private var fireHeld = false
     private var gunBlend: Double = 0
@@ -289,7 +296,12 @@ final class NativeFootAnimation {
         return Self.busyKinds.contains(action.kind) || (action.kind == "fallLand" && action.time < 0.6 * duration(action.clip))
     }
     var rolling: Bool { action.map { !$0.ending && ["rollL","rollR"].contains($0.kind) } == true }
+    var knockedDown: Bool { death == nil && action.map { Self.floorKinds.contains($0.kind) } == true }
     var floored: Bool { action.map { Self.floorKinds.contains($0.kind) || ["getUp","getUpFront"].contains($0.kind) } == true }
+    var awaitingKnockRecovery: Bool {
+        guard let action, action.down != nil else { return false }
+        return action.time >= duration(action.clip)
+    }
     var reportedDown:Int {floored ? lastKnockCode:0}
     var dead: Bool { death != nil }
     var fallen: Bool { death.map { $0.time >= duration($0.clip) } == true }
@@ -299,7 +311,10 @@ final class NativeFootAnimation {
     var stunned: Bool { flinching.map { $0.stun && death == nil && $0.time < duration($0.clip) } == true }
     var armedWith: Int? { weapon?.id }
     var reloading: Bool { gunState == .reload }
-    var firing: Bool { usesGunCycle ? gunState == .reload || gunCycle.firing : gunState != .aim }
+    var firing: Bool {
+        if throwConfiguration != nil { return throwCycle.active }
+        return usesGunCycle ? gunState == .reload || gunCycle.firing : gunState != .aim
+    }
     var gunUp: Bool { usesGunCycle && gunCycle.on }
     var gunAssociationTime: Double? { usesGunCycle && gunCycle.on && gunState != .reload ? gunCycle.time : nil }
     var gunShooting: Bool { usesGunCycle && gunCycle.shooting }
@@ -317,7 +332,16 @@ final class NativeFootAnimation {
     private var fireClip: String? { crouchedGun ? weapon?.clip("crouchFire") : weaponFireClip }
     private var reloadClip: String? { crouch > 0.5 ? weapon?.clip("crouchReload") ?? weapon?.clip("reload") : weapon?.clip("reload") }
     private var twinCount: Double { weapon?.twin == true ? 2 : 1 }
-    private var usesGunCycle: Bool { weapon != nil && weapon?.swings == nil && weapon?.through != true && fireClip != nil }
+    private var throwConfiguration: NativeThrowAnimation.Configuration? {
+        guard weapon?.use == "throw", let startup = weapon?.clip("throwStart"), let releaseClip = fireClip,
+              let loop = activeLoop else { return nil }
+        let lead = duration(startup), length = duration(releaseClip)
+        guard lead > 0, loop.fire >= 0, loop.fire < length else { return nil }
+        return .init(windup: lead, release: loop.fire, recovery: length)
+    }
+    private var usesGunCycle: Bool {
+        weapon != nil && weapon?.swings == nil && weapon?.through != true && fireClip != nil && throwConfiguration == nil
+    }
     private var activeLoop: NativeFootWeaponAnimation.Loop? {
         guard let weapon else { return nil }
         if let swings = weapon.swings, !swings.isEmpty {
@@ -348,7 +372,7 @@ final class NativeFootAnimation {
         weapon = definition; weaponFireClip = definition?.clip("fire")
         swingAside = nil; swingIndex = 0; swingTime = .infinity
         gunState = .aim; gunTime = .infinity; gunLeft = false; gunSpare = 0
-        gunCycle.drop(); gunControl = nil; fireHeld = false
+        gunCycle.drop(); throwCycle.cancel(); gunControl = nil; fireHeld = false
         style = baseStyle
         if let selected = definition?.style {
             for (key,name) in selected {
@@ -362,6 +386,7 @@ final class NativeFootAnimation {
     func control(_ value: GunControl) { gunControl = value }
     @discardableResult func fire(held: Bool = true, aside: String? = nil) -> Bool {
         guard let weapon, fireClip != nil, death == nil, gunState == .aim else { return false }
+        if throwConfiguration != nil { return throwCycle.request() }
         if usesGunCycle {
             if held { fireHeld = true } else if let config = gunConfiguration { gunCycle.shoot(config) }
             return true
@@ -393,6 +418,7 @@ final class NativeFootAnimation {
     }
     func cancelReload() {if gunState == .reload {gunState = .aim;gunTime = .infinity}}
     func cancelFire() {
+        throwCycle.cancel()
         if usesGunCycle { if let config = gunConfiguration { gunCycle.cancel(config) };return }
         if gunState == .fire && weapon?.swings == nil { gunState = .aim; gunTime = .infinity }
     }
@@ -465,6 +491,22 @@ final class NativeFootAnimation {
         action = Action(kind: kind, clip: clip, weight: action?.weight ?? 0)
         return duration(clip)
     }
+
+    private func knockRecovery(after current: Action, alignToPose: Bool) -> String {
+        let fallback = ["koSkidFront", "floorHitF", "fallFront"].contains(current.kind) && named("getUpFront") != nil
+            ? "getUpFront" : "getUp"
+        // The labels alone do not describe the terminal orientation of a
+        // stock knockdown or the initial orientation of a compatible mod.
+        guard alignToPose, let back = named("getUp"), let front = named("getUpFront"),
+              let end = library.originalDoubleSamples(current.clip, at: duration(current.clip)).first(where: { $0.bone == 0 }),
+              let backStart = library.originalDoubleSamples(back, at: 0).first(where: { $0.bone == 0 }),
+              let frontStart = library.originalDoubleSamples(front, at: 0).first(where: { $0.bone == 0 }) else { return fallback }
+        let terminal = simd_normalize(end.turn)
+        let backMatch = abs(simd_dot(terminal, simd_normalize(backStart.turn)))
+        let frontMatch = abs(simd_dot(terminal, simd_normalize(frontStart.turn)))
+        guard abs(backMatch - frontMatch) > 0.0001 else { return fallback }
+        return backMatch > frontMatch ? "getUp" : "getUpFront"
+    }
     @discardableResult func launch() -> Double {
         airWeights.w=0;airTimes.w=0
         // Use the last evaluated gait associations. Idle/random initialization
@@ -516,7 +558,7 @@ final class NativeFootAnimation {
             return
         }
         death = Action(kind: kind, clip: clip, time: fallen ? duration(clip) : 0, weight: fallen ? 1 : 0)
-        action = nil; flinching = nil; gunState = .aim; gunCycle.drop(); fireHeld = false
+        action = nil; flinching = nil; gunState = .aim; gunCycle.drop(); throwCycle.cancel(); fireHeld = false
     }
     func revive() { death = nil; lostHead = false }
     func loseHead() { lostHead = true }
@@ -542,7 +584,19 @@ final class NativeFootAnimation {
         crouch = fade(crouch, input.crouch && death == nil, 4, 4)
         var shot = false
         var shotEvents:[Bool] = []
-        if usesGunCycle && death == nil && gunState != .reload, let config = gunConfiguration {
+        let throwConfiguration = self.throwConfiguration
+        var throwFrame: NativeThrowAnimation.Frame?
+        if let throwConfiguration {
+            let control = gunControl ?? GunControl()
+            if !control.throwEligible || busy || stunned || rolling || acting {
+                throwCycle.cancel()
+            }
+            throwFrame = throwCycle.step(delta: dt, held: control.held, configuration: throwConfiguration)
+            if throwFrame?.charge != nil {
+                shot = true; gunLeft = false; shotEvents.append(false)
+            }
+            gunBlend = fade(gunBlend, throwFrame != nil, 16, 4)
+        } else if usesGunCycle && death == nil && gunState != .reload, let config = gunConfiguration {
             var control = gunControl ?? GunControl(aim: input.gun != nil)
             if fireHeld { control.fire = true; control.held = true }
             gunCycle.control(fire: control.fire, aim: control.aim, held: control.held, pushed: control.pushed, ready: control.ready)
@@ -677,9 +731,13 @@ final class NativeFootAnimation {
             if let clip = named(airKinds[index]), airWeights[index] > 0 { add(clip, min(airTimes[index], duration(clip)), airWeights[index], replace: true) }
         }
         if let current = action, let down = current.down, current.time >= duration(current.clip) {
-            action?.down = down - dt
-            if down - dt <= 0 {
-                if death != nil || start(["koSkidFront","floorHitF","fallFront"].contains(current.kind) && named("getUpFront") != nil ? "getUpFront" : "getUp") <= 0 { action?.down = nil; action?.ending = true }
+            let remaining = max(0, down - dt)
+            action?.down = remaining
+            if remaining == 0, input.canStartKnockRecovery {
+                if death != nil || start(knockRecovery(after: current, alignToPose: input.alignKnockRecoveryToPose)) <= 0 {
+                    action?.down = nil
+                    action?.ending = true
+                }
             }
         }
         if var current = action {
@@ -724,7 +782,13 @@ final class NativeFootAnimation {
             gunTime += dt
             if gunTime >= (reloadClip.map(duration) ?? 0) * twinCount { gunState = .aim }
         } else if weapon?.through == true { gunTime += dt; swingTime += dt }
-        let selectedGunClip = gunBlend > 0 && weapon != nil ? (gunState == .reload ? reloadClip : fireClip) : nil
+        let selectedGunClip: String?
+        if throwConfiguration != nil {
+            if let throwFrame { selectedGunClip = throwFrame.windingUp ? weapon?.clip("throwStart") : fireClip }
+            else { selectedGunClip = gunBlend > 0 ? lastGunClip : nil }
+        } else {
+            selectedGunClip = gunBlend > 0 && weapon != nil ? (gunState == .reload ? reloadClip : fireClip) : nil
+        }
         let rollReduction = action.map { ["rollL","rollR"].contains($0.kind) ? $0.weight : 0 } ?? 0
         let heldWeight = gunBlend * (1 - rollReduction)
         if let prior = priorWeapon {
@@ -733,7 +797,8 @@ final class NativeFootAnimation {
             if let clip = prior.definition.clip("poise") { add(clip, 0, prior.poising * prior.fade, replace: true) }
         }
         lastGunClip = selectedGunClip
-        if let selectedGunClip {
+        if let throwFrame { lastGunTime = throwFrame.clipTime }
+        else if throwConfiguration == nil, let selectedGunClip {
             if gunState == .fire && gunTime < 0, let lead = weapon?.clip("lead") { lastGunClip = lead; lastGunTime = duration(lead) + gunTime }
             else if gunState == .reload { lastGunTime = gunTime.truncatingRemainder(dividingBy: duration(selectedGunClip)) }
             else if usesGunCycle { lastGunTime = min(gunCycle.time, duration(selectedGunClip)) }
@@ -812,7 +877,7 @@ final class NativeFootAnimation {
             aim.rightArm = lastArm ? Float(gunBlend) : 0
             aim.leftArm = lastTwin ? Float(gunBlend) : 0
         }
-        return Frame(blends: blends, travel: travel, steps: steps, look: death == nil ? input.look : 0, sprintShare: sprint, crouchShare: crouch, aim: aim, shot: shot, shotLeft: gunLeft,shots:shotEvents, hiddenBones: lostHead ? [5] : [],figurePitch:Float(flight.figureControlled ? flight.figurePitch:swim.figurePitch),figureRoll:Float(flight.figureRoll),legBend:SIMD2<Float>(flight.bend),flight:flightAnimation.showing || flight.figureControlled ? flight:nil)
+        return Frame(blends: blends, travel: travel, steps: steps, look: death == nil ? input.look : 0, sprintShare: sprint, crouchShare: crouch, aim: aim, shot: shot, shotLeft: gunLeft,shots:shotEvents, throwCharge:throwFrame?.charge, hiddenBones: lostHead ? [5] : [],figurePitch:Float(flight.figureControlled ? flight.figurePitch:swim.figurePitch),figureRoll:Float(flight.figureRoll),legBend:SIMD2<Float>(flight.bend),flight:flightAnimation.showing || flight.figureControlled ? flight:nil)
     }
 
     private func duration(_ name: String) -> Double { library.duration(of: name) ?? 0 }

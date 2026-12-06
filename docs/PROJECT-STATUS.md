@@ -1,3 +1,147 @@
+## 6 December 2026 — native controller checkpoints 562–563
+
+Modern (default) and Classic now share semantic gameplay frames. Options saves
+the profile, radial deadzone and Auto/Always Show touch preference. A common
+physical-controller owner filters snapshots and virtual/unsupported devices,
+handles replacement and retains neutral rearming. One gameplay touch container
+hides and disables all gameplay regions while preserving informational HUD and
+normal menu/Files/text interfaces. Pause has controller selection/confirm/back;
+map, options, chat and contextual actions remain accessible there.
+
+The optimized iPhone SDK and focused binding, actual-poll/presentation,
+settings, action-gating, original-world dispatch and connection-owner tests pass.
+The 1,050 legacy client/adapter lifecycle regressions and actual independent
+HTTP/WebSocket passive round trip also pass. Checkpoint 561's native CI failure
+was a transport-test compile dependency on the concrete legacy adapter; authority
+now dispatches through the existing connection protocol with a conservative
+unknown-adapter default. Full published CI is a separate gate.
+
+On iPhone 12 Pro, build 562 loaded the retained original world through normal
+menus, accepted touch movement and camera input, and persisted the real controller
+settings across a cold restart. With the owner’s physical PlayStation controller,
+touch controls disappeared while the HUD remained; BMX movement and dismounting
+were observed, and the owner confirmed Pause → Options using Options/D-pad/Cross.
+Hidden touch regions rejected movement and camera gestures. Disconnect recovery
+is still awaiting its physical check. All recorded resource/save entries and four
+preference domains survived the matching-identity update; iOS changed the data
+container path, so preservation is a content/entitlement result.
+
+A focused regression caught a canceled aim being treated as a fresh trigger press
+on return from an incompatible movement task. The raw held-target edge now stays
+continuous across those tasks. Aim, foreground, binding and actual-poll tests and
+the corrected 563 optimized device SDK pass; the corrected phone update is a
+separate pending gate. Complete optional-button fallback coverage, other physical
+controllers, controller-specific/remapped prompts and individual remapping remain
+open. Vehicle entry/exit pose continuity is the next gameplay audit.
+See the [current bindings](research/ui/CORE_INPUT_BINDINGS.md). This checkpoint
+is part of ongoing development, not complete gameplay or controller parity.
+
+## 6 December 2026 — native unoccupied physics checkpoint 561
+
+Real native parked-body motion now reaches the legacy adapter with exact pose,
+model-origin conversion and momentum. Local syncer eligibility follows actual
+queued role/position; attached trailers keep cab ownership and packet 210.
+All three owned server distributions passed handoffs, callback denial, valid
+passenger seating and retained towing. The real Rapier regression passed.
+
+Normal touch on iPhone 12 Pro moved and turned the original Infernus after a
+nearer peer relinquished eligibility, then entered and exited it on the driver's
+side. The peer was a passive headless observer. Final SDK, matching-identity
+update and exact saved-state preservation passed; all test services stopped.
+Continuous moving-owner pickup, wider vehicles/combat, rendered PC crossplay
+and retail fidelity remain incomplete. See the [gameplay matrix](development/CORE_GAMEPLAY_PARITY.md).
+The next broad usability priority is the existing controller system: Modern
+and Classic profiles, centralized Auto/Always Show touch presentation, complete
+action coverage and honest physical-controller acceptance boundaries.
+
+## 6 December 2026 — unoccupied vehicle reception checkpoint 560
+
+The legacy client now decodes packet209 and updates the normal native vehicle
+adapter. Physical basis vectors retain their original orientation, including
+vertical poses. Syncers keep their independent player lifetime: a known roster
+identity need not have a visible or living pedestrian. Active drivers retain
+authority, and stream-out/reuse clears the motion state.
+
+All 1,000 lifecycle assertions and both actual owned stock 0.3.7/0.3.DL tests
+passed. Server logs independently confirmed callback rejection, passenger motion
+with 850 vehicle health, and driver handoff. On iPhone 12 Pro build 560, the
+original empty Infernus visibly followed 20 admitted poses through a scripted
+5 m/0.6-radian move and return while native player samples stayed fixed. Normal
+touch then boarded and exited it. Final optimized SDK, same-identity upgrade
+and exact save/settings preservation passed; all test services stopped.
+
+Only the phone was rendered. These scripted poses do not establish native
+physics syncer election, outbound pushes/velocity integration or retail timing.
+At checkpoint 560, that runtime integration remained open; checkpoint 561 above adds scoped native acceptance. Source 560 subsequently passed both complete CI jobs.
+
+## 6 December 2026 — vehicle camera input checkpoint 559
+
+Mouse input now reaches the vehicle camera for drivers and passengers. The
+local Game Files viewer also routes its driving drag to that camera, rather
+than changing the saved on-foot orientation. Modal, spectator and scripted
+camera ownership still suppress input; control resets clear queued movement.
+Actual-source host/iPhone SDK gates and the optimized device build passed.
+
+On iPhone 12 Pro, normal touch boarded the original Rumpo as driver and rear
+passenger, operated horizontal/vertical camera movement and exited normally.
+Peer-observed car and seat transforms stayed unchanged. The update preserved
+560 recorded original/save entries and four preference domains; after gameplay,
+the exact isolated save/settings and 559 other entries were restored. Test
+services stopped. The peers were headless. This does not verify physical mouse
+hardware or retail camera sensitivity, collision and recenter timing.
+
+## 6 December 2026 — original van seat checkpoint 558
+
+The native vehicle builder now supplies the original rear-van offset and
+quarter turns. Rendering and passenger synchronization use the same seated
+placement while boarding plans keep the raw entry/exit anchors. Actual original
+resources passed 179 pose/playback assertions across three vans and a standard
+car at 30/60/120 FPS; all 14 seats agreed with the archived browser metadata.
+
+SDK 558 and the existing-identity iPhone update passed. Normal touch on the
+rendered original Rumpo selected rear 2 and rear 3 around occupied peers, sent
+exact original seat roots, and exited behind the van. The stock server recorded
+the voluntary entry/exit requests. The exact save/preferences and 559 other
+recorded entries were preserved; all test services stopped. Three native peers
+were headless. Retail timing, approach paths, full camera behavior and broader
+vehicle/transition coverage remain open. Source 557's complete CI passed;
+558 CI is separate. The full project is not complete.
+
+## 6 December 2026 — original seated-player combat checkpoint 557
+
+Drivers and passengers retain player hit identities, and ordinary-car passenger
+sync now uses the original seat transform. Original posed occupants and vehicle
+meshes determine whether a forwarded shot reaches a person or is blocked.
+Only the driver can mutate chassis health.
+
+Both actual owned stock profiles passed the seated/hull/team/foot assertions;
+876 lifecycle checks and optimized SDK 557 passed. On iPhone 12 Pro, original
+Infernus 411 and skin 7 verified friendly and opaque-door protection, one
+exposed-head injury per front seat, exact passenger position and touch exits
+on the proper sides. The separate driver and chassis stayed undamaged. Exact
+save/preferences and 559 other recorded entries were preserved; test services
+stopped. The peers were headless native clients. Source 556's full CI passed;
+557 CI is separate. Its earlier original hull-health acceptance remains intact.
+
+Other vehicles/seats and transitions, moving reconciliation, unoccupied syncers,
+other weapon paths and direct retail comparisons remain unfinished. This is
+scoped gameplay acceptance, not full San Andreas parity.
+
+## 6 December 2026 — native combat checkpoint 555
+
+The iPhone now respects ordinary SA-MP team protection while retaining remote
+shot presentation. Owned stock 0.3.7 and 0.3.DL tests passed. A separate rendered
+iPhone test kept 100 health for a teammate shot, then received 8.25 damage after
+the server assigned enemy teams. The normal menus used cached original game
+resources; the exact prior isolated save and server preferences were restored.
+Optimized SDK 555 passed with the existing developer identity and preserved data.
+The published 554 repair also passed both complete CI jobs.
+
+This remains a partial native reconstruction. Seated incoming gunfire, shotgun
+and non-lag-compensated replay, stealth-knife behavior and essential retail
+comparisons remain open. See the [gameplay matrix](development/CORE_GAMEPLAY_PARITY.md)
+for the distinction between protocol, rendered-device and retail evidence.
+
 ## Original weapons on legacy multiplayer servers
 
 A fresh ISO-only installation now supplies the inventory definitions needed for

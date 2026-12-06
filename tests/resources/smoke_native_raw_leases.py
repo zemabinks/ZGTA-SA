@@ -31,7 +31,7 @@ def main():
     before={str(p.relative_to(ROOT)):digest(p)for p in paths};sources=[]
     for p in paths:
         if p.suffix=='.swift':target=source/p.name;target.write_bytes(p.read_bytes());sources.append(target)
-    command=['xcrun','swiftc','-swift-version','5','-parse-as-library','-I',str(ROOT/'native-installer/include'),'-module-cache-path','/private/tmp/zgtasa-core-swift-modules',*map(str,sources),str(archive),'-lz','-o',str(out/'leases')]
+    command=['xcrun','swiftc','-swift-version','5','-parse-as-library','-I',str(ROOT/'native-installer/include'),'-module-cache-path',str(ROOT / 'local-only/swift-modules'),*map(str,sources),str(archive),'-lz','-o',str(out/'leases')]
     code,output=run(command,out/'compile.log',300)
     if code:print(output[-6000:]);raise SystemExit(code)
     code,output=run([str(out/'leases'),str(out/'fixture')],out/'runtime.log',180)

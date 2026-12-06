@@ -4,6 +4,15 @@ import Foundation
 import simd
 
 final class FixedVelocityHarness {
+    // Fixed-velocity cases run without a particle renderer, as on first load.
+    struct Effects {
+        func play(_ name: String, at point: SIMD3<Double>) {}
+        func swimSurface(at point: SIMD3<Double>, heading: Double, treading: Bool, delta: Double) {}
+        func endTreading() {}
+    }
+    let particleEffects: Effects? = nil
+    let audioEar = SIMD3<Float>.zero
+    var usesClassicPlayerMovement: Bool { swimController.usesOriginalStrokeControl }
     let character: NativeCharacterController?
     let personalFlight = NativePersonalFlightController(), swimController = NativeSwimController()
     let headingContinuity = NativeHeadingContinuity(), locomotion = NativeFootLocomotion()

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include <open.mp>
-new cab, trailer, towtruck, car;
+new cab, trailer, towtruck, car, platform;
 main() {}
 public OnGameModeInit() {
     ManualVehicleEngineAndLights();
@@ -11,9 +11,18 @@ public OnGameModeInit() {
     car=AddStaticVehicle(411,1522.0,-1727.0,13.5,0.0,1,1);
     UpdateVehicleDamageStatus(car,0x03020031,0x03040201,69,5);
     AddStaticVehicleEx(596,1515.0,-1714.0,13.5,0.0,0,1,-1,true);
+    platform=CreateObject(1655,1517.0,-1720.0,13.0,0.0,0.0,0.0);
     return 1;
 }
 public OnPlayerCommandText(playerid, cmdtext[]) {
+    if(!strcmp(cmdtext,"/platformhome",true)) {
+        SetObjectPos(platform,1517.0,-1720.0,13.0);
+        return 1;
+    }
+    if(!strcmp(cmdtext,"/platformmove",true)) {
+        MoveObject(platform,1520.0,-1720.0,13.0,3.0);
+        return 1;
+    }
     new parent=GetPlayerVehicleID(playerid);
     if(parent!=cab && parent!=towtruck) return 0;
     if(!strcmp(cmdtext,"/params",true)) {
@@ -33,6 +42,15 @@ public OnPlayerCommandText(playerid, cmdtext[]) {
     if(!strcmp(cmdtext,"/attach",true)) {AttachTrailerToVehicle(parent==cab ? trailer : car,parent);return 1;}
     if(!strcmp(cmdtext,"/detach",true)) {DetachTrailerFromVehicle(parent);return 1;}
     return 0;
+}
+public OnPlayerUpdate(playerid) {
+    if(GetPlayerSurfingObjectID(playerid)==platform) {
+        new name[MAX_PLAYER_NAME], Float:x, Float:y, Float:z;
+        GetPlayerName(playerid,name,sizeof name);
+        GetPlayerSurfingOffsets(playerid,x,y,z);
+        printf("ZGTA_PLATFORM %s %d %.3f %.3f %.3f",name,platform,x,y,z);
+    }
+    return 1;
 }
 public OnTrailerUpdate(playerid, vehicleid) {
     new Float:x,Float:y,Float:z;

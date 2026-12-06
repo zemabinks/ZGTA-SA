@@ -104,5 +104,5 @@ def main():
   for name in ['NativeGunAnimation','NativeSwimAnimation','NativeFlightAnimation','NativeFootAnimation','NativePersonalFlightController']:
    source+='\n'+(ROOT/'ios/App'/f'{name}.swift').read_text()
   (work/'verify.swift').write_text(source+TEST)
-  subprocess.run(['swift','-module-cache-path','/private/tmp/zgtasa-core-swift-modules',str(work/'verify.swift'),str(ROOT)],check=True)
+  subprocess.run(['swift','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(work/'verify.swift'),str(ROOT)],check=True)
 if __name__=='__main__':main()

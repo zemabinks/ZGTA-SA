@@ -16,16 +16,19 @@ private struct NativeOriginalNavigationLoaderTests {
     private static func check(_ value: Bool, _ label: String) throws {
         checks += 1; if !value { throw AdapterCheckError.failed(label) }
     }
-    private static func awaitResult<Value>(_ begin: (@escaping (Result<Value, Error>) -> Void) -> Void) throws -> Value {
+    private static func awaitResult<Value>(line: UInt = #line,
+        _ begin: (@escaping (Result<Value, Error>) -> Void) -> Void) throws -> Value {
         var result: Result<Value, Error>?
         begin { result = $0 }
-        try wait { result != nil }
+        try wait(line: line) { result != nil }
         return try result!.get()
     }
-    private static func wait(_ condition: () -> Bool) throws {
-        let end = Date().addingTimeInterval(30)
-        while !condition(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.003)) }
-        try check(condition(), "bounded main-queue completion")
+    private static func wait(line: UInt = #line, _ condition: () -> Bool) throws {
+        let end = ProcessInfo.processInfo.systemUptime + 30
+        while !condition(), ProcessInfo.processInfo.systemUptime < end {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.003))
+        }
+        try check(condition(), "bounded main-queue completion at line \(line)")
     }
     private static func failure(_ expected: (Loader.Failure) -> Bool,
                                 _ begin: (@escaping (Result<Loader.Snapshot, Error>) -> Void) -> Void) throws {
@@ -97,7 +100,14 @@ private struct NativeOriginalNavigationLoaderTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data([17, 31, 47]).write(to: source)
         let initial = Store(root: root, extractor: extractor(scenario))
-        let _: Store.Snapshot = try awaitResult { initial.extractISO(source, progress: { _ in }, completion: $0) }
+        var phase = "starting"
+        do {
+            let _: Store.Snapshot = try awaitResult { completion in
+                initial.extractISO(source, progress: { phase = $0.phase }, completion: completion)
+            }
+        } catch {
+            throw AdapterCheckError.failed("extract \(name) during \(phase): \(error)")
+        }
         // Relaunch-style store starts with metadata retained, verified=false.
         let reopened = Store(root: root, extractor: extractor(scenario))
         return Fixture(folder: folder, root: root, source: source, store: reopened)

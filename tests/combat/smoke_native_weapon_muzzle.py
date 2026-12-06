@@ -61,6 +61,6 @@ final class MTLDevice {
  source+='\n'+(ROOT/'tests/combat/smoke_native_weapon_muzzle.swift').read_text()
  with tempfile.TemporaryDirectory(prefix='run-',dir=out) as temporary:
   work=Path(temporary);(work/'main.swift').write_text(source)
-  subprocess.run(['swiftc','-O','-module-cache-path','/private/tmp/zgtasa-core-swift-modules',str(work/'main.swift'),'-o',str(work/'verify')],check=True)
+  subprocess.run(['swiftc','-O','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(work/'main.swift'),'-o',str(work/'verify')],check=True)
   subprocess.run([str(work/'verify'),str(ROOT),str(out/'rig-reference.json'),str(out/'report.json')],check=True)
 if __name__=='__main__':main()

@@ -197,24 +197,61 @@ enum NativeSAMPProtocol {
         }
     }
 
-    /// Legacy offsets are world-axis differences from the vehicle model root.
-    /// open.mp core.hpp foot sync and NPC/npc.cpp both use vehicle position + offset.
+    /// The native swim actions and open.mp animation indices have different orders.
+    enum SwimAnimation: Int, CaseIterable {
+        case tread = 10, breast, crawl, dive, under, glide, jumpOut
+
+        var association: (index: UInt16, clip: String) {
+            switch self {
+            case .tread:   return (1543, "swim/swim_tread/l/1")
+            case .breast:  return (1538, "swim/swim_breast/l/1")
+            case .crawl:   return (1539, "swim/swim_crawl/l/1")
+            case .dive:    return (1540, "swim/swim_dive_under/n/1")
+            case .under:   return (1544, "swim/swim_under/l/1")
+            case .glide:   return (1541, "swim/swim_glide/l/1")
+            case .jumpOut: return (1542, "swim/swim_jumpout/n/1")
+            }
+        }
+
+        private static let indexed = Dictionary(uniqueKeysWithValues: allCases.map { ($0.association.index, $0) })
+
+        init?(index: UInt16) {
+            if index == 1250 { self = .tread; return } // PED's fallback Swim_Tread
+            guard let stroke = Self.indexed[index] else { return nil }
+            self = stroke
+        }
+    }
+
+    /// Foot sync stores vehicle and object attachments in one ID range.
+    /// See open.mp Shared/NetCode/core.hpp and the SDK pool sizes.
     struct FootSupport: Equatable {
         let id: UInt16
         let offset: SIMD3<Float>
-        var vehicleID: UInt16? { (1..<2000).contains(id) ? id : nil }
+        private static let objectBase: UInt16 = 2000
+        private static let objectCount: UInt16 = 2000
+        var vehicleID: UInt16? { (1..<Self.objectBase).contains(id) ? id : nil }
+        var objectID: UInt16? {
+            (Self.objectBase..<(Self.objectBase + Self.objectCount)).contains(id) ? id - Self.objectBase : nil
+        }
 
-        func root(vehicleRoot: SIMD3<Float>) -> SIMD3<Float>? {
-            let result = vehicleRoot + offset
+        static func wireObjectID(_ id: UInt16) -> UInt16? {
+            id < objectCount ? objectBase + id : nil
+        }
+
+        func root(supportRoot: SIMD3<Float>) -> SIMD3<Float>? {
+            let result = supportRoot + offset
             return result.x.isFinite && result.y.isFinite && result.z.isFinite ? result : nil
         }
+
+        func root(vehicleRoot: SIMD3<Float>) -> SIMD3<Float>? { root(supportRoot: vehicleRoot) }
     }
 
     /// Parse the entire optional tail before committing a new live player pose.
     static func footExtras(from reader: inout Reader) throws -> (animation: (id: UInt16, flags: UInt16), support: FootSupport?) {
         let support: FootSupport?
         if try reader.bit() {
-            support = FootSupport(id: UInt16(try reader.integer(2)), offset: try reader.vector())
+            let attachment = FootSupport(id: UInt16(try reader.integer(2)), offset: try reader.vector())
+            support = attachment.vehicleID != nil || attachment.objectID != nil ? attachment : nil
         } else {
             support = nil
         }
@@ -226,6 +263,7 @@ enum NativeSAMPProtocol {
 
     struct Foot {
         var position: SIMD3<Float>;var heading: Float;var velocity=SIMD3<Float>.zero
+        var pitch: Float = 0
         var health:UInt8=100,armour:UInt8=0,weapon:UInt8=0,action:UInt8=0
         var specialKeys:UInt8=0
         var keys:UInt16=0,lr:Int16=0,ud:Int16=0,animation:UInt16=0,animationFlags:UInt16=0
@@ -234,9 +272,15 @@ enum NativeSAMPProtocol {
     /// Native heading grows clockwise from north. The GTA wire quaternion is
     /// the inverse physical rotation, so its Z component has this same sign.
     static func onFoot(_ frame:Foot)throws->Data {
-        guard [frame.position,frame.velocity,frame.supportOffset].allSatisfy({$0.x.isFinite && $0.y.isFinite && $0.z.isFinite}),frame.heading.isFinite,frame.weapon<=46,frame.specialKeys<=3 else{throw Error.invalid}
+        guard [frame.position,frame.velocity,frame.supportOffset].allSatisfy({$0.x.isFinite && $0.y.isFinite && $0.z.isFinite}),frame.heading.isFinite,frame.pitch.isFinite,frame.weapon<=46,frame.specialKeys<=3 else{throw Error.invalid}
         var w=Writer();w.integer(207,size:1);w.integer(UInt32(UInt16(bitPattern:frame.lr)),size:2);w.integer(UInt32(UInt16(bitPattern:frame.ud)),size:2);w.integer(UInt32(frame.keys),size:2);w.vector(frame.position)
-        w.float(cos(frame.heading/2));w.float(0);w.float(0);w.float(sin(frame.heading/2))
+        let ch = cos(frame.heading/2), sh = sin(frame.heading/2)
+        if frame.pitch == 0 {
+            w.float(ch);w.float(0);w.float(0);w.float(sh)
+        } else {
+            let cp = cos(frame.pitch/2), sp = sin(frame.pitch/2)
+            w.float(ch*cp);w.float(-ch*sp);w.float(sh*sp);w.float(sh*cp)
+        }
         for value in [frame.health,frame.armour,frame.weapon | (frame.specialKeys << 6),frame.action]{w.integer(UInt32(value),size:1)}
         w.vector(frame.velocity);w.vector(frame.supportOffset);w.integer(UInt32(frame.support),size:2);w.integer(UInt32(frame.animation),size:2);w.integer(UInt32(frame.animationFlags),size:2);return w.data
     }
@@ -257,6 +301,7 @@ enum NativeSAMPProtocol {
         let id:UInt16;let classes:Int;let hour:Int;let weather:Int;let gravity:Float
         var footMilliseconds=30,carMilliseconds=30,weaponMilliseconds=30
         var manualVehicleEngineAndLights = false
+        var lagCompensation=1,vehicleFriendlyFire=false
     }
     static func introduction(_ r:inout Reader)throws->Introduction {
         for _ in 0..<4{_=try r.bit()};_=try r.float();_=try r.bit();_=try r.float()
@@ -271,6 +316,20 @@ enum NativeSAMPProtocol {
             _=try r.bit();_=try r.integer(4);_=try r.bit()
             func interval(_ value:UInt32)->Int{value==0 ? 30:max(10,min(1000,Int(value)))}
             result.footMilliseconds=interval(try r.integer(4));result.carMilliseconds=interval(try r.integer(4));result.weaponMilliseconds=interval(try r.integer(4))
+            if r.remaining>7 {
+                _=try r.integer(4) // Send multiplier precedes lag compensation.
+                let lag=try r.integer(4);guard lag<=2 else{throw Error.invalid}
+                result.lagCompensation=Int(lag)
+                let length=Int(try r.integer(1))
+                for _ in 0..<length{_=try r.integer(1)}
+                for _ in 0..<212{_=try r.integer(1)}
+                // Preserve the existing short-prefix decoder's defaults when
+                // absent. A supplied friendly-fire flag is UINT32, not one bit.
+                if r.remaining>7 {
+                    let friendly=try r.integer(4);guard friendly<=1 else{throw Error.invalid}
+                    result.vehicleFriendlyFire=friendly != 0
+                }
+            }
         }
         return result
     }
@@ -463,6 +522,59 @@ enum NativeSAMPProtocol {
         w.integer(frame.hydraThrust ?? frame.trainSpeed.bitPattern,size:4)
         return w.data
     }
+    /// Packet209 transports an unoccupied model origin and its physical GTA
+    /// right/forward basis. The server alone adds the sending player's ID.
+    struct Unoccupied {
+        let id:UInt16
+        var seat:UInt8=0
+        var right=SIMD3<Float>(1,0,0),forward=SIMD3<Float>(0,1,0)
+        var position:SIMD3<Float>
+        var velocity=SIMD3<Float>.zero,angularVelocity=SIMD3<Float>.zero
+        var health:Float=1000
+
+        var valid:Bool {
+            func length(_ p:SIMD3<Float>)->Double {
+                sqrt(Double(p.x)*Double(p.x)+Double(p.y)*Double(p.y)+Double(p.z)*Double(p.z))
+            }
+            let dot=Double(right.x)*Double(forward.x)+Double(right.y)*Double(forward.y)+Double(right.z)*Double(forward.z)
+            return id>0 && id != .max && health.isFinite &&
+                [right,forward,position,velocity,angularVelocity].allSatisfy{$0.x.isFinite && $0.y.isFinite && $0.z.isFinite} &&
+                abs(length(right)-1)<0.000001 && abs(length(forward)-1)<0.000001 && abs(dot)<0.000001 &&
+                max(abs(angularVelocity.x),max(abs(angularVelocity.y),abs(angularVelocity.z)))<=1
+        }
+
+        /// Same Z-up physical basis and YXZ convention as nativeAngles. A
+        /// vehicle's local+Y is forward; do not treat Roll as Euler roll.
+        var angles:(heading:Float,pitch:Float,roll:Float) {
+            // Valid f32 axes still have unit-length rounding. Normalize before
+            // the pole test; otherwise a vertical body can acquire arbitrary yaw.
+            let f=SIMD3<Double>(forward),r=SIMD3<Double>(right)
+            let fn=sqrt(f.x*f.x+f.y*f.y+f.z*f.z),rn=sqrt(r.x*r.x+r.y*r.y+r.z*r.z)
+            let normalized=f/fn,right=r/rn
+            let vertical=min(1,max(-1,normalized.z))
+            let pitch=Float(asin(vertical))
+            if abs(vertical)>=0.9999999 {return(Float(atan2(-right.y,right.x)),pitch,0)}
+            let upZ=right.x*normalized.y-right.y*normalized.x
+            return(Float(atan2(normalized.x,normalized.y)),pitch,Float(atan2(-right.z,upZ)))
+        }
+    }
+
+    static func unoccupied(_ frame:Unoccupied)throws->Data {
+        guard frame.valid else{throw Error.invalid}
+        var w=Writer();w.integer(209,size:1);w.integer(UInt32(frame.id),size:2);w.integer(UInt32(frame.seat),size:1)
+        for value in [frame.right,frame.forward,frame.position,frame.velocity,frame.angularVelocity]{w.vector(value)}
+        w.float(frame.health);return w.data
+    }
+
+    static func remoteUnoccupied(_ data:Data)throws->(UInt16,Unoccupied) {
+        guard data.count==70 else{throw Error.truncated}
+        var r=try Reader(data);guard try r.integer(1)==209 else{throw Error.invalid}
+        let player=UInt16(try r.integer(2)),id=UInt16(try r.integer(2)),seat=UInt8(try r.integer(1))
+        let right=try r.vector(),forward=try r.vector(),position=try r.vector(),velocity=try r.vector(),angular=try r.vector(),health=try r.float()
+        let frame=Unoccupied(id:id,seat:seat,right:right,forward:forward,position:position,velocity:velocity,angularVelocity:angular,health:health)
+        guard player != .max,frame.valid else{throw Error.invalid};return(player,frame)
+    }
+
     /// Packet 210 carries an uncompressed GTA quaternion in w,x,y,z order.
     /// Only a server broadcast includes the sending player's ID.
     struct Trailer {

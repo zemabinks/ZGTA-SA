@@ -108,6 +108,35 @@ private struct Reference:Decodable {
         lifetime.reset();lifetime.configure(level:1,paths:graph.crc32);_ = lifetime.install(graph)
         lifetime.receive(.free(atServerMilliseconds:100000,[walk]),serverNow:100000,received:100)
         try check(lifetime.frames(at:100,near:.zero)[0].generation>secondLife,"Connection reset reused local lifetime")
+        // A dead/alive transition may arrive entirely between completed draws.
+        // Retire bullet geometry without changing rider/path admission owners.
+        let bodyOwner=owner(),bodyStart=bodyOwner.frames(at:100,near:.zero)[0]
+        let bodyLife=bodyStart.bodyGeneration
+        try check(bodyLife != 0 && bodyOwner.isBodyCurrent(id:1,skin:7,generation:bodyLife),"Live NPC body has no valid lifetime")
+        bodyOwner.receive(.free(atServerMilliseconds:100001,[walk]),serverNow:100001,received:100.001)
+        try check(bodyOwner.frames(at:100.001,near:.zero)[0].bodyGeneration==bodyLife,"Ordinary motion retired the completed body")
+        let deadWalk=P.Free(identity:.init(id:1,skin:7,flags:8,seed:119),feet:walk.feet,goal:walk.goal,speed:0,desiredSpeed:0)
+        bodyOwner.receive(.free(atServerMilliseconds:100002,[deadWalk]),serverNow:100002,received:100.002)
+        try check(!bodyOwner.isBodyCurrent(id:1,skin:7,generation:bodyLife),"Death retained a live bullet body before the next draw")
+        bodyOwner.receive(.free(atServerMilliseconds:100003,[walk]),serverNow:100003,received:100.003)
+        let revived=bodyOwner.frames(at:100.003,near:.zero)[0]
+        try check(revived.generation==bodyStart.generation,"Death/revival disrupted existing rider admission")
+        try check(revived.bodyGeneration != bodyLife && !bodyOwner.isBodyCurrent(id:1,skin:7,generation:bodyLife),"Revival inherited pre-death geometry")
+        try check(bodyOwner.isBodyCurrent(id:1,skin:7,generation:revived.bodyGeneration),"New live body was rejected")
+        bodyOwner.receive(.free(atServerMilliseconds:100002,[deadWalk]),serverNow:100003,received:100.003)
+        try check(bodyOwner.isBodyCurrent(id:1,skin:7,generation:revived.bodyGeneration),"Stale death retired a newer admitted body")
+        bodyOwner.receive(.free(atServerMilliseconds:100004,[replaced]),serverNow:100004,received:100.004)
+        try check(!bodyOwner.isBodyCurrent(id:1,skin:7,generation:revived.bodyGeneration),"Skin replacement retained completed geometry")
+        let reskinned=bodyOwner.frames(at:100.004,near:.zero)[0]
+        let reseeded=P.Free(identity:.init(id:1,skin:14,flags:0,seed:120),feet:walk.feet,goal:walk.goal,speed:0,desiredSpeed:2)
+        bodyOwner.receive(.free(atServerMilliseconds:100005,[reseeded]),serverNow:100005,received:100.005)
+        try check(!bodyOwner.isBodyCurrent(id:1,skin:14,generation:reskinned.bodyGeneration),"Seed identity replacement retained completed geometry")
+        let beforeReset=bodyOwner.frames(at:100.005,near:.zero)[0].bodyGeneration
+        bodyOwner.reset();bodyOwner.configure(level:1,paths:graph.crc32);_=bodyOwner.install(graph)
+        bodyOwner.receive(.free(atServerMilliseconds:100006,[reseeded]),serverNow:100006,received:100.006)
+        try check(bodyOwner.frames(at:100.006,near:.zero)[0].bodyGeneration>beforeReset,"Reset reused a completed body lifetime")
+        bodyOwner.receive(.gone([1]),serverNow:100007,received:100.007)
+        try check(!bodyOwner.isBodyCurrent(id:1,skin:14,generation:beforeReset),"Removal retained a completed body")
         let waitingRoute=NativeAmbientPedestrians();waitingRoute.configure(level:1,paths:graph.crc32);_=waitingRoute.install(graph)
         let route=P.Path(identity:walk.identity,from:0,to:1,next:0,progress:0.25,speed:1,desiredSpeed:1,side:0,desiredSide:0)
         waitingRoute.receive(.path(atServerMilliseconds:100000,[route]),serverNow:100000,received:100)

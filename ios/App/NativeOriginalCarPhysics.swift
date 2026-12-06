@@ -5,6 +5,7 @@ import simd
 /// Assemble a vehicle solver from the installed PC files. The game uses
 /// Z-up model space; the wheel solver and its rigid-body shapes use Y-up body space.
 enum NativeOriginalCarPhysics {
+    enum ModelOrigin: Equatable { case installed, personalReplacement }
     enum Failure: Error { case vehicleIDE, invalidHandling, missingFrame(String), collision, dimensions }
 
     private typealias Point = SIMD3<Double>
@@ -85,7 +86,8 @@ enum NativeOriginalCarPhysics {
 
     static func make(ide: Data, dff: Data, handling: NativeOriginalVehicleHandling, decodedModel: NativeRenderWareDFF? = nil,
                      modelID: Int = 411, bicycleParameters: [String: Double]? = nil,
-                     boatParameters: [String: Any]? = nil, flightParameters: [String: Any]? = nil) throws -> [String: Any] {
+                     boatParameters: [String: Any]? = nil, flightParameters: [String: Any]? = nil,
+                     modelOrigin: ModelOrigin = .installed) throws -> [String: Any] {
         let aircraft = flightParameters != nil, boat = boatParameters != nil && !aircraft
         let vehicle = try descriptor(in: ide, modelID: modelID, twoWheels: bicycleParameters != nil, boat: boat, aircraft: aircraft)
         let train = vehicle.sourceClass == "train"
@@ -110,7 +112,11 @@ enum NativeOriginalCarPhysics {
         // The verified archive entry supplies the identity for that asset.
         let embeddedRCCam = modelID == 594 && vehicle.name == "rccam" &&
             embedded[0].headerlessLegacy && col.name == nil
-        guard embeddedRCCam || col.name?.lowercased() == vehicle.name + "_col" else { throw Failure.collision }
+        // A personal replacement is bound to the vehicle by its verified mod
+        // record. The embedded COL stays subject to the same shape validation.
+        let matchesVehicle = col.name?.lowercased() == vehicle.name + "_col"
+        let namedReplacement = modelOrigin == .personalReplacement && col.name?.isEmpty == false
+        guard embeddedRCCam || matchesVehicle || namedReplacement else { throw Failure.collision }
         let extent = try model.visibleClumpBounds(replicatingRoadWheels: true)
         let lo = Point(extent.minimum), hi = Point(extent.maximum)
         let origin = -lo.z

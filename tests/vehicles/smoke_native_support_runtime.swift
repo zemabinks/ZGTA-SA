@@ -5,12 +5,13 @@ final class SupportAnimatorProbe {
  func knock(_ value:String)->Bool{knocks.append(value);return true}
 }
 struct SupportModeProbe {var on=false}
-struct RemotePlayer {let id:String,vehicleID:String?;var velocity=SIMD3<Float>.zero,angularVelocity=SIMD3<Float>.zero;var ridingVehicleID:String?,supportVehicleID:String?,supportOffset=SIMD3<Float>.zero}
+struct RemotePlayer {let id:String,vehicleID:String?;var velocity=SIMD3<Float>.zero,angularVelocity=SIMD3<Float>.zero;var ridingVehicleID:String?,supportVehicleID:String?,supportOffset=SIMD3<Float>.zero;var legacyFootSupport:NativeSAMPProtocol.FootSupport?,packetReceivedAt=Double.infinity}
 final class SupportRuntime {
  let groundVehicle:NativeGroundVehicle?,character:NativeCharacterController?
  let supportScene:NativeVehicleSupportScene?,movingSupport:NativeMovingSupport?
  lazy var legacyCollisionWorld=groundVehicle.flatMap{try?NativeRenderWareCollisionWorld(world:$0.world)}
  var legacyCollisionHandles:[UInt16:[NativeRenderWareCollisionWorld.Handle]]=[:]
+ var legacyObjectCreatedAt:[UInt16:Double]=[:]
  var ambientTrafficBodies:NativeAmbientTrafficBodies?
  var legacyObjectClock=NativeSAMPObjectSimulationClock()
  var stepProbeHandle:NativeRenderWareCollisionWorld.Handle?,stepProbeOrigin:Double?
@@ -19,6 +20,10 @@ final class SupportRuntime {
  let footLocomotion=NativeFootLocomotion()
  var actorHeading:Float=0,crouching=false,footAnimator:SupportAnimatorProbe?=SupportAnimatorProbe()
  var remotePlayers:[RemotePlayer]=[],currentVehicleID:String?
+ struct PresentedVehicle { let transform: simd_float4x4 }
+ var renderedVehicles: [String: PresentedVehicle] = [:]
+ func sharedVehicleFrame(id: String) -> PresentedVehicle? { renderedVehicles[id] }
+ func displaceClosingInstalledTraffic(delta: Double) { precondition(ambientTrafficBodies == nil) }
  init(_ root:URL) throws {
   let ground=NativeGroundVehicle()!,scene=NativeVehicleSupportScene(world:ground.world)
   groundVehicle=ground;character=NativeCharacterController(world:ground.world)!;supportScene=scene;movingSupport=NativeMovingSupport(scene:scene)
@@ -33,26 +38,29 @@ final class SupportRuntime {
   groundVehicle!.synchronizeOtherVehicles(poses,excluding:nil,near:SIMD3(x,0,3),delta:1/60)
   character!.otherColliders=groundVehicle!.otherColliders;synchronizeMovingSupport()
  }
- func tick(_ delta:Double=1/60,jump:Double=0,ready:Bool=true)->NativeCharacterController.Output {
-  character!.update(delta:delta,displacement:.zero,jump:jump,geometryReady:ready)
+ func tick(_ delta:Double=1/60,displacement:SIMD3<Float> = .zero,jump:Double=0,ready:Bool=true)->NativeCharacterController.Output {
+  character!.update(delta:delta,displacement:displacement,jump:jump,geometryReady:ready)
  }
  func remoteAt(_ player:RemotePlayer)->SIMD3<Float>?{remoteSupportPosition(player)}
  func boundClimbBody(_ body:UInt64)->(()->UInt64?)?{climbBodyResolver(for:body)}
- func installAuthoredObject(_ id:UInt16=900)throws->NativeRenderWareCollisionWorld.Handle {
+ func installAuthoredObject(_ id:UInt16=900,localX:Float=0)throws->NativeRenderWareCollisionWorld.Handle {
   let surface=NativeRenderWareCollision.Surface(material:0,flags:nil,brightness:nil,lighting:255)
-  let mesh=NativeRenderWareCollision.Mesh(vertices:[SIMD3(-4,-4,0),SIMD3(4,-4,0),SIMD3(4,4,0),SIMD3(-4,4,0)],
+  let mesh=NativeRenderWareCollision.Mesh(vertices:[SIMD3(localX-4,-4,0),SIMD3(localX+4,-4,0),SIMD3(localX+4,4,0),SIMD3(localX-4,4,0)],
    faces:[.init(a:0,b:1,c:2,surface:surface),.init(a:0,b:2,c:3,surface:surface)])
   let model=NativeRenderWareCollision.Model(version:.col3,name:"own_support_fixture",modelID:0,
-   bounds:.init(minimum:SIMD3(-4,-4,0),maximum:SIMD3(4,4,0),center:.zero,radius:6),flags:2,
+   bounds:.init(minimum:SIMD3(localX-4,-4,0),maximum:SIMD3(localX+4,4,0),center:SIMD3(localX,0,0),radius:6),flags:2,
    spheres:[],boxes:[],mesh:mesh,faceGroups:[],shadowMesh:nil)
-  let handle=try legacyCollisionWorld!.insert(.init(id:UInt64(id)<<32,model:model,transform:.init(position:SIMD3(0,0,3)),cameraCollision:false))
-  legacyCollisionHandles[id]=[handle]
+  let part=UInt64(legacyCollisionHandles[id]?.count ?? 0)
+  let handle=try legacyCollisionWorld!.insert(.init(id:UInt64(id)<<32 | part,model:model,transform:.init(position:SIMD3(0,0,3)),cameraCollision:false))
+  legacyCollisionHandles[id,default:[]].append(handle)
+  legacyObjectCreatedAt[id]=0
   precondition(groundVehicle!.world.step());synchronizeMovingSupport();return handle
  }
  func moveAuthoredObject(_ handle:NativeRenderWareCollisionWorld.Handle,x:Float,yaw:Float)throws {
   try legacyCollisionWorld!.move(handle,to:.init(position:SIMD3(x,0,3),rotation:simd_quatf(angle:yaw,axis:SIMD3(0,0,1))))
  }
  func removeAuthoredObject(_ id:UInt16=900) {
+  legacyObjectCreatedAt.removeValue(forKey:id)
   for handle in legacyCollisionHandles.removeValue(forKey:id) ?? []{precondition(legacyCollisionWorld!.remove(handle))}
   synchronizeMovingSupport()
  }
@@ -77,6 +85,68 @@ final class SupportRuntime {
  static func main() throws {
   let root=URL(fileURLWithPath:CommandLine.arguments[1]);var checks=0
   func check(_ ok:Bool,_ message:String){checks+=1;precondition(ok,message)}
+  for model in ["411","429","541"] {
+   let app=try SupportRuntime(root),ground=app.groundVehicle!,character=app.character!,support=app.movingSupport!
+   app.remotePlayers=[.init(id:"driver",vehicleID:"hood")]
+   app.sync("hood",model:model)
+   let body=ground.supportFrames().first!.body
+   let floor=ground.world.addBox(halfExtents:SIMD3(30,0.1,30),position:SIMD3(0,2.9,0))!
+   ground.world.setColliderGroups(floor,collision:131071,solver:0xffffffff)
+   precondition(ground.world.step())
+   character.reset(feet:SIMD3(1.62,0,3.015),grounded:true)
+   _ = app.tick()
+   check(app.footWireSupport==nil,"Standing next to model \(model) acquired vehicle support from the road")
+   character.reset(feet:SIMD3(1.62,0,3.015),grounded:true)
+   var groundedContact=false
+   for frame in 0..<48 {
+    _ = app.tick(displacement:frame<17 ? SIMD3(-0.06,0,0):.zero,jump:frame==0 ? 6.07:0)
+    groundedContact = groundedContact || character.motor.groundContactBody==body
+    if app.footWireSupport != nil{break}
+   }
+   check(app.footWireSupport?.id=="hood" && support.through==body,
+         "A ground jump never acquired model \(model); grounded on chassis: \(groundedContact)")
+   if model=="429" {
+    check(groundedContact && support.excludedFromMotor==nil,"Banshee edge did not use the actual capsule ground contact")
+   }
+   let acquired=character.state.feet
+   let startBody=ground.supportFrames().first!.position
+   let startOffset=app.footWireSupport!.offset
+   for step in 1...27 {
+    app.sync("hood",model:model,x:Float(step)/60,heading:Float(step)/240)
+    _ = app.tick()
+    check(app.footWireSupport?.id=="hood" && character.state.grounded,"Model \(model) dropped the rider during a turn")
+   }
+   let bodyTravel=simd_distance(ground.supportFrames().first!.position,startBody)
+   check(bodyTravel>0.05 && simd_distance(character.state.feet,acquired)>0.05,
+         "Model \(model) body and rider did not both move: \(bodyTravel), \(acquired), \(character.state.feet)")
+   check(simd_distance(app.footWireSupport!.offset,startOffset)<0.075,"Standing actor drifted on model \(model)")
+   _ = app.tick(displacement:SIMD3(0.08,0,0),jump:6.07)
+   check(app.footWireSupport==nil && character.state.rising>0,"Jump away from model \(model) kept its attachment")
+  }
+  for rate in [15,30,60,120] {
+   let app=try SupportRuntime(root),ground=app.groundVehicle!,character=app.character!
+   app.remotePlayers=[.init(id:"driver",vehicleID:"banshee")]
+   app.sync("banshee",model:"429")
+   let floor=ground.world.addBox(halfExtents:SIMD3(30,0.1,30),position:SIMD3(0,2.9,0))!
+   ground.world.setColliderGroups(floor,collision:131071,solver:0xffffffff)
+   precondition(ground.world.step())
+   character.reset(feet:SIMD3(1.62,0,3.015),grounded:true)
+   let delta=1/Double(rate)
+   for frame in 0..<rate {
+    _ = app.tick(delta,displacement:Double(frame)*delta<17.0/60 ? SIMD3(Float(-3.6*delta),0,0):.zero,
+                 jump:frame==0 ? 6.07:0)
+    if app.footWireSupport != nil{break}
+   }
+   check(app.footWireSupport?.id=="banshee","Street jump missed Banshee at \(rate) Hz")
+   for _ in 0..<rate*2 {
+    _ = app.tick(delta,displacement:SIMD3(Float(3.6*delta),0,0))
+    if app.footWireSupport==nil{break}
+   }
+   check(app.footWireSupport==nil,"Walking off Banshee retained support at \(rate) Hz")
+   for _ in 0..<rate*2 { _ = app.tick(delta) }
+   check(character.state.grounded && character.state.feet.z<3.1 && app.footWireSupport==nil,
+         "Walk-off failed to settle on the road at \(rate) Hz: \(character.state.feet)")
+  }
   for rate in [20,30,60,90,120] {
    let app=try SupportRuntime(root),ground=app.groundVehicle!,character=app.character!,scene=app.supportScene!,support=app.movingSupport!
    app.remotePlayers=[.init(id:"driver",vehicleID:"truck",velocity:SIMD3(1,0,0))]
@@ -135,6 +205,22 @@ final class SupportRuntime {
    app.footAnimator!.floored=true;character.onSupportMotion?(0,SIMD3(-8,0,0))
    check(app.footAnimator!.knocks.count==1,"Already floored actor was knocked again")
   }
+  let poseApp = try SupportRuntime(root)
+  poseApp.sync("truck", model: "403")
+  let simulatedPose = poseApp.groundVehicle!.otherVehicle("truck")!.transform
+  let relative = SIMD3<Float>(1, 2, 3)
+  var walker = RemotePlayer(id: "walker", vehicleID: nil, supportVehicleID: "truck", supportOffset: relative)
+  poseApp.renderedVehicles["truck"] = .init(transform: simd_float4x4(columns: (
+   SIMD4(0, -1, 0, 0), SIMD4(1, 0, 0, 0), SIMD4(0, 0, 1, 0), SIMD4(50, 60, 7, 1))))
+  check(poseApp.remoteAt(walker) == SIMD3<Float>(52, 59, 10),
+        "A walking passenger used the collision body's pose instead of the rendered vehicle")
+  walker.legacyFootSupport = .init(id: 1, offset: relative)
+  let origin = simulatedPose.columns.3
+  let visibleLegacyFeet = NativeSAMPPedCoordinates.feet(SIMD3<Float>(50, 60, 7) + relative)
+  check(poseApp.remoteAt(walker) == visibleLegacyFeet, "Legacy surfing rotated its world-axis offset or lost the visible origin")
+  poseApp.renderedVehicles.removeAll()
+  let simulatedLegacyFeet = NativeSAMPPedCoordinates.feet(SIMD3(origin.x, origin.y, origin.z) + relative)
+  check(poseApp.remoteAt(walker) == simulatedLegacyFeet, "Legacy surfing lost its collision-only support fallback")
   let app=try SupportRuntime(root)
   app.sync("boat",model:"453");let frame=app.groundVehicle!.supportFrames().first!
   check(frame.kind=="boat","Imported boat kind missing")
@@ -180,6 +266,30 @@ final class SupportRuntime {
   for _ in 0..<6{_ = objectApp.tick()}
   check(objectSupport.riding && objectSupport.through==objectWorld.bodyID(for:replacement.entityID),"Reused object ID did not acquire its fresh native body")
   objectApp.removeAuthoredObject()
+  do {
+   let app=try SupportRuntime(root),character=app.character!,world=app.legacyCollisionWorld!
+   let unrelated=try app.installAuthoredObject(899,localX:-15)
+   let firstPart=try app.installAuthoredObject(localX:8)
+   let secondPart=try app.installAuthoredObject()
+   let support=app.movingSupport!,body=world.bodyID(for:secondPart.entityID)!
+   character.reset(feet:SIMD3(0.75,0.25,3.02),grounded:true)
+   for _ in 0..<6 {_ = app.tick()}
+   check(support.through==body,"Fixture did not stand on the second collision body")
+   check(app.footWireSupport?.id=="object:900","Rider published a different object's ID from an adjacent collision origin")
+   try app.moveAuthoredObject(unrelated,x:3,yaw:0.2)
+   try app.moveAuthoredObject(firstPart,x:0.1,yaw:0)
+   try app.moveAuthoredObject(secondPart,x:0.1,yaw:0)
+   for _ in 0..<5 {_ = app.tick()}
+   check(app.footWireSupport?.id=="object:900","Moving an unrelated object stole the rider's attachment")
+   check(character.supportFeet.map{simd_distance($0,character.state.feet)<0.0001} == true,"Rider is drawn at the unrelated object's position")
+   app.removeAuthoredObject()
+   _ = try app.installAuthoredObject(localX:20)
+   check(app.footWireSupport==nil && support.drawnAt==nil,"Reused object ID inherited the previous attachment before the next simulation tick")
+   _ = app.tick()
+   check(app.footWireSupport==nil,"A replacement object that the rider cannot touch kept an attachment")
+   app.removeAuthoredObject(899)
+   app.removeAuthoredObject()
+  }
   for rate in [15,20,30,60,90,120,144] {
    let stepped=try SupportRuntime(root),handle=try stepped.installAuthoredObject(),ground=stepped.groundVehicle!
    stepped.configureObjectStepProbe(handle)

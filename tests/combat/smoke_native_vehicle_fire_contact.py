@@ -22,6 +22,8 @@ def main():
     renderer=paths[5].read_text();controller=paths[6].read_text()
     fixture=Path(__file__).with_suffix('.swift').read_text()
     fixture=fixture.replace('// ACTUAL_GETTER',block(renderer,'    var hasOriginalWorldFire:Bool'))
+    exposure=block(renderer,'    private func advanceInstalledWeaponExposure(').replace('private func', 'func', 1)
+    fixture=fixture.replace('// ACTUAL_OFFLINE_EXPOSURE',exposure)
     fixture=fixture.replace('// ACTUAL_GAMEPLAY',block(controller,'    private func stepOriginalGameplay('))
     cache=next(line.strip()for line in renderer.splitlines()if 'vehicleThermalHot[context.token]='in line)
     fixture=fixture.replace('// ACTUAL_CACHE_PUBLICATION',cache)
@@ -29,7 +31,7 @@ def main():
     end=renderer.index('        drawActors(',start)
     fixture=fixture.replace('// ACTUAL_DRAW_BOUNDARY',renderer[start:end])
     assert '// ACTUAL_'not in fixture
-    report=dict(status='RUNNING',startedAt=time.time(),sourceHashes=frozen,results=[],oneHeavyJob=True,scope='Actual complete thermal/particle/weapon/effect/vitals owners, literal renderer getter/cache publication and GameVC step. Authored cache/network/UI carriers. Not GPU, live multiplayer or original retail.')
+    report=dict(status='RUNNING',startedAt=time.time(),sourceHashes=frozen,results=[],oneHeavyJob=True,scope='Actual complete thermal/particle/weapon/effect/vitals owners, literal renderer getter/cache publication and offline exposure, and the original-world GameVC step. Authored cache/network/UI carriers. Not GPU, live multiplayer or original retail.')
     def save():(out/'report.json').write_text(json.dumps(report,indent=2)+'\n')
     def run(name,command,budget):
         row=dict(name=name,command=command,startedAt=time.time());report['results'].append(row);save()

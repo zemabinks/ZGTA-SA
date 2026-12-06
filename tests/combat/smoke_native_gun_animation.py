@@ -70,5 +70,5 @@ def main():
         work=Path(tmp);(work/'reference.js').write_text(JS)
         subprocess.run(['node',str(work/'reference.js'),str(source),str(data),str(work/'reference.json')],check=True)
         (work/'verify.swift').write_text((ROOT/'ios/App/NativeGunAnimation.swift').read_text()+SWIFT)
-        subprocess.run(['swift','-module-cache-path','/private/tmp/zgta-macos-swift-modules',str(work/'verify.swift'),str(work/'reference.json')],check=True)
+        subprocess.run(['swift','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(work/'verify.swift'),str(work/'reference.json')],check=True)
 if __name__=='__main__':main()

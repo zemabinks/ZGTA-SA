@@ -3,11 +3,15 @@ import simd
 
 @main enum FlightDynamicsSmoke {
     static func main() throws {
+        // Historical browser captures remain unchanged. The production PC
+        // aerodynamic path deliberately differs; enforce controller replay
+        // here and use smoke_native_original_aircraft.py for the force oracle.
+        let requireOldForces=CommandLine.arguments.contains("--archived-force-equality")
         let root=CommandLine.arguments[1],url=URL(fileURLWithPath:root).appendingPathComponent("local-only/physics-fixtures/flight-dynamics.json")
         let document=try JSONSerialization.jsonObject(with:Data(contentsOf:url)) as! [String:Any]
         func v(_ raw:Any)->SIMD3<Double> { let a=raw as! [Double];return SIMD3(a[0],a[1],a[2]) }
         func n(_ values:[String:Any],_ key:String)->Double { (values[key] as? NSNumber)?.doubleValue ?? 0 }
-        var errors=0,count=0,maximum=0.0,worst=""
+        var errors=0,count=0,maximum=0.0,worst="",forceDifferences=0
         func check(_ actual:Double,_ expected:Double,_ label:String) {
             let delta=abs(actual-expected);if delta>maximum { maximum=delta;worst=label }
             if !actual.isFinite || delta>2e-9 { if errors<12 { print("FAIL \(label): \(actual), expected \(expected), error \(delta)") };errors += 1 }
@@ -27,7 +31,11 @@ import simd
                 flight.setGear(frame["gear"] as! Bool);flight.step(body,input:input,step:n(frame,"step"))
                 let expected=frame["expected"] as! [String:Any],label="\(scenario["name"]!)/\(index)"
                 let move=v(expected["move"]!),turn=v(expected["turn"]!)
-                for axis in 0..<3 { check(body.move[axis],move[axis],label+"/move[\(axis)]");check(body.turn[axis],turn[axis],label+"/turn[\(axis)]") }
+                for axis in 0..<3 {
+                    precondition(body.move[axis].isFinite && body.turn[axis].isFinite)
+                    if abs(body.move[axis]-move[axis])>2e-9 || abs(body.turn[axis]-turn[axis])>2e-9 {forceDifferences += 1}
+                    if requireOldForces {check(body.move[axis],move[axis],label+"/move[\(axis)]");check(body.turn[axis],turn[axis],label+"/turn[\(axis)]")}
+                }
                 check(flight.rotor,n(expected,"rotor"),label+"/rotor");check(flight.turning,n(expected,"turning"),label+"/turning")
                 if !(expected["nozzle"] is NSNull) { check(flight.nozzle,n(expected,"nozzle"),label+"/nozzle") }
                 check(flight.throttle,n(expected,"throttle"),label+"/throttle");check(flight.drag,n(expected,"drag"),label+"/drag")
@@ -35,7 +43,8 @@ import simd
             }
             print("Replayed \(scenario["name"]!)")
         }
-        print("\(errors==0 ? "PASS":"FAIL"): \(count) original aircraft force contexts; maximum error \(maximum) at \(worst); \(errors) mismatches")
+        print("\(errors==0 ? "PASS":"FAIL"): \(count) archived browser aircraft controller contexts; \(forceDifferences) intentionally different PC force components; maximum asserted error \(maximum) at \(worst); \(errors) mismatches")
+        print("Force equality required: \(requireOldForces). PC equations require the separate original-aircraft gate; this replay does not establish browser force parity.")
         if errors>0 { exit(1) }
     }
 }

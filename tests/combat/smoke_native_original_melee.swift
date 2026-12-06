@@ -46,6 +46,14 @@ for (id, weapon) in original.weapons {
     precondition(weapon.flags == (id == 9 ? 0x201 : 1))
     precondition(animation.flags?["canAim"] == true && animation.flags?["heavy"] == (id == 9),"Original weapon flags were lost before gameplay admission")
     precondition(weapon.definition.compatible(animation,duration:{_ in 1.5}))
+    precondition(weapon.definition.intensity(attack:1,aside:nil)==13)
+    precondition(weapon.definition.intensity(attack:2,aside:nil)==(id==14 ? nil:17))
+    precondition(weapon.definition.intensity(attack:3,aside:nil)==(id==14 ? nil:23))
+    precondition(weapon.definition.intensity(attack:0,aside:"run")==11)
+    precondition(weapon.definition.intensity(attack:-1,aside:"ground")==29)
+    for (attack,aside) in [(0,nil),(-1,nil),(4,nil),(1,"run"),(0,"ground"),(1,"block")] {
+        precondition(weapon.definition.intensity(attack:attack,aside:aside)==nil,"Invalid marker supplied damage")
+    }
     precondition(animation.swings!.count == (id == 14 ? 1 : 3))
     precondition(animation.swings!.last!.loop.end <= 1.5, "Chain marker exceeded the actual source clip")
     precondition(abs(animation.swings![0].loop.fire - 6.75/30) < 1e-9)

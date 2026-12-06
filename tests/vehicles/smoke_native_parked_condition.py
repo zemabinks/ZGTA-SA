@@ -35,9 +35,12 @@ def main():
     variants = [('historical', args.historical_root.resolve())] if args.historical_root else []
     variants.append(('current', ROOT))
     paths = [ROOT / 'ios/App' / (name + '.swift') for name in names]
+    navigation = [ROOT / 'ios/App/NativeOriginalPathQuery.swift',
+                  ROOT / 'native-installer/swift/NativeOriginalZoneInitialization.swift']
     paths += [Path(__file__).resolve(), Path(__file__).with_suffix('.swift'),
               ROOT / 'tests/vehicles/smoke_native_parked_phase.py',
               ROOT / 'native-physics/source_stamp.py', archive, library / 'source-stamp.json']
+    paths += navigation
     if args.historical_root:
         paths += [args.historical_root.resolve() / 'ios/App' / (name + '.swift') for name in owners]
     sha = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
@@ -101,6 +104,7 @@ def main():
                 target = work / (name + '.swift')
                 target.write_bytes(source.read_bytes())
                 sources.append(str(target))
+            sources += [str(path) for path in navigation]
             gate = work / 'Gate.swift'
             gate.write_bytes(Path(__file__).with_suffix('.swift').read_bytes())
             sources.append(str(gate))

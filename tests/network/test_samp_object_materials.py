@@ -16,7 +16,7 @@ ROOT=pathlib.Path(__file__).resolve().parents[2]
 out=ROOT/'local-only/research/object-materials';out.mkdir(parents=True,exist_ok=True)
 files=['NativeRenderWareDFF.swift','NativeRenderWareTXD.swift','NativeRenderWareModel.swift','NativeSAMPTextCodec.swift','NativeSAMPProtocol.swift','NativeSAMPObjects.swift','NativeSAMPObjectMaterials.swift']
 binary=out/'material-tests'
-result=subprocess.run(['xcrun','swiftc','-O','-module-cache-path','/private/tmp/zgtasa-core-swift-modules',*[str(ROOT/'ios/App'/p) for p in files],str(ROOT/'tests/object_materials/main.swift'),'-o',str(binary)],capture_output=True,text=True)
+result=subprocess.run(['xcrun','swiftc','-O','-module-cache-path',str(ROOT / 'local-only/swift-modules'),*[str(ROOT/'ios/App'/p) for p in files],str(ROOT/'tests/object_materials/main.swift'),'-o',str(binary)],capture_output=True,text=True)
 (out/'build.log').write_text(result.stdout+result.stderr)
 if result.returncode:raise SystemExit(f'Compile exit {result.returncode}\n'+result.stdout+result.stderr)
 result=subprocess.run([str(binary),str(ROOT/'ios/App/NativeRenderWareModel.metal'),str(out)],capture_output=True,text=True,timeout=45)

@@ -2,7 +2,7 @@ enum ControlState {case normal}
 struct UIColor {static let black=UIColor(),white=UIColor();var cgColor:UIColor{self};func withAlphaComponent(_ value:Double)->UIColor{self}}
 final class Anchor {var isActive=false}
 final class Layer {var borderWidth=0.0,borderColor=UIColor.white}
-final class Button {let layer=Layer();func cancelTracking(with event:Int?){};var isHidden=false,title="",accessibilityLabel="",backgroundColor=UIColor.black;func setTitle(_ text:String,for state:ControlState){title=text}}
+final class Button {var isSelected=false;let layer=Layer();func cancelTracking(with event:Int?){};var isHidden=false,title="",accessibilityLabel="",backgroundColor=UIColor.black;func setTitle(_ text:String,for state:ControlState){title=text}}
 final class Status {var text=""}
 final class HUD {func updateVehicle(name:String?,speed:Float){}}
 final class Radio {var canSelectStation=true;var stops=0;func stop(){stops+=1}}
@@ -21,8 +21,8 @@ final class Network {
  var usesOriginalWorldProtocol=false
  var legacySpectating=false
  var passengerPublications:[SIMD3<Float>]=[]
- func sendPassengerPosition(_ position:SIMD3<Float>,heading:Float,action:Int,velocity:SIMD3<Float>,paused:Bool){order.append("passenger");passengerPublications.append(position)}
- func sendPassengerExit(_ feet:SIMD3<Float>,heading:Float){order.append("passenger-exit");exitFeet=feet}
+ func sendPassengerPosition(_ position:SIMD3<Float>,heading:Float,action:Int,velocity:SIMD3<Float>,paused:Bool,weapon:Int,keys:UInt16,axes:SIMD2<Int16>,boardingFeet:SIMD3<Float>?=nil,boardingHeading:Float?=nil){order.append("passenger");passengerPublications.append(position)}
+ func sendPassengerExit(_ feet:SIMD3<Float>,heading:Float,notifyLegacyExit:Bool=true){order.append("passenger-exit");exitFeet=feet}
  var isReady=true,health=100,couplingAcknowledgements=true,couplingRevision:Int?=0,inventoryConnection:String?="one"
  var onInventoryConnection:((String?)->Void)?,onCouplings:(([NativeCouplingLink],Int,String)->Void)?
  var order:[String]=[],pending:[(Bool)->Void]=[],requestResult=true,onMove:(()->Void)?
@@ -69,11 +69,12 @@ final class Renderer {
  var vehicleWirePosition=SIMD3<Float>(10,20,30),position=SIMD3<Float>(1,2,3)
  var direction:Float=0.2,drivingSpeed:Float=12,steeringInput:Float=0.3,vehicleNose:Float=0.4,vehicleRoll:Float=0.5
  var vehicleHealth=876,vehicleDamage="retained",vehicleLights=true,vehicleHorn=true,vehicleSiren=true
- var personalFlightPitch:Float=0,personalFlightRoll:Float=0,footWireAirborne=false,effectiveWireWeapon=0,isFiring=false,footWireAnimation:String?=nil,crouching=false
+ var personalFlightPitch:Float=0,personalFlightRoll:Float=0,footWireAirborne=false,effectiveWireWeapon=0,isFiring=false,footWireAnimation:String?=nil,legacyFootWireAnimation:String?=nil,crouching=false
  var swimmingState=0,swimmingPitch:Float=0,swimmingRatio:Float=0,footWireMovementRatio:Double=0,footWireAim:Double?=nil
  var footWireSupport:(id:String,offset:SIMD3<Float>)?
  var footWireDown=0
  var riderWireAction=1,footWireAction=0,currentWireVelocity=SIMD3<Float>(1,2,3),currentWireAngularVelocity=SIMD3<Float>(4,5,6)
+ var passengerBoardingFeet:SIMD3<Float>?,driverBoardingFeet:SIMD3<Float>?,boardingFacing:Float=0
  func vehicleWireKit(tuck:Double,preciseAircraftNozzle:Bool=false)->[Double]?{[tuck,2,3]}
  func vehicleCouplingMovePacket(_ id:String)->[String:Any]?{packets[id]}
  func rejectVehicleCoupling(_ request:NativeVehicleCoupling.Request){rejections.append(request)}
@@ -116,6 +117,7 @@ final class Game {
  func updateWeaponHUD(){updateAuxiliaryControls()}
  func toggleGear(){gears+=1}
  func applyWorking(_ working:Float,acceptsInput:Bool){
+  let context=NativeGameBindings.Context(mode: currentVehicle == nil ? .foot : .vehicle("car"), passenger: renderer?.isPassenger == true)
   // ACTUAL_AXIS
  }
  func select(_ id:Int){revision+=1;_ = weapons.apply(["revision":revision,"selected":id,"weapons":id==0 ? []:[["id":id,"clip":3,"rest":10]]])}

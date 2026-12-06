@@ -47,6 +47,6 @@ def main():
   work=Path(tmp);js=work/'reference.js';js.write_text(JS);reference=work/'reference.json'
   subprocess.run(['node',str(js),str(source),str(ROOT/'local-only/site/game/world/index.json'),str(reference)],check=True)
   swift=work/'main.swift';binary=work/'verify';swift.write_text((ROOT/'ios/App/NativeWorldWater.swift').read_text()+SWIFT)
-  subprocess.run(['swiftc','-O','-module-cache-path','/private/tmp/zgta-macos-swift-modules',str(swift),'-o',str(binary)],check=True)
+  subprocess.run(['swiftc','-O','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(swift),'-o',str(binary)],check=True)
   subprocess.run([str(binary),str(reference)],check=True)
 if __name__=='__main__':main()

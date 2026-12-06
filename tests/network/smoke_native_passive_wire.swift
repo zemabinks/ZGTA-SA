@@ -4,6 +4,7 @@ let session=URLSession(configuration:.ephemeral)
 let address=ServerAddress(CommandLine.arguments[1])!
 let target=CommandLine.arguments[2]
 let client=NativeMultiplayerClient(server:address,session:session)
+precondition(client.canSimulateUnoccupiedVehicle("fixture"),"The independent server must retain its existing local vehicle physics policy")
 // This protocol-only owner records the actual authoritative placement, as
 // the App's renderer does. The transport must reject a missing owner.
 var observedPlacement:SIMD3<Float>?

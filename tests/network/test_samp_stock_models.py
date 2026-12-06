@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory(dir=out,prefix='generated-') as temporary:
     except ValueError as error:assert 'Duplicate model ID 300' in str(error)
     else:raise AssertionError('Other model kinds may not replace occupied IDs')
     binary=out/'stock-tests'
-    compile=subprocess.run(['xcrun','swiftc','-O','-module-cache-path','/private/tmp/zgtasa-core-swift-modules',str(ROOT/'ios/App/NativeSAMPStockModels.swift'),str(ROOT/'tests/stock_models/main.swift'),'-o',str(binary)],capture_output=True,text=True)
+    compile=subprocess.run(['xcrun','swiftc','-O','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(ROOT/'ios/App/NativeSAMPStockModels.swift'),str(ROOT/'tests/stock_models/main.swift'),'-o',str(binary)],capture_output=True,text=True)
     (out/'build.log').write_text(compile.stdout+compile.stderr)
     if compile.returncode:raise SystemExit(compile.stdout+compile.stderr)
     owner_manifest=ROOT/'local-only/original-world-assets/game/native/stock-models.json'

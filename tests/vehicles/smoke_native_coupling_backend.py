@@ -10,7 +10,7 @@ from pathlib import Path
 import hashlib,json,os,subprocess,tempfile
 ROOT=Path(__file__).resolve().parents[2]
 OUT=ROOT/'local-only/research/coupling-backend'
-NAMES=['NativeConnectionRecovery','ServerAddress','NativeInventoryPrediction','NativeShotTargeting','NativeStreamShotClaims','NativeOriginalWorldProtocol','NativeOriginalWorldCommands','NativeOriginalWorldVitals','NativeSAMPProtocol','NativeSAMPGameplayCommands','NativeSAMPLocalVitals','NativeMultiplayerClient']
+NAMES=['NativeConnectionRecovery','ServerAddress','NativeInventoryPrediction','NativeShotTargeting','NativeStreamShotClaims','NativeOriginalWorldProtocol','NativeOriginalWorldCommands','NativeOriginalWorldVitals','NativeSAMPProtocol','NativeSAMPGameplayCommands','NativeSAMPLocalVitals','NativeMultiplayerClient','NativeSAMPCombatSync','NativeSAMPBulletReplay','NativeLocalShots','NativeOrdinaryShot','NativeAmbientTrafficProtocol','NativeAmbientPedestrianProtocol']
 MODULES=['selfhost_backend.js','optional_discord.js','weapon_inventory.js','world_collision.js','local_projectiles.js', 'player_placement.js','vehicle_coupling.js']
 TESTS=['tests/vehicles/smoke_native_coupling_backend.py','tests/vehicles/smoke_native_coupling_backend.js','tests/vehicles/smoke_native_coupling_backend.swift']
 def main():

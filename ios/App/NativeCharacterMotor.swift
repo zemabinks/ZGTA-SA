@@ -94,6 +94,9 @@ final class NativeCharacterMotor {
     private(set) var propped = false
     private(set) var pressed: [Press] = []
     private let slope = cos(55 * Double.pi / 180)
+    /// The body from the last successful walkable ground query. Wedged
+    /// recovery and external stand requests have no confirmed support body.
+    private(set) var groundContactBody: UInt64?
 
     init(world: any NativeCharacterQueries) {
         self.world = world
@@ -112,6 +115,7 @@ final class NativeCharacterMotor {
     /// narrower clearContactEvents() operation instead, preserving momentum.
     func resetMotion() {
         rising = 0; grounded = false; propped = false
+        groundContactBody = nil
         wedgedFrames = 0; easing = 0; previousEasing = 0; pressed = []
         normal = V(0,1,0); barrier = .zero; carryingBody = nil
         ignoredBodies.removeAll(); avoidedColliders.removeAll()
@@ -121,8 +125,8 @@ final class NativeCharacterMotor {
     }
     /// These results belong to the most recent actual movement tick. They
     /// cannot be re-published while an external root or absent cells pause it.
-    func clearContactEvents() { pressed.removeAll(); propped = false; barrier = .zero }
-    func stand() { grounded = true; rising = 0 }
+    func clearContactEvents() { pressed.removeAll(); propped = false; barrier = .zero; groundContactBody = nil }
+    func stand() { grounded = true; rising = 0; groundContactBody = nil }
     func eased(_ alpha: Double = 1) -> Double { previousEasing + (easing-previousEasing)*alpha }
     func barred(_ angle: Double) -> Bool {
         grounded && -sin(angle)*barrier.x-cos(angle)*barrier.z < 0
@@ -246,6 +250,7 @@ final class NativeCharacterMotor {
               jump.isFinite,gravityAcceleration.isFinite,verticalOverride?.isFinite != false else {
             clearContactEvents(); return
         }
+        groundContactBody = nil
         current = position-V(0,0.8,0)
         world.setTranslation(world.walker,current)
         let overridden = verticalOverride != nil
@@ -318,6 +323,7 @@ final class NativeCharacterMotor {
         var landed = false,stepEase: Double = 0
         var separation = hit.map { 0.8-$0.distance+0.02 } ?? -Double.infinity
         var nextNormal = hit.map { $0.normal * ($0.normal.y < 0 ? -1 : 1) } ?? V.zero
+        var nextBody = hit?.collider.body
         var excludes = ignoredBodies
         if let carrying { excludes.insert(carrying) }
         let castOrigin = V(current.x,bottom+0.8,current.z)
@@ -328,7 +334,9 @@ final class NativeCharacterMotor {
             let offset = castOrigin-V(0,cast.distance,0)-point
             if simd_length_squared(offset) >= 1e-8 {
                 let n = simd_normalize(offset),height = 0.45-cast.distance+0.02
-                if height > separation && n.y >= slope { separation = height; nextNormal = n }
+                if height > separation && n.y >= slope {
+                    separation = height; nextNormal = n; nextBody = cast.collider.body
+                }
             }
         }
         if separation > -Double.infinity {
@@ -343,7 +351,7 @@ final class NativeCharacterMotor {
                         stepEase = separation > max(prior,next) ? separation-max(prior,next) :
                             separation < min(prior,next) ? separation-min(prior,next) : 0
                     } else { stepEase = max(0,current.y+separation-before.y-max(0,rising*dt)) }
-                    if lift(separation) || !standing { landed = true }
+                    if lift(separation) || !standing { landed = true; groundContactBody = nextBody }
                     else { current = before; stepEase = 0; landed = true; nextNormal = normal }
                 }
             } else if rising <= 0 {

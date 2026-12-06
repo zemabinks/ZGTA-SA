@@ -113,6 +113,6 @@ print("PASS original remote melee context: \(rows.count) cases, \(checks) contex
   work=Path(temporary);(work/'reference.js').write_text(JS)
   subprocess.run(['node',str(work/'reference.js'),str(OUT/'reference.json')],cwd=ROOT,check=True)
   (work/'main.swift').write_text(source)
-  subprocess.run(['swiftc','-O','-module-cache-path','/private/tmp/zgtasa-core-swift-modules',str(work/'main.swift'),'-o',str(work/'verify')],check=True)
+  subprocess.run(['swiftc','-O','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(work/'main.swift'),'-o',str(work/'verify')],check=True)
   subprocess.run([str(work/'verify'),str(OUT/'reference.json'),str(OUT/'report.json')],check=True)
 if __name__=='__main__':main()

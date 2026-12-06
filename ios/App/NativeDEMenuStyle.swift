@@ -164,20 +164,23 @@ class NativeDEPanelViewController: UIViewController {
     override func viewDidAppear(_ animated:Bool) {
         super.viewDidAppear(animated);becomeFirstResponder();installControllers()
         observers=[NotificationCenter.default.addObserver(forName:.GCControllerDidConnect,object:nil,queue:.main){[weak self] _ in self?.installControllers()},
+            NotificationCenter.default.addObserver(forName:.GCControllerDidDisconnect,object:nil,queue:.main){[weak self] _ in self?.installControllers()},
             NotificationCenter.default.addObserver(forName:UIApplication.didBecomeActiveNotification,object:nil,queue:.main){[weak self] _ in self?.restoreControllers();self?.installControllers()}]
     }
     override func viewDidDisappear(_ animated:Bool) {super.viewDidDisappear(animated);restoreControllers();observers.forEach{NotificationCenter.default.removeObserver($0)};observers=[]}
     private func restoreControllers(){for (button,handler) in oldHandlers {button.pressedChangedHandler=handler};oldHandlers=[]}
     private func installControllers() {
+        restoreControllers()
+        let owner=NativePhysicalController.active()
         func bind(_ button:GCControllerButtonInput,_ action:@escaping(NativeDEPanelViewController)->Void) {
             guard !oldHandlers.contains(where:{$0.0===button}) else{return}
             oldHandlers.append((button,button.pressedChangedHandler));var edge=NativeReleaseEdge(pressed:button.isPressed)
             button.pressedChangedHandler={[weak self] _,_,pressed in DispatchQueue.main.async {
-                guard let self,self.view.window != nil,self.presentedViewController==nil,UIApplication.shared.applicationState == .active else{return}
+                guard let self,owner === NativePhysicalController.active(),self.view.window != nil,self.presentedViewController==nil,UIApplication.shared.applicationState == .active else{return}
                 if edge.update(pressed:pressed){action(self)}
             }}
         }
-        for controller in GCController.controllers() {
+        for controller in NativePhysicalController.activeControllers {
             guard let pad=controller.extendedGamepad else{continue}
             bind(pad.dpad.up,{$0.moveSelection(-1)});bind(pad.dpad.down,{$0.moveSelection(1)})
             bind(pad.dpad.left,{$0.adjustSelection(-1)});bind(pad.dpad.right,{$0.adjustSelection(1)})

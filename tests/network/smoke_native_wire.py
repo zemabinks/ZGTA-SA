@@ -94,6 +94,6 @@ def main():
         actor=actor[actor.index('struct NativePedestrianMotion {'):actor.index('struct NativeWeaponAnimation {')]
         source='\n'.join((ROOT/'ios/App'/f'{name}.swift').read_text() for name in ['NativeConnectionRecovery','ServerAddress','NativeInventoryPrediction','NativeShotTargeting','NativeStreamShotClaims','NativeSAMPProtocol','NativeSAMPGameplayCommands','NativeOriginalWorldProtocol','NativeOriginalWorldCommands','NativeOriginalWorldVitals','NativeOriginalWorldEffects','NativeSAMPLocalVitals','NativeAmbientPedestrianProtocol','NativeAmbientTrafficProtocol','NativeOrdinaryShot','NativeLocalShots','NativeLocalShotPackets'])+'\n'+actor+'\n'+(ROOT/'ios/App/NativeMultiplayerClient.swift').read_text()
         (folder/'main.swift').write_text(source+'\n'+SWIFT)
-        subprocess.run(['swiftc','-module-cache-path','/private/tmp/zgtasa-wire-module-cache',str(folder/'main.swift'),'-o',str(folder/'client')],check=True)
+        subprocess.run(['swiftc','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(folder/'main.swift'),'-o',str(folder/'client')],check=True)
         subprocess.run(['node',str(folder/'peer.cjs'),str(folder/'client')],check=True)
 if __name__=='__main__':main()

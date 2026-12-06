@@ -9,6 +9,28 @@ func rows(_ weapon:Int,age:Float=0,lifetime:Float=0.5,lying:Bool=false)->[[Strin
     [["id":"projectile-1","weapon":weapon,"position":[10.0,20.0,30.0],"velocity":[1.0,2.0,3.0],
       "age":age,"lifetime":lifetime,"rocket":[19,20,35,36].contains(weapon),"lying":lying]]
 }
+do {
+    cases += 1
+    let effect = NativeWeaponEffects()
+    let origin = SIMD3<Float>(0, 0, 0.9)
+    let direction = SIMD3<Float>(1, 0, 0)
+    let target = NativeWeaponEffects.Target(id: "civilian", position: SIMD3(3, 0, 0))
+    var hits: [String] = []
+    effect.onStreamHit = { id, _ in hits.append(id) }
+    let flame = effect.stream(weapon: 37, from: origin, direction: direction, delta: 1 / 60, people: [target])!
+    check(hits == [target.id] && effect.streamReaches(atFeet: target.position, stream: flame),
+          "Shared stream geometry admits a visible target on the first frame")
+    check(!effect.streamReaches(atFeet: SIMD3(3, 0.81, 0), stream: flame), "Stream misses outside its contact width")
+    check(!effect.streamReaches(atFeet: SIMD3(5.2, 0, 0), stream: flame), "Flame stops at its own range")
+    check(!effect.streamReaches(atFeet: SIMD3(-1, 0, 0), stream: flame), "Stream cannot hit behind its nozzle")
+    let extinguisher = effect.stream(weapon: 42, from: origin, direction: direction, delta: 1 / 60)!
+    check(effect.streamReaches(atFeet: SIMD3(5.2, 0, 0), stream: extinguisher), "Extinguisher has its own reach")
+    effect.trace = { _, _, _ in .init(distance: 1, normal: SIMD3(-1, 0, 0)) }
+    check(!effect.streamReaches(atFeet: target.position, stream: flame), "An intervening wall blocks a fire stream")
+    effect.trace = nil
+    effect.geometryAvailable = { _, _, _ in false }
+    check(!effect.streamReaches(atFeet: target.position, stream: extinguisher), "Unavailable cells cannot extinguish someone behind them")
+}
 for weapon in [16,17,18,19,20,35,36,39] {
     cases+=1;let effect=NativeWeaponEffects();var traces=0,booms=0,trails=0
     effect.synchronizeServer(rows(weapon));effect.geometryAvailable={_,_,_ in false}
@@ -57,5 +79,47 @@ do {
     cases+=1;let effect=NativeWeaponEffects();effect.synchronizeServer(rows(16));effect.geometryAvailable={_,_,_ in false}
     effect.advance(delta:0.6);check(effect.projectiles[0].age==0,"suspension-sized rejected delta does not extrapolate time")
     effect.clear();effect.advance(delta:0.25);check(effect.projectiles.isEmpty,"session clear retains no old prediction clock")
+}
+for rate in [15, 60, 120] {
+    cases += 1
+    let effect = NativeWeaponEffects()
+    var events: [NativeWeaponEffects.Detonation] = []
+    effect.onDetonation = { events.append($0) }
+    check(effect.lob(weapon: 16, from: SIMD3(0, 0, 100), direction: SIMD3(1, 0, 0), owner: "local") != nil,
+          "Accepted grenade has a local owner")
+    for _ in 0..<(3 * rate) { effect.advance(delta: 1 / Double(rate)) }
+    check(effect.projectiles.isEmpty && events.count == 1 && events[0].owner == "local",
+          "Owned grenade emits a single fuse event at \(rate) Hz")
+    let feet = events[0].position + SIMD3(1, 0, -0.9)
+    check(events[0].damage(atFeet: feet, visible: { _, _ in true }) > 0, "Exposed actor receives radial damage")
+    check(events[0].damage(atFeet: feet, visible: { _, _ in false }) == 0, "World cover shields the actor")
+    check(events[0].damage(atFeet: feet + SIMD3(20, 0, 0)) == 0, "Actor outside the radius takes no damage")
+}
+do {
+    cases += 1
+    let effect = NativeWeaponEffects()
+    var events: [NativeWeaponEffects.Detonation] = []
+    effect.onDetonation = { events.append($0) }
+    _ = effect.lob(weapon: 39, from: .zero, direction: SIMD3(1, 0, 0), owner: "local")
+    _ = effect.lob(weapon: 39, from: .zero, direction: SIMD3(1, 0, 0), owner: "other")
+    check(effect.detonateSatchels(owner: "local") && events.count == 1 && events[0].owner == "local",
+          "Detonator activates the caller's charge")
+    check(!effect.detonateSatchels(owner: "local") && effect.projectiles.map(\.owner) == ["other"],
+          "Repeated detonation leaves other owners' charges in place")
+}
+do {
+    cases += 1
+    let effect = NativeWeaponEffects()
+    let direction = SIMD3<Float>(0, 1, 0)
+    for charge: Float? in [0, nil, 1] {
+        check(effect.lob(weapon: 16, from: .zero, direction: direction, charge: charge) != nil,
+              "Finite offline throw charge produces one projectile")
+    }
+    let speeds = effect.projectiles.map { simd_length($0.velocity) }
+    check(speeds[0] < speeds[1] && speeds[1] < speeds[2], "A held offline throw travels faster than a tap")
+    check(abs(speeds[1] - hypot(NativeWeaponEffects.throwSpeed, NativeWeaponEffects.throwLift)) < 0.0001,
+          "Ordinary projectile callers retain the default throw impulse")
+    check(effect.lob(weapon: 16, from: .zero, direction: direction, charge: .nan) == nil,
+          "Invalid input cannot create a projectile")
 }
 print("Projectile clock PASS \(checks) checks / \(cases) cases; no live damage or rendering claim")

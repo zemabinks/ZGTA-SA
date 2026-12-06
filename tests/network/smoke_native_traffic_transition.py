@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Predicted lane flags at the actual native traffic scene boundary."""
+"""Predicted lane flags and offline pedestrian braking in the native traffic scene."""
 from pathlib import Path
 import argparse,hashlib,json,os,platform,subprocess,time
 ROOT=Path(__file__).resolve().parents[2]
@@ -30,7 +30,8 @@ def main():
             selected=[path if f==renderer else f for f in files]
             harness=test.read_text()
             code=out/(label+'.swift');code.write_text(harness);exe=out/label
-            command=['xcrun','swiftc','-parse-as-library','-j','1','-whole-module-optimization','-num-threads','1','-Onone','-module-cache-path',str(out/'modules'),*map(str,selected),str(code),'-o',str(exe)]
+            flags=['-D','HISTORICAL_TRAFFIC_SCENE'] if label=='historical' else []
+            command=['xcrun','swiftc','-parse-as-library','-j','1','-whole-module-optimization','-num-threads','1','-Onone','-module-cache-path',str(out/'modules'),*flags,*map(str,selected),str(code),'-o',str(exe)]
             with(out/(label+'-compile.log')).open('x')as log:r=subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,timeout=240)
             assert r.returncode==0,(out/(label+'-compile.log')).read_text()[-6000:]
             r=subprocess.run([str(exe),str(out/(label+'-trace'))],capture_output=True,text=True,timeout=60)

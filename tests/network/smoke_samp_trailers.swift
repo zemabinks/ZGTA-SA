@@ -16,6 +16,14 @@ func exercise(_ version: NativeSAMPProtocol.Version, towTruck: Bool) throws -> [
     let skins = try NativeSAMPSkinCatalog(installedModels: [7: "male01"])
     let input = NativeSAMPWorldConnection(client: driver, vehicleCoordinates: coordinates, skinCatalog: skins)
     let view = NativeSAMPWorldConnection(client: observer, vehicleCoordinates: coordinates, skinCatalog: skins)
+    let objects = NativeSAMPObjects.Store()
+    func platform() -> NativeSAMPObjects.Instance? {
+        try? objects.sampledInstances(at: ProcessInfo.processInfo.systemUptime).first { $0.model == 1655 }
+    }
+    view.supportedObjectRoot = { id in
+        guard let object = platform(), object.id == id else { return nil }
+        return object.position
+    }
     var rows = [RemoteVehicle](), phase = "stream both original models"
     var players = [RemotePlayer](), roofPlayers = [RemotePlayer]()
     input.onPlayers = { roofPlayers = $0 }
@@ -26,6 +34,11 @@ func exercise(_ version: NativeSAMPProtocol.Version, towTruck: Bool) throws -> [
     var observedLinks = [NativeCouplingLink]()
     view.onEvent = { event in
         if let links = event["links"] as? [NativeCouplingLink] { observedLinks = links }
+        if event["t"] as? String == "rpc", let id = event["id"] as? Int, let byte = UInt8(exactly: id),
+           let data = event["data"] as? Data, let bits = event["bits"] as? Int,
+           let object = try? NativeSAMPObjects.decode(.init(id: byte, data: data, bits: bits)) {
+            try? objects.apply(object, at: ProcessInfo.processInfo.systemUptime)
+        }
     }
     view.onVehicles = { rows = $0 }
     driver.connect(automaticPolling: false); observer.connect(automaticPolling: false)
@@ -192,6 +205,32 @@ func exercise(_ version: NativeSAMPProtocol.Version, towTruck: Bool) throws -> [
         }
         try until { roofRider().map { $0.supportVehicleID == nil && $0.legacyAirClip == "ped/jump_glide/l/1" } ?? false }
         result["observedRoofAttachMoveRelease"] = true
+        phase = "global object streamed before attachment"
+        driver.sendChat("/platformhome")
+        try until { platform()?.position == SIMD3(1517,-1720,13) }
+        let platformID = platform()!.id
+        let offset = SIMD3<Float>(0.6, -0.75, 2)
+        submitObserver = {
+            guard let object = platform() else { return }
+            let feet = NativeSAMPPedCoordinates.feet(object.position + offset)
+            _ = view.send(["t":"me", "x":feet.x, "y":feet.y, "z":feet.z, "health":100,
+                           "on":["v":"object:\(object.id)", "x":0, "y":0, "z":0]])
+        }
+        func onPlatform(minimumX: Float) -> Bool {
+            guard let rider = roofRider(), let held = rider.legacyFootSupport, rider.supportVehicleID == nil,
+                  let id = NativeSAMPProtocol.FootSupport(id: held.id, offset: held.offset).objectID
+            else { return false }
+            return id == platformID && simd_distance(held.offset, offset) < 0.001 && rider.position.x >= minimumX
+        }
+        phase = "relayed global object attachment"
+        try until { onPlatform(minimumX: 1517) }
+        driver.sendChat("/platformmove")
+        phase = "relayed rider follows the moving server object"
+        try until { onPlatform(minimumX: 1520) }
+        submitObserver = { _ = observer.sendFoot(foot) }
+        phase = "stepping off clears the relayed object attachment"
+        try until { roofRider().map { $0.legacyFootSupport == nil } ?? false }
+        result["observedObjectAttachMoveRelease"] = true
         // Resume ordinary foot updates before reusing the observer for emergency signals.
         submitObserver = { _ = observer.sendFoot(foot) }
         submit = {}; driving = false

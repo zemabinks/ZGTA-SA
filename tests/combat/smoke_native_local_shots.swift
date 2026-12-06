@@ -30,9 +30,65 @@ import simd
         }
         let person=S.Person(id:"p7",feet:SIMD3(0,8,0),heading:0,crouched:false)
         let gun=S(random:{0.5})
+        do {
+            let parked = S.OfflineVehicle.parked(id: "car", incarnation: 4)
+            let traffic = S.OfflineVehicle.traffic(id: 5, generation: 18)
+            let targets: [S.Target] = [
+                .init(id: "car", kind: 3, wheel: 0, offlineVehicle: parked),
+                .init(id: "car", kind: 3, wheel: 2, offlineVehicle: parked),
+                .init(id: "car", kind: 3, wheel: 0, offlineVehicle: parked),
+                .init(id: "car", kind: 3, offlineVehicle: parked),
+                .init(id: "t5", kind: 3, offlineVehicle: traffic),
+                .init(id: "c5.0", kind: 1, offlineVehicle: traffic),
+                .init(id: "c5.0", kind: 1, offlineVehicle: traffic),
+                .init(id: "server-driver", kind: 1),
+                .init(id: "server-car", kind: 3, wheel: 1)
+            ]
+            var next = 0
+            let batch = gun.fire(input(25,pellets:targets.count), people: [], world: {_ in .clear}, vehicles: {_ in
+                defer { next += 1 }
+                return [.init(distance: 5, target: targets[next])]
+            })!
+            let impacts = batch.offlineVehicleDamage(perPellet: 30)
+            check(impacts.count == 2 && impacts[0].vehicle == parked && impacts[1].vehicle == traffic,
+                  "Only the accepted locally owned vehicle entities take offline damage")
+            check(impacts[0].tyres == [0,2] && impacts[0].hull == 30 && impacts[1].hull == 30,
+                  "Multiple wheel pellets stay distinct and do not damage the chassis")
+            check(impacts[0].driver == 0 && impacts[1].driver == 60,
+                  "A driver hit must keep its damage separate from hull and tyre damage")
+            check(batch.offlineVehicleDamage(perPellet: .infinity).isEmpty,"Invalid damage did not fail closed")
+            let blocked = gun.fire(input(), people: [], world: {_ in .hit(3)},
+                vehicles: {_ in [.init(distance: 5, target: targets[0])]})!
+            let unloaded = gun.fire(input(), people: [], world: {_ in .unavailable(3)},
+                vehicles: {_ in [.init(distance: 5, target: targets[0])]})!
+            check(blocked.offlineVehicleDamage(perPellet: 30).isEmpty && unloaded.offlineVehicleDamage(perPellet: 30).isEmpty,
+                  "Near walls and missing cells prevent application of wheel damage")
+            let ray = S.Ray(origin: SIMD3(0,0,1.6), direction: SIMD3(0,1,0), range: 20, minimum: 0)
+            let seated = S.Occupant(id: "c5.0", spheres: [.init(center: SIMD3(0,6,1.6), radius: 0.16, piece: 9, bone: 5)],
+                                    offlineVehicle: traffic)
+            let opaque = S.vehicle(ray: ray, bounds: 4, target: targets[4], occupants: [seated]) {
+                .init(distance: 4, transparent: false)
+            }
+            let window = S.vehicle(ray: ray, bounds: 4, target: targets[4], occupants: [seated]) {
+                .init(distance: 4, transparent: true)
+            }
+            check(opaque?.target.kind == 3 && window?.target.kind == 1 && window?.target.offlineVehicle == traffic,
+                  "An offline driver can be hit through glass while metal shields the same posed body")
+        }
         let hit=gun.fire(input(),people:[person],world:{_ in .clear})!
         check(hit.claims.count==1 && hit.claims[0].kind==1 && hit.claims[0].target?.id=="p7","typed NPC head claim")
         check(hit.claims[0].target?.piece==9,"actual capsule endpoint head piece")
+        var down = person
+        down.posed = [.init(center: SIMD3(0, 7.7, 0.26), radius: 0.19, piece: 3, bone: 3),
+                      .init(center: SIMD3(0, 7, 0.26), radius: 0.16, piece: 9, bone: 5)]
+        let aboveDown = gun.fire(input(),people:[down],world:{_ in .clear})!
+        check(aboveDown.claims[0].target == nil, "A knockdown must remove the standing shot target")
+        let groundRay = S.Ray(origin: SIMD3(0, 0, 0.26), direction: SIMD3(0, 1, 0), range: 20, minimum: 0)
+        let posed = S.personHit(ray: groundRay, person: down)
+        check(posed?.target.id == person.id && posed?.target.piece == 9, "Nearest posed bone owns the prone hit")
+        near(posed?.distance ?? -1, 6.84, "Prone head distance follows the pose")
+        let afterHead = S.Ray(origin: groundRay.origin, direction: groundRay.direction, range: 20, minimum: 7.2)
+        check(S.personHit(ray: afterHead,person: down)?.target.piece == 3, "Near plane skips only the near prone part")
         let wall=gun.fire(input(),people:[person],world:{_ in .hit(4)})!
         check(wall.claims[0].kind==4 && wall.claims[0].target==nil,"nearer world blocks body")
         near(wall.claims[0].end.y,4,"world endpoint retained")
@@ -113,6 +169,75 @@ import simd
         near(override.distance,5.8,"source raised/radius head sphere")
         let wide=S.vehicle(ray:through,bounds:nil,target:carTarget,occupants:[torso],hull:{nil})!
         check(wide.target.id=="c42.1","occupant outside body bounds remains hittable")
+        do {
+            let actor=NSObject(),car=NSObject(),replacement=NSObject()
+            typealias Scene=NativeOwnedVehicleShotScene
+            let owner=Scene.Owner(source:"original-base",vehicle:"parked-1",body:42,model:411,skin:7,
+                actor:ObjectIdentifier(actor),car:ObjectIdentifier(car))
+            let scene=Scene(),identity=matrix_identity_double4x4
+            let seated=S.Person(id:"offline-player",feet:SIMD3(0,1.5,0),heading:0,crouched:false,
+                posed:[.init(center:SIMD3(0,1.5,1.6),radius:0.16,piece:9,bone:5)],aimPoint:SIMD3(0,1.5,1.2))
+            let panel:[SIMD3<Float>]=[SIMD3(-3,0,-1),SIMD3(3,0,-1),SIMD3(0,0,4)]
+            func vehicle(_ transparent:Bool,missing:Bool=false)->Scene.Vehicle {
+                let mesh=NativeLocalShotMesh(positions:panel,indices:[0,1,2],surfaces:[
+                    .init(node:0,start:0,count:3,side:2,transparent:transparent,opacity:transparent ? 0.5:1,additive:false)])!
+                return .init(mesh:missing ? nil:mesh,matrices:[identity],visible:[true],
+                    low:SIMD3(-3,-1,-1),high:SIMD3(3,2,4),tyres:[])
+            }
+            let ray=S.Ray(origin:SIMD3(0,-5,1.6),direction:SIMD3(0,1,0),range:20,minimum:0)
+            scene.beginFrame(owner:owner)
+            scene.recordRider(seated,body:identity,owner:owner)
+            check(scene.snapshot(owner:owner,currentBody:identity)==nil,"uncommitted own vehicle geometry is not replaced by a capsule")
+            scene.recordVehicle(vehicle(false),owner:owner)
+            let opaque=scene.snapshot(owner:owner,currentBody:identity)!
+            check(opaque.hits(ray).first?.target.id==owner.vehicle,"own opaque metal blocks the extra head sphere")
+            check(opaque.hits(ray).first?.target.offlineVehicle == .driven(id:owner.vehicle,body:42),"own hull carries the physical lifetime")
+            scene.recordVehicle(vehicle(true),owner:owner)
+            let glass=scene.snapshot(owner:owner,currentBody:identity)!
+            check(glass.hits(ray).first?.target.id==seated.id,"own original glass exposes the posed rider")
+            check(glass.hits(ray).first?.target.piece==9,"own glass retains the original hit region")
+            var gunInput=input(22,hip:false)
+            gunInput = .init(weapon:22,range:20,pellets:1,accuracy:1,damage:25,feet:ray.origin,heading:0,crouched:false,
+                camera:ray.origin,forward:ray.direction,up:SIMD3(0,0,1),verticalFov:0,aspect:1,
+                muzzle:ray.origin,hipOrigin:nil,scoped:false,hip:false,milliseconds:0)
+            let wall=S().fire(gunInput,people:[],world:{_ in .hit(2)},vehicles:glass.hits)!
+            check(wall.pellets.first?.target==nil && wall.pellets.first?.world==true,"world cover remains ahead of the seated rider")
+            let exposed=S().fire(gunInput,people:[],world:{_ in .clear},vehicles:glass.hits)!
+            check(exposed.pellets.first?.target?.id==seated.id,"actual pellet resolver admits the glass-selected local rider")
+            scene.recordVehicle(vehicle(false,missing:true),owner:owner)
+            let pending=scene.snapshot(owner:owner,currentBody:identity)!
+            let unresolved=S().fire(gunInput,people:[],world:{q in S.cover(world:.clear,unresolved:pending.pendingCover(q))},vehicles:pending.hits)!
+            check(!unresolved.collisionComplete && unresolved.pellets.first?.target==nil,"pending own mesh stays unresolved cover without damage")
+            for changed in [
+                Scene.Owner(source:"different-base",vehicle:owner.vehicle,body:42,model:411,skin:7,actor:owner.actor,car:owner.car),
+                Scene.Owner(source:owner.source,vehicle:"reused",body:42,model:411,skin:7,actor:owner.actor,car:owner.car),
+                Scene.Owner(source:owner.source,vehicle:owner.vehicle,body:43,model:411,skin:7,actor:owner.actor,car:owner.car),
+                Scene.Owner(source:owner.source,vehicle:owner.vehicle,body:42,model:411,skin:8,actor:owner.actor,car:owner.car),
+                Scene.Owner(source:owner.source,vehicle:owner.vehicle,body:42,model:411,skin:7,actor:ObjectIdentifier(replacement),car:owner.car),
+                Scene.Owner(source:owner.source,vehicle:owner.vehicle,body:42,model:411,skin:7,actor:owner.actor,car:ObjectIdentifier(replacement))] {
+                check(scene.snapshot(owner:changed,currentBody:identity)==nil,"changed own identity cannot inherit a seat/hull")
+            }
+            for rate in [15,30,50,60,120] {
+                for tick in 0...rate {
+                    let t=Double(tick)/Double(rate),angle=t*0.7,c=cos(angle),s=sin(angle)
+                    let body=simd_double4x4(columns:(SIMD4(c,s,0,0),SIMD4(-s,c,0,0),SIMD4(0,0,1,0),SIMD4(10*t,-4*t,2*t,1)))
+                    let actual=scene.snapshot(owner:owner,currentBody:body)!.person
+                    let expected=SIMD3(10*t-1.5*s,-4*t+1.5*c,2*t+1.6)
+                    near(simd_distance(actual.posed![0].center,expected),0,"committed seat follows the current rigid body at \(rate) Hz")
+                    near(actual.aimPoint!.z,2*t+1.2,"committed spine follows vertical vehicle motion")
+                }
+            }
+            var scaled=identity;scaled.columns.0.x=2
+            check(scene.snapshot(owner:owner,currentBody:scaled)==nil,"nonrigid scale cannot change pedestrian hit radii")
+            var invalid=identity;invalid.columns.3.x = .nan
+            check(scene.snapshot(owner:owner,currentBody:invalid)==nil,"invalid body cannot create a hit")
+            scene.beginFrame(owner:owner)
+            check(scene.snapshot(owner:owner,currentBody:identity)==nil,"a new presentation frame clears incomplete geometry")
+            scene.recordVehicle(vehicle(false),owner:owner)
+            check(scene.snapshot(owner:owner,currentBody:identity)==nil,"missing rider geometry is not approximated")
+            scene.beginFrame(owner:nil)
+            check(scene.snapshot(owner:owner,currentBody:identity)==nil,"exit or death releases the own scene")
+        }
         var coverInput=input();coverInput.coverOrigin=SIMD3(0,0,1.6)
         var coverQueries=0
         let guarded=gun.fire(coverInput,people:[person],world:{_ in coverQueries+=1;return coverQueries==1 ? .clear:.hit(0.1)})!

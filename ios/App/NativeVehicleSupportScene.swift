@@ -10,6 +10,7 @@ final class NativeVehicleSupportScene:NativeMovingSupport.Scene {
     struct ObjectFrame {
         let id:String,body:UInt64,position:V,rotation:simd_quatd
         let velocity:V,spin:V
+        let additionalBodies: Set<UInt64>
     }
     private let world:SwiftRapierWorld
     private var definitions:[String:NativeVehicleTread.Definition]=[:]
@@ -44,8 +45,10 @@ final class NativeVehicleSupportScene:NativeMovingSupport.Scene {
             return entry
         }
         for frame in objects {
-            let entry=old[frame.id] ?? NativeMovingSupport.Entry(handle:frame.body,id:frame.id,vehicle:nil,position:frame.position,rotation:frame.rotation)
-            entry.handle=frame.body;entry.position=frame.position;entry.rotation=frame.rotation
+            // A stream ID can be reused after the original collision owner is removed.
+            let entry=old[frame.id].flatMap { $0.handle == frame.body ? $0 : nil } ??
+                NativeMovingSupport.Entry(handle:frame.body,id:frame.id,vehicle:nil,position:frame.position,rotation:frame.rotation)
+            entry.position=frame.position;entry.rotation=frame.rotation;entry.additionalBodies=frame.additionalBodies
             entry.vehicle=nil;entry.driver=nil;entry.origin=0;entry.kind="object";entry.standing=true
             entry.velocity=frame.velocity;entry.spin=frame.spin;entries.append(entry)
         }

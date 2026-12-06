@@ -59,6 +59,7 @@ final class DispatchQueue {
  func clear(){tasks=[];deadlines=[]}
 }
 enum Sink {static var played:[String]=[],stopped:[String]=[]}
+enum NativeContactAudio { struct SwimMixer {} }
 final class AVAudioPlayer {
  let name:String
  var enableRate=false,rate:Float=1,pan:Float=0,volume:Float=1,currentTime:Double=0
@@ -77,6 +78,7 @@ final class Graph {
  }
 }
 final class Audio {
+ var swimMixer = NativeContactAudio.SwimMixer()
  struct Fade {let begins:Double,ends:Double;let to:Float}
  var suspended=false,volume:Float=0.7,settingsGain:Float=1
  var reloads:[String:[NSNumber]]=["22":[11,12],"25":[21,22]]
@@ -85,6 +87,8 @@ final class Audio {
  var spatialShotGroups=["old-shot"],spatialShotLayers:[String:Set<String>]=["old-shot":["body"]]
  let rateAudio=Graph(),weather=Graph(),vehicleLoops=Graph()
  var contactAudio:Graph?=Graph(),remoteEngines:[String:Int]=[:],flightPackIdle:[String:Double]=[:]
+ let vehicleAlarmController=NativeVehicleAlarmController()
+ var soundingVehicleAlarms=Set<String>()
  var loops=Set<String>(),vehicleModel:Int?,distanceSinceStep:Float=0,lastEvent=""
  var deferFetch=false,requests:[String]=[],pending:[(String,(Data?)->Void)]=[]
  func fetch(_ name:String,completion:@escaping(Data?)->Void){
@@ -133,8 +137,12 @@ sameID.cancelReload();sameID.reload(weapon:22);DispatchQueue.main.drain();sameID
 check(Sink.played==["143_11","143_12"],"same-ID reload is a distinct owner")
 for stopKind in [0,1]{
  let audio=fresh();audio.deferFetch=true;audio.reload(weapon:22)
+ _ = audio.vehicleAlarmController.update(active:["old-alarm"],milliseconds:0)
+ check(audio.vehicleAlarmController.update(active:["old-alarm"],milliseconds:600)["old-alarm"]==true,"alarm fixture did not enter sounding phase")
+ audio.soundingVehicleAlarms.insert("alarm:old-alarm")
  if stopKind==0{audio.suspend()}else{audio.stop()}
  check(audio.spatialShotGroups.isEmpty && audio.spatialShotLayers.isEmpty,"stop/suspend retained old positioned shot owners")
+ check(audio.soundingVehicleAlarms.isEmpty && audio.vehicleAlarmController.update(active:["old-alarm"],milliseconds:600)["old-alarm"]==false,"stop/suspend retained the old alarm owner or horn phase")
  audio.resume();DispatchQueue.main.drain();audio.releaseSamples()
  check(Sink.played.isEmpty,"stop/suspend then resume revived old reload")
  audio.deferFetch=false;audio.reload(weapon:25);DispatchQueue.main.drain()
@@ -172,6 +180,7 @@ final class HUD {
 }
 final class Radio {func enter(model:Int){};func stop(){}}
 final class Scene {
+ func clearHostedScenery(){}
  var wearingJetpack=false,isPassenger=false,direction:Float=0,health=100
  var position=SIMD3<Float>.zero
  var equippedWeapon=0
@@ -186,8 +195,9 @@ final class Scene {
  func cancelWeaponInput(){}
  func cancelReloadAnimation(){cancels+=1}
  func playInstalledReload()->Bool{installedReloads+=1;return installedReloadAvailable}
- func enter(_ source:Vehicle,kind:String){entries+=1}
- func enterPassenger(_ source:Vehicle,seat:Int,kind:String)->Bool{passengerOK}
+ func enter(_ source:Vehicle,kind:String,serverPlacement:Bool=false){entries+=1}
+ func enterPassenger(_ source:Vehicle,seat:Int,kind:String,serverPlacement:Bool=false)->Bool{passengerOK}
+ func finishServerSeatPlacement(vehicle:String,seat:Int)->Bool{false}
  func revokePassenger(at point:SIMD3<Float>?=nil){}
  func revokeVehicleForServerPlacement(){}
  func leaveVehicleForOriginalTeleport(){}
@@ -200,6 +210,7 @@ final class OwnedWeapons {
  struct Item {let id:Int;var name="Fixture";var capacity=17}
  var selected=22,reloading=false,weapons:[Item]=[],current=Item(id:22),onChange:(()->Void)?
  var usesClientOwnedInventory=false
+ var permitsManualReload=true
  func setConnection(_ nonce:String?){}
  func reloadOriginal()->Bool{true}
  func beginReloadRequest()->String{reloading=true;return "request"}
@@ -209,13 +220,14 @@ final class OwnedWeapons {
 final class NativeSAMPClient {}
 final class NativeSAMPWorldConnection { let client = NativeSAMPClient() }
 final class Peer {
+ var serverPlacedLegacyPassenger=false,serverPlacingLegacyDriver=false
  var legacy:AnyObject?
  var vehicles=["car":Vehicle(id:"car")],usesClientOwnedWeapons=false,positionAcknowledgements=false
  var usesOriginalWorldProtocol=false,originalRespawnWasDead=false,inventoryConnection:String?="peer"
  var onEnter:((String,Bool)->Void)?,onPassengerEnter:((String,Int,Bool)->Void)?
- var onTeleport:((SIMD3<Float>,Float?)->Void)?,onVitals:((Int,Int)->Void)?
+ var onGroundTeleport:((SIMD3<Float>,Float?)->Void)?,onTeleport:((SIMD3<Float>,Float?)->Void)?,onVitals:((Int,Int)->Void)?
  var onInventoryConnection:((String?)->Void)?
- func sendPassengerExit(_ point:SIMD3<Float>,heading:Float){}
+ func sendPassengerExit(_ point:SIMD3<Float>,heading:Float,notifyLegacyExit:Bool=true){}
  func cancelOriginalFatal(){}
  func cancelTrafficVehicleRequest(_ id:UInt16){}
  func detonateSatchels(){}
@@ -238,18 +250,21 @@ struct NativeWeaponAnimation {
 }
 typealias RemoteVehicle=Vehicle
 enum InstalledWorld {case offline,multiplayer}
+final class HostedScenery {func cancel(){}}
 final class Controller {
+ func detonateSatchels() { network.detonateSatchels() }
  var installedWorld:InstalledWorld?,installedServerPlaced=false
+ var hostedScenery:HostedScenery?
  var pendingLegacySpawn:(id:UUID,point:SIMD3<Float>,heading:Float?)?
  enum ClassScenery { case waiting, placed }
  var legacyClassScenery = ClassScenery.waiting
  var legacyPlacements = 0
- func placeLegacyServerPlayer(at point:SIMD3<Float>,heading:Float?,client:NativeSAMPClient){legacyPlacements+=1}
+ func placeLegacyServerPlayer(at point:SIMD3<Float>,heading:Float?,client:NativeSAMPClient,ground:Bool=false){legacyPlacements+=1}
  var offlineDamageRemainder:Double=0.25
  var offlineSaveCount=0
  func saveOfflinePosition(){offlineSaveCount+=1}
  func admitInstalledSeat(_ vehicle:Vehicle,seat:Int)->Bool{true}
- @discardableResult func placeServerPlayer(at point:SIMD3<Float>,heading:Float?)->Bool{
+ @discardableResult func placeServerPlayer(at point:SIMD3<Float>,heading:Float?,ground:Bool=false)->Bool{
      renderer?.teleport(x:point.x,y:point.y,z:point.z,direction:heading);return true
  }
  let audio=Audio(),weapons=OwnedWeapons(),network=Peer(),gameplay=Actions(),weaponCycle=WeaponCycle()
@@ -258,6 +273,9 @@ final class Controller {
  let originalEffects=Effects()
  var previousAudioPosition:Float?,originalExitToken:Int?,lastNetwork=0,lastGameplay=0
  var acceptsHeldInput=true,usingPistol=true,magazine=4,reserve=30,inputResets=0
+ enum DriveBySide {case left}
+ let canUseDriverDriveBy = false
+ func toggleTouchDriveBy(_ side: DriveBySide) {preconditionFailure("Driver aim uses a separate input gate")}
  // Actual pending materialization owner; resource/server readiness is outside
  // this audio carrier, but accepted entry must retire the pending request.
  var trafficVehicleEntry=NativeTrafficVehicleEntry()
@@ -315,6 +333,10 @@ for state in [NativeMultiplayerClient.ConnectionState.ready,.reconnecting]{
  let c=controller();begin(c);c.connectionChanged(state);drain()
  check(Sink.played.count==(state == .ready ? 2:1),"actual session-prefix owner boundary")
 }
+let fuel=controller();fuel.weapons.selected=37;fuel.weapons.permitsManualReload=false
+fuel.reload();drain()
+check(Sink.played.isEmpty && !fuel.weapons.reloading && fuel.gameplay.pending.isEmpty,
+      "A stream tool must not start a manual reload sound or request")
 let rejected=controller();rejected.reload();rejected.gameplay.pending.removeFirst()(false);drain()
 check(Sink.played==["143_11"] && rejected.renderer!.cancels==1,"actual HTTP rejection retained delayed phase")
 let acceptedReload=controller();acceptedReload.reload();acceptedReload.gameplay.pending.removeFirst()(true);drain()
@@ -349,10 +371,14 @@ def gvc_carrier(vc):
                  '        network.onEnter =', '        network.onPassengerEnter =',
                  '        network.onTeleport =', '        network.onVitals =',
                  '        renderer?.onReloadTaskCancelled =']
+    if '        network.onGroundTeleport =' in vc:
+        callbacks.append('        network.onGroundTeleport =')
     observers = '\n'.join(declaration(vc, item) for item in callbacks)
     markers = [
         '    private func enterAsDriver(', '    @objc private func reload()', '    private func leaveForOriginalTeleport()',
         '    private func finishRespawn()']
+    if '    private func receiveNetworkPosition(' in vc:
+        markers.append('    private func receiveNetworkPosition(')
     if '    private func cancelTrafficApproach()' in vc:
         markers.append('    private func cancelTrafficApproach()')
     methods = '\n'.join(declaration(vc, item).replace('@objc ', '').replace('private ', '') for item in markers)
@@ -389,7 +415,7 @@ def main():
     args = parser.parse_args()
     inputs = {name: (ROOT / name).read_bytes() for name in [
         'ios/App/NativeGameAudio.swift', 'ios/App/NativeAudioEnvelope.swift',
-        'ios/App/NativeTrafficVehicleEntry.swift',
+        'ios/App/NativeTrafficVehicleEntry.swift', 'ios/App/NativeVehicleHornController.swift',
         'ios/App/NativeGameViewController.swift', 'tests/audio/smoke_native_reload_audio.py']}
     source = inputs['ios/App/NativeGameAudio.swift'].decode()
     vc = inputs['ios/App/NativeGameViewController.swift'].decode()
@@ -416,7 +442,7 @@ def main():
             binary = work / 'verify'
             build = subprocess.run(['xcrun', 'swiftc', '-j', '1', '-whole-module-optimization', '-Onone',
                 '-num-threads', '1', '-module-cache-path', str(Path(folder) / 'modules'),
-                str(ROOT/'ios/App/NativeTrafficVehicleEntry.swift'),str(entry), '-o', str(binary)], text=True, capture_output=True, timeout=900)
+                str(ROOT/'ios/App/NativeTrafficVehicleEntry.swift'),str(ROOT/'ios/App/NativeVehicleHornController.swift'),str(entry), '-o', str(binary)], text=True, capture_output=True, timeout=900)
             (OUT / (mode + '-build.log')).write_text(build.stdout + build.stderr)
             if build.returncode:
                 print(build.stdout + build.stderr, end='')

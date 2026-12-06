@@ -18,7 +18,7 @@ BASE='zgta-openmp-qa:1.6.7.3218-files'
 NAMES=['NativeConnectionRecovery','ServerAddress','NativeInventoryPrediction','NativeShotTargeting',
        'NativeStreamShotClaims','NativeSAMPGameplayCommands','NativeOriginalWorldProtocol','NativeOriginalWorldCommands',
        'NativeOriginalWorldVitals','NativeSAMPLocalVitals','NativeAmbientPedestrianProtocol','NativeAmbientTrafficProtocol','NativeOrdinaryShot','NativeLocalShots','NativeLocalShotPackets','NativeMultiplayerClient','NativeSAMPSkinCatalog',
-       'NativeSAMPProtocol','NativeSAMPCombatSync','NativeSAMPVehicleCoordinates','NativeSAMPClient','NativeSAMPWorldConnection','NativeSAMPInput']
+       'NativeSAMPProtocol','NativeSAMPCombatSync','NativeSAMPBulletReplay','NativeSAMPVehicleCoordinates','NativeSAMPClient','NativeSAMPWorldConnection','NativeSAMPInput']
 
 def run(args,**kwargs):return subprocess.run(args,check=True,**kwargs)
 def validate_server(lines,cases):
@@ -42,6 +42,15 @@ def validate_server(lines,cases):
         assert any(row['phase']=='passenger_request' and row['event']=='enter_rpc' for row in own),'No actual client passenger entry notification'
         assert any(row['phase']=='passenger_request' and row['event']=='update' and row['state']==3 for row in own),'Local passenger request never became a server seat'
         assert any(row['phase']=='passenger_leave' and row['event']=='exit_rpc' for row in own),'No actual passenger exit notification'
+        for start, leaving, state in [('exit_request','driver_leaving',2),('passenger_leave','passenger_leaving',3)]:
+            announced=next(i for i,row in enumerate(own) if row['phase']==start and row['event']=='exit_rpc')
+            seated=next(i for i,row in enumerate(own) if i>announced and row['phase']==leaving and row['state']==state and row['event']=='update')
+            assert any(row['state']==1 for row in own[seated+1:]),(case['profile'],leaving,'missing foot release')
+        for role in ['driver', 'passenger']:
+            phase = 'teleport_' + role
+            assert any(row['phase'] == phase and row['event'] == 'update' and row['state'] == 1 and
+                       abs(row['x'] - 1512) < 0.02 and abs(row['y'] + 1718) < 0.02 for row in own), (case['profile'], phase)
+            assert not any(row['phase'] == phase and row['event'] == 'exit_rpc' for row in own), (case['profile'], phase)
         assert any(row['phase']=='frozen'and row['event']=='update'and row['keys']==row['lr']==row['ud']==0 for row in own),'Server freeze leaked held controls'
         assert any(row['phase']=='spectating'and row['state']==9 and abs(row['z']-20)<0.0001 and row['keys']==8 and row['lr']==-128 and row['ud']==128 for row in own),'Actual spectator212 camera/axes did not reach server unchanged'
         assert sum(row['event']=='spawn'for row in own)==3,'Each of two spectator exits must complete exactlyone server spawn'
@@ -49,7 +58,8 @@ def validate_server(lines,cases):
         driver=next(i for i,row in enumerate(own)if i>enter and row['state']==2)
         leave=next(i for i,row in enumerate(own)if i>driver and row['event']=='exit_rpc')
         foot=next(i for i,row in enumerate(own)if i>leave and row['state']==1)
-        assert sum(row['event']=='enter_rpc'for row in own)==3,'Each driver episode and the local passenger must notify enter once'
+        assert sum(row['event']=='enter_rpc'for row in own)==4,'Each locally initiated boarding must notify enter once'
+        assert sum(row['event']=='enter_rpc' and row['phase']=='teleport_driver_seat' for row in own)==1
         assert sum(row['event']=='exit_rpc'for row in own)==3,'Each driver episode and the local passenger must notify exit once'
         for phase,point,hp in [('cache_driver',case['cachePoses']['driver'],875),('cache_exit',case['cachePoses']['final'],840),('cache_respawn',case['cachePoses']['final'],840)]:
             assert any(row['phase']==phase and all(abs(row[k]-v)<.001 for k,v in zip(['carX','carY','carZ'],point))and row['carHP']==hp for row in own),(phase,point,hp,own)
@@ -90,6 +100,12 @@ def validate_trailer_server(lines,cases):
     for row in cases:
         assert row['scriptedAttachDetach'] and row['driverAttachDetach'] and row['driverExitReleasedControl']
         assert row['observedMetres']==8
+        if row['cab'] == 403:
+            assert row['observedObjectAttachMoveRelease']
+            samples = [line.split('ZGTA_PLATFORM ', 1)[1].split() for line in lines.splitlines() if 'ZGTA_PLATFORM ' in line]
+            assert any(sample[0] == 'TowViewer_' + row['profile']
+                       and all(abs(float(a) - b) < 0.002 for a, b in zip(sample[2:], (0.6, -0.75, 2)))
+                       for sample in samples), (row['profile'], 'No matching server object support offset')
         driver=('TowHook_' if row['cab']==525 else 'TowDriver_')+row['profile']
         # Player IDs may be reused when the second pair joins. Scope the
         # server coordinates to this specific driver's connected lifetime.
@@ -178,7 +194,8 @@ def main():
         out=ROOT/('local-only/research/samp-controls-catalog'if metadata is not None else'local-only/research/samp-controls')
         witness='tests/network/smoke_samp_controls.swift'
     out.mkdir(parents=True,exist_ok=True)
-    paths=[f'ios/App/{n}.swift'for n in NAMES]+['ios/App/NativeActorAnimation.swift',
+    names = NAMES + (['NativeSAMPObjects', 'NativeSAMPTextCodec'] if options.trailers else [])
+    paths=[f'ios/App/{n}.swift'for n in names]+['ios/App/NativeActorAnimation.swift',
            'tests/network/smoke_samp_controls.py',witness,fixture]
     before={p:(ROOT/p).read_bytes()for p in paths}
     image='zgtasa-controls-qa:'+uuid.uuid4().hex[:10];name='zgtasa-controls-qa-'+uuid.uuid4().hex[:10]
@@ -188,7 +205,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=out,prefix='snapshot-')as temp:
         work=Path(temp);work.chmod(0o777)
         sources=[]
-        for n in NAMES:
+        for n in names:
             p=work/(n+'.swift');p.write_bytes(before[f'ios/App/{n}.swift']);sources.append(str(p))
         actor=before['ios/App/NativeActorAnimation.swift'].decode()
         motion=actor[actor.index('struct NativePedestrianMotion {'):actor.index('struct NativeWeaponAnimation {')]

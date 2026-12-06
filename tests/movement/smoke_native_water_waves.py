@@ -97,7 +97,7 @@ def main():
         work=Path(tmp);js=work/'reference.js';js.write_text(JS);reference=work/'reference.json'
         subprocess.run(['node',str(js),*map(str,files),str(data),str(reference),str(next(p for p in chunks.glob('*.js') if 'function(e,t,l,n,r){if(!(0,_m.ij)' in p.read_text()))],check=True)
         swift=work/'verify.swift';swift.write_text(''.join((ROOT/f'ios/App/{n}.swift').read_text() for n in ['ServerAddress','NativeWaterWaves'])+SWIFT)
-        subprocess.run(['swift','-module-cache-path','/private/tmp/zgta-macos-swift-modules',str(swift),str(data),str(reference)],check=True)
+        subprocess.run(['swift','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(swift),str(data),str(reference)],check=True)
 
 
 if __name__=='__main__':main()

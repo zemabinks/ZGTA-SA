@@ -4,12 +4,19 @@ import simd
 /// Interpolates the eight daily samples for each authored weather. The table
 /// can come from the installed PC disc or an existing prepared resource.
 final class NativeWorldEnvironment {
+    struct ModelLighting {
+        var ambient: Float = 1
+        var diffuse: Float = 0
+        var direction = SIMD3<Float>(0, 0, 1)
+    }
+
     struct Conditions {
         let skyTop: SIMD4<Float>
         let skyBottom: SIMD4<Float>
         let waterColor: SIMD4<Float>
         let farClip: Float
         let fogStart: Float
+        var shadowStrength: Float = 0
     }
 
     private struct Document: Decodable {
@@ -68,9 +75,10 @@ final class NativeWorldEnvironment {
             let rgb = row[(9 + offset)..<(15 + offset)]
             let clip = row[(27 + offset)..<(29 + offset)]
             let water = row[(36 + offset)..<(40 + offset)]
+            let shadow = row[24 + offset]
             guard rgb.allSatisfy({ (0...255).contains($0) }), water.allSatisfy({ (0...255).contains($0) }),
-                  clip.first! > 0 else { throw Error.invalidTable }
-            colors[weather].append(Array(rgb) + Array(clip) + Array(water))
+                  (0...255).contains(shadow), clip.first! > 0 else { throw Error.invalidTable }
+            colors[weather].append(Array(rgb) + Array(clip) + Array(water) + [shadow])
         }
         try install(Document(hours: [0, 5, 6, 7, 12, 19, 20, 22], weatherNames: names, colors: colors))
     }
@@ -100,9 +108,10 @@ final class NativeWorldEnvironment {
               document.weatherNames.count == 23, document.colors.count == 23,
               document.colors.allSatisfy({ weather in
                   weather.count == 8 && weather.allSatisfy { row in
-                      row.count == 12 && row.allSatisfy { $0.isFinite }
+                      [12, 13].contains(row.count) && row.allSatisfy { $0.isFinite }
                   }
-              }) else { throw Error.invalidTable }
+              }), Set(document.colors.flatMap { $0.map(\.count) }).count == 1,
+              document.colors.allSatisfy({ $0.allSatisfy { $0.count == 12 || (0...255).contains($0[12]) } }) else { throw Error.invalidTable }
         hours = document.hours + [24]
         colors = document.colors
         weatherNames = document.weatherNames
@@ -141,7 +150,7 @@ final class NativeWorldEnvironment {
                           skyBottom: SIMD4(result[3] / 255, result[4] / 255, result[5] / 255, 1),
                           waterColor: SIMD4(result[8] / 255, result[9] / 255,
                                             result[10] / 255, result[11] / 255),
-                          farClip: far, fogStart: result[7])
+                          farClip: far, fogStart: result[7], shadowStrength: result.count > 12 ? result[12] : 0)
     }
 
     private func weatherRow(_ weather: Int, bin: Int, next: Int,
@@ -174,5 +183,21 @@ final class NativeWorldEnvironment {
         if time < 6 || time >= 21 { return 1 }
         if time < 7 { return 7 - time }
         return time < 20 ? 0 : time - 20
+    }
+
+    static func automaticVehicleLights(hour: Float, roadWetness: Float, outdoors: Bool, engineRunning: Bool) -> Bool {
+        guard outdoors, engineRunning else { return false }
+        return nightShare(hour: hour.isFinite ? hour : 12) >= 0.5 || roadWetness >= 0.5
+    }
+
+    static func modelLighting(hour: Float, sun: SIMD3<Float>?, outdoors: Bool, flash: Bool) -> ModelLighting {
+        guard outdoors else { return .init() }
+        let daylight = 1 - nightShare(hour: hour.isFinite ? hour : 12)
+        let moon = simd_normalize(SIMD3<Float>(-0.25, 0.45, 0.85))
+        let provided = sun ?? SIMD3<Float>(0.50, -0.55, 0.80)
+        let aboveHorizon = SIMD3(provided.x, provided.y, max(0.10, provided.z))
+        let direction = simd_normalize(moon * (1 - daylight) + simd_normalize(aboveHorizon) * daylight)
+        if flash { return .init(ambient: 0.85, diffuse: 0.15, direction: direction) }
+        return .init(ambient: 0.24 + 0.42 * daylight, diffuse: 0.10 + 0.32 * daylight, direction: direction)
     }
 }

@@ -78,7 +78,7 @@ def main():
     real.append({'name':name,'inputSHA256':hashlib.sha256(data).hexdigest(),'pcmSHA256':hashlib.sha256(expected).hexdigest(),'samples':len(expected)//2})
   else:print('SKIP optional owner recordings; synthesized mono/stereo/coefficient/fact/error checks still run')
   (work/'rows.json').write_text(json.dumps(rows));(work/'main.swift').write_text((ROOT/'ios/App/NativeMenuSoundData.swift').read_text()+SWIFT)
-  subprocess.run(['swiftc','-O','-module-cache-path','/private/tmp/zgtasa-core-swift-modules',str(work/'main.swift'),'-o',str(work/'verify')],check=True)
+  subprocess.run(['swiftc','-O','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(work/'main.swift'),'-o',str(work/'verify')],check=True)
   subprocess.run([str(work/'verify'),str(work/'rows.json'),str(work)],check=True)
   (OUT/'menu-decode-report.json').write_text(json.dumps({'pass':True,'syntheticCases':8,'ownerRecordings':real,'reference':'Independent FFmpeg when supplied; standardized synthesized vectors otherwise','scope':'Decode into memory/files only; no hardware audio output','sourceSHA256':hashlib.sha256((ROOT/'ios/App/NativeMenuSoundData.swift').read_bytes()).hexdigest()},indent=2)+'\n')
 if __name__=='__main__':main()

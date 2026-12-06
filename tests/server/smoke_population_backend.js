@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),http=require('node:http');
 const {Pedestrians}=require('../../server/population/pedestrians');
 const root=path.resolve(__dirname,'../..'),temporary=fs.mkdtempSync(path.join(os.tmpdir(),'zgta-population-'));
-let server,socket,game,checks=0;const check=(v,text)=>{assert(v,text);checks++;};
+let server,socket,observer,game,checks=0;const check=(v,text)=>{assert(v,text);checks++;};
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function wait(test,text){const end=Date.now()+6000;while(Date.now()<end){if(test())return;await sleep(20);}throw Error(text);}
 (async()=>{
@@ -49,6 +49,38 @@ async function wait(test,text){const end=Date.now()+6000;while(Date.now()<end){i
   check(actor.health===82&&actor.hitCounter===1,'Authoritative NPC damage wrong');
   send(claim);await sleep(80);check(actor.health===82,'Accepted shot damaged NPC twice');
   send({...claim,s:2,c:'stale-connection'});await sleep(80);check(actor.health===82,'Stale inventory namespace damaged NPC');
+  const witness={...actor,id:64000,health:100,flags:0,hitCounter:0,panicUntil:0,
+    position:[actor.position[0],actor.position[1]+6,actor.position[2]],goal:[actor.goal[0],actor.goal[1]+6]};
+  game.population.actors.set(witness.id,witness);
+  const observed=[];
+  observer=new WebSocket('ws://127.0.0.1:'+server.address().port+'/api/world/live');
+  observer.binaryType='arraybuffer';
+  observer.addEventListener('message',event=>{if(typeof event.data!=='string')observed.push(Buffer.from(event.data));});
+  await new Promise((resolve,reject)=>{observer.addEventListener('open',resolve,{once:true});observer.addEventListener('error',reject,{once:true});});
+  observer.send(JSON.stringify({t:'hi',npcProtocol:38}));
+  observer.send(JSON.stringify({t:'me',walking:true,skin:7,x:actor.position[0],y:actor.position[1],z:actor.position[2],h:0,weapon:0}));
+  await wait(()=>[...game.peers].some(other=>other!==peer&&other.populationEnabled&&other.state),'Browser-style observer did not join');
+  function sawWitnessPanic(frames){
+   for(const packet of frames)if(packet[0]===10){
+    for(let at=(packet[1]&128?3:2)+4;at+21<=packet.length;at+=21){
+     if(packet.readUInt16BE(at)===witness.id&&((packet.readUInt16BE(at+2)>>12)&4))return true;
+    }
+   }
+   return false;
+  }
+  peer.player.inventory.selected=0;
+  Object.assign(peer.state,{x:actor.position[0]-2,y:actor.position[1],z:actor.position[2],weapon:0});
+  await sleep(320);
+  cover=true;
+  send({t:'hit',to:target,w:0,c:hello.inventoryConnection});
+  await sleep(80);
+  check(!(witness.flags&4)&&actor.health===82,'Blocked melee alerted the witness or damaged the target');
+  cover=false;
+  send({t:'hit',to:target,w:0,c:hello.inventoryConnection});
+  await wait(()=>sawWitnessPanic(binary)&&sawWitnessPanic(observed),'Both clients did not receive the confirmed melee witness reaction');
+  check(actor.health<82&&witness.health===100&&witness.hitCounter===0,'Witnesses must flee without taking victim damage');
+  observer.close();
+  await wait(()=>game.peers.size===1,'Disconnected observer retained its socket');
   peer.player.insideHome='authored-interior';game.publishPopulation(Date.now(),false);
   await wait(()=>binary.some(packet=>packet[0]===8),'Interior did not stream out exterior NPCs');
   check(![...game.population.interest.get(peer)||[]].length,'Interior retains exterior interest');
@@ -56,7 +88,7 @@ async function wait(test,text){const end=Date.now()+6000;while(Date.now()<end){i
   check(!game.population.interest.has(peer),'Disconnected socket leaked NPC interest');
   console.log('PASS actual backend/WebSocket NPC channel: '+checks+' checks; explicit geometry boundary, no native rendering or retail claim');
  }finally{
-  socket?.close();for(const peer of game?.peers||[])peer.close();
+  socket?.close();observer?.close();for(const peer of game?.peers||[])peer.close();
   if(server)await new Promise(resolve=>server.close(resolve));
   if(game){clearInterval(game.tick);clearInterval(game.projectileTimer);game.flushSync();}
   fs.rmSync(temporary,{recursive:true,force:true});

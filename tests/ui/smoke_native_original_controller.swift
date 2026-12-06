@@ -36,6 +36,12 @@ final class NativeGameplayClient {
  init(server:ServerAddress,session:URLSession){self.server=server}
  func perform(_ action:String,payload:[String:Any]=[:],reportSuccess:Bool=true,completion:((Bool?)->Void)?=nil){calls+=1;completion?(false)}
 }
+enum NativeServerScenery {
+ final class Loader {
+  let server:ServerAddress
+  init(server:ServerAddress,configuration:URLSessionConfiguration){self.server=server}
+ }
+}
 final class NativeVehicleRadio {
  struct Local {static func forInstalledGameplay()->Self{Self()}}
  let server:ServerAddress,installedPacksOnly:Bool
@@ -62,7 +68,7 @@ final class NativeWorldRenderer {
  var hasNativeFootWeaponTiming=true,canEmitFootWeaponShot=true,weaponReady=false
  var muzzleAvailable=true,clear=true
  var aimDirection=SIMD3<Float>(0,1,0)
- var records=0,cancels=0,reloadCancels=0,fireStarts=0
+ var records=0,cancels=0,reloadCancels=0,fireStarts=0,civilianAlerts=0,satchelDetonations=0
  typealias PopulationCompletion = (Data?, URLResponse?, Error?) -> Void
  typealias PopulationRequest = (URLRequest, Int, @escaping PopulationCompletion) -> NativeBoundedResourceTask
  var hostedPopulationConnection: (origin:ServerAddress, request:PopulationRequest)?
@@ -74,7 +80,10 @@ final class NativeWorldRenderer {
  func captureLocalShot(weapon:Int,left:Bool,range:Float,pellets:Int,accuracy:Double,damage:Double,muzzle:Muzzle,barrelClear:Bool)->NativeLocalShots.Input?{nil}
  func resolveLocalShot(_ input:NativeLocalShots.Input)->NativeLocalShots.Frame?{preconditionFailure("Separate local-shot gate")}
  func presentLocalShot(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input,left:Bool,beforePellets:()->Void){preconditionFailure("Separate local-shot gate")}
- func applyInstalledCivilianShots(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input){preconditionFailure("Separate local-shot gate")}
+ func applyInstalledShots(_ frame:NativeLocalShots.Frame,input:NativeLocalShots.Input){preconditionFailure("Separate local-shot gate")}
+ func alertInstalledCivilians(from muzzle: SIMD3<Float>) { civilianAlerts += 1 }
+ func fireInstalledProjectile(weapon: Int, ray: NativeShotTargeting.Ray) { preconditionFailure("Separate projectile launch gate") }
+ func detonateInstalledSatchels() { satchelDetonations += 1 }
  func recordWeaponShot(weapon:Int,origin:SIMD3<Float>,direction:SIMD3<Float>){records+=1}
  func cancelWeaponInput(){cancels+=1}
  func cancelReloadAnimation(){reloadCancels+=1}
@@ -84,14 +93,18 @@ final class NativeWorldRenderer {
 final class Status {var text=""}
 final class Game:HarnessBase {
  enum InstalledWorld {case offline,multiplayer}
+ enum DriveBySide {case left}
  let installedWorld:InstalledWorld?
- let selectDiscOnOpen:Bool,updateCharactersFromDisc:Bool,updateEngineSoundsFromDisc:Bool
+ let selectDiscOnOpen:Bool,updateCharactersFromDisc:Bool,updateEngineSoundsFromDisc:Bool,updateWeatherFromDisc:Bool
  let finishStagedUpdate:Bool,finishStagedRoomUpdate:Bool
  let server:ServerAddress,appSettings:NativeAppSettings,network:NativeMultiplayerClient,gameplay:NativeGameplayClient,radio:NativeVehicleRadio,audio:NativeGameAudio
+ let hostedScenery:NativeServerScenery.Loader?
  var weapons:NativeWeaponState,renderer:NativeWorldRenderer?
  let offlineActionTime:NativeGameplayElapsedClock
  var applicationActive=true,presentedViewController:Int?,currentVehicle:Int?,aiming=false
  var weaponCycle=NativeWeaponCycleQueue(),acceptsHeldInput=true,updates=0
+ let canUseDriverDriveBy = false
+ func toggleTouchDriveBy(_ side: DriveBySide) {preconditionFailure("Separate offline driver input gate")}
  let status=Status()
  var usingPistol:Bool{weapons.current.isGun}
  var magazine:Int{weapons.rounds};var reserve:Int{weapons.reserve}
@@ -107,6 +120,12 @@ check(offline.offlineActionTime.seconds == 0,"Offline constructor creates an ela
 check(offline.selectDiscOnOpen && offline.updateEngineSoundsFromDisc && offline.renderer?.hostedPopulationConnection == nil,
       "Offline sound refresh must open Files without adding a hosted asset route")
 let update=Game(server:assets,installedWorld:.offline,finishStagedUpdate:true)
+let weatherUpdate=Game(server:assets,installedWorld:.offline,updateWeatherFromDisc:true)
+check(weatherUpdate.selectDiscOnOpen && weatherUpdate.updateWeatherFromDisc && !weatherUpdate.updateCharactersFromDisc,
+      "An original weather update must open Files without requesting a character update")
+let hostedWeather=Game(server:assets,networkServer:world,installedWorld:.multiplayer,updateWeatherFromDisc:true)
+check(!hostedWeather.selectDiscOnOpen && !hostedWeather.updateWeatherFromDisc,
+      "A multiplayer launch must not become an offline ISO weather update")
 check(update.finishStagedUpdate && !update.selectDiscOnOpen,
       "Explicit offline updates may finish without opening the original ISO picker")
 let rooms=Game(server:assets,installedWorld:.offline,finishStagedRoomUpdate:true)
@@ -116,8 +135,16 @@ let hosted=Game(server:assets,networkServer:world,installedWorld:.multiplayer,se
 let stock=Game(server:assets,networkServer:world,legacy:HarnessLegacy(),installedWorld:.multiplayer)
 check(hosted.renderer?.usesInstalledBrowserSkins == true && stock.renderer?.usesInstalledBrowserSkins == false && offline.renderer?.usesInstalledBrowserSkins == false,
       "Only the installed browser multiplayer destination uses browser skin numbers")
+check(hosted.hostedScenery?.server == world && stock.hostedScenery == nil && offline.hostedScenery == nil,
+      "Only the independent session owns scenery, using the gameplay server address")
 check(!hosted.selectDiscOnOpen && !hosted.finishStagedUpdate && !hosted.finishStagedRoomUpdate && hosted.renderer?.hostedPopulationConnection?.origin.url == world.url,
       "Hosted installed world uses the selected server for its population data")
+offline.detonateSatchels()
+check(offline.renderer?.satchelDetonations == 1 && offline.network.detonations == 0,
+      "Offline charges detonate through the local renderer")
+hosted.detonateSatchels()
+check(hosted.renderer?.satchelDetonations == 0 && hosted.network.detonations == 1,
+      "Hosted charges detonate through the multiplayer connection")
 var clock=0.0
 let defs:[NativeOriginalWorldArsenal.Definition]=[
  .init(id:22,slot:2,capacity:17,kind:"INSTANT_HIT",wait:0,reload:1),
@@ -147,6 +174,7 @@ for (original,legacy) in [(true,false),(false,false),(false,true)]{
  let g=game(original,legacy:legacy);let before=g.weapons.rounds
  check(g.consumeFootWeaponShot(weapon:22,left:false),"Actual controller emission accepted")
  check(g.weapons.rounds==before-1&&g.renderer!.records==1&&g.network.packets.count==1,"One consumed round, recorded effect and network emission")
+ check(g.renderer!.civilianAlerts == 0, "Multiplayer shots leave offline civilian reactions alone")
  check(g.network.reserves==(clientOwned ? 0:1),"Only strict selfhost reserves a ticket")
  check((g.network.packets[0].ticket==nil)==clientOwned,"No forged ticket in original controller path")
  check(g.network.packets[0].origin==SIMD3(0.15,0,1),"Actual event-time right-hand muzzle")

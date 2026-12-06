@@ -51,10 +51,33 @@ final class NativeSkeletalAnimationLibrary {
     }
     private let clips: [String: Clip]
     private let aliases: [String: (source: String, base: String)]
+    private let aliasLock = NSLock()
     private var joined: [String: Clip] = [:]
     var clipCount: Int { clips.count }
     var aliasCount: Int { aliases.count }
     var clipNames: [String] { clips.keys.sorted() }
+
+    private init(clips: [String: Clip], aliases: [String: (source: String, base: String)]) {
+        self.clips = clips
+        self.aliases = aliases
+    }
+
+    func applyingCompatibleReplacements(_ libraries: [NativeSkeletalAnimationLibrary]) -> NativeSkeletalAnimationLibrary {
+        var overrides: [String: Clip] = [:]
+        for library in libraries {
+            for (name, replacement) in library.clips {
+                guard overrides[name] == nil, let original = clips[name],
+                      replacement.duration > 0, replacement.duration <= 120,
+                      replacement.tracks.keys == original.tracks.keys,
+                      replacement.tracks.allSatisfy({ bone, keys in
+                          (keys.first?.place != nil) == (original.tracks[bone]?.first?.place != nil)
+                      }) else { continue }
+                overrides[name] = replacement
+            }
+        }
+        guard !overrides.isEmpty else { return self }
+        return NativeSkeletalAnimationLibrary(clips: clips.merging(overrides) { _, mod in mod }, aliases: aliases)
+    }
 
     init?(data: Data, requiresPedestrianRoot: Bool = true) {
         var reader = SkeletonReader(bytes: [UInt8](data))
@@ -121,9 +144,13 @@ final class NativeSkeletalAnimationLibrary {
     fileprivate func clip(_ name: String) -> Clip? {
         guard let canonical = canonicalName(forWire: name) else { return nil }
         if let direct = clips[canonical] { return direct }
-        if let cached = joined[canonical] { return cached }
         guard let alias = aliases[canonical], let selected = clips[alias.source] else { return nil }
-        var tracks = clips[alias.base]?.tracks ?? [:]
+        guard let base = clips[alias.base] else { return selected }
+        // The render loop and streamed pedestrian validation share this library.
+        aliasLock.lock()
+        defer { aliasLock.unlock() }
+        if let cached = joined[canonical] { return cached }
+        var tracks = base.tracks
         tracks.merge(selected.tracks) { _, action in action }
         let combined = Clip(duration: selected.duration, tracks: tracks)
         joined[canonical] = combined
@@ -285,6 +312,7 @@ final class NativeSkeletalActor {
         fileprivate var figurePosition=SIMD3<Double>.zero
         fileprivate var rawTurns:[SIMD4<Double>]?
         fileprivate var rawPlaces:[SIMD3<Double>]?
+        fileprivate var sourceModelFrame: simd_float4x4? = nil
     }
     private struct Frame {
         let parent: Int
@@ -453,11 +481,20 @@ final class NativeSkeletalActor {
         let hand = byBone[26].map { native[$0] } ?? matrix_identity_float4x4
         let pelvis = native[byBone[1]!]
         return Pose(palette: palette, hand: hand, pelvis: pelvis, localTurns: turns,
-                    localPlaces: places, nativeGlobals: native, rootTurn: rootTurn, rootHeight: rootHeight)
+                    localPlaces: places, nativeGlobals: native, rootTurn: rootTurn, rootHeight: rootHeight,
+                    sourceModelFrame: nativeBasis)
     }
 
     func transform(bone: Int, in pose: Pose) -> simd_float4x4? {
         byBone[bone].map { pose.nativeGlobals[$0] }
+    }
+
+    /// Exact outer frame that produced the visible palette. Recovering it from
+    /// root quaternions would lose original non-unit animation matrix behavior.
+    func sourceFrame(in pose: Pose) -> simd_float4x4? {
+        guard let result = pose.sourceModelFrame else { return nil }
+        guard (0..<4).allSatisfy({ c in (0..<4).allSatisfy { result[c][$0].isFinite } }) else { return nil }
+        return result
     }
 
     /// Direct public-browser pose path. The original root track is a local
@@ -625,7 +662,8 @@ final class NativeSkeletalActor {
         let native = globals().map { lift * $0 }, palette = bones.map { native[$0.frame] * $0.inverseBind }
         return Pose(palette: palette, hand: byBone[24].map { native[$0] } ?? matrix_identity_float4x4,
                     pelvis: native[byBone[1]!], localTurns: turns, localPlaces: places, nativeGlobals: native,
-                    rootTurn: simd_quatf(angle: 0, axis: SIMD3<Float>(0, 0, 1)), rootHeight: 0)
+                    rootTurn: simd_quatf(angle: 0, axis: SIMD3<Float>(0, 0, 1)), rootHeight: 0,
+                    sourceModelFrame: lift)
     }
 
     func bind(pose: Pose, encoder: MTLRenderCommandEncoder) {

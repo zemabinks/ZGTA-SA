@@ -327,6 +327,8 @@ enum NativeISORegionInstallation {
         let radarTiles: [Int: Data]
         let installedFootSFX: NativeOriginalFootSFX.Library?
         let originalHUD: NativeOriginalGameplayHUD.Assets?
+        var originalParticles: NativeOriginalParticleResources.Assets? = nil
+        var particleIssue: String? = nil
         let hudIssue: String?
         let footSoundIssue: String?
         let vehicleSoundIssue: String?
@@ -919,7 +921,8 @@ enum NativeISORegionInstallation {
             if let pagedRoom {
                 let dictionary = NativeISOModelInstallation.DictionaryPage(modelID: record.id, file: pagedRoom,
                     offset: offset, bytes: Int(record.pairBytes), manifest: asset.manifest)
-                modelPages[record.id] = .init(dictionary: dictionary, clump: nil, bounds: try .init(plan: asset.plan))
+                modelPages[record.id] = .init(dictionary: dictionary, texturePath: asset.manifest.texturePath,
+                                             clump: nil, bounds: try .init(plan: asset.plan))
             } else {
                 models[record.id] = asset.plan
             }

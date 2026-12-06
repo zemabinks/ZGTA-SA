@@ -31,6 +31,17 @@ private func row(_ armour:Any,driver:Bool=false)->[Any] {
             let missing=PacketOwner();missing.receive([Array(row(1,driver:driver).prefix(30))],at:1)
             try check(missing.orderedPlayers[0].armour==0,"Absent armour column did not use0")
         }
+        let packets = PacketOwner()
+        var streamRow = row(0.5)
+        streamRow[27] = 37
+        streamRow[29] = 1
+        packets.receive([streamRow], at: 1)
+        let presented = packets.orderedPlayers[0]
+        streamRow[29] = 3
+        packets.receive([streamRow], at: 1.1)
+        let state = snapshot(presented, current: packets.orderedPlayers)
+        try check(state.shots == 1 && state.latestShots == 3 && state.armour == 0.5,
+                  "Buffered peer pose lost the live stream counter or changed armour")
         let library=fixture()
         for hz in [30,60,120] {
             for (before,after,wanted)in [(0.5,0.25,true),(0.5,0.5,false),(0.25,0.5,false),(1.5,0.5,true),(0.25,0.0,true),(0.0,0.0,false)] {

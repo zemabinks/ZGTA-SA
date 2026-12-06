@@ -26,7 +26,7 @@ def main():
     selected = (args.source or current).resolve()
     player = ROOT / 'ios/App/NativeMultiplayerClient.swift'
     fixture = Path(__file__).with_suffix('.swift')
-    names=['NativeAmbientPedestrianProtocol','NativeAmbientTrafficProtocol','NativeOrdinaryShot','NativeLocalShots','NativeLocalShotMesh','NativeShotOwners']
+    names=['NativeAmbientPedestrianProtocol','NativeAmbientPedestrianPaths','NativeAmbientPedestrians','NativeAmbientTrafficProtocol','NativeOrdinaryShot','NativeLocalShots','NativeLocalShotMesh','NativeShotOwners']
     compiled=[ROOT/'ios/App'/(name+'.swift')for name in names]
     paths = [current, selected, player, fixture, Path(__file__).resolve(),*compiled]
     frozen = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
@@ -37,6 +37,11 @@ def main():
         ('    private struct LocalShotVehicleFrame {', '// ACTUAL_VEHICLE_FRAME'),
         ('    private func currentLocalShotOccupant(', '// ACTUAL_OCCUPANT_QUERY'),
         ('    private static func remoteAppearanceIsDriver(', '// ACTUAL_DRIVER_ROLE'),
+        ('    private struct LocalShotPersonFrame {', '// ACTUAL_PERSON_FRAME'),
+        ('    private enum LocalShotPersonKey:', '// ACTUAL_PERSON_KEY'),
+        ('    private func currentLocalShotPersonBody(', '// ACTUAL_PERSON_QUERY'),
+        ('    private static func remoteAppearanceIsFoot(', '// ACTUAL_FOOT_ROLE'),
+        ('    private func actorName(code:', '// ACTUAL_ACTOR_NAME'),
     ]:
         carrier = carrier.replace(token, block(source, marker))
     for marker,token in [('    private func recordLocalShotPlayerOwners(', '// ACTUAL_PLAYER_ADMISSION'),('    private func recordLocalShotRegisteredOwners(', '// ACTUAL_VEHICLE_ADMISSION'),('    private func localShotVehicleIncarnation(', '// ACTUAL_VEHICLE_INCARNATION'),('    private func localShotOccupantIncarnation(', '// ACTUAL_OCCUPANT_INCARNATION'),('    private func currentLocalShotVehicleBody(', '// ACTUAL_CURRENT_BODY'),('    private func remoteVehicleDrawContext(', '// ACTUAL_REMOTE_CONTEXT'),('    private func parkedVehicleDrawContext(', '// ACTUAL_PARKED_CONTEXT'),('    private func ambientTrafficDrawContext(', '// ACTUAL_TRAFFIC_CONTEXT'),('    private static func vehicleDrawTransform(', '// ACTUAL_BODY_TRANSFORM'),('    private static func remoteDriverRenderKey(', '// ACTUAL_RENDER_KEY'),('    private static func shotMatrix(', '// ACTUAL_SHOT_MATRIX'),('    func predictedVehicle(', '// ACTUAL_PREDICTED_VEHICLE'),('    private func applying(', '// ACTUAL_APPLY_SNAPSHOT'),('    func vehicleModelOrigin(', '// ACTUAL_MODEL_ORIGIN'),('    private static func translation(', '// ACTUAL_TRANSLATION'),('    private static func rotationX(', '// ACTUAL_ROTATION_X'),('    private static func rotationY(', '// ACTUAL_ROTATION_Y'),('    private static func rotationZ(', '// ACTUAL_ROTATION_Z')]:
@@ -47,6 +52,8 @@ def main():
     assert 'recordLocalShotRegisteredOwners()'in block(source,'    var remoteVehicles: [RemoteVehicle]')
     query=block(source,'    private func currentLocalShotVehicleBody(')
     assert not any(name in query for name in ['vehicleRigFrame(','.pose(','.frames(','.update(','.step(','ProcessInfo','riderMonotonicNow'])
+    body_query=block(source,'    private func currentLocalShotPersonBody(')
+    assert not any(name in body_query for name in ['.pose(','.frames(','.update(','.step(','ProcessInfo','riderMonotonicNow'])
     carrier = carrier.replace('// ACTUAL_VEHICLE_QUERY', block(selected.read_text(), '    private func currentLocalShotVehicleFrames('))
     carrier = carrier.replace('// ACTUAL_PLAYER', block(player.read_text(), 'struct RemotePlayer {'))
     carrier=carrier.replace('// ACTUAL_REMOTE_VEHICLE',block(player.read_text(),'struct RemoteVehicle {'))

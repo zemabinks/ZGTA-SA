@@ -203,7 +203,7 @@ final class NativeGroundVehicle {
         }
     }
     let world: SwiftRapierWorld
-    private lazy var others = NativeOtherVehicles(world:world)
+    private(set) lazy var others = NativeOtherVehicles(world:world)
     var otherColliders: Set<SwiftRapierWorld.ColliderID> {others.colliders}
     /// Only proven original-other dynamic vehicles. Kinematic neighbors stay
     /// camera-solid; no native material ID is promoted to registry membership.
@@ -213,6 +213,7 @@ final class NativeGroundVehicle {
     /// Stages external kinematic world geometry exactly once per native tick,
     /// before existing coupling and unattended-body force owners run.
     var onKinematicStep:((Double)->Void)?
+    var onPhysicsStep: (() -> Void)?
     var onOtherCollidersChanged:(()->Void)?
     func synchronizeOtherVehicles(_ poses:[NativeOtherVehicles.Pose],excluding:String?,near position:SIMD3<Float>,
                                   promoteNear:SIMD3<Float>?=nil,delta:Double=0,wetness:Double=0) {
@@ -325,6 +326,11 @@ final class NativeGroundVehicle {
     private var loadedCells: Set<String> = []
     private var rigid: SwiftRapierWorld.BodyID?
     private(set) var chassisColliders: Set<SwiftRapierWorld.ColliderID> = []
+    var collisionDriverBody: (id: SwiftRapierWorld.BodyID, radius: Float)? {
+        guard let rigid, world.bodyKind(rigid) == .dynamic, let definition = definitions[model] else { return nil }
+        let bound = simd_max(simd_abs(definition.bounds.minimum), simd_abs(definition.bounds.maximum))
+        return (rigid, simd_length(bound) + Float(abs(definition.configuration.origin)))
+    }
     var onContactForces: (([SwiftRapierWorld.ContactForceEvent], SwiftRapierWorld.BodyID, Double) -> Void)?
     private(set) var damageController: NativeVehicleDamageController?
     var onDamageEvents: (([NativeVehicleDamage.Event], NativeVehicleDamage.Body) -> Void)?
@@ -332,6 +338,9 @@ final class NativeGroundVehicle {
     /// Original Rapier Y-up surface-query boundary, separated base/wave parts.
     var waterLevel: ((SIMD3<Double>) -> Double?)?
     var waterWave: ((SIMD3<Double>) -> NativeVehicleBuoyancy.Wave)?
+    var flightEnvironment=NativeFlightDynamics.Environment() {
+        didSet { others.aircraftWind=flightEnvironment.wind }
+    }
     /// The owned bicycle shares the player's existing50Hz stamina budget.
     /// Nil callbacks retain the standalone/unattended solver's original defaults.
     var staminaLeft:(()->Double)?
@@ -490,7 +499,10 @@ final class NativeGroundVehicle {
         others.onMove = {[weak self] in self?.onOtherMove?($0,$1)}
         others.onCollidersChanged = {[weak self] in self?.onOtherCollidersChanged?()}
         world.beforeStep = {[weak self] delta in self?.onKinematicStep?(delta);self?.onCouplingStep?(delta);self?.others.beforeStep(delta:delta)}
-        world.afterStep = {[weak self] in self?.others.afterStep(delta:$0)}
+        world.afterStep = { [weak self] delta in
+            self?.others.afterStep(delta: delta)
+            self?.onPhysicsStep?()
+        }
     }
 
     /// For the local Game Files renderer, which does not load a server catalogue.
@@ -596,7 +608,7 @@ final class NativeGroundVehicle {
         guard let train = definition.trainConfiguration else { return true }
         return tracks != nil && train.carriages.allSatisfy { definitions[String($0)]?.trainConfiguration != nil }
     }
-    func exitPosition(wanted:SIMD3<Float>?,seat:SIMD3<Double>?,side:Int,
+    func exitPosition(wanted:SIMD3<Float>?,seat:SIMD3<Double>?,side:Int,requireClearance:Bool,animatedExit:Bool=false,occupiedDoorOnly:Bool=false,
                       below:(SIMD3<Double>,Double)throws->Double?,
                       along:(SIMD3<Double>,SIMD3<Double>,Double)throws->Double?,
                       fits:(SIMD3<Double>,Double,UInt64)throws->Bool) throws -> SIMD3<Float>? {
@@ -605,7 +617,7 @@ final class NativeGroundVehicle {
         let feet=try NativeVehicleExitPlanner.place(geometry:geometry,
             pose:.init(position:SIMD3<Double>(state.position),rotation:simd_quatd(ix:Double(q.imag.x),iy:Double(q.imag.y),iz:Double(q.imag.z),r:Double(q.real))),
             seat:seat,side:side,wanted:wanted.map{SIMD3<Double>(SwiftRapierWorld.gtaToRapier($0))},
-            below:below,along:along,fits:{try fits($0,$1,rigid)})
+            requireClearance:requireClearance,animatedExit:animatedExit,occupiedDoorOnly:occupiedDoorOnly,below:below,along:along,fits:{try fits($0,$1,rigid)})
         return SwiftRapierWorld.rapierToGTA(SIMD3<Float>(feet))
     }
     func modelOrigin(_ model: String) -> Float? { definitions[model].map { Float($0.configuration.origin) } }
@@ -615,7 +627,7 @@ final class NativeGroundVehicle {
     func modelLength(_ model:String)->Double? {definitions[model]?.length}
     func chassisShapes(_ model:UInt16)->[Definition.Shape]? {definitions[String(model)]?.chassis}
     /// Query another peer's existing chassis without acquiring or parking it.
-    func passengerExitPosition(id:String,model:String,wanted:SIMD3<Float>?,seat:SIMD3<Double>?,side:Int,
+    func passengerExitPosition(id:String,model:String,wanted:SIMD3<Float>?,seat:SIMD3<Double>?,side:Int,requireClearance:Bool,animatedExit:Bool=false,occupiedDoorOnly:Bool=false,
                               below:(SIMD3<Double>,Double)throws->Double?,
                               along:(SIMD3<Double>,SIMD3<Double>,Double)throws->Double?,
                               fits:(SIMD3<Double>,Double,UInt64)throws->Bool)throws->SIMD3<Float>? {
@@ -624,7 +636,7 @@ final class NativeGroundVehicle {
         let feet=try NativeVehicleExitPlanner.place(geometry:geometry,
             pose:.init(position:SIMD3<Double>(state.position),rotation:simd_quatd(ix:Double(q.imag.x),iy:Double(q.imag.y),iz:Double(q.imag.z),r:Double(q.real))),
             seat:seat,side:side,wanted:wanted.map{SIMD3<Double>(SwiftRapierWorld.gtaToRapier($0))},
-            below:below,along:along,fits:{try fits($0,$1,body)})
+            requireClearance:requireClearance,animatedExit:animatedExit,occupiedDoorOnly:occupiedDoorOnly,below:below,along:along,fits:{try fits($0,$1,body)})
         return SwiftRapierWorld.rapierToGTA(SIMD3<Float>(feet))
     }
     func modelFlags(_ model:String)->Int {definitions[model]?.configuration.table.modelFlags ?? 0}
@@ -768,7 +780,8 @@ final class NativeGroundVehicle {
         if let dynamics {
             if let parameters = definition.flightParameters {
                 dynamics.flight = NativeFlightDynamics(parameters:parameters,kind:definition.configuration.kind,
-                    rearExtent:definition.rearExtent,jets:definition.configuration.table.model == 520,hover:definition.configuration.table.model == 539)
+                    rearExtent:definition.rearExtent,jets:definition.configuration.table.model == 520,hover:definition.configuration.table.model == 539,
+                    model:definition.configuration.table.model)
             }
             dynamics.buoyancy = NativeVehicleBuoyancy(table:definition.configuration.table,minimum:definition.buoyancyMinimum,maximum:definition.buoyancyMaximum,parameters:definition.boatParameters)
             dynamics.buoyancy?.waterLevel = { [weak self] point in self?.waterLevel?(point) }
@@ -955,10 +968,12 @@ final class NativeGroundVehicle {
             let cast: (SIMD3<Double>,SIMD3<Double>,Double)->NativeVehicleDynamics.RayHit? = { [world] origin,direction,distance in
                 guard let hit = world.raycast(origin: SIMD3<Float>(origin), direction: SIMD3<Float>(direction), distance: Float(distance), excludingBody: rigid) else { return nil }
                 let velocity=hit.body.flatMap { world.velocity(at:hit.point,of:$0) }.map { SIMD3<Double>($0) } ?? .zero
-                return .init(distance: Double(hit.distance), normal: SIMD3<Double>(hit.normal), surface: hit.coarseSurface, material: hit.coarseMaterial, surfaceVelocity:velocity)
+                return NativeVehicleDynamics.RayHit.fromCollision(distance: Double(hit.distance), normal: SIMD3<Double>(hit.normal),
+                    surface: hit.surface, material: hit.material, fallbackSurface: hit.coarseSurface, surfaceVelocity: velocity)
             }
             let result: NativeVehicleDynamics.Output
             var controls = input
+            dynamics?.flight?.environment=flightEnvironment
             if let work=couplingDefinitions[model]?.working {
                 let alive=damageController.map{!$0.state.wrecked && $0.state.health>0} ?? true
                 workingState.update(delta:fixed,pad:alive && input.engineRunning ? workingControl:0,towed:workingTowed,configuration:work)
@@ -1070,7 +1085,7 @@ final class NativeGroundVehicle {
 enum NativeVehicleExitPlanner {
     typealias V = SIMD3<Double>
     enum Placement {case ready(SIMD3<Float>?),unavailable}
-    enum QueryError:Error {case unavailable}
+    enum QueryError:Error {case unavailable, noClearance}
     struct Geometry {
         struct Sphere {let centre:V,radius:Double}
         struct Box {let minimum:V,maximum:V}
@@ -1108,9 +1123,9 @@ enum NativeVehicleExitPlanner {
     }
     struct Pose {var position:V,rotation:simd_quatd}
     private struct Candidate {var start:V,direction:V}
-    /// A throwing query means streamed geometry is unknown, not empty. The
-    /// caller keeps vehicle ownership and retries after those cells arrive.
-    static func place(geometry g:Geometry,pose:Pose,seat:V?,side:Int,wanted:V?,aboard:Bool=false,
+    /// Streamed queries throw for missing geometry. Server-directed exits can
+    /// also require a clear capsule before using any candidate near the vehicle.
+    static func place(geometry g:Geometry,pose:Pose,seat:V?,side:Int,wanted:V?,aboard:Bool=false,requireClearance:Bool=false,animatedExit:Bool=false,occupiedDoorOnly:Bool=false,
                       below:(V,Double)throws->Double?,along:(V,V,Double)throws->Double?,
                       fits:(V,Double)throws->Bool) throws -> V {
         func rotate(_ value:V,_ q:simd_quatd)->V {
@@ -1166,8 +1181,8 @@ enum NativeVehicleExitPlanner {
         let lateral=([sides[0]]+raised+[sides[1]]).filter(horizontal)
         let near=[0.0,0.15,0.3,0.45,0.6,0.8,1],far=[1.3,1.6,2.0,2.5,3]
         let routes=lateral.map{($0,near)}+lateral.map{($0,far)}+ends.filter(horizontal).map{($0,near+far)}
-        func search(_ widening:Double,_ allowAir:Bool)throws->V? {
-            for (path,distances) in routes {for distance in distances {
+        func search(_ widening:Double,_ allowAir:Bool,using paths: [(Candidate, [Double])])throws->V? {
+            for (path,distances) in paths {for distance in distances {
                 if let feet=try candidate(path.start+path.direction*distance,widening,allowAir){return feet}
             }}
             return nil
@@ -1191,12 +1206,18 @@ enum NativeVehicleExitPlanner {
             }
             return nil
         }
+        // A door animation takes precedence over a wider spot farther away.
+        // A voluntary exit can require this route before and after the clip.
+        if (animatedExit || occupiedDoorOnly), !airborne, horizontal(sides[0]),
+           let feet = try search(0, false, using: [(sides[0], near)]) { return feet }
+        if occupiedDoorOnly { throw QueryError.noClearance }
         if let feet=try standingAboard(){return feet}
         if airborne {
-            if let feet=try search(0.2,true) ?? search(0,true) ?? aboveDoor(){return feet}
+            if let feet=try search(0.2,true,using:routes) ?? search(0,true,using:routes) ?? aboveDoor(){return feet}
         } else {
-            if let feet=try search(0.2,false) ?? search(0,false) ?? aboveDoor() ?? search(0,true){return feet}
+            if let feet=try search(0.2,false,using:routes) ?? search(0,false,using:routes) ?? aboveDoor() ?? search(0,true,using:routes){return feet}
         }
+        if requireClearance { throw QueryError.noClearance }
         let distance=try below(door,14)
         return door-V(0,distance ?? 0.9,0)
     }

@@ -39,7 +39,7 @@ def main():
     # graphics/installation and asynchronous transport boundaries are fixtures.
     start = model.index("    private static let names =")
     constants = model[start:model.index("    private static func dictionary(", start)]
-    start = model.index("    private static let weaponByModel =")
+    start = model.index("    private static let projectileInventoryIDs:")
     constants += model[start:model.index("\n\n    static func firearmID", start)]
     decoder = "\n".join([
         "enum NativeMeleeDefinitions { enum OriginalWeapons { static let modelNames: [Int:String] = [:] } }",
