@@ -173,7 +173,7 @@ final class RendererCarrier {
     let remoteGunAudio=NativeRemoteGunAudio(),weaponFlashes=NativeWeaponFlash()
     var onRemoteGunAudio:((NativeRemoteGunAudio.Event)->Void)?
     var legacyNetworkCamera: UInt8? = 53 // A previously completed frame.
-    var localShotVehicles=[42],localShotVehicleSource:String?="old-source"
+    var localShotVehicles=[42],localShotPeople=[43],localShotVehicleSource:String?="old-source"
     var now:Double=0
     let view=View();var renderClock=RenderClock()
     var remoteServerTimeOffsetMilliseconds:Double?=1

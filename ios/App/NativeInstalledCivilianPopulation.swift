@@ -660,7 +660,7 @@ final class NativeInstalledCivilianPopulation {
             }
             let feet = SIMD3<Float>(walker.feet)
             let offset = target.feet - feet
-            guard abs(offset.z) <= 4, simd_length_squared(offset) <= settings.targetRange * settings.targetRange,
+            guard simd_length_squared(offset) <= settings.targetRange * settings.targetRange,
                   visible(feet + SIMD3(0, 0, 1.4), target.feet + SIMD3(0, 0, target.crouching ? 0.75 : 1.2)) else {
                 endSidearmAction(&walker)
                 continue
@@ -711,7 +711,7 @@ final class NativeInstalledCivilianPopulation {
             let offset = point - walker.feet
             return isPolice(walker) && (!respondingOnly || canRespond(walker)) &&
                 walker.health > 0 && !walker.isDown && !walker.burning &&
-                abs(offset.z) <= 4 && simd_length_squared(offset) <= range * range && loaded(walker.model) &&
+                simd_length_squared(offset) <= range * range && loaded(walker.model) &&
                 visible(SIMD3<Float>(walker.feet) + SIMD3(0, 0, 1.5), SIMD3<Float>(point) + SIMD3(0, 0, 1))
         }
     }

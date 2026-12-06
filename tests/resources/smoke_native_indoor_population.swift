@@ -215,6 +215,31 @@ import simd
         }
         print("PASS police sidearm admission, cover, magazines and custody handoff at 15/30/60/120 Hz")
 
+        // Vision and gun range are three-dimensional. The ground pursuit's
+        // floor-height restriction must not grant immunity above/below a cop.
+        for hz in [15,30,60,120] {
+            for height:Double in [-6,6,30] {
+                let local=try NativeInstalledCivilianPopulation(graph:graph(),tables:tables(model:"fixture",police:70),
+                                                                 models:officerModels,pedestrianTypes:types)
+                step(local,at:0,suspect:focus)
+                let officer=local.walkers[0],at=officer.feet+SIMD3(-9,0,height)
+                let target=NativeMeleeTargeting.Candidate(id:"offline-player",feet:SIMD3<Float>(at))
+                local.reportPlayerGunfire(at,at:0,loaded:{_ in true},visible:{_,_ in true})
+                var rounds=0
+                for frame in 0...hz {
+                    let time=0.5+Double(frame)/Double(hz)
+                    step(local,at:time,suspect:at,blocked:true)
+                    rounds += local.advancePoliceSidearms(at:time,target:target,profile:{_ in
+                        .init(fireClip:"fixture/fire",loopStart:0.1,fireTime:0.2,loopEnd:0.5,
+                              reloadClip:"fixture/reload",reloadDuration:0.8,capacity:17,targetRange:25)
+                    },visible:{_,_ in true}).count
+                }
+                precondition(height==30 ? rounds==0 && local.wantedLevel==0 : rounds>0 && local.wantedLevel==1,
+                             "Vertical visibility/weapon range was replaced by a walking-floor cutoff")
+            }
+        }
+        print("PASS above/below police vision and full3D weapon range at15/30/60/120 Hz")
+
         // The two nearest endpoint candidates form their own disconnected link.
         // The direct shortcut on the connected graph goes through a wall.
         let street = try graph(points: [SIMD2(29, 0), SIMD2(39, 0), SIMD2(39, 6), SIMD2(26, 6), SIMD2(26, 0),

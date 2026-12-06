@@ -10,8 +10,19 @@ from pathlib import Path
 import struct
 import subprocess
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def block(source, marker):
+    start = source.index(marker)
+    end = source.index('{', start) + 1
+    depth = 1
+    while depth:
+        depth += (source[end] == '{') - (source[end] == '}')
+        end += 1
+    return source[start:end].replace('private ', '')
 
 
 def reference(executable):
@@ -51,30 +62,45 @@ def reference(executable):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--owned-game', type=Path, required=True)
+    parser.add_argument('--output', type=Path)
     args = parser.parse_args()
     game = args.owned_game.resolve()
-    out = ROOT/'local-only/research/ped-hit-collision'
-    out.mkdir(parents=True, exist_ok=True)
+    out = (args.output or ROOT/'local-only/research/ped-hit-collision'/str(time.time_ns())).resolve()
+    assert out.is_relative_to(ROOT/'local-only'), 'Original-data test output must stay private'
+    out.mkdir(parents=True, exist_ok=False)
     expected = reference(game/'gta_sa.exe')
     app = ['NativeRenderWareDFF','NativeRenderWareTXD','NativeRenderWareModel',
            'NativeRenderWareSkeleton','NativeRenderWarePedModel','NativeActorAnimation',
            'NativeFootAnimation','NativeGunAnimation','NativeFlightAnimation','NativeSwimAnimation',
            'NativeRiderAnimation','NativeSkeletalActor','NativeAmbientPedestrianProtocol',
            'NativeAmbientTrafficProtocol','NativeOrdinaryShot','NativeLocalShots',
-           'NativeLocalShotMesh','NativeLocalShotPackets']
+           'NativeLocalShotMesh','NativeLocalShotPackets','NativeMelee']
     files = [ROOT/'ios/App'/(name+'.swift') for name in app]
     files += [ROOT/'native-installer/swift'/(name+'.swift') for name in
               ['NativeISOExtraction','NativeRawResourceSelection','NativeVER2Archive','NativeIFPAnimation']]
-    files += [Path(__file__).with_suffix('.swift')]
-    held = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in [*files, Path(__file__)]}
+    fixture=Path(__file__).with_suffix('.swift')
+    renderer=ROOT/'ios/App/NativeWorldRenderer.swift'
+    held = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in [*files, fixture, renderer, Path(__file__)]}
     originals = [game/'models/gta3.img', game/'anim/ped.ifp', game/'gta_sa.exe']
     identity = {str(p): (p.stat().st_ino,p.stat().st_size,p.stat().st_mtime_ns) for p in originals}
     with tempfile.TemporaryDirectory(dir=out, prefix='verify-') as name:
         work = Path(name)
+        carrier=fixture.read_text()
+        for marker,token in [
+            ('    private var installedPoliceFootTarget:', '// ACTUAL_POLICE_FOOT_TARGET'),
+            ('    private func installedOwnFootShotPerson(', '// ACTUAL_OWN_SHOT_PERSON'),
+            ('    private func shotSpheres(', '// ACTUAL_SHOT_SPHERES'),
+            ('    private static func translation(', '// ACTUAL_TRANSLATION'),
+            ('    private static func rotationZ(', '// ACTUAL_ROTATION_Z'),
+        ]:
+            carrier=carrier.replace(token,block(renderer.read_text(),marker))
+        body=block(renderer.read_text(),'    private func installedOwnFootShotPerson(')
+        assert not any(token in body for token in ['.update(','.advance(','.step(','scopedCameraHidesPlayer','localTrafficPedestrian('])
+        gate=work/'Gate.swift';gate.write_text(carrier)
         (work/'original-nodes.json').write_text(json.dumps(expected))
         command = ['xcrun','swiftc','-parse-as-library','-Onone','-j','1','-num-threads','1',
                    '-module-cache-path',os.environ.get('SWIFT_MODULECACHE_PATH',str(ROOT/'local-only/swift-modules')),
-                   '-I',str(ROOT/'native-installer/include'),*map(str,files),
+                   '-I',str(ROOT/'native-installer/include'),*map(str,files),str(gate),
                    str(ROOT/'local-only/native-installer/host/libzgtasa_installer.a'),'-lz','-o',str(work/'verify')]
         with (out/'body-build.log').open('w') as log:
             subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=600)

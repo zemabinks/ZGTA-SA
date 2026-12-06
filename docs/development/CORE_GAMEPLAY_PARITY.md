@@ -1,5 +1,36 @@
 ## Standalone acceptance and retail comparison
 
+### Incoming police aim and hit geometry: partial parity
+
+Police firearm queries now sample the local player's committed original animation
+frame, including a fallen pose or a body hidden by the scoped camera. Their aim
+and visibility ray use the world-space spine bone. Installed civilian bystanders
+share the posed target provider used by player-fired bullets. Firing officers
+share one snapshot per simulation step, with current health rechecked for each
+shot. Vision and gun range use bounded 3D distance; ground pursuit keeps its own
+floor checks.
+
+The original-data regression compares two original DFF/TXD rigs and six original
+pedestrian clips against the visible skin palettes and original collision-node
+parameters. It also executes the actual local target helper and spine-directed
+rays while the camera-hidden flag is set. The NPC task regression covers visible
+targets six metres above and below an officer, out-of-range rejection and the
+existing damage, cover and reload cases at 15–120 Hz. The supplementary
+[use-gun](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimpleUseGun.cpp)
+and [gun-control](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimpleGunControl.cpp)
+references identify the spine target and 3D weapon-range boundary.
+
+Full arm64 SDK build548 and the matching in-place iPhone update passed. A normal
+touch-control run selected the original sniper rifle, entered its scope and
+spent two rounds. Inspected before/under-fire captures retain the scope with
+the local model hidden; recorded health changed 84 → 75 → 67 → 59 under an
+original officer's fire. The test save was restored and the regular app reopened.
+The initial test used an invalid magazine size and a later accessibility
+activation did not verify scope; those attempts are retained separately.
+Physical prone/elevated cases remain open.
+Shooter IK, original NPC burst/stat policy, police damage to occupied player
+vehicles, and direct retail comparisons remain incomplete or unverified.
+
 ### Hostile police damage: partial parity
 
 Offline police pistol and nightstick damage now passes through the PC player's
@@ -48,8 +79,9 @@ remain owner-local.
 
 This verifies sampled geometry and integration boundaries, not complete combat
 parity. Network targets without valid completed geometry now wait for their
-pose instead of acquiring an approximate replacement capsule. Incoming police fire still uses generic target geometry,
-and the full original NPC damage/critical-hit policy is not implemented.
+pose instead of acquiring an approximate replacement capsule. Police foot-target
+queries now share the original posed geometry; the full original NPC
+damage/critical-hit policy is not implemented.
 Direct retail timing/feel and normal physical-device hit-region comparisons
 remain open.
 

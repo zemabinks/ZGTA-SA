@@ -20,6 +20,7 @@ def main():
  carrier=carrier.replace('// ACTUAL_DRAW_RADIUS',block(renderer,'    private var remoteDrawDistance:'))
  carrier=carrier.replace('// ACTUAL_PASSIVE_ADMISSION',(block(renderer,'    var nonPassiveRemotePlayers:')+'\n'+block(renderer,'    var livingRemotePlayers:')).replace('[RemotePlayer]','[Person]'))
  carrier=carrier.replace('// ACTUAL_RESOLVE',block(source,'    func resolveLocalShot('))
+ carrier=carrier.replace('// ACTUAL_CIVILIAN_SHOT_PERSON',block(renderer,'    private func installedCivilianShotPerson(').replace('NativeInstalledCivilianPopulation.Walker','CivilianPopulation.Walker'))
  demand=block(source,'    private func synchronizeStockPedDemand(')
  old_loop='        for player in remotePlayers where simd_distance('
  player_loop=old_loop if old_loop in demand else '        for player in presentedRemotePlayers {'

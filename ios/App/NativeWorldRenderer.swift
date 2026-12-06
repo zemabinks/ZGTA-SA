@@ -2539,6 +2539,32 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     private var installedPoliceShots: [UInt64: NativeLocalShots] = [:]
 
+    /// Vehicle-contact eligibility excludes fallen/swimming/traversing actors;
+    /// it is not the eligibility rule for a hostile pedestrian's bullet.
+    private var installedPoliceFootTarget: NativeMeleeTargeting.Candidate? {
+        guard installedOffline, !driving, health > 0, footAnimationFrame != nil,
+              installedSection == nil || installedWalkSafeFeet != nil else { return nil }
+        return .init(id: "offline-player", feet: footPresentationPosition, heading: actorHeading, crouching: crouching)
+    }
+
+    /// Sample the already committed animation frame without advancing any
+    /// animation/task clock. Camera visibility must not change hit eligibility.
+    private func installedOwnFootShotPerson() -> NativeLocalShots.Person? {
+        guard let target = installedPoliceFootTarget,
+              let name = pedModels[String(localSkin)], let actor = skeletalActors[name],
+              let library = skeletalLibrary, let frame = footAnimationFrame else { return nil }
+        let pose = actor.originalPose(blends: frame.blends, library: library, aim: frame.aim,
+            hiddenBones: frame.hiddenBones, figurePitch: frame.figurePitch, figureRoll: frame.figureRoll, legBend: frame.legBend)
+        let transform = Self.translation(target.feet) * Self.rotationZ(-target.heading)
+        let spheres = shotSpheres(actor: actor, pose: pose, transform: transform)
+        guard !spheres.isEmpty, let spine = actor.transform(bone: 3, in: pose) else { return nil }
+        let at = transform * spine.columns.3
+        let aim = SIMD3<Double>(Double(at.x), Double(at.y), Double(at.z))
+        guard aim.x.isFinite, aim.y.isFinite, aim.z.isFinite else { return nil }
+        return .init(id: target.id, feet: SIMD3<Double>(target.feet), heading: Double(target.heading),
+                     crouched: target.crouching, posed: spheres, aimPoint: aim)
+    }
+
     private func policeSidearmProfile(_ row: NativeISOWeaponModels.Firearm, model: Int)
         -> NativeInstalledCivilianPopulation.PoliceSidearm? {
         guard row.targetRange > 0, row.damage > 0,
@@ -2555,21 +2581,34 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private func advanceOfflineSidearms(_ civilians: NativeInstalledCivilianPopulation, delta: Double) {
         let weapon = 22
         let row = installedSection?.installedFirearms[weapon]?.first { $0.skill == 3 && $0.animationGroup == "colt_cop" }
+        let playerBody: NativeLocalShots.Person?
+        if civilians.wantedLevel > 0, civilians.wantedLevel >= 2 || armedForPoliceResponse,
+           row != nil, heldWeaponMeshReady(weapon) {
+            playerBody = installedOwnFootShotPerson()
+        } else { playerBody = nil }
         let target: NativeMeleeTargeting.Candidate?
-        if civilians.wantedLevel >= 2 || armedForPoliceResponse,
-           let pedestrian = localTrafficPedestrian(), row != nil, heldWeaponMeshReady(weapon) {
-            target = .init(id: "offline-player", feet: SIMD3<Float>(pedestrian.feet), heading: actorHeading, crouching: crouching)
+        if let playerBody {
+            target = .init(id: playerBody.id, feet: SIMD3<Float>(playerBody.feet),
+                           heading: Float(playerBody.heading), crouching: playerBody.crouched)
         } else { target = nil }
         let shots = civilians.advancePoliceSidearms(at: installedPopulationSeconds, target: target, profile: { [self] model in
             guard let row else { return nil }
             return policeSidearmProfile(row, model: model)
-        }, visible: hasClearShot)
+        }, visible: { [self] from, to in
+            hasClearShot(from: from, to: playerBody.flatMap { $0.aimPoint }.map { SIMD3<Float>($0) } ?? to)
+        })
         if !installedPoliceShots.isEmpty {
             let armed = Set(civilians.walkers.filter(\.hasSidearmVisible).map(\.id))
             for id in Array(installedPoliceShots.keys) where !armed.contains(id) { installedPoliceShots.removeValue(forKey: id) }
             for shots in installedPoliceShots.values { shots.advance(seconds: delta, aimState: true) }
         }
-        guard let row else { return }
+        guard let row, let playerBody, !shots.isEmpty else { return }
+        // All markers in this step share the same frozen pose snapshot. Do
+        // not rebuild every civilian hierarchy once per firing officer.
+        var civilianBodies: [UInt64: NativeLocalShots.Person] = [:]
+        for walker in civilians.walkers {
+            if let body = installedCivilianShotPerson(walker) { civilianBodies[walker.id] = body }
+        }
         for shot in shots where health > 0 {
             guard let officer = civilians.walkers.first(where: { $0.id == shot.officer }),
                   let name = pedModels[String(officer.model)], let avatar = installedActors[name],
@@ -2585,15 +2624,18 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                                                           twin: false, kind: row.fireKind, range: row.range)
             guard let muzzle = NativeWeaponMuzzle.sample(weapon: weapon, left: false, feet: feet, definition: definition, pose: heldPose),
                   muzzle.posed, hasClearShot(from: muzzle.safetyOrigin, to: muzzle.origin) else { continue }
-            resolveOfflinePoliceShot(shot, row: row, muzzle: muzzle, shooter: name, civilians: civilians)
+            resolveOfflinePoliceShot(shot, row: row, muzzle: muzzle, shooter: name, civilians: civilians,
+                                     player: playerBody, civilianBodies: civilianBodies)
         }
     }
 
     private func resolveOfflinePoliceShot(_ shot: NativeInstalledCivilianPopulation.SidearmShot,
                                          row: NativeISOWeaponModels.Firearm, muzzle: NativeWeaponMuzzle.Sample,
-                                         shooter: String, civilians: NativeInstalledCivilianPopulation) {
+                                         shooter: String, civilians: NativeInstalledCivilianPopulation,
+                                         player: NativeLocalShots.Person, civilianBodies: [UInt64: NativeLocalShots.Person]) {
         let origin = SIMD3<Double>(muzzle.origin)
-        let target = SIMD3<Double>(shot.target.feet) + SIMD3(0, 0, shot.target.crouching ? 0.75 : 1.2)
+        // The PC use-gun task aims at BONE_SPINE1, including a fallen pose.
+        guard let target = player.aimPoint else { return }
         let aim = target - origin
         guard simd_length_squared(aim) > 0.0001 else { return }
         let direction = simd_normalize(aim)
@@ -2603,12 +2645,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             muzzle: origin, hipOrigin: nil, scoped: false, hip: false, milliseconds: installedPopulationSeconds * 1000)
         var excluded = ambientBodies?.colliders ?? []
         if let queries = character?.queries { excluded.formUnion([queries.walker, queries.probe]) }
-        var people: [NativeLocalShots.Person] = [.init(id: shot.target.id, feet: SIMD3<Double>(shot.target.feet),
-            heading: Double(shot.target.heading), crouched: shot.target.crouching)]
-        for walker in civilians.walkers where walker.id != shot.officer && walker.health > 0 && !walker.isDown {
-            people.append(.init(id: "offline-civilian/" + String(walker.id), feet: walker.feet,
-                                heading: walker.heading, crouched: false))
-        }
+        var people: [NativeLocalShots.Person] = [player]
+        people += civilians.walkers.filter { $0.id != shot.officer && $0.health > 0 }.compactMap { civilianBodies[$0.id] }
         let resolver = installedPoliceShots[shot.officer] ?? NativeLocalShots()
         installedPoliceShots[shot.officer] = resolver
         guard let bullet = resolver.fire(input, people: people, world: { [self] ray in
@@ -3633,6 +3671,16 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         return (walk, pose, runWeight > 0.5 && walker.reaction == nil, sampled)
     }
 
+    private func installedCivilianShotPerson(_ walker: NativeInstalledCivilianPopulation.Walker) -> NativeLocalShots.Person? {
+        guard walker.health > 0, let name = pedModels[String(walker.model)], let avatar = installedActors[name],
+              let frame = installedCivilianPose(for: walker, avatar: avatar, time: installedPopulationSeconds) else { return nil }
+        let transform = Self.translation(SIMD3<Float>(walker.feet)) * Self.rotationZ(-Float(walker.heading))
+        let spheres = shotSpheres(actor: avatar.gpu.actor, pose: frame.pose, transform: transform)
+        guard !spheres.isEmpty else { return nil }
+        return .init(id: "offline-civilian/\(walker.id)", feet: walker.feet, heading: walker.heading,
+                     crouched: false, posed: spheres)
+    }
+
     func resolveLocalShot(_ input:NativeLocalShots.Input)->NativeLocalShots.Frame? {
         let targetDistance=input.weapon==34 && input.scoped ? (NativeLocalShots.scopedRange(camera:input.camera,feet:input.feet).map{$0+2} ?? 130):130
         if let source = input.firingVehicle {
@@ -3674,16 +3722,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             return person
         }
         if let civilians = installedCivilianPopulation {
-            people += civilians.walkers.compactMap { walker in
-                guard walker.health > 0, let name = pedModels[String(walker.model)], let avatar = installedActors[name] else { return nil }
-                var person = NativeLocalShots.Person(id: "offline-civilian/\(walker.id)", feet: walker.feet,
-                                                     heading: walker.heading, crouched: false)
-                let transform = Self.translation(SIMD3<Float>(walker.feet)) * Self.rotationZ(-Float(walker.heading))
-                person.posed = installedCivilianPose(for: walker, avatar: avatar, time: installedPopulationSeconds).map {
-                    shotSpheres(actor: avatar.gpu.actor, pose: $0.pose, transform: transform)
-                } ?? []
-                return person
-            }
+            people += civilians.walkers.compactMap { installedCivilianShotPerson($0) }
         }
         return localShots.fire(input,people:people,world:{[weak self] ray in
             guard let self else{return .unavailable(0)}

@@ -4,6 +4,25 @@ import CryptoKit
 import Metal
 import simd
 
+// Real original actor/library/frame inputs. Only the enclosing app/resource
+// admission and camera-visibility state are supplied by this host carrier.
+private final class OwnTargetRenderer {
+    struct Section {}
+    var installedOffline=true,driving=false,health=100,localSkin=7,crouching=false
+    var scopedCameraHidesPlayer=false
+    var installedSection:Section?=Section()
+    var installedWalkSafeFeet:SIMD3<Float>?=SIMD3(3,-2,7)
+    var footPresentationPosition=SIMD3<Float>(3,-2,7),actorHeading:Float=0
+    var footAnimationFrame:NativeFootAnimation.Frame?
+    var pedModels:[String:String]=[:],skeletalActors:[String:NativeSkeletalActor]=[:]
+    var skeletalLibrary:NativeSkeletalAnimationLibrary?
+    // ACTUAL_POLICE_FOOT_TARGET
+    // ACTUAL_OWN_SHOT_PERSON
+    // ACTUAL_SHOT_SPHERES
+    // ACTUAL_TRANSLATION
+    // ACTUAL_ROTATION_Z
+}
+
 @main enum OriginalPedCollisionCheck {
     struct Node: Decodable {let bone:Int,piece:Int,centre:[Float],radius:Float}
     struct Reference: Decodable {let nodes:[Node]}
@@ -44,14 +63,34 @@ import simd
             modelHashes[model+".dff"]=digest(dff);modelHashes[model+".txd"]=digest(txd)
             let plan=try NativeRenderWarePedModel.prepare(dff:NativeRenderWareDFF.decode(dff),txd:NativeRenderWareTXD.decode(txd))
             let uploaded=try NativeRenderWarePedModel.Uploaded(plan:plan,device:device),actor=uploaded.actor
+            let own=OwnTargetRenderer()
+            own.pedModels=["7":model];own.skeletalActors=[model:actor];own.skeletalLibrary=library
             var previous:[SIMD3<Double>]?
             for clip in requested {
                 try require(library.contains(clip),"original clip "+clip)
                 let pose=actor.originalPose(blends:[.init(clip:clip,time:0.31)],library:library)
+                own.footAnimationFrame = .init(blends:[.init(clip:clip,time:0.31)],travel:.zero,steps:[],look:0,sprintShare:0,crouchShare:0)
                 for yaw:Float in [0,0.73] {
                     var world=simd_float4x4(simd_quatf(angle:yaw,axis:SIMD3(0,0,1)))
                     world.columns.3=SIMD4(3,-2,7,1)
                     let body=NativeLocalShots.posedBody(transform:world){actor.transform(bone:$0,in:pose)}
+                    own.actorHeading = -yaw
+                    own.crouching=clip=="ped/weapon_crouch"
+                    own.scopedCameraHidesPlayer=true
+                    let target=own.installedOwnFootShotPerson()
+                    try require(target?.posed?.count==12,"actual incoming target uses all original nodes even when camera hides body")
+                    try require(target?.aimPoint.map { simd_distance($0,body[2].center)<0.00001 } == true,
+                                "police aim follows the original zero-offset spine node, not an upright height")
+                    if let target,let aim=target.aimPoint {
+                        let ray=NativeLocalShots.Ray(origin:aim+SIMD3(0,-10,0),direction:SIMD3(0,1,0),range:20,minimum:0)
+                        try require(NativeLocalShots.personHit(ray:ray,person:target)?.target.id=="offline-player",
+                                    "bone-directed police ray reaches standing and fallen original bodies")
+                    }
+                    for (left,right) in zip(target?.posed ?? [],body) {
+                        try require(simd_distance(left.center,right.center)<0.00001 && left.radius==right.radius && left.piece==right.piece,
+                                    "incoming target agrees with exact visible original pose")
+                    }
+                    try require(own.footAnimationFrame?.blends.first?.time==0.31,"query did not advance an animation clock")
                     try require(body.count==12,"all original collision nodes present")
                     for (sphere,node) in zip(body,reference.nodes) {
                         guard let index=plan.skeleton.bones.firstIndex(where:{Int($0.id)==node.bone}) else{throw Failure.check("original skin node")}
@@ -82,6 +121,16 @@ import simd
             }
             var invalid=matrix_identity_float4x4;invalid.columns.3.x = .nan
             try require(NativeLocalShots.posedBody(transform:invalid){actor.transform(bone:$0,in:actor.originalPose(blends:[],library:library))}.isEmpty,"nonfinite actor transform refused")
+            own.health=0
+            try require(own.installedOwnFootShotPerson()==nil,"dead local player is not a new bullet target")
+            own.health=100;own.driving=true
+            try require(own.installedOwnFootShotPerson()==nil,"foot helper cannot create a standing target for a vehicle seat")
+            own.driving=false;own.installedWalkSafeFeet=nil
+            try require(own.installedOwnFootShotPerson()==nil,"unplaced installation has no invented body")
+            own.installedWalkSafeFeet=SIMD3(3,-2,7);own.localSkin=8
+            try require(own.installedOwnFootShotPerson()==nil,"unavailable character resource has no invented body")
+            own.localSkin=7;own.footAnimationFrame=nil
+            try require(own.installedOwnFootShotPerson()==nil,"missing completed animation has no invented body")
         }
         try require(changedPoses>=8,"collision geometry changes with actual original poses")
         let report:[String:Any]=["status":"PASS","checks":checks,"device":device.name,"samples":samples,

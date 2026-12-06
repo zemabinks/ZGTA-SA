@@ -99,6 +99,7 @@ private final class Renderer {
  // ACTUAL_DRAW_RADIUS
  // ACTUAL_PASSIVE_ADMISSION
  // ACTUAL_RESOLVE
+ // ACTUAL_CIVILIAN_SHOT_PERSON
  func demandedModels()->Set<String>{var names=Set<String>();
  // ACTUAL_RESOURCE_DEMAND
  return names}

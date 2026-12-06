@@ -34,6 +34,7 @@ final class NativeLocalShots {
     struct Person {
         let id:String,feet:V,heading:Double,crouched:Bool
         var posed: [BodySphere]? = nil
+        var aimPoint: V? = nil
     }
     enum OfflineVehicle: Hashable {
         case parked(id: String, incarnation: UInt64)
