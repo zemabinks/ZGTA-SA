@@ -41,7 +41,7 @@ final class NativeUnattendedVehicle {
         if let car {
             if let parameters=definition.flightParameters {
                 car.flight=NativeFlightDynamics(parameters:parameters,kind:definition.configuration.kind,rearExtent:definition.rearExtent,
-                    jets:definition.configuration.table.model==520,hover:definition.configuration.table.model==539)
+                    jets:definition.configuration.table.model==520,hover:definition.configuration.table.model==539,model:definition.configuration.table.model)
                 car.flight?.setTurning(rotor)
                 car.flight?.setGear(gearUp && [476,519,577,520,553,592].contains(definition.configuration.table.model))
             }

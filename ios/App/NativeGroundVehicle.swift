@@ -777,7 +777,8 @@ final class NativeGroundVehicle {
         if let dynamics {
             if let parameters = definition.flightParameters {
                 dynamics.flight = NativeFlightDynamics(parameters:parameters,kind:definition.configuration.kind,
-                    rearExtent:definition.rearExtent,jets:definition.configuration.table.model == 520,hover:definition.configuration.table.model == 539)
+                    rearExtent:definition.rearExtent,jets:definition.configuration.table.model == 520,hover:definition.configuration.table.model == 539,
+                    model:definition.configuration.table.model)
             }
             dynamics.buoyancy = NativeVehicleBuoyancy(table:definition.configuration.table,minimum:definition.buoyancyMinimum,maximum:definition.buoyancyMaximum,parameters:definition.boatParameters)
             dynamics.buoyancy?.waterLevel = { [weak self] point in self?.waterLevel?(point) }

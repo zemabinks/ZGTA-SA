@@ -1,5 +1,40 @@
 ## Standalone acceptance and retail comparison
 
+### Aircraft aerodynamics: partial PC-reference implementation
+
+Build549 replaces several archived-browser approximations with the pinned
+[PC flying-control reconstruction](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Entity/Vehicle/Vehicle.cpp):
+ordinary planes now share a pre-thrust air-velocity sample, use the arcsine
+attack angle, airborne/ground thrust falloff, reduced roll recovery and the
+original lift ceiling. Tail force application accounts for the mass centre.
+Helicopters now use separate vertical hover compensation, doubled upward-speed
+falloff and altitude-dependent rotor thrust. RC model identity reaches both
+driven and unattended bodies, enabling its lift cap, extra upward force,
+resistance exponent and distinct ceiling ranges. Rotor/nozzle animation and
+engine authority retain their existing owners.
+
+The independent force oracle passes with all23 aircraft handling rows from the
+owner's original PC files, including23×81 bank/speed/throttle/gear/height/timestep
+contexts. The CI version uses explicitly authored rows. Constant-force elapsed
+time and invalid-tick checks pass, as does the existing engine-off regression.
+Historical browser capture payloads were not rewritten: their controller replay
+is retained and the intentionally different PC forces are reported separately.
+Strict old force equality remains an explicit diagnostic option.
+
+The full optimized arm64 SDK and same-identity iPhone12Pro update passed;559
+recorded original/save entries and four preference hashes were preserved.
+The first normal Dodo test could not restore its airport location in the older
+isolated phone resource slot: the app displayed its unavailable-location warning
+and safely returned to East Los Santos. Its original save was restored. This is
+not a successful rendered flight test. Compare that slot's coverage with the
+existing airport-capable corpus before retrying; do not repeat a full ISO import
+for this force change.
+
+Wind remains unapplied pending a verified weather-axis/unit and mission-ownership
+mapping. Caller control smoothing, Skimmer water/low-power variants, stalls,
+engine-off autorotation, original-PC runtime feel and aircraft crossplay remain
+incomplete or unverified. These equations do not establish1:1 aircraft parity.
+
 ### Incoming police aim and hit geometry: partial parity
 
 Police firearm queries now sample the local player's committed original animation

@@ -53,6 +53,6 @@ async function main(){
     cases.push({name:scenario.name,config,frames,final:vector(car.rigid.translation())});world.free();console.log(scenario.name,frames.length);
   }
   fs.writeFileSync(path.join(require('node:path').resolve(__dirname, '../..'),'local-only/physics-fixtures/flight-dynamics.json'),JSON.stringify({version:1,cases}),{mode:0o600});
-  console.log('PASS original plane/helicopter/VTOL force contexts saved locally');
+  console.log('PASS historical browser plane/helicopter/VTOL force contexts saved locally; not original-PC acceptance');
 }
 main().catch(error=>{console.error(error);process.exitCode=1});
