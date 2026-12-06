@@ -1,5 +1,27 @@
 ## Standalone acceptance and retail comparison
 
+### Incoming legacy gunfire against original foot bodies: partial parity
+
+Build 554 resolves forwarded single-bullet shots against the local original
+posed body and native world collision. Entity-relative endpoints use the CPed
+root; body pieces come from the original pose, without a capsule fallback.
+Unavailable cover cannot grant a hit. The existing fractional armour/health
+owner reports taking damage and supplies the actual reaction and fatal cause.
+Server health setters remain separate; frozen players can still be injured.
+
+Both owned stock Windows profiles (0.3.7-R2-2-1 and 0.3.DL-R1) confirmed 14
+taking-damage callbacks, fractional armour overflow and the correct killer.
+All 1,334 existing command/input/generation checks and optimized iOS SDK554 pass.
+On iPhone 12 Pro, the normal menus joined the isolated LAN fixture with installed
+original resources. Rendered original skin7 took thirteen pistol hits in the
+right arm, lost health, fell on death and reported killer0/weapon22. The HUD's
+bright health fill decreased and emptied. Its attacker was a headless native
+protocol witness; this does not prove a rendered second-client firing path.
+Shotguns, seated victims, melee and non-lag-compensated replay, moving-target
+pose reconciliation, full critical-hit/stat policies and retail timing remain
+open. Physical blocked-cover and other body/skin cases also remain unverified.
+[Server shot forwarding and damage callbacks](https://github.com/openmultiplayer/open.mp/blob/2b4a69dd606dc2f93e98b0f1ffe8801cc01633f5/Server/Source/player_pool.hpp)
+
 ### Legacy outgoing combat reports: partial parity
 
 Source 553 repairs two distinct outgoing damage failures. Melee reports now
@@ -19,8 +41,8 @@ Full optimized iOS SDK 553 and its existing-identity in-place update passed.
 On iPhone 12 Pro, the cached original city and CJ rendered offline, and normal
 touch emitted one unarmed animation marker without spending ammunition.
 This separate smoke does not verify multiplayer victim damage or retail timing.
-Incoming native player combat damage, full critical-hit/stat policies,
-multi-target legacy emissions and rendered iPhone combat remain unfinished.
+The incoming single-bullet foot case is covered above; full critical-hit/stat
+policies, multi-target legacy emissions and remaining combat paths are unfinished.
 [open.mp damage callback](https://open.mp/docs/scripting/callbacks/OnPlayerGiveDamage)
 [Supplementary PC player damage calculator](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/PedDamageResponseCalculator.cpp)
 

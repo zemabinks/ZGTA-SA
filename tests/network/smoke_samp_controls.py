@@ -18,7 +18,7 @@ BASE='zgta-openmp-qa:1.6.7.3218-files'
 NAMES=['NativeConnectionRecovery','ServerAddress','NativeInventoryPrediction','NativeShotTargeting',
        'NativeStreamShotClaims','NativeSAMPGameplayCommands','NativeOriginalWorldProtocol','NativeOriginalWorldCommands',
        'NativeOriginalWorldVitals','NativeSAMPLocalVitals','NativeAmbientPedestrianProtocol','NativeAmbientTrafficProtocol','NativeOrdinaryShot','NativeLocalShots','NativeLocalShotPackets','NativeMultiplayerClient','NativeSAMPSkinCatalog',
-       'NativeSAMPProtocol','NativeSAMPCombatSync','NativeSAMPVehicleCoordinates','NativeSAMPClient','NativeSAMPWorldConnection','NativeSAMPInput']
+       'NativeSAMPProtocol','NativeSAMPCombatSync','NativeSAMPBulletReplay','NativeSAMPVehicleCoordinates','NativeSAMPClient','NativeSAMPWorldConnection','NativeSAMPInput']
 
 def run(args,**kwargs):return subprocess.run(args,check=True,**kwargs)
 def validate_server(lines,cases):

@@ -29,7 +29,7 @@ def main():
     if not library.is_file():parser.error('Prepare the existing host SA-MP bridge first')
     paths=[ROOT/'ios/App'/(name+'.swift') for name in NAMES]
     actor=ROOT/'ios/App/NativeActorAnimation.swift'
-    paths += [Path(__file__),Path(__file__).with_suffix('.swift'),library,actor]
+    paths += [Path(__file__),Path(__file__).with_suffix('.swift'),Path(__file__).with_suffix('.pwn'),library,actor]
     frozen={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
     out=ROOT/'local-only/research/samp-combat-damage'/str(time.time_ns())
     out.mkdir(parents=True)
@@ -71,7 +71,16 @@ def main():
                 matches=[r for r in rows if r['phase']==expected['phase']]
                 assert len(matches)==1 and all(matches[0][k]==expected[k] for k in ['target','weapon','selected','body']),matches
                 assert abs(matches[0]['amount']-expected['amount'])<0.00002,matches
-            report.update(liveServer=True,profile=args.profile,serverCallbacks=rows)
+            taken=[json.loads(line.split('ZGTA_TAKE ',1)[1]) for line in logs.splitlines() if 'ZGTA_TAKE {' in line]
+            taken=[r for r in taken if r['name']==native['name']]
+            incoming=native['incoming']
+            assert len(taken)==incoming['count']==14,taken
+            assert all(all(row[k]==incoming[k] for k in ['source','weapon','body']) and abs(row['amount']-incoming['amount'])<0.00002 for row in taken),taken
+            deaths=[json.loads(line.split('ZGTA_COMBAT_DEATH ',1)[1]) for line in logs.splitlines() if 'ZGTA_COMBAT_DEATH {' in line]
+            deaths=[r for r in deaths if r['name']==native['name']]
+            assert len(deaths)==1 and deaths[0]['killer']==incoming['source'] and deaths[0]['reason']==incoming['weapon'],deaths
+            assert incoming['health']==incoming['armour']==0,incoming
+            report.update(liveServer=True,profile=args.profile,serverCallbacks=rows,takenCallbacks=taken,death=deaths[0])
         report['sourceUnchanged']=all(hashlib.sha256(Path(p).read_bytes()).hexdigest()==sha for p,sha in frozen.items())
         assert report['sourceUnchanged']
         report['status']='PASS'

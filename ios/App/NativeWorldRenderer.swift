@@ -2553,19 +2553,39 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     /// Sample the already committed animation frame without advancing any
     /// animation/task clock. Camera visibility must not change hit eligibility.
     private func installedOwnFootShotPerson() -> NativeLocalShots.Person? {
-        guard let target = installedPoliceFootTarget,
+        guard installedPoliceFootTarget != nil else{return nil}
+        return ownFootShotPerson(id:"offline-player")
+    }
+    private func ownFootShotPerson(id:String) -> NativeLocalShots.Person? {
+        guard usesInstalledGameplay,!driving,!legacySpectating,health>0,
+              installedSection == nil || installedWalkSafeFeet != nil,
               let name = pedModels[String(localSkin)], let actor = skeletalActors[name],
               let library = skeletalLibrary, let frame = footAnimationFrame else { return nil }
         let pose = actor.originalPose(blends: frame.blends, library: library, aim: frame.aim,
             hiddenBones: frame.hiddenBones, figurePitch: frame.figurePitch, figureRoll: frame.figureRoll, legBend: frame.legBend)
-        let transform = Self.translation(target.feet) * Self.rotationZ(-target.heading)
+        let transform = Self.translation(footPresentationPosition) * Self.rotationZ(-actorHeading)
         let spheres = shotSpheres(actor: actor, pose: pose, transform: transform)
         guard !spheres.isEmpty, let spine = actor.transform(bone: 3, in: pose) else { return nil }
         let at = transform * spine.columns.3
         let aim = SIMD3<Double>(Double(at.x), Double(at.y), Double(at.z))
         guard aim.x.isFinite, aim.y.isFinite, aim.z.isFinite else { return nil }
-        return .init(id: target.id, feet: SIMD3<Double>(target.feet), heading: Double(target.heading),
-                     crouched: target.crouching, posed: spheres, aimPoint: aim)
+        return .init(id:id,feet:SIMD3<Double>(footPresentationPosition),heading:Double(actorHeading),
+                     crouched:crouching,posed:spheres,aimPoint:aim)
+    }
+
+    func resolveLegacyBullet(_ remote:NativeSAMPCombatSync.Remote<NativeSAMPCombatSync.Bullet>)->NativeSAMPBulletReplay.Hit? {
+        guard let localID=legacyLocalPlayerID,!legacySpectating,
+              let shooter=remotePlayers.first(where:{$0.id==String(remote.player) && $0.life>0}),
+              let row=installedPlayerFirearm(Int(remote.value.weapon),levels:shooter.weaponSkills),
+              let person=ownFootShotPerson(id:String(localID)) else{return nil}
+        return NativeSAMPBulletReplay.player(remote,localID:localID,
+            root:NativeSAMPPedCoordinates.root(footPresentationPosition),person:person,intensity:Float(row.damage),world:{[self] ray in
+                switch worldRay(from:SIMD3<Float>(ray.origin),direction:SIMD3<Float>(ray.direction),distance:Float(ray.range),groups:0xffff0083) {
+                case .clear:return .clear
+                case .hit(let hit):return .hit(Double(hit.distance))
+                case .unavailable(let at):return .unavailable(Double(at))
+                }
+            })
     }
 
     private func ownedVehicleShotOwner()->NativeOwnedVehicleShotScene.Owner? {

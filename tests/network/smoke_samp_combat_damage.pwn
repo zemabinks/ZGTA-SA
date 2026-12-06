@@ -20,12 +20,35 @@ public OnPlayerSpawn(playerid)
 }
 public OnPlayerCommandText(playerid, cmdtext[])
 {
+    if (!strcmp(cmdtext, "/incoming", true))
+    {
+        Phase[playerid] = "incoming";
+        SetPlayerArmour(playerid, 10.0);
+        TogglePlayerControllable(playerid, 0);
+        return 1;
+    }
     if (!strcmp(cmdtext, "/phase ", true, 7))
     {
         strmid(Phase[playerid], cmdtext, 7, strlen(cmdtext), 32);
         return 1;
     }
     return 0;
+}
+public OnPlayerTakeDamage(playerid, issuerid, Float:amount, weaponid, bodypart)
+{
+    new name[MAX_PLAYER_NAME + 1];
+    GetPlayerName(playerid, name, sizeof name);
+    printf("ZGTA_TAKE {\"name\":\"%s\",\"source\":%d,\"amount\":%f,\"weapon\":%d,\"body\":%d}",
+        name, issuerid, amount, weaponid, bodypart);
+    // The victim's actual native runtime owns injury. Never fake it here.
+    return 1;
+}
+public OnPlayerDeath(playerid, killerid, reason)
+{
+    new name[MAX_PLAYER_NAME + 1];
+    GetPlayerName(playerid, name, sizeof name);
+    printf("ZGTA_COMBAT_DEATH {\"name\":\"%s\",\"killer\":%d,\"reason\":%d}", name, killerid, reason);
+    return 1;
 }
 public OnPlayerGiveDamage(playerid, damagedid, Float:amount, weaponid, bodypart)
 {

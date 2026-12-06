@@ -10,7 +10,7 @@ from tests.network.smoke_native_remote_motion import block
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--reference',type=Path);args=parser.parse_args()
     os.setpriority(os.PRIO_PROCESS,0,15)
-    names=['NativeSkeletalActor','NativeGunAnimation','NativeSwimAnimation','NativeFlightAnimation','NativeFootAnimation','NativePedestrianReaction','NativeRemoteFootAnimation','NativeAmbientPedestrianProtocol','NativeAmbientTrafficProtocol','NativeOrdinaryShot','NativeHumanShots','NativeMultiplayerClient','NativeActorAnimation','NativeOriginalWorldCommands','NativeWorldRenderer']
+    names=['NativeSkeletalActor','NativeGunAnimation','NativeSwimAnimation','NativeFlightAnimation','NativeFootAnimation','NativePedestrianReaction','NativeRemoteFootAnimation','NativeAmbientPedestrianProtocol','NativeAmbientTrafficProtocol','NativeOrdinaryShot','NativeHumanShots','NativeMultiplayerClient','NativeActorAnimation','NativeOriginalWorldCommands','NativeWorldRenderer','NativeSAMPCombatSync','NativeSAMPBulletReplay','NativeLocalShots']
     paths=[ROOT/'ios/App'/(n+'.swift')for n in names]+[ROOT/'tests/network/smoke_native_remote_motion.swift',ROOT/'tests/movement/smoke_native_remote_struck.swift',Path(__file__),Path(__file__).with_suffix('.swift')]
     paths.append(ROOT/'ios/App/NativeWeaponAttachment.swift')
     if args.reference:paths.append(args.reference.resolve())

@@ -25,7 +25,53 @@ func units() throws {
         try require(NativeSAMPWorldConnection.playerDamage(intensity:25,pellets:count)==nil,"Invalid pellet count authorized damage")
     }
 }
+func replayUnits() throws {
+    let root=SIMD3<Float>(100,50,5),center=SIMD3<Double>(100,50,5.3)
+    var person=NativeLocalShots.Person(id:"7",feet:SIMD3(100,50,4),heading:0,crouched:false,
+        posed:[.init(center:center,radius:0.15,piece:6,bone:22)])
+    var shot=NativeSAMPCombatSync.Bullet(hitType:.player,hitID:7,origin:SIMD3(90,50,5.3),
+        position:SIMD3(99.85,50,5.3),offset:SIMD3(-0.15,0,0.3),weapon:22)
+    func resolve(_ value:NativeSAMPCombatSync.Bullet,body:NativeLocalShots.Person?=nil,
+                 intensity:Float=25,world:NativeLocalShots.World = .clear)->NativeSAMPBulletReplay.Hit? {
+        NativeSAMPBulletReplay.player(.init(player:9,value:value),localID:7,root:root,
+            person:body ?? person,intensity:intensity,world:{_ in world})
+    }
+    let hit=resolve(shot)
+    try require(hit?.amount==8.25 && hit?.body==6 && hit?.shooter==9,"Original posed right-arm contact/intensity lost")
+    try require(hit?.reaction.source=="9" && hit?.reaction.point==SIMD3<Double>(shot.origin),"Hit reaction lost source")
+    for boundary in [NativeLocalShots.World.hit(2),.unavailable(2),.unavailable(.nan)] {
+        try require(resolve(shot,world:boundary)==nil,"A blocked/unloaded world granted a player hit")
+    }
+    try require(resolve(shot,world:.unavailable(20)) != nil,"Unknown geometry beyond the victim swallowed a real contact")
+    shot.position=SIMD3(-100,0,0)
+    try require(resolve(shot) != nil,"Old absolute impact overrode the victim-relative endpoint")
+    for piece in 3...9 {
+        person.posed=[.init(center:center,radius:0.15,piece:piece,bone:3)]
+        try require(resolve(shot)?.body==piece,"Pose body piece changed")
+    }
+    person.posed=nil
+    try require(resolve(shot)==nil,"Missing original pose fell back to an approximate capsule")
+    person.posed=[.init(center:center,radius:0.15,piece:6,bone:22)]
+    for weapon in 0...46 {
+        shot.weapon=UInt8(weapon)
+        try require((resolve(shot) != nil)==NativeSAMPBulletReplay.singleBulletWeapons.contains(weapon),"Unsupported weapon guessed bullet damage")
+    }
+    shot.weapon=22
+    for raw in [Float.nan,.infinity,-1,0,.greatestFiniteMagnitude] {
+        try require(resolve(shot,intensity:raw)==nil,"Invalid incoming intensity caused injury")
+    }
+    for kind in [NativeSAMPCombatSync.HitType.none,.vehicle,.object,.playerObject] {
+        shot.hitType=kind;try require(resolve(shot)==nil,"Non-player claim became a foot injury")
+    }
+    shot.hitType = .player;shot.hitID=8
+    try require(resolve(shot)==nil,"Another player's claim damaged us")
+    shot.hitID=7;shot.offset=SIMD3(0,4,0.3)
+    try require(resolve(shot)==nil,"A ray missing the posed body caused injury")
+    shot.offset=SIMD3(.nan,0,0)
+    try require(resolve(shot)==nil,"Nonfinite endpoint reached geometry")
+}
 try units()
+try replayUnits()
 if CommandLine.arguments.count==2 && CommandLine.arguments[1]=="--unit" {
     print("PASS \(checks) actual adapter/player-intensity/RPC checks; no server or rendering claim")
 } else {
@@ -41,19 +87,21 @@ if CommandLine.arguments.count==2 && CommandLine.arguments[1]=="--unit" {
     let adapter=NativeSAMPWorldConnection(client:wire)
     let network=NativeMultiplayerClient(server:ServerAddress("http://127.0.0.1:1")!,automaticRecoveryTimer:false,legacy:adapter)
     var feet=SIMD3<Float>(1510,-1720,12.5),peerRoot=SIMD3<Float>(1511,-1720,13.5),last=Date.distantPast
-    var heldWeapon=22
+    var heldWeapon=22,peerWeapon:UInt8=0
     var notes:[String]=[]
     network.onLegacyEvent={event in
         if event["t"]as?String=="class"{_=adapter.send(["t":"spawn"])}
         if event["t"]as?String=="position",let p=event["point"]as?SIMD3<Float>{feet=p}
+        if event["t"]as?String=="sampBullet"{notes.append("received bullet206")}
     }
     network.onStatus={notes.append($0)}
     peer.onClass={_ in _=peer.requestSpawn()};peer.onSpawn={peerRoot=$0.position}
+    peer.onPosition={point,_,_ in peerRoot=point}
     func tick() {
         wire.poll();peer.poll()
         if Date().timeIntervalSince(last)>0.08 {
             if network.isReady{network.sendPosition(feet,heading:0,moving:false,running:false,weapon:heldWeapon)}
-            if peer.state == .spawned{_ = peer.sendFoot(.init(position:peerRoot,heading:0,health:100,armour:0))}
+            if peer.state == .spawned{_ = peer.sendFoot(.init(position:peerRoot,heading:0,health:100,armour:0,weapon:peerWeapon))}
             last=Date()
         }
         RunLoop.current.run(until:Date().addingTimeInterval(0.01))
@@ -61,7 +109,7 @@ if CommandLine.arguments.count==2 && CommandLine.arguments[1]=="--unit" {
     func wait(_ seconds:Double,_ ready:()->Bool)throws {
         let until=Date().addingTimeInterval(seconds)
         while !ready() && Date()<until{tick()}
-        try require(ready(),"Live combat test timed out: "+notes.suffix(3).joined(separator:";"))
+        try require(ready(),"Live combat timed out: state=\(wire.state),peer=\(peer.state),hp=\(network.legacyHealth),armour=\(network.legacyArmour),controllable=\(wire.controllable),notes="+notes.suffix(8).joined(separator:";"))
     }
     func settle(_ seconds:Double) {let until=Date().addingTimeInterval(seconds);while Date()<until{tick()}}
     network.connect();peer.connect();defer{network.disconnect();peer.disconnect()}
@@ -94,8 +142,35 @@ if CommandLine.arguments.count==2 && CommandLine.arguments[1]=="--unit" {
     }
     try require(!network.sendMeleeHit(to:String(target),weapon:0,attack:99),"Invalid combo marker authorized damage")
     try require(!network.sendWeaponShot(weapon:22,from:feet,to:peerRoot,player:String(target),pellets:2),"Pistol accepted a shotgun hit count")
+    guard let localID=wire.localID else{throw DamageFailure.failed("Subject identity missing")}
+    var received:[NativeIncomingHit]=[]
+    network.onIncomingHit={received.append($0)}
+    network.resolveLegacyBullet={remote in
+        let root=NativeSAMPPedCoordinates.root(feet),center=SIMD3<Double>(root)+SIMD3(0,0,0.3)
+        // Authored geometry isolates the actual native packet/damage owners.
+        // Original skin/GPU acceptance is a separate application test.
+        let person=NativeLocalShots.Person(id:String(localID),feet:SIMD3<Double>(feet),heading:0,crouched:false,
+            posed:[.init(center:center,radius:0.15,piece:6,bone:22)])
+        return NativeSAMPBulletReplay.player(remote,localID:localID,root:root,person:person,intensity:25,world:{_ in .clear})
+    }
+    wire.sendChat("/incoming");peerWeapon=22
+    try wait(3){network.legacyArmour==10 && !wire.controllable}
+    settle(0.25)
+    try require(simd_distance(NativeSAMPPedCoordinates.root(feet),peerRoot)>0.5,"Test peer did not honor the server's distinct spawn position")
+    for index in 1...14 {
+        let root=NativeSAMPPedCoordinates.root(feet),end=root+SIMD3<Float>(0,0,0.3)
+        let shot=NativeSAMPCombatSync.Bullet(hitType:.player,hitID:localID,origin:peerRoot+SIMD3(0,0,0.3),
+            position:end,offset:end-root,weapon:22)
+        try require(peer.send(try NativeSAMPCombatSync.bullet(shot)),"Actual peer refused incoming shot")
+        try wait(2){received.count==index}
+        if index==1 {try require(network.legacyHealth==100 && network.legacyArmour==1.75,"First hit did not consume fractional armour")}
+        if index==2 {try require(network.legacyHealth==93.5 && network.legacyArmour==0,"Armour overflow did not reach health exactly once")}
+    }
+    try require(network.health==0 && network.legacyDeathReason==22 && network.legacyDeathKiller==target,"Incoming fatal shot lost killer/reason")
+    try require(received.allSatisfy{$0.sourceID==String(target) && $0.piece==6 && $0.damage==8.25},"Incoming reactions lost source, piece or raw-scaled amount")
     settle(0.4)
     let report:[String:Any]=["status":"NATIVE_SENT","profile":profile,"name":name,"checks":checks,
+                            "incoming":["count":received.count,"source":Int(target),"weapon":22,"body":6,"amount":8.25,"health":network.legacyHealth,"armour":network.legacyArmour],
                             "expected":expected,"limits":"Live native NMP/adapter/transport; independent server callbacks must verify receipt. No gameplay, retail or hardware claim."]
     try JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]).write(to:URL(fileURLWithPath:CommandLine.arguments[3]))
     print("Native combat reports sent on \(profile); independent server confirmation required")

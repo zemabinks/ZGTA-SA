@@ -1,8 +1,6 @@
 # ZGTA:SA
 
-> **Development checkpoint — 6 December 2026:** Native iPhone build 552 corrects original aircraft bullet damage: a normal touch test fired one pistol shot at the original Dodo, reducing hull health 1000→990, then boarded with that damage preserved. Build 551 verified offline police fire against the occupied original Infernus and its driver. Build 550 verified an incremental original-ISO weather update through Files and a cached cold reopen. Focused owner regressions and full optimized iOS builds passed; full retail timing, passenger/hidden-camera hit cases and aircraft flight remain open. See the [gameplay parity matrix](docs/development/CORE_GAMEPLAY_PARITY.md) and [ongoing development branch](https://github.com/zemabinks/ZGTA-SA/tree/codex/native-iso-world-crossplay-385) for evidence and remaining differences. This is an experimental source release, with no claim of complete 1:1 gameplay parity.
-
-The current development source also repairs outgoing SA-MP melee and firearm damage reports, verified against both stock server profiles. Incoming native combat damage and rendered crossplay acceptance remain unfinished.
+> **Development checkpoint — 6 December 2026:** Native iPhone build 554 now resolves incoming single-bullet gunfire against original on-foot characters. Both owned stock SA-MP profiles verified fractional armour, frozen-victim hits and death reports; iPhone 12 Pro verified a rendered original character taking live LAN damage and falling on death with the correct attacker. Shotguns, seated victims, melee replay and full retail fidelity remain unfinished. See the [gameplay parity matrix](docs/development/CORE_GAMEPLAY_PARITY.md) and [development branch](https://github.com/zemabinks/ZGTA-SA/tree/codex/native-iso-world-crossplay-385). This is an incomplete development build.
 
 **An experimental GTA: San Andreas free-roam and multiplayer project for iPhone and iPad, built with Swift and Apple's Metal graphics API.**
 

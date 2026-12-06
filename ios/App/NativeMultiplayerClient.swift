@@ -562,6 +562,9 @@ final class NativeMultiplayerClient {
     var onWeaponSound: ((Int) -> Void)?
     var onVitals: ((Int, Int) -> Void)?
     var onIncomingHit:((NativeIncomingHit)->Void)?
+    /// The gameplay renderer resolves real body/cover geometry. A missing
+    /// resource or an unsupported replay path cannot invent a local injury.
+    var resolveLegacyBullet:((NativeSAMPCombatSync.Remote<NativeSAMPCombatSync.Bullet>)->NativeSAMPBulletReplay.Hit?)?
     var onRespawn: (() -> Void)?
     private(set) var couplingAcknowledgements=false
     private(set) var ordinaryShotGroupsEnabled=false
@@ -644,6 +647,18 @@ final class NativeMultiplayerClient {
         legacy.onEvent = { [weak self] message in
             guard let self else{return}
             switch message["t"]as?String {
+            case "sampBullet":
+                if self.isReady,!self.legacySpectating,self.health>0,
+                   let bullet=message["bullet"]as?NativeSAMPCombatSync.Remote<NativeSAMPCombatSync.Bullet> {
+                    let generation=self.sampGameplayGeneration
+                    if let hit=self.resolveLegacyBullet?(bullet),self.isReady,
+                       generation==self.sampGameplayGeneration,
+                       hit.shooter==bullet.player,hit.weapon==Int(bullet.value.weapon),
+                       self.reportLegacyDamage(Double(hit.amount),weapon:hit.weapon,source:hit.shooter,body:hit.body),
+                       self.isReady,generation==self.sampGameplayGeneration {
+                        self.onIncomingHit?(.init(original:hit.reaction,result:.init(),health:self.health,wasAlive:true))
+                    }
+                }
             case "sampGameplay":
                 guard let event=message["event"]as?NativeSAMPGameplayCommands.Event,self.legacyGameplay.apply(event)else{return}
                 if event.command == .reset {self.legacyVitals.reset();self.publishLegacyVitals()}

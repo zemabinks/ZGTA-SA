@@ -629,6 +629,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 guard let self else{return};_=self.network.applyOriginalDamage(.init(damage:damage,weapon:weapon,quiet:true),context:.init(swimming:self.renderer?.swimming==true))
             }
         }else if network.legacy != nil {
+            network.resolveLegacyBullet = { [weak self] in self?.renderer?.resolveLegacyBullet($0) }
             renderer?.onLocalDamage = { [weak self] damage,weapon in
                 _=self?.network.reportLegacyDamage(damage,weapon:weapon)
             }
