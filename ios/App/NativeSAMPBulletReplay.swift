@@ -4,8 +4,8 @@ import simd
 
 /// A forwarded206 is a shot, not a health setter. Resolve its entity-relative
 /// endpoint against the native victim's committed original body and cover.
-/// Shotgun spread, non-lag-compensated firing and seated victims need their
-/// respective replay paths; a guessed pellet count or capsule is not a hit.
+/// Shotgun spread, non-lag-compensated firing and special seated activities
+/// need their own replay paths; a guessed pellet count or capsule is not a hit.
 enum NativeSAMPBulletReplay {
     static let singleBulletWeapons = Set([22,23,24,28,29,30,31,32,33,34,38])
     struct VehicleOwner:Equatable {
@@ -23,7 +23,8 @@ enum NativeSAMPBulletReplay {
     }
     static func player(_ remote:NativeSAMPCombatSync.Remote<NativeSAMPCombatSync.Bullet>,
                        localID:UInt16,root:SIMD3<Float>,person:NativeLocalShots.Person,
-                       intensity:Float,world:(NativeLocalShots.Ray)->NativeLocalShots.World)->Hit? {
+                       intensity:Float,contacts:((NativeLocalShots.Ray)->[NativeLocalShots.Hit])?=nil,
+                       world:(NativeLocalShots.Ray)->NativeLocalShots.World)->Hit? {
         let shot=remote.value
         guard localID != .max,remote.player != .max,remote.player != localID,
               shot.hitType == .player,shot.hitID == localID,
@@ -41,7 +42,12 @@ enum NativeSAMPBulletReplay {
         // Admit numerical endpoint error, without expanding the victim's body.
         let epsilon=Double(max(end.x.ulp,max(end.y.ulp,end.z.ulp)))*2+1e-6
         let ray=NativeLocalShots.Ray(origin:origin,direction:toward/distance,range:distance+epsilon,minimum:0)
-        guard let contact=NativeLocalShots.personHit(ray:ray,person:person),
+        let selected:NativeLocalShots.Hit?
+        if let contacts {
+            selected=contacts(ray).filter{$0.distance.isFinite && $0.distance>=0 && $0.distance<=ray.range}
+                .min(by:{$0.distance<$1.distance})
+        }else{selected=NativeLocalShots.personHit(ray:ray,person:person)}
+        guard let contact=selected,contact.target.kind==1,contact.target.id==person.id,
               let body=contact.target.piece,(3...9).contains(body) else{return nil}
         switch world(ray) {
         case .clear:break
@@ -51,6 +57,15 @@ enum NativeSAMPBulletReplay {
         let amount=intensity*0.33
         guard amount.isFinite,amount>0,amount<=10000 else{return nil}
         return .init(shooter:remote.player,weapon:Int(shot.weapon),body:body,amount:amount,origin:origin)
+    }
+
+    /// An inside-car CPed is placed at the original seat dummy in the vehicle
+    /// matrix. Animated toe/exit feet do not supply this protocol root.
+    static func seatedRoot(vehicle:simd_float4x4,seat:SIMD3<Float>)->SIMD3<Float>? {
+        guard NativeLocalShots.finite(SIMD3<Double>(seat)),
+              (0..<4).allSatisfy({i in (0..<4).allSatisfy({vehicle[i][$0].isFinite})}) else{return nil}
+        let at=vehicle*SIMD4(seat,1),point=SIMD3(at.x,at.y,at.z)
+        return NativeLocalShots.finite(SIMD3<Double>(point)) ? point:nil
     }
 
     /// Vehicle sync is owned by its driver. A wire claim alone must not reduce

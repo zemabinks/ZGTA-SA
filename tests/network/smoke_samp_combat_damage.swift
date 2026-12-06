@@ -118,9 +118,53 @@ func vehicleReplayUnits()throws {
     shot.hitID=13;try require(resolve([hull])==nil,"Other vehicle claim damaged the local car")
     shot.hitID=12;shot.weapon=25;try require(resolve([hull])==nil,"Shotgun guessed single-bullet vehicle injury")
 }
+func seatedReplayUnits()throws {
+    typealias Scene=NativeOwnedVehicleShotScene
+    let actor=NSObject(),car=NSObject(),scene=Scene()
+    let owner=Scene.Owner(source:"authored-seats",vehicle:"12",body:45,model:411,skin:7,
+        actor:ObjectIdentifier(actor),car:ObjectIdentifier(car),seat:1)
+    var vehicle=matrix_identity_float4x4;vehicle.columns.3=SIMD4(100,50,5,1)
+    let seat=SIMD3<Float>(0.4,0.2,0.1)
+    let root=NativeSAMPBulletReplay.seatedRoot(vehicle:vehicle,seat:seat)!
+    try require(simd_distance(root,SIMD3(100.4,50.2,5.1))<0.00001,"Seated root did not use original seat dummy")
+    var yaw=matrix_identity_float4x4
+    yaw.columns.0=SIMD4(0,1,0,0);yaw.columns.1=SIMD4(-1,0,0,0);yaw.columns.3=vehicle.columns.3
+    try require(simd_distance(NativeSAMPBulletReplay.seatedRoot(vehicle:yaw,seat:seat)!,SIMD3(99.8,50.4,5.1))<0.00001,"Seated root lost vehicle rotation")
+    var bad=vehicle;bad.columns.3.x = .nan
+    try require(NativeSAMPBulletReplay.seatedRoot(vehicle:bad,seat:seat)==nil,"Invalid seated transform authorized a root")
+    let body=simd_double4x4(columns:(SIMD4<Double>(vehicle.columns.0),SIMD4<Double>(vehicle.columns.1),
+        SIMD4<Double>(vehicle.columns.2),SIMD4<Double>(vehicle.columns.3)))
+    // The projected exit-feet plane deliberately differs from the CPed root.
+    let person=NativeLocalShots.Person(id:"7",feet:SIMD3(100.4,50.2,3.8),heading:0,crouched:false,
+        posed:[.init(center:SIMD3<Double>(root)+SIMD3(0,0,0.3),radius:0.15,piece:6,bone:22)],
+        aimPoint:SIMD3<Double>(root)+SIMD3(0,0,0.3))
+    let shot=NativeSAMPCombatSync.Bullet(hitType:.player,hitID:7,origin:root+SIMD3(5,0,0.3),
+        position:root+SIMD3(0.15,0,0.3),offset:SIMD3(0.15,0,0.3),weapon:22)
+    func geometry(glass:Bool,missing:Bool=false)->Scene.Vehicle {
+        let panel:[SIMD3<Float>]=[SIMD3(0.8,-2,-1),SIMD3(0.8,2,-1),SIMD3(0.8,0,3)]
+        let mesh=NativeLocalShotMesh(positions:panel,indices:[0,1,2],surfaces:[
+            .init(node:0,start:0,count:3,side:2,transparent:glass,opacity:glass ? 0.5:1,additive:false)])!
+        return .init(mesh:missing ? nil:mesh,matrices:[matrix_identity_double4x4],visible:[true],
+            low:SIMD3(-1,-2,-1),high:SIMD3(1,2,3),tyres:[])
+    }
+    scene.beginFrame(owner:owner);scene.recordRider(person,body:body,owner:owner)
+    func replay(glass:Bool,missing:Bool=false,world:NativeLocalShots.World = .clear)->NativeSAMPBulletReplay.Hit? {
+        scene.recordVehicle(geometry(glass:glass,missing:missing),owner:owner)
+        let snapshot=scene.snapshot(owner:owner,currentBody:body)!
+        return NativeSAMPBulletReplay.player(.init(player:9,value:shot),localID:7,root:root,person:snapshot.person,
+            intensity:25,contacts:snapshot.hits,world:{NativeLocalShots.cover(world:world,unresolved:snapshot.pendingCover($0))})
+    }
+    try require(replay(glass:false)==nil,"Opaque original car surface failed to protect seated player")
+    try require(replay(glass:true)?.body==6 && replay(glass:true)?.amount==8.25,"Glass did not expose actual posed seated body")
+    try require(replay(glass:true,missing:true)==nil,"Missing car mesh authorized a seated injury")
+    try require(replay(glass:true,world:.hit(1))==nil,"World cover failed ahead of seated body")
+    var otherSeat=owner;otherSeat.seat=2
+    try require(scene.snapshot(owner:otherSeat,currentBody:body)==nil,"A different passenger seat inherited the prior pose")
+}
 try units()
 try replayUnits()
 try vehicleReplayUnits()
+try seatedReplayUnits()
 if CommandLine.arguments.count==2 && CommandLine.arguments[1]=="--unit" {
     print("PASS \(checks) actual adapter/player-intensity/RPC checks; no server or rendering claim")
 } else {
@@ -138,6 +182,8 @@ if CommandLine.arguments.count==2 && CommandLine.arguments[1]=="--unit" {
     var feet=SIMD3<Float>(1510,-1720,12.5),peerRoot=SIMD3<Float>(1511,-1720,13.5),last=Date.distantPast
     var heldWeapon=22,peerWeapon:UInt8=0,drivingID:UInt16?
     var hullHealth:Float=1000,carRoot=SIMD3<Float>.zero
+    var syncingPassenger=false,passengerRoot=SIMD3<Float>.zero
+    var seatedVictim:NativeOwnedVehicleShotScene.Snapshot?,seatedRoot:SIMD3<Float>?
     var notes:[String]=[],bulletPolicies:[Bool]=[]
     network.onLegacyEvent={event in
         if event["t"]as?String=="class"{_=adapter.send(["t":"spawn"])}
@@ -153,8 +199,10 @@ if CommandLine.arguments.count==2 && CommandLine.arguments[1]=="--unit" {
             if network.isReady {
                 if let drivingID {
                     var car=NativeSAMPProtocol.Car(id:drivingID,position:carRoot,quaternion:SIMD4(1,0,0,0))
-                    car.health=hullHealth;car.playerHealth=100;car.weapon=UInt8(heldWeapon)
+                    car.health=hullHealth;car.playerHealth=UInt8(max(0,min(100,Int(network.legacyHealth))));car.weapon=UInt8(heldWeapon)
                     _=wire.sendCar(car)
+                }else if syncingPassenger {
+                    network.sendPassengerPosition(feet,heading:0,action:0,velocity:.zero,paused:false,weapon:heldWeapon,legacyRoot:passengerRoot)
                 }else{network.sendPosition(feet,heading:0,moving:false,running:false,weapon:heldWeapon)}
             }
             if peer.state == .spawned{_ = peer.sendFoot(.init(position:peerRoot,heading:0,health:100,armour:0,weapon:peerWeapon))}
@@ -205,6 +253,10 @@ if CommandLine.arguments.count==2 && CommandLine.arguments[1]=="--unit" {
     network.onIncomingHit={received.append($0)}
     network.resolveLegacyBullet={remote in
         resolved+=1
+        if let seatedVictim,let seatedRoot {
+            return NativeSAMPBulletReplay.player(remote,localID:localID,root:seatedRoot,person:seatedVictim.person,
+                intensity:25,contacts:seatedVictim.hits,world:{NativeLocalShots.cover(world:.clear,unresolved:seatedVictim.pendingCover($0))})
+        }
         let root=NativeSAMPPedCoordinates.root(feet),center=SIMD3<Double>(root)+SIMD3(0,0,0.3)
         // Authored geometry isolates the actual native packet/damage owners.
         // Original skin/GPU acceptance is a separate application test.
@@ -252,9 +304,43 @@ if CommandLine.arguments.count==2 && CommandLine.arguments[1]=="--unit" {
     try shootCar()
     try require(vehicleHits==(profile=="dl" ? 2:1) && hullHealth==(profile=="dl" ? 950:975),"Enemy vehicle bullet did not reach actual native hull owner")
     let acceptedHullHealth=hullHealth
+    let seatedScene=NativeOwnedVehicleShotScene(),seatActor=NSObject(),seatCar=NSObject()
+    let seatOwner=NativeOwnedVehicleShotScene.Owner(source:"authored-network-car",vehicle:String(vehicleID),body:123,model:411,skin:7,
+        actor:ObjectIdentifier(seatActor),car:ObjectIdentifier(seatCar))
+    var carMatrix=matrix_identity_float4x4;carMatrix.columns.3=SIMD4(carRoot,1)
+    let seatRoot=NativeSAMPBulletReplay.seatedRoot(vehicle:carMatrix,seat:SIMD3(-0.4,0.2,0.1))!
+    let seatBody=simd_double4x4(columns:(SIMD4<Double>(carMatrix.columns.0),SIMD4<Double>(carMatrix.columns.1),
+        SIMD4<Double>(carMatrix.columns.2),SIMD4<Double>(carMatrix.columns.3)))
+    let seatPerson=NativeLocalShots.Person(id:String(localID),feet:SIMD3<Double>(carRoot)-SIMD3(0,0,1.3),heading:0,crouched:false,
+        posed:[.init(center:SIMD3<Double>(seatRoot)+SIMD3(0,0,0.3),radius:0.15,piece:6,bone:22)],
+        aimPoint:SIMD3<Double>(seatRoot)+SIMD3(0,0,0.3))
+    let pane=NativeLocalShotMesh(positions:[SIMD3(-3,-2,-2),SIMD3(3,-2,-2),SIMD3(0,-2,4)],indices:[0,1,2],surfaces:[
+        .init(node:0,start:0,count:3,side:2,transparent:true,opacity:0.5,additive:false)])!
+    seatedScene.beginFrame(owner:seatOwner);seatedScene.recordRider(seatPerson,body:seatBody,owner:seatOwner)
+    seatedScene.recordVehicle(.init(mesh:pane,matrices:[matrix_identity_double4x4],visible:[true],
+        low:SIMD3(-3,-3,-2),high:SIMD3(3,3,4),tyres:[]),owner:seatOwner)
+    seatedVictim=seatedScene.snapshot(owner:seatOwner,currentBody:seatBody);seatedRoot=seatRoot
+    wire.sendChat("/phase seated");settle(0.2)
+    let seatEnd=seatRoot+SIMD3<Float>(0,0,0.3)
+    try require(peer.send(try NativeSAMPCombatSync.bullet(.init(hitType:.player,hitID:localID,
+        origin:peerRoot+SIMD3(0,0,0.3),position:seatEnd,offset:seatEnd-seatRoot,weapon:22))),"Actual peer refused seated-player shot")
+    try wait(2){received.count==1 && peer.players[localID]?.health==91}
+    try require(network.legacyHealth==91.75 && network.legacyArmour==0 && hullHealth==acceptedHullHealth,"Seated player injury changed chassis health or was lost")
+    try require(received[0].piece==6 && received[0].sourceID==String(target),"Seated player reaction lost source/body")
+    received.removeAll();resolved=0;seatedVictim=nil;seatedRoot=nil
     drivingID=nil;wire.sendChat("/leave");settle(0.3)
+    passengerRoot=seatRoot+SIMD3(0.8,0,0)
+    wire.sendChat("/passenger")
+    try wait(3){network.passengerSeat?.index==1}
+    // This projected feet plane is intentionally not CPedRoot-1. The explicit
+    // original seat root must survive the actual NMP/adapter/server boundary.
+    feet=NativeSAMPPedCoordinates.feet(passengerRoot)-SIMD3(0,0,0.7);syncingPassenger=true
+    try wait(3){peer.players[localID]?.position==passengerRoot && peer.players[localID]?.passenger?.seat==1}
+    let observedPassengerRoot=peer.players[localID]!.position
+    syncingPassenger=false;wire.sendChat("/leave")
+    try wait(3){network.passengerSeat==nil};settle(0.2)
     wire.sendChat("/incoming");peerWeapon=22
-    try wait(3){network.legacyArmour==10 && !wire.controllable}
+    try wait(3){network.legacyHealth==100 && network.legacyArmour==10 && !wire.controllable}
     settle(0.25)
     try require(simd_distance(NativeSAMPPedCoordinates.root(feet),peerRoot)>0.5,"Test peer did not honor the server's distinct spawn position")
     for index in 1...14 {
@@ -272,6 +358,9 @@ if CommandLine.arguments.count==2 && CommandLine.arguments[1]=="--unit" {
     let report:[String:Any]=["status":"NATIVE_SENT","profile":profile,"name":name,"checks":checks,
                             "teamProtection":["friendlyShotPresented":bulletPolicies.first==false,"vehicleFriendlyFire":wire.vehicleFriendlyFire,"resolvedHits":resolved],
                             "vehicle":["id":Int(vehicleID),"health":acceptedHullHealth,"hits":vehicleHits],
+                            "seated":["count":1,"source":Int(target),"weapon":22,"body":6,"amount":8.25],
+                            "passengerRoot":["expected":[passengerRoot.x,passengerRoot.y,passengerRoot.z],
+                                             "observed":[observedPassengerRoot.x,observedPassengerRoot.y,observedPassengerRoot.z]],
                             "incoming":["count":received.count,"source":Int(target),"weapon":22,"body":6,"amount":8.25,"health":network.legacyHealth,"armour":network.legacyArmour],
                             "expected":expected,"limits":"Live native NMP/adapter/transport; independent server callbacks must verify receipt. No gameplay, retail or hardware claim."]
     try JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]).write(to:URL(fileURLWithPath:CommandLine.arguments[3]))

@@ -2576,8 +2576,23 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     func resolveLegacyBullet(_ remote:NativeSAMPCombatSync.Remote<NativeSAMPCombatSync.Bullet>)->NativeSAMPBulletReplay.Hit? {
         guard let localID=legacyLocalPlayerID,!legacySpectating,
               let shooter=remotePlayers.first(where:{$0.id==String(remote.player) && $0.life>0}),
-              let row=installedPlayerFirearm(Int(remote.value.weapon),levels:shooter.weaponSkills),
-              let person=ownFootShotPerson(id:String(localID)) else{return nil}
+              let row=installedPlayerFirearm(Int(remote.value.weapon),levels:shooter.weaponSkills) else{return nil}
+        if driving {
+            guard let scene=currentOwnedVehicleShotScene(),let root=legacySeatedPedRoot else{return nil}
+            let excluded=isPassenger ? groundVehicle?.others.colliderIDs(scene.owner.vehicle) ?? []:groundVehicle?.chassisColliders ?? []
+            return NativeSAMPBulletReplay.player(remote,localID:localID,root:root,person:scene.person,
+                intensity:Float(row.damage),contacts:scene.hits,world:{[self] ray in
+                    let result:NativeLocalShots.World
+                    switch worldRay(from:SIMD3<Float>(ray.origin),direction:SIMD3<Float>(ray.direction),distance:Float(ray.range),
+                                    groups:0xffff0083,excluding:excluded) {
+                    case .clear:result = .clear
+                    case .hit(let at):result = .hit(Double(at.distance))
+                    case .unavailable(let at):result = .unavailable(Double(at))
+                    }
+                    return NativeLocalShots.cover(world:result,unresolved:scene.pendingCover(ray))
+                })
+        }
+        guard let person=ownFootShotPerson(id:String(localID)) else{return nil}
         return NativeSAMPBulletReplay.player(remote,localID:localID,
             root:NativeSAMPPedCoordinates.root(footPresentationPosition),person:person,intensity:Float(row.damage),world:{[self] ray in
                 switch worldRay(from:SIMD3<Float>(ray.origin),direction:SIMD3<Float>(ray.direction),distance:Float(ray.range),groups:0xffff0083) {
@@ -2588,20 +2603,43 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             })
     }
 
+    private func originalInsideCarRoot(model:String,seat:Int,vehicle:simd_float4x4)->SIMD3<Float>? {
+        guard let original=installedSection?.roadCars[model],original.physics?.configuration.kind=="car",
+              let definition=riderDefinitions?.models[model],!definition.astride,original.seats.indices.contains(seat),
+              definition.originalVehicleAnimationGroup != 13 || seat<2 else{return nil}
+        return NativeSAMPBulletReplay.seatedRoot(vehicle:vehicle,seat:original.seats[seat])
+    }
+    var legacySeatedPedRoot:SIMD3<Float>? {
+        guard legacyLocalPlayerID != nil,driving,!legacySpectating,ownRiderPlayback?.inside==true,
+              pendingVehicleExit==nil,let vehicle=nativeVehicleTransform else{return nil}
+        return originalInsideCarRoot(model:activeVehicleModel,seat:passengerSeat ?? 0,vehicle:vehicle)
+    }
+    func legacyRemoteDriverRoot(_ id:UInt16)->SIMD3<Float>? {
+        guard localShotVehicleSource==fixedCJSourceIdentity(),
+              let frame=localShotVehicles.first(where:{if case .player(let player,_)=$0.owner{return player==String(id)};return false}),
+              frame.incarnation==localShotVehicleIncarnation(frame.owner),
+              case .installed(let model,let identity)=frame.source,
+              let original=installedSection?.roadCars[model],ObjectIdentifier(original)==identity,
+              let body=currentLocalShotVehicleBody(frame) else{return nil}
+        let vehicle=simd_float4x4(columns:(SIMD4<Float>(body.columns.0),SIMD4<Float>(body.columns.1),
+            SIMD4<Float>(body.columns.2),SIMD4<Float>(body.columns.3)))
+        return originalInsideCarRoot(model:model,seat:0,vehicle:vehicle)
+    }
+
     private func ownedVehicleShotOwner()->NativeOwnedVehicleShotScene.Owner? {
-        guard usesInstalledGameplay,(installedOffline || legacyLocalPlayerID != nil),driving,!isPassenger,health>0,let id=currentVehicleID,
-              let body=groundVehicle?.collisionDriverBody?.id,let model=Int(activeVehicleModel),
+        guard usesInstalledGameplay,((installedOffline && !isPassenger) || legacyLocalPlayerID != nil),driving,health>0,let id=currentVehicleID,
+              let body=isPassenger ? groundVehicle?.others.bodyID(id):groundVehicle?.collisionDriverBody?.id,let model=Int(activeVehicleModel),
               let car=installedSection?.roadCars[String(model)],let name=pedModels[String(localSkin)],
               let actor=skeletalActors[name] else{return nil}
         return .init(source:fixedCJSourceIdentity(),vehicle:id,body:body,model:model,skin:localSkin,
-                     actor:ObjectIdentifier(actor),car:ObjectIdentifier(car))
+                     actor:ObjectIdentifier(actor),car:ObjectIdentifier(car),seat:passengerSeat ?? 0)
     }
     private func currentOwnedVehicleShotScene()->NativeOwnedVehicleShotScene.Snapshot? {
         guard let owner=ownedVehicleShotOwner(),let body=nativeVehicleTransform else{return nil}
         return ownedVehicleShots.snapshot(owner:owner,currentBody:Self.shotMatrix(body))
     }
     private func legacyVehicleShotOwner()->NativeSAMPBulletReplay.VehicleOwner? {
-        guard legacyLocalPlayerID != nil,!legacySpectating,let own=ownedVehicleShotOwner(),let id=UInt16(own.vehicle) else{return nil}
+        guard legacyLocalPlayerID != nil,!legacySpectating,!isPassenger,let own=ownedVehicleShotOwner(),let id=UInt16(own.vehicle) else{return nil}
         return .init(id:id,body:own.body,model:own.model,installation:own.source)
     }
     func resolveLegacyVehicleBullet(_ remote:NativeSAMPCombatSync.Remote<NativeSAMPCombatSync.Bullet>)->NativeSAMPBulletReplay.VehicleHit? {
@@ -2636,7 +2674,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
               let spine=actor.transform(bone:3,in:pose) else{return}
         let at=transform*spine.columns.3
         let point=SIMD3<Double>(Double(at.x),Double(at.y),Double(at.z))
-        let person=NativeLocalShots.Person(id:"offline-player",feet:SIMD3<Double>(ownRiderFeet?.position ?? camera),
+        let person=NativeLocalShots.Person(id:legacyLocalPlayerID.map(String.init) ?? "offline-player",feet:SIMD3<Double>(ownRiderFeet?.position ?? camera),
             heading:Double(actorHeading),crouched:false,posed:shotSpheres(actor:actor,pose:pose,transform:transform),aimPoint:point)
         ownedVehicleShots.recordRider(person,body:Self.shotMatrix(body),owner:owner)
     }
@@ -10454,6 +10492,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     let pose=localRiderPose(sample, actor:actor, library:library)
                     let model = ownRiderPlayback?.riderModel(frame.transform, frame: sample) ?? frame.transform
                     ownRiderPrevious=pose;ownRiderFeet=localRiderFeet(pose,actor:actor,model:model,origin:Float(definition.origin))
+                    captureOwnedRiderShot(actor:actor,pose:pose,transform:model,body:frame.transform)
                     if let id=currentVehicleID,let part=sample.doorPart{riderDoorHolds[id,default:[:]][part]=sample.doorOpen}
                     appendPed(ped,frame.vehicle.position,frame.vehicle.heading,0,"",0,0,pose:pose,transform:model,original:true,seatedPassenger:sample.state == .inside && pendingVehicleExit == nil)
                     if !usesInstalledGameplay, sample.state == .stood, let ready = pendingVehicleExit {
@@ -11052,7 +11091,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     let carFrame = originalCar.rig.map {
                         vehicleRigFrame(position: position, modelTransform: transform, rig: $0.rig, context: context)
                     }
-                    if context.own != nil,let owner=ownedVehicleShotOwner(),owner.car==ObjectIdentifier(originalCar),
+                    let localOccupiedGeometry:Bool
+                    switch context.source {
+                    case .own:localOccupiedGeometry = !isPassenger
+                    case .parked(let vehicle,_):localOccupiedGeometry = isPassenger && vehicle.id==currentVehicleID
+                    case .remote(let player):localOccupiedGeometry = isPassenger && player.vehicleID==currentVehicleID
+                    case .traffic,.carriage:localOccupiedGeometry = false
+                    }
+                    if localOccupiedGeometry,let owner=ownedVehicleShotOwner(),owner.car==ObjectIdentifier(originalCar),
                        let geometry=originalCar.shotGeometry,
                        let pose=geometry.frame(pose:{originalCar.drawPose(instance:$0,frame:carFrame)}) {
                         ownedVehicleShots.recordVehicle(.init(mesh:originalCar.shotMeshForDraw(),matrices:pose.matrices,

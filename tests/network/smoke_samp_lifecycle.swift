@@ -617,11 +617,22 @@ for version in [NativeSAMPProtocol.Version.v037,.dl]{
     check(multiplayer.orderedVehicles.first?.position==SIMD3(104,205,306),"Vehicle body received a pedestrian height correction")
     try client.receive(remoteCar(21,SIMD3(104,205,306)))
     check(client.players[21]?.vehicle==1 && client.players[21]?.weapon==28,"Real decoded car sync lost driver/weapon")
-    for (kind, id) in [(2, UInt16(21)), (3, 1), (1, 21)] {
+    for (kind, id) in [(2, UInt16(21)), (3, 1)] {
         let hull = try bullet(kind,id)
         check(hull.hitType == .vehicle && hull.hitID == 1 && hull.offset == impact - SIMD3(104,205,306),
-              "Occupied body, driver hull and parked hull must resolve the server's vehicle ID and origin")
+              "Driver hull and parked hull must resolve the server's vehicle ID and origin")
     }
+    let missingDriverRoot=try bullet(1,21)
+    check(missingDriverRoot.hitType == .none,"Missing original driver root became a guessed vehicle/player claim")
+    let driverRoot=SIMD3<Float>(103.6,205.2,306.1)
+    adapter.remoteDriverRoot={id in id==21 ? driverRoot:nil}
+    let driverBody=try bullet(1,21)
+    check(driverBody.hitType == .player && driverBody.hitID==21 && driverBody.offset==impact-driverRoot,
+          "Original driver body contact was converted to chassis damage or the car-origin offset")
+    adapter.remoteDriverRoot={_ in SIMD3(.nan,0,0)}
+    let invalidDriverRoot=try bullet(1,21)
+    check(invalidDriverRoot.hitType == .none,"Nonfinite original driver root authorized a claim")
+    adapter.remoteDriverRoot={id in id==21 ? driverRoot:nil}
     let departed = try bullet(3,55), wrongOwner = try bullet(2,1)
     check(departed.hitType == .none && wrongOwner.hitType == .none, "A missing hull must not become a player impact")
     check(client.players[21]?.customSkin==(version == .dl ? 20001:nil),"InCar sync discarded custom skin")
@@ -641,8 +652,8 @@ for version in [NativeSAMPProtocol.Version.v037,.dl]{
     try client.receive(remotePassenger())
     let passengerSkin = version == .dl ? 20002 : 0
     let seatedImpact = try bullet(1,22)
-    check(seatedImpact.hitType == .vehicle && seatedImpact.hitID == 1 && seatedImpact.offset == impact - SIMD3(104,205,306),
-          "The seated occupant's last personal position must not supply the vehicle impact offset")
+    check(seatedImpact.hitType == .player && seatedImpact.hitID == 22 && seatedImpact.offset == impact - SIMD3(10,20,30),
+          "Passenger body contact must use its synchronized CPed root and retain player identity")
     check(passengerRow()?.code == "s\(passengerSkin)" && passengerRow()?.vehicleID == nil,
           "Passenger rendered as a second driver")
     check(passengerRow()?.ridingVehicleID == "1" && passengerRow()?.ridingSeat == 2,

@@ -40,6 +40,12 @@ public OnPlayerCommandText(playerid, cmdtext[])
         Phase[playerid] = "spawn";
         return 1;
     }
+    if (!strcmp(cmdtext, "/passenger", true))
+    {
+        Phase[playerid] = "passenger";
+        PutPlayerInVehicle(playerid, TestVehicle, 1);
+        return 1;
+    }
     if (!strcmp(cmdtext, "/friendly", true) || !strcmp(cmdtext, "/enemy", true))
     {
         new same = !strcmp(cmdtext, "/friendly", true);
@@ -52,6 +58,7 @@ public OnPlayerCommandText(playerid, cmdtext[])
     if (!strcmp(cmdtext, "/incoming", true))
     {
         Phase[playerid] = "incoming";
+        SetPlayerHealth(playerid, 100.0);
         SetPlayerArmour(playerid, 10.0);
         TogglePlayerControllable(playerid, 0);
         return 1;
@@ -83,8 +90,8 @@ public OnPlayerTakeDamage(playerid, issuerid, Float:amount, weaponid, bodypart)
 {
     new name[MAX_PLAYER_NAME + 1];
     GetPlayerName(playerid, name, sizeof name);
-    printf("ZGTA_TAKE {\"name\":\"%s\",\"source\":%d,\"amount\":%f,\"weapon\":%d,\"body\":%d}",
-        name, issuerid, amount, weaponid, bodypart);
+    printf("ZGTA_TAKE {\"name\":\"%s\",\"phase\":\"%s\",\"source\":%d,\"amount\":%f,\"weapon\":%d,\"body\":%d}",
+        name, Phase[playerid], issuerid, amount, weaponid, bodypart);
     // The victim's actual native runtime owns injury. Never fake it here.
     return 1;
 }

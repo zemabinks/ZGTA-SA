@@ -27,7 +27,8 @@ def main():
     if bool(args.address)!=bool(args.server_log):parser.error('Live mode needs both --address and --server-log')
     library=ROOT/'local-only/native-samp'/('macos-'+platform.machine())/'libzgtasa_samp.a'
     if not library.is_file():parser.error('Prepare the existing host SA-MP bridge first')
-    paths=[ROOT/'ios/App'/(name+'.swift') for name in NAMES]
+    compile_names=[*NAMES,'NativeLocalShotMesh','NativeOwnedVehicleShotScene']
+    paths=[ROOT/'ios/App'/(name+'.swift') for name in compile_names]
     actor=ROOT/'ios/App/NativeActorAnimation.swift'
     paths += [Path(__file__),Path(__file__).with_suffix('.swift'),Path(__file__).with_suffix('.pwn'),library,actor]
     frozen={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
@@ -45,7 +46,7 @@ def main():
         motion.write_text('import Foundation\nimport simd\n'+text[text.index('struct NativePedestrianMotion {'):text.index('struct NativeWeaponAnimation {')])
         command=['xcrun','swiftc','-Onone','-j','1','-num-threads','1',
                  '-module-cache-path',str(ROOT/'local-only/swift-modules'),
-                 '-I',str(ROOT/'native-samp/include'),*[str(ROOT/'ios/App'/(name+'.swift')) for name in NAMES],
+                 '-I',str(ROOT/'native-samp/include'),*[str(ROOT/'ios/App'/(name+'.swift')) for name in compile_names],
                  str(motion),str(main_source),str(library),'-lresolv','-framework','CoreFoundation','-framework','Security','-o',str(out/'gate')]
         built=subprocess.run(command,capture_output=True,text=True,timeout=300)
         (out/'compile.log').write_text(built.stdout+built.stderr)
@@ -72,7 +73,11 @@ def main():
                 assert len(matches)==1 and all(matches[0][k]==expected[k] for k in ['target','weapon','selected','body']),matches
                 assert abs(matches[0]['amount']-expected['amount'])<0.00002,matches
             taken=[json.loads(line.split('ZGTA_TAKE ',1)[1]) for line in logs.splitlines() if 'ZGTA_TAKE {' in line]
-            taken=[r for r in taken if r['name']==native['name']]
+            own_taken=[r for r in taken if r['name']==native['name']]
+            seated=[r for r in own_taken if r['phase']=='seated']
+            assert len(seated)==native['seated']['count']==1,seated
+            assert all(seated[0][key]==native['seated'][key] for key in ['source','weapon','body','amount']),seated
+            taken=[r for r in own_taken if r['phase']=='incoming']
             incoming=native['incoming']
             assert len(taken)==incoming['count']==14,taken
             assert all(all(row[k]==incoming[k] for k in ['source','weapon','body']) and abs(row['amount']-incoming['amount'])<0.00002 for row in taken),taken
@@ -86,7 +91,8 @@ def main():
             assert [r['health'] for r in hull]==expected_hull,hull
             assert all(r['vehicle']==native['vehicle']['id'] for r in hull),hull
             assert hull[-1]['health']==native['vehicle']['health'],(hull,native['vehicle'])
-            report.update(liveServer=True,profile=args.profile,serverCallbacks=rows,takenCallbacks=taken,death=deaths[0],hullCallbacks=hull)
+            assert native['passengerRoot']['expected']==native['passengerRoot']['observed'],native['passengerRoot']
+            report.update(liveServer=True,profile=args.profile,serverCallbacks=rows,takenCallbacks=taken,seatedCallbacks=seated,death=deaths[0],hullCallbacks=hull)
         report['sourceUnchanged']=all(hashlib.sha256(Path(p).read_bytes()).hexdigest()==sha for p,sha in frozen.items())
         assert report['sourceUnchanged']
         report['status']='PASS'

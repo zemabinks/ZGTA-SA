@@ -1,16 +1,24 @@
 # Existing SA-MP, open.mp and original browser servers
 
-### Locally driven vehicle damage
+### Player and vehicle damage while seated
 
-Build 556 applies incoming single-bullet hull hits only after original mesh,
-cover, team policy and current driver/body identity checks. The driver's next
-car sync publishes chassis health; it does not report player injury. Both owned
-stock profiles verified actual 1000→975 and, with vehicle friendly fire enabled,
-1000→975→950. The physical iPhone rendered original Infernus 411, protected a
-friendly hull shot, then reported 975/950 for two enemy shots while player health
-stayed 100. Its normal touch exit returned to driver-left/on-foot state.
-The shooter was a headless native witness. Seated-player damage, passengers,
-unoccupied syncers and broader moving/cover/weapon acceptance remain incomplete.
+Build 557 retains player claims for drivers and passengers and uses original
+ordinary-car seat transforms for entity-relative endpoints and passenger sync.
+Both owned stock profiles passed seated injury and distinct passenger-root
+publication alongside the existing hull/team/foot assertions. Chassis mutation
+still belongs only to the actual local driver.
+
+On iPhone 12 Pro with original Infernus 411 and skin 7, both front seats rejected
+friendly head shots and enemy shots behind an opaque door. Exposed enemy head
+shots injured only the player; the stock 0.3.7 server recorded two 8.25/body-9
+callbacks. Passenger sync matched the original seat transform exactly. Touch
+exits returned driver-left/passenger-right. Firing and driving peers were
+headless native clients; this is not rendered-PC or retail-timing acceptance.
+
+Build 556's original driver hull test remains preserved: 1000 health for a
+friendly shot, then 975/950 for enemy shots, with player health unchanged.
+Other vehicles/seats, moving reconciliation, unoccupied syncers and broader
+weapon coverage remain incomplete.
 
 ### Legacy combat team rules
 
@@ -22,7 +30,7 @@ InitGame lag-compensation and vehicle-friendly-fire values. iPhone 12 Pro also
 verified unchanged 100 health for a teammate shot, then 8.25 damage and 91 synced
 health after an enemy-team update. Its attacker was a headless native witness;
 original resources and the normal Metal world were rendered on the phone.
-Vehicle-friendly-fire decoding is not yet occupied-vehicle damage acceptance.
+Ordinary car paths above do not establish all occupied-vehicle damage behavior.
 Stealth-knife, shotgun and non-lag-compensated replay remain incomplete.
 
 ### Server placement while seated

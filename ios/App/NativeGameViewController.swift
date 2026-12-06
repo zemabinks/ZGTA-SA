@@ -638,6 +638,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             renderer?.onLocalFatal = {[weak self] weapon in _=self?.network.reportLegacyFatal(weapon:weapon)}
         }
         if let legacy=network.legacy as?NativeSAMPWorldConnection {
+            legacy.remoteDriverRoot = { [weak self] in self?.renderer?.legacyRemoteDriverRoot($0) }
             legacy.weaponDamage = { [weak self] in self?.weapons.damage(for:$0) }
             legacy.meleeIntensity = { [weak self] weapon,attack,aside in
                 self?.renderer?.legacyMeleeIntensity(weapon:weapon,attack:attack,aside:aside)
@@ -3238,7 +3239,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         if renderer.isPassenger {
             network.sendPassengerPosition(renderer.passengerWirePosition,heading:renderer.direction,action:renderer.riderWireAction,velocity:renderer.passengerVelocity,paused:paused,
                 weapon:renderer.effectiveWireWeapon,keys:legacyKeys,axes:legacyAxes,
-                boardingFeet:renderer.passengerBoardingFeet, boardingHeading: renderer.boardingFacing)
+                boardingFeet:renderer.passengerBoardingFeet, boardingHeading: renderer.boardingFacing,legacyRoot:renderer.legacySeatedPedRoot)
             return
         }
         if network.legacy != nil, let feet = renderer.driverBoardingFeet {

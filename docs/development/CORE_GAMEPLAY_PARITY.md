@@ -1,32 +1,38 @@
 ## Standalone acceptance and retail comparison
 
-### Incoming legacy vehicle hull shots: partial parity
+### Legacy occupied-car combat: partial parity
 
-Build 556 replays forwarded single-bullet vehicle claims against the local
-driver's committed original mesh and posed occupant. A nearer occupant, world
-cover or missing hull cannot become chassis damage. The endpoint uses the
-original model origin, rather than the lower native physical body. Application
-rechecks the physical body, model and resource identity. Vehicle health and
-tyres remain separate from player vitals and their taking-damage reports.
+Build 557 keeps seated player claims distinct from chassis claims. Ordinary car
+CPed roots use the original DFF seat dummy transformed by the vehicle matrix;
+the passenger wire update no longer substitutes projected ground feet plus one.
+The original posed occupant and committed car mesh share the nearest-contact
+query, so opaque panels, glass and body parts retain their separate behavior.
+Only the actual local driver can apply chassis damage.
 
-Both owned stock profiles passed actual driver-health publication: 0.3.7
-protected a friendly vehicle and observed 1000→975 for an enemy shot; 0.3.DL
-with vehicle friendly fire enabled observed 1000→975→950. Existing foot damage,
-armour, outgoing reports and death assertions remained passing.
+Both owned stock 0.3.7 and 0.3.DL passed the existing hull/team/foot regressions,
+seated-player injury, explicit passenger-root publication and outgoing player
+classification. Those host fixtures do not establish original mesh rendering.
+The 876 lifecycle checks and optimized iOS SDK 557 also passed.
 
-Optimized SDK 556 passed using the existing Metal component. On iPhone 12 Pro,
-normal menus joined with cached original resources and rendered original
-Infernus 411 and skin 7. A friendly hull shot kept 1000 health; two identical enemy
-shots produced 975 then 950 on the independent stock-server observation. Player
-health stayed 100 with no taking/death callbacks. Normal touch exited at the
-driver-left side and synchronized on foot. The exact save and server preferences
-were restored, 559 other recorded entries/four preference domains were preserved,
-and all test services stopped. The attacker was a headless native witness.
+On iPhone 12 Pro, normal menus rendered original Infernus 411 and skin 7.
+For both driver and right-front passenger, a friendly exposed-head shot and an
+enemy shot behind the original door left 100 player/1000 vehicle health. An
+enemy exposed-head shot produced exactly one 8.25/body-9 taking callback per
+role and 91 synchronized player health, without damaging the vehicle or the
+separate driver. Passenger position exactly matched the original seat transform.
+Normal touch exited driver-left and passenger-right. The exact save/preferences
+were restored, 559 other recorded entries were preserved and test services stopped.
+The firing and driving peers were headless native clients, not rendered PC clients.
 
-This verifies the ordinary driver hull path, not seated-player injury,
-passengers, unoccupied syncers, every vehicle/weapon, physical cover/tyre cases
-or original retail timing. Those remain open alongside shotgun and non-lag
-compensated replay. Checkpoint 555 passed both complete CI jobs.
+Build 556's original hull acceptance remains preserved: a friendly shot kept
+1000 vehicle health, then two enemy shots produced 975/950 while the driver
+stayed at 100. Source 556 passed both complete CI jobs; 557 CI is separate.
+
+Remaining: shifted/rotated rear-van seats, bikes/boats/aircraft and transition
+roots, moving-pose reconciliation, unoccupied syncers, shotgun/non-lag replay,
+general intervening-entity retargeting, complete critical-hit/stat policies and
+retail comparison. One car/skin, stationary front seats and a pistol do not
+establish full occupied-vehicle or original-game parity.
 
 ### Legacy teams and combat policy: partial parity
 
@@ -47,7 +53,7 @@ native protocol witness. Optimized SDK 555 passed; the existing identity,
 resources, exact isolated save and preferences were preserved.
 
 This verifies the ordinary single-bullet foot policy, not every combat mode.
-The stealth-knife exception, occupied-vehicle damage policy, non-lag-compensated
+The stealth-knife exception, broader occupied-vehicle coverage, non-lag-compensated
 replay and direct retail comparisons remain unfinished.
 [Original team rules](https://open.mp/docs/scripting/functions/SetPlayerTeam)
 [InitGame and player wire definitions](https://github.com/openmultiplayer/open.mp/blob/2b4a69dd606dc2f93e98b0f1ffe8801cc01633f5/Shared/NetCode/core.hpp)

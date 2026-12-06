@@ -2,14 +2,15 @@
 import Foundation
 import simd
 
-/// A local occupied car is absent from the remote admission ledger. Keep its
-/// actual committed rider and original draw geometry under the physical body
-/// lifetime, including when a first-person camera hides the rider.
+/// Keep the locally owned pedestrian's committed seat and original car draw
+/// geometry under the physical body lifetime, even in a remote driver's car.
+/// This target snapshot grants no chassis mutation authority to a passenger.
 final class NativeOwnedVehicleShotScene {
     typealias Matrix=simd_double4x4
     struct Owner:Equatable {
         let source:String,vehicle:String,body:UInt64,model:Int,skin:Int
         let actor:ObjectIdentifier,car:ObjectIdentifier
+        var seat:Int=0
     }
     struct Vehicle {
         let mesh:NativeLocalShotMesh?

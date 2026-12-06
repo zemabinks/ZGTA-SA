@@ -24,6 +24,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
     var onEvent:(([String:Any])->Void)?
     var onRequestedVehicleExit: ((@escaping () -> Void) -> Bool)?
     var supportedObjectRoot: ((UInt16) -> SIMD3<Float>?)?
+    var remoteDriverRoot:((UInt16)->SIMD3<Float>?)?
     private var desired=false,active=true
     private var retryAt:Double?,failures=0
     private var trailerLinks: [NativeCouplingLink]?
@@ -426,17 +427,16 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
         switch kind {
         case 1:
             guard owner != client.localID, let player = client.players[owner], !player.serverReportedDeath else { return bullet }
+            let root:SIMD3<Float>
             switch player.occupancy {
-            case .onFoot:
-                bullet.hitType = .player
-                bullet.hitID = owner
-                bullet.offset = hit - player.position
-                return bullet
-            case .driving(let id), .seated(let id, _):
-                vehicleID = id
-            case .awaitingPosition:
-                return bullet
+            case .onFoot,.seated:root=player.position
+            case .driving:
+                guard let actual=remoteDriverRoot?(owner),actual.x.isFinite,actual.y.isFinite,actual.z.isFinite else{return bullet}
+                root=actual
+            case .awaitingPosition:return bullet
             }
+            bullet.hitType = .player;bullet.hitID=owner;bullet.offset=hit-root
+            return bullet
         case 2:
             guard case .driving(let id) = client.players[owner]?.occupancy else { return bullet }
             vehicleID = id
@@ -534,9 +534,15 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
             let special=UInt8(max(0,min(3,number("specialKeys"))))
             if let riding = message["riding"] as? String {
                 guard let id = UInt16(riding), let seat = message["seat"] as? Int else { return false }
+                let root:SIMD3<Float>
+                if message["sampPedRoot"] != nil {
+                    guard let values=message["sampPedRoot"]as?[NSNumber],values.count==3,
+                          values.allSatisfy({$0.floatValue.isFinite}) else{return false}
+                    root=SIMD3(values[0].floatValue,values[1].floatValue,values[2].floatValue)
+                }else{root=NativeSAMPPedCoordinates.root(position)}
                 let health = byte("health")
                 let sent = client.sendPassenger(vehicleID: id, seat: seat,
-                                                position: NativeSAMPPedCoordinates.root(position),
+                                                position:root,
                                                 health: health, armour: byte("armour"),weapon:Int(byte("weapon")),
                                                 driveBy:message["driveby"]as?Bool ?? false,cuffed:message["cuffed"]as?Bool ?? false,
                                                 keys:keys,lr:lr,ud:ud,specialKeys:special)

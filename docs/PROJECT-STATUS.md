@@ -1,18 +1,22 @@
-## 6 December 2026 — original driven-car damage checkpoint 556
+## 6 December 2026 — original seated-player combat checkpoint 557
 
-Incoming legacy hull shots now resolve original vehicle geometry and world
-cover before changing the local driver's chassis health. Both owned stock
-profiles passed vehicle/team policy and health publication alongside the existing
-foot-combat regressions. On iPhone 12 Pro, original Infernus 411 stayed 1000 health
-for a friendly shot, then reached 975/950 after two enemy shots. Player health
-stayed 100; normal touch exited at the driver-left side and synchronized on foot.
-The headless native witness and server independently observed the health values.
-The original installation, exact isolated save and preferences were preserved.
-Optimized SDK 556 and checkpoint 555's full CI passed.
+Drivers and passengers retain player hit identities, and ordinary-car passenger
+sync now uses the original seat transform. Original posed occupants and vehicle
+meshes determine whether a forwarded shot reaches a person or is blocked.
+Only the driver can mutate chassis health.
 
-Seated-player injury, passenger and unoccupied-vehicle ownership, other weapon
-paths and direct retail comparisons remain unfinished. This is scoped gameplay
-acceptance, not full San Andreas parity.
+Both actual owned stock profiles passed the seated/hull/team/foot assertions;
+876 lifecycle checks and optimized SDK 557 passed. On iPhone 12 Pro, original
+Infernus 411 and skin 7 verified friendly and opaque-door protection, one
+exposed-head injury per front seat, exact passenger position and touch exits
+on the proper sides. The separate driver and chassis stayed undamaged. Exact
+save/preferences and 559 other recorded entries were preserved; test services
+stopped. The peers were headless native clients. Source 556's full CI passed;
+557 CI is separate. Its earlier original hull-health acceptance remains intact.
+
+Other vehicles/seats and transitions, moving reconciliation, unoccupied syncers,
+other weapon paths and direct retail comparisons remain unfinished. This is
+scoped gameplay acceptance, not full San Andreas parity.
 
 ## 6 December 2026 — native combat checkpoint 555
 
