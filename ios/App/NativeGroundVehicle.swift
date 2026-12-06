@@ -338,6 +338,9 @@ final class NativeGroundVehicle {
     /// Original Rapier Y-up surface-query boundary, separated base/wave parts.
     var waterLevel: ((SIMD3<Double>) -> Double?)?
     var waterWave: ((SIMD3<Double>) -> NativeVehicleBuoyancy.Wave)?
+    var flightEnvironment=NativeFlightDynamics.Environment() {
+        didSet { others.aircraftWind=flightEnvironment.wind }
+    }
     /// The owned bicycle shares the player's existing50Hz stamina budget.
     /// Nil callbacks retain the standalone/unattended solver's original defaults.
     var staminaLeft:(()->Double)?
@@ -970,6 +973,7 @@ final class NativeGroundVehicle {
             }
             let result: NativeVehicleDynamics.Output
             var controls = input
+            dynamics?.flight?.environment=flightEnvironment
             if let work=couplingDefinitions[model]?.working {
                 let alive=damageController.map{!$0.state.wrecked && $0.state.health>0} ?? true
                 workingState.update(delta:fixed,pad:alive && input.engineRunning ? workingControl:0,towed:workingTowed,configuration:work)

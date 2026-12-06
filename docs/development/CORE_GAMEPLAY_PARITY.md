@@ -1,5 +1,44 @@
 ## Standalone acceptance and retail comparison
 
+### Original wind and aircraft input: partial parity
+
+Build 550 reads the gust and direction tables from the owner's checksum-verified
+PC executable during ISO conversion. Existing installations can select
+**Game → Game Files → Update Original Weather** and choose the original ISO in
+Files. The native installer extracts only the required executable and writes a
+bounded, verified derived sidecar; the original world packs remain unchanged.
+Missing, partial or mismatched tables cannot become an invented weather profile.
+
+The standalone weather manager now receives installed data. Its clock and wind
+continue through calm conditions and below the visual particle update rate;
+entering calm weather clears the previous wind. Aircraft use the PC-reference
+air-relative wind, axis conversion and explicit mission-ownership policy.
+Helicopter recovery uses the wind-tilted up vector independently of that velocity
+exemption. Original tables and the executable remain private.
+
+Native aircraft pitch now translates the UI's up-positive axis to the original
+pull-back-positive convention. The owner's original flight-school text provides
+the direction reference. Car/bike lean, camera input and SA-MP analog values keep
+their existing conventions. Planes retain the documented `0.2 × ticks` control
+recurrence; helicopters use direct cyclic input. The latter follows a
+[supplementary disassembly analysis](https://github.com/sonochiwa/sa-high-fps-fixes/blob/7c3d8652e8275a8dd0782b56a4108d7c40e82b1c/docs/vehicle-control-reverse.md),
+with moderate confidence: the protected owner executable does not provide an
+independently verified instruction trace. Hydra retains plane-class filtering
+while hovering. This does not establish stock input timing or physical feel.
+
+Independent host checks cover 5,589 force contexts using all 23 original aircraft
+rows, 364 wind samples, calm/windy transitions, table validation and the literal
+touch/controller/keyboard handoff. Full optimized arm64 SDK550 and its
+same-identity iPhone 12 Pro update passed. Actual Files selection created the
+1,695-byte sidecar; readback matches the original tables. Normal native play
+reported the installed wind profile ready both before and after a cold launch
+with the test ISO renamed unavailable. The observed weather was calm, so this
+does not verify a rendered storm or nonzero aerodynamic wind on hardware.
+Normal touch boarded the original Dodo, and paired HID keyboard input moved and
+banked it into an airport fence. No successful takeoff or landing is claimed.
+The exact isolated save and ISO filename were restored; resource/preference
+preservation is checked separately from gameplay acceptance.
+
 ### Aircraft aerodynamics: partial PC-reference implementation
 
 Build 549 replaces several archived-browser approximations with the pinned
@@ -39,8 +78,7 @@ the other 558 recorded resource/save metadata entries and four preference hashes
 remained unchanged. This establishes normal boarding and taxiing, not takeoff,
 landing, matched retail timing or full flight feel.
 
-Wind remains unapplied pending a verified weather-axis/unit and mission-ownership
-mapping. Caller control smoothing, Skimmer water/low-power variants, stalls,
+Build550 adds the wind and control changes documented above. Skimmer water/low-power variants, stalls,
 engine-off autorotation, original-PC runtime feel and aircraft crossplay remain
 incomplete or unverified. These equations do not establish 1:1 aircraft parity.
 

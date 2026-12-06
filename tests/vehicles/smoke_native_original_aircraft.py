@@ -38,7 +38,8 @@ def oracle(case):
     p = case['parameters']
     move, turn = case['move'][:], case['turn'][:]
     right, forward, up = case['right'], case['forward'], case['up']
-    air = move[:]
+    wind = [case['windGTA'][0], case['windGTA'][2], -case['windGTA'][1]]
+    air = move[:] if case['missionVehicle'] else add(move, mul(wind, -p['windMult']))
     step, gas = case['step'], case['throttle']
     rc = case['model'] in (464, 465, 501)
     above = ceiling(case['altitude'], rc)
@@ -53,9 +54,11 @@ def oracle(case):
         axial = dot(air, up)
         power = gas*p['thrust']+.45-(axial*2 if axial > 0 else axial)*p['thrustFallOff']
         move = add(move, mul(up, power*.008*step*(10/(above+10) if above > 0 else 1)))
+        recovery = add([0, 1, 0], mul(wind, p['windMult']))
+        recovery = mul(recovery, 1/length(recovery))
         for axis in (right, forward):
-            tilt = dot(axis, [0, 1, 0])
-            correction = max(-p['formLift'], min(p['formLift'], tilt)) if up[1] > 0 else (-p['formLift'] if tilt < 0 else p['formLift'])
+            tilt = dot(axis, recovery)
+            correction = max(-p['formLift'], min(p['formLift'], tilt)) if up[1] > 0 else (-p['formLift'] if axis[1] < 0 else p['formLift'])
             torque(up, -correction*p['attackLift']*step, axis)
         side = -dot(air, right)
         move = add(move, mul(right, p['sideSlip']*side*abs(side)*step))
@@ -144,24 +147,37 @@ def main():
         for height in [50., 500., 800., 825., 850., 949., 950., 1499., 1500.]:
             for step in [.5, 1., 5/3]:
                 for sample in range(3):
-                    bank = sample*.4
+                    bank = [0, .4, 2.2][sample]
                     case = dict(name=f'{name}/{height}/{step}/{sample}', parameters=parameters, model=model, kind=kind,
                         step=step, throttle=[-1., 0., 1.][sample], wheels=4 if sample == 0 else 0,
                         altitude=height, gearUp=sample == 2, middle=[.15, -.2, .1],
                         right=[math.cos(bank), math.sin(bank), 0], up=[-math.sin(bank), math.cos(bank), 0],
                         forward=[0, 0, -1], move=[[.03, -.3, -.5], [-.1, .4, -.5], [.1, -.4, -.8]][sample], turn=[.01, -.02, .015])
-                    case['expected'] = oracle(case)
                     cases.append(case)
+    base_cases=cases
+    cases=[]
+    for base in base_cases:
+        for wind, mission in [([0.,0.,0.],False),([.4,-.3,.1],False),([.4,-.3,.1],True)]:
+            case=dict(base,windGTA=wind,missionVehicle=mission,name=base['name']+f'/wind{wind}/mission{mission}')
+            case['expected']=oracle(case)
+            cases.append(case)
     output = ROOT/'local-only/research/original-aircraft'
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output, prefix='checks-') as name:
         work = Path(name)
         data = work/'cases.json'; data.write_text(json.dumps(cases))
-        sources = [ROOT/'ios/App'/f'{n}.swift' for n in NAMES]+[Path(__file__).with_suffix('.swift')]
+        renderer=ROOT/'ios/App/NativeWorldRenderer.swift'
+        sources = [ROOT/'ios/App'/f'{n}.swift' for n in NAMES]+[Path(__file__).with_suffix('.swift'),renderer]
         before = {p: p.read_bytes() for p in sources}
         frozen = []
         for p, contents in before.items():
+            if p==renderer:continue
             copy = work/p.name; copy.write_bytes(contents); frozen.append(str(copy))
+        assignments=[line.strip() for line in before[renderer].decode().splitlines() if line.strip().startswith('input.pitch = ')]
+        assert len(assignments)==1, 'Expected exactly one native vehicle pitch assignment.'
+        carrier=work/'RendererAircraftInput.swift'
+        carrier.write_text('import Foundation\nenum RendererAircraftInput {static func value(vehicleKind:String,lookVertical:Float)->NativeVehicleDynamics.Input {var input=NativeVehicleDynamics.Input();let turn:Float=0\n'+assignments[0]+'\nreturn input}}\n')
+        frozen.append(str(carrier))
         compiled = subprocess.run(['xcrun', 'swiftc', '-parse-as-library', '-j', '1', '-num-threads', '1',
             '-module-cache-path', str(output/'modules'), *frozen, '-o', str(work/'check')], capture_output=True, text=True)
         (output/'compile.log').write_text(compiled.stdout+compiled.stderr)
@@ -175,7 +191,9 @@ def main():
             ownerFiles={str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in [args.handling, args.ide]} if args.handling else {},
             output=checked.stdout+checked.stderr,
             limitations=['Independent equation oracle using a pinned supplementary reconstruction; not retail runtime acceptance.',
-                        'Zero steering cases; wind, caller smoothing, Skimmer water/low-power variants and physical-device flight comparison remain separate.'])
+                        'Wind-force contexts use zero steering; separate direction/subtype filter cases do not establish matched stock caller timing. Skimmer water/low-power variants and retail flight comparison remain separate.',
+                        'Wind vectors are authored boundary cases; original gust/weather sampling has a separate owner-data gate.',
+                        'Direction cases compile the literal renderer pitch assignment with real flight forces; they do not establish physical input feel or retail caller timing.'])
         target = output/('owner-report.json' if args.handling else 'authored-report.json')
         target.write_text(json.dumps(report, indent=2)+'\n')
         print(checked.stdout+checked.stderr, end=''); checked.check_returncode(); assert held

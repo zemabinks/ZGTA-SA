@@ -30,6 +30,7 @@ final class NativeUnattendedVehicle {
     var centre:V {bike?.centre ?? car!.centre}
     var rotor:Double {car?.flight?.turning ?? 0}
     var gearUp:Bool {car?.flight?.gearUp ?? false}
+    var flightEnvironment=NativeFlightDynamics.Environment()
     init?(world:SwiftRapierWorld,definition:NativeGroundVehicle.Definition,pose:Pose,
           linear:V?=nil,angular:V?=nil,health:Double,damage:String,fallen:Bool=false,rotor:Double=0,gearUp:Bool=false,
           waterLevel:@escaping(V)->Double?={_ in nil},waterWave:@escaping(V)->NativeVehicleBuoyancy.Wave={_ in .init(height:0,normal:V(0,1,0))}) {
@@ -99,6 +100,7 @@ final class NativeUnattendedVehicle {
 
     func beforeStep(delta:Double,wetness:Double=0,held:Bool=false,roadDriver:RoadDriver?=nil) {
         guard let current=state else{return}
+        car?.flight?.environment=flightEnvironment
         car?.setTyres(damage.wheels);bike?.setTyres(damage.wheels)
         speedWas=V(current.linearVelocity)
         var input=Self.controls(velocity:speedWas!,wetness:wetness,held:held,fallen:fallen)

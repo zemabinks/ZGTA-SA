@@ -275,19 +275,19 @@ if expectedHistorical {
         expect(r.vehicleInput.engineRunning,"An independent destination inherited legacy engine authority")
         h.stick.value=CGPoint(x:0.6,y:-0.4);h.nozzleUpPressed=true;h.heldKeys=[key(.w)]
         _=h.poll()
-        expect(near(r.vehicleInput.steer,0.6) && near(r.vehicleInput.pitch,0.4),"idle pad stole touch steering/pitch")
+        expect(near(r.vehicleInput.steer,0.6) && near(r.vehicleInput.pitch,-0.4),"idle pad stole touch steering or aircraft nose-down input")
         expect(r.vehicleInput.jets==1,"idle D-pad stole touch nozzle")
         expect(r.airborneAxes == .zero,"touch axes were attributed to a connected pad")
         let touchCar=NativeVehicleDynamics.carResponse(r.vehicleInput)
         expect(touchCar.steering<0 && touchCar.air == .zero,"a connected pad changed the physical wheel/air response to touch")
         p.leftThumbstick.xAxis.value = -0.7;_=h.poll()
-        expect(near(r.vehicleInput.steer,-0.7) && near(r.vehicleInput.pitch,0.4),"pad steering stole independent touch pitch")
+        expect(near(r.vehicleInput.steer,-0.7) && near(r.vehicleInput.pitch,-0.4),"pad steering stole independent touch aircraft pitch")
         expect(r.vehicleInput.throttle==1,"steering stick stole keyboard throttle")
         expect(near(r.airborneAxes.x,-0.7) && r.airborneAxes.y==0,"touch pitch leaked into pad-only airborne controls")
         let steerCar=NativeVehicleDynamics.carResponse(r.vehicleInput)
         expect(steerCar.steering>0 && steerCar.air.x != 0 && steerCar.air.y == 0,"mixed pad steering applied an airborne pitch impulse")
         p.leftThumbstick.xAxis.value=0;p.leftThumbstick.yAxis.value=0.8;p.dpad.down.isPressed=true;_=h.poll()
-        expect(near(r.vehicleInput.steer,0.6) && near(r.vehicleInput.pitch,0.8),"pad pitch stole independent touch steering")
+        expect(near(r.vehicleInput.steer,0.6) && near(r.vehicleInput.pitch,-0.8),"pad aircraft pitch stole independent touch steering")
         expect(r.airborneAxes.x==0 && near(r.airborneAxes.y,0.8),"touch steering leaked into pad-only airborne controls")
         let pitchCar=NativeVehicleDynamics.carResponse(r.vehicleInput)
         expect(near(pitchCar.steering,touchCar.steering) && pitchCar.air.x == 0 && pitchCar.air.y != 0,"mixed pad pitch changed touch wheel steering or applied airborne roll")
@@ -299,7 +299,7 @@ if expectedHistorical {
         expect(r.vehicleInput.yaw == 1 && r.vehicleInput.throttle == 1,"active shoulder or trigger priority changed")
         p.neutral();h.heldKeys=[];h.context.mode = .vehicle("car");r.vehicleKind="car";h.context.nozzle=false
         p.leftThumbstick.xAxis.value=0.03;p.leftThumbstick.yAxis.value=0.5;p.leftTrigger.isPressed=true;_=h.poll()
-        expect(near(r.vehicleInput.steer,0.03) && near(r.vehicleInput.lean,0.5) && r.vehicleInput.throttle == -1,"pure pad diagonal or trigger changed")
+        expect(near(r.vehicleInput.steer,0.03) && near(r.vehicleInput.lean,0.5) && near(r.vehicleInput.pitch,0.5) && r.vehicleInput.throttle == -1,"pure pad car lean/pitch or trigger changed")
         expect(near(r.airborneAxes.x,0.03) && near(r.airborneAxes.y,0.5),"pure pad lost its airborne controls")
         let pure=NativeVehicleDynamics.carResponse(r.vehicleInput)
         expect(pure.air.x != 0 && pure.air.y != 0,"pure pad lost airborne car torque")
@@ -309,7 +309,16 @@ if expectedHistorical {
         h.context.mode = .vehicle("helicopter");r.vehicleKind="helicopter";h.heldKeys=[key(.w)];p.leftThumbstick.xAxis.value=0.75;_=h.poll()
         expect(r.vehicleInput.throttle==1 && near(r.vehicleInput.roll,0.75),"helicopter keyboard lift was overwritten by cyclic")
         GCController.attached=[];h.resetControls();h.stick.value=CGPoint(x:-0.4,y:0.2);h.gasPressed=true;_=h.poll()
-        expect(r.vehicleInput.throttle==1 && near(r.vehicleInput.pitch,-0.2) && near(r.vehicleInput.roll,-0.4) && r.airborneAxes == .zero,"touch controls failed after disconnect")
+        expect(r.vehicleInput.throttle==1 && near(r.vehicleInput.pitch,0.2) && near(r.vehicleInput.roll,-0.4) && r.airborneAxes == .zero,"touch aircraft controls failed after disconnect")
+        h.stick.reset(); h.gasPressed=false
+        for kind in ["plane","helicopter"] {
+            h.context.mode = .vehicle(kind); r.vehicleKind=kind
+            for (arrow, originalPitch) in [(NativeGameBindings.Key.up,-1.0),(.down,1.0)] {
+                h.heldKeys=[key(arrow)]; _=h.poll()
+                expect(near(r.vehicleInput.pitch,originalPitch),"Keyboard aircraft direction disagrees with original flight-school controls")
+                expect(h.sampledKeys.upDown == Int16(originalPitch*128),"Native aircraft correction changed the original legacy analog axis")
+            }
+        }
         if !failures.isEmpty {
             FileHandle.standardError.write(Data((failures.joined(separator:"\n")+"\n").utf8))
             exit(1)

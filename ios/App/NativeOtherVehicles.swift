@@ -121,6 +121,7 @@ final class NativeOtherVehicles {
     var waterLevel:((V)->Double?)?
     var waterWave:((V)->NativeVehicleBuoyancy.Wave)?
     var wetness=0.0
+    var aircraftWind=V.zero
     var random:()->Double={Double.random(in:0..<1)}
     private var now=0.0
     init(world:SwiftRapierWorld){self.world=world}
@@ -395,6 +396,7 @@ final class NativeOtherVehicles {
             applyWorkingCollisionPose(entry)
             if let rig=entry.rig {
                 entry.reference=entry.pose
+                rig.flightEnvironment = .init(wind:aircraftWind,missionVehicle:!entry.source.offlineDamage)
                 rig.beforeStep(delta:delta,wetness:wetness,held:entry.hauled,roadDriver:entry.roadDriver)
                 if let press=entry.press{rig.shove(direction:press.direction,point:press.point,speed:press.speed)}
             }else if let body=entry.body {

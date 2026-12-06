@@ -49,6 +49,8 @@ final class NativeWeatherParticles {
     private var rain: Double = 0, sand: Double = 0, wind: Double = 0, fog: Double = 0
     private var fogIn: Double = 0, hazeAlpha: Double = 0
     private var way = SIMD3<Double>.zero
+    /// Committed PC wind, GTA Z-up, without advancing the visual/audio clock.
+    private(set) var originalWindDirection=SIMD3<Double>.zero
     private var bursting = false, flash = false
     private var burstStart: Double = 0, flashSince: Double = 0, thunderAt: Double = 0
     private var durationTicks = 0, bursts = 0, claps = 0, streakCount = 0
@@ -85,6 +87,42 @@ final class NativeWeatherParticles {
               (value.wind+value.gusts+value.directions).allSatisfy(\.isFinite) else { throw Error.invalidTable }
         table = value
     }
+    /// Old installations can retain their verified base while a targeted ISO
+    /// update adds these owner-derived tables. No synthesized gusts are used.
+    @discardableResult
+    func useOriginalWind(wind:[Double],gusts:[Double]?,directions:[Double]?)->Bool {
+        request?.cancel();request=nil
+        guard wind.count==23,let gusts,let directions,gusts.count==16,directions.count==16,
+              (wind+gusts+directions).allSatisfy(\.isFinite) else {
+            table=nil;self.wind=0;way = .zero;originalWindDirection = .zero
+            return false
+        }
+        table=Document(wind:wind,gusts:gusts,directions:directions)
+        return true
+    }
+    /// CWeather's two gust bands and direction interpolation. Output is GTA
+    /// Z-up; particle and vehicle owners convert it once at their boundary.
+    static func sampleOriginalWind(milliseconds:Double,strength:Double,gusts:[Double],directions:[Double])->SIMD3<Double> {
+        guard milliseconds.isFinite,milliseconds>=0,strength.isFinite,gusts.count==16,directions.count==16 else{return .zero}
+        let ms=milliseconds,wind=min(strength,1)
+        func gust(_ index:Double,_ blend:Double)->Double {
+            let i=Int(index.truncatingRemainder(dividingBy:16)),next=(i+1)%16
+            return gusts[i]+(gusts[next]-gusts[i])*blend
+        }
+        let bin=floor(ms/1024),ease=0.5-0.5*cos(ms.truncatingRemainder(dividingBy:1024)/1024*Double.pi)
+        var x=gust(bin,ease)*wind*0.4+0.7*wind
+        var y=gust(bin+3,ease)*wind*0.4+0.7*wind
+        var z=gust(bin+6,ease)*wind*0.2
+        let extra=(wind-0.5)*0.4
+        if extra>0 {
+            let bin=floor(ms/256),share=ms.truncatingRemainder(dividingBy:256)/256
+            x += gust(bin,share)*extra;y += gust(bin+3,share)*extra;z += gust(bin+6,share)*extra
+        }
+        let turnBin=Int(floor(ms/2048).truncatingRemainder(dividingBy:16))
+        let turnShare=0.5-0.5*cos(ms.truncatingRemainder(dividingBy:2048)/2048*Double.pi)
+        let direction=directions[turnBin]+(directions[(turnBin+1)%16]-directions[turnBin])*turnShare
+        return SIMD3(x,y,z)*direction
+    }
     /// Ground returns an absolute native z, queried from camera.z+40 down 80 m.
     /// Missing geometry returns nil and suppresses that sample's splash sprites.
     func update(delta: Float,camera: SIMD3<Float>,forward: SIMD3<Float>,cameraRight: SIMD3<Float>,cameraUp: SIMD3<Float>,
@@ -97,18 +135,23 @@ final class NativeWeatherParticles {
         let from = change >= 1 ? weatherTo : weatherFrom
         let fromWind = table.wind.indices.contains(from) ? table.wind[from] : 0
         let toWind = table.wind.indices.contains(weatherTo) ? table.wind[weatherTo] : 0
+        let dt=max(0,Double(delta))
+        clock += dt
+        wind=fromWind+(toWind-fromWind)*change
+        originalWindDirection=Self.sampleOriginalWind(milliseconds:1000*clock,strength:wind,gusts:table.gusts,directions:table.directions)
+        way=SIMD3(originalWindDirection.x,originalWindDirection.z,-originalWindDirection.y)
         let quiet = fromWind == 0 && toWind == 0 && ![8,16,9].contains(from) && ![8,16,9].contains(weatherTo)
         let activeSprites = splash.contains { clock-Double($0.born) < Double($0.lifespan) } || haze.contains { clock-Double($0.born) < Double($0.lifespan) }
         let resting = quiet && rain == 0 && sand == 0 && fogIn == 0 && hazeAlpha == 0 && streakCount == 0 && thunderAt == 0 && !activeSprites
         if !resting || audio?.active == true {
-            let dt = max(0,Double(delta)),step = 1/30.0
-            clock += dt; accumulator = min(accumulator+dt,3*step)
+            let step = 1/30.0
+            accumulator = min(accumulator+dt,3*step)
             while accumulator >= step {
                 accumulator -= step
                 tick(camera: camera,forward: forward,from: from,to: weatherTo,blend: change,
                      skyTop: skyTop,outdoors: outdoors && camera.z < 900,textured: textured,ground: ground,random: random)
             }
-        } else { bursting = false; flash = false }
+        } else { accumulator=0;bursting = false; flash = false }
         let quads = particles(camera: camera,right: cameraRight,up: cameraUp)
         return Snapshot(lines: lines,quads: quads,clock: Float(clock),rain: Float(rain),sand: Float(sand),wind: Float(wind),
             windVector: Self.native(way),fog: Float(fog),fogIn: Float(fogIn),hazeAlpha: Float(hazeAlpha),
@@ -118,32 +161,13 @@ final class NativeWeatherParticles {
     private func tick(camera: SIMD3<Float>,forward: SIMD3<Float>,from: Int,to: Int,blend: Double,
                       skyTop: SIMD3<Float>,outdoors: Bool,textured: Bool,
                       ground: ((Float,Float,Float,Float) -> Float?)?,random: () -> Double) {
-        guard let table else { return }
+        guard table != nil else { return }
         func between(_ lo: Double,_ hi: Double) -> Double { lo+random()*(hi-lo) }
         func weather(_ values: [Int]) -> Double { (values.contains(from) ? 1-blend : 0)+(values.contains(to) ? blend : 0) }
         let ms = 1000*clock,level = floor(ms/8192).truncatingRemainder(dividingBy: 4)*0.1+0.7
         rain = Self.approach(rain,level*weather([8,16]),1/30.0*50*0.005)
         sand = Self.approach(sand,level*weather([19]),1/30.0*50*0.005)
         fog = weather([9])
-        let a = table.wind.indices.contains(from) ? table.wind[from] : 0,b = table.wind.indices.contains(to) ? table.wind[to] : 0
-        wind = a+(b-a)*blend
-        func gust(_ index: Double,_ blend: Double) -> Double {
-            let i = Int(index.truncatingRemainder(dividingBy: 16)),next = (i+1)%16
-            return table.gusts[i]+(table.gusts[next]-table.gusts[i])*blend
-        }
-        let strength = min(wind,1),bin = floor(ms/1024),ease = 0.5-0.5*cos(ms.truncatingRemainder(dividingBy: 1024)/1024*Double.pi)
-        var x = gust(bin,ease)*strength*0.4+0.7*strength
-        var z = gust(bin+3,ease)*strength*0.4+0.7*strength
-        var y = gust(bin+6,ease)*strength*0.2
-        let extra = (strength-0.5)*0.4
-        if extra > 0 {
-            let bin = floor(ms/256),share = ms.truncatingRemainder(dividingBy: 256)/256
-            x += gust(bin,share)*extra; z += gust(bin+3,share)*extra; y += gust(bin+6,share)*extra
-        }
-        let turnBin = Int(floor(ms/2048).truncatingRemainder(dividingBy: 16))
-        let turnShare = 0.5-0.5*cos(ms.truncatingRemainder(dividingBy: 2048)/2048*Double.pi)
-        let direction = table.directions[turnBin]+(table.directions[(turnBin+1)%16]-table.directions[turnBin])*turnShare
-        way = SIMD3(x*direction,y*direction,-z*direction)
         let eye = SIMD3<Double>(Double(camera.x),Double(camera.z),-Double(camera.y))
         let aim = SIMD3<Double>(Double(forward.x),Double(forward.z),-Double(forward.y))
         if outdoors && [8,16].contains(from) && [8,16].contains(to) {

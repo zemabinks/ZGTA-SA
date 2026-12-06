@@ -715,6 +715,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var waterTexture: MTLTexture?
     private(set) var installedWaterEncoded = false
     private(set) var installedWaterWeather = ""
+    var installedOriginalWind:SIMD3<Float> {SIMD3<Float>(weatherParticles.originalWindDirection)}
+    var installedOriginalWindReady:Bool {weatherParticles.isLoaded}
     private(set) var installedLastSwimStroke = ""
     private(set) var installedUnderwaterWeights: (glide: Double, stroke: Double)?
     private var nearWaterMesh: Mesh?
@@ -3027,6 +3029,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         environment = section.environment
         worldWater = section.water
         let weather = section.originalWeather
+        weatherParticles.useOriginalWind(wind:weather?.wind ?? [],gusts:weather?.gusts,directions:weather?.directions)
         regionalWeather.replaceSequences(weather?.sequences ?? [:])
         originalWeatherClock = weather.flatMap { NativeOriginalWeatherClock(tables: $0) }
         waterWaves.useOriginalSurface(section.water?.hasOriginalSurface == true,
@@ -4678,6 +4681,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     func move(forward: Float, sideways: Float, turn: Float, delta: Float,
               running: Bool = false, lookVertical: Float = 0, lift: Float = 0, roadPedals: SIMD2<UInt8>? = nil,
               surfaceSwimStick: Bool = false) {
+        groundVehicle?.flightEnvironment = .originalGTA(weatherParticles.originalWindDirection,missionVehicle:!installedOffline)
         swimController.usesSurfaceStickRelease = usesClassicPlayerMovement && surfaceSwimStick
         if usesInstalledGameplay, let collision = installedSectionCollision {
             let focus = driving ? vehicleWirePosition : camera
@@ -4796,7 +4800,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 input.lean = Double(lookVertical); input.handbrake = vehicleHandbrake || offlineVehicleCapturePending
                 input.controllerAxes = vehicleControllerInput; input.wetness = Double(roadWetness)
                 input.hop = vehicleHop && vehicleKind == "bicycle"
-                input.pitch = Double(lookVertical); input.roll = Double(turn)
+                // UI axes are up-positive; PC aircraft pitch is pull-back-positive.
+                input.pitch = (vehicleKind == "plane" || vehicleKind == "helicopter") ? -Double(lookVertical) : Double(lookVertical); input.roll = Double(turn)
                 input.yaw = Double(sideways); input.nobody = health <= 0
                 input.jets = Double(vehicleJetControl)
                 if vehicleKind == "helicopter" { input.throttle = controlsEnabled ? Double(lift):0 }

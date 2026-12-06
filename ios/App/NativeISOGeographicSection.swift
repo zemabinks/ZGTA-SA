@@ -1663,7 +1663,7 @@ enum NativeISOGeographicSection {
                         to: stage.appendingPathComponent(convertedBaseName), limit: assemblyPlanLimit)
                 }
             }
-            if completeExterior, primary.timecycleData != nil, primary.originalWeather == nil {
+            if completeExterior, primary.timecycleData != nil, primary.originalWeather?.hasWindDirection != true {
                 do {
                     primary.originalWeather = try readOriginalWeather(from: iso, stage: sourceScratch, cancellation: cancellation)
                 } catch {
@@ -2298,6 +2298,63 @@ enum NativeISOGeographicSection {
             let data = try Data(contentsOf: scratch.appendingPathComponent(entry.path), options: .mappedIfSafe)
             return NativeOriginalWeatherTables.read(retailExecutable: data)
         }
+    }
+
+    private static let weatherUpdateName="original-weather-wind-v1.json"
+    private static func installedWeatherBase(in root:URL)throws->NativeOriginalWeatherTables? {
+        struct Header:Decodable {let schema:Int;let originalWeather:NativeOriginalWeatherTables?}
+        let file=try openCell(root.appendingPathComponent(Section.receiptName))
+        defer {try? file.close()}
+        let stamp=try NativeRawResourceFileStamp.read(file.fileDescriptor)
+        let header=try JSONDecoder().decode(Header.self,from:primaryIndex(file,length:stamp.size))
+        guard header.schema==4,let weather=header.originalWeather,weather.isValid else{return nil}
+        return weather
+    }
+
+    /// A bounded derived sidecar leaves the installed world and original ISO
+    /// untouched. All numbers must match the supported owner's data profiles.
+    static func updatedWeather(for base:NativeOriginalWeatherTables?,in root:URL)->NativeOriginalWeatherTables? {
+        guard let base,base.isValid else{return nil}
+        if base.hasWindDirection {return base}
+        do {
+            let file=try openCell(root.appendingPathComponent(weatherUpdateName))
+            defer {try? file.close()}
+            let stamp=try NativeRawResourceFileStamp.read(file.fileDescriptor)
+            guard (1...16*1024).contains(stamp.size) else{return nil}
+            let payload=try Section.exact(Int(stamp.size),from:file)
+            let updated=try JSONDecoder().decode(NativeOriginalWeatherTables.self,from:payload)
+            guard updated.isValid,updated.hasWindDirection,updated.sharesBase(with:base) else{return nil}
+            return updated
+        } catch {return nil}
+    }
+
+    static func hasOlderInstalledWeather(in root:URL)->Bool {
+        guard let base=try? installedWeatherBase(in:root) else{return false}
+        return updatedWeather(for:base,in:root)==nil
+    }
+
+    static func updateInstalledWeather(from iso:URL,base:NativeOriginalWeatherTables,in root:URL,
+                                      cancellation:NativeISOExtraction.Cancellation,progress:(String)->Void)throws->NativeOriginalWeatherTables {
+        if let current=updatedWeather(for:base,in:root) {return current}
+        let work=root.appendingPathComponent("staging/weather-update-"+UUID().uuidString,isDirectory:true)
+        try FileManager.default.createDirectory(at:work,withIntermediateDirectories:true)
+        defer {try? FileManager.default.removeItem(at:work)}
+        progress("Reading the original weather data from your disc…")
+        guard let updated=try readOriginalWeather(from:iso,stage:work,cancellation:cancellation),
+              updated.isValid,updated.hasWindDirection,updated.sharesBase(with:base) else {
+            throw fail("The selected original disc does not contain matching weather data.")
+        }
+        try check(cancellation)
+        let payload=try JSONEncoder().encode(updated)
+        guard payload.count<=16*1024 else{throw fail("Invalid original weather update size.")}
+        let lock=try lockedDirectory(root,wait:true)
+        defer {Darwin.close(lock)}
+        try check(cancellation)
+        guard let current=try installedWeatherBase(in:root),current.sharesBase(with:base) else {
+            throw fail("The installed world changed. Reopen it before updating weather.")
+        }
+        try payload.write(to:root.appendingPathComponent(weatherUpdateName),options:.atomic)
+        return updated
     }
 
     static func loadOriginalWorldTables(from iso: URL, stage: URL,

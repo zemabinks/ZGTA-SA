@@ -12,6 +12,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private let finishStagedRoomUpdate: Bool
     private let updateEngineSoundsFromDisc: Bool
     private let updateCharactersFromDisc: Bool
+    private let updateWeatherFromDisc: Bool
     private var didOpenDiscPicker = false
     private var waitingForInstalledPlay = false
     private let worldLoading = NativeWorldLoadingView()
@@ -434,13 +435,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
          networkServer: ServerAddress? = nil, networkSession: URLSession = .shared,
          flavor: NativeMultiplayerClient.Flavor = .selfHost, legacy:NativeLegacyWorldConnection?=nil,
          installedWorld: InstalledWorld? = nil, selectDiscOnOpen: Bool = false, updateCharactersFromDisc: Bool = false,
-         updateEngineSoundsFromDisc: Bool = false, finishStagedUpdate: Bool = false,
+         updateEngineSoundsFromDisc: Bool = false, updateWeatherFromDisc: Bool = false, finishStagedUpdate: Bool = false,
          finishStagedRoomUpdate: Bool = false) {
         self.installedWorld = installedWorld
         self.finishStagedUpdate = finishStagedUpdate && installedWorld == .offline
         self.finishStagedRoomUpdate = finishStagedRoomUpdate && installedWorld == .offline
         self.updateEngineSoundsFromDisc = updateEngineSoundsFromDisc && installedWorld == .offline
-        self.selectDiscOnOpen = (selectDiscOnOpen || updateCharactersFromDisc || updateEngineSoundsFromDisc) && installedWorld == .offline
+        self.updateWeatherFromDisc = updateWeatherFromDisc && installedWorld == .offline
+        self.selectDiscOnOpen = (selectDiscOnOpen || updateCharactersFromDisc || updateEngineSoundsFromDisc || updateWeatherFromDisc) && installedWorld == .offline
         self.updateCharactersFromDisc = updateCharactersFromDisc && installedWorld == .offline
         self.server = server
         self.appSettings = settings
@@ -865,7 +867,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let usePersonalResources = installedWorld == .offline
         let updateSounds = updateEngineSoundsFromDisc
         let updateCharacters = updateCharactersFromDisc
-        let installsFullWorld = !updateCharacters && !updateSounds
+        let updateWeather = updateWeatherFromDisc
+        let installsFullWorld = !updateCharacters && !updateSounds && !updateWeather
         let finishingRooms = url == nil && finishStagedRoomUpdate
         let finishingUpdate = url == nil && (finishStagedUpdate || finishingRooms)
         installation = operation
@@ -886,7 +889,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             showInstalledArtwork()
             var identifiedISO: NativeRawResourceStore.IdentifiedISO?
             let result = Result { () throws -> (NativeInstalledWorldSection, NativeInstalledWalkAvatar, String?) in
-                let region: NativeISORegionInstallation.Region
+                var region: NativeISORegionInstallation.Region
                 let actor: NativeISOAvatarInstallation.Avatar
                 var warning: String?
                 let progress: (String) -> Void = { [weak self] text in
@@ -935,6 +938,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     }
                     region = installed
                     actor = try NativeISOAvatarInstallation.restore(receipt)
+                }
+                if let url,updateWeather {
+                    guard let base=region.originalWeather else {throw NativeISOExtraction.Failure.invalid("Install the original world weather before updating it.")}
+                    region.originalWeather=try NativeISOGeographicSection.updateInstalledWeather(from:url,base:base,in:store.root,cancellation:operation,progress:progress)
+                } else {
+                    region.originalWeather=NativeISOGeographicSection.updatedWeather(for:region.originalWeather,in:store.root) ?? region.originalWeather
                 }
                 guard !operation.isCancelled else { throw NativeISOExtraction.Failure.cancelled }
                 typealias Installation = NativeISORegionInstallation
@@ -3825,6 +3834,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 }
                 if !renderer.installedWaterWeather.isEmpty {
                     renderer.view.accessibilityValue? += " originalWeather=\(renderer.installedWaterWeather) lastSwimStroke=\(renderer.installedLastSwimStroke)"
+                    let wind=renderer.installedOriginalWind
+                    renderer.view.accessibilityValue? += String(format:" originalWind=%.6f,%.6f,%.6f windReady=%@",wind.x,wind.y,wind.z,String(renderer.installedOriginalWindReady))
                 }
                 if !renderer.installedHostedNPCDraws.isEmpty {
                     renderer.view.accessibilityValue? += " originalHostedNPCs=\(renderer.installedHostedNPCDraws.sorted().joined(separator: ","))"

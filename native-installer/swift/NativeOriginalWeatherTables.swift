@@ -8,11 +8,14 @@ struct NativeOriginalWeatherTables: Codable, Equatable {
     let wind: [Double]
     let xFactors: [Double]
     let yFactors: [Double]
+    var gusts: [Double]? = nil
+    var directions: [Double]? = nil
 
     static let executablePath = "GTA SA EXECUTABLE/gta_sa.exe"
     static let executableBytes = 14_405_632
     private static let executableDigest = "8c609f108ad737deffbd0d17c702f5974d290c4379de742277b809f80350da1c"
     private static let tableDigest = "7d00160e1a52b61e9de08b10aa51577452abd8c9e6d8df5c7765249916d144cc"
+    private static let windDirectionDigest = "02b432d521b33f592825a537bd0f4ccc1c4ce3773d5b4c617643d11aa2562ab9"
     private static let regions = ["country", "la", "sf", "lv", "desert"]
 
     private static func digest(_ bytes: Data) -> String {
@@ -36,7 +39,8 @@ struct NativeOriginalWeatherTables: Codable, Equatable {
                 }
             }
             let tables = Self(sequences: sequences, wind: floats(at: 0x4d5e50, count: 23),
-                              xFactors: floats(at: 0x4d38c8, count: 8), yFactors: floats(at: 0x4d38e8, count: 8))
+                              xFactors: floats(at: 0x4d38c8, count: 8), yFactors: floats(at: 0x4d38e8, count: 8),
+                              gusts: floats(at: 0x4d6038, count: 16), directions: floats(at: 0x4d5ff8, count: 16))
             return tables.isValid ? tables : nil
         }
     }
@@ -57,6 +61,22 @@ struct NativeOriginalWeatherTables: Codable, Equatable {
             guard original.isFinite, Double(original) == value else { return false }
             withUnsafeBytes(of: original.bitPattern.littleEndian) { canonical.append(contentsOf: $0) }
         }
-        return Self.digest(canonical) == Self.tableDigest
+        return Self.digest(canonical) == Self.tableDigest &&
+            ((gusts == nil && directions == nil) || hasWindDirection)
+    }
+
+    var hasWindDirection: Bool {
+        guard let gusts, let directions, gusts.count == 16, directions.count == 16 else { return false }
+        var canonical=Data()
+        for value in directions+gusts {
+            let original=Float(value)
+            guard original.isFinite,Double(original)==value else{return false}
+            withUnsafeBytes(of:original.bitPattern.littleEndian){canonical.append(contentsOf:$0)}
+        }
+        return Self.digest(canonical)==Self.windDirectionDigest
+    }
+
+    func sharesBase(with other:Self)->Bool {
+        sequences==other.sequences && wind==other.wind && xFactors==other.xFactors && yFactors==other.yFactors
     }
 }

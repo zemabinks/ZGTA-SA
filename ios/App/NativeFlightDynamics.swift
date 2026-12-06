@@ -5,6 +5,28 @@ import simd
 /// use the immutable handling values; rotor/nozzle controls retain their owner.
 final class NativeFlightDynamics {
     typealias V=SIMD3<Double>
+    struct Environment {
+        /// PC wind uses the same normalized per-tick units as body velocity.
+        /// Mission ownership suppresses air-relative velocity, but the PC
+        /// helicopter's wind-tilted recovery axis still uses the shared wind.
+        let wind:V
+        let missionVehicle:Bool
+        init(wind:V = .zero,missionVehicle:Bool = true) {
+            self.wind=wind.x.isFinite && wind.y.isFinite && wind.z.isFinite ? wind:.zero
+            self.missionVehicle=missionVehicle
+        }
+        static func originalGTA(_ wind:V,missionVehicle:Bool)->Self {
+            .init(wind:V(wind.x,wind.z,-wind.y),missionVehicle:missionVehicle)
+        }
+        func airVelocity(_ movement:V,multiplier:Double)->V {
+            missionVehicle ? movement:movement-wind*multiplier
+        }
+        func recoveryUp(multiplier:Double)->V {
+            let tilted=V(0,1,0)+wind*multiplier
+            return simd_length_squared(tilted)>1e-12 ? simd_normalize(tilted):V(0,1,0)
+        }
+    }
+    var environment=Environment()
     struct Parameters {
         let thrust:Double,thrustFallOff:Double,yaw:Double,yawStab:Double,sideSlip:Double
         var roll:Double,rollStab:Double,pitch:Double,pitchStab:Double,formLift:Double,attackLift:Double
@@ -82,7 +104,7 @@ final class NativeFlightDynamics {
     }
     private func helicopter(_ body:NativeVehicleForces,_ input:NativeVehicleDynamics.Input,_ step:Double,direction:V?=nil) {
         let e=parameters
-        let air=body.move
+        let air=environment.airVelocity(body.move,multiplier:e.windMult)
         var controls=e
         if direction != nil {
             controls.pitch=0.001;controls.roll=0.001;controls.formLift=0.5;controls.attackLift=0.001
@@ -96,11 +118,12 @@ final class NativeFlightDynamics {
         let ceiling=Self.heightAboveCeiling(body.place.y,remoteControlled:remoteControlled)
         if ceiling>0 { power *= 10/(ceiling+10) }
         body.move += thrustDirection*(0.008*power*step)
-        func attitude(_ value:Double)->Double {
-            body.up.y>0 ? Self.clamp(value,-controls.formLift,controls.formLift) : value<0 ? -controls.formLift:controls.formLift
+        let recoveryUp=environment.recoveryUp(multiplier:e.windMult)
+        func attitude(_ axis:V)->Double {
+            body.up.y>0 ? Self.clamp(simd_dot(recoveryUp,axis),-controls.formLift,controls.formLift) : axis.y<0 ? -controls.formLift:controls.formLift
         }
-        body.torque(body.up,-attitude(body.right.y)*controls.attackLift*step,at:body.right)
-        body.torque(body.up,-attitude(body.forward.y)*controls.attackLift*step,at:body.forward)
+        body.torque(body.up,-attitude(body.right)*controls.attackLift*step,at:body.right)
+        body.torque(body.up,-attitude(body.forward)*controls.attackLift*step,at:body.forward)
         let pitch=Self.clamp(input.pitch,-1,1),roll=Self.clamp(input.roll,-1,1),yaw=Self.clamp(input.yaw,-1,1)
         body.torque(body.up,pitch*controls.pitch*step,at:body.forward)
         body.torque(body.up,-roll*controls.roll*step,at:body.right)
@@ -114,7 +137,7 @@ final class NativeFlightDynamics {
         let e=parameters
         // All aerodynamic projections sample the same pre-thrust air velocity.
         // Tail stabilization separately samples the current rotating body.
-        let air=body.move
+        let air=environment.airVelocity(body.move,multiplier:e.windMult)
         var roll=Self.clamp(input.roll,-1,1),pitch = -Self.clamp(input.pitch,-1,1)
         let angle=atan2(-pitch,roll),quarter=Double.pi/4
         var square=1.0
@@ -171,10 +194,18 @@ final class NativeFlightDynamics {
         engineRunning = input.engineRunning
         if jets { nozzle=Self.clamp(nozzle+input.jets*25*step,0,5000) }
         throttle=input.nobody || !engineRunning ? 0:Self.clamp(input.throttle,-1,1)
-        let share=min(1,0.2*step)
-        pitchInput += (Self.clamp(input.pitch,-1,1)-pitchInput)*share
-        rollInput += (Self.clamp(input.roll,-1,1)-rollInput)*share
-        yawInput += (Self.clamp(input.yaw,-1,1)-yawInput)*share
+        if kind=="heli" {
+            // CHeli owns direct steering input. CPlane keeps its caller slew,
+            // including Hydra while its nozzles select helicopter-like forces.
+            pitchInput=Self.clamp(input.pitch,-1,1)
+            rollInput=Self.clamp(input.roll,-1,1)
+            yawInput=Self.clamp(input.yaw,-1,1)
+        } else {
+            let share=min(1,0.2*step)
+            pitchInput += (Self.clamp(input.pitch,-1,1)-pitchInput)*share
+            rollInput += (Self.clamp(input.roll,-1,1)-rollInput)*share
+            yawInput += (Self.clamp(input.yaw,-1,1)-yawInput)*share
+        }
         var controls=input;controls.pitch=pitchInput;controls.roll=rollInput;controls.yaw=yawInput
         if !engineRunning { controls.throttle = 0 }
         if jets {
