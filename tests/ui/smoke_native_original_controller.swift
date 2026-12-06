@@ -95,7 +95,7 @@ final class Game:HarnessBase {
  enum InstalledWorld {case offline,multiplayer}
  enum DriveBySide {case left}
  let installedWorld:InstalledWorld?
- let selectDiscOnOpen:Bool,updateCharactersFromDisc:Bool,updateEngineSoundsFromDisc:Bool
+ let selectDiscOnOpen:Bool,updateCharactersFromDisc:Bool,updateEngineSoundsFromDisc:Bool,updateWeatherFromDisc:Bool
  let finishStagedUpdate:Bool,finishStagedRoomUpdate:Bool
  let server:ServerAddress,appSettings:NativeAppSettings,network:NativeMultiplayerClient,gameplay:NativeGameplayClient,radio:NativeVehicleRadio,audio:NativeGameAudio
  let hostedScenery:NativeServerScenery.Loader?
@@ -120,6 +120,12 @@ check(offline.offlineActionTime.seconds == 0,"Offline constructor creates an ela
 check(offline.selectDiscOnOpen && offline.updateEngineSoundsFromDisc && offline.renderer?.hostedPopulationConnection == nil,
       "Offline sound refresh must open Files without adding a hosted asset route")
 let update=Game(server:assets,installedWorld:.offline,finishStagedUpdate:true)
+let weatherUpdate=Game(server:assets,installedWorld:.offline,updateWeatherFromDisc:true)
+check(weatherUpdate.selectDiscOnOpen && weatherUpdate.updateWeatherFromDisc && !weatherUpdate.updateCharactersFromDisc,
+      "An original weather update must open Files without requesting a character update")
+let hostedWeather=Game(server:assets,networkServer:world,installedWorld:.multiplayer,updateWeatherFromDisc:true)
+check(!hostedWeather.selectDiscOnOpen && !hostedWeather.updateWeatherFromDisc,
+      "A multiplayer launch must not become an offline ISO weather update")
 check(update.finishStagedUpdate && !update.selectDiscOnOpen,
       "Explicit offline updates may finish without opening the original ISO picker")
 let rooms=Game(server:assets,installedWorld:.offline,finishStagedRoomUpdate:true)
