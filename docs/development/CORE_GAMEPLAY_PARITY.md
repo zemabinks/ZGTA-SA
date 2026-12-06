@@ -1,5 +1,41 @@
 ## Standalone acceptance and retail comparison
 
+### Police fire against the local occupied vehicle: partial parity
+
+Build 551 removes the on-foot-only eligibility rule from offline police gunfire.
+The local driver's committed original seat pose and vehicle draw geometry have
+a separate physical-body lifetime, rather than borrowing a remote admission ID.
+The pose follows the current rigid body without advancing animation. Resource,
+actor, car, skin and body changes invalidate it. Capturing the rider precedes
+camera visibility; actual hidden-camera acceptance is still open.
+
+The original shot mesh now distinguishes the local hull from its driver.
+Opaque metal protects the seated body; translucent materials can expose it.
+Pending geometry remains unresolved cover. World obstructions keep priority.
+Chassis health and geometry-eligible tyres use the vehicle damage owner; rider
+damage retains the PC player factor and does not inject a standing hit animation
+into vehicle playback. Legacy and hosted health authority are unchanged.
+
+The complete shot/BVH/packet regression passes 677 checks, including moving seats
+at 15–120 Hz, stale identities, opaque/glass queries and pending geometry. The
+archived-command comparison passes 5,238 checks after sharing the existing vehicle
+immunity predicate. Full optimized arm64 SDK 551 and its matching in-place iPhone
+update passed, preserving 560 recorded original/save entries and four preferences.
+
+On iPhone 12 Pro, normal touch boarded the original Infernus. Bounded paired HID
+driving and drive-by input raised a witnessed wanted level. Seventy-one continuous
+hardware samples included 57 seated frames: chassis health fell 1000→0 and armour
+100→92→84→75, followed by the wreck and player death. Inspected captures show
+the original car, firing officer and wreck. The exact isolated save and source
+ISO filename were restored and the regular app reopened.
+
+Earlier attempts did not establish occupied-fire acceptance: one ended in
+on-foot death, and Apple capture-channel failures interrupted another observation.
+Those results are retained. The successful run recovered only the capture channel
+and kept sampling the same app. First-person, passenger and other-vehicle NPC
+queries, complete original damage/stat policy, and matched retail fire, damage
+and destruction timing remain unverified or incomplete. This is not 1:1 combat.
+
 ### Original wind and aircraft input: partial parity
 
 Build 550 reads the gust and direction tables from the owner's checksum-verified

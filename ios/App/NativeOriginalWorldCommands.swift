@@ -168,7 +168,10 @@ enum NativeOriginalWorldCommands {
     /// collapse a missing weapon to unarmed before applying it.
     static func vehicleDamage(_ message: [String: Any], driving: Bool, model: Int) -> VehicleHit? {
         guard driving, case .vehicleHit(let hit)? = decode(message).first else { return nil }
-        if model == 432, hit.weapon.map({ (0...15).contains($0) }) != true { return nil }
+        guard permitsVehicleDamage(weapon:hit.weapon,model:model) else{return nil}
         return hit
+    }
+    static func permitsVehicleDamage(weapon:Int?,model:Int)->Bool {
+        model != 432 || weapon.map{(0...15).contains($0)} == true
     }
 }

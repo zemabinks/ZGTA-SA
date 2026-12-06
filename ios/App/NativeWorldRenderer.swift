@@ -585,6 +585,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private let installedWeaponExposure = NativeOriginalWorldEffects()
     private let ordinaryShotEffects=NativeOrdinaryShotEffects()
     private let localShots=NativeLocalShots()
+    private let ownedVehicleShots=NativeOwnedVehicleShotScene()
     private var localShotKindsReported=Set<Int>()
     private var localShotMeshes:[String:NativeLocalShotMesh]=[:]
     private var localShotTyreDefinitions:[Int:[NativeLocalShots.Tyre]]=[:]
@@ -2567,6 +2568,29 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                      crouched: target.crouching, posed: spheres, aimPoint: aim)
     }
 
+    private func ownedVehicleShotOwner()->NativeOwnedVehicleShotScene.Owner? {
+        guard installedOffline,driving,!isPassenger,health>0,let id=currentVehicleID,
+              let body=groundVehicle?.collisionDriverBody?.id,let model=Int(activeVehicleModel),
+              let car=installedSection?.roadCars[String(model)],let name=pedModels[String(localSkin)],
+              let actor=skeletalActors[name] else{return nil}
+        return .init(source:fixedCJSourceIdentity(),vehicle:id,body:body,model:model,skin:localSkin,
+                     actor:ObjectIdentifier(actor),car:ObjectIdentifier(car))
+    }
+    private func currentOwnedVehicleShotScene()->NativeOwnedVehicleShotScene.Snapshot? {
+        guard let owner=ownedVehicleShotOwner(),let body=nativeVehicleTransform else{return nil}
+        return ownedVehicleShots.snapshot(owner:owner,currentBody:Self.shotMatrix(body))
+    }
+    private func captureOwnedRiderShot(actor:NativeSkeletalActor,pose:NativeSkeletalActor.Pose,
+                                     transform:simd_float4x4,body:simd_float4x4) {
+        guard let owner=ownedVehicleShotOwner(),owner.actor==ObjectIdentifier(actor),
+              let spine=actor.transform(bone:3,in:pose) else{return}
+        let at=transform*spine.columns.3
+        let point=SIMD3<Double>(Double(at.x),Double(at.y),Double(at.z))
+        let person=NativeLocalShots.Person(id:"offline-player",feet:SIMD3<Double>(ownRiderFeet?.position ?? camera),
+            heading:Double(actorHeading),crouched:false,posed:shotSpheres(actor:actor,pose:pose,transform:transform),aimPoint:point)
+        ownedVehicleShots.recordRider(person,body:Self.shotMatrix(body),owner:owner)
+    }
+
     private func policeSidearmProfile(_ row: NativeISOWeaponModels.Firearm, model: Int)
         -> NativeInstalledCivilianPopulation.PoliceSidearm? {
         guard row.targetRange > 0, row.damage > 0,
@@ -2583,10 +2607,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private func advanceOfflineSidearms(_ civilians: NativeInstalledCivilianPopulation, delta: Double) {
         let weapon = 22
         let row = installedSection?.installedFirearms[weapon]?.first { $0.skill == 3 && $0.animationGroup == "colt_cop" }
+        let seated=driving ? currentOwnedVehicleShotScene():nil
         let playerBody: NativeLocalShots.Person?
         if civilians.wantedLevel > 0, civilians.wantedLevel >= 2 || armedForPoliceResponse,
            row != nil, heldWeaponMeshReady(weapon) {
-            playerBody = installedOwnFootShotPerson()
+            playerBody = driving ? seated?.person:installedOwnFootShotPerson()
         } else { playerBody = nil }
         let target: NativeMeleeTargeting.Candidate?
         if let playerBody {
@@ -2627,14 +2652,15 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             guard let muzzle = NativeWeaponMuzzle.sample(weapon: weapon, left: false, feet: feet, definition: definition, pose: heldPose),
                   muzzle.posed, hasClearShot(from: muzzle.safetyOrigin, to: muzzle.origin) else { continue }
             resolveOfflinePoliceShot(shot, row: row, muzzle: muzzle, shooter: name, civilians: civilians,
-                                     player: playerBody, civilianBodies: civilianBodies)
+                                     player: playerBody, civilianBodies: civilianBodies,seated:seated)
         }
     }
 
     private func resolveOfflinePoliceShot(_ shot: NativeInstalledCivilianPopulation.SidearmShot,
                                          row: NativeISOWeaponModels.Firearm, muzzle: NativeWeaponMuzzle.Sample,
                                          shooter: String, civilians: NativeInstalledCivilianPopulation,
-                                         player: NativeLocalShots.Person, civilianBodies: [UInt64: NativeLocalShots.Person]) {
+                                         player: NativeLocalShots.Person, civilianBodies: [UInt64: NativeLocalShots.Person],
+                                         seated:NativeOwnedVehicleShotScene.Snapshot?) {
         let origin = SIMD3<Double>(muzzle.origin)
         // The PC use-gun task aims at BONE_SPINE1, including a fallen pose.
         guard let target = player.aimPoint else { return }
@@ -2647,18 +2673,21 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             muzzle: origin, hipOrigin: nil, scoped: false, hip: false, milliseconds: installedPopulationSeconds * 1000)
         var excluded = ambientBodies?.colliders ?? []
         if let queries = character?.queries { excluded.formUnion([queries.walker, queries.probe]) }
-        var people: [NativeLocalShots.Person] = [player]
+        if seated != nil {excluded.formUnion(groundVehicle?.chassisColliders ?? [])}
+        var people: [NativeLocalShots.Person] = seated == nil ? [player]:[]
         people += civilians.walkers.filter { $0.id != shot.officer && $0.health > 0 }.compactMap { civilianBodies[$0.id] }
         let resolver = installedPoliceShots[shot.officer] ?? NativeLocalShots()
         installedPoliceShots[shot.officer] = resolver
         guard let bullet = resolver.fire(input, people: people, world: { [self] ray in
+            let world:NativeLocalShots.World
             switch worldRay(from: SIMD3<Float>(ray.origin), direction: SIMD3<Float>(ray.direction), distance: Float(ray.range),
                             groups: 0xffff0083, excluding: excluded) {
-            case .clear: return .clear
-            case .hit(let contact): return .hit(Double(contact.distance))
-            case .unavailable(let distance): return .unavailable(Double(distance))
+            case .clear: world = .clear
+            case .hit(let contact): world = .hit(Double(contact.distance))
+            case .unavailable(let distance): world = .unavailable(Double(distance))
             }
-        })?.pellets.first else { return }
+            return NativeLocalShots.cover(world:world,unresolved:seated?.pendingCover(ray))
+        },vehicles:{ray in seated?.hits(ray) ?? []})?.pellets.first else { return }
         let identity = "offline-civilian/" + String(shot.officer)
         weaponFlashes.fire(identity: identity, weapon: row.id, left: false, twin: false,
                            at: weaponFlashTime, model: shooter, ready: weaponFlashReady(row.id))
@@ -2669,6 +2698,15 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         onSpatialWeaponShot?(row.id, origin)
         guard let hit = bullet.target else { return }
         let damage = Double(row.damage)
+        if let seated,hit.kind==3,hit.id==seated.owner.vehicle,
+           ownedVehicleShotOwner()==seated.owner,let state=groundVehicle?.damageController?.state,
+           NativeOriginalWorldCommands.permitsVehicleDamage(weapon:row.id,model:seated.owner.model) {
+            if let wheel=hit.wheel,seated.vehicle.tyres.contains(where:{$0.index==wheel}) {_ = state.burst(wheel)}
+            else {state.inflict(damage)}
+            vehicleHealth=Int(min(1000,max(0,state.health.rounded())))
+            activeVehicleDamage=state.text()
+            return
+        }
         if hit.id != shot.target.id {
             let prefix = "offline-civilian/"
             guard hit.id.hasPrefix(prefix), let id = UInt64(hit.id.dropFirst(prefix.count)),
@@ -2682,7 +2720,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if let onLocalDamage { onLocalDamage(playerDamage, row.id) }
         else { health = max(0, health - Int(playerDamage.rounded(.up))); onLocalHealth?(health) }
         let impact = NativeOriginalWorldVitals.Hit(damage: playerDamage, weapon: row.id, point: origin, piece: hit.piece)
-        receiveHit(.init(original: impact, result: .init(), health: health, wasAlive: true))
+        if !driving {receiveHit(.init(original: impact, result: .init(), health: health, wasAlive: true))}
     }
 
     func enableInstalledUnarmedMelee() {
@@ -3749,6 +3787,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let owner = Self.installedProjectileOwner
         for impact in frame.offlineVehicleDamage(perPellet: input.damage) {
             switch impact.vehicle {
+            case .driven:
+                // This namespace belongs to offline NPC queries only. A local
+                // player's ordinary shot must never acquire its own vehicle.
+                continue
             case let .parked(id, incarnation):
                 guard currentVehicleID != id, localShotRegisteredOwners.generation(id) == incarnation else { continue }
                 if impact.struckChassis {
@@ -10331,6 +10373,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         var civilianHazardDraws: [String: String] = [:]
         var policeDraws: [String: String] = [:]
         var overturnedCrawlDraws: [String: String] = [:]
+        ownedVehicleShots.beginFrame(owner:ownedVehicleShotOwner())
         var nextShotVehicles:[LocalShotVehicleFrame]=[]
         var nextShotOccupants:[String:[LocalShotOccupantFrame]]=[:]
         var nextShotPeople:[LocalShotPersonKey:LocalShotPersonFrame]=[:]
@@ -10439,6 +10482,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         let amount = Float(min(1,max(0,time/max(0.001,duration))))
                         let at = entering && !originalDriver ? entryOrigin+(sitting-entryOrigin)*amount : sitting
                         transform.columns.3 = SIMD4(at,1)
+                        if originalDriver,let pose=driverPose,let actor=skeletalActors[ped] {
+                            captureOwnedRiderShot(actor:actor,pose:pose,transform:transform,body:car)
+                        }
                         var riderVisible=true
                         if originalDriver,let pose=driverPose,let actor=skeletalActors[ped],let head=actor.transform(bone:5,in:pose),let eye=gameCameraFrame?.source {
                             let world=transform*head.columns.3;riderVisible=simd_distance(SIMD3(world.x,world.y,world.z),eye)>0.45
@@ -10948,6 +10994,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 do {
                     let carFrame = originalCar.rig.map {
                         vehicleRigFrame(position: position, modelTransform: transform, rig: $0.rig, context: context)
+                    }
+                    if context.own != nil,let owner=ownedVehicleShotOwner(),owner.car==ObjectIdentifier(originalCar),
+                       let geometry=originalCar.shotGeometry,
+                       let pose=geometry.frame(pose:{originalCar.drawPose(instance:$0,frame:carFrame)}) {
+                        ownedVehicleShots.recordVehicle(.init(mesh:originalCar.shotMeshForDraw(),matrices:pose.matrices,
+                            visible:pose.visible,low:pose.low,high:pose.high,tyres:originalCar.shotTyres),owner:owner)
                     }
                     var roadCarScene = environment
                     if let owner = HeadlightOwner.of(context), headlights.contains(where: { $0.owner == owner }) {

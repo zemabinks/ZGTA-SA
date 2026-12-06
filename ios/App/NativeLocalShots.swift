@@ -36,9 +36,34 @@ final class NativeLocalShots {
         var posed: [BodySphere]? = nil
         var aimPoint: V? = nil
     }
+    /// Move a committed seat pose with its live rigid body without sampling
+    /// animations a second time. Reject nonrigid or unavailable transforms.
+    static func relocated(_ person:Person,from previous:simd_double4x4,to current:simd_double4x4)->Person? {
+        func rigid(_ m:simd_double4x4)->Bool {
+            guard (0..<4).allSatisfy({c in (0..<4).allSatisfy{m[c][$0].isFinite}}),
+                  abs(m.columns.3.w-1)<1e-6,(0..<3).allSatisfy({abs(m[$0].w)<1e-6}) else{return false}
+            let axes=(0..<3).map{V(m[$0].x,m[$0].y,m[$0].z)}
+            return axes.allSatisfy{abs(simd_length_squared($0)-1)<1e-4} &&
+                abs(simd_dot(axes[0],axes[1]))<1e-4 && abs(simd_dot(axes[0],axes[2]))<1e-4 &&
+                abs(simd_dot(axes[1],axes[2]))<1e-4 && simd_determinant(m)>0
+        }
+        guard rigid(previous),rigid(current),let posed=person.posed,!posed.isEmpty,
+              finite(person.feet),person.heading.isFinite,
+              posed.allSatisfy({finite($0.center) && $0.radius.isFinite && $0.radius>0}),
+              person.aimPoint.map(finite) ?? true else{return nil}
+        let change=current*previous.inverse
+        func point(_ p:V)->V {let v=change*SIMD4(p,1);return V(v.x,v.y,v.z)}
+        let forward=change*SIMD4(sin(person.heading),cos(person.heading),0,0)
+        let result=Person(id:person.id,feet:point(person.feet),heading:atan2(forward.x,forward.y),crouched:person.crouched,
+            posed:posed.map{.init(center:point($0.center),radius:$0.radius,piece:$0.piece,bone:$0.bone)},
+            aimPoint:person.aimPoint.map(point))
+        guard finite(result.feet),result.posed!.allSatisfy({finite($0.center)}),result.aimPoint.map(finite) ?? true else{return nil}
+        return result
+    }
     enum OfflineVehicle: Hashable {
         case parked(id: String, incarnation: UInt64)
         case traffic(id: UInt16, generation: UInt64)
+        case driven(id: String, body: UInt64)
     }
     struct Target:Equatable {
         let id:String,kind:Int
