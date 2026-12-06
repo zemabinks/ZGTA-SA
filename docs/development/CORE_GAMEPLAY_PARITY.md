@@ -1,5 +1,33 @@
 ## Standalone acceptance and retail comparison
 
+### Incoming legacy vehicle hull shots: partial parity
+
+Build 556 replays forwarded single-bullet vehicle claims against the local
+driver's committed original mesh and posed occupant. A nearer occupant, world
+cover or missing hull cannot become chassis damage. The endpoint uses the
+original model origin, rather than the lower native physical body. Application
+rechecks the physical body, model and resource identity. Vehicle health and
+tyres remain separate from player vitals and their taking-damage reports.
+
+Both owned stock profiles passed actual driver-health publication: 0.3.7
+protected a friendly vehicle and observed 1000→975 for an enemy shot; 0.3.DL
+with vehicle friendly fire enabled observed 1000→975→950. Existing foot damage,
+armour, outgoing reports and death assertions remained passing.
+
+Optimized SDK 556 passed using the existing Metal component. On iPhone 12 Pro,
+normal menus joined with cached original resources and rendered original
+Infernus 411 and skin 7. A friendly hull shot kept 1000 health; two identical enemy
+shots produced 975 then 950 on the independent stock-server observation. Player
+health stayed 100 with no taking/death callbacks. Normal touch exited at the
+driver-left side and synchronized on foot. The exact save and server preferences
+were restored, 559 other recorded entries/four preference domains were preserved,
+and all test services stopped. The attacker was a headless native witness.
+
+This verifies the ordinary driver hull path, not seated-player injury,
+passengers, unoccupied syncers, every vehicle/weapon, physical cover/tyre cases
+or original retail timing. Those remain open alongside shotgun and non-lag
+compensated replay. Checkpoint 555 passed both complete CI jobs.
+
 ### Legacy teams and combat policy: partial parity
 
 Build 555 reads teams from player stream-in and RPC69, preserves initial local

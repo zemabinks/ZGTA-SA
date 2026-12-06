@@ -1,3 +1,19 @@
+## 6 December 2026 — original driven-car damage checkpoint 556
+
+Incoming legacy hull shots now resolve original vehicle geometry and world
+cover before changing the local driver's chassis health. Both owned stock
+profiles passed vehicle/team policy and health publication alongside the existing
+foot-combat regressions. On iPhone 12 Pro, original Infernus 411 stayed 1000 health
+for a friendly shot, then reached 975/950 after two enemy shots. Player health
+stayed 100; normal touch exited at the driver-left side and synchronized on foot.
+The headless native witness and server independently observed the health values.
+The original installation, exact isolated save and preferences were preserved.
+Optimized SDK 556 and checkpoint 555's full CI passed.
+
+Seated-player injury, passenger and unoccupied-vehicle ownership, other weapon
+paths and direct retail comparisons remain unfinished. This is scoped gameplay
+acceptance, not full San Andreas parity.
+
 ## 6 December 2026 — native combat checkpoint 555
 
 The iPhone now respects ordinary SA-MP team protection while retaining remote

@@ -2,6 +2,8 @@
 // Independent isolated server fixture; no original game resources.
 #include <a_samp>
 new Phase[MAX_PLAYERS][32];
+new TestVehicle;
+new Float:LastVehicleHealth[MAX_PLAYERS];
 main() {}
 public OnGameModeInit()
 {
@@ -10,6 +12,7 @@ public OnGameModeInit()
 #endif
     SetGameModeText("ZGTA combat report QA");
     AddPlayerClass(7, 1510.0, -1720.0, 13.5, 0.0, 22, 500, 25, 50, 0, 0);
+    TestVehicle = AddStaticVehicle(411, 1510.0, -1715.0, 13.5, 0.0, 3, 3);
     print("ZGTA_DAMAGE_READY");
     return 1;
 }
@@ -23,6 +26,20 @@ public OnPlayerSpawn(playerid)
 }
 public OnPlayerCommandText(playerid, cmdtext[])
 {
+    if (!strcmp(cmdtext, "/vehicle", true))
+    {
+        Phase[playerid] = "vehicle";
+        LastVehicleHealth[playerid] = 0.0;
+        PutPlayerInVehicle(playerid, TestVehicle, 0);
+        return 1;
+    }
+    if (!strcmp(cmdtext, "/leave", true))
+    {
+        RemovePlayerFromVehicle(playerid);
+        SetPlayerPos(playerid, 1510.0 + playerid, -1720.0, 13.5);
+        Phase[playerid] = "spawn";
+        return 1;
+    }
     if (!strcmp(cmdtext, "/friendly", true) || !strcmp(cmdtext, "/enemy", true))
     {
         new same = !strcmp(cmdtext, "/friendly", true);
@@ -45,6 +62,22 @@ public OnPlayerCommandText(playerid, cmdtext[])
         return 1;
     }
     return 0;
+}
+public OnPlayerUpdate(playerid)
+{
+    if (GetPlayerState(playerid) == PLAYER_STATE_DRIVER && GetPlayerVehicleID(playerid) == TestVehicle)
+    {
+        new Float:health;
+        GetVehicleHealth(TestVehicle, health);
+        if (health != LastVehicleHealth[playerid])
+        {
+            LastVehicleHealth[playerid] = health;
+            new name[MAX_PLAYER_NAME + 1];
+            GetPlayerName(playerid, name, sizeof name);
+            printf("ZGTA_HULL {\"name\":\"%s\",\"vehicle\":%d,\"health\":%f}", name, TestVehicle, health);
+        }
+    }
+    return 1;
 }
 public OnPlayerTakeDamage(playerid, issuerid, Float:amount, weaponid, bodypart)
 {

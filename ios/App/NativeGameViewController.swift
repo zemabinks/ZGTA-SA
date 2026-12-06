@@ -630,6 +630,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             }
         }else if network.legacy != nil {
             network.resolveLegacyBullet = { [weak self] in self?.renderer?.resolveLegacyBullet($0) }
+            network.resolveLegacyVehicleBullet = { [weak self] in self?.renderer?.resolveLegacyVehicleBullet($0) }
+            network.onLegacyVehicleHit = { [weak self] in self?.renderer?.receiveLegacyVehicleHit($0) }
             renderer?.onLocalDamage = { [weak self] damage,weapon in
                 _=self?.network.reportLegacyDamage(damage,weapon:weapon)
             }

@@ -2589,7 +2589,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     private func ownedVehicleShotOwner()->NativeOwnedVehicleShotScene.Owner? {
-        guard installedOffline,driving,!isPassenger,health>0,let id=currentVehicleID,
+        guard usesInstalledGameplay,(installedOffline || legacyLocalPlayerID != nil),driving,!isPassenger,health>0,let id=currentVehicleID,
               let body=groundVehicle?.collisionDriverBody?.id,let model=Int(activeVehicleModel),
               let car=installedSection?.roadCars[String(model)],let name=pedModels[String(localSkin)],
               let actor=skeletalActors[name] else{return nil}
@@ -2599,6 +2599,36 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private func currentOwnedVehicleShotScene()->NativeOwnedVehicleShotScene.Snapshot? {
         guard let owner=ownedVehicleShotOwner(),let body=nativeVehicleTransform else{return nil}
         return ownedVehicleShots.snapshot(owner:owner,currentBody:Self.shotMatrix(body))
+    }
+    private func legacyVehicleShotOwner()->NativeSAMPBulletReplay.VehicleOwner? {
+        guard legacyLocalPlayerID != nil,!legacySpectating,let own=ownedVehicleShotOwner(),let id=UInt16(own.vehicle) else{return nil}
+        return .init(id:id,body:own.body,model:own.model,installation:own.source)
+    }
+    func resolveLegacyVehicleBullet(_ remote:NativeSAMPCombatSync.Remote<NativeSAMPCombatSync.Bullet>)->NativeSAMPBulletReplay.VehicleHit? {
+        guard let localID=legacyLocalPlayerID,let owner=legacyVehicleShotOwner(),let scene=currentOwnedVehicleShotScene(),
+              let shooter=remotePlayers.first(where:{$0.id==String(remote.player) && $0.life>0}),
+              let row=installedPlayerFirearm(Int(remote.value.weapon),levels:shooter.weaponSkills) else{return nil}
+        // Legacy entity offsets address the original model origin. The native
+        // physical body is lower by the converted DFF origin, in its rotation.
+        let at=scene.body.columns.3,root=SIMD3<Float>(SIMD3(at.x,at.y,at.z))
+        return NativeSAMPBulletReplay.vehicle(remote,localID:localID,owner:owner,root:root,
+            intensity:Float(row.damage),contacts:scene.hits,world:{[self] ray in
+                switch worldRay(from:SIMD3<Float>(ray.origin),direction:SIMD3<Float>(ray.direction),distance:Float(ray.range),
+                                groups:0xffff0083,excluding:groundVehicle?.chassisColliders ?? []) {
+                case .clear:return .clear
+                case .hit(let at):return .hit(Double(at.distance))
+                case .unavailable(let at):return .unavailable(Double(at))
+                }
+            })
+    }
+    func receiveLegacyVehicleHit(_ hit:NativeSAMPBulletReplay.VehicleHit) {
+        guard legacyVehicleShotOwner()==hit.owner,let state=groundVehicle?.damageController?.state,
+              let definition=installedSection?.roadCars[String(hit.owner.model)]?.physics,
+              NativeOriginalWorldCommands.permitsVehicleDamage(weapon:hit.weapon,model:hit.owner.model) else{return}
+        if let wheel=hit.wheel {_=burstOriginalVehicleWheel(wheel,random:{Double.random(in:0..<1)})}
+        else {state.inflictOfflineBullet(hit.intensity,kind:definition.configuration.kind)}
+        vehicleHealth=Int(min(1000,max(0,state.health.rounded())))
+        activeVehicleDamage=state.text()
     }
     private func captureOwnedRiderShot(actor:NativeSkeletalActor,pose:NativeSkeletalActor.Pose,
                                      transform:simd_float4x4,body:simd_float4x4) {

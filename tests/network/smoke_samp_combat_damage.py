@@ -80,7 +80,13 @@ def main():
             deaths=[r for r in deaths if r['name']==native['name']]
             assert len(deaths)==1 and deaths[0]['killer']==incoming['source'] and deaths[0]['reason']==incoming['weapon'],deaths
             assert incoming['health']==incoming['armour']==0,incoming
-            report.update(liveServer=True,profile=args.profile,serverCallbacks=rows,takenCallbacks=taken,death=deaths[0])
+            hull=[json.loads(line.split('ZGTA_HULL ',1)[1]) for line in logs.splitlines() if 'ZGTA_HULL {' in line]
+            hull=[r for r in hull if r['name']==native['name']]
+            expected_hull=[1000,975,950] if args.profile=='dl' else [1000,975]
+            assert [r['health'] for r in hull]==expected_hull,hull
+            assert all(r['vehicle']==native['vehicle']['id'] for r in hull),hull
+            assert hull[-1]['health']==native['vehicle']['health'],(hull,native['vehicle'])
+            report.update(liveServer=True,profile=args.profile,serverCallbacks=rows,takenCallbacks=taken,death=deaths[0],hullCallbacks=hull)
         report['sourceUnchanged']=all(hashlib.sha256(Path(p).read_bytes()).hexdigest()==sha for p,sha in frozen.items())
         assert report['sourceUnchanged']
         report['status']='PASS'

@@ -1,5 +1,17 @@
 # Existing SA-MP, open.mp and original browser servers
 
+### Locally driven vehicle damage
+
+Build 556 applies incoming single-bullet hull hits only after original mesh,
+cover, team policy and current driver/body identity checks. The driver's next
+car sync publishes chassis health; it does not report player injury. Both owned
+stock profiles verified actual 1000→975 and, with vehicle friendly fire enabled,
+1000→975→950. The physical iPhone rendered original Infernus 411, protected a
+friendly hull shot, then reported 975/950 for two enemy shots while player health
+stayed 100. Its normal touch exit returned to driver-left/on-foot state.
+The shooter was a headless native witness. Seated-player damage, passengers,
+unoccupied syncers and broader moving/cover/weapon acceptance remain incomplete.
+
 ### Legacy combat team rules
 
 Build 555 uses actual stream-in/RPC69 teams for ordinary outgoing damage and

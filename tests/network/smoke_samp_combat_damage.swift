@@ -91,8 +91,36 @@ func replayUnits() throws {
     shot.offset=SIMD3(.nan,0,0)
     try require(resolve(shot)==nil,"Nonfinite endpoint reached geometry")
 }
+func vehicleReplayUnits()throws {
+    typealias Replay=NativeSAMPBulletReplay
+    let owner=Replay.VehicleOwner(id:12,body:45,model:411,installation:"authored-scene")
+    let root=SIMD3<Float>(100,50,5)
+    var shot=NativeSAMPCombatSync.Bullet(hitType:.vehicle,hitID:12,origin:SIMD3(90,50,5),
+        position:SIMD3(99,50,5),offset:SIMD3(-1,0,0),weapon:22)
+    let hull=NativeLocalShots.Hit(distance:9,target:.init(id:"12",kind:3,offlineVehicle:.driven(id:"12",body:45)))
+    func resolve(_ contacts:[NativeLocalShots.Hit],world:NativeLocalShots.World = .clear)->Replay.VehicleHit? {
+        Replay.vehicle(.init(player:9,value:shot),localID:7,owner:owner,root:root,intensity:25,contacts:{_ in contacts},world:{_ in world})
+    }
+    let hit=resolve([hull])
+    try require(hit?.owner==owner && hit?.intensity==25 && hit?.shooter==9 && hit?.wheel==nil,"Vehicle intensity/lifetime became player damage")
+    try require(resolve([])==nil,"Missing original hull authorized vehicle injury")
+    let rider=NativeLocalShots.Hit(distance:8,target:.init(id:"7",kind:1,piece:3))
+    try require(resolve([hull,rider])==nil,"A nearer occupant was damaged as the chassis")
+    for boundary in [NativeLocalShots.World.hit(2),.unavailable(2),.unavailable(.nan)] {
+        try require(resolve([hull],world:boundary)==nil,"Blocked/unloaded world granted a hull hit")
+    }
+    var tyre=hull.target;tyre.wheel=2
+    try require(resolve([.init(distance:9,target:tyre)])?.wheel==2,"Selected original tyre lost its identity")
+    tyre.offlineVehicle = .driven(id:"12",body:46)
+    try require(resolve([.init(distance:9,target:tyre)])==nil,"Replacement physical body inherited a hit")
+    shot.position=SIMD3(-100,0,0)
+    try require(resolve([hull]) != nil,"Stale absolute impact overrode current model-relative hull")
+    shot.hitID=13;try require(resolve([hull])==nil,"Other vehicle claim damaged the local car")
+    shot.hitID=12;shot.weapon=25;try require(resolve([hull])==nil,"Shotgun guessed single-bullet vehicle injury")
+}
 try units()
 try replayUnits()
+try vehicleReplayUnits()
 if CommandLine.arguments.count==2 && CommandLine.arguments[1]=="--unit" {
     print("PASS \(checks) actual adapter/player-intensity/RPC checks; no server or rendering claim")
 } else {
@@ -108,7 +136,8 @@ if CommandLine.arguments.count==2 && CommandLine.arguments[1]=="--unit" {
     let adapter=NativeSAMPWorldConnection(client:wire)
     let network=NativeMultiplayerClient(server:ServerAddress("http://127.0.0.1:1")!,automaticRecoveryTimer:false,legacy:adapter)
     var feet=SIMD3<Float>(1510,-1720,12.5),peerRoot=SIMD3<Float>(1511,-1720,13.5),last=Date.distantPast
-    var heldWeapon=22,peerWeapon:UInt8=0
+    var heldWeapon=22,peerWeapon:UInt8=0,drivingID:UInt16?
+    var hullHealth:Float=1000,carRoot=SIMD3<Float>.zero
     var notes:[String]=[],bulletPolicies:[Bool]=[]
     network.onLegacyEvent={event in
         if event["t"]as?String=="class"{_=adapter.send(["t":"spawn"])}
@@ -121,7 +150,13 @@ if CommandLine.arguments.count==2 && CommandLine.arguments[1]=="--unit" {
     func tick() {
         wire.poll();peer.poll()
         if Date().timeIntervalSince(last)>0.08 {
-            if network.isReady{network.sendPosition(feet,heading:0,moving:false,running:false,weapon:heldWeapon)}
+            if network.isReady {
+                if let drivingID {
+                    var car=NativeSAMPProtocol.Car(id:drivingID,position:carRoot,quaternion:SIMD4(1,0,0,0))
+                    car.health=hullHealth;car.playerHealth=100;car.weapon=UInt8(heldWeapon)
+                    _=wire.sendCar(car)
+                }else{network.sendPosition(feet,heading:0,moving:false,running:false,weapon:heldWeapon)}
+            }
             if peer.state == .spawned{_ = peer.sendFoot(.init(position:peerRoot,heading:0,health:100,armour:0,weapon:peerWeapon))}
             last=Date()
         }
@@ -190,8 +225,34 @@ if CommandLine.arguments.count==2 && CommandLine.arguments[1]=="--unit" {
     try require(peer.send(try NativeSAMPCombatSync.bullet(friendly)),"Friendly source shot failed")
     try wait(3){!bulletPolicies.isEmpty}
     try require(bulletPolicies==[false] && received.isEmpty && resolved==0 && network.legacyHealth==100 && network.legacyArmour==0,"Friendly shot reached damage/reaction or disappeared from presentation")
+    guard let vehicleID=wire.vehicles.keys.sorted().first,let vehicle=wire.vehicles[vehicleID] else{throw DamageFailure.failed("Actual server vehicle missing")}
+    var vehicleHits=0
+    let carOwner=NativeSAMPBulletReplay.VehicleOwner(id:vehicleID,body:123,model:411,installation:"authored-network-car")
+    network.resolveLegacyVehicleBullet={remote in
+        NativeSAMPBulletReplay.vehicle(remote,localID:localID,owner:carOwner,root:carRoot,intensity:25,contacts:{ray in
+            [.init(distance:simd_distance(ray.origin,SIMD3<Double>(carRoot))-1,
+                   target:.init(id:String(vehicleID),kind:3,offlineVehicle:.driven(id:String(vehicleID),body:123))) ]
+        },world:{_ in .clear})
+    }
+    network.onLegacyVehicleHit={hit in
+        if hit.owner==carOwner {hullHealth-=Float(hit.intensity);vehicleHits+=1}
+    }
+    drivingID=vehicleID;carRoot=vehicle.position;wire.sendChat("/vehicle");settle(0.35)
+    func shootCar()throws {
+        let origin=carRoot+SIMD3<Float>(5,0,0),end=carRoot+SIMD3<Float>(1,0,0)
+        try require(peer.send(try NativeSAMPCombatSync.bullet(.init(hitType:.vehicle,hitID:vehicleID,
+            origin:origin,position:end,offset:end-carRoot,weapon:22))),"Actual peer refused vehicle shot")
+        settle(0.4)
+    }
+    try shootCar()
+    try require(vehicleHits==(profile=="dl" ? 1:0) && hullHealth==(profile=="dl" ? 975:1000),"Friendly vehicle policy was not enforced")
+    try require(network.legacyHealth==100 && received.isEmpty && resolved==0,"Hull shot reached player vitals/reaction")
     wire.sendChat("/enemy")
     try wait(3){wire.localTeam==17 && wire.players[target]?.team==18 && wire.canDamageLocalPlayer(from:target)}
+    try shootCar()
+    try require(vehicleHits==(profile=="dl" ? 2:1) && hullHealth==(profile=="dl" ? 950:975),"Enemy vehicle bullet did not reach actual native hull owner")
+    let acceptedHullHealth=hullHealth
+    drivingID=nil;wire.sendChat("/leave");settle(0.3)
     wire.sendChat("/incoming");peerWeapon=22
     try wait(3){network.legacyArmour==10 && !wire.controllable}
     settle(0.25)
@@ -210,6 +271,7 @@ if CommandLine.arguments.count==2 && CommandLine.arguments[1]=="--unit" {
     settle(0.4)
     let report:[String:Any]=["status":"NATIVE_SENT","profile":profile,"name":name,"checks":checks,
                             "teamProtection":["friendlyShotPresented":bulletPolicies.first==false,"vehicleFriendlyFire":wire.vehicleFriendlyFire,"resolvedHits":resolved],
+                            "vehicle":["id":Int(vehicleID),"health":acceptedHullHealth,"hits":vehicleHits],
                             "incoming":["count":received.count,"source":Int(target),"weapon":22,"body":6,"amount":8.25,"health":network.legacyHealth,"armour":network.legacyArmour],
                             "expected":expected,"limits":"Live native NMP/adapter/transport; independent server callbacks must verify receipt. No gameplay, retail or hardware claim."]
     try JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]).write(to:URL(fileURLWithPath:CommandLine.arguments[3]))
