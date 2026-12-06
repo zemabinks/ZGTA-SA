@@ -1,5 +1,44 @@
 ## Standalone acceptance and retail comparison
 
+### Animated pedestrian bullet geometry: partial parity
+
+Player-fired bullets now use the standard PC game's twelve bone-local collision
+spheres, including their offsets, radii and body-part identities. The earlier
+joint-midpoint approximation put some regions in different positions. Standing
+installed civilians now use their animation pose, as fallen civilians and vehicle
+occupants already did. Drawn network pedestrians retain the completed pose with
+its model and admission identity; changing skin, dying, boarding, reconnecting or
+replacing a resource invalidates it. Hosted NPC death/revival has a separate body
+lifetime so an intervening packet cannot resurrect stale geometry or disrupt the
+existing rider owner.
+
+The private original-data test reads the bounded, file-backed node table from the
+owner's compatible PC executable and compares original `male01` and `bfori`
+DFF/TXD/IFP poses through the actual Metal skeletal buffers. Idle, walking,
+running, crouching, sitting and fallen samples agree with those original geometry
+parameters. Literal renderer-query and channel regressions cover body lifetimes,
+seat changes, resource replacement and scoped standing/fallen resolution. The
+public tests contain independent code; original tables, models and animations
+remain owner-local.
+
+This verifies sampled geometry and integration boundaries, not complete combat
+parity. Network targets retain the existing generic fallback while a completed
+pose is unavailable. Incoming police fire still uses generic target geometry,
+and the full original NPC damage/critical-hit policy is not implemented.
+Direct retail timing/feel and normal physical-device hit-region comparisons
+remain open.
+
+The optimized arm64 SDK build546 passed. Its authorized in-place iPhone12Pro
+update retained the recorded559 resource/save entries and four preference
+hashes with the same signing identity and entitlements. This is installation
+verification; normal on-device combat acceptance is recorded separately.
+The normal offline phone run loaded the installed original world, spent two
+pistol rounds through touch input and produced a witnessed wanted star. The
+isolated save was restored. The officer-approach assertion did not pass; a later
+capture shows a different location and an unarmed player, but the test did not
+retain the intervening custody/pursuit samples. This is partial firearm/world
+acceptance, not a passed pursuit or physical hit-region comparison.
+
 ### Tyre contact materials: corrected inputs, partial parity
 
 Wheel queries for the local car/bike and unattended vehicles now retain the

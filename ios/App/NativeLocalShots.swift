@@ -90,11 +90,26 @@ final class NativeLocalShots {
         var offlineVehicle: OfflineVehicle? = nil
     }
     struct Hull {let distance:Double,transparent:Bool}
-    static let bodySpheres:[(bone:Int,to:Int?,radius:Double,piece:Int)]=[
-        (5,nil,0.16,9),(3,4,0.19,3),(3,nil,0.2,3),(1,nil,0.2,4),
-        (32,33,0.09,5),(33,34,0.08,5),(22,23,0.09,6),(23,24,0.08,6),
-        (41,42,0.13,7),(42,43,0.1,7),(51,52,0.13,8),(52,53,0.1,8)
+    /// Standard PC hit-collision nodes use a bone-local offset, not a joint
+    /// midpoint. Keep the original f32 parameter boundary before widening the
+    /// resulting world-space query to Double. No executable/table files ship.
+    static let bodySpheres:[(bone:Int,offset:Float,radius:Float,piece:Int)]=[
+        (5,0.05,0.15,9),(3,0.2,0.2,3),(3,0,0.2,3),(2,-0.1,0.2,4),
+        (32,0.06,0.14,5),(22,0.06,0.14,6),(33,0.05,0.14,5),(23,0.05,0.14,6),
+        (42,-0.1,0.18,7),(52,-0.1,0.18,8),(43,-0.18,0.16,7),(53,-0.18,0.16,8)
     ]
+    static func posedBody(transform:simd_float4x4,
+                          bone:(Int)->simd_float4x4?)->[BodySphere] {
+        guard (0..<4).allSatisfy({c in (0..<4).allSatisfy{transform[c][$0].isFinite}}) else{return []}
+        return bodySpheres.compactMap { node in
+            guard let matrix=bone(node.bone),
+                  (0..<4).allSatisfy({c in (0..<4).allSatisfy{matrix[c][$0].isFinite}}) else{return nil}
+            let point=transform*(matrix*SIMD4(node.offset,0,0,1))
+            let centre=V(Double(point.x),Double(point.y),Double(point.z))
+            guard finite(centre) else{return nil}
+            return .init(center:centre,radius:Double(node.radius),piece:node.piece,bone:node.bone)
+        }
+    }
     struct Pellet {
         let ray:Ray,visualOrigin:V,end:V,target:Target?,world:Bool
         var kind:Int {target?.kind ?? (world ? 4:0)}

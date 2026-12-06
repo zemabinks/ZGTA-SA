@@ -1,6 +1,6 @@
 # ZGTA:SA
 
-> **Verified development checkpoint — 3 December 2026:** This source includes the on-device original ISO installer, installed-world gameplay and recent multiplayer fixes. Native iPhone build 427 passed offline rendering and touch-transition checks; both SDK builds and GitHub checks passed. See the [gameplay parity matrix](docs/development/CORE_GAMEPLAY_PARITY.md) for the verified scope and remaining differences, and the [ongoing development branch](https://github.com/zemabinks/ZGTA-SA/tree/codex/native-iso-world-crossplay-385) for subsequent work. This is an experimental source release, with no claim of complete 1:1 gameplay parity.
+> **Development checkpoint — 6 December 2026:** Native iPhone build546 adds original PC pedestrian bullet geometry after original-model/animation and renderer ownership checks. Its full iOS SDK build and in-place device update passed. Earlier build545 verified normal touch driving in an owned open.mp room; recent work also adds animated character shadows and original collision-material tyre grip. See the [gameplay parity matrix](docs/development/CORE_GAMEPLAY_PARITY.md) for evidence and remaining differences, and the [ongoing development branch](https://github.com/zemabinks/ZGTA-SA/tree/codex/native-iso-world-crossplay-385) for subsequent work. This is an experimental source release, with no claim of complete1:1 gameplay parity.
 
 **An experimental GTA: San Andreas free-roam and multiplayer project for iPhone and iPad, built with Swift and Apple's Metal graphics API.**
 

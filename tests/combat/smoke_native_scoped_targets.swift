@@ -12,6 +12,7 @@ private struct Person {
 private struct NPC {
  struct State{let mood:Int}
  let targetID:String,position:SIMD3<Double>,heading:Double,dead:Bool,state:State?
+ var id:UInt16{UInt16(targetID.dropFirst()) ?? 0}
 }
 private final class Bodies {
  let colliders=Set<UInt64>()
@@ -21,6 +22,9 @@ private final class Bodies {
  func colliderIDs(id:UInt16,generation:UInt64)->Set<UInt64>{[]}
 }
 private final class Renderer {
+ enum LocalShotPersonKey:Hashable {case player(String),ambient(UInt16)}
+ var posedBodies:[LocalShotPersonKey:[NativeLocalShots.BodySphere]]=[:]
+ func currentLocalShotPersonBody(_ key:LocalShotPersonKey)->[NativeLocalShots.BodySphere]?{posedBodies[key]}
  struct Frame {var source=SIMD3<Float>(0,-3,1.6),aimSource:SIMD3<Float>?,hidesPlayer=true}
  struct VehicleFrame {
   enum Owner {case player(String,String),registered(String,String),traffic(UInt16,UInt64)}
@@ -53,7 +57,7 @@ private final class Renderer {
  var installedPopulationSeconds: Double = 0
  func installedCivilianPose(for walker: CivilianPopulation.Walker, avatar: Avatar, time: Double)
      -> (pose: SIMD4<Float>, walk: String)? {
-  walker.isDown ? (SIMD4(0,0,0.26,1),"fixture") : nil
+  (SIMD4(0,0,walker.isDown ? 0.26:1.6,1),"fixture")
  }
  func shotSpheres(actor: Int, pose: SIMD4<Float>, transform: simd_float4x4) -> [NativeLocalShots.BodySphere] {
   let point = transform * pose
@@ -187,6 +191,11 @@ private final class Renderer {
   check(renderer.resolveLocalShot(input())?.claims.allSatisfy{$0.target==nil}==true,"Downed civilian retained a standing capsule")
   check(renderer.resolveLocalShot(input(height:0.26))?.claims.contains{$0.target?.id=="offline-civilian/11" && $0.target?.piece==9}==true,
         "Resolver skipped the rendered civilian pose")
+  renderer.installedCivilianPopulation = .init(walkers:[.init(id:11,model:7,health:70,feet:SIMD3(0,8,0),heading:0)])
+  check(renderer.resolveLocalShot(input())?.claims.contains{$0.target?.id=="offline-civilian/11" && $0.target?.piece==9}==true,
+        "Standing civilian skipped its actual pose boundary")
+  check(renderer.resolveLocalShot(input(height:0.26))?.claims.allSatisfy{$0.target==nil}==true,
+        "Standing civilian pose was supplemented by an invented upright capsule")
   check(NativeLocalShots.scopedRange(camera:SIMD3(.nan,0,0),feet:.zero)==nil,"Invalid scope source produced a range")
   print("PASS \(checks) actual scoped target/draw/resource predicates and gun geometry; explicit actor/world/vehicle boundaries, no GPU/App/server/retail claim")
  }

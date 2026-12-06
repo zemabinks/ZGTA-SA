@@ -596,6 +596,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         let owner:Owner,model:String,actor:NativeSkeletalActor,incarnation:UInt64,hit:NativeLocalShots.Occupant
     }
+    private struct LocalShotPersonFrame {
+        enum Owner {case player(id:String,skin:Int),ambient(id:UInt16,skin:UInt16)}
+        let owner:Owner,model:String,actor:NativeSkeletalActor,incarnation:UInt64
+        let spheres:[NativeLocalShots.BodySphere]
+    }
+    private enum LocalShotPersonKey:Hashable {case player(String),ambient(UInt16)}
     private struct LocalShotVehicleFrame {
         enum Owner {case player(String,String),registered(String,String),traffic(UInt16,UInt64)}
         enum Source { case prepared(ObjectIdentifier), installed(model: String, car: ObjectIdentifier) }
@@ -612,6 +618,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private let footContactLogger=Logger(subsystem:"com.zema.zgtasa",category:"FootContact")
 #endif
     private var localShotVehicles:[LocalShotVehicleFrame]=[]
+    private var localShotPeople:[LocalShotPersonKey:LocalShotPersonFrame]=[:]
     private var localShotVehicleSource:String?
     private let localShotPlayerOwners=NativeShotOwners.Ledger<NativeShotOwners.Player>()
     private let localShotRegisteredOwners=NativeShotOwners.Ledger<NativeShotOwners.Vehicle>()
@@ -3655,22 +3662,24 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             Self.remoteAppearanceIsFoot(code:$0.code,ridingVehicleID:$0.ridingVehicleID) && $0.life>0 &&
                 simd_distance(SIMD3<Double>($0.position),input.feet)<targetDistance && actorName(code:$0.code).flatMap{skeletalActors[$0]} != nil
         }.map { player in
-            NativeLocalShots.Person(id:player.id,feet:SIMD3<Double>(remoteSupportPosition(player) ?? player.position),
+            var person=NativeLocalShots.Person(id:player.id,feet:SIMD3<Double>(remoteSupportPosition(player) ?? player.position),
                 heading:Double(player.heading),crouched:player.crouching)
+            person.posed=currentLocalShotPersonBody(.player(player.id))
+            return person
         } + presentedAmbientPedestrians.filter{!$0.dead}.map {
-            NativeLocalShots.Person(id:$0.targetID,feet:$0.position,heading:$0.heading,crouched:$0.state?.mood==1)
+            var person=NativeLocalShots.Person(id:$0.targetID,feet:$0.position,heading:$0.heading,crouched:$0.state?.mood==1)
+            person.posed=currentLocalShotPersonBody(.ambient($0.id))
+            return person
         }
         if let civilians = installedCivilianPopulation {
             people += civilians.walkers.compactMap { walker in
                 guard walker.health > 0, let name = pedModels[String(walker.model)], let avatar = installedActors[name] else { return nil }
                 var person = NativeLocalShots.Person(id: "offline-civilian/\(walker.id)", feet: walker.feet,
                                                      heading: walker.heading, crouched: false)
-                if walker.isDown {
-                    let transform = Self.translation(SIMD3<Float>(walker.feet)) * Self.rotationZ(-Float(walker.heading))
-                    person.posed = installedCivilianPose(for: walker, avatar: avatar, time: installedPopulationSeconds).map {
-                        shotSpheres(actor: avatar.gpu.actor, pose: $0.pose, transform: transform)
-                    } ?? []
-                }
+                let transform = Self.translation(SIMD3<Float>(walker.feet)) * Self.rotationZ(-Float(walker.heading))
+                person.posed = installedCivilianPose(for: walker, avatar: avatar, time: installedPopulationSeconds).map {
+                    shotSpheres(actor: avatar.gpu.actor, pose: $0.pose, transform: transform)
+                } ?? []
                 return person
             }
         }
@@ -3848,17 +3857,27 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         .init(columns:(SIMD4<Double>(value.columns.0),SIMD4<Double>(value.columns.1),SIMD4<Double>(value.columns.2),SIMD4<Double>(value.columns.3)))
     }
     private func shotSpheres(actor:NativeSkeletalActor,pose:NativeSkeletalActor.Pose,transform:simd_float4x4)->[NativeLocalShots.BodySphere] {
-        func center(_ bone:Int)->SIMD3<Double>? {
-            guard let matrix=actor.transform(bone:bone,in:pose)else{return nil}
-            let point=transform*matrix.columns.3
-            let value=SIMD3<Double>(Double(point.x),Double(point.y),Double(point.z))
-            return NativeLocalShots.finite(value) ? value:nil
+        NativeLocalShots.posedBody(transform:transform){actor.transform(bone:$0,in:pose)}
+    }
+    /// Completed presentation geometry belongs to one admitted actor. A wire
+    /// ID reused after a skin, life or vehicle transition cannot inherit it.
+    private func currentLocalShotPersonBody(_ key:LocalShotPersonKey)->[NativeLocalShots.BodySphere]? {
+        guard localShotVehicleSource==fixedCJSourceIdentity(),let frame=localShotPeople[key],
+              skeletalActors[frame.model] === frame.actor else{return nil}
+        switch (key,frame.owner) {
+        case (.player(let id),.player(let target,let skin)):
+            guard target==id,localShotPlayerOwners.generation(id)==frame.incarnation,
+                  let player=presentedRemotePlayers.first(where:{$0.id==id}),player.life>0,
+                  player.skin==skin,actorName(code:player.code)==frame.model,
+                  Self.remoteAppearanceIsFoot(code:player.code,ridingVehicleID:player.ridingVehicleID) else{return nil}
+        case (.ambient(let id),.ambient(let target,let skin)):
+            guard target==id,ambientPedestrians.isBodyCurrent(id:id,skin:skin,generation:frame.incarnation) else{return nil}
+            guard let actor=presentedAmbientPedestrians.first(where:{$0.id==target}),!actor.dead,
+                  actor.skin==skin,actor.bodyGeneration==frame.incarnation,
+                  pedModels[String(skin)]==frame.model else{return nil}
+        default:return nil
         }
-        return NativeLocalShots.bodySpheres.compactMap{spec in
-            guard var point=center(spec.bone)else{return nil}
-            if let to=spec.to {guard let other=center(to)else{return nil};point=(point+other)*0.5}
-            return .init(center:point,radius:spec.radius,piece:spec.piece,bone:spec.bone)
-        }
+        return frame.spheres
     }
     /// Recheck mutable owner/seat eligibility at the emission. A completed
     /// pose is not permission to hit an actor that has since died, left or
@@ -4355,7 +4374,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         legacyNetworkCamera = nil
         for event in remoteGunAudio.clear(){onRemoteGunAudio?(event)}
         weaponFlashes.clear()
-        localShotVehicles.removeAll();localShotVehicleSource=nil
+        localShotVehicles.removeAll();localShotPeople.removeAll();localShotVehicleSource=nil
         renderClock.reset();riderPoseClock.reset(at:riderMonotonicNow())
         for (_,cached) in remoteFootAnimations { cached.1.resetDisplayClock() }
         resetRemoteFootPresentation()
@@ -6752,7 +6771,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         lastRiderDraw=0;riderPoseClock.reset();remoteServerTimeOffsetMilliseconds=nil
         weaponEffects.clear();particleEffects?.clear();blasts.removeAll();gameCamera.cancelShake()
         ordinaryShotEffects.clear();ordinaryShotKindsReported=[];ordinaryShotDrawReported=false
-        localShots.clear();localShotKindsReported=[];localShotVehicles.removeAll();localShotVehicleSource=nil
+        localShots.clear();localShotKindsReported=[];localShotVehicles.removeAll();localShotPeople.removeAll();localShotVehicleSource=nil
         humanShots.clear();humanShotPathsReported=[]
         for event in remoteGunAudio.clear(){onRemoteGunAudio?(event)}
         weaponFlashes.clear()
@@ -10268,6 +10287,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         var overturnedCrawlDraws: [String: String] = [:]
         var nextShotVehicles:[LocalShotVehicleFrame]=[]
         var nextShotOccupants:[String:[LocalShotOccupantFrame]]=[:]
+        var nextShotPeople:[LocalShotPersonKey:LocalShotPersonFrame]=[:]
         func appendPed(_ name:String,_ at:SIMD3<Float>,_ heading:Float,_ pitch:Float,_ clip:String,_ elapsed:Double,_ weapon:Int,
                        pose:NativeSkeletalActor.Pose? = nil,transform:simd_float4x4? = nil,original:Bool = false,flight:NativeFlightAnimation.Frame? = nil,identity:String? = nil,ownFoot:Bool = false,weaponSkill:Int? = nil,seatedDriver:Bool = false,seatedPassenger:Bool = false,remoteSeat:Int? = nil,hostedNPC:UInt16? = nil,actorFire:Bool = false,actorFireLowered:Bool = false,canopySamples:[NativeFlightAnimation.Canopy?] = [],trafficOccupant:(id:UInt16,generation:UInt64,seat:Int,skin:Int,dead:Bool)? = nil,trafficArrival:(serial:UInt64,id:UInt16,generation:UInt64)? = nil,shotSeat:(car:String,target:String)? = nil,offlineDriverVehicleID: String? = nil) {
             let occurrence = actorOverrides.count
@@ -10950,6 +10970,21 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                            locomotion: locomotion, locomotionElapsed: locomotionTime, looping: loops)
             } }
             if let queued,let pose,let actor=skeletalActors[name] {
+                if let id=queued.identity,queued.shotSeat==nil,!queued.ownFoot {
+                    let owner:LocalShotPersonFrame.Owner?,incarnation:UInt64?,key:LocalShotPersonKey?
+                    if let target=queued.hostedNPC,
+                       let npc=presentedAmbientPedestrians.first(where:{$0.id==target}),!npc.dead {
+                        owner = .ambient(id:target,skin:npc.skin);incarnation=npc.bodyGeneration;key = .ambient(target)
+                    } else if let player=presentedRemotePlayers.first(where:{$0.id==id}),player.life>0,
+                       Self.remoteAppearanceIsFoot(code:player.code,ridingVehicleID:player.ridingVehicleID) {
+                        owner = .player(id:id,skin:player.skin);incarnation=localShotPlayerOwners.generation(id);key = .player(id)
+                    } else {owner=nil;incarnation=nil;key=nil}
+                    if let owner,let incarnation,let key {
+                        let spheres=shotSpheres(actor:actor,pose:pose,transform:transform)
+                        if !spheres.isEmpty {nextShotPeople[key] = .init(owner:owner,model:name,actor:actor,
+                            incarnation:incarnation,spheres:spheres)}
+                    }
+                }
                 var seat=queued.shotSeat
                 if let traffic=queued.trafficOccupant,!traffic.dead {
                     seat=("traffic:\(traffic.id):\(traffic.generation)","c\(traffic.id).\(traffic.seat)")
@@ -11288,7 +11323,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             encoder.setDepthStencilState(depth)
         }
         for index in nextShotVehicles.indices {nextShotVehicles[index].occupants=nextShotOccupants[nextShotVehicles[index].key] ?? []}
-        localShotVehicles=nextShotVehicles;localShotVehicleSource=fixedCJSourceIdentity()
+        localShotVehicles=nextShotVehicles;localShotPeople=nextShotPeople;localShotVehicleSource=fixedCJSourceIdentity()
         if deferredVehicleSurfaces != nil {deferredVehicleSurfaces=transparentVehicleDraws}
         else{encodeTransparentVehicles(transparentVehicleDraws,encoder:encoder)}
         let visible = Set(modelInstances.map { $0.0 } + modelInstances.compactMap { weaponModels[String($0.6)] })
