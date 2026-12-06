@@ -1,5 +1,18 @@
 # Existing SA-MP, open.mp and original browser servers
 
+### Legacy combat team rules
+
+Build 555 uses actual stream-in/RPC69 teams for ordinary outgoing damage and
+incoming single-bullet foot injury. Neutral team 255 remains damageable;
+members of the same other team retain shot presentation without injury.
+Both owned stock profiles passed friendly/enemy tests and decoded their actual
+InitGame lag-compensation and vehicle-friendly-fire values. iPhone 12 Pro also
+verified unchanged 100 health for a teammate shot, then 8.25 damage and 91 synced
+health after an enemy-team update. Its attacker was a headless native witness;
+original resources and the normal Metal world were rendered on the phone.
+Vehicle-friendly-fire decoding is not yet occupied-vehicle damage acceptance.
+Stealth-knife, shotgun and non-lag-compensated replay remain incomplete.
+
 ### Server placement while seated
 
 Both stock profiles now discard local vehicle ownership when a server moves an

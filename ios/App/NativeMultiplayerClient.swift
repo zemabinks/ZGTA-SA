@@ -648,7 +648,7 @@ final class NativeMultiplayerClient {
             guard let self else{return}
             switch message["t"]as?String {
             case "sampBullet":
-                if self.isReady,!self.legacySpectating,self.health>0,
+                if self.isReady,!self.legacySpectating,self.health>0,message["canDamageLocalPlayer"]as?Bool==true,
                    let bullet=message["bullet"]as?NativeSAMPCombatSync.Remote<NativeSAMPCombatSync.Bullet> {
                     let generation=self.sampGameplayGeneration
                     if let hit=self.resolveLegacyBullet?(bullet),self.isReady,

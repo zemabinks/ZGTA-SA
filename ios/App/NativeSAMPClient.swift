@@ -41,6 +41,7 @@ final class NativeSAMPClient {
         var heading: Float = 0, pitch: Float = 0, roll: Float = 0
         var health = 100, armour = 0, weapon = 0
         var weaponSkills = NativeSAMPProtocol.defaultWeaponSkills
+        var team:UInt8=255
         var fightingStyle:UInt8=4
         var driverSteering: NativeSAMPProtocol.SteeringSample?
         var driverSignals = 0
@@ -108,6 +109,26 @@ final class NativeSAMPClient {
     private(set) var localFightingStyle:UInt8=4
     var onLocalFightingStyle:((UInt8)->Void)?
     private var initialFightingStyles=[UInt16:UInt8]()
+    private var initialTeams=[UInt16:UInt8]()
+    private(set) var localTeam:UInt8=255
+    private(set) var lagCompensation=1,vehicleFriendlyFire=false
+    // NO_TEAM is255. Ordinary hits between members of a non-neutral team do
+    // no injury; the separate knife stealth-kill task is still unimplemented.
+    private static func canDamageTeams(_ source:UInt8,_ target:UInt8)->Bool {
+        source==255 || target==255 || source != target
+    }
+    func canDamagePlayer(_ id:UInt16)->Bool {
+        guard localID != nil,id != localID,let target=players[id],!target.serverReportedDeath else{return false}
+        return Self.canDamageTeams(localTeam,target.team)
+    }
+    func canDamageLocalPlayer(from id:UInt16)->Bool {
+        guard localID != nil,id != localID,let source=players[id],!source.serverReportedDeath else{return false}
+        return Self.canDamageTeams(source.team,localTeam)
+    }
+    func canDamageLocalDrivenVehicle(from id:UInt16)->Bool {
+        guard localID != nil,id != localID,let source=players[id],!source.serverReportedDeath else{return false}
+        return vehicleFriendlyFire || Self.canDamageTeams(source.team,localTeam)
+    }
     // A gamemode may call SetPlayerSkillLevel in OnPlayerConnect, before
     // InitGame establishes our player ID. Keep only the latest value per slot.
     private var initialWeaponSkills: [UInt16: [UInt16]] = [:]
@@ -186,6 +207,7 @@ final class NativeSAMPClient {
         let hadLocalSkills = !localWeaponSkills.isEmpty
         localWeaponSkills.removeAll()
         initialWeaponSkills.removeAll();initialFightingStyles.removeAll();localFightingStyle=4
+        initialTeams.removeAll();localTeam=255;lagCompensation=1;vehicleFriendlyFire=false
         players.removeAll();roster.removeAll();vehicles.removeAll();receivedRPCs.removeAll()
         health=100;armour=0;preciseHealth=100;preciseArmour=0;lastQueuedCar=nil;gameplayGeneration &+= 1;gameplaySequence=0;controllable=true;spectating=false;gravity=nil;manualVehicleEngineAndLights=false
         let epoch=gameplayGeneration;setState(.stopped)
@@ -249,7 +271,7 @@ final class NativeSAMPClient {
         if !controllable{controllable=true;publishGameplay(.controllable(true))}
         guard gameplayGeneration==epoch else{return false}
         vehicleRemovalRevision &+= 1
-        preciseHealth=100;preciseArmour=0;health=100;armour=0;lastQueuedCar=nil
+        preciseHealth=100;preciseArmour=0;health=100;armour=0;lastQueuedCar=nil;localTeam=info.team
         resetWeaponReports()
         spawnRequested=false;setState(.spawned);guard gameplayGeneration==epoch else{return false};onSpawn?(info)
         for (weapon,amount)in info.weapons{guard gameplayGeneration==epoch else{return false};onWeaponCommand?(.give(weapon,amount))}
@@ -535,6 +557,8 @@ final class NativeSAMPClient {
             localWeaponSkills = initialWeaponSkills[intro.id] ?? NativeSAMPProtocol.defaultWeaponSkills
             initialWeaponSkills.removeAll()
             localID=intro.id;classCount=intro.classes;classIndex=0
+            localTeam=initialTeams[intro.id] ?? 255;initialTeams.removeAll()
+            lagCompensation=intro.lagCompensation;vehicleFriendlyFire=intro.vehicleFriendlyFire
             footMilliseconds=intro.footMilliseconds;carMilliseconds=intro.carMilliseconds;weaponMilliseconds=intro.weaponMilliseconds
             manualVehicleEngineAndLights = intro.manualVehicleEngineAndLights
             players.removeAll();vehicles.removeAll();spawnInfo=nil;spawnRequested=false
@@ -592,6 +616,15 @@ final class NativeSAMPClient {
             preciseArmour=value;armour=Int(value)
             let epoch=gameplayGeneration;onPreciseVitals?(nil,preciseArmour)
             if gameplayGeneration==epoch{onVitals?(nil,armour)}
+        case 69:
+            let id=UInt16(try r.integer(2)),team=UInt8(try r.integer(1))
+            guard id != .max else{throw NativeSAMPProtocol.Error.invalid}
+            if id==localID {localTeam=team;publishedPlayers()}
+            else if var player=players[id] {player.team=team;players[id]=player;publishedPlayers()}
+            else if localID==nil,state == .accepted {
+                guard initialTeams[id] != nil || initialTeams.count<1000 else{return}
+                initialTeams[id]=team
+            }
         case 89:
             let update=try NativeSAMPProtocol.FightingStyleUpdate(reading:&r)
             if update.player==localID {
@@ -656,9 +689,10 @@ final class NativeSAMPClient {
             onRoster?(roster)
             publishAfterLeavingCab(formerCab)
         case 32:
-            let id=UInt16(try r.integer(2));_=try r.integer(1);let skin=Int(try r.integer(4));let custom=version == .dl ? Int(Int32(bitPattern:try r.integer(4))):nil
+            let id=UInt16(try r.integer(2)),team=UInt8(try r.integer(1));let skin=Int(try r.integer(4));let custom=version == .dl ? Int(Int32(bitPattern:try r.integer(4))):nil
             let point=try r.vector(),angle=try r.float();_=try r.integer(4)
             var player = Player(id: id, name: roster[id] ?? "Player \(id)")
+            player.team=team
             let combat=try NativeSAMPProtocol.StreamCombat(reading:&r)
             player.weaponSkills=combat.skills;player.fightingStyle=combat.style
             player.skin = skin

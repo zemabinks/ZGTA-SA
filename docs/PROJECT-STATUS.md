@@ -1,3 +1,18 @@
+## 6 December 2026 — native combat checkpoint 555
+
+The iPhone now respects ordinary SA-MP team protection while retaining remote
+shot presentation. Owned stock 0.3.7 and 0.3.DL tests passed. A separate rendered
+iPhone test kept 100 health for a teammate shot, then received 8.25 damage after
+the server assigned enemy teams. The normal menus used cached original game
+resources; the exact prior isolated save and server preferences were restored.
+Optimized SDK 555 passed with the existing developer identity and preserved data.
+The published 554 repair also passed both complete CI jobs.
+
+This remains a partial native reconstruction. Seated incoming gunfire, shotgun
+and non-lag-compensated replay, stealth-knife behavior and essential retail
+comparisons remain open. See the [gameplay matrix](development/CORE_GAMEPLAY_PARITY.md)
+for the distinction between protocol, rendered-device and retail evidence.
+
 ## Original weapons on legacy multiplayer servers
 
 A fresh ISO-only installation now supplies the inventory definitions needed for

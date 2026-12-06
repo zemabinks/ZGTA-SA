@@ -207,7 +207,10 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
         }
         client.onLocalTasksCleared = { [weak self] in self?.onEvent?(["t": "sampLocalTasksCleared"]) }
         client.onRemoteBullet = { [weak self] remote, usesFootMarker in
-            self?.onEvent?(["t": "sampBullet", "bullet": remote, "usesFootMarker": usesFootMarker])
+            guard let self else{return}
+            self.onEvent?(["t":"sampBullet","bullet":remote,"usesFootMarker":usesFootMarker,
+                "canDamageLocalPlayer":self.client.lagCompensation != 0 && self.client.canDamageLocalPlayer(from:remote.player),
+                "canDamageLocalDrivenVehicle":self.client.lagCompensation != 0 && self.client.canDamageLocalDrivenVehicle(from:remote.player)])
         }
         client.onLocalIdentity = { [weak self] id in
             var event: [String: Any] = ["t": "sampLocalIdentity"]
@@ -598,7 +601,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
             let generation = client.gameplayGeneration
             guard let bullet = ordinaryBullet(weapon: weapon, origin: origin, hit: hit, kind: kind, owner: target),
                   let packet = try? NativeSAMPCombatSync.bullet(bullet), client.send(packet, reliability: 7) else { return false }
-            if kind == 1, bullet.hitType != .none, let target, client.gameplayGeneration == generation,
+            if kind == 1, bullet.hitType != .none, let target,client.canDamagePlayer(target),client.gameplayGeneration == generation,
                let intensity = weaponDamage?(weapon),let damage=Self.playerDamage(intensity:intensity,pellets:pellets),
                let report = try? NativeSAMPProtocol.damage(taking:false,player:target,amount:damage,weapon:weapon,body:body) {
                 _ = client.send(report)
@@ -606,7 +609,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
             return true
         case "melee":
             guard state == .ready,client.controllable,!client.spectating,let text=message["to"]as?String,let target=UInt16(text),
-                  target != client.localID,let peer=client.players[target],!peer.serverReportedDeath,
+                  client.canDamagePlayer(target),
                   let weapon=message["weapon"]as?Int,(0...15).contains(weapon),
                   let attack=message["attack"]as?Int,
                   message["aside"]==nil || message["aside"] is String,

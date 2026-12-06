@@ -5,6 +5,9 @@ new Phase[MAX_PLAYERS][32];
 main() {}
 public OnGameModeInit()
 {
+#if defined ZGTA_TEST_VFF
+    EnableVehicleFriendlyFire();
+#endif
     SetGameModeText("ZGTA combat report QA");
     AddPlayerClass(7, 1510.0, -1720.0, 13.5, 0.0, 22, 500, 25, 50, 0, 0);
     print("ZGTA_DAMAGE_READY");
@@ -20,6 +23,15 @@ public OnPlayerSpawn(playerid)
 }
 public OnPlayerCommandText(playerid, cmdtext[])
 {
+    if (!strcmp(cmdtext, "/friendly", true) || !strcmp(cmdtext, "/enemy", true))
+    {
+        new same = !strcmp(cmdtext, "/friendly", true);
+        for (new id; id < MAX_PLAYERS; id++) if (IsPlayerConnected(id))
+            SetPlayerTeam(id, id == playerid || same ? 17 : 18);
+        if (same) Phase[playerid] = "friendly";
+        else Phase[playerid] = "enemy";
+        return 1;
+    }
     if (!strcmp(cmdtext, "/incoming", true))
     {
         Phase[playerid] = "incoming";

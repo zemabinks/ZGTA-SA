@@ -1,5 +1,29 @@
 ## Standalone acceptance and retail comparison
 
+### Legacy teams and combat policy: partial parity
+
+Build 555 reads teams from player stream-in and RPC69, preserves initial local
+team updates, and clears them with the connection. NO_TEAM is 255; team 0 is an
+ordinary team. Friendly shots retain their presentation while ordinary injury,
+give-damage reports and melee damage respect team protection. InitGame now
+decodes the lag-compensation mode and the UINT32 vehicle-friendly-fire flag.
+Disabling lag compensation does not authorize the unfinished bullet replay.
+
+Actual stock 0.3.7 and 0.3.DL tests verified friendly/enemy changes, protected
+player damage, and both vehicle-friendly-fire flag values. On iPhone 12 Pro,
+normal menus joined the owned LAN server with cached original resources. A
+teammate's pistol shot left 100 health with no taking-damage callback. After an
+actual enemy-team update, the same shot caused 8.25 damage against original
+body 6, reduced the HUD and synchronized 91 health. The attacker was a headless
+native protocol witness. Optimized SDK 555 passed; the existing identity,
+resources, exact isolated save and preferences were preserved.
+
+This verifies the ordinary single-bullet foot policy, not every combat mode.
+The stealth-knife exception, occupied-vehicle damage policy, non-lag-compensated
+replay and direct retail comparisons remain unfinished.
+[Original team rules](https://open.mp/docs/scripting/functions/SetPlayerTeam)
+[InitGame and player wire definitions](https://github.com/openmultiplayer/open.mp/blob/2b4a69dd606dc2f93e98b0f1ffe8801cc01633f5/Shared/NetCode/core.hpp)
+
 ### Incoming legacy gunfire against original foot bodies: partial parity
 
 Build 554 resolves forwarded single-bullet shots against the local original
@@ -293,7 +317,7 @@ This covers the standard original material identities. Owner-modified surfinfo
 overrides and direct retail driving comparison remain unverified; this is not
 a claim of complete vehicle handling parity.
 
-The full arm64 SDK build545 passed. Its in-place iPhone12Pro update retained559
+The full arm64 SDK build545 passed. Its in-place iPhone 12 Pro update retained559
 resource/save files and four preference domains. The normal0.3.7 connection form
 joined the owned open.mp room with no asset server; a rendered native driver
 used the ordinary accelerator control and moved the original car6.85m. The room
@@ -313,7 +337,7 @@ The owner-local Metal test decoded original `male01` DFF/TXD and pedestrian ANP3
 tracks and passed41 checks, including changing walk silhouettes, translated
 alignment,15–120Hz fade, alpha preservation and depth occlusion. Existing simple
 shadows passed223 checks and the main-frame/draw-plan regressions passed.
-On iPhone12Pro, the normal0.3.7 form joined the owned open.mp room and touch
+On iPhone 12 Pro, the normal0.3.7 form joined the owned open.mp room and touch
 locomotion displayed the original running clip with the animated mask enabled.
 The update and both successful phone cases preserved existing resources, saves
 and preferences. This is not a sustained performance or matched retail test.
@@ -1121,7 +1145,7 @@ ISO base immutable. A verified result applies to the named scenario and platform
 | Vehicle controls and interactions | The original Infernus passed the dual-pedal burnout test at 30, 60 and 120 Hz. A Grove Street random-car generator selected the original Perennial or Greenwood and retained its paint on refresh. With no suitable model loaded, the stream requested an eligible original vehicle page and placed the Bravura once its chassis, textures and seats were ready. On iPhone build 391, CJ boarded the Perennial on one launch and drove a Greenwood 18.25 m on another. A separate cold run started in the Johnson house and ended in the parked Infernus after a 34 m walk. | Compare braking, traction and wheel motion with retail. |
 | Boat and aircraft cameras | The installed game previously fell back to a fixed exterior camera in cockpit and bumper views. The native camera now uses the original model’s seat or bounds and follows body pitch and roll. Tests cover 10 original boats, six planes and four helicopters, including the passenger seat and the boat cockpit height correction. [PC camera behavior](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Cam.cpp#L642-L768) | The three exterior views now follow ten original planes and helicopters. Across 13,500 moving frames their tested eye and target positions matched the hosted camera calibration. On iPhone 12 Pro build 392 the Dodo showed its dashboard from the pilot seat and its nose view cleared the dashboard. Near, middle and far now work for ten original boats. With those boats and six original cars and bikes, 21,600 host frames followed PC 1.0 US calibration read from the owner’s executable. Motion was scripted in that host comparison. On iPhone build 395 the original Dinghy showed distinct near, middle and far views at the same dock, plus eye and bumper views. The cinematic view uses multiplayer fly-by placement. Compare on-water motion and cinematic direction with live retail gameplay. |
 | Stock vehicle component damage | Streamed vehicles and server damage/repair updates feed the existing native panel, door, lamp and tyre state. The active driver also receives server health and appearance observations. Native component changes are reported through the standard damage RPC with unchanged mask details preserved. Two native clients on the private open.mp server verified server and driver damage/repair on both protocol profiles for trucks and tow trucks. | On iPhone 12 Pro build 402, the original Infernus visibly changed its panels and doors and returned to the repaired appearance on both open.mp protocol profiles. These runs used one rendered phone and two native transport peers. Active-driver damage physics and a matched retail comparison remain open. The legacy protocol combines rear-lamp damage and tyre states, and the native component representation does not distinguish every stock panel state. Preserve those distinctions whenever the corresponding native part is unchanged. |
-| Stock server vehicle controls | RPC24 now validates all 16 signed parameter bytes before applying an update. Lights, locks and the six original door/bonnet/boot controls reach the native vehicle owner. Focused decoder and literal-renderer tests cover partial packets, invalid states, stream reuse, all three drawing owners and hinge bounds. Both profiles on the owned open.mp server delivered parameter changes and rejected player entry while locked, then allowed it after unlocking. | Both SDKs passed. On iPhone12Pro build403, both protocol profiles displayed the original Infernus door/bonnet changes, rejected a locked touch entry, then admitted normal passenger boarding and exit after unlocking. Server logs independently recorded passenger state and return to foot. Engine, alarm, objective, siren override and window actuation are not complete; retaining their protocol state does not establish those behaviors. Matched stock-client behavior for unspecified states and door dynamics remains open. |
+| Stock server vehicle controls | RPC24 now validates all 16 signed parameter bytes before applying an update. Lights, locks and the six original door/bonnet/boot controls reach the native vehicle owner. Focused decoder and literal-renderer tests cover partial packets, invalid states, stream reuse, all three drawing owners and hinge bounds. Both profiles on the owned open.mp server delivered parameter changes and rejected player entry while locked, then allowed it after unlocking. | Both SDKs passed. On iPhone 12 Pro build403, both protocol profiles displayed the original Infernus door/bonnet changes, rejected a locked touch entry, then admitted normal passenger boarding and exit after unlocking. Server logs independently recorded passenger state and return to foot. Engine, alarm, objective, siren override and window actuation are not complete; retaining their protocol state does not establish those behaviors. Matched stock-client behavior for unspecified states and door dynamics remains open. |
 | Stock vehicle roof riders | Both native protocol profiles relayed roof attachment, a translated and tilted vehicle, and release into the jump animation through the private open.mp room. The original pedestrian stayed planted on the original truck roof in the native Simulator captures while the truck moved sideways. A native regression separates the visible car from its predicted collision body and verifies that the remote rider follows the visible car. Independent sessions rotate a vehicle-local offset with the car, while legacy sessions add their world-axis offset to its visible origin. Stationary carried players keep their idle pose. Vehicle removal clears the attachment before an ID can be reused. | Physical iPhone and original PC comparisons remain open. Relative movement direction while walking on a turning vehicle requires further work. |
 | Independent vehicle roof animation | Build 537 on iPhone 12 Pro showed a test rider stay on an Infernus as a browser driver turned it 57 degrees. The native animation now uses changes in the rider's vehicle-local position to control strafe and sprint pace. The host test covers a stationary rider, strafing on a turning car, duplicate updates and detaching. | Verify player-initiated rooftop movement and the revised poses on the device. |
 | Moving server platforms | On iPhone 12 Pro, an original ramp installed from the PC ISO rendered a remote rider through motion and release on the owned open.mp server with SA-MP 0.3.7 and 0.3.DL. The local iPhone player rode the ramp on 0.3.7 and cleared the attachment when jumping. Native physics regression covers the correct object ID across multi-body collision and removes the old attachment when the server reuses the ID. | Compare the local launch and landing animations with retail gameplay and verify more stock objects in a rendered match. |
@@ -3834,7 +3858,7 @@ CORE_COMBAT_TASK_OWNERSHIP_88.md, CORE_VEHICLE_COUPLING.md,
 CORE_VEHICLE_CONTROLS_88.md, CORE_COUPLING_TRANSPORT_88.md and
 CORE_COUPLING_SERVER_REVIEW_88.md. Browser reference goldens and CPU/transport
 tests remain distinct from original-game, GPU, physical input and live
-multiplayer acceptance. The owner's iPhone12Pro is now detected running iOS27.2 with Definitive
+multiplayer acceptance. The owner's iPhone 12 Pro is now detected running iOS27.2 with Definitive
 Edition1.86.44544238. Screen/automation access awaits OS settings while the
 owner is away. Later physical reference capture is recorded separately above;
 it does not retroactively validate these earlier controlled fixtures.

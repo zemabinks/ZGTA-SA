@@ -1,6 +1,6 @@
 # ZGTA:SA
 
-> **Development checkpoint — 6 December 2026:** Native iPhone build 554 now resolves incoming single-bullet gunfire against original on-foot characters. Both owned stock SA-MP profiles verified fractional armour, frozen-victim hits and death reports; iPhone 12 Pro verified a rendered original character taking live LAN damage and falling on death with the correct attacker. Shotguns, seated victims, melee replay and full retail fidelity remain unfinished. See the [gameplay parity matrix](docs/development/CORE_GAMEPLAY_PARITY.md) and [development branch](https://github.com/zemabinks/ZGTA-SA/tree/codex/native-iso-world-crossplay-385). This is an incomplete development build.
+> **Development checkpoint — 6 December 2026:** Native iPhone build 555 respects legacy server teams when handling combat. Both owned stock SA-MP profiles passed teammate/enemy tests; iPhone 12 Pro verified that the same pistol shot protects a teammate and injures an enemy in the rendered original world. Incoming single-bullet foot damage, fractional armour and death reporting also have scoped acceptance. Shotguns, seated victims, melee replay and full retail fidelity remain unfinished. See the [gameplay parity matrix](docs/development/CORE_GAMEPLAY_PARITY.md) and [development branch](https://github.com/zemabinks/ZGTA-SA/tree/codex/native-iso-world-crossplay-385). This is an incomplete development build.
 
 **An experimental GTA: San Andreas free-roam and multiplayer project for iPhone and iPad, built with Swift and Apple's Metal graphics API.**
 

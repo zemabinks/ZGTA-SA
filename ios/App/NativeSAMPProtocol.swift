@@ -301,6 +301,7 @@ enum NativeSAMPProtocol {
         let id:UInt16;let classes:Int;let hour:Int;let weather:Int;let gravity:Float
         var footMilliseconds=30,carMilliseconds=30,weaponMilliseconds=30
         var manualVehicleEngineAndLights = false
+        var lagCompensation=1,vehicleFriendlyFire=false
     }
     static func introduction(_ r:inout Reader)throws->Introduction {
         for _ in 0..<4{_=try r.bit()};_=try r.float();_=try r.bit();_=try r.float()
@@ -315,6 +316,20 @@ enum NativeSAMPProtocol {
             _=try r.bit();_=try r.integer(4);_=try r.bit()
             func interval(_ value:UInt32)->Int{value==0 ? 30:max(10,min(1000,Int(value)))}
             result.footMilliseconds=interval(try r.integer(4));result.carMilliseconds=interval(try r.integer(4));result.weaponMilliseconds=interval(try r.integer(4))
+            if r.remaining>7 {
+                _=try r.integer(4) // Send multiplier precedes lag compensation.
+                let lag=try r.integer(4);guard lag<=2 else{throw Error.invalid}
+                result.lagCompensation=Int(lag)
+                let length=Int(try r.integer(1))
+                for _ in 0..<length{_=try r.integer(1)}
+                for _ in 0..<212{_=try r.integer(1)}
+                // Preserve the existing short-prefix decoder's defaults when
+                // absent. A supplied friendly-fire flag is UINT32, not one bit.
+                if r.remaining>7 {
+                    let friendly=try r.integer(4);guard friendly<=1 else{throw Error.invalid}
+                    result.vehicleFriendlyFire=friendly != 0
+                }
+            }
         }
         return result
     }

@@ -6,6 +6,27 @@ enum DamageFailure:Error {case failed(String)}
 var checks=0
 func require(_ value:Bool,_ message:String)throws {checks+=1;if !value{throw DamageFailure.failed(message)}}
 func units() throws {
+    func intro(lag:UInt32,friendly:UInt32)throws->NativeSAMPProtocol.Introduction {
+        var w=NativeSAMPProtocol.Writer()
+        for _ in 0..<4{w.bit(false)};w.float(0);w.bit(false);w.float(70)
+        for _ in 0..<3{w.bit(false)};w.integer(2,size:4);w.integer(7,size:2);w.bit(true);w.integer(1,size:4)
+        w.integer(12,size:1);w.integer(10,size:1);w.float(0.008)
+        w.bit(false);w.integer(0,size:4);w.bit(false)
+        for _ in 0..<3{w.integer(30,size:4)}
+        w.integer(1,size:4);w.integer(lag,size:4);w.integer(5,size:1)
+        for byte in "owned".utf8{w.integer(UInt32(byte),size:1)}
+        for _ in 0..<212{w.integer(0,size:1)}
+        w.integer(friendly,size:4)
+        let rpc=try NativeSAMPProtocol.rpc(NativeSAMPProtocol.rpc(139,w))
+        var reader=try NativeSAMPProtocol.Reader(rpc.data,bits:rpc.bits)
+        return try NativeSAMPProtocol.introduction(&reader)
+    }
+    for lag in UInt32(0)...2 {for friendly in UInt32(0)...1 {
+        let parsed=try intro(lag:lag,friendly:friendly)
+        try require(parsed.lagCompensation==Int(lag) && parsed.vehicleFriendlyFire==(friendly != 0),"Full InitGame trailer lost lag/vehicle-friendly-fire policy")
+    }}
+    try require((try?intro(lag:3,friendly:0))==nil,"Unknown lag mode accepted")
+    try require((try?intro(lag:1,friendly:2))==nil,"Nonboolean vehicle-friendly-fire trailer accepted")
     for (raw,count,expected) in [(Float(25),1,Float(8.25)),(140,1,46.2),(10,15,49.5),(10,3,9.9)] {
         let value=NativeSAMPWorldConnection.playerDamage(intensity:raw,pellets:count)
         try require(value.map{abs($0-expected)<0.00001}==true,"Player factor/pellet intensity")
@@ -88,11 +109,11 @@ if CommandLine.arguments.count==2 && CommandLine.arguments[1]=="--unit" {
     let network=NativeMultiplayerClient(server:ServerAddress("http://127.0.0.1:1")!,automaticRecoveryTimer:false,legacy:adapter)
     var feet=SIMD3<Float>(1510,-1720,12.5),peerRoot=SIMD3<Float>(1511,-1720,13.5),last=Date.distantPast
     var heldWeapon=22,peerWeapon:UInt8=0
-    var notes:[String]=[]
+    var notes:[String]=[],bulletPolicies:[Bool]=[]
     network.onLegacyEvent={event in
         if event["t"]as?String=="class"{_=adapter.send(["t":"spawn"])}
         if event["t"]as?String=="position",let p=event["point"]as?SIMD3<Float>{feet=p}
-        if event["t"]as?String=="sampBullet"{notes.append("received bullet206")}
+        if event["t"]as?String=="sampBullet"{notes.append("received bullet206");bulletPolicies.append(event["canDamageLocalPlayer"]as?Bool ?? false)}
     }
     network.onStatus={notes.append($0)}
     peer.onClass={_ in _=peer.requestSpawn()};peer.onSpawn={peerRoot=$0.position}
@@ -115,6 +136,8 @@ if CommandLine.arguments.count==2 && CommandLine.arguments[1]=="--unit" {
     network.connect();peer.connect();defer{network.disconnect();peer.disconnect()}
     try wait(12){network.isReady && peer.state == .spawned && peer.localID.flatMap{wire.players[$0]} != nil}
     guard let target=peer.localID else{throw DamageFailure.failed("Peer identity missing")}
+    try require(wire.localTeam==255 && wire.players[target]?.team==255 && wire.canDamagePlayer(target),"NO_TEAM must default to255 and allow ordinary combat")
+    try require(wire.lagCompensation==1 && wire.vehicleFriendlyFire==(profile=="dl"),"Actual stock server InitGame flags decoded incorrectly")
     adapter.weaponDamage={id in id==22 ? 25:id==25 ? 10:nil}
     adapter.meleeIntensity={weapon,attack,aside in
         guard weapon==0,aside==nil,(1...3).contains(attack)else{return nil}
@@ -143,9 +166,10 @@ if CommandLine.arguments.count==2 && CommandLine.arguments[1]=="--unit" {
     try require(!network.sendMeleeHit(to:String(target),weapon:0,attack:99),"Invalid combo marker authorized damage")
     try require(!network.sendWeaponShot(weapon:22,from:feet,to:peerRoot,player:String(target),pellets:2),"Pistol accepted a shotgun hit count")
     guard let localID=wire.localID else{throw DamageFailure.failed("Subject identity missing")}
-    var received:[NativeIncomingHit]=[]
+    var received:[NativeIncomingHit]=[],resolved=0
     network.onIncomingHit={received.append($0)}
     network.resolveLegacyBullet={remote in
+        resolved+=1
         let root=NativeSAMPPedCoordinates.root(feet),center=SIMD3<Double>(root)+SIMD3(0,0,0.3)
         // Authored geometry isolates the actual native packet/damage owners.
         // Original skin/GPU acceptance is a separate application test.
@@ -153,6 +177,21 @@ if CommandLine.arguments.count==2 && CommandLine.arguments[1]=="--unit" {
             posed:[.init(center:center,radius:0.15,piece:6,bone:22)])
         return NativeSAMPBulletReplay.player(remote,localID:localID,root:root,person:person,intensity:25,world:{_ in .clear})
     }
+    peerWeapon=22;heldWeapon=22
+    wire.sendChat("/friendly")
+    try wait(3){wire.localTeam==17 && wire.players[target]?.team==17 && peer.localTeam==17 && peer.players[localID]?.team==17}
+    try require(!wire.canDamagePlayer(target) && !wire.canDamageLocalPlayer(from:target),"Same-team players remained damageable")
+    try require(wire.canDamageLocalDrivenVehicle(from:target)==(profile=="dl"),"Vehicle-friendly-fire leaked into player protection")
+    try require(network.sendWeaponShot(weapon:22,from:NativeSAMPPedCoordinates.root(feet),to:peerRoot,player:String(target),piece:6),"Friendly shot presentation was discarded")
+    try require(!network.sendMeleeHit(to:String(target),weapon:0),"Ordinary friendly melee sent a damage report")
+    settle(0.2)
+    let friendRoot=NativeSAMPPedCoordinates.root(feet),friendEnd=friendRoot+SIMD3<Float>(0,0,0.3)
+    let friendly=NativeSAMPCombatSync.Bullet(hitType:.player,hitID:localID,origin:peerRoot+SIMD3(0,0,0.3),position:friendEnd,offset:friendEnd-friendRoot,weapon:22)
+    try require(peer.send(try NativeSAMPCombatSync.bullet(friendly)),"Friendly source shot failed")
+    try wait(3){!bulletPolicies.isEmpty}
+    try require(bulletPolicies==[false] && received.isEmpty && resolved==0 && network.legacyHealth==100 && network.legacyArmour==0,"Friendly shot reached damage/reaction or disappeared from presentation")
+    wire.sendChat("/enemy")
+    try wait(3){wire.localTeam==17 && wire.players[target]?.team==18 && wire.canDamageLocalPlayer(from:target)}
     wire.sendChat("/incoming");peerWeapon=22
     try wait(3){network.legacyArmour==10 && !wire.controllable}
     settle(0.25)
@@ -170,6 +209,7 @@ if CommandLine.arguments.count==2 && CommandLine.arguments[1]=="--unit" {
     try require(received.allSatisfy{$0.sourceID==String(target) && $0.piece==6 && $0.damage==8.25},"Incoming reactions lost source, piece or raw-scaled amount")
     settle(0.4)
     let report:[String:Any]=["status":"NATIVE_SENT","profile":profile,"name":name,"checks":checks,
+                            "teamProtection":["friendlyShotPresented":bulletPolicies.first==false,"vehicleFriendlyFire":wire.vehicleFriendlyFire,"resolvedHits":resolved],
                             "incoming":["count":received.count,"source":Int(target),"weapon":22,"body":6,"amount":8.25,"health":network.legacyHealth,"armour":network.legacyArmour],
                             "expected":expected,"limits":"Live native NMP/adapter/transport; independent server callbacks must verify receipt. No gameplay, retail or hardware claim."]
     try JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]).write(to:URL(fileURLWithPath:CommandLine.arguments[3]))
