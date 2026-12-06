@@ -2518,9 +2518,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             let offset = SIMD3<Double>(position) - impact.origin
             let side = NativeFootLocomotion.supportKnockSide(velocity: SIMD3(offset.x, 0, -offset.y), heading: Double(actorHeading))
             let kind = ["koSkidBack", "koSpinR", "koSkidFront", "koSpinL"][side]
-            if let onLocalDamage { onLocalDamage(impact.damage, 3) }
+            let damage = NativeInstalledCivilianPopulation.damageToPlayer(impact.damage)
+            if let onLocalDamage { onLocalDamage(damage, 3) }
             else {
-                health = max(0, health - Int(impact.damage.rounded(.up)))
+                health = max(0, health - Int(damage.rounded(.up)))
                 onLocalHealth?(health)
             }
             cancelWeaponInput()
@@ -2637,9 +2638,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                                          duration: avatar.source.library.duration(of:))
             return
         }
-        if let onLocalDamage { onLocalDamage(damage, row.id) }
-        else { health = max(0, health - Int(damage.rounded(.up))); onLocalHealth?(health) }
-        let impact = NativeOriginalWorldVitals.Hit(damage: damage, weapon: row.id, point: origin, piece: hit.piece)
+        let playerDamage = NativeInstalledCivilianPopulation.damageToPlayer(damage)
+        if let onLocalDamage { onLocalDamage(playerDamage, row.id) }
+        else { health = max(0, health - Int(playerDamage.rounded(.up))); onLocalHealth?(health) }
+        let impact = NativeOriginalWorldVitals.Hit(damage: playerDamage, weapon: row.id, point: origin, piece: hit.piece)
         receiveHit(.init(original: impact, result: .init(), health: health, wasAlive: true))
     }
 
@@ -3664,11 +3666,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }.map { player in
             var person=NativeLocalShots.Person(id:player.id,feet:SIMD3<Double>(remoteSupportPosition(player) ?? player.position),
                 heading:Double(player.heading),crouched:player.crouching)
-            person.posed=currentLocalShotPersonBody(.player(player.id))
+            person.posed=currentLocalShotPersonBody(.player(player.id)) ?? []
             return person
         } + presentedAmbientPedestrians.filter{!$0.dead}.map {
             var person=NativeLocalShots.Person(id:$0.targetID,feet:$0.position,heading:$0.heading,crouched:$0.state?.mood==1)
-            person.posed=currentLocalShotPersonBody(.ambient($0.id))
+            person.posed=currentLocalShotPersonBody(.ambient($0.id)) ?? []
             return person
         }
         if let civilians = installedCivilianPopulation {

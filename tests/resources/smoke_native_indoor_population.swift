@@ -506,6 +506,23 @@ import simd
     }
 
     static func main() throws {
+        // PC hostile-pedestrian damage is adjusted for the player before
+        // armour; the saved native vitals must retain its fractional loss.
+        let pistol=NativeInstalledCivilianPopulation.damageToPlayer(25)
+        precondition(pistol==8.25)
+        var unarmoured=NativeInstalledWalkResume.Vitals(health:100,armour:0,damageRemainder:0)
+        var armoured=NativeInstalledWalkResume.Vitals(health:100,armour:10,damageRemainder:0)
+        for _ in 0..<4 {
+            unarmoured=unarmoured.damaging(pistol,bypassArmour:false)
+            armoured=armoured.damaging(pistol,bypassArmour:false)
+        }
+        precondition(unarmoured.health==67 && unarmoured.damageRemainder==0)
+        precondition(armoured.health==77 && armoured.armour==0 && armoured.damageRemainder==0)
+        precondition(abs(NativeInstalledCivilianPopulation.damageToPlayer(20)-6.6)<0.000001)
+        for value in [Double.nan,.infinity,-.infinity,-1,0,Double.greatestFiniteMagnitude] {
+            precondition(NativeInstalledCivilianPopulation.damageToPlayer(value)==0)
+        }
+        print("PASS original player pedestrian-damage factor, Float boundary, health and armour accumulation")
         try explosiveWanted()
         try patrolHandoff()
         try policeResponse()

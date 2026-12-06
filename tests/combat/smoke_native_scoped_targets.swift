@@ -39,7 +39,14 @@ private final class Renderer {
  var equippedWeapon=34,gameCameraFrame:Frame?=Frame(),shotFeet=SIMD3<Float>.zero
  var installedOffline=false,driving=false,isPassenger=false,currentVehicleID:String?
  var camera=SIMD3<Float>.zero,scenePosition=SIMD3<Float>.zero
- var presentedRemotePlayers:[Person]=[],presentedAmbientPedestrians:[NPC]=[]
+ // Authored completed-pose inputs, not an animation implementation. Tests
+ // can remove a pose after admitting its visible actor to exercise readiness.
+ var presentedRemotePlayers:[Person]=[] {didSet{
+  for player in presentedRemotePlayers {
+   posedBodies[.player(player.id)]=[.init(center:SIMD3<Double>(player.position)+SIMD3(0,0,1.6),radius:0.15,piece:9,bone:5)]
+  }
+ }}
+ var presentedAmbientPedestrians:[NPC]=[]
  var skeletalActors=["authored":1],pedModels=["7":"authored"]
  struct CivilianPopulation {
   struct Walker {
@@ -176,6 +183,10 @@ private final class Renderer {
   renderer.presentedRemotePlayers=[Person(id:"far",position:SIMD3(0,200,0))]
   renderer.equippedWeapon=0
   check(renderer.resolveLocalShot(input())?.claims.contains{$0.target?.id=="far"}==true,"Captured final scoped marker depended on post-spend equipment")
+  let completed=renderer.posedBodies.removeValue(forKey:.player("far"))!
+  check(renderer.resolveLocalShot(input())?.claims.allSatisfy{$0.target==nil}==true,
+        "Missing completed geometry invented a replacement capsule")
+  renderer.posedBodies[.player("far")]=completed
   renderer.equippedWeapon=34;renderer.gameCameraFrame?.hidesPlayer=false
   check(!renderer.canDraw(renderer.presentedRemotePlayers[0])&&renderer.demandedModels().isEmpty,"Ordinary view changed its existing resource/draw budget")
   check(renderer.resolveLocalShot(input(false))?.claims.allSatisfy{$0.target==nil}==true,"Ordinary short ray invented a distant hit")
@@ -186,6 +197,13 @@ private final class Renderer {
   renderer.presentedRemotePlayers[0].life=100;renderer.presentedRemotePlayers[0].ridingVehicleID="car"
   check(renderer.resolveLocalShot(input())?.claims.allSatisfy{$0.target==nil}==true,"Seated actor acquired a second standing target")
   renderer.presentedRemotePlayers.removeAll()
+  renderer.presentedAmbientPedestrians=[.init(targetID:"p1",position:SIMD3(0,8,0),heading:0,dead:false,state:nil)]
+  check(renderer.resolveLocalShot(input())?.claims.allSatisfy{$0.target==nil}==true,
+        "Unready hosted NPC invented an upright capsule")
+  renderer.posedBodies[.ambient(1)]=[.init(center:SIMD3(0,8,1.6),radius:0.15,piece:9,bone:5)]
+  check(renderer.resolveLocalShot(input())?.claims.contains{$0.target?.id=="p1" && $0.target?.piece==9}==true,
+        "Completed hosted NPC geometry did not reach the resolver")
+  renderer.presentedAmbientPedestrians=[]
   renderer.installedActors["authored"] = Renderer.Avatar()
   renderer.installedCivilianPopulation = .init(walkers:[.init(id:11,model:7,health:70,feet:SIMD3(0,8,0),heading:0,isDown:true)])
   check(renderer.resolveLocalShot(input())?.claims.allSatisfy{$0.target==nil}==true,"Downed civilian retained a standing capsule")

@@ -96,6 +96,13 @@ struct NativeOfflineWanted {
 /// pedestrian links and uses the original clip's root travel for walking speed.
 final class NativeInstalledCivilianPopulation {
     static let playerAttackOwner = "offline-player"
+    /// Hostile pedestrian attacks reach the PC player's damage calculator
+    /// before armour. Preserve its Float parameter boundary; vehicle/fall and
+    /// server-authoritative damage have separate owners.
+    static func damageToPlayer(_ raw: Double) -> Double {
+        guard raw.isFinite, raw > 0, raw <= Double(Float.greatestFiniteMagnitude) else { return 0 }
+        return Double(Float(raw) * 0.33)
+    }
     enum PlayerAttack { case weapon(Int), vehicle }
     private enum BurnDamage { case injury, fatal }
     struct RoadPoliceContact {

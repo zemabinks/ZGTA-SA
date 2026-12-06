@@ -1,5 +1,30 @@
 ## Standalone acceptance and retail comparison
 
+### Hostile police damage: partial parity
+
+Offline police pistol and nightstick damage now passes through the PC player's
+Float 0.33 damage factor before armour. It was previously delivered at full weapon
+strength. Ordinary NPC victims retain their own damage path; legacy servers and
+the original browser service retain their existing health authority. Fractional
+loss continues through the installed health/armour save owner rather than being
+rounded up independently for every shot.
+
+The host regression checks 8.25 damage from a 25-damage pistol round, four hits
+with and without armour, and the existing police marker/reload/cover behaviour
+at 15–120 Hz. The factor follows the supplementary
+[PC damage response reconstruction](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/PedDamageResponseCalculator.cpp).
+Direct retail comparison remains open. This does not implement the complete
+pedestrian-stat, friendship or critical-hit policy.
+
+Full arm64 SDK build 547 and its same-identity phone update passed. A focused
+iPhone 12 Pro run used ordinary touch gunfire in the locally installed original
+world, then recorded health 67 → 59 → 51 → 42 under police fire. These rounded values
+agree with 8.25-point hits; the player remained alive during this capture.
+The earlier raw-damage build 546 capture instead recorded death and hospital
+recovery. The test restores its isolated save and reopens the regular app.
+This verifies the deployed damage path, not matched retail combat timing or
+the officer-approach assertion from the older test.
+
 ### Animated pedestrian bullet geometry: partial parity
 
 Player-fired bullets now use the standard PC game's twelve bone-local collision
@@ -22,14 +47,14 @@ public tests contain independent code; original tables, models and animations
 remain owner-local.
 
 This verifies sampled geometry and integration boundaries, not complete combat
-parity. Network targets retain the existing generic fallback while a completed
-pose is unavailable. Incoming police fire still uses generic target geometry,
+parity. Network targets without valid completed geometry now wait for their
+pose instead of acquiring an approximate replacement capsule. Incoming police fire still uses generic target geometry,
 and the full original NPC damage/critical-hit policy is not implemented.
 Direct retail timing/feel and normal physical-device hit-region comparisons
 remain open.
 
-The optimized arm64 SDK build546 passed. Its authorized in-place iPhone12Pro
-update retained the recorded559 resource/save entries and four preference
+The optimized arm64 SDK build 546 passed. Its authorized in-place iPhone 12 Pro
+update retained the recorded 559 resource/save entries and four preference
 hashes with the same signing identity and entitlements. This is installation
 verification; normal on-device combat acceptance is recorded separately.
 The normal offline phone run loaded the installed original world, spent two
