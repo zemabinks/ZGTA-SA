@@ -1,3 +1,23 @@
+## 6 December 2026 — unoccupied vehicle reception checkpoint 560
+
+The legacy client now decodes packet209 and updates the normal native vehicle
+adapter. Physical basis vectors retain their original orientation, including
+vertical poses. Syncers keep their independent player lifetime: a known roster
+identity need not have a visible or living pedestrian. Active drivers retain
+authority, and stream-out/reuse clears the motion state.
+
+All 1,000 lifecycle assertions and both actual owned stock 0.3.7/0.3.DL tests
+passed. Server logs independently confirmed callback rejection, passenger motion
+with 850 vehicle health, and driver handoff. On iPhone 12 Pro build 560, the
+original empty Infernus visibly followed 20 admitted poses through a scripted
+5 m/0.6-radian move and return while native player samples stayed fixed. Normal
+touch then boarded and exited it. Final optimized SDK, same-identity upgrade
+and exact save/settings preservation passed; all test services stopped.
+
+Only the phone was rendered. These scripted poses do not establish native
+physics syncer election, outbound pushes/velocity integration or retail timing.
+That runtime integration remains the next task. Source 559's complete CI passed.
+
 ## 6 December 2026 — vehicle camera input checkpoint 559
 
 Mouse input now reaches the vehicle camera for drivers and passengers. The

@@ -522,6 +522,59 @@ enum NativeSAMPProtocol {
         w.integer(frame.hydraThrust ?? frame.trainSpeed.bitPattern,size:4)
         return w.data
     }
+    /// Packet209 transports an unoccupied model origin and its physical GTA
+    /// right/forward basis. The server alone adds the sending player's ID.
+    struct Unoccupied {
+        let id:UInt16
+        var seat:UInt8=0
+        var right=SIMD3<Float>(1,0,0),forward=SIMD3<Float>(0,1,0)
+        var position:SIMD3<Float>
+        var velocity=SIMD3<Float>.zero,angularVelocity=SIMD3<Float>.zero
+        var health:Float=1000
+
+        var valid:Bool {
+            func length(_ p:SIMD3<Float>)->Double {
+                sqrt(Double(p.x)*Double(p.x)+Double(p.y)*Double(p.y)+Double(p.z)*Double(p.z))
+            }
+            let dot=Double(right.x)*Double(forward.x)+Double(right.y)*Double(forward.y)+Double(right.z)*Double(forward.z)
+            return id>0 && id != .max && health.isFinite &&
+                [right,forward,position,velocity,angularVelocity].allSatisfy{$0.x.isFinite && $0.y.isFinite && $0.z.isFinite} &&
+                abs(length(right)-1)<0.000001 && abs(length(forward)-1)<0.000001 && abs(dot)<0.000001 &&
+                max(abs(angularVelocity.x),max(abs(angularVelocity.y),abs(angularVelocity.z)))<=1
+        }
+
+        /// Same Z-up physical basis and YXZ convention as nativeAngles. A
+        /// vehicle's local+Y is forward; do not treat Roll as Euler roll.
+        var angles:(heading:Float,pitch:Float,roll:Float) {
+            // Valid f32 axes still have unit-length rounding. Normalize before
+            // the pole test; otherwise a vertical body can acquire arbitrary yaw.
+            let f=SIMD3<Double>(forward),r=SIMD3<Double>(right)
+            let fn=sqrt(f.x*f.x+f.y*f.y+f.z*f.z),rn=sqrt(r.x*r.x+r.y*r.y+r.z*r.z)
+            let normalized=f/fn,right=r/rn
+            let vertical=min(1,max(-1,normalized.z))
+            let pitch=Float(asin(vertical))
+            if abs(vertical)>=0.9999999 {return(Float(atan2(-right.y,right.x)),pitch,0)}
+            let upZ=right.x*normalized.y-right.y*normalized.x
+            return(Float(atan2(normalized.x,normalized.y)),pitch,Float(atan2(-right.z,upZ)))
+        }
+    }
+
+    static func unoccupied(_ frame:Unoccupied)throws->Data {
+        guard frame.valid else{throw Error.invalid}
+        var w=Writer();w.integer(209,size:1);w.integer(UInt32(frame.id),size:2);w.integer(UInt32(frame.seat),size:1)
+        for value in [frame.right,frame.forward,frame.position,frame.velocity,frame.angularVelocity]{w.vector(value)}
+        w.float(frame.health);return w.data
+    }
+
+    static func remoteUnoccupied(_ data:Data)throws->(UInt16,Unoccupied) {
+        guard data.count==70 else{throw Error.truncated}
+        var r=try Reader(data);guard try r.integer(1)==209 else{throw Error.invalid}
+        let player=UInt16(try r.integer(2)),id=UInt16(try r.integer(2)),seat=UInt8(try r.integer(1))
+        let right=try r.vector(),forward=try r.vector(),position=try r.vector(),velocity=try r.vector(),angular=try r.vector(),health=try r.float()
+        let frame=Unoccupied(id:id,seat:seat,right:right,forward:forward,position:position,velocity:velocity,angularVelocity:angular,health:health)
+        guard player != .max,frame.valid else{throw Error.invalid};return(player,frame)
+    }
+
     /// Packet 210 carries an uncompressed GTA quaternion in w,x,y,z order.
     /// Only a server broadcast includes the sending player's ID.
     struct Trailer {

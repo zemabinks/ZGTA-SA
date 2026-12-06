@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Actual decoder/adapter regressions. Packet fixtures are not a live join.
 import Foundation
+import simd
 var checks=0
 func check(_ value:@autoclosure()->Bool,_ message:String){checks+=1;precondition(value(),message)}
 func payload(_ fill:(inout NativeSAMPProtocol.Writer)->Void)->NativeSAMPProtocol.Writer{var w=NativeSAMPProtocol.Writer();fill(&w);return w}
@@ -903,5 +904,93 @@ for version in [NativeSAMPProtocol.Version.v037,.dl] {
 for z:Float in [-100,0,9.8203125,1006.171875,1051.53125]{
     let feet=SIMD3<Float>(12,34,z),root=NativeSAMPPedCoordinates.root(feet)
     check(root.z==z+1 && NativeSAMPPedCoordinates.feet(root)==feet,"Ped coordinate boundary failed exact roundtrip")
+}
+//209 is a physical vehicle pose, not a new driver/passenger announcement.
+do {
+    let golden=Data([209,17,0,1,0,0,0,0,128,63,0,0,0,0,0,0,0,0,0,0,0,0,0,0,128,63,0,0,0,0,
+                     0,0,202,66,0,0,74,195,0,128,151,67,205,204,204,61,205,204,76,190,154,153,153,62,
+                     0,0,0,0,10,215,35,60,0,0,0,0,0,128,59,68])
+    let (sender,original)=try NativeSAMPProtocol.remoteUnoccupied(golden)
+    check(sender==17 && original.id==1 && original.seat==0 && original.position==SIMD3(101,-202,303),"209 golden layout/model origin changed")
+    check(original.velocity==SIMD3(0.1,-0.2,0.3) && original.angularVelocity==SIMD3(0,0.01,0) && original.health==750,"209 vectors/health lost")
+    let outgoing=try NativeSAMPProtocol.unoccupied(original)
+    check(outgoing.count==68 && outgoing==Data([209])+golden.dropFirst(3),"209 client packet added a player ID or compressed a vector")
+    for count in [0,1,69,71] {
+        let short=count>golden.count ? golden+Data([0]):Data(golden.prefix(count))
+        check((try?NativeSAMPProtocol.remoteUnoccupied(short))==nil,"209 accepted wrong extent")
+    }
+    for offset in stride(from:6,through:66,by:4) {
+        var invalid=golden;invalid.replaceSubrange(offset..<offset+4,with:[0,0,192,127])
+        check((try?NativeSAMPProtocol.remoteUnoccupied(invalid))==nil,"209 accepted nonfinite component at\(offset)")
+    }
+    var invalid=original;invalid.right=SIMD3(2,0,0)
+    check((try?NativeSAMPProtocol.unoccupied(invalid))==nil,"209 admitted nonunit right")
+    invalid=original;invalid.forward=invalid.right
+    check((try?NativeSAMPProtocol.unoccupied(invalid))==nil,"209 admitted parallel basis")
+    invalid=original;invalid.angularVelocity.z=1.01
+    check((try?NativeSAMPProtocol.unoccupied(invalid))==nil,"209 exceeded server turn-velocity bounds")
+    for heading:Float in [-2.4,0,1.3] {
+        for pitch:Float in [-Float.pi/2,-0.4,0.5,Float.pi/2] {
+            for roll:Float in [-0.8,0,0.9] {
+                let expected=try NativeSAMPVehicleCoordinates.rotation(heading:heading,pitch:pitch,roll:roll)
+                let physical=simd_quatf(ix:-expected.y,iy:-expected.z,iz:-expected.w,r:expected.x)
+                var frame=original;frame.right=physical.act(SIMD3(1,0,0));frame.forward=physical.act(SIMD3(0,1,0))
+                check(frame.valid,"Canonical vehicle basis failed209 bounds")
+                let angles=frame.angles,actual=try NativeSAMPVehicleCoordinates.rotation(heading:angles.heading,pitch:angles.pitch,roll:angles.roll)
+                check(abs(simd_dot(expected,actual))>0.99999,"209 right/forward basis changed physical rotation")
+            }
+        }
+    }
+    func packet(_ frame:NativeSAMPProtocol.Unoccupied,sender:UInt16=17)throws->Data {
+        let raw=try NativeSAMPProtocol.unoccupied(frame)
+        return Data([209,UInt8(truncatingIfNeeded:sender),UInt8(truncatingIfNeeded:sender>>8)])+raw.dropFirst()
+    }
+    for version in [NativeSAMPProtocol.Version.v037,.dl] {
+        let client=NativeSAMPClient(address:"127.0.0.1:1",nickname:"Unoccupied_QA",version:version,installationID:"A")
+        let adapter=NativeSAMPWorldConnection(client:client,requiresInstalledResources:true)
+        var rows=[RemoteVehicle]();adapter.onVehicles={rows=$0}
+        let fleet=try NativeSAMPVehicleCoordinates(installedOrigins:[411:0.625])
+        let skins=try NativeSAMPSkinCatalog(installedModels:[7:"authored_test_identity"])
+        check(adapter.bindOriginalMetadata(skins:skins,coordinates:fleet),"209 metadata binding failed")
+        func stream()throws {
+            try rpc(client,164){w in w.integer(1,size:2);w.integer(411,size:4);w.vector(.zero);w.float(0);w.integer(1,size:1);w.integer(2,size:1);w.float(1000)}
+        }
+        try stream()
+        try rpc(client,32){w in w.integer(17,size:2);w.integer(0,size:1);w.integer(7,size:4)
+            if version == .dl{w.integer(0,size:4)}
+            w.vector(SIMD3(10,20,30));w.float(0);w.integer(0,size:4)}
+        let peerBefore=client.players[17]!
+        try client.receive(golden)
+        check(client.vehicles[1]?.position==original.position && client.vehicles[1]?.unoccupiedMotion?.velocity==original.velocity,"Actual receiver dropped209")
+        check(rows.first?.position==SIMD3(101,-202,302.375) && rows.first?.health==750,"209 bypassed normal installed-origin/world adapter")
+        check(client.players[17]?.occupancy==peerBefore.occupancy && client.players[17]?.position==peerBefore.position && client.players[17]?.health==peerBefore.health,"209 invented a driver or moved its syncer")
+        var next=original;next.position+=SIMD3(8,4,2)
+        try client.receive(packet(next,sender:900))
+        check(client.vehicles[1]?.position==original.position,"Unknown209 sender mutated a vehicle")
+        try rpc(client,137){w in w.integer(18,size:2);w.integer(0,size:4);w.integer(0,size:1);w.text8(Data("DistantSyncer".utf8))}
+        try client.receive(packet(next,sender:18))
+        check(client.vehicles[1]?.position==next.position && client.players[18]==nil,"Known out-of-ped-stream syncer lost vehicle movement")
+        try client.receive(golden)
+        var partial=try packet(next);partial.removeLast()
+        do{try client.receive(partial);preconditionFailure("Truncated209 accepted")}catch NativeSAMPProtocol.Error.truncated{}
+        check(client.vehicles[1]?.position==original.position,"Partial209 changed committed pose")
+        try client.receive(remoteCar(17,SIMD3(30,40,50)))
+        check(client.vehicles[1]?.unoccupiedMotion==nil,"Driver handoff kept209 motion")
+        try client.receive(packet(next))
+        check(client.vehicles[1]?.position==SIMD3(30,40,50),"Late209 stole an occupied driver pose")
+        try client.receive(remoteFoot(17,SIMD3(30,40,51)))
+        try client.receive(packet(next))
+        check(client.vehicles[1]?.position==next.position && client.players[17]?.vehicle==nil,"Released vehicle never accepted209 again")
+        try rpc(client,166){$0.integer(17,size:2)}
+        var afterDeath=next;afterDeath.position.x+=1
+        try client.receive(packet(afterDeath))
+        check(client.vehicles[1]?.position==afterDeath.position && client.players[17]?.serverReportedDeath==true,"Vehicle motion depended on a living syncer or resurrected its actor")
+        try rpc(client,165){$0.integer(1,size:2)}
+        try client.receive(golden)
+        check(client.vehicles[1]==nil && rows.isEmpty,"209 resurrected a streamed-out vehicle")
+        try stream()
+        check(client.vehicles[1]?.unoccupiedMotion==nil && client.vehicles[1]?.position == .zero,"Vehicle ID reuse retained209 state")
+        client.disconnect()
+    }
 }
 print("PASS: \(checks) actual client/adapter roster, stream lifecycle, passenger sync and DL custom-skin regressions")

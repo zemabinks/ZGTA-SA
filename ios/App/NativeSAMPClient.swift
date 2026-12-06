@@ -15,9 +15,12 @@ final class NativeSAMPClient {
         /// A streamed train starts on the original rails. Once a driver owns
         /// its pose, that wire pose must not be reinterpreted as a new spawn.
         var hasDriverPose = false
+        /// Wire velocities remain in GTA units; this never grants driver ownership.
+        var unoccupiedMotion:NativeSAMPProtocol.Unoccupied?
         var isTrain:Bool {[449,537,538,569,570,590].contains(model)}
         var trailerID: UInt16?
         mutating func moveTrailer(_ frame: NativeSAMPProtocol.Trailer) {
+            unoccupiedMotion=nil
             let q = frame.rotation
             let angles = NativeSAMPProtocol.nativeAngles(q / sqrt(q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w))
             position = frame.position
@@ -377,6 +380,7 @@ final class NativeSAMPClient {
                 let angles=NativeSAMPProtocol.nativeAngles(q/n)
                 vehicle.position=frame.position;vehicle.heading=angles.heading;vehicle.pitch=angles.pitch;vehicle.roll=angles.roll;vehicle.health=frame.health
                 vehicle.hasDriverPose = true
+                vehicle.unoccupiedMotion=nil
                 vehicle.parameters.siren = frame.siren != 0
                 vehicle.flightKit = NativeSAMPProtocol.flightKit(model: vehicle.model, gearRaised: frame.gear != 0,
                                                                thrust: frame.hydraThrust ?? 0, previous: vehicle.flightKit)
@@ -492,6 +496,21 @@ final class NativeSAMPClient {
             if usesFootMarker || passengerShot, generation == gameplayGeneration { publishedPlayers() }
         case 207:try remoteFoot(data)
         case 200:try remoteCar(data)
+        case 209:
+            let (sender,frame)=try NativeSAMPProtocol.remoteUnoccupied(data)
+            guard sender != localID,(roster[sender] != nil || players[sender] != nil),
+                  var vehicle=vehicles[frame.id],!vehicle.isTrain,
+                  lastQueuedCar?.id != frame.id,
+                  !players.values.contains(where:{$0.vehicle==frame.id}) else{return}
+            // A delayed209 must not replace a subsequently acquired driver.
+            // Its sender is a syncer, not an occupant. A known syncer may be
+            // dead or outside the ped stream; retain that independent lifetime.
+            let angles=frame.angles
+            vehicle.position=frame.position;vehicle.heading=angles.heading
+            vehicle.pitch=angles.pitch;vehicle.roll=angles.roll;vehicle.health=frame.health
+            vehicle.unoccupiedMotion=frame
+            vehicles[frame.id]=vehicle
+            publishedVehicles()
         case 210:
             let (sender, frame) = try NativeSAMPProtocol.remoteTrailer(data)
             guard let player = players[sender], !player.serverReportedDeath, let cab = player.vehicle,
@@ -516,7 +535,7 @@ final class NativeSAMPClient {
                 if !angular,var queued=lastQueuedCar {queued.velocity=value;lastQueuedCar=queued}
             case .vehiclePosition(let id,let point):
                 guard var vehicle=vehicles[id]else{return}
-                vehicle.position=point;vehicle.hasDriverPose=false;vehicles[id]=vehicle
+                vehicle.position=point;vehicle.hasDriverPose=false;vehicle.unoccupiedMotion=nil;vehicles[id]=vehicle
                 if var queued=lastQueuedCar,queued.id==id {queued.position=point;queued.velocity = .zero;lastQueuedCar=queued}
                 for var player in players.values.filter({$0.vehicle==id}) {
                     player.position=point;player.velocity = .zero;players[player.id]=player
@@ -524,7 +543,7 @@ final class NativeSAMPClient {
                 publishedVehicles();guard gameplayGeneration==epoch else{return};publishedPlayers()
             case .vehicleHeading(let id,let heading):
                 guard var vehicle=vehicles[id],!vehicle.isTrain else{return}
-                vehicle.heading=heading;vehicle.pitch=0;vehicle.roll=0;vehicles[id]=vehicle
+                vehicle.heading=heading;vehicle.pitch=0;vehicle.roll=0;vehicle.unoccupiedMotion=nil;vehicles[id]=vehicle
                 if var queued=lastQueuedCar,queued.id==id {
                     queued.quaternion=SIMD4(cos(heading/2),0,0,sin(heading/2));lastQueuedCar=queued
                 }
@@ -860,6 +879,7 @@ final class NativeSAMPClient {
         if var vehicle=vehicles[vehicleID] {
             vehicle.position=point;vehicle.heading=heading;vehicle.pitch=angles.pitch;vehicle.roll=angles.roll;vehicle.health=Float(hp)
             vehicle.hasDriverPose = true
+            vehicle.unoccupiedMotion=nil
             vehicle.parameters.siren = siren
             vehicle.flightKit=NativeSAMPProtocol.flightKit(model:vehicle.model,gearRaised:gearRaised,thrust:thrust,previous:vehicle.flightKit)
             vehicles[vehicleID]=vehicle

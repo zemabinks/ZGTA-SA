@@ -1,6 +1,6 @@
 # ZGTA:SA
 
-> **Development checkpoint — 6 December 2026:** Native iPhone build 559 routes vehicle mouse input and local Game Files camera drags to the vehicle camera, preserving the on-foot actor's orientation. Actual-source checks cover driver/passenger ownership and 30/60/120 FPS. On iPhone 12 Pro, normal touch operated both camera axes in the original Rumpo's driver and rear passenger seats, with unchanged peer-observed positions and normal exits. Original van-seat and combat acceptance remains preserved. Physical mouse and retail camera comparisons remain open; see the [gameplay matrix](docs/development/CORE_GAMEPLAY_PARITY.md) and [development branch](https://github.com/zemabinks/ZGTA-SA/tree/codex/native-iso-world-crossplay-385).
+> **Development checkpoint — 6 December 2026:** Native iPhone build 560 receives legacy updates for vehicles without drivers. Both owned stock multiplayer profiles passed forwarding and authority tests. On iPhone 12 Pro, the original empty Infernus visibly moved and turned from real server updates while the player stood still; normal touch then boarded and exited it. Outbound native physics syncer ownership remains unfinished. Earlier camera, van-seat and combat acceptance is preserved; see the [gameplay matrix](docs/development/CORE_GAMEPLAY_PARITY.md) and [development branch](https://github.com/zemabinks/ZGTA-SA/tree/codex/native-iso-world-crossplay-385).
 
 **An experimental GTA: San Andreas free-roam and multiplayer project for iPhone and iPad, built with Swift and Apple's Metal graphics API.**
 
