@@ -2,7 +2,7 @@
 
 ### Aircraft aerodynamics: partial PC-reference implementation
 
-Build549 replaces several archived-browser approximations with the pinned
+Build 549 replaces several archived-browser approximations with the pinned
 [PC flying-control reconstruction](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Entity/Vehicle/Vehicle.cpp):
 ordinary planes now share a pre-thrust air-velocity sample, use the arcsine
 attack angle, airborne/ground thrust falloff, reduced roll recovery and the
@@ -13,27 +13,36 @@ driven and unattended bodies, enabling its lift cap, extra upward force,
 resistance exponent and distinct ceiling ranges. Rotor/nozzle animation and
 engine authority retain their existing owners.
 
-The independent force oracle passes with all23 aircraft handling rows from the
-owner's original PC files, including23×81 bank/speed/throttle/gear/height/timestep
+The independent force oracle passes with all 23 aircraft handling rows from the
+owner's original PC files, including23 × 81 bank/speed/throttle/gear/height/timestep
 contexts. The CI version uses explicitly authored rows. Constant-force elapsed
 time and invalid-tick checks pass, as does the existing engine-off regression.
 Historical browser capture payloads were not rewritten: their controller replay
 is retained and the intentionally different PC forces are reported separately.
 Strict old force equality remains an explicit diagnostic option.
 
-The full optimized arm64 SDK and same-identity iPhone12Pro update passed;559
+The full optimized arm64 SDK and same-identity iPhone 12 Pro update passed; 559
 recorded original/save entries and four preference hashes were preserved.
-The first normal Dodo test could not restore its airport location in the older
-isolated phone resource slot: the app displayed its unavailable-location warning
-and safely returned to East Los Santos. Its original save was restored. This is
-not a successful rendered flight test. Compare that slot's coverage with the
-existing airport-capable corpus before retrying; do not repeat a full ISO import
-for this force change.
+The final normal-touch Dodo case boarded the original textured parked aircraft
+and taxied 90.0 m, reaching 31.18 m/s before the hangar wall stopped it. Actual captures
+show the original Dodo, the driving camera and the final wall contact. The scene
+used the existing phone installation with transport unready and no Mac asset
+server. No fresh ISO import or additional Simulator was needed.
+
+Earlier test attempts are retained separately. The first save was incorrectly
+placed 83 cm above the original apron, outside the 34 cm restore tolerance; the app
+correctly preserved the unavailable save. The phone's checksum-verified header
+confirmed that airport coverage was already present. The corrected-height run
+rendered the Dodo, but accessibility-only activation did not board it. Real touch
+on the observed vehicle button passed. The exact isolated save was restored;
+the other 558 recorded resource/save metadata entries and four preference hashes
+remained unchanged. This establishes normal boarding and taxiing, not takeoff,
+landing, matched retail timing or full flight feel.
 
 Wind remains unapplied pending a verified weather-axis/unit and mission-ownership
 mapping. Caller control smoothing, Skimmer water/low-power variants, stalls,
 engine-off autorotation, original-PC runtime feel and aircraft crossplay remain
-incomplete or unverified. These equations do not establish1:1 aircraft parity.
+incomplete or unverified. These equations do not establish 1:1 aircraft parity.
 
 ### Incoming police aim and hit geometry: partial parity
 
