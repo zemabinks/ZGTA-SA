@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Actual native owner/poser and caller-supplied original tracks. No game data.
+guard let clips=NativeSkeletalAnimationLibrary(data:try Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[2]))) else{fatalError("Original CLP1 library rejected")}
+let definitions=try JSONDecoder().decode(NativeRiderDefinitions.self,from:Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[3])))
+let rig=try Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[1]))
+func u32(_ at:Int)->UInt32 { (0..<4).reduce(0){$0 | UInt32(rig[at+$1]) << (8*$1)} }
+let rootFrame=(0..<Int(u32(8))).first{Int32(bitPattern:u32(144+$0*72+4))==0}!
+guard let gpu=MTLCreateSystemDefaultDevice() else{fatalError("Metal GPU access is unavailable in this execution environment")}
+guard let actor=NativeSkeletalActor(data:rig,vertexCount:Int(CommandLine.arguments[4])!,device:gpu) else{fatalError("Original rig rejected")}
+let owner=ExitBlendOwner();owner.skeletalActors["ped"]=actor;owner.skeletalLibrary=clips
+var checks=0,distinctExitPoses=0
+var largestWorldHandoff:Float=0
+func check(_ value:Bool,_ message:String) {precondition(value,message);checks+=1}
+func difference(_ a:NativeSkeletalActor.Pose,_ b:NativeSkeletalActor.Pose)->Float {
+    zip(actor.positions(pose:a),actor.positions(pose:b)).map{simd_distance($0,$1)}.max() ?? 0
+}
+func jointDifference(_ a:NativeSkeletalActor.Pose,_ b:NativeSkeletalActor.Pose)->Float {
+    var error:Float=0
+    for (parent,bone) in [(0,1),(3,21),(21,22),(22,23),(23,24),(3,31),(31,32),(32,33),(33,34),(1,41),(41,42),(42,43),(1,51),(51,52),(52,53)] {
+        guard let ap=actor.transform(bone:parent,in:a),let av=actor.transform(bone:bone,in:a),
+              let bp=actor.transform(bone:parent,in:b),let bv=actor.transform(bone:bone,in:b) else{preconditionFailure("Original joint unavailable")}
+        let x=ap.inverse*av,y=bp.inverse*bv
+        for column in 0..<4 {error=max(error,simd_length(x[column]-y[column]))}
+    }
+    return error
+}
+let idle=NativeFootAnimation.Frame(blends:[.init(clip:"ped/idle_stance",time:0,weight:1)],travel:.zero,steps:[],look:0,sprintShare:0,crouchShare:0)
+for model in ["400","411","420","403"] {
+    guard let definition=definitions.models[model] else{preconditionFailure("Required original rider definition unavailable")}
+    for seat in 0..<min(2,definition.seats.count) {
+        for rate in [15,30,60,120] {
+            let playback=NativeRiderPlayback(definition:definition,seat:seat,library:clips)!
+            playback.sit();playback.leave(side:seat==0 ? -1:1)
+            var previous:NativeSkeletalActor.Pose?,capture:NativeSkeletalActor.Pose?,final:NativeSkeletalActor.Pose?
+            for _ in 0..<(rate*12) {
+                let frame=playback.update(delta:1/Double(rate),input:.init())!
+                if let value=frame.capture {switch value {
+                case .current:capture=previous
+                case .sample(let sample):capture=actor.riderPose(frame:sample.pose,library:clips,figurePosition:SIMD3<Float>(sample.anchor))
+                }}
+                let pose=actor.riderPose(frame:frame.sample.pose,library:clips,figurePosition:SIMD3<Float>(frame.sample.anchor),figureTurn:Float(frame.turn),previous:frame.transitioning ? capture:nil,transition:frame.transition)
+                previous=pose
+                if frame.state == .stood {final=pose;break}
+            }
+            let endpoint=final!
+            var car=simd_float4x4(simd_quatf(angle:-0.7,axis:SIMD3(0,0,1)))
+            car *= simd_float4x4(simd_quatf(angle:rate==30 ? 0.12:0,axis:SIMD3(1,0,0)))
+            car *= simd_float4x4(simd_quatf(angle:seat==1 ? -0.09:0,axis:SIMD3(0,1,0)))
+            car.columns.3=["411","403"].contains(model) ? SIMD4(2039,-1606,12,1):SIMD4(10,20,12,1)
+            let feet=actor.riderFeet(pose:endpoint,model:car,origin:Float(definition.origin))!
+            let facing=actor.footHeading(fromRider:feet.heading,library:clips)
+            owner.now=10;owner.camera=feet.position;owner.actorHeading=facing;owner.ownRiderPrevious=endpoint;owner.beginFootExitBlend(allow:true,riderModel:car)
+            check(owner.ownFootExitBlend != nil,"Completed exit did not retain its actual pose")
+            let first=owner.localFootPose(actor:actor,library:clips,frame:idle,at:10)
+            // The original near-quaternion branch normalizes even at zero
+            // weight. Compare orientation and translation, not raw magnitude.
+            for index in endpoint.localTurns.indices where index != rootFrame {
+                let a=simd_normalize(first.localTurns[index].vector),b=simd_normalize(endpoint.localTurns[index].vector)
+                check(abs(simd_dot(a,b))>0.999999,"First on-foot frame lost exit joint orientation")
+                check(simd_distance(first.localPlaces[index],endpoint.localPlaces[index])<0.000002,"First on-foot frame lost exit joint translation")
+            }
+            let cut=actor.originalPose(blends:idle.blends,library:clips)
+            var foot=simd_float4x4(simd_quatf(angle:-facing,axis:SIMD3(0,0,1)))
+            foot.columns.3=SIMD4(feet.position,1)
+            let before=actor.positions(pose:endpoint),after=actor.positions(pose:first)
+            let worldError=zip(before,after).map{simd_distance(car*SIMD4($0,1),foot*SIMD4($1,1))}.max()!
+            largestWorldHandoff=max(largestWorldHandoff,worldError)
+            if worldError>=0.005 {
+                let oldRoot=car*actor.transform(bone:0,in:endpoint)!,newRoot=foot*actor.transform(bone:0,in:first)!
+                let delta=oldRoot.columns.3-newRoot.columns.3
+                let vectorError=zip(before,after).map{simd_length((car*SIMD4($0,1)-foot*SIMD4($1,1))-delta)}.max()!
+                let message="WORLD_HANDOFF_DIAGNOSTIC model=\(model) seat=\(seat) rate=\(rate) rootDelta=\(delta) nonTranslationError=\(vectorError) origin=\(definition.origin) oldRoot=\(oldRoot) newRoot=\(newRoot)\n"
+                FileHandle.standardError.write(Data(message.utf8))
+            }
+            check(worldError<0.005,"Exit-to-foot world placement jumped: \(model)/\(seat)/\(rate), \(worldError)m")
+            if difference(first,cut)>0.01 {distinctExitPoses+=1}
+            var remaining=jointDifference(first,cut)
+            let idleRoot=actor.transform(bone:0,in:cut)!
+            var rootRemaining=simd_length(actor.transform(bone:0,in:first)!.columns.3-idleRoot.columns.3)
+            for age in [0.0625,0.125,0.1875] {
+                let actual=owner.localFootPose(actor:actor,library:clips,frame:idle,at:10+age)
+                let queriedAgain=owner.localFootPose(actor:actor,library:clips,frame:idle,at:10+age)
+                check(difference(actual,queriedAgain)<0.00001,"A pose query advanced the handoff clock")
+                let root=actor.transform(bone:0,in:actual)!
+                let rootDistance=simd_length(root.columns.3-idleRoot.columns.3)
+                check(rootDistance<=rootRemaining+0.00002,"Visual root moved away from its live foot pose")
+                check(owner.camera==feet.position,"Visual root blend moved the checked physical feet")
+                rootRemaining=rootDistance
+                let next=jointDifference(actual,cut)
+                check(next<=remaining+0.00002,"Limb blend moved away from its live foot pose")
+                remaining=next
+            }
+            check(difference(owner.localFootPose(actor:actor,library:clips,frame:idle,at:10.25),cut)<0.00001,"Completed handoff retained old limbs")
+            check(owner.ownFootExitBlend==nil,"Completed handoff retained its owner")
+        }
+    }
+}
+check(distinctExitPoses>0,"Original exit fixtures did not distinguish a hard cut from a handoff")
+owner.footAnimator=NativeFootAnimation(library:clips,random:{0.5})
+owner.primeFootExitAnimation()
+check(owner.prepared==1 && owner.footAnimationFrame != nil,"Seat release left an empty frame before the next physics step")
+check(owner.footAnimationFrame!.travel == .zero && owner.footAnimationFrame!.shots.isEmpty,"Zero-time handoff advanced movement or weapon markers")
+// Forced releases, changed vehicle identity, incompatible tasks, backward time
+// and replacement actor objects cannot inherit an old vehicle's limb pose.
+for reason in 0..<9 {
+    owner.now=10;owner.health=100;owner.driving=false;owner.swimming=false;owner.climb=nil
+    owner.ownRiderPrevious=actor.riderPose(frame:.init(base:"ped/car_getoutl_lhs",time:0.6),library:clips,figurePosition:.zero)
+    owner.beginFootExitBlend(allow:reason != 0)
+    var target=actor,time=10.01
+    switch reason {
+    case 1:owner.vehicleExitSerial+=1
+    case 2:owner.health=0
+    case 3:owner.driving=true
+    case 4:owner.swimming=true
+    case 5:time=9.9
+    case 6:target=NativeSkeletalActor(data:rig,vertexCount:Int(CommandLine.arguments[4])!,device:gpu)!
+    case 7:owner.climb=1
+    case 8:time = .nan
+    default:break
+    }
+    _=owner.localFootPose(actor:target,library:clips,frame:idle,at:time)
+    check(owner.ownFootExitBlend==nil,"Invalid handoff survived case \(reason)")
+}
+print("PASS actual local vehicle-exit handoff: \(checks) assertions, \(distinctExitPoses) original exit endpoints distinguish the old hard cut; largest world handoff \(largestWorldHandoff)m; 15/30/60/120 Hz, lifecycle and shared-pose integration. No retail/device parity claim.")

@@ -1,3 +1,15 @@
+## 564–565 — preserve the full vehicle-to-foot pose
+
+A strict world-pose regression exposed a quarter-turn basis error that local
+joint checks alone missed. The handoff now subtracts the idle ROOT heading and
+rebases the full original root into the actual foot model, including slope
+translation. The first foot frame is primed at zero elapsed time, and completed
+server removals retain the same pose. Original-data gates pass 2,572 assertions
+with a 0.000442 m maximum world-vertex difference; real-physics exit gates pass
+452. The optimized iPhone SDK 565 passes; phone acceptance and full retail sequence comparisons are pending.
+PR #51 through the verified controller checkpoint is merged into `main`; the
+vehicle exit work continues on its own development branch.
+
 ## 562–563 — selectable controller profiles and centralized gameplay touch ownership
 
 Modern and Classic now enter the same gameplay action/frame boundary. Persistent

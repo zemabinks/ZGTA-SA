@@ -98,8 +98,7 @@ Physical acceptance on iPhone 12 Pro build 562 used the owner’s PlayStation pa
 Auto-hide preserved the HUD, hidden touch gestures did not move or turn the
 character, BMX movement/dismount was observed, and the owner confirmed controller
 Pause → Options navigation. This is one hardware pair; it does not establish
-Classic gameplay, complete actions or crossplay. Physical disconnect recovery is
-pending. Host aim-transition regression and corrected SDK 563 pass: contextual
+Classic gameplay, complete actions or crossplay. The owner confirmed automatic touch restoration after physical disconnection. Host aim-transition regression and corrected SDK 563 pass: contextual
 aim eligibility no longer masks the physical held-target release edge.
 
 Remaining: broader physical-controller acceptance across supported hardware,

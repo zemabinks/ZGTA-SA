@@ -57,6 +57,11 @@ final class BikeExitRenderer {
  var legacyVehicleQuaternion:SIMD4<Float>?{nil}
  var direction:Float{driving ? heading:actorHeading};var vehicleNose:Float{vehiclePitch};var vehicleRoll:Float{vehicleFallbackRoll}
  func prepareFootAnimation(){}
+ var footExitBlendAllows:[Bool]=[]
+ var footExitBlendSources:[Int?]=[],footExitPrimeCount=0
+ func footExitRiderModel()->simd_float4x4?{nil}
+ func beginFootExitBlend(allow:Bool,riderModel:simd_float4x4?=nil,pose:Int?=nil){footExitBlendAllows.append(allow);footExitBlendSources.append(pose ?? ownRiderPrevious)}
+ func primeFootExitAnimation(){footExitPrimeCount+=1}
  func finishInstalledVehicleExit()->Bool{false}
  func resolveVehicleExit(wanted:SIMD3<Float>?,animatedExit:Bool=false)->NativeVehicleExitPlanner.Placement{.ready(wanted)}
  func deferVehicleExit(_ retry:@escaping()->Void){pendingExitPlacement=retry}

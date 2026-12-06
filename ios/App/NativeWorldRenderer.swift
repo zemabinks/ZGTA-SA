@@ -475,6 +475,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var driverDriveBySamples: [NativeDriveByAnimation.Sample] = []
     private var ownRiderCapture:NativeSkeletalActor.Pose?
     private var ownRiderPrevious:NativeSkeletalActor.Pose?
+    private var ownFootExitBlend:(actor:ObjectIdentifier,pose:NativeSkeletalActor.Pose,rootPose:(turn:simd_quatf,place:SIMD3<Float>)?,started:Double,serial:UInt64)?
     private var ownRiderSide = -1
     private var pullingTrafficDriver = false
     private var ownRiderFeet:(position:SIMD3<Float>,heading:Float)?
@@ -2571,8 +2572,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
               installedSection == nil || installedWalkSafeFeet != nil,
               let name = pedModels[String(localSkin)], let actor = skeletalActors[name],
               let library = skeletalLibrary, let frame = footAnimationFrame else { return nil }
-        let pose = actor.originalPose(blends: frame.blends, library: library, aim: frame.aim,
-            hiddenBones: frame.hiddenBones, figurePitch: frame.figurePitch, figureRoll: frame.figureRoll, legBend: frame.legBend)
+        let pose = localFootPose(actor:actor,library:library,frame:frame,at:riderMonotonicNow())
         let transform = Self.translation(footPresentationPosition) * Self.rotationZ(-actorHeading)
         let spheres = shotSpheres(actor: actor, pose: pose, transform: transform)
         guard !spheres.isEmpty, let spine = actor.transform(bone: 3, in: pose) else { return nil }
@@ -3749,8 +3749,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         guard weapon==equippedWeapon,health>0,!driving else{return nil}
         var source:NativeWeaponMuzzle.Pose?
         if let name=pedModels[String(localSkin)],let actor=skeletalActors[name],let library=skeletalLibrary,let frame=footAnimationFrame {
-            let pose=actor.originalPose(blends:frame.blends,library:library,aim:frame.aim,hiddenBones:frame.hiddenBones,
-                figurePitch:frame.figurePitch,figureRoll:frame.figureRoll,legBend:frame.legBend)
+            let pose=localFootPose(actor:actor,library:library,frame:frame,at:riderMonotonicNow())
             source = .init(weapon:weapon,feet:shotFeet,actorToWorld:Self.translation(shotFeet)*Self.rotationZ(-actorHeading),
                 rightHand:actor.transform(bone:24,in:pose),leftHand:actor.transform(bone:34,in:pose),visible:frame.handWeaponVisible)
         }
@@ -6753,6 +6752,46 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         ownRiderPrevious = localRiderPose(frame, actor: actor, library: library)
     }
 
+    /// Only a completed voluntary seat release can seed on-foot animation.
+    /// Keep the root/feet selected by the exit planner; carry the limb pose
+    /// through the existing original poser instead of snapping to idle.
+    private func footExitRiderModel()->simd_float4x4? {
+        guard let car=isPassenger ? passengerFrame?.transform:nativeVehicleTransform else{return nil}
+        guard let playback=ownRiderPlayback,let frame=playback.simulationFrame(in:.stood) else{return car}
+        return playback.riderModel(car,frame:frame)
+    }
+
+    private func beginFootExitBlend(allow:Bool,riderModel:simd_float4x4?=nil,pose:NativeSkeletalActor.Pose?=nil) {
+        ownFootExitBlend=nil
+        guard allow,health>0,let name=pedModels[String(localSkin)],let actor=skeletalActors[name],
+              let pose=pose ?? ownRiderPrevious else{return}
+        let root=riderModel.flatMap{model in skeletalLibrary.flatMap{actor.footRootPose(fromRider:pose,model:model,feet:camera,heading:actorHeading,library:$0)}}
+        ownFootExitBlend=(ObjectIdentifier(actor),pose,root,riderMonotonicNow(),vehicleExitSerial)
+    }
+
+    private func primeFootExitAnimation() {
+        prepareFootAnimation()
+        // A draw can precede the next movement step after the async seat
+        // release. Supply its real foot frame now, without replaying get-out
+        // from the beginning or advancing movement/weapon markers.
+        footAnimationFrame=footAnimator?.update(delta:0,input:.init(position:SIMD3<Double>(camera),heading:Double(actorHeading)))
+    }
+
+    private func localFootPose(actor:NativeSkeletalActor,library:NativeSkeletalAnimationLibrary,
+                               frame:NativeFootAnimation.Frame,at time:Double)->NativeSkeletalActor.Pose {
+        var previous:NativeSkeletalActor.Pose?,root:(turn:simd_quatf,place:SIMD3<Float>)?,transition:Float=1
+        if let blend=ownFootExitBlend {
+            let age=time-blend.started
+            if blend.actor==ObjectIdentifier(actor),blend.serial==vehicleExitSerial,
+               !driving,health>0,!swimming,climb==nil,frame.flight==nil,
+               age.isFinite,age>=0,age<0.25 {
+                previous=blend.pose;root=blend.rootPose;transition=Float(age/0.25)
+            } else {ownFootExitBlend=nil}
+        }
+        return actor.originalPose(blends:frame.blends,library:library,aim:frame.aim,hiddenBones:frame.hiddenBones,
+            previous:previous,transition:transition,previousRoot:root,figurePitch:frame.figurePitch,figureRoll:frame.figureRoll,legBend:frame.legBend)
+    }
+
     private func installedExitFeet(_ frame: NativeRiderPlayback.Frame) -> (position: SIMD3<Float>, heading: Float)? {
         guard let ped = pedModels[String(localSkin)], let actor = skeletalActors[ped],
               let library = skeletalLibrary, let definition = riderDefinitions?.models[activeVehicleModel] else { return nil }
@@ -6764,6 +6803,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             car = nativeVehicleTransform ?? (Self.translation(camera) * Self.rotationZ(-heading) * Self.rotationX(vehiclePitch))
         }
         let pose = localRiderPose(frame, actor: actor, library: library)
+        ownRiderPrevious=pose
         let model = ownRiderPlayback?.riderModel(car, frame: frame) ?? car
         return localRiderFeet(pose, actor: actor, model: model, origin: Float(definition.origin))
     }
@@ -6771,7 +6811,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private func localRiderFeet(_ pose: NativeSkeletalActor.Pose, actor: NativeSkeletalActor,
                                 model: simd_float4x4, origin: Float) -> (position: SIMD3<Float>, heading: Float)? {
         guard let placement = actor.riderFeet(pose: pose, model: model, origin: origin) else { return nil }
-        return (ownRiderPlayback?.crawlLanding ?? placement.position, placement.heading)
+        let facing=skeletalLibrary.map{actor.footHeading(fromRider:placement.heading,library:$0)} ?? placement.heading
+        return (ownRiderPlayback?.crawlLanding ?? placement.position, facing)
     }
 
     private func finishInstalledVehicleExit() -> Bool {
@@ -6814,6 +6855,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let forced=ejection != nil || wrecked || water
         if forced { cancelOfflineVehicleCapture() }
         let exactFeet=ownRiderPlayback?.state == .stood ? ownRiderFeet:nil
+        let blendModel = !forced && exactFeet != nil ? footExitRiderModel():nil
         let wanted:SIMD3<Float>? = forced ? { () -> SIMD3<Float> in
             if let transform=groundVehicle?.modelTransform,
                let beside=ownRiderPlayback?.beside(side:ownRiderExitSide,model:transform){return beside}
@@ -6872,9 +6914,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             else { camera.z = collision?.height(x: camera.x, y: camera.y,near: camera.z - 1.1) ?? camera.z - 1.1 }
             actorHeading = heading
         }
+        beginFootExitBlend(allow:!forced && exactFeet != nil && placedFeet != nil,riderModel:blendModel)
         ownRiderPlayback=nil;ownRiderPrevious=nil;ownRiderCapture=nil;ownRiderFeet=nil
-        pedestrian.perform("car_getout_lhs", duration: 1.0)
         headingContinuity.reset(facing:Double(actorHeading),locomotion:footLocomotion);footAnimationFrame = nil
+        if !forced,exactFeet != nil {primeFootExitAnimation()}
+        if footAnimationFrame==nil {pedestrian.perform("car_getout_lhs", duration: 1.0)}
         footAirTime = 0;footAirFall = 0;footAirFell=false;footJumped = false;footJumpMinimum=0;footLaunchRemaining=nil;footAirVelocity = .zero
         let resumed=gameCamera.resumeFoot(from:gameCameraFrame,fallbackHeading:heading,fallbackPitch:cameraPitch)
         heading=resumed.x;cameraPitch=resumed.y
@@ -6941,7 +6985,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let recovery = installedWalkSafeFeet ?? entryOrigin
         let standing = useStandingPose && ownRiderPlayback?.state == .stood ? ownRiderFeet : nil
         if case .ready(let feet?) = resolveVehicleExit(wanted: standing?.position, requireClearance: true, animatedExit: standing != nil) {
+            let pose = standing != nil ? ownRiderPrevious:nil
+            let model = standing != nil ? footExitRiderModel():nil
             releaseServerSeat(at: feet, facing: standing?.heading)
+            if standing != nil {
+                beginFootExitBlend(allow:true,riderModel:model,pose:pose)
+                primeFootExitAnimation()
+            }
         } else {
             releaseServerSeat(at: recovery)
         }
@@ -7003,6 +7053,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     func teleport(x: Float, y: Float, z: Float, direction: Float? = nil) {
         guard x.isFinite,y.isFinite,z.isFinite,direction?.isFinite != false else{return}
+        ownFootExitBlend=nil
         pendingFootHit=nil
         ownCameraVisibility.reset()
         pendingVehicleSnapshot=nil;entryFlightKit=nil;pendingLegacyVehicleMotion=nil
@@ -10609,7 +10660,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                   installedSection == nil || installedWalkSafeFeet != nil,let name = pedModels[String(localSkin)] {
             let original = footAnimationFrame != nil && skeletalActors[name] != nil
             let pose = skeletalActors[name].flatMap { actor in skeletalLibrary.flatMap { library in
-                footAnimationFrame.flatMap { actor.originalPose(blends:$0.blends,library:library,aim:$0.aim,hiddenBones:$0.hiddenBones,figurePitch:$0.figurePitch,figureRoll:$0.figureRoll,legBend:$0.legBend) }
+                footAnimationFrame.map { localFootPose(actor:actor,library:library,frame:$0,at:riderTime) }
             } }
             let handWeapon = climb != nil || footAnimationFrame?.handWeaponVisible == false ? 0:effectiveWireWeapon
             appendPed(name,footPresentationPosition,actorHeading,swimmingPitch,ownClip,ownClipTime,handWeapon,pose:pose,original:original,flight:footAnimationFrame?.flight,identity:"own",ownFoot:true)

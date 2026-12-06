@@ -331,6 +331,8 @@ final class NativeSkeletalActor {
     private let byBone: [Int: Int]
     private let correction: simd_float4x4
     private let axis: simd_float4x4
+    private weak var footReferenceLibrary:NativeSkeletalAnimationLibrary?
+    private var footReferenceBasis:(heading:Float,parent:simd_float4x4)?
 
     init?(data: Data, vertexCount: Int, device: MTLDevice,allowAccessory: Bool = false) {
         var reader = SkeletonReader(bytes: [UInt8](data))
@@ -504,7 +506,8 @@ final class NativeSkeletalActor {
     /// here and would rotate the character's whole body away from its pose.
     func originalPose(blends: [NativeSkeletalBlend], library: NativeSkeletalAnimationLibrary,
                       aim: OriginalAim = OriginalAim(), hiddenBones: Set<Int> = [],
-                      previous: Pose? = nil, transition: Float = 1, figurePitch: Float = 0,figureRoll: Float = 0,legBend: SIMD2<Float> = .zero) -> Pose {
+                      previous: Pose? = nil, transition: Float = 1, previousRoot:(turn:simd_quatf,place:SIMD3<Float>)? = nil,
+                      figurePitch: Float = 0,figureRoll: Float = 0,legBend: SIMD2<Float> = .zero) -> Pose {
         struct Accumulator {
             var turn = SIMD4<Double>.zero
             var place = SIMD3<Double>.zero
@@ -613,6 +616,14 @@ final class NativeSkeletalActor {
                 places[index] = previous.localPlaces[index] + (places[index] - previous.localPlaces[index]) * share
             }
         }
+        // Vehicle handoff has an explicit root already rebased into the foot
+        // model. Preserve its full visual pose while the live locomotion root
+        // takes over; this never changes the collision-checked physical feet.
+        if let previousRoot,let index=byBone[0],transition<1 {
+            let value=min(1,max(0,transition)),share=value*value*(3-2*value)
+            turns[index]=originalSlerp(previousRoot.turn,turns[index],share)
+            places[index]=previousRoot.place+(places[index]-previousRoot.place)*share
+        }
         if abs(legBend.x)>=0.001 || abs(legBend.y)>=0.001 {
             for bone in [41,51] {
                 if let index=byBone[bone] {turns[index] = turns[index]*simd_quatf(angle:legBend.x,axis:SIMD3(0,0,1))*simd_quatf(angle:legBend.y,axis:SIMD3(0,1,0))}
@@ -686,6 +697,16 @@ final class NativeSkeletalActor {
 }
 
 extension NativeSkeletalActor {
+    private func footReference(library:NativeSkeletalAnimationLibrary)->(heading:Float,parent:simd_float4x4)? {
+        if footReferenceLibrary === library,let basis=footReferenceBasis{return basis}
+        guard let index=byBone[0] else{return nil}
+        let neutral=originalPose(blends:[.init(clip:"ped/idle_stance",time:0,weight:1)],library:library)
+        let forward=neutral.nativeGlobals[index]*SIMD4<Float>(0,1,0,0)
+        let parent=frames[index].parent
+        let basis=(heading:atan2(forward.x,forward.y),parent:parent>=0 ? neutral.nativeGlobals[parent]:neutral.sourceModelFrame ?? matrix_identity_float4x4)
+        footReferenceLibrary=library;footReferenceBasis=basis
+        return basis
+    }
     /// Public bA's distinct raw seated poser. Unlike R6 it samples the full
     /// root translation and sequentially slerps without normalizing keys.
     func riderPose(frame: NativeRiderAnimation.Frame,library: NativeSkeletalAnimationLibrary,
@@ -755,6 +776,22 @@ extension NativeSkeletalActor {
 
 
 extension NativeSkeletalActor {
+    /// Rider export describes the visible ROOT direction. Foot locomotion
+    /// describes the model's outer heading, before its original idle ROOT
+    /// rotation. Remove that reference once at the seat-to-foot boundary.
+    func footHeading(fromRider heading:Float,library:NativeSkeletalAnimationLibrary)->Float {
+        guard let basis=footReference(library:library) else{return heading}
+        let result=heading-basis.heading
+        return atan2(sin(result),cos(result))
+    }
+    func footRootPose(fromRider pose:Pose,model:simd_float4x4,feet:SIMD3<Float>,heading:Float,
+                      library:NativeSkeletalAnimationLibrary)->(turn:simd_quatf,place:SIMD3<Float>)? {
+        guard let index=byBone[0],let basis=footReference(library:library) else{return nil}
+        var foot=simd_float4x4(simd_quatf(angle:-heading,axis:SIMD3(0,0,1)))
+        foot.columns.3=SIMD4(feet,1)
+        let local=(foot*basis.parent).inverse*model*pose.nativeGlobals[index]
+        return (simd_quatf(local),SIMD3(local.columns.3.x,local.columns.3.y,local.columns.3.z))
+    }
     /// The fallen export differs from the upright exit: C + the final clip's
     /// raw root, projected onto the model plane before its frozen transform.
     /// Rig rest translation and figure rotation do not move these feet.

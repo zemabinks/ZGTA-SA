@@ -1,3 +1,22 @@
+## 7 December 2026 — vehicle exit coordinates, verification in progress
+
+Completed local and server-directed exits now retain the actual rider pose,
+prime the first foot frame without replaying get-out, and transfer the full
+visual root into the checked foot model. The conversion removes the original
+idle ROOT heading once; the old handoff could apply that turn twice.
+
+The strict original-data gate passes 2,572 assertions across both front seats
+of four vehicle families at 15/30/60/120 Hz, with pitch, roll and game-world
+coordinates. Maximum initial world-vertex difference is 0.000442 m; physical feet
+stay fixed. The real-physics exit gate passes 452 checks, including completed
+server releases and forced removals. The optimized iPhone SDK 565 passes; rendered phone acceptance is pending. These measurements do not establish retail animation timing or complete
+entry/exit parity. Remaining audits include approach, all door families, NPC
+handoffs, unusual terrain and multiplayer presentation.
+
+The installed Definitive Edition comparison copy reached its original world
+after normal menu input. Its existing save/configuration bytes were restored
+after a capture-channel disconnect. No completed retail car sequence is claimed.
+
 ## 6 December 2026 — native controller checkpoints 562–563
 
 Modern (default) and Classic now share semantic gameplay frames. Options saves
@@ -14,23 +33,23 @@ The 1,050 legacy client/adapter lifecycle regressions and actual independent
 HTTP/WebSocket passive round trip also pass. Checkpoint 561's native CI failure
 was a transport-test compile dependency on the concrete legacy adapter; authority
 now dispatches through the existing connection protocol with a conservative
-unknown-adapter default. Full published CI is a separate gate.
+unknown-adapter default. Both complete CI jobs passed for source `bddaec0`; PR #51 is merged into `main` as `f1aff50`.
 
 On iPhone 12 Pro, build 562 loaded the retained original world through normal
 menus, accepted touch movement and camera input, and persisted the real controller
 settings across a cold restart. With the owner’s physical PlayStation controller,
 touch controls disappeared while the HUD remained; BMX movement and dismounting
 were observed, and the owner confirmed Pause → Options using Options/D-pad/Cross.
-Hidden touch regions rejected movement and camera gestures. Disconnect recovery
-is still awaiting its physical check. All recorded resource/save entries and four
+Hidden touch regions rejected movement and camera gestures. The owner confirmed touch restoration after physical controller disconnection. All recorded resource/save entries and four
 preference domains survived the matching-identity update; iOS changed the data
 container path, so preservation is a content/entitlement result.
 
 A focused regression caught a canceled aim being treated as a fresh trigger press
 on return from an incompatible movement task. The raw held-target edge now stays
 continuous across those tasks. Aim, foreground, binding and actual-poll tests and
-the corrected 563 optimized device SDK pass; the corrected phone update is a
-separate pending gate. Complete optional-button fallback coverage, other physical
+the corrected 563 optimized device SDK pass. Build 563 was installed in place,
+preserved the latest autosave and resource/preference inventory, and loaded the
+retained original world. Complete optional-button fallback coverage, other physical
 controllers, controller-specific/remapped prompts and individual remapping remain
 open. Vehicle entry/exit pose continuity is the next gameplay audit.
 See the [current bindings](research/ui/CORE_INPUT_BINDINGS.md). This checkpoint

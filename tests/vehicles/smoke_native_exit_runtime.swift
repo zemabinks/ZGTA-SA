@@ -223,12 +223,15 @@ for passenger in [false, true] {
         check(simd_distance(door, endpoint) > 0.3, "Test requires distinguishable measured endpoints")
         app.ownRiderPlayback!.state = .stood
         app.ownRiderFeet = ExitFeet(position: wanted, heading: 1.9)
+        app.ownRiderPrevious=123
         app.heading = 0.7
         app.gameCamera.resumedHeading = -2.4
         app.releaseServerVehicle(useStandingPose: animated)
         check(simd_distance(app.camera, animated ? endpoint : door) < 0.001, "Incorrect foot position after server removal")
         check(abs(app.actorHeading - (animated ? 1.9 : 0.7)) < 0.001, "Lost actor facing at seat handoff")
         check(abs(app.heading + 2.4) < 0.001, "Seat handoff moved the resumed camera")
+        check(app.footExitBlendAllows == (animated ? [true]:[]) && app.footExitPrimeCount == (animated ? 1:0),"Server release lost completed-pose handoff or blended a forced removal")
+        if animated {check(app.footExitBlendSources.last! == 123,"Server release discarded the pose before handing it to the foot task")}
     }
 }
 

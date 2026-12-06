@@ -1,5 +1,17 @@
 ## Standalone acceptance and retail comparison
 
+### Vehicle exit handoff: original-data gates passed; rendered acceptance pending
+
+The local handoff now converts raw rider ROOT direction into the native outer
+foot heading and rebases the complete visual root before blending. Physical
+feet remain collision-checked and unchanged. Completed server exits retain their
+pose across seat release; forced removals retain their immediate recovery path.
+The first real foot frame is ready before the next movement step. Original-data
+checks pass 2,572 assertions across four vehicle families, both front seats,
+15/30/60/120 Hz and pitched/rolled models (maximum world-vertex difference
+0.000442 m). Real-physics exit checks pass 452 assertions. The optimized iPhone SDK 565 passes. Normal iPhone car-sequence capture, direct retail timing, NPC handoffs and broader door/terrain
+coverage remain open. No 1:1 animation claim is made.
+
 ### Controller profiles and touch ownership: partial, host and SDK tested
 
 Checkpoint 562 adds persistent Modern/Classic profiles and Auto/Always Show,
@@ -13,9 +25,9 @@ same-identity update preserved installed resource/save entries and preferences
 (despite an iOS container-path change). Normal iPhone touch, persisted settings,
 physical PlayStation Auto-hide, BMX movement/dismount and Pause → Options were
 checked on build 562. Hidden touch gestures left position and camera unchanged.
-Physical disconnect recovery and broader action/hardware coverage remain open.
+The owner confirmed physical-disconnect touch recovery. Broader action/hardware coverage remains open.
 The held-aim transition regression is corrected and the 563 optimized SDK passes;
-its phone update remains pending. Complete prompts and customization remain open. See
+its phone update passed and loaded the retained original world. Complete prompts and customization remain open. See
 [bindings and limitations](../research/ui/CORE_INPUT_BINDINGS.md).
 
 ### Legacy unoccupied vehicles: scoped native physics acceptance
