@@ -116,6 +116,8 @@ private struct TransparentVehicleDraw {}
 // actual-source gates; these declarations are opaque type boundaries.
 private struct LocalShotVehicleFrame {}
 private struct LocalShotOccupantFrame {}
+private struct LocalShotPersonKey: Hashable {}
+private struct LocalShotPersonFrame {}
 private enum NativeLocalShots { struct Occupant {} }
 private struct Observation {
     let name: String, position: SIMD3<Float>, angle: Float, pitch: Float
