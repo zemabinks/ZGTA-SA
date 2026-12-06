@@ -1,5 +1,19 @@
 # Existing SA-MP, open.mp and original browser servers
 
+### Native unoccupied motion and coupled ownership
+
+Build 561 sends actual native parked-body physics through packet 209 only when
+its local role/proximity is eligible. Real owned stock 0.3.7, stock 0.3.DL and
+open.mp tests cover a nearer peer, callback denial, the Infernus's valid seat 1,
+driver takeover and preserved towing through packet 210. Attached vehicles are
+excluded from 209 because the server would detach them.
+
+On iPhone 12 Pro, normal touch moved and turned an original Infernus while a
+passive headless observer received the native motion, then normal entry/exit
+returned to foot on the driver's side. This does not establish a rendered PC
+session, continuous moving-owner pickup, broad vehicle classes or retail timing.
+
+
 ### Original van passenger positions and entry
 
 Build 558 shares original shifted rear-seat coordinates between posing and

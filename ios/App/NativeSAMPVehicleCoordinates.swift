@@ -59,6 +59,12 @@ struct NativeSAMPVehicleCoordinates {
         let y=simd_quatd(angle:-Double(heading),axis:SIMD3(0,1,0))
         let x=simd_quatd(angle:Double(pitch),axis:SIMD3(1,0,0))
         let z=simd_quatd(angle:-Double(roll),axis:SIMD3(0,0,1)),q=y*x*z
+        return try rotation(native:q)
+    }
+    static func rotation(native q:simd_quatd)throws->SIMD4<Float> {
+        let n=simd_length_squared(q.vector)
+        guard n.isFinite,n>0.000001 else{throw Failure.invalidPose}
+        let q=simd_quatd(vector:q.vector/sqrt(n))
         return SIMD4(Float(q.real),Float(-q.imag.x),Float(q.imag.z),Float(-q.imag.y))
     }
     private func validate(_ p:SIMD3<Float>)throws {

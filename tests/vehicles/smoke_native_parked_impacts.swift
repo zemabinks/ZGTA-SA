@@ -120,7 +120,60 @@ import simd
         pool.clear()
     }
 
+    static func checkNetworkOwnership() {
+        let world=SwiftRapierWorld(gravity:.zero)!,pool=NativeOtherVehicles(world:world)
+        pool.load(["900":definition()])
+        var source=NativeOtherVehicles.Pose(id:"network",code:"900",position:SIMD3(1,2,10),
+            heading:0,pitch:0,roll:0,localSimulation:false,velocity:SIMD3(3,5,0.2),angularVelocity:SIMD3(0.1,0.2,0.3))
+        var moves=0;pool.onMove={_,_ in moves+=1}
+        func sync(_ t:Double=0){pool.synchronize([source],excluding:nil,near:source.position,promoteNear:source.position,delta:0,now:t)}
+        func shove(){pool.shove(body:pool.bodyID(source.id)!,direction:SIMD2(1,0),point:SIMD3(1,10,-2),speed:1.4)}
+        sync();shove()
+        check(pool.snapshot(source.id)?.dynamic==false && moves==0,"A replica acquired local press/nearby physics")
+        check(pool.snapshot(source.id)?.position==source.position,"An actual network motion pose was floor-aligned")
+        source.localSimulation=true;sync(100)
+        check(pool.snapshot(source.id)?.dynamic==true,"Eligible nearest owner did not promote")
+        let initial=pool.snapshot(source.id)!
+        check(simd_distance(initial.velocity,source.velocity!)<0.000001 && simd_distance(initial.angularVelocity,source.angularVelocity!)<0.000001,
+              "Incoming network momentum was lost or axes changed on promotion")
+        for _ in 0..<12 {pool.beforeStep(delta:1/60);check(world.step(),"Network parked step failed");pool.afterStep(delta:1/60)}
+        let current=pool.snapshot(source.id)!
+        source.localSimulation=false;sync(300)
+        let released=pool.snapshot(source.id)!
+        check(!released.dynamic && simd_distance(released.position,current.position)<0.000001,"Authority loss rewound the actual body to an old source pose")
+        shove();check(pool.snapshot(source.id)?.dynamic==false,"A revoked owner reacquired physics through shove")
+        source.localSimulation=true;sync(400)
+        let resumed=pool.snapshot(source.id)!
+        check(resumed.dynamic && simd_distance(resumed.position,current.position)<0.000001,"Ownership resumption lost its preserved body pose")
+        check(simd_distance(resumed.velocity,current.velocity)<0.000001 && simd_distance(resumed.angularVelocity,current.angularVelocity)<0.000001,
+              "A temporary queue/authority gap zeroed parked momentum")
+        source = .init(id:source.id,code:source.code,position:source.position+SIMD3(20,0,0),heading:0,pitch:0,roll:0,
+            localSimulation:false,velocity:SIMD3(-4,2,1),angularVelocity:SIMD3(0.3,-0.2,0.1));sync(500)
+        check(pool.snapshot(source.id)?.dynamic==false && simd_distance(pool.snapshot(source.id)!.position,source.position)<0.000001,
+              "A new authoritative remote pose did not replace local prediction")
+        source.localSimulation=true;sync(600)
+        check(simd_distance(pool.snapshot(source.id)!.velocity,source.velocity!)<0.000001 &&
+              simd_distance(pool.snapshot(source.id)!.angularVelocity,source.angularVelocity!)<0.000001,
+              "Next syncer inherited stale momentum instead of the remote owner's actual motion")
+        source.occupied=true;sync(700);shove()
+        check(pool.snapshot(source.id)?.dynamic==false,"A driver handoff retained an unoccupied dynamic hull")
+        pool.clear()
+        source.occupied=false;source.localSimulation=false
+        pool.park(source,linear:SIMD3(8,1,-2),angular:SIMD3(0.2,0.3,0.4))
+        check(pool.snapshot(source.id)?.dynamic==false,"Explicit parking ignored a non-owner")
+        source.localSimulation=true;sync(800)
+        check(simd_distance(pool.bodyState(source.id)!.linearVelocity,SIMD3(8,1,-2))<0.000001,"Parked owner handoff lost actual exit velocity")
+        pool.clear()
+        let ordinary=NativeOtherVehicles.Pose(id:"ordinary",code:"900",position:SIMD3(1,2,10),heading:0,pitch:0.1,roll:0)
+        pool.park(ordinary,linear:SIMD3(0.1,0,0))
+        pool.synchronize([ordinary],excluding:nil,near:ordinary.position,promoteNear:SIMD3(100,0,10),delta:0,now:1000)
+        check(pool.snapshot(ordinary.id)?.dynamic==false,"Ordinary distant parked body did not demote")
+        pool.synchronize([ordinary],excluding:nil,near:ordinary.position,promoteNear:ordinary.position,delta:0,now:1200)
+        check(pool.snapshot(ordinary.id)?.velocity == .zero,"Legacy handoff support changed ordinary rest re-promotion")
+        pool.clear()
+    }
     static func main() {
+        checkNetworkOwnership()
         let gravities: [Float?] = [nil,0,0.008,-0.008]
         for gravity in gravities {
             for speed in [0.0,35,110,200] {

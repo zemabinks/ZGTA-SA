@@ -1,6 +1,6 @@
 # ZGTA:SA
 
-> **Development checkpoint — 6 December 2026:** Native iPhone build 560 receives legacy updates for vehicles without drivers. Both owned stock multiplayer profiles passed forwarding and authority tests. On iPhone 12 Pro, the original empty Infernus visibly moved and turned from real server updates while the player stood still; normal touch then boarded and exited it. Outbound native physics syncer ownership remains unfinished. Earlier camera, van-seat and combat acceptance is preserved; see the [gameplay matrix](docs/development/CORE_GAMEPLAY_PARITY.md) and [development branch](https://github.com/zemabinks/ZGTA-SA/tree/codex/native-iso-world-crossplay-385).
+> **Development checkpoint — 6 December 2026:** Native iPhone build 561 sends real parked-vehicle physics through the legacy multiplayer adapter. Owned stock 0.3.7, 0.3.DL and open.mp tests verify ownership and towing rules. On iPhone 12 Pro, normal touch pushed and turned the original Infernus, followed by driver entry and exit. Broader moving-owner handoff, rendered PC interoperability and retail fidelity remain open. Modern/Classic controller profiles and automatic touchscreen hiding are the next usability priority. See the [gameplay matrix](docs/development/CORE_GAMEPLAY_PARITY.md) and [development branch](https://github.com/zemabinks/ZGTA-SA/tree/codex/native-iso-world-crossplay-385).
 
 **An experimental GTA: San Andreas free-roam and multiplayer project for iPhone and iPad, built with Swift and Apple's Metal graphics API.**
 

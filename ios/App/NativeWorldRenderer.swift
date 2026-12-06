@@ -1268,6 +1268,16 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     var onBikeEjection:((NativeBikeEjection.Event)->Void)?
     var onVehicleExplosion: ((SIMD3<Float>) -> Void)?
     var onVehicleMove: ((String,[String:Any]) -> Void)?
+    var canSimulateUnoccupiedVehicle:((String)->Bool)?
+    /// Exact solver body coordinates; the legacy boundary applies the DFF
+    /// model-origin offset and converts per-second momentum to 50Hz units.
+    func unoccupiedVehicleState(_ id:String)->[String:Any]? {
+        guard let state=groundVehicle?.otherVehicle(id),
+              let q=try?NativeSAMPVehicleCoordinates.rotation(native:state.physicalPose.rotation)else{return nil}
+        func array(_ p:SIMD3<Float>)->[Float]{[p.x,p.y,p.z]}
+        return ["position":array(state.position),"rotation":[q.x,q.y,q.z,q.w],
+                "velocity":array(state.velocity),"angularVelocity":array(state.angularVelocity),"hp":state.health]
+    }
     var onContactAudio: (([NativeVehicleDamageController.Collision],NativeVehicleDamage.Body) -> Void)?
     var onLocalImpact:((Int)->Void)?
     var onLocalHealth: ((Int) -> Void)?
@@ -5180,13 +5190,16 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         for vehicle in remoteVehicles {
             order.append(vehicle.id)
             poses[vehicle.id] = .init(id:vehicle.id,code:vehicle.code,position:vehicle.position,
-                heading:vehicle.heading,pitch:vehicle.pitch,roll:vehicle.roll,health:vehicle.health,damage:vehicle.damage,work:vehicle.work,kept:vehicle.externallyTowed,railSpawn:vehicle.legacyRailSpawn,offlineDamage:installedOffline)
+                heading:vehicle.heading,pitch:vehicle.pitch,roll:vehicle.roll,health:vehicle.health,damage:vehicle.damage,work:vehicle.work,kept:vehicle.externallyTowed,railSpawn:vehicle.legacyRailSpawn,offlineDamage:installedOffline,
+                localSimulation:canSimulateUnoccupiedVehicle?(vehicle.id) ?? true,
+                velocity:vehicle.legacyUnoccupiedMotion?.velocity,angularVelocity:vehicle.legacyUnoccupiedMotion?.spin)
         }
         for player in remotePlayers {
             guard let id=player.vehicleID else {continue}
             if poses[id] == nil{order.append(id)}
             poses[id] = .init(id:id,code:player.code,position:player.position,
-                heading:player.heading,pitch:player.pitch,roll:player.roll,health:player.vehicleHealth,damage:player.vehicleDamage,occupied:true)
+                heading:player.heading,pitch:player.pitch,roll:player.roll,health:player.vehicleHealth,damage:player.vehicleDamage,occupied:true,
+                velocity:player.velocity,angularVelocity:player.angularVelocity)
         }
         groundVehicle.synchronizeOtherVehicles(order.compactMap{poses[$0]},excluding:isPassenger ? nil:currentVehicleID,near:camera,
             promoteNear:driving && groundVehicle.active ? vehicleWirePosition:nil,delta:delta,wetness:Double(roadWetness))

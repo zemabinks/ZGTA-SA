@@ -1,3 +1,21 @@
+## 6 December 2026 — native unoccupied physics checkpoint 561
+
+Real native parked-body motion now reaches the legacy adapter with exact pose,
+model-origin conversion and momentum. Local syncer eligibility follows actual
+queued role/position; attached trailers keep cab ownership and packet 210.
+All three owned server distributions passed handoffs, callback denial, valid
+passenger seating and retained towing. The real Rapier regression passed.
+
+Normal touch on iPhone 12 Pro moved and turned the original Infernus after a
+nearer peer relinquished eligibility, then entered and exited it on the driver's
+side. The peer was a passive headless observer. Final SDK, matching-identity
+update and exact saved-state preservation passed; all test services stopped.
+Continuous moving-owner pickup, wider vehicles/combat, rendered PC crossplay
+and retail fidelity remain incomplete. See the [gameplay matrix](development/CORE_GAMEPLAY_PARITY.md).
+The next broad usability priority is the existing controller system: Modern
+and Classic profiles, centralized Auto/Always Show touch presentation, complete
+action coverage and honest physical-controller acceptance boundaries.
+
 ## 6 December 2026 — unoccupied vehicle reception checkpoint 560
 
 The legacy client now decodes packet209 and updates the normal native vehicle
@@ -16,7 +34,7 @@ and exact save/settings preservation passed; all test services stopped.
 
 Only the phone was rendered. These scripted poses do not establish native
 physics syncer election, outbound pushes/velocity integration or retail timing.
-That runtime integration remains the next task. Source 559's complete CI passed.
+At checkpoint 560, that runtime integration remained open; checkpoint 561 above adds scoped native acceptance. Source 560 subsequently passed both complete CI jobs.
 
 ## 6 December 2026 — vehicle camera input checkpoint 559
 

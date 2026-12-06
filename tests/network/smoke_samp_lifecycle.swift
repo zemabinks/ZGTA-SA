@@ -933,6 +933,9 @@ do {
         for pitch:Float in [-Float.pi/2,-0.4,0.5,Float.pi/2] {
             for roll:Float in [-0.8,0,0.9] {
                 let expected=try NativeSAMPVehicleCoordinates.rotation(heading:heading,pitch:pitch,roll:roll)
+                let native=simd_quatd(angle:-Double(heading),axis:SIMD3(0,1,0))*simd_quatd(angle:Double(pitch),axis:SIMD3(1,0,0))*simd_quatd(angle:-Double(roll),axis:SIMD3(0,0,1))
+                let exact=try NativeSAMPVehicleCoordinates.rotation(native:native)
+                check(exact==expected,"Exact native quaternion changed the established coordinate boundary")
                 let physical=simd_quatf(ix:-expected.y,iy:-expected.z,iz:-expected.w,r:expected.x)
                 var frame=original;frame.right=physical.act(SIMD3(1,0,0));frame.forward=physical.act(SIMD3(0,1,0))
                 check(frame.valid,"Canonical vehicle basis failed209 bounds")
@@ -963,6 +966,7 @@ do {
         try client.receive(golden)
         check(client.vehicles[1]?.position==original.position && client.vehicles[1]?.unoccupiedMotion?.velocity==original.velocity,"Actual receiver dropped209")
         check(rows.first?.position==SIMD3(101,-202,302.375) && rows.first?.health==750,"209 bypassed normal installed-origin/world adapter")
+        check(rows.first?.legacyUnoccupiedMotion?.velocity==original.velocity*50 && rows.first?.legacyUnoccupiedMotion?.spin==original.angularVelocity*50,"209 adapter lost per-second momentum")
         check(client.players[17]?.occupancy==peerBefore.occupancy && client.players[17]?.position==peerBefore.position && client.players[17]?.health==peerBefore.health,"209 invented a driver or moved its syncer")
         var next=original;next.position+=SIMD3(8,4,2)
         try client.receive(packet(next,sender:900))
@@ -992,5 +996,31 @@ do {
         check(client.vehicles[1]?.unoccupiedMotion==nil && client.vehicles[1]?.position == .zero,"Vehicle ID reuse retained209 state")
         client.disconnect()
     }
+}
+do {
+    let car=NativeSAMPClient.Vehicle(id:1,model:411,position:.zero,heading:0,health:1000,colors:[1,2])
+    var peer=NativeSAMPClient.Player(id:17,name:"NearbySyncer");peer.position=SIMD3(10,0,0)
+    var peers: [UInt16:NativeSAMPClient.Player]=[17:peer]
+    func seat(_ root:SIMD3<Float>,_ role:NativeSAMPClient.VehicleOccupancy,_ vehicle:NativeSAMPClient.Vehicle=car)->UInt8? {
+        NativeSAMPClient.unoccupiedSeat(local:.init(root:root,occupancy:role),localID:7,vehicle:vehicle,players:peers.values)
+    }
+    check(seat(SIMD3(2,0,0),.onFoot)==0,"Closest outside client lost eligibility")
+    peers[17]?.position=SIMD3(1,0,0)
+    check(seat(SIMD3(2,0,0),.onFoot)==nil,"Farther outside client took syncer authority")
+    peers[17]?.serverReportedDeath=true
+    check(seat(SIMD3(2,0,0),.onFoot)==nil,"Distance election ignored a known dead comparable")
+    peers[17]?.position=SIMD3(2,0,0)
+    check(seat(SIMD3(2,0,0),.onFoot)==0,"Equal distance contradicted strict server comparison")
+    check(seat(SIMD3(100,0,0),.seated(vehicle:1,seat:2))==2,"Passenger did not bypass outside distance selection")
+    check(seat(.zero,.seated(vehicle:2,seat:1))==nil,"Passenger emitted outside sync for another car")
+    check(seat(.zero,.driving(vehicle:1))==nil,"Current driver was eligible for unoccupied sync")
+    check(seat(.zero,.driving(vehicle:2))==0,"Driver could not sync a separate nearby unoccupied hull")
+    check(seat(.zero,.awaitingPosition)==nil,"Unplaced local actor acquired authority")
+    peers[17]?.occupancy = .driving(vehicle:1)
+    check(seat(.zero,.onFoot)==nil,"Remote driver lost authority to an outside syncer")
+    peers[17]?.occupancy = .onFoot
+    let train=NativeSAMPClient.Vehicle(id:2,model:537,position:.zero,heading:0,health:1000,colors:[1,2])
+    check(seat(.zero,.onFoot,train)==nil,"Train acquired ordinary unoccupied sync")
+    check(seat(SIMD3(.infinity,0,0),.onFoot)==nil,"Invalid local distance acquired authority")
 }
 print("PASS: \(checks) actual client/adapter roster, stream lifecycle, passenger sync and DL custom-skin regressions")

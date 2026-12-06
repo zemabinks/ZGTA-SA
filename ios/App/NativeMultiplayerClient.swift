@@ -184,6 +184,8 @@ struct RemoteVehicle {
     /// Only a new legacy train stream requests original rail placement.
     /// Browser rows and subsequent driver poses retain their supplied pose.
     var legacyRailSpawn = false
+    /// GTA axes, metres/radians per second; nil until actual packet209 motion.
+    var legacyUnoccupiedMotion:(velocity:SIMD3<Float>,spin:SIMD3<Float>)?
     /// Original browser registered rows may originate from compact traffic.
     /// This is a numeric identity, independent of the arbitrary string ID.
     var trafficSourceID:UInt16?
@@ -1070,6 +1072,11 @@ final class NativeMultiplayerClient {
         var packet=state
         packet["t"]="vmove";packet["v"]=id
         send(packet)
+    }
+    func canSimulateUnoccupiedVehicle(_ id:String)->Bool {
+        guard let legacy else{return true}
+        guard let connection=legacy as?NativeSAMPWorldConnection,let id=UInt16(id)else{return false}
+        return connection.client.canSimulateUnoccupiedVehicle(id)
     }
     func usedParachute() {if usesClientOwnedWeapons{return};send(["t":"usedParachute"])}
     func detonateSatchels() {

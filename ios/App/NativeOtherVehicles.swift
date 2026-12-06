@@ -21,6 +21,9 @@ final class NativeOtherVehicles {
         var kept = false
         var railSpawn = false
         var offlineDamage = false
+        var localSimulation = true
+        var velocity:SIMD3<Float>?
+        var angularVelocity:SIMD3<Float>?
     }
     struct Snapshot {
         let physicalPose:Pose3
@@ -41,6 +44,7 @@ final class NativeOtherVehicles {
         /// Nil for kinematic replicas, which have no local damage/force owner.
         var burning:Bool?=nil
         var velocity=SIMD3<Float>.zero
+        var angularVelocity=SIMD3<Float>.zero
         var railPosition:NativeTrainDynamics.RailPosition?=nil
         var followingRoad = false
     }
@@ -81,9 +85,12 @@ final class NativeOtherVehicles {
         var railPosition:NativeTrainDynamics.RailPosition?
         var roadDriver: NativeUnattendedVehicle.RoadDriver?
         var offlineIgnitionOwner: String?
+        var linear=V.zero,angular=V.zero
         init(_ source:Pose,model:String,definition:NativeGroundVehicle.Definition,pose:Pose3){
             id=source.id;self.model=model;self.definition=definition;self.source=source;lastRaw=source
             self.pose=pose;target=pose;health=source.health;damage=source.damage;work=source.work
+            linear=source.velocity.map{V(SwiftRapierWorld.gtaToRapier($0))} ?? .zero
+            angular=source.angularVelocity.map{V(SwiftRapierWorld.gtaToRapier($0))} ?? .zero
         }
         var chassisColliderIDs:Set<SwiftRapierWorld.ColliderID>{rig?.colliders ?? solids}
         var colliderIDs:Set<SwiftRapierWorld.ColliderID>{
@@ -183,7 +190,7 @@ final class NativeOtherVehicles {
     }
     func clear(){for id in Array(order){remove(id)};entries.removeAll();order.removeAll();rebuildColliders()}
     private func rawEqual(_ a:Pose,_ b:Pose)->Bool {
-        a.position==b.position && a.heading==b.heading && a.pitch==b.pitch && a.roll==b.roll && a.health==b.health && a.damage==b.damage && a.work==b.work && a.occupied==b.occupied && a.foreignAI==b.foreignAI && a.kept==b.kept && a.railSpawn==b.railSpawn && a.offlineDamage==b.offlineDamage
+        a.position==b.position && a.heading==b.heading && a.pitch==b.pitch && a.roll==b.roll && a.health==b.health && a.damage==b.damage && a.work==b.work && a.occupied==b.occupied && a.foreignAI==b.foreignAI && a.kept==b.kept && a.railSpawn==b.railSpawn && a.offlineDamage==b.offlineDamage && a.localSimulation==b.localSimulation && a.velocity==b.velocity && a.angularVelocity==b.angularVelocity
     }
     func synchronize(_ poses:[Pose],excluding:String?,near viewer:SIMD3<Float>,promoteNear:SIMD3<Float>? = nil,delta:Double=0,now:Double=ProcessInfo.processInfo.systemUptime*1000){
         self.now=now
@@ -206,8 +213,10 @@ final class NativeOtherVehicles {
                 let changed = !rawEqual(entry.lastRaw,source)
                 let healthChanged = entry.lastRaw.health != source.health
                 let damageChanged = entry.lastRaw.damage != source.damage
+                let poseChanged=entry.lastRaw.position != source.position || entry.lastRaw.heading != source.heading || entry.lastRaw.pitch != source.pitch || entry.lastRaw.roll != source.roll
+                let motionChanged=entry.lastRaw.velocity != source.velocity || entry.lastRaw.angularVelocity != source.angularVelocity
                 let relinquished = entry.rig != nil && (source.occupied || source.kept || source.foreignAI ||
-                    (entry.source.offlineDamage && !source.offlineDamage))
+                    !source.localSimulation || (entry.source.offlineDamage && !source.offlineDamage))
                 entry.source=source
                 if source.occupied || source.kept || source.foreignAI || !source.offlineDamage {
                     entry.roadDriver = nil
@@ -218,6 +227,10 @@ final class NativeOtherVehicles {
                 // with the old parked position; a stationary remote driver
                 // then never supplied another changed packet to correct it.
                 if relinquished { entry.hauled=false;demote(entry) }
+                if poseChanged || motionChanged || source.occupied {
+                    entry.linear=source.velocity.map{V(SwiftRapierWorld.gtaToRapier($0))} ?? .zero
+                    entry.angular=source.angularVelocity.map{V(SwiftRapierWorld.gtaToRapier($0))} ?? .zero
+                }
                 if changed {
                     entry.work=source.work
                     // A pose, working-part or ownership observation does not
@@ -244,7 +257,9 @@ final class NativeOtherVehicles {
                             source.occupied || source.kept || source.foreignAI {
                             entry.railPosition=nil
                         }
-                        entry.target=rail?.pose ?? Self.pose(source)
+                        if source.localSimulation == entry.lastRaw.localSimulation || poseChanged || motionChanged || source.occupied || source.kept || source.foreignAI {
+                            entry.target=rail?.pose ?? Self.pose(source)
+                        }
                         entry.floorAligned=rail != nil || installedRail && !source.railSpawn
                     }
                     entry.lastRaw=source
@@ -254,7 +269,7 @@ final class NativeOtherVehicles {
                 let entry=Entry(source,model:model,definition:definition,pose:rail?.pose ?? Self.pose(source));entries[source.id]=entry;order.append(source.id)
                 entry.railPosition=rail?.position
                 entry.floorAligned = rail != nil || installedRail && !source.railSpawn
-                if !source.railSpawn && !installedRail && !source.kept && !source.occupied && source.pitch==0 && source.roll==0 {
+                if source.velocity == nil && !source.railSpawn && !installedRail && !source.kept && !source.occupied && source.pitch==0 && source.roll==0 {
                     // ej initially has no asynchronously loaded model: its
                     // exact fallback probe dimensions are1.6m and.8m.
                     entry.floorAligned=align(&entry.pose,heading:-Double(source.heading),definition:nil)
@@ -307,7 +322,7 @@ final class NativeOtherVehicles {
                     // Track/model pages can arrive after the initial stream.
                     entry.pose=rail.pose;entry.target=rail.pose;entry.railPosition=rail.position;entry.floorAligned=true
                 }
-                if !entry.floorAligned && !entry.source.railSpawn && !entry.source.kept && !entry.source.occupied && entry.source.pitch==0 && entry.source.roll==0 {
+                if !entry.floorAligned && entry.source.velocity == nil && !entry.source.railSpawn && !entry.source.kept && !entry.source.occupied && entry.source.pitch==0 && entry.source.roll==0 {
                     // Collision cells can arrive after the first native row.
                     // Retry the same four source probes once geometry exists.
                     entry.floorAligned=align(&entry.target,heading:-Double(entry.source.heading),definition:entry.definition)
@@ -319,7 +334,7 @@ final class NativeOtherVehicles {
                 if simd_distance(entry.pose.position,entry.target.position)<0.005{entry.pose=entry.target}
             }
             let radius=hypot(entry.definition.length,entry.definition.width)/2
-            if entry.rig == nil && entry.health>0 && !entry.source.occupied && !entry.source.foreignAI && !entry.source.kept,
+            if entry.rig == nil && entry.health>0 && entry.source.localSimulation && !entry.source.occupied && !entry.source.foreignAI && !entry.source.kept,
                let near,simd_distance(entry.pose.position,near)<radius+6{promote(entry)}
             if let rig=entry.rig,let state=rig.state {
                 let slow=simd_length(state.linearVelocity)<0.15
@@ -360,9 +375,9 @@ final class NativeOtherVehicles {
         rebuildColliders()
     }
     private func promote(_ entry:Entry){
-        guard entry.rig == nil,entry.definition.configuration.kind != "train" else{return}
+        guard entry.rig == nil,entry.source.localSimulation,entry.definition.configuration.kind != "train" else{return}
         if let body=entry.body{world.removeBody(body);entry.body=nil;entry.solids=[]}
-        if !beginUnattendedPhysics(entry) { makeKinematic(entry) }
+        if !beginUnattendedPhysics(entry,linear:entry.linear,angular:entry.angular) { makeKinematic(entry) }
         applyWorkingCollisionPose(entry)
         updateTrailerSupport(entry)
         rebuildColliders()
@@ -386,7 +401,12 @@ final class NativeOtherVehicles {
     private func demote(_ entry:Entry){
         guard let rig=entry.rig else{return}
         removeTrailerSupport(entry)
-        if let state=rig.state{entry.pose = .init(position:V(state.position),rotation:NativeUnattendedVehicle.quaternion(state.rotation));entry.target=entry.pose}
+        if let state=rig.state {
+            entry.pose = .init(position:V(state.position),rotation:NativeUnattendedVehicle.quaternion(state.rotation));entry.target=entry.pose
+            let retainMotion = !entry.source.localSimulation || entry.source.velocity != nil
+            entry.linear=retainMotion ? V(state.linearVelocity):.zero
+            entry.angular=retainMotion ? V(state.angularVelocity):.zero
+        }
         entry.rotor=rig.rotor;entry.gearUp=rig.gearUp
         entry.frontSpin=rig.frontSpin;entry.rearSpin=rig.rearSpin
         rig.dispose();entry.rig=nil;entry.reference=nil;makeKinematic(entry)
@@ -579,7 +599,7 @@ final class NativeOtherVehicles {
     }
     func shove(body:SwiftRapierWorld.BodyID,direction:SIMD2<Double>,point:V,speed:Double){
         guard let entry=order.compactMap({entries[$0]}).first(where:{$0.bodyID==body}),entry.health>0,
-              !entry.source.occupied,!entry.source.foreignAI,!entry.source.kept,entry.definition.configuration.kind != "train" else{return}
+              entry.source.localSimulation,!entry.source.occupied,!entry.source.foreignAI,!entry.source.kept,entry.definition.configuration.kind != "train" else{return}
         if entry.rig == nil{promote(entry)}
         guard entry.rig != nil else{return}
         entry.press=(direction,point,speed);entry.shovedAt=now;entry.rest=0
@@ -603,7 +623,8 @@ final class NativeOtherVehicles {
         entry.frontSpin=wheelSpin.x.isFinite ? wheelSpin.x:0
         entry.rearSpin=wheelSpin.y.isFinite ? wheelSpin.y:0
         entry.floorAligned=true;entries[source.id]=entry;order.append(source.id)
-        if definition.configuration.kind=="train"{makeKinematic(entry)}
+        entry.linear=linear;entry.angular=angular
+        if definition.configuration.kind=="train" || !source.localSimulation{makeKinematic(entry)}
         else {
             if !beginUnattendedPhysics(entry, linear: linear, angular: angular) { makeKinematic(entry) }
             applyWorkingCollisionPose(entry)
@@ -636,7 +657,7 @@ final class NativeOtherVehicles {
     /// Confirmed coupling pins the actual solver; distance/rest must not turn
     /// one end of a live joint into a replacement kinematic body.
     @discardableResult func haul(_ id:String,towingBody:SwiftRapierWorld.BodyID?=nil)->Bool {
-        guard let entry=entries[id],entry.health>0,!entry.source.occupied,!entry.source.foreignAI,!entry.source.kept,
+        guard let entry=entries[id],entry.health>0,entry.source.localSimulation,!entry.source.occupied,!entry.source.foreignAI,!entry.source.kept,
               entry.definition.configuration.kind != "train" else{return false}
         // The archived haul transition creates a fresh solver at the current
         // parked pose, with zero initial velocities and no support sphere.
@@ -679,6 +700,7 @@ final class NativeOtherVehicles {
             health:entry.health,damage:entry.damage,work:entry.work,dynamic:entry.rig != nil,frontSpin:entry.rig?.frontSpin ?? entry.frontSpin,rearSpin:entry.rig?.rearSpin ?? entry.rearSpin,offsets:offsets,
             rotor:entry.rig?.rotor ?? entry.rotor,gearUp:entry.rig?.gearUp ?? entry.gearUp,
             burning:entry.rig?.damage.burning,velocity:entry.bodyID.flatMap{world.bodyState($0)}.map{SwiftRapierWorld.rapierToGTA($0.linearVelocity)} ?? .zero,
+            angularVelocity:entry.bodyID.flatMap{world.bodyState($0)}.map{SwiftRapierWorld.rapierToGTA($0.angularVelocity)} ?? .zero,
             railPosition:entry.railPosition,followingRoad:entry.rig?.followingRoad == true)
     }
     func movePacket(_ id:String)->[String:Any]? {

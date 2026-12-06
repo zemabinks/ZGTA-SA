@@ -540,6 +540,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             self.audio.land(water: true)
         }
         renderer?.onVehicleExplosion = { [weak self] _ in self?.audio.explosion(weapon:51) }
+        renderer?.canSimulateUnoccupiedVehicle = { [weak self] id in
+            guard let self else{return false}
+            return self.installedWorld == .offline || self.network.canSimulateUnoccupiedVehicle(id)
+        }
         renderer?.onVehicleMove = { [weak self] id, state in
             guard let self else { return }
             if self.installedWorld == .offline {
@@ -548,7 +552,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 self.offlineVehicles[index] = moved
                 if id.hasPrefix("zgta-original-parked/") { self.relocatedOfflineVehicles[id] = moved }
             } else {
-                self.network.sendVehicleMove(id, state: state)
+                if self.network.legacy is NativeSAMPWorldConnection {
+                    guard let exact=self.renderer?.unoccupiedVehicleState(id)else{return}
+                    self.network.sendVehicleMove(id,state:exact)
+                }else{self.network.sendVehicleMove(id, state: state)}
             }
         }
         renderer?.onInstalledTrafficDisplaced = { [weak self] vehicle in

@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 /// CPed network positions are model roots, while the native motor publishes
 /// feet. The original CPedPlacement ground placement adds1m and its standard
@@ -372,6 +373,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 row?.externallyTowed = externallyTowed.contains(v.id)
                 row?.flightKit = v.flightKit
                 row?.legacyRailSpawn = !v.hasDriverPose && [449,537,538,569,570,590].contains(v.model)
+                row?.legacyUnoccupiedMotion = v.unoccupiedMotion.map{($0.velocity*50,$0.angularVelocity*50)}
                 return row
             })
             if links != self.trailerLinks {
@@ -476,6 +478,24 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
             let keys=UInt16(max(0,min(65535,number("keys"))))
             let axes=SIMD2<Int16>(Int16(max(-128,min(128,number("lr")))),Int16(max(-128,min(128,number("ud")))))
             return client.sendSpectatorPosition(point,keys:keys,axes:axes)
+        case "vmove":
+            // Only exact native solver state is accepted here. Browser-style
+            // rounded Euler snapshots cannot supply missing momentum or basis.
+            guard state == .ready,let text=message["v"]as?String,let id=UInt16(text),
+                  let seat=client.eligibleUnoccupiedSeat(for:id),let body=vector("position"),
+                  let velocity=vector("velocity"),let spin=vector("angularVelocity"),
+                  let values=message["rotation"]as?[NSNumber],values.count==4,
+                  let health=(message["hp"]as?NSNumber)?.floatValue,health.isFinite else{return false}
+            let rotation=SIMD4(values[0].floatValue,values[1].floatValue,values[2].floatValue,values[3].floatValue)
+            guard let root=networkVehiclePosition(body,id:id,rotation:rotation)else{return false}
+            let physical=simd_quatf(ix:-rotation.y,iy:-rotation.z,iz:-rotation.w,r:rotation.x)
+            let n=simd_length_squared(physical.vector)
+            guard n.isFinite,n>0.000001 else{return false}
+            let q=simd_quatf(vector:physical.vector/sqrt(n))
+            var frame=NativeSAMPProtocol.Unoccupied(id:id,seat:seat,position:root)
+            frame.right=q.act(SIMD3(1,0,0));frame.forward=q.act(SIMD3(0,1,0))
+            frame.velocity=velocity/50;frame.angularVelocity=spin/50;frame.health=health
+            return client.sendUnoccupied(frame)
         case "enter":
             guard let text=message["v"]as?String,let id=UInt16(text)else{return false}
             let seat = message["seat"] as? Int ?? 0

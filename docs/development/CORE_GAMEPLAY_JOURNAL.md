@@ -1,3 +1,15 @@
+## Core561 — native legacy parked-body motion
+
+The existing native physics callback now reaches the legacy adapter with exact
+pose and momentum, role/proximity eligibility and separate coupled ownership.
+Owned stock 0.3.7, 0.3.DL and official open.mp sessions passed the actual server
+transitions, including retained packet-210 towing. Original-resource iPhone
+normal-touch acceptance verified a blocked nearer-peer phase, a real push/turn,
+seated driver entry and driver-side exit. The exact prior data was restored.
+The [current matrix](CORE_GAMEPLAY_PARITY.md) records limits; this is not full
+unoccupied-system, rendered-PC or retail parity. Controller profiles and
+centralized touchscreen presentation are the next broad usability priority.
+
 ## Core210 forward obstacle jumps — focused validation passed
 
 A separate forward head probe now selects the upward obstacle-jump variant

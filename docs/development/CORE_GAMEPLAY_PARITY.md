@@ -1,30 +1,40 @@
 ## Standalone acceptance and retail comparison
 
-### Legacy unoccupied vehicles: receive path and scoped phone acceptance
+### Legacy unoccupied vehicles: scoped native physics acceptance
 
-Build 560 decodes packet 209 model-origin poses, orthogonal right/forward vectors, velocity,
-angular velocity and health. Normalizing the f32 basis before pole decomposition
-prevents arbitrary yaw on vertical bodies. Known syncers may be outside the ped
-stream or dead; vehicle updates do not spawn, resurrect or seat their actors.
-Unknown identities, malformed data and delayed occupied-driver overwrites are
-rejected. Driver/trailer handoff and explicit server pose changes clear old motion.
+Build 561 routes actual parked-body `vmove` callbacks through the native legacy
+adapter. Exact body rotation and momentum replace rounded Euler snapshots;
+the protocol boundary applies the installed model origin once and converts
+per-second velocities to legacy units. Successful local sync establishes the
+position/role used for outside proximity or matching passenger eligibility.
+Authority loss releases the local solver. Attached trailers retain the cab
+owner's physics and use packet 210; packet 209 would detach them on open.mp.
+Ordinary offline/browser movement messages and rest re-promotion remain intact.
 
-The actual client/adapter lifecycle gate passes 1,000 assertions. Both owned stock
-0.3.7 and 0.3.DL forwarded outside/passenger updates to the normal installed-origin
-adapter, honored callback rejection and retained driver authority. Independent
-server snapshots recorded passenger seat 2 and 850 vehicle health.
+Actual owned stock 0.3.7, 0.3.DL and official open.mp sessions passed outside
+motion, nearer-peer handoff, callback rejection, real passenger seat 1, driver
+handoff and preserved coupled motion. Independent server snapshots confirmed
+850 health, passenger state and the retained cab/trailer link. The focused real
+Rapier gate passed 3,847 ownership, momentum, contact and damage checks. The
+additional archived-browser pool replay was unavailable because its local
+numerical fixture is missing; it is not counted as a pass.
 
-On iPhone 12 Pro, normal menus loaded the retained original Infernus 411 and skin 7.
-Twenty server-admitted scripted poses moved the empty car 5 m, turned it 0.6 radians
-and returned it; inspected native captures show that motion while the first three
-player-position samples stay fixed. Normal touch reached the driver seated pose
-and exited. The final optimized SDK and existing-identity upgrade passed. Exact
-save/preferences and 559 other recorded entries were restored; services stopped.
+On iPhone 12 Pro, normal menus loaded retained original Infernus 411 and skin 7.
+Normal touch with a nearer peer present sent no vehicle motion. After
+that peer moved away, the same control drove the real native solver: the passive
+observer received 33 poses, up to 0.546 m displacement, 0.573 m/s speed and
+0.185 rad/s spin. Normal entry reached seated driver action 0; normal exit
+returned on the driver's side. The final optimized SDK and existing-identity
+update passed. Exact save/preferences and 559 other recorded entries were
+restored, the regular app reopened, and all test services and sockets stopped.
 
-One phone was rendered; the sender was a headless native protocol witness. This
-does not verify outbound native physics ownership, push dynamics, continuous
-velocity integration, exact GPU coordinates or retail timing. The existing real
-parked-body callback emits `vmove`, which still needs legacy routing and syncer policy.
+One phone was rendered; the observer was headless and sent no vehicle motion.
+Wire observations and inspected captures are separate evidence, without exact
+GPU-coordinate readback. A fixture truck obstructed the stationary driver-camera
+capture, so this is not camera acceptance. Continuous moving-owner pickup,
+latency/jitter, broader vehicle classes, full damage integration, rendered PC
+interoperability and retail timing remain open. The system remains partial.
+Build 560's receive-only scripted acceptance remains historical evidence.
 Protocol reference: [pinned open.mp format](https://github.com/openmultiplayer/open.mp/blob/2b4a69dd606dc2f93e98b0f1ffe8801cc01633f5/Shared/NetCode/vehicle.hpp),
 [unoccupied callback](https://open.mp/docs/scripting/callbacks/OnUnoccupiedVehicleUpdate).
 
