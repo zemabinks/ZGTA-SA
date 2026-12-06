@@ -481,7 +481,7 @@ final class NativeOtherVehicles {
         guard let damage = entry.rig?.damage else { return false }
         let burning = damage.burning
         let oldHealth = damage.health
-        if hull > 0 { damage.inflict(hull) }
+        if hull > 0 { damage.inflictOfflineBullet(hull,kind:entry.definition.configuration.kind) }
         var punctured = false
         for tyre in tyres.sorted() {
             if damage.burst(tyre) { punctured = true }

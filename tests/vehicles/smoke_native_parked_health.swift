@@ -11,10 +11,10 @@ import Darwin
     static func rig(_ pool:NativeOtherVehicles,_ id:String)throws->NativeUnattendedVehicle {
         guard let entries=field(pool,"entries")as?[String:Any],let entry=entries[id],let optional=field(entry,"rig"),let actual=Mirror(reflecting:optional).children.first?.value as?NativeUnattendedVehicle else{throw Failure(text:"actual parked owner unavailable")};return actual
     }
-    static func definition()throws->NativeGroundVehicle.Definition {
+    static func definition(kind:String="car",model:Int=900)throws->NativeGroundVehicle.Definition {
         var wheels:[[String:Any]]=[]
         for front in [true,false]{for left in [true,false]{wheels.append(["centre":[left ? -0.65:0.65,0.0,front ? 1.0:-1.0],"radius":0.36,"front":front,"left":left])}}
-        let row:[String:Any]=["id":900,"solverSupported":true,"kind":"car","origin":0.55,"table":["mass":1100.0,"turnMass":2600.0,"springs":1.1,"damping":0.12,"traction":0.7,"drag":1.8],"wheels":wheels,"chassis":[["kind":"box","centre":[0.0,0,0],"halfExtents":[0.7,0.32,1.3],"friction":0.5]],"bounds":["box":["min":[-0.7,-1.3,-0.32],"max":[0.7,1.3,0.32]]]]
+        let row:[String:Any]=["id":model,"solverSupported":true,"kind":kind,"origin":0.55,"table":["mass":1100.0,"turnMass":2600.0,"springs":1.1,"damping":0.12,"traction":0.7,"drag":1.8],"wheels":wheels,"chassis":[["kind":"box","centre":[0.0,0,0],"halfExtents":[0.7,0.32,1.3],"friction":0.5]],"bounds":["box":["min":[-0.7,-1.3,-0.32],"max":[0.7,1.3,0.32]]]]
         guard let value=NativeGroundVehicle.Definition(row)else{throw Failure(text:"authored car definition")};return value
     }
     static let frame=NativeVehicleDamage.Body(position:.zero,right:SIMD3(1,0,0),forward:SIMD3(0,0,-1),up:SIMD3(0,1,0),move:.zero,turn:.zero)
@@ -94,6 +94,42 @@ import Darwin
         try require(try clock(second.damage)==0 && second.damage.wheels.allSatisfy{$0==0} && !second.damage.isOpen(2),"new vehicle lifetime inherited condition")
     }
 #if OFFLINE_GUNFIRE
+    static func aircraftGunfire() throws {
+        // Authored class contexts exercise complete damage/parked owners. These
+        // boxes are not acceptance evidence for the original aircraft assets.
+        for (model,kind,scaled) in [(593,"plane",true),(425,"heli",true),(520,"plane",true),
+                                   (464,"plane",false),(465,"heli",false),(501,"heli",false),
+                                   (411,"car",false),(539,"car",false),(481,"bike",false),
+                                   (460,"boat",false),(537,"train",false)] {
+            let damage=NativeVehicleDamage(mass:1100,model:model)
+            var expected=1000.0
+            for amount in [25.0,17.0,47.0] {
+                damage.inflictOfflineBullet(amount,kind:kind)
+                expected -= scaled ? Double(Float(amount)*Float(0.4)) : amount
+                try require(damage.health==expected,"Original class/RC gunfire intensity for \(model)")
+            }
+            for invalid in [Double.nan,Double.infinity,-Double.infinity,-1,0] {
+                damage.inflictOfflineBullet(invalid,kind:kind)
+                try require(damage.health==expected,"Invalid gunfire altered \(model)")
+            }
+            damage.godly=true;damage.inflictOfflineBullet(25,kind:kind)
+            try require(damage.health==expected,"Gunfire bypassed godly owner")
+            damage.godly=false;damage.inflict(25)
+            try require(damage.health==expected-25,"Generic/server damage was incorrectly rescaled")
+        }
+        for (model,kind,expected) in [(593,"plane",990),(425,"heli",990),(464,"plane",975),(539,"car",975)] {
+            guard let world=SwiftRapierWorld(gravity:.zero)else{throw Failure(text:"world")}
+            let pool=NativeOtherVehicles(world:world);pool.load([String(model):try definition(kind:kind,model:model)])
+            defer{pool.clear()}
+            var target=source("class-\(model)",1000);target=NativeOtherVehicles.Pose(id:target.id,code:String(model),position:target.position,heading:0,pitch:0,roll:0)
+            target.offlineDamage=true;pool.park(target)
+            try require(pool.applyOfflineGunfire(id:target.id,hull:25,tyres:[],owner:"bullet"),"Class hull rejected gunfire")
+            try require(pool.snapshot(target.id)?.health==expected,"Parked class intensity applied zero or multiple times")
+            try require(try rig(pool,target.id).damage.health==Double(expected),"Physical class damage diverged from snapshot")
+            target.health=800;observe(pool,target)
+            try require(pool.snapshot(target.id)?.health==800,"Authoritative class health was rescaled")
+        }
+    }
     static func offlineGunfire() throws {
         guard let world = SwiftRapierWorld(gravity: .zero) else { throw Failure(text: "world") }
         let pool = NativeOtherVehicles(world: world)
@@ -180,6 +216,7 @@ import Darwin
             try thresholdsAndOwnership()
 #if OFFLINE_GUNFIRE
             try offlineGunfire()
+            try aircraftGunfire()
 #endif
         }
         print("PASS \(checks) actual parked health/appearance ownership checks; fixed60Hz damage with15/30/60/120Hz observations. Authored data and read-only introspection; no App, contact, parked explosion delivery or retail claim.")

@@ -2700,9 +2700,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let damage = Double(row.damage)
         if let seated,hit.kind==3,hit.id==seated.owner.vehicle,
            ownedVehicleShotOwner()==seated.owner,let state=groundVehicle?.damageController?.state,
+           let definition=installedSection?.roadCars[String(seated.owner.model)]?.physics,
            NativeOriginalWorldCommands.permitsVehicleDamage(weapon:row.id,model:seated.owner.model) {
             if let wheel=hit.wheel,seated.vehicle.tyres.contains(where:{$0.index==wheel}) {_ = state.burst(wheel)}
-            else {state.inflict(damage)}
+            else {state.inflictOfflineBullet(damage,kind:definition.configuration.kind)}
             vehicleHealth=Int(min(1000,max(0,state.health.rounded())))
             activeVehicleDamage=state.text()
             return

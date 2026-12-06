@@ -16,6 +16,20 @@ Chassis health and geometry-eligible tyres use the vehicle damage owner; rider
 damage retains the PC player factor and does not inject a standing hit animation
 into vehicle playback. Legacy and hosted health authority are unchanged.
 
+Build 552 applies the original non-RC plane/heli bullet-intensity factor of
+0.4 at local gunfire owners, using canonical physics classes. RC aircraft and
+car-class hovercraft keep full intensity; tyre hits, blasts and authoritative
+health remain separate. This follows the pinned supplementary
+[vehicle damage reconstruction](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Entity/Vehicle/Vehicle.cpp#L3546-L3557),
+not a matched retail execution. Complete parked/damage/Rapier tests pass 177
+checks. Full optimized SDK 552 and the same-identity iPhone update passed,
+preserving 560 resource/save entries and four preference domains. Normal touch
+fired one pistol bullet at the original Dodo: ammunition 17→16 and hull health
+1000→990. Touch boarding retained 990 health. The original model and texture
+were inspected in offline rendering; RC and NPC-to-occupied aircraft hardware
+cases remain open. The updated occurrence-boundary regression passes 183 checks,
+including the new shot-staging reset; this repairs the prior CI carrier failure.
+
 The complete shot/BVH/packet regression passes 677 checks, including moving seats
 at 15–120 Hz, stale identities, opaque/glass queries and pending geometry. The
 archived-command comparison passes 5,238 checks after sharing the existing vehicle
