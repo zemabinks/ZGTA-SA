@@ -2606,8 +2606,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private func originalInsideCarRoot(model:String,seat:Int,vehicle:simd_float4x4)->SIMD3<Float>? {
         guard let original=installedSection?.roadCars[model],original.physics?.configuration.kind=="car",
               let definition=riderDefinitions?.models[model],!definition.astride,original.seats.indices.contains(seat),
-              definition.originalVehicleAnimationGroup != 13 || seat<2 else{return nil}
-        return NativeSAMPBulletReplay.seatedRoot(vehicle:vehicle,seat:original.seats[seat])
+              definition.seats.indices.contains(seat),let position=definition.seats[seat].position else{return nil}
+        return NativeSAMPBulletReplay.seatedRoot(vehicle:vehicle,seat:position)
     }
     var legacySeatedPedRoot:SIMD3<Float>? {
         guard legacyLocalPlayerID != nil,driving,!legacySpectating,ownRiderPlayback?.inside==true,

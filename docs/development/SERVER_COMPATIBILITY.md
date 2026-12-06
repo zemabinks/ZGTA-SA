@@ -1,5 +1,15 @@
 # Existing SA-MP, open.mp and original browser servers
 
+### Original van passenger positions and entry
+
+Build 558 shares original shifted rear-seat coordinates between posing and
+passenger sync. On an owned stock 0.3.7 server, the rendered iPhone Rumpo chose
+rear seats 2 and 3 through normal touch entry around occupied peers. Both roots
+matched the original transforms exactly, and both touch exits returned behind
+the van. The server logged two voluntary passenger-entry requests and three
+exits. The peers were headless native clients; this is not rendered-PC or broad
+moving/transition acceptance. Source 557's host/native CI both passed.
+
 ### Player and vehicle damage while seated
 
 Build 557 retains player claims for drivers and passengers and uses original

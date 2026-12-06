@@ -1,3 +1,20 @@
+## 6 December 2026 — original van seat checkpoint 558
+
+The native vehicle builder now supplies the original rear-van offset and
+quarter turns. Rendering and passenger synchronization use the same seated
+placement while boarding plans keep the raw entry/exit anchors. Actual original
+resources passed 179 pose/playback assertions across three vans and a standard
+car at 30/60/120 FPS; all 14 seats agreed with the archived browser metadata.
+
+SDK 558 and the existing-identity iPhone update passed. Normal touch on the
+rendered original Rumpo selected rear 2 and rear 3 around occupied peers, sent
+exact original seat roots, and exited behind the van. The stock server recorded
+the voluntary entry/exit requests. The exact save/preferences and 559 other
+recorded entries were preserved; all test services stopped. Three native peers
+were headless. Retail timing, approach paths, full camera behavior and broader
+vehicle/transition coverage remain open. Source 557's complete CI passed;
+558 CI is separate. The full project is not complete.
+
 ## 6 December 2026 — original seated-player combat checkpoint 557
 
 Drivers and passengers retain player hit identities, and ordinary-car passenger

@@ -1,5 +1,27 @@
 ## Standalone acceptance and retail comparison
 
+### Original rear van seats: resource and scoped phone acceptance
+
+Build 558 supplies animation-group-13 rear seats with the original 0.6 m
+left-rear offset and opposite quarter turns. Seated posing and passenger wire
+roots share that placement; entry/exit planning retains the original raw dummy.
+Actual Pony, Rumpo and Burrito DFFs, PED/VAN clips and a standard Infernus control
+passed 179 conversion, skinned-vertex and playback assertions at 30/60/120 FPS.
+All 14 seats agreed with the independently archived browser metadata.
+
+On iPhone 12 Pro, original Rumpo 440 and skin 7 rendered through normal menus.
+With front seats occupied, normal touch chose rear 2; with that seat occupied
+too, it chose rear 3. Both actual peer-observed roots matched the original seat
+transforms exactly. Normal exits returned behind the van on their respective
+sides. The stock 0.3.7 server recorded two passenger-entry requests and three
+exits. Three headless peers supplied the driver/reservations; only the phone was
+rendered. SDK 558 passed, the exact save/preferences were restored, 559 other
+recorded entries were preserved and all test services stopped.
+
+This does not prove retail timing, approach pathfinding, moving reconciliation,
+rear-seat bullet coverage or exact rendered bone orientation through the small
+rear windows. Sideways skinned poses are covered by the original-resource gate.
+
 ### Legacy occupied-car combat: partial parity
 
 Build 557 keeps seated player claims distinct from chassis claims. Ordinary car
@@ -26,9 +48,9 @@ The firing and driving peers were headless native clients, not rendered PC clien
 
 Build 556's original hull acceptance remains preserved: a friendly shot kept
 1000 vehicle health, then two enemy shots produced 975/950 while the driver
-stayed at 100. Source 556 passed both complete CI jobs; 557 CI is separate.
+stayed at 100. Sources 556 and 557 passed both complete CI jobs; 558 CI is separate.
 
-Remaining: shifted/rotated rear-van seats, bikes/boats/aircraft and transition
+Remaining: rear-van hit/visual coverage, bikes/boats/aircraft and transition
 roots, moving-pose reconciliation, unoccupied syncers, shotgun/non-lag replay,
 general intervening-entity retargeting, complete critical-hit/stat policies and
 retail comparison. One car/skin, stationary front seats and a pistol do not
