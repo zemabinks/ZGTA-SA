@@ -187,6 +187,7 @@ final class Game:Parent {
  var lastNetwork:Double=55,lastGameplay:Double=66,frameClock=Clock(),controlResets=0,drivingControls=true
  var isBeingDismissed=false,isMovingFromParent=false,presentingViewController:Presenter?=Presenter()
  func resetControls(){heldKeys=[];controlResets+=1}
+ func updateControllerPresentation(){ownerCalls.append("controller-presentation")}
  func setDrivingControls(_ value:Bool){drivingControls=value}
 '''+ '\n func installPlacementCallback(){\n'+method(vc,'        network.onTeleport =')+'\n'+method(vc,'        network.onGroundTeleport =')+'\n}\n'+method(vc,'    private func receiveNetworkPosition(')+method(vc,'    private func placeLegacyServerPlayer(')+method(vc,'    private func placeServerPlayer(')+method(vc,'    private func applyLegacyInterior(')+method(vc,'    private func connectionChanged(')+method(vc,'    private func vehicleRemoved(')+method(vc,'    private func stopGame()')+method(vc,'    override func viewWillDisappear(')+method(vc,'    @objc private func applicationResigned()')+method(vc,'    @objc private func applicationReturned()')+r'''
 }
@@ -386,6 +387,7 @@ check(!lifecycle.renderer!.offlinePresentationActive,"actual resign hook retaine
 check(lifecycle.pauseEscapeHandoff!.releases==1 && lifecycle.frameClock.resets==1 && lifecycle.renderer!.displayResets==1 && lifecycle.controlResets==1,"actual resign hook retained paused input or frame history")
 lifecycle.applicationReturned()
 check(systemIdleDisabled && lifecycle.applicationActive && lifecycle.network.activities==[false,true],"actual return hook did not reacquire foreground gameplay")
+check(ownerCalls.contains("controller-presentation"),"Foreground restoration must recheck the selected controller and touch presentation")
 check(lifecycle.frameClock.resets==2 && lifecycle.renderer!.displayResets==2 && lifecycle.controlResets==2,"actual return hook retained suspended clocks or held input")
 lifecycle.stopGame()
 let stoppedClock=lifecycle.frameClock.resets,stoppedControls=lifecycle.controlResets

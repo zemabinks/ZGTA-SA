@@ -5,9 +5,13 @@ import simd
 final class FakeView {var window:Int?=1}
 class UIViewController {
     let view=FakeView();var viewIfLoaded:FakeView? {view};var presentedViewController:UIViewController?
+    var dismissals=0
+    func dismiss(animated:Bool){dismissals+=1}
     func present(_ vc:UIViewController,animated:Bool,completion:(()->Void)?=nil){presentedViewController=vc;completion?()}
 }
-final class ButtonInput {var isPressed=false; var travel:Float=0; var value:Float {isPressed ? 1:travel}}
+typealias GCControllerButtonInput=ButtonInput
+typealias GCControllerButtonValueChangedHandler=(ButtonInput,Float,Bool)->Void
+final class ButtonInput {var pressedChangedHandler:GCControllerButtonValueChangedHandler?;var isPressed=false; var travel:Float=0; var value:Float {isPressed ? 1:travel}}
 final class Axis {var value:Float=0}
 final class StickInput {let xAxis=Axis(),yAxis=Axis()}
 final class DPad {let up=ButtonInput(),down=ButtonInput(),left=ButtonInput(),right=ButtonInput()}
@@ -21,10 +25,36 @@ final class GCExtendedGamepad {
         buttonOptions?.isPressed=false;leftThumbstickButton?.isPressed=false;rightThumbstickButton?.isPressed=false
         leftThumbstick.xAxis.value=0;leftThumbstick.yAxis.value=0;rightThumbstick.xAxis.value=0;rightThumbstick.yAxis.value=0}
 }
-final class GCController {
+final class GCController:NSObject {
     static var attached:[GCController]=[];let extendedGamepad:GCExtendedGamepad?
-    init(_ pad:GCExtendedGamepad){extendedGamepad=pad};static func controllers()->[GCController]{attached}
+    var productCategory="Xbox",isSnapshot=false,isAttachedToDevice=false
+    init(_ pad:GCExtendedGamepad){extendedGamepad=pad;super.init()};static func controllers()->[GCController]{attached}
 }
+// Authored UIKit boundaries for the unchanged production presentation class.
+class UIEvent {}
+class UIGestureRecognizer {var isEnabled=true}
+class UIView {
+    var isHidden=false,isUserInteractionEnabled=true,accessibilityElementsHidden=false
+    var subviews:[UIView]=[],gestureRecognizers:[UIGestureRecognizer]?
+    var superview:UIView?,bounds=CGRect.zero
+    func convert(_ rect:CGRect,to:UIView?)->CGRect {rect}
+    var hitTarget:UIView?
+    func hitTest(_ point:CGPoint,with event:UIEvent?)->UIView? {guard !isHidden,isUserInteractionEnabled else{return nil};return hitTarget ?? self}
+}
+class UIControl:UIView {var cancellations=0;func cancelTracking(with event:UIEvent?){cancellations+=1}}
+class UIScrollView:UIView {func scrollRectToVisible(_ rect:CGRect,animated:Bool){}}
+enum ControlEvent {case touchUpInside}
+final class NativeHUDButton:UIControl {var backgroundColor:UIColor?,activations=0;func sendActions(for event:ControlEvent){activations+=1}}
+enum UIApplication {enum State {case active,background};static var shared=UIApplicationState()}
+struct UIApplicationState {var applicationState=UIApplication.State.active}
+final class NativePausePanel:UIViewController {
+    var menuHandlers:[(GCControllerButtonInput,GCControllerButtonValueChangedHandler?)]=[]
+    var menuButtons=[NativeHUDButton(),NativeHUDButton(),NativeHUDButton()],selectedButton=0
+    // ACTUAL_PAUSE_MENU_METHODS
+}
+
+// ACTUAL_CONTROLLER_SUPPORT
+final class ControllerSettings {var snapshot=NativeAppSettings.Snapshot()}
 struct HID:Hashable {let rawValue:Int}
 final class TouchStick {var value=CGPoint.zero;func reset(){value = .zero}}
 final class UIColor {static var white:UIColor {UIColor()};var cgColor:Int {0};func withAlphaComponent(_ a:Double)->UIColor {self}}
@@ -39,6 +69,7 @@ struct Vehicle {
     var legacySiren:(value:Bool,revision:UInt64)?
 }
 final class Network {
+    var originalFatal:Int?
     var legacy:Bool?
     var vehicles=[String:Vehicle]()
     var usesOriginalWorldProtocol=false
@@ -132,6 +163,12 @@ final class Harness:UIViewController {
     let stick=TouchStick(),lookStick=TouchStick(),audio=Audio(),radio=Radio(),weapons=Weapons(),status=Text(),runButton=Button()
     var currentVehicle:Vehicle?,context=NativeGameBindings.Context(),usingMelee=false
     var bindingContext:NativeGameBindings.Context {context}
+    #if CONTROLLER_PROFILES
+    let appSettings=ControllerSettings(),gameplayTouchControls=NativeGameplayTouchLayer()
+    var activeGameController:GCController?
+    var controllerConfiguration=(preset:0,alwaysShow:false,deadzone:0.05)
+    var controllerPreset:NativeGameBindings.ControllerPreset {NativeGameBindings.ControllerPreset(rawValue:appSettings.snapshot.controllerPreset) ?? .modern}
+    #endif
     var controllerGate=NativeControllerInputGate(),previousPad=NativeGameBindings.Pad()
     weak var menuControllerPad:GCExtendedGamepad?;var controllerMenuEdge=NativeReleaseEdge(pressed:true)
     let weaponCycle=NativeWeaponCycleQueue();var inputWasAvailable=false
@@ -308,7 +345,7 @@ if expectedHistorical {
         h.network.originalInputBlocked=false;p.neutral();_=h.poll()
         h.context.mode = .vehicle("helicopter");r.vehicleKind="helicopter";h.heldKeys=[key(.w)];p.leftThumbstick.xAxis.value=0.75;_=h.poll()
         expect(r.vehicleInput.throttle==1 && near(r.vehicleInput.roll,0.75),"helicopter keyboard lift was overwritten by cyclic")
-        GCController.attached=[];h.resetControls();h.stick.value=CGPoint(x:-0.4,y:0.2);h.gasPressed=true;_=h.poll()
+        GCController.attached=[];h.updateControllerPresentation();h.resetControls();h.stick.value=CGPoint(x:-0.4,y:0.2);h.gasPressed=true;_=h.poll()
         expect(r.vehicleInput.throttle==1 && near(r.vehicleInput.pitch,0.2) && near(r.vehicleInput.roll,-0.4) && r.airborneAxes == .zero,"touch aircraft controls failed after disconnect")
         h.stick.reset(); h.gasPressed=false
         for kind in ["plane","helicopter"] {
@@ -450,3 +487,96 @@ if expectedHistorical {
         p.neutral();_ = h.poll();p.buttonY.isPressed=true;_ = h.poll();check(h.events.contains(.enter),"fresh Y still enters")}
     print("Controller navigation PASS \(checks) literal-owner checks")
 }
+
+#if CONTROLLER_PROFILES
+// Actual selection/presentation owners and cancellation, not physical hardware.
+do {
+    GCController.attached=[]
+    let h=Harness();h.updateControllerPresentation()
+    check(!h.gameplayTouchControls.isHidden && h.gameplayTouchControls.isUserInteractionEnabled,"No pad keeps touch usable")
+    let control=UIControl(),gesture=UIGestureRecognizer()
+    control.gestureRecognizers=[gesture];h.gameplayTouchControls.subviews=[control]
+    h.run=true;h.firePressed=true;h.gasPressed=true;h.aiming=true;h.stick.value=CGPoint(x:1,y:0)
+    let pad=GCExtendedGamepad(),device=GCController(pad)
+    GCController.attached=[device];h.updateControllerPresentation()
+    check(h.gameplayTouchControls.isHidden && !h.gameplayTouchControls.isUserInteractionEnabled && h.gameplayTouchControls.accessibilityElementsHidden,"Auto hides, disables and removes accessibility of whole gameplay touch layer")
+    check(!h.run && !h.firePressed && !h.gasPressed && !h.aiming && h.stick.value == .zero,"Connecting releases held touchscreen movement/fire/throttle/aim")
+    check(control.cancellations==1 && gesture.isEnabled,"Cancels tracked controls without losing configured gesture state")
+    check(h.gameplayTouchControls.hitTest(.zero,with:nil)==nil,"Hidden touch regions cannot hit-test")
+    control.isHidden=false;h.updateControllerPresentation()
+    check(h.gameplayTouchControls.isHidden && control.cancellations==1,"Contextual child reveal cannot reveal parent or repeat cancellation every frame")
+    h.appSettings.snapshot.touchControlsAlwaysVisible=true;h.updateControllerPresentation()
+    check(!h.gameplayTouchControls.isHidden && h.gameplayTouchControls.isUserInteractionEnabled,"Always Show restores mixed input immediately")
+    check(h.gameplayTouchControls.hitTest(.zero,with:nil)==nil,"Empty visible layer passes through rather than stealing touches")
+    h.gameplayTouchControls.hitTarget=control
+    check(h.gameplayTouchControls.hitTest(.zero,with:nil) === control,"Visible gameplay child remains interactive")
+    h.appSettings.snapshot.touchControlsAlwaysVisible=false;h.updateControllerPresentation()
+    GCController.attached=[];h.updateControllerPresentation()
+    check(!h.gameplayTouchControls.isHidden && !h.gameplayTouchControls.accessibilityElementsHidden && h.controllerGate.needsNeutral,"Last disconnect restores touch and fences stale controller input")
+    let snapshot=GCController(GCExtendedGamepad());snapshot.isSnapshot=true
+    let touch=GCController(GCExtendedGamepad());touch.productCategory="Touch Controller"
+    let virtual=GCController(GCExtendedGamepad());NativePhysicalController.excludeVirtual(virtual)
+    GCController.attached=[snapshot,touch,virtual];h.updateControllerPresentation()
+    check(h.activeGameController == nil && !h.gameplayTouchControls.isHidden,"Snapshots, Apple touch and registered virtual devices do not hide controls")
+    GCController.attached=[]
+}
+print("PASS actual controller registry/touch presentation ownership; total \(checks) checks; authored platform spies, no physical-controller claim")
+
+do {
+    let (h,p)=setup()
+    h.appSettings.snapshot.controllerPreset=1;_=h.poll()
+    h.context=NativeGameBindings.Context(gun:true)
+    p.leftTrigger.isPressed=true;_=h.poll()
+    check(h.events.last == .weaponPrevious && !h.aiming && h.renderer?.weaponTriggerHeld == false,"Classic L2 cycles instead of aiming/firing through actual game poll")
+    p.neutral();_=h.poll();p.rightShoulder.isPressed=true;_=h.poll()
+    check(h.aiming && h.events.last != .weaponNext,"Classic R1 aims without changing weapon")
+    p.leftShoulder.isPressed=true;_=h.poll()
+    check(h.renderer?.weaponTriggerHeld == true,"Classic L1 reaches actual weapon trigger owner")
+    p.neutral();_=h.poll();h.context=NativeGameBindings.Context(mode:.vehicle("car"));h.currentVehicle=Vehicle(id:"controller-car",code:"411")
+    h.renderer?.driving=true;h.renderer?.vehicleKind="car";h.resetControls();_=h.poll()
+    p.buttonA.isPressed=true;let gas=h.poll()
+    check(gas.forward==1 && h.sampledKeys.keys&8 != 0 && h.renderer?.vehicleHandbrake == false,"Classic A/Cross accelerates through actual physics and canonical legacy key")
+    p.buttonA.isPressed=false;p.buttonX.isPressed=true;let braking=h.poll()
+    check(braking.forward == -1 && h.sampledKeys.keys&32 != 0 && h.renderer?.vehicleHandbrake == false,"Classic X/Square is brake/reverse, not handbrake")
+    p.buttonX.isPressed=false;p.rightShoulder.isPressed=true;_=h.poll()
+    check(h.renderer?.vehicleHandbrake == true,"Classic R1 reaches actual car handbrake owner")
+    p.neutral();p.rightTrigger.isPressed=true;let peek=h.poll()
+    check(peek.forward==0 && h.renderer?.cameraLookDirection=="right","Classic R2 peeks without accelerating")
+    h.appSettings.snapshot.controllerPreset=0;let switched=h.poll()
+    check(!switched.allowed && switched.forward==0,"Changing preset while trigger held cannot turn peek into acceleration")
+    p.neutral();_=h.poll();p.rightTrigger.isPressed=true;let modern=h.poll()
+    check(modern.allowed && modern.forward==1 && h.sampledKeys.keys&8 != 0,"Neutral release and fresh Modern RT press reach the same canonical accelerator")
+    GCController.attached=[]
+}
+print("PASS Classic/Modern real poll, driver pedals and neutral preset handoff; total \(checks) checks; no physical-controller claim")
+
+do {
+    let p=GCExtendedGamepad(),device=GCController(p);GCController.attached=[device]
+    let panel=NativePausePanel()
+    p.buttonMenu.isPressed=true;p.buttonA.isPressed=true
+    panel.installMenuHandlers()
+    func dispatch(_ button:ButtonInput,_ down:Bool) {
+        button.isPressed=down;button.pressedChangedHandler?(button,down ? 1:0,down)
+        RunLoop.main.run(until:Date().addingTimeInterval(0.01))
+    }
+    dispatch(p.buttonMenu,true);dispatch(p.buttonA,true)
+    check(panel.dismissals==0 && panel.menuButtons.allSatisfy{$0.activations==0},"Opening held Menu/confirm cannot close or activate Pause")
+    dispatch(p.buttonA,false);dispatch(p.buttonMenu,false)
+    dispatch(p.dpad.down,true);dispatch(p.dpad.down,false)
+    dispatch(p.buttonA,true);dispatch(p.buttonA,true);dispatch(p.buttonA,false)
+    check(panel.selectedButton==1 && panel.menuButtons[1].activations==1,"Pause Dpad selects and A activates the real selected button once")
+    panel.presentedViewController=UIViewController();dispatch(p.buttonB,true)
+    check(panel.dismissals==0,"Covered Pause cannot consume back for an Options child")
+    panel.presentedViewController=nil;dispatch(p.buttonB,false);dispatch(p.buttonB,true)
+    check(panel.dismissals==1,"Fresh B backs out of uncovered Pause")
+    let stale=p.buttonA.pressedChangedHandler
+    GCController.attached=[GCController(GCExtendedGamepad())]
+    stale?(p.buttonA,1,true);RunLoop.main.run(until:Date().addingTimeInterval(0.01))
+    check(panel.menuButtons[1].activations==1,"Replaced controller's queued confirm cannot activate Pause")
+    panel.restoreMenuHandlers()
+    check(p.buttonA.pressedChangedHandler == nil && p.buttonMenu.pressedChangedHandler == nil,"Pause restores inherited input handlers on dismissal")
+    GCController.attached=[]
+}
+print("PASS actual Pause controller selection, confirm/back and owner restoration; total \(checks) checks; no physical-controller claim")
+
+#endif

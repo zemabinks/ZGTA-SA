@@ -3,12 +3,14 @@ import Foundation
 /// SA PC defaults and console face buttons. Analog trigger aim/fire and
 /// throttle are the explicitly retained native modern-controller adaptation.
 enum NativeGameBindings {
+    enum ControllerPreset:Int,Codable {case modern=0,classic=1}
     enum Mode: Equatable { case foot, climb, swim, jetpack, parachute, vehicle(String) }
     struct Context: Equatable {
         var mode: Mode = .foot
         var landingGear = false
         var nozzle = false
         var melee = false
+        var gun = false
         var guarding = false
         var meleeBlock = false
         var working = false
@@ -125,13 +127,44 @@ enum NativeGameBindings {
     struct Pad {
         var a=false,b=false,x=false,y=false,lb=false,rb=false,leftClick=false,rightClick=false,menu=false,options=false
         var up=false,down=false,left=false,right=false
+        var lt=false,rt=false
     }
-    static func padLook(_ pad:Pad,context c:Context)->String? {
-        if pad.rightClick {return "behind"}
+    struct ControllerFrame {
+        var sprint=false,jump=false,attack=false,aim=false,handbrake=false,horn=false,flightBrake=false,hop=false,driveByFire=false
+        // Preserve the physical target binding across incompatible tasks. A
+        // cancelled scope must not see a fabricated new press on returning to
+        // foot merely because swim/climb temporarily masked the aim action.
+        var aimHeld=false
+        var pedals=SIMD2<Float>.zero,rudder:Float=0
+    }
+    /// Physical bindings end here. The runtime and network encoder consume
+    /// semantic actions regardless of the selected preset or device brand.
+    static func controller(_ pad:Pad,triggers:SIMD2<Float>,context c:Context,preset:ControllerPreset = .modern)->ControllerFrame {
+        var f=ControllerFrame()
+        let classic=preset == .classic
+        f.aimHeld = classic ? pad.rb:pad.lt
+        f.jump = !c.driving && pad.x
+        f.sprint = !c.driving && pad.a
+        f.aim = !c.driving && c.mode != .climb && c.mode != .swim && c.mode != .parachute && f.aimHeld
+        f.attack = !c.driving && c.mode != .climb && c.mode != .swim && (pad.b || (classic ? c.gun && pad.lb:pad.rt))
+        f.flightBrake = c.mode == .jetpack && (classic ? pad.rb:pad.lt)
+        guard c.controlsVehicle else{return f}
+        func pedal(_ value:Float)->Float {value.isFinite ? min(1,max(0,value)):0}
+        f.pedals = classic ? SIMD2(pad.a ? 1:0,pad.x ? 1:0):SIMD2(pedal(triggers.x),pedal(triggers.y))
+        f.handbrake = classic ? pad.rb:pad.x
+        f.horn = pad.leftClick && (classic || !c.landingGear)
+        f.hop = c.mode == .vehicle("bicycle") && (classic ? pad.lb:pad.a)
+        f.driveByFire = c.driverDriveBy && (pad.b || (classic && pad.lb))
+        f.rudder = classic ? (pad.rt ? 1:0)-(pad.lt ? 1:0):(pad.rb ? 1:0)-(pad.lb ? 1:0)
+        return f
+    }
+    static func padLook(_ pad:Pad,context c:Context,preset:ControllerPreset = .modern)->String? {
+        if pad.rightClick && !(preset == .classic && c.landingGear) {return "behind"}
         // Aircraft shoulders are rudder controls, not a simultaneous fixed
         // camera peek. Car/bike shoulder look keeps its documented meaning.
         guard c.driving,!c.aircraft else{return nil}
-        return pad.lb && pad.rb ? "behind":pad.lb ? "left":pad.rb ? "right":nil
+        let left=preset == .classic ? pad.lt:pad.lb,right=preset == .classic ? pad.rt:pad.rb
+        return left && right ? "behind":left ? "left":right ? "right":nil
     }
     /// World raise/lower is a native touch/D-pad adaptation. Original PC
     /// working-part keys retain their source DOWN-UP sign on every vehicle.
@@ -146,14 +179,16 @@ enum NativeGameBindings {
         }
         return value.isFinite ? min(1,max(-1,value)):0
     }
-    static func padActions(_ now:Pad,previous old:Pad,context c:Context)->[Action] {
+    static func padActions(_ now:Pad,previous old:Pad,context c:Context,preset:ControllerPreset = .modern)->[Action] {
         if now.menu && !old.menu{return [.pause]}
         var out:[Action]=[]
         if now.options && !old.options {out.append(.camera)}
         if now.y && !old.y {out.append(c.melee && c.guarding ? .meleeAlternate:.enter)}
         if c.passengerEntry && now.down && !old.down {out.append(.enterPassenger)}
         guard !c.driving else {
-            if c.landingGear && now.leftClick && !old.leftClick {out.append(.gear)}
+            let gear=preset == .classic ? now.rightClick && !old.rightClick:now.leftClick && !old.leftClick
+            if c.landingGear && (gear || (!c.nozzle && now.left && !old.left)) {out.append(.gear)}
+            if c.controlsVehicle,!c.landingGear,!c.nozzle,now.left && !old.left {out.append(.lights)}
             if !c.working,now.up && !old.up {out.append(.radioNext)}
             if !c.working,!c.nozzle,now.down && !old.down {out.append(.radioPrevious)}
             // D-pad right is unused by the retained steering/look/brake map.
@@ -165,11 +200,14 @@ enum NativeGameBindings {
         if now.b && !old.b && c.mode == .swim {out.append(.dive)}
         if now.b && !old.b && c.mode == .climb {out.append(.enter)}
         if c.mode != .climb && c.mode != .swim && c.mode != .parachute {
-            if now.lb && !old.lb {out.append(.weaponPrevious)}
-            if now.rb && !old.rb {out.append(.weaponNext)}
+            let previous=preset == .classic ? now.lt && !old.lt:now.lb && !old.lb
+            let next=preset == .classic ? now.rt && !old.rt:now.rb && !old.rb
+            if previous {out.append(.weaponPrevious)}
+            if next {out.append(.weaponNext)}
             if now.up && !old.up {out.append(.reload)} // Explicit native extension.
-            if now.leftClick && !old.leftClick && c.mode != .jetpack {out.append(.crouch)}
+            if ((now.leftClick && !old.leftClick) || (now.left && !old.left)) && c.mode != .jetpack {out.append(.crouch)}
         }
+        if now.right && !old.right {out.append(.action)}
         return out
     }
     static func weaponOrder(_ rows:[[String:Any]],owned:[Int])->[Int] {
@@ -181,7 +219,20 @@ enum NativeGameBindings {
         var seen=Set<Int>()
         return (ordered+owned).filter{seen.insert($0).inserted}
     }
-    static func legend(_ c:Context)->String {
+    static func legend(_ c:Context,preset:ControllerPreset = .modern)->String {
+        if preset == .classic {
+            if c.driving {
+                if c.passenger {return "RIGHT STICK: LOOK · Y: EXIT · MENU: PAUSE"}
+                if c.aircraft {return "LEFT STICK: PITCH / ROLL · LT/RT: RUDDER\nA/X: THRUST / BRAKE · R3 OR D-PAD LEFT: GEAR\nY: EXIT · MENU: PAUSE"}
+                if c.mode == .vehicle("bicycle") {return "A/X: PEDAL / BRAKE · RB: HANDBRAKE\nHOLD / RELEASE LB: BUNNY HOP · L3: HORN\nY: EXIT · MENU: PAUSE"}
+                return "A/X: GAS / BRAKE · RB: HANDBRAKE · L3: HORN\nLT/RT: LOOK · B/LB: DRIVE-BY FIRE\nD-PAD: RADIO / LIGHTS / WORKING PART · Y: EXIT"
+            }
+            if c.mode == .jetpack {return "A/X: RISE / DESCEND · RB: BRAKE / AIM\nB/LB: FIRE · Y: REMOVE WHEN GROUNDED · MENU: PAUSE"}
+            if c.mode == .swim {return "LEFT STICK: SWIM · A: FAST · B: DIVE\nX: JUMP · Y: ENTER · MENU: PAUSE"}
+            if c.mode == .climb {return "X: PULL UP · Y/B: LET GO · MENU: PAUSE"}
+            if c.mode == .parachute {return "LEFT STICK: STEER · B: OPEN CANOPY\nMENU: PAUSE"}
+            return "A: SPRINT · X: JUMP · Y: ENTER · RB: AIM / GUARD\nB: ATTACK · LB: FIRE GUN · LT/RT: WEAPON\nL3 OR D-PAD LEFT: CROUCH · D-PAD UP: RELOAD"
+        }
         switch c.mode {
         case .climb:return "SHIFT / PAD X: PULL UP\nF / RETURN / PAD Y OR B: LET GO\nESC / MENU: PAUSE"
         case .swim:return "WASD / STICK: SWIM - SPACE / PAD A: FAST\nCTRL / PAD B: DIVE - SHIFT / PAD X: JUMP\nF / PAD Y: ENTER - ESC / MENU: PAUSE"

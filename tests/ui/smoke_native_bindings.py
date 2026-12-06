@@ -54,7 +54,7 @@ class PauseHarness:FakeResponder {
     func dismiss(animated:Bool){dismissed += 1}
 '''+extract('override func pressesBegan(',pause)+'\n'+extract('override func pressesEnded(',pause)+'\n}\n'
 assert 'escapeHandoff=' not in extract('override func viewDidAppear(',pause),'modal appearance must never reseed copied key state'
-pad_lines='\n'.join(next(line.strip() for line in vc.splitlines() if line.strip().startswith(name+' = pad.')) for name in ['gamepadRunning','gamepadHop','gamepadJumping'])
+pad_lines='\n'.join(next(line.strip() for line in vc.splitlines() if line.strip().startswith(name+' = padFrame.')) for name in ['gamepadRunning','gamepadHop','gamepadJumping'])
 start=vc.index('        let handbrakeInput = ')
 brake=vc[start:vc.index('\n        renderer?.vehicleControllerInput',start)].strip()
 start=vc.index('        let hopInput = ')
@@ -67,6 +67,7 @@ func actualBicycle(_ pad:ActualPad,context:NativeGameBindings.Context,acceptsInp
     let network=FakeNetwork()
     let handbrakePressed=false,currentVehicle:Int?=context.driving ? 1:nil
     let keyboard=NativeGameBindings.keyboard(keyCodes,context:context),renderer:FakeRenderer?=FakeRenderer()
+    let padFrame=NativeGameBindings.controller(.init(a:pad.buttonA.isPressed,x:pad.buttonX.isPressed),triggers:.zero,context:context)
 '''+pad_lines+'\n'+brake+'\n'+hop+'''
     return (renderer!.vehicleHop,renderer!.vehicleHandbrake,gamepadRunning)
 }
@@ -114,7 +115,7 @@ class FakeView {var window:Int?=1}
 struct FakeOfflineRecovery {var arrestPending=false}
 class Harness:FakeResponder {
     let offlineDeathRecovery=FakeOfflineRecovery()
-    var canUseDriverDriveBy = false
+    var canUseDriverDriveBy = false, usingPistol = false
  var legacyMeleeAlternateUntil:Double=0
     enum InstalledWorld { case offline, multiplayer }
     var installedWorld:InstalledWorld?, installedWorldReady=false, waitingForInstalledPlay=false, installedServerPlaced=false
@@ -306,7 +307,7 @@ eligibility.renderer?.swimming=false;eligibility.renderer?.isClimbing=true;check
 eligibility.renderer?.isClimbing=false;check(!eligibility.fightAllowed(false),"overlay/background combat stays blocked")
 print("PASS: actual extracted native combat-context capability gate; total \(checks) checks")
 '''
-required=['NativeGameBindings.keyAction(Int(code.rawValue),context:context)','NativeGameBindings.keyboard(Set(heldKeys.map','NativeGameBindings.padActions(buttons,previous:previousPad,context:padContext)','NativeGameBindings.padLook(buttons,context:context)','gamepadJumping = pad.buttonX.isPressed','pad.buttonB.isPressed && context.mode != .swim','self.weaponCycle.disconnected()','renderer?.walkHeld = acceptsInput && currentVehicle == nil && keyboard.walk','panel.escapeHandoff=escapeState','pauseEscapeHandoff?.release()']
+required=['NativeGameBindings.keyAction(Int(code.rawValue),context:context)','NativeGameBindings.keyboard(Set(heldKeys.map','NativeGameBindings.padActions(buttons,previous:previousPad,context:padContext,preset:controllerPreset)','NativeGameBindings.padLook(buttons,context:context,preset:controllerPreset)','gamepadJumping = padFrame.jump','gamepadAttacking = gamepadAttacking || padFrame.attack','self.weaponCycle.disconnected()','renderer?.walkHeld = acceptsInput && currentVehicle == nil && keyboard.walk','panel.escapeHandoff=escapeState','pauseEscapeHandoff?.release()']
 assert all(x in vc for x in required),'VC adapter no longer routes the tested bindings'
 assert 'case .keyboardF: openGameplay()' not in vc and 'gamepadJumping = pad.buttonB' not in vc
 radio=inputs['ios/App/NativeVehicleRadio.swift'].decode()
@@ -319,7 +320,7 @@ with tempfile.TemporaryDirectory(prefix='snapshot-',dir=OUT) as tmp:
     for name in names:
         dest=tmp/name;dest.write_bytes(inputs['ios/App/'+name]);sources.append(str(dest))
     (tmp/'main.swift').write_text(inputs['tests/ui/smoke_native_bindings.swift'].decode()+'\n'+stub+methods+attack_methods+fight_method+'\n}\n'+pause_harness+bicycle+integration)
-    subprocess.run(['xcrun','swiftc','-O','-module-cache-path',str(OUT/'module-cache'),*sources,str(tmp/'main.swift'),'-o',str(tmp/'verify')],check=True)
+    subprocess.run(['xcrun','swiftc','-j','1','-whole-module-optimization','-num-threads','1','-O','-module-cache-path',str(OUT/'module-cache'),*sources,str(tmp/'main.swift'),'-o',str(tmp/'verify')],check=True)
     result=subprocess.run([str(tmp/'verify')],text=True,capture_output=True)
     print(result.stdout,end='');print(result.stderr,end='')
     result.check_returncode()

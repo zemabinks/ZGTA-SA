@@ -1,3 +1,41 @@
+## 6 December 2026 — native controller checkpoints 562–563
+
+Modern (default) and Classic now share semantic gameplay frames. Options saves
+the profile, radial deadzone and Auto/Always Show touch preference. A common
+physical-controller owner filters snapshots and virtual/unsupported devices,
+handles replacement and retains neutral rearming. One gameplay touch container
+hides and disables all gameplay regions while preserving informational HUD and
+normal menu/Files/text interfaces. Pause has controller selection/confirm/back;
+map, options, chat and contextual actions remain accessible there.
+
+The optimized iPhone SDK and focused binding, actual-poll/presentation,
+settings, action-gating, original-world dispatch and connection-owner tests pass.
+The 1,050 legacy client/adapter lifecycle regressions and actual independent
+HTTP/WebSocket passive round trip also pass. Checkpoint 561's native CI failure
+was a transport-test compile dependency on the concrete legacy adapter; authority
+now dispatches through the existing connection protocol with a conservative
+unknown-adapter default. Full published CI is a separate gate.
+
+On iPhone 12 Pro, build 562 loaded the retained original world through normal
+menus, accepted touch movement and camera input, and persisted the real controller
+settings across a cold restart. With the owner’s physical PlayStation controller,
+touch controls disappeared while the HUD remained; BMX movement and dismounting
+were observed, and the owner confirmed Pause → Options using Options/D-pad/Cross.
+Hidden touch regions rejected movement and camera gestures. Disconnect recovery
+is still awaiting its physical check. All recorded resource/save entries and four
+preference domains survived the matching-identity update; iOS changed the data
+container path, so preservation is a content/entitlement result.
+
+A focused regression caught a canceled aim being treated as a fresh trigger press
+on return from an incompatible movement task. The raw held-target edge now stays
+continuous across those tasks. Aim, foreground, binding and actual-poll tests and
+the corrected 563 optimized device SDK pass; the corrected phone update is a
+separate pending gate. Complete optional-button fallback coverage, other physical
+controllers, controller-specific/remapped prompts and individual remapping remain
+open. Vehicle entry/exit pose continuity is the next gameplay audit.
+See the [current bindings](research/ui/CORE_INPUT_BINDINGS.md). This checkpoint
+is part of ongoing development, not complete gameplay or controller parity.
+
 ## 6 December 2026 — native unoccupied physics checkpoint 561
 
 Real native parked-body motion now reaches the legacy adapter with exact pose,

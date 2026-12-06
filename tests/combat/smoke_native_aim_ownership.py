@@ -53,6 +53,7 @@ def main():
     for key,value in {'RENDERER_METHODS':renderer_methods,'GVC_METHODS':gvc_methods,'ACTUAL_SWIM_ENTRY':swim,'ACTUAL_CHUTE_ENTRY':chute,
                       'ACTUAL_CAMERA_CALL':call,'ACTUAL_GVC_BINDING':binding,'ACTUAL_POLL':poll,'ACTUAL_MOVES':moves,
                       'ACTUAL_TAKEOFF':takeoff,'ACTUAL_FLIGHT_AIM_GATE':flight_aim,
+                      'ACTUAL_PAD_FRAME': 'let padFrame=NativeGameBindings.controller(.init(lt:held),triggers:SIMD2(0,held ? 1:0),context:context)' if 'padFrame.aim' in vc else '',
                       'HISTORICAL_MODE':str(a.expect_historical_latch).lower(),
                       'HISTORICAL_FLIGHT_MODE':str(a.expect_historical_flight_aim).lower()}.items():
         skeleton=skeleton.replace('// '+key,value)

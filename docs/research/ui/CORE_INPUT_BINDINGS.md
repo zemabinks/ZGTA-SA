@@ -1,8 +1,10 @@
 # San Andreas native bindings audit
 
-Core81 corrects keyboard defaults and console face-button meanings without
-moving the touch controls. It does not claim a complete retail controller
-implementation or physical-device verification.
+Checkpoint 562 extends the existing input path with persistent Modern (default)
+and Classic controller presets, configurable radial deadzones and centralized
+Auto/Always Show gameplay touch presentation. PC keyboard defaults remain
+unchanged. These implementations do not establish complete physical-controller
+or original-retail acceptance.
 
 ## Evidence and edition boundary
 
@@ -12,7 +14,19 @@ the official [Xbox 360 manual](https://media-rockstargames-com.akamaized.net/roc
 and the official [PS3 manual](https://media.rockstargames.com/rockstargames-newsite/img/manuals/en_us/GTA_SA_PS3_MANUAL_ENG.pdf).
 These are edition-specific documented bindings, not runtime measurements.
 The archived browser's controls screen is secondary evidence; it does not
-override these manuals. No GTA V binding is used as a default reference.
+override original gameplay behaviour. Physical Modern assignments deliberately
+use trigger aim/fire and vehicle pedals for usability.
+
+Classic mode-0 action assignments were checked against the public reconstructed
+[Pad functions](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Pad.cpp)
+and [BMX hop input](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Entity/Vehicle/Bmx.cpp).
+This is source research, not an executed retail comparison. The later PS3/360
+manuals do not establish the original PS2 shoulder layout. The maintainer's
+[GInput description](https://github.com/CookiePLMonster/CookiePLMonster.github.io/blob/master/_mods/gta-sa/ginput.md)
+supports retaining separate traditional and modern mappings; no Windows plugin
+is imported. Device selection and virtual-controller exclusion follow
+[Apple's controller discovery guidance](https://developer.apple.com/documentation/gamecontroller/discovering-game-controllers)
+and its [virtual-controller identity guidance](https://developer.apple.com/documentation/gamecontroller/adding-virtual-controls-to-games-that-support-game-controllers-in-ios).
 
 ## Keyboard
 
@@ -34,27 +48,66 @@ matching the archived locomotion control boundary. Jetpack descent uses the
 jump-held control and C brakes; parachute opening uses fire. Unsupported
 vehicle weapons and gang/skill commands are not fabricated.
 
-## Controller
+## Controller presets and gameplay touch presentation
 
-Xbox A/B/X/Y names denote the corresponding PlayStation Cross/Circle/Square/
-Triangle positions. A runs/swims, X jumps or pulls, Y enters/exits or drops a
-ledge, B attacks or dives. Left-stick click crouches on foot. LB/RB cycle
-weapons in both directions. Menu/Start pauses, Options/Back changes camera.
+Options → Camera & Controls persists Modern/Classic, Auto/Always Show and
+controller stick deadzone. Existing preference documents default to Modern and
+Auto. Invalid preset values recover to Modern. Both profiles feed the same
+runtime actions and canonical multiplayer encoder.
 
-Native LT aim and RT fire on foot are a deliberate modern-trigger adaptation;
-they are not presented as the original console shoulder layout. Vehicle analog
-triggers retain throttle/brake, left stick steering/pitch, right stick camera,
-and shoulders look in road vehicles or rudder in aircraft, without forcing
-a simultaneous aircraft camera peek. R3 requests behind-view on foot and
-in vehicles (the camera excludes aimed views). D-pad up/down selects vehicle radio stations. Foot
-D-pad up reload is an explicitly native extension. Aircraft left-stick click
-uses available landing gear; a horn-capable vehicle uses it for horn.
+Xbox positions below correspond to Cross/Circle/Square/Triangle on PlayStation.
 
-On bicycles, A/Cross charges/releases the verified bunny hop, X/Square brakes,
-and trigger pedaling/reverse remains separate. The existing touch fire control
-is relabeled for bunny hop in that context. Core82 additionally verifies Left Ctrl/keypad0 for bicycle hop from the original
-PC tutorial secondary-fire token and manual. See CORE_INPUT_ACTIONS_82.md. Radio and hop behavior
-must not imply unimplemented vehicle weapon support.
+| Action | Modern | Classic |
+|---|---|---|
+| Move / camera | Left / right stick | Left / right stick |
+| Sprint / jump / enter | A / X / Y | A / X / Y |
+| Aim / firearm | LT / RT, B attack | RB / B, LB also fires a gun |
+| Weapon cycle | LB / RB | LT / RT |
+| Gas / brake | RT / LT analog | A / X digital |
+| Handbrake | X | RB |
+| Road side look | LB / RB | LT / RT |
+| Aircraft rudder | LB / RB | LT / RT |
+| Bicycle hop | Hold/release A | Hold/release LB |
+| Landing gear | Left-stick click | Right-stick click |
+| Pause / camera view | Menu / Options where available | Menu / Options where available |
+
+D-pad up/down retains radio or contextual working controls; up reloads on foot.
+Left also provides crouch, or lights/gear in eligible vehicle contexts; right
+invokes the nearby on-foot action or releases a confirmed coupling. Passenger
+entry remains D-pad down where the legacy connection supports it. These are
+native extensions. Pause exposes map, options, chat, nearby actions and available
+lights/gear/unhitch without requiring a gameplay overlay. Its radio action now
+dismisses before invoking the gameplay input owner.
+
+A shared physical-controller selector excludes snapshots, unsupported profiles,
+Apple touch/virtual categories and registered application virtual-controller
+identities. It prefers an attached pad, otherwise retains the current usable
+identity and connection order. Gameplay, the main menu and DE panels use this
+same owner. Replacing a controller consumes the old held state.
+
+The full-screen gameplay touch container owns every HUD shortcut, virtual stick,
+button and invisible map/camera input region. Auto hides it, disables interaction
+and accessibility, cancels tracking and clears held input when a usable pad is
+selected. Contextual child updates cannot reveal its hidden parent. Informational
+HUD/radar/chat remain outside that container. Always Show restores mixed input;
+last disconnect restores contextual touch without reloading the world. The
+empty visible container passes hit testing through. Menu/Files/text interfaces
+remain separate and accessible.
+
+Physical acceptance on iPhone 12 Pro build 562 used the owner’s PlayStation pad:
+Auto-hide preserved the HUD, hidden touch gestures did not move or turn the
+character, BMX movement/dismount was observed, and the owner confirmed controller
+Pause → Options navigation. This is one hardware pair; it does not establish
+Classic gameplay, complete actions or crossplay. Physical disconnect recovery is
+pending. Host aim-transition regression and corrected SDK 563 pass: contextual
+aim eligibility no longer masks the physical held-target release edge.
+
+Remaining: broader physical-controller acceptance across supported hardware,
+controller-specific/remapped symbols, full optional-button fallback coverage,
+individual custom bindings, separate aim/scoped tuning, haptics and wider menu
+and multiplayer gameplay acceptance. Modern gamepads generally lack DualShock 2
+pressure-sensitive face buttons; Classic uses digital face pedals. No complete
+controller, custom-remapping or retail-fidelity claim is made.
 
 ## State and integration
 

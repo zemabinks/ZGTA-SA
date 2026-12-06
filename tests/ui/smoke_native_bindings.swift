@@ -185,3 +185,52 @@ do {
     handoff.release();check(handoff.press(),"panel key-up also rearms next distinct press")
 }
 print("PASS: \(checks) keyboard/controller/context/radio/selection checks")
+
+// Both presets feed semantic actions. These are authored host inputs, not a
+// physical-controller or executed retail acceptance claim.
+do {
+    var pad=B.Pad();pad.lt=true;pad.rt=true
+    let modern=B.controller(pad,triggers:SIMD2(0.7,0.2),context:B.Context(gun:true))
+    let classic=B.controller(pad,triggers:SIMD2(0.7,0.2),context:B.Context(gun:true),preset:.classic)
+    check(modern.aim && modern.attack && !classic.aim && !classic.attack,"Modern trigger aim/fire differs from Classic weapon cycle")
+    check(B.padActions(pad,previous:.init(),context:foot,preset:.classic)==[.weaponPrevious,.weaponNext],"Classic L2/R2 cycle weapons")
+    pad = .init(lb:true,rb:true)
+    let classicGun=B.controller(pad,triggers:.zero,context:B.Context(gun:true),preset:.classic)
+    check(classicGun.aim && classicGun.attack,"Classic R1 aim and L1 gun fire")
+    check(!B.controller(pad,triggers:.zero,context:B.Context(melee:true),preset:.classic).attack,"Classic L1 is not an unsupported melee attack")
+    pad = .init(a:true,x:true)
+    let classicCar=B.controller(pad,triggers:SIMD2(0.8,0.1),context:car,preset:.classic)
+    let modernCar=B.controller(pad,triggers:SIMD2(0.8,0.1),context:car)
+    check(classicCar.pedals==SIMD2(1,1) && !classicCar.handbrake,"Classic face pedals retain simultaneous gas/brake")
+    check(modernCar.pedals==SIMD2(0.8,0.1) && modernCar.handbrake,"Modern analog pedals and independent handbrake")
+    for profile in [B.ControllerPreset.modern,.classic] {
+        let rider=B.controller(.init(a:true,b:true,x:true,y:true,lb:true,rb:true,leftClick:true,lt:true,rt:true),triggers:SIMD2(1,1),context:B.Context(mode:.vehicle("car"),passenger:true),preset:profile)
+        check(rider.pedals == .zero && !rider.horn && !rider.handbrake && !rider.hop && rider.rudder==0,"Passenger cannot acquire driver controls in either preset")
+        let blocked=B.controller(.init(b:true,lt:true,rt:true),triggers:.zero,context:climb,preset:profile)
+        check(!blocked.attack && !blocked.aim,"Climb cannot aim/fire in either preset")
+    }
+    let bike=B.Context(mode:.vehicle("bicycle"))
+    check(B.controller(.init(lb:true),triggers:.zero,context:bike,preset:.classic).hop,"Classic bicycle hop is L1")
+    check(!B.controller(.init(a:true),triggers:.zero,context:bike,preset:.classic).hop,"Classic pedal does not charge hop")
+    check(B.controller(.init(a:true),triggers:.zero,context:bike).hop,"Modern retained A-hop stays independent of gas trigger")
+    check(B.padLook(.init(lt:true),context:car,preset:.classic)=="left" && B.padLook(.init(lb:true),context:car)=="left","Each preset selects its own vehicle look inputs")
+    check(B.controller(.init(rt:true),triggers:.zero,context:plane,preset:.classic).rudder==1 && B.padLook(.init(rt:true),context:plane,preset:.classic)==nil,"Classic aircraft rudder cannot also peek camera")
+    check(B.padActions(.init(rightClick:true),previous:.init(),context:plane,preset:.classic)==[.gear],"Classic R3 gear is a distinct action")
+}
+do {
+    typealias Candidate=NativeControllerSelection<Int>.Candidate
+    var selector=NativeControllerSelection<Int>()
+    check(selector.update([Candidate(id:1,extended:false),Candidate(id:2,snapshot:true),Candidate(id:3,virtual:true)])==nil,"Unsupported and software controllers do not hide touch")
+    check(selector.update([Candidate(id:4),Candidate(id:5)])==4,"Initial physical pad selection")
+    check(selector.update([Candidate(id:5),Candidate(id:4)])==4,"Controller enumeration reorder does not change owner")
+    check(selector.update([Candidate(id:4),Candidate(id:5,attached:true)])==5,"Attached physical pad takes precedence")
+    check(selector.update([Candidate(id:4)])==4,"Disconnection restores surviving pad")
+    check(selector.update([])==nil,"Last usable disconnect restores touch mode")
+    check(NativeTouchControlPolicy.visible(physicalController:false,alwaysShow:false),"Auto touch enabled without physical pad")
+    check(!NativeTouchControlPolicy.visible(physicalController:true,alwaysShow:false),"Auto touch hidden with physical pad")
+    check(NativeTouchControlPolicy.visible(physicalController:true,alwaysShow:true),"Always Show mixed-input preference")
+    var gate=NativeControllerInputGate()
+    check(!gate.accepts(active:true,left:SIMD2(0.2,0),right:.zero,triggers:.zero,pressed:false,deadzone:0.1),"Configured deadzone cannot rearm a held stick")
+    check(gate.accepts(active:true,left:SIMD2(0.09,0),right:.zero,triggers:.zero,pressed:false,deadzone:0.1),"Resting stick noise inside configured deadzone rearms")
+}
+print("PASS controller preset semantics, capability selection and touch policy; total \(checks) checks")

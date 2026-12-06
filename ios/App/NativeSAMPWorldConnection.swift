@@ -44,6 +44,10 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
     private var pendingServerEnter:(id:UInt16,seat:UInt8,generation:UInt64,streamed:Bool)?
     private var lastPlayers:[NativeSAMPClient.Player]=[]
     private var unsupportedSkins=Set<Int>()
+    func canSimulateUnoccupiedVehicle(_ id:String)->Bool {
+        guard let id=UInt16(id)else{return false}
+        return client.canSimulateUnoccupiedVehicle(id)
+    }
     private var clockMinute=720.0,clockEpoch=0.0,clockRunning=false
     private var worldWeather:Int?
     var importedPedestrianAvailable: ((Int) -> Bool)?

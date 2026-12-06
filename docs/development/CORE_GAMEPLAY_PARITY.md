@@ -1,5 +1,23 @@
 ## Standalone acceptance and retail comparison
 
+### Controller profiles and touch ownership: partial, host and SDK tested
+
+Checkpoint 562 adds persistent Modern/Classic profiles and Auto/Always Show,
+physical-controller identity/capability selection and a single hidden/disabled
+gameplay touch hierarchy. Held movement, throttle, fire and aim are cancelled on
+handoff; HUD information and native menu interfaces retain their own owners.
+The controller Pause menu now selects and activates its real buttons, including
+Options and recovery. Preset changes require neutral before gameplay rearms.
+Actual-source host regressions and the optimized iPhone SDK passed. A
+same-identity update preserved installed resource/save entries and preferences
+(despite an iOS container-path change). Normal iPhone touch, persisted settings,
+physical PlayStation Auto-hide, BMX movement/dismount and Pause → Options were
+checked on build 562. Hidden touch gestures left position and camera unchanged.
+Physical disconnect recovery and broader action/hardware coverage remain open.
+The held-aim transition regression is corrected and the 563 optimized SDK passes;
+its phone update remains pending. Complete prompts and customization remain open. See
+[bindings and limitations](../research/ui/CORE_INPUT_BINDINGS.md).
+
 ### Legacy unoccupied vehicles: scoped native physics acceptance
 
 Build 561 routes actual parked-body `vmove` callbacks through the native legacy

@@ -28,9 +28,15 @@ struct NativeControllerInputGate {
     mutating func reset() { needsNeutral = true }
     /// Use the radial movement boundary when deciding whether a stick is neutral.
     mutating func accepts(active: Bool, left: SIMD2<Float>, right: SIMD2<Float>,
-                         triggers: SIMD2<Float>, pressed: Bool) -> Bool {
-        accepts(active: active, axes: [hypot(left.x, left.y), hypot(right.x, right.y),
-                                      triggers.x, triggers.y], pressed: pressed)
+                         triggers: SIMD2<Float>, pressed: Bool, deadzone: Float = 0.05) -> Bool {
+        guard active, [left.x,left.y,right.x,right.y,triggers.x,triggers.y].allSatisfy(\.isFinite) else {reset();return false}
+        if needsNeutral {
+            guard !pressed, NativeInputMath.stick(x:left.x,y:left.y,deadzone:deadzone) == .zero,
+                  NativeInputMath.stick(x:right.x,y:right.y,deadzone:deadzone) == .zero,
+                  abs(triggers.x)<=0.05,abs(triggers.y)<=0.05 else{return false}
+            needsNeutral=false
+        }
+        return true
     }
     mutating func accepts(active: Bool, axes: [Float], pressed: Bool) -> Bool {
         guard active else { reset(); return false }
@@ -41,6 +47,32 @@ struct NativeControllerInputGate {
         }
         return true
     }
+}
+
+/// Identity, not controller-array order, owns a single-player input session.
+/// Attached gamepads take precedence; otherwise retain the current usable pad
+/// and then use connection order. Snapshots and virtual inputs never qualify.
+struct NativeControllerSelection<ID: Hashable> {
+    struct Candidate {
+        let id: ID
+        var extended = true, snapshot = false, virtual = false, attached = false
+        var usable: Bool {extended && !snapshot && !virtual}
+    }
+    private var order: [ID] = []
+    private(set) var selected: ID?
+    mutating func update(_ candidates: [Candidate]) -> ID? {
+        let valid=candidates.filter(\.usable), ids=Set(valid.map(\.id))
+        order.removeAll{!ids.contains($0)}
+        for value in valid where !order.contains(value.id) {order.append(value.id)}
+        let attached=Set(valid.filter(\.attached).map(\.id))
+        if let selected,ids.contains(selected),attached.isEmpty || attached.contains(selected) {return selected}
+        selected=order.first(where:{attached.contains($0)}) ?? order.first
+        return selected
+    }
+}
+
+enum NativeTouchControlPolicy {
+    static func visible(physicalController: Bool, alwaysShow: Bool) -> Bool {alwaysShow || !physicalController}
 }
 
 /// Preserve ordinary low-frame-rate elapsed time. A suspension/clock jump is

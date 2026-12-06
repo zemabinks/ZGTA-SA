@@ -70,7 +70,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='run-', dir=output) as temporary:
         directory = Path(temporary)
         (directory / 'main.swift').write_text(fixture)
-        subprocess.run(['xcrun', 'swiftc', '-O', '-module-cache-path', str(output / 'modules'),
+        subprocess.run(['xcrun', 'swiftc', '-j','1','-whole-module-optimization','-num-threads','1','-O', '-module-cache-path', str(output / 'modules'),
                         str(ROOT / 'ios/App/NativeGameInput.swift'), str(ROOT / 'ios/App/NativeGameBindings.swift'),
                         str(directory / 'main.swift'),
                         '-o', str(directory / 'verify')], check=True, timeout=180)

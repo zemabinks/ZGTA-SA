@@ -1,4 +1,21 @@
+## 562–563 — selectable controller profiles and centralized gameplay touch ownership
+
+Modern and Classic now enter the same gameplay action/frame boundary. Persistent
+Auto/Always Show and radial deadzone settings accompany capability/identity-based
+physical-pad selection and one hidden, non-interactive gameplay touch parent.
+Controller and preference handoffs cancel held input and require neutral. The
+Pause menu supports controller focus/confirm/back and retains access to real
+context actions. The prior independent-transport compile failure is corrected
+through the existing legacy connection protocol. Focused actual-source host
+checks, the iPhone SDK and matching-identity update passed. A physical PlayStation
+pad on iPhone 12 Pro verified Auto-hide, BMX movement/dismount and Pause → Options;
+hidden touch regions rejected gameplay gestures. Wider physical actions and
+disconnect recovery remain open. A held-aim transition regression is corrected,
+with focused tests and SDK 563 passing; its device update and current published
+CI remain separate gates. The next audit is vehicle entry/exit pose continuity.
+
 ## Core561 — native legacy parked-body motion
+
 
 The existing native physics callback now reaches the legacy adapter with exact
 pose and momentum, role/proximity eligibility and separate coupled ownership.

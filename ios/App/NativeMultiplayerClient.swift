@@ -340,7 +340,13 @@ protocol NativeLegacyWorldConnection:AnyObject {
     func disconnect()
     func setActive(_ active:Bool)
     func tick(now:Double)
+    func canSimulateUnoccupiedVehicle(_ id:String)->Bool
     @discardableResult func send(_ message:[String:Any])->Bool
+}
+extension NativeLegacyWorldConnection {
+    /// An adapter must establish its own syncer authority before local physics
+    /// can claim a network vehicle. Unknown protocols never inherit ownership.
+    func canSimulateUnoccupiedVehicle(_ id:String)->Bool {false}
 }
 /// Connection-scoped server placements are committed only after the owner has
 /// synchronously applied their pose. A nonce/revision correlates position; it
@@ -1074,9 +1080,7 @@ final class NativeMultiplayerClient {
         send(packet)
     }
     func canSimulateUnoccupiedVehicle(_ id:String)->Bool {
-        guard let legacy else{return true}
-        guard let connection=legacy as?NativeSAMPWorldConnection,let id=UInt16(id)else{return false}
-        return connection.client.canSimulateUnoccupiedVehicle(id)
+        legacy?.canSimulateUnoccupiedVehicle(id) ?? true
     }
     func usedParachute() {if usesClientOwnedWeapons{return};send(["t":"usedParachute"])}
     func detonateSatchels() {

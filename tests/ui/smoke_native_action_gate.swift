@@ -32,7 +32,9 @@ struct Stick { var xAxis = Axis(), yAxis = Axis() }
 struct Pad {
     var leftThumbstick = Stick(), rightThumbstick = Stick(), leftTrigger = Axis(), rightTrigger = Axis()
 }
+struct InputPreferences {struct Snapshot {var controllerDeadzone:Double=0.05};var snapshot=Snapshot()}
 final class Harness {
+    var appSettings=InputPreferences()
     var applicationActive = true, legacySelection = false
     var viewIfLoaded: View? = View(), presentedViewController: Int?
     let network = Network(), radio = Radio()

@@ -8,6 +8,11 @@ final class NativePausePanel: UIViewController {
     var onCamera: (() -> Void)?
     var onJobs: (() -> Void)?
     var onMap: (() -> Void)?
+    var onChat: (() -> Void)?
+    var onContextAction: (() -> Void)?
+    var onLights: (() -> Void)?
+    var onGear: (() -> Void)?
+    var onUnhitch: (() -> Void)?
     var onOptions: (() -> Void)?
     var onAnimations: (() -> Void)?
     var onRadio: (() -> Void)?
@@ -21,31 +26,55 @@ final class NativePausePanel: UIViewController {
     private var cameraButton: NativeHUDButton?
     private var weatherButton: NativeHUDButton?
     private var menuHandlers:[(GCControllerButtonInput,GCControllerButtonValueChangedHandler?)]=[]
-    private var connectionObserver:NSObjectProtocol?
+    private var controllerObservers:[NSObjectProtocol]=[]
+    private var menuButtons:[NativeHUDButton]=[]
+    private var selectedButton=0
     override var canBecomeFirstResponder:Bool {true}
     override func viewDidAppear(_ animated:Bool) {
         super.viewDidAppear(animated);becomeFirstResponder()
         installMenuHandlers()
-        connectionObserver=NotificationCenter.default.addObserver(forName:.GCControllerDidConnect,object:nil,queue:.main) { [weak self] _ in self?.installMenuHandlers() }
+        controllerObservers=[.GCControllerDidConnect,.GCControllerDidDisconnect,UIApplication.didBecomeActiveNotification].map { name in
+            NotificationCenter.default.addObserver(forName:name,object:nil,queue:.main) { [weak self] _ in self?.installMenuHandlers() }
+        }
     }
     override func viewDidDisappear(_ animated:Bool) {
         super.viewDidDisappear(animated)
-        for (button,handler) in menuHandlers {button.pressedChangedHandler=handler}
-        menuHandlers=[]
-        if let connectionObserver {NotificationCenter.default.removeObserver(connectionObserver)}
-        connectionObserver=nil
+        restoreMenuHandlers()
+        controllerObservers.forEach{NotificationCenter.default.removeObserver($0)};controllerObservers=[]
+    }
+    private func restoreMenuHandlers() {
+        for (button,handler) in menuHandlers {button.pressedChangedHandler=handler};menuHandlers=[]
+    }
+    private func selectMenuButton(_ index:Int) {
+        guard !menuButtons.isEmpty else{return}
+        selectedButton=(index % menuButtons.count + menuButtons.count) % menuButtons.count
+        for (i,button) in menuButtons.enumerated() {
+            button.backgroundColor=UIColor.white.withAlphaComponent(i==selectedButton ? 0.3:0.09)
+            if i==selectedButton {(button.superview?.superview as? UIScrollView)?.scrollRectToVisible(button.convert(button.bounds,to:button.superview?.superview),animated:false)}
+        }
     }
     private func installMenuHandlers() {
-        for controller in GCController.controllers() {
-            guard let button=controller.extendedGamepad?.buttonMenu,!menuHandlers.contains(where:{$0.0===button}) else {continue}
+        restoreMenuHandlers()
+        guard let owner=NativePhysicalController.active(),let pad=owner.extendedGamepad else{return}
+        func bind(_ button:GCControllerButtonInput,_ action:@escaping(NativePausePanel)->Void) {
             menuHandlers.append((button,button.pressedChangedHandler))
             var menuEdge=NativeReleaseEdge(pressed:button.isPressed)
             button.pressedChangedHandler = { [weak self] _,_,pressed in
                 DispatchQueue.main.async {
-                    if menuEdge.update(pressed:pressed) {self?.dismiss(animated:true)}
+                    guard let self,owner === NativePhysicalController.active(),self.view.window != nil,self.presentedViewController==nil,UIApplication.shared.applicationState == .active else{return}
+                    if menuEdge.update(pressed:pressed) {action(self)}
                 }
             }
         }
+        bind(pad.buttonMenu,{$0.dismiss(animated:true)})
+        bind(pad.buttonB,{$0.dismiss(animated:true)})
+        bind(pad.dpad.up,{$0.selectMenuButton($0.selectedButton-1)})
+        bind(pad.dpad.down,{$0.selectMenuButton($0.selectedButton+1)})
+        bind(pad.buttonA,{panel in
+            guard panel.menuButtons.indices.contains(panel.selectedButton) else{return}
+            panel.menuButtons[panel.selectedButton].sendActions(for:.touchUpInside)
+        })
+        selectMenuButton(selectedButton)
     }
     override func pressesBegan(_ presses:Set<UIPress>,with event:UIPressesEvent?) {
         if presses.contains(where:{$0.key?.keyCode == .keyboardEscape}) {
@@ -87,12 +116,17 @@ final class NativePausePanel: UIViewController {
             result.layer.borderColor = UIColor.white.withAlphaComponent(0.25).cgColor;result.layer.borderWidth = 1
             result.heightAnchor.constraint(equalToConstant:38).isActive = true
             result.addAction(UIAction { _ in action() },for:.touchUpInside)
-            stack.addArrangedSubview(result);return result
+            menuButtons.append(result);stack.addArrangedSubview(result);return result
         }
         _ = button("RESUME") { [weak self] in self?.dismiss(animated:true) }
         if onJobs != nil { _ = button("JOBS / GARAGE") { [weak self] in self?.dismiss(animated:true,completion:self?.onJobs) } }
         if onMap != nil { _ = button("MAP") { [weak self] in self?.dismiss(animated:true,completion:self?.onMap) } }
         if onOptions != nil { _ = button("OPTIONS") { [weak self] in self?.dismiss(animated:true,completion:self?.onOptions) } }
+        if onChat != nil { _ = button("CHAT") { [weak self] in self?.dismiss(animated:true,completion:self?.onChat) } }
+        if onContextAction != nil { _ = button("NEARBY ACTION") { [weak self] in self?.dismiss(animated:true,completion:self?.onContextAction) } }
+        if onLights != nil { _ = button("HEADLIGHTS") { [weak self] in self?.dismiss(animated:true,completion:self?.onLights) } }
+        if onGear != nil { _ = button("LANDING GEAR") { [weak self] in self?.dismiss(animated:true,completion:self?.onGear) } }
+        if onUnhitch != nil { _ = button("UNHITCH") { [weak self] in self?.dismiss(animated:true,completion:self?.onUnhitch) } }
         _ = button("PROJECT SOURCE · AGPL") {
             if let url = URL(string:"https://github.com/zemabinks/ZGTA-SA") {
                 UIApplication.shared.open(url)
@@ -102,7 +136,7 @@ final class NativePausePanel: UIViewController {
             guard let self else { return };self.onCamera?()
             self.cameraButton?.setTitle("CAMERA: \(self.cameraName?().uppercased() ?? "MIDDLE")",for:.normal)
         }
-        if driving { _ = button("NEXT RADIO STATION") { [weak self] in self?.onRadio?() } }
+        if driving { _ = button("NEXT RADIO STATION") { [weak self] in self?.dismiss(animated:true,completion:self?.onRadio) } }
         else { _ = button("ANIMATIONS") { [weak self] in self?.dismiss(animated:true,completion:self?.onAnimations) } }
         if !driving, onFlightGear != nil {_ = button("FLIGHT EQUIPMENT") { [weak self] in self?.dismiss(animated:true,completion:self?.onFlightGear) }}
         weatherButton = button("WEATHER: \(weatherName?().uppercased() ?? "SERVER")") { [weak self] in

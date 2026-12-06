@@ -112,6 +112,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var nearbyMissionPayload: [String:Any] = [:]
     private var displayLink: CADisplayLink?
     private var frameClock = NativeGameFrameClock()
+    private let gameplayTouchControls=NativeGameplayTouchLayer()
+    private var activeGameController:GCController?
+    private var controllerConfiguration=(preset:0,alwaysShow:false,deadzone:0.05)
+    private var controllerPreset:NativeGameBindings.ControllerPreset {
+        NativeGameBindings.ControllerPreset(rawValue:appSettings.snapshot.controllerPreset) ?? .modern
+    }
     private var controllerGate = NativeControllerInputGate()
     private weak var menuControllerPad:GCExtendedGamepad?
     private var controllerMenuEdge=NativeReleaseEdge(pressed:true)
@@ -280,7 +286,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     @objc private func applicationReturned() {
         guard !gameStopped else{return}
         NativeGameplayIdleTimer.shared.setActive(idleOwner,true)
-        applicationActive = true;if networkStarted {network.setApplicationActive(true)}; frameClock.reset();renderer?.resetDisplayClock(); resetControls()
+        applicationActive = true;if networkStarted {network.setApplicationActive(true)}; frameClock.reset();renderer?.resetDisplayClock(); resetControls();updateControllerPresentation()
     }
     private var trafficVehicleEntry=NativeTrafficVehicleEntry()
     private func cancelTrafficApproach() {
@@ -358,7 +364,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let passenger = renderer?.isPassenger == true
         let driver = currentVehicle != nil && !passenger
         return .init(mode:mode,landingGear:driver && renderer?.hasLandingGear == true,nozzle:driver && renderer?.hasJetNozzle == true,
-                     melee:canGuard,guarding:canGuard && (touchMeleeGuard || keyboardAim || lastGamepadAim),
+                     melee:canGuard,gun:usingPistol,guarding:canGuard && (touchMeleeGuard || keyboardAim || lastGamepadAim),
                      meleeBlock:mode == .foot && renderer?.canNativeFootMeleeGuard == true,
                      working:driver && renderer?.hasVehicleWorkingControls == true,
                      workingIsTow:driver && renderer?.vehicleWorkingIsTow == true,
@@ -1439,6 +1445,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         gameHUD.radar.showWorldMarkers = snapshot.radarWorldMarkers
         audio.applySettings(snapshot)
         radio.applySettings(snapshot)
+        updateControllerPresentation()
     }
 
     private func cycleCameraPreference() {
@@ -1534,18 +1541,27 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     }
 
     private func installHUD() {
+        gameplayTouchControls.translatesAutoresizingMaskIntoConstraints=false
+        gameplayTouchControls.accessibilityIdentifier="gameplay.touchControls"
+        view.addSubview(gameplayTouchControls)
+        NSLayoutConstraint.activate([
+            gameplayTouchControls.leadingAnchor.constraint(equalTo:view.leadingAnchor),
+            gameplayTouchControls.trailingAnchor.constraint(equalTo:view.trailingAnchor),
+            gameplayTouchControls.topAnchor.constraint(equalTo:view.topAnchor),
+            gameplayTouchControls.bottomAnchor.constraint(equalTo:view.bottomAnchor)
+        ])
         let menu = button("MENU", action: #selector(openPause))
         menu.accessibilityIdentifier = "gameplay.menu"
         styleControl(menu, icon: "Touch_pause", fallback: "pause.fill", accessibility: "Open game menu")
-        view.addSubview(menu)
+        gameplayTouchControls.addSubview(menu)
         let missions = button("JOBS / GARAGE", action: #selector(openGameplay))
         styleControl(missions, icon: nil, fallback: "briefcase.fill", accessibility: "Jobs and garage")
         missions.isHidden = installedWorld == .offline
-        view.addSubview(missions)
+        gameplayTouchControls.addSubview(missions)
         let chat = button("CHAT", action: #selector(openChat))
         styleControl(chat, icon: nil, fallback: "bubble.left.and.bubble.right.fill", accessibility: "Open multiplayer chat")
         chat.isHidden = installedWorld == .offline
-        view.addSubview(chat)
+        gameplayTouchControls.addSubview(chat)
         status.text = "LOADING LOCAL CITY"
         status.textColor = .white
         status.font = .systemFont(ofSize: 12, weight: .bold, width: .condensed)
@@ -1578,7 +1594,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         mapButton.translatesAutoresizingMaskIntoConstraints = false
         mapButton.accessibilityLabel = "Open city map"
         mapButton.addTarget(self, action: #selector(openMap), for: .touchUpInside)
-        view.addSubview(mapButton)
+        gameplayTouchControls.addSubview(mapButton)
         stick.accessibilityIdentifier = "gameplay.move"
         stick.accessibilityLabel = "Move"
         stick.isAccessibilityElement = true
@@ -1587,27 +1603,27 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         gasButton.accessibilityIdentifier = "gameplay.gas"
         brakeButton.accessibilityIdentifier = "gameplay.brake"
         stick.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stick)
+        gameplayTouchControls.addSubview(stick)
         let look = lookStick
         look.onDrag = { [weak self] travel in
-            guard let self, self.usesFootLookDrag(in: self.bindingMode) else { return }
+            guard let self,!self.gameplayTouchControls.isHidden,self.gameplayTouchControls.isUserInteractionEnabled, self.usesFootLookDrag(in: self.bindingMode) else { return }
             self.renderer?.dragFootLook(travel, viewportHeight: self.view.bounds.height)
         }
         stick.accessibilityLabel = "Movement stick"; look.accessibilityLabel = "Camera look stick"
         look.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(look)
+        gameplayTouchControls.addSubview(look)
         runButton.setTitle("RUN", for: .normal)
         runButton.addTarget(self, action: #selector(toggleRun), for: .touchUpInside)
         styleControl(runButton, icon: nil, fallback: "figure.run", accessibility: "Toggle sprint")
         runButton.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(runButton)
+        gameplayTouchControls.addSubview(runButton)
         jumpButton.setTitle("JUMP", for: .normal)
         jumpButton.translatesAutoresizingMaskIntoConstraints = false
         jumpButton.addTarget(self, action: #selector(jump), for: .touchDown)
         jumpButton.addTarget(self, action: #selector(pressHandbrake), for: .touchDown)
         jumpButton.addTarget(self, action: #selector(releaseHandbrake), for: [.touchUpInside,.touchUpOutside,.touchCancel])
         styleControl(jumpButton, icon: "Touch_jump", fallback: "figure.run", accessibility: "Jump")
-        view.addSubview(jumpButton)
+        gameplayTouchControls.addSubview(jumpButton)
         gasButton.setTitle("GAS", for: .normal)
         gasButton.translatesAutoresizingMaskIntoConstraints = false
         styleControl(gasButton, icon: "Touch_gas", fallback: "pedal.accelerator.fill",
@@ -1616,7 +1632,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         gasButton.addTarget(self, action: #selector(releaseGas),
                             for: [.touchUpInside, .touchUpOutside, .touchCancel])
         gasButton.isHidden = true
-        view.addSubview(gasButton)
+        gameplayTouchControls.addSubview(gasButton)
         brakeButton.setTitle("BRAKE", for: .normal)
         brakeButton.translatesAutoresizingMaskIntoConstraints = false
         styleControl(brakeButton, icon: nil, fallback: "minus.circle.fill",
@@ -1625,7 +1641,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         brakeButton.addTarget(self, action: #selector(releaseBrake),
                               for: [.touchUpInside, .touchUpOutside, .touchCancel])
         brakeButton.isHidden = true
-        view.addSubview(brakeButton)
+        gameplayTouchControls.addSubview(brakeButton)
         handbrakeButton.translatesAutoresizingMaskIntoConstraints = false
         styleControl(handbrakeButton, icon: nil, fallback: "p.circle.fill",
                      accessibility: "Hold handbrake")
@@ -1633,7 +1649,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         handbrakeButton.addTarget(self, action: #selector(releaseHandbrake),
                                  for: [.touchUpInside, .touchUpOutside, .touchCancel])
         handbrakeButton.isHidden = true
-        view.addSubview(handbrakeButton)
+        gameplayTouchControls.addSubview(handbrakeButton)
         attackButton.setTitle("HIT", for: .normal)
         attackButton.setTitleColor(.white, for: .normal)
         attackButton.titleLabel?.font = .systemFont(ofSize: 18, weight: .black, width: .condensed)
@@ -1642,15 +1658,15 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         attackButton.addTarget(self, action: #selector(pressFire), for: .touchDown)
         attackButton.addTarget(self, action: #selector(releaseFire), for: [.touchUpInside, .touchUpOutside])
         attackButton.addTarget(self, action: #selector(cancelFirePress), for: .touchCancel)
-        view.addSubview(attackButton)
+        gameplayTouchControls.addSubview(attackButton)
         aimButton.translatesAutoresizingMaskIntoConstraints = false
         styleControl(aimButton, icon: nil, fallback: "viewfinder", accessibility: "Toggle aim")
         aimButton.addTarget(self, action: #selector(toggleAim), for: .touchUpInside)
-        view.addSubview(aimButton)
+        gameplayTouchControls.addSubview(aimButton)
         crouchButton.translatesAutoresizingMaskIntoConstraints = false
         styleControl(crouchButton, icon: nil, fallback: "arrow.down.to.line", accessibility: "Toggle crouch")
         crouchButton.addTarget(self, action: #selector(toggleCrouch), for: .touchUpInside)
-        view.addSubview(crouchButton)
+        gameplayTouchControls.addSubview(crouchButton)
         reloadButton.accessibilityIdentifier = "gameplay.reload"
         for (control, title, action) in [(weaponButton, "PISTOL", #selector(toggleWeapon)),
                                          (reloadButton, "RELOAD", #selector(reload))] {
@@ -1664,7 +1680,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             control.addTarget(self, action: action, for: .touchUpInside)
             control.addTarget(self, action: control === weaponButton ? #selector(pressNozzleUp) : #selector(pressNozzleDown), for: .touchDown)
             control.addTarget(self, action: control === weaponButton ? #selector(releaseNozzleUp) : #selector(releaseNozzleDown), for: [.touchUpInside,.touchUpOutside,.touchCancel])
-            view.addSubview(control)
+            gameplayTouchControls.addSubview(control)
         }
         updateWeaponHUD()
         vehicleButton.setTitle("ENTER CAR", for: .normal)
@@ -1675,7 +1691,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         vehicleButton.translatesAutoresizingMaskIntoConstraints = false
         vehicleButton.addTarget(self, action: #selector(toggleVehicle), for: .touchUpInside)
         vehicleButton.isHidden = true
-        view.addSubview(vehicleButton)
+        gameplayTouchControls.addSubview(vehicleButton)
         updateRadioControl()
         radioButton.setTitleColor(.white, for: .normal)
         radioButton.titleLabel?.font = .systemFont(ofSize: 12, weight: .black, width: .condensed)
@@ -1684,14 +1700,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         radioButton.translatesAutoresizingMaskIntoConstraints = false
         radioButton.isHidden = true
         radioButton.addTarget(self, action: #selector(nextRadioStation), for: .touchUpInside)
-        view.addSubview(radioButton)
+        gameplayTouchControls.addSubview(radioButton)
         missionButton.setTitle("OBJECTIVE", for: .normal)
         missionButton.translatesAutoresizingMaskIntoConstraints = false
         styleControl(missionButton, icon: nil, fallback: "hand.point.up.left.fill",
                      accessibility: "Use nearby mission objective")
         missionButton.addTarget(self, action: #selector(performNearbyMissionAction), for: .touchUpInside)
         missionButton.isHidden = true
-        view.addSubview(missionButton)
+        gameplayTouchControls.addSubview(missionButton)
         NSLayoutConstraint.activate([
             menu.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
             menu.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 6),
@@ -1839,10 +1855,17 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         heldKeys.removeAll();firePressed = false;handbrakePressed = false
         let panel = NativePausePanel();panel.driving = currentVehicle != nil
         panel.escapeHandoff=escapeState
-        panel.controlsHint=NativeGameBindings.legend(bindingContext)
+        panel.controlsHint=NativeGameBindings.legend(bindingContext,preset:controllerPreset)
         panel.cameraName = { [weak self] in self?.renderer?.cameraViewName ?? "middle" }
         if installedWorld != .offline { panel.onJobs = { [weak self] in self?.openGameplay() } }
         panel.onCamera = { [weak self] in self?.cycleCameraPreference() }
+        if installedWorld != .offline {panel.onChat = { [weak self] in self?.openChat() }}
+        if nearbyMissionAction != nil {panel.onContextAction = { [weak self] in self?.performNearbyMissionAction() }}
+        if bindingContext.controlsVehicle {
+            panel.onLights = { [weak self] in self?.performBinding(.lights) }
+            if bindingContext.landingGear {panel.onGear = { [weak self] in self?.performBinding(.gear) }}
+            if bindingContext.hasCoupling {panel.onUnhitch = { [weak self] in self?.performBinding(.unhitch) }}
+        }
         panel.onMap = { [weak self] in self?.openMap() }
         panel.onOptions = { [weak self] in self?.openOptions() }
         panel.onAnimations = { [weak self] in self?.openAnimations() }
@@ -1925,7 +1948,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     /// Sample the real current state at an owner boundary, so an already-held
     /// Menu is consumed while the next genuinely new press remains available.
     private func resetControllerMenuInput() {
-        let pad=GCController.controllers().compactMap(\.extendedGamepad).first
+        let pad=NativePhysicalController.active()?.extendedGamepad
         menuControllerPad=pad
         controllerMenuEdge=NativeReleaseEdge(pressed:pad?.buttonMenu.isPressed ?? true)
     }
@@ -1940,7 +1963,21 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let fresh=controllerMenuEdge.update(pressed:pad.buttonMenu.isPressed)
         if fresh,canNavigateMenus {performBinding(.pause)}
     }
-    @objc private func controllerChanged() { resetControls(); status.text = GCController.controllers().isEmpty ? "TOUCH CONTROLS ACTIVE" : "CONTROLLER CONNECTED" }
+    private func updateControllerPresentation() {
+        let next=NativePhysicalController.active(), snapshot=appSettings.snapshot
+        let configuration=(preset:snapshot.controllerPreset,alwaysShow:snapshot.touchControlsAlwaysVisible,deadzone:snapshot.controllerDeadzone)
+        let visible=NativeTouchControlPolicy.visible(physicalController:next != nil,alwaysShow:configuration.alwaysShow)
+        let changed=next !== activeGameController || configuration != controllerConfiguration || gameplayTouchControls.isHidden == visible
+        activeGameController=next;controllerConfiguration=configuration
+        if changed {resetControls()}
+        if gameplayTouchControls.isHidden == visible || gameplayTouchControls.isUserInteractionEnabled != visible {
+            gameplayTouchControls.setGameplayVisible(visible)
+        }
+    }
+    @objc private func controllerChanged() {
+        updateControllerPresentation()
+        status.text=activeGameController == nil ? "TOUCH CONTROLS ACTIVE":"CONTROLLER CONNECTED"
+    }
     @objc private func toggleRun() {
         guard acceptsHeldInput, !jetpackTouchControls, renderer?.wearingJetpack != true else { return }
         run.toggle()
@@ -3494,7 +3531,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             if let rows=weapons.outgoingOriginalGuns(),network.sendOriginalGuns(rows){weapons.originalGunsSent(rows)}
             gameHUD.updateCash(network.cash)
         }
-        let controller = GCController.controllers().compactMap(\.extendedGamepad).first
+        updateControllerPresentation()
+        let controller = activeGameController?.extendedGamepad
         pollControllerMenu(controller)
         var acceptsInput = active && presentedViewController == nil && sessionPlayable && !legacySelection &&
             !network.originalInputBlocked && !offlineDeathRecovery.arrestPending
@@ -3547,6 +3585,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         var gamepadAttacking = keyboard.attack
         var vehiclePadAxes = (steering: false, pitch: false)
         var triggerPedals = SIMD2<Float>.zero
+        var padFrame=NativeGameBindings.ControllerFrame()
         var controllerAllowed = false
         if let pad = controller {
             let pressed = [pad.buttonA,pad.buttonB,pad.buttonX,pad.buttonY,pad.leftShoulder,pad.rightShoulder,
@@ -3557,29 +3596,31 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             controllerAllowed = controllerGate.accepts(active: acceptsInput,
                 left: SIMD2(pad.leftThumbstick.xAxis.value,pad.leftThumbstick.yAxis.value),
                 right: SIMD2(pad.rightThumbstick.xAxis.value,pad.rightThumbstick.yAxis.value),
-                triggers: SIMD2(pad.leftTrigger.value,pad.rightTrigger.value), pressed: pressed)
+                triggers: SIMD2(pad.leftTrigger.value,pad.rightTrigger.value), pressed: pressed, deadzone:Float(appSettings.snapshot.controllerDeadzone))
         } else { controllerGate.reset() }
         if controllerAllowed, let pad = controller {
             let buttons=NativeGameBindings.Pad(a:pad.buttonA.isPressed,b:pad.buttonB.isPressed,x:pad.buttonX.isPressed,y:pad.buttonY.isPressed,
                 lb:pad.leftShoulder.isPressed,rb:pad.rightShoulder.isPressed,leftClick:pad.leftThumbstickButton?.isPressed == true,
                 rightClick:pad.rightThumbstickButton?.isPressed == true,menu:false,options:pad.buttonOptions?.isPressed == true,
-                up:pad.dpad.up.isPressed,down:pad.dpad.down.isPressed,left:pad.dpad.left.isPressed,right:pad.dpad.right.isPressed)
+                up:pad.dpad.up.isPressed,down:pad.dpad.down.isPressed,left:pad.dpad.left.isPressed,right:pad.dpad.right.isPressed,
+                lt:pad.leftTrigger.isPressed,rt:pad.rightTrigger.isPressed)
+            padFrame=NativeGameBindings.controller(buttons,triggers:SIMD2(pad.rightTrigger.value,pad.leftTrigger.value),context:context,preset:controllerPreset)
             var padContext=context
-            padContext.guarding=context.melee && (touchMeleeGuard || keyboard.aim || pad.leftTrigger.isPressed)
-            let actions=NativeGameBindings.padActions(buttons,previous:previousPad,context:padContext)
+            padContext.guarding=context.melee && (touchMeleeGuard || keyboard.aim || padFrame.aim)
+            let actions=NativeGameBindings.padActions(buttons,previous:previousPad,context:padContext,preset:controllerPreset)
             previousPad=buttons
             for action in actions {performBinding(action);if presentedViewController != nil {break}}
-            if let direction=NativeGameBindings.padLook(buttons,context:context) {renderer?.cameraLookDirection=direction}
+            if let direction=NativeGameBindings.padLook(buttons,context:context,preset:controllerPreset) {renderer?.cameraLookDirection=direction}
             working=NativeGameBindings.workingControl(context:context,keyboard:keyboard.working,
                 touchRaise:nozzleUpPressed,touchLower:nozzleDownPressed,pad:buttons)
-            let left = NativeInputMath.stick(x: pad.leftThumbstick.xAxis.value, y: pad.leftThumbstick.yAxis.value)
+            let left = NativeInputMath.stick(x: pad.leftThumbstick.xAxis.value, y: pad.leftThumbstick.yAxis.value,deadzone:Float(appSettings.snapshot.controllerDeadzone))
             let lx = left.x, ly = left.y
             if currentVehicle == nil, left != .zero {
                 forward = ly
                 sideways = lx
                 footMovementFromStick = true
             }
-            let right = NativeInputMath.stick(x: pad.rightThumbstick.xAxis.value, y: pad.rightThumbstick.yAxis.value)
+            let right = NativeInputMath.stick(x: pad.rightThumbstick.xAxis.value, y: pad.rightThumbstick.yAxis.value,deadzone:Float(appSettings.snapshot.controllerDeadzone))
             // The radial filter owns the deadzone. A second per-axis threshold
             // drops valid diagonals and changes their direction. As with the
             // left stick, an engaged stick supplies its complete vector.
@@ -3587,10 +3628,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 if currentVehicle != nil { cameraLookX = right.x; cameraLookY = right.y }
                 else { steering = right.x; lookVertical = right.y }
             }
-            gamepadRunning = pad.buttonA.isPressed && context.mode != .vehicle("bicycle")
-            gamepadHop = pad.buttonA.isPressed && context.mode == .vehicle("bicycle")
-            gamepadJumping = pad.buttonX.isPressed
-            jetpackPadActive = left != .zero || right != .zero || gamepadRunning || gamepadJumping || pad.leftTrigger.isPressed
+            gamepadRunning = padFrame.sprint
+            gamepadHop = padFrame.hop
+            gamepadJumping = padFrame.jump
+            jetpackPadActive = left != .zero || right != .zero || gamepadRunning || gamepadJumping || padFrame.aim
             if currentVehicle != nil {
                 // A resting axis leaves the touch or keyboard control available.
                 // Keep small components of a pad diagonal when that axis is otherwise idle.
@@ -3602,14 +3643,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     lookVertical = ly
                     vehiclePadAxes.pitch = true
                 }
-                let rudder:Float=(pad.rightShoulder.isPressed ? 1:0)-(pad.leftShoulder.isPressed ? 1:0)
-                if buttons.rb || buttons.lb { sideways = rudder }
-                horn = horn || (buttons.leftClick && !context.landingGear)
+                let rudder=padFrame.rudder
+                if rudder != 0 { sideways = rudder }
+                horn = horn || padFrame.horn
                 if context.nozzle && !context.working && (buttons.left || buttons.down) {
                     jets = (buttons.left ? 1 : 0) - (buttons.down ? 1 : 0)
                 }
-                let throttle = pad.rightTrigger.value
-                let braking = pad.leftTrigger.value
+                let throttle = padFrame.pedals.x
+                let braking = padFrame.pedals.y
                 triggerPedals = SIMD2(throttle, braking)
                 if helicopter {
                     if throttle > 0.05 || braking > 0.05 { lift = throttle - braking }
@@ -3617,12 +3658,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     if throttle > 0.05 || braking > 0.05 { forward = throttle - braking }
                 }
             } else {
-                gamepadAttacking = gamepadAttacking || pad.rightTrigger.isPressed || (pad.buttonB.isPressed && context.mode != .swim && context.mode != .climb)
+                gamepadAttacking = gamepadAttacking || padFrame.attack
             }
         }
         acceptsInput = acceptsInput && presentedViewController == nil
         reconcileAimOwnership()
-        let heldAim=acceptsInput && (keyboard.aim || (controllerAllowed && controller?.leftTrigger.isPressed == true))
+        let heldAim=acceptsInput && (keyboard.aim || (controllerAllowed && padFrame.aimHeld))
         let guardHeld=acceptsInput && context.melee && (touchMeleeGuard || heldAim)
         let canBlock = guardHeld && context.meleeBlock
         renderer?.meleeGuardHeld=guardHeld
@@ -3646,7 +3687,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let driveBySide = acceptsInput && canUseDriverDriveBy ? driverDriveBySide : nil
         if let driveBySide { renderer?.cameraLookDirection = driveBySide.rawValue }
         let driveByFiring = driveBySide != nil && (firePressed || keyboard.driveByFire ||
-            (controllerAllowed && controller?.buttonB.isPressed == true) || availableMouseInput?.leftButton.isPressed == true)
+            (controllerAllowed && padFrame.driveByFire) || availableMouseInput?.leftButton.isPressed == true)
         // Pad jump edges are dispatched by padActions; keyboard edges by pressesBegan.
         lastJumpButton = gamepadJumping
         let hornVehicle=currentVehicle.flatMap { network.vehicles[$0.id] }
@@ -3699,12 +3740,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         } else { renderer?.vehicleEngineRunning = true }
         if availableMouseInput != nil { updateMouseLook(enabled: acceptsInput && canUseMouseLook) }
         if currentVehicle != nil { renderer?.lookCamera(x:cameraLookX,y:cameraLookY,delta:delta) }
-        let handbrakeInput = acceptsInput && currentVehicle != nil && (handbrakePressed || gamepadJumping || keyboard.handbrake)
+        let handbrakeInput = acceptsInput && currentVehicle != nil && (handbrakePressed || padFrame.handbrake || keyboard.handbrake)
         renderer?.vehicleHandbrake = context.controlsVehicle && (handbrakeInput || network.originalFatal != nil)
         renderer?.vehicleControllerInput = acceptsInput && context.controlsVehicle ? vehiclePadAxes : (false, false)
         renderer?.personalFlightDown=acceptsInput && (touchJump || gamepadJumping || keyboard.jump)
         renderer?.jumpHeld=acceptsInput && renderer?.originalCoughing != true && (touchJump || gamepadJumping || keyboard.jump)
-        renderer?.personalFlightBrake=acceptsInput && ((jetpackTouchControls && handbrakePressed) || keyboard.flightBrake)
+        renderer?.personalFlightBrake=acceptsInput && ((jetpackTouchControls && handbrakePressed) || padFrame.flightBrake || keyboard.flightBrake)
         vehicleTuck=acceptsInput ? Double(lookVertical):0
         let canFight = acceptsInput && !weaponCycle.busy && currentVehicle == nil && renderer?.isClimbing != true && renderer?.originalCoughing != true && network.health > 0 && !network.passive &&
             renderer?.swimming != true && renderer?.isChuting != true &&
