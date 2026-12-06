@@ -1,5 +1,29 @@
 ## Standalone acceptance and retail comparison
 
+### Legacy outgoing combat reports: partial parity
+
+Source 553 repairs two distinct outgoing damage failures. Melee reports now
+retain the actual attack/aside marker and resolve its intensity from the active
+installed fighting-style definition; they no longer ask the firearm catalogue
+for missing melee damage. The adapter applies the PC player-victim factor once
+to raw intensity. Firearm reports also retain the native pellet count and body
+part. Server health updates and incoming/environmental damage keep their owners.
+
+Two native clients exercised the complete network/adapter/transport path on
+owned stock SA-MP 0.3.7-R2-2-1 and 0.3.DL-R1 Windows servers. Each server confirmed
+four give-damage callbacks, including its actual equipped-weapon state: pistol
+8.25/right arm, three shotgun hits 9.9/left leg, and two distinct authored melee
+marker intensities. This is host-side protocol acceptance, not retail gameplay.
+The focused original-table, marker-delivery, audio and RPC tests also pass.
+Full optimized iOS SDK 553 and its existing-identity in-place update passed.
+On iPhone 12 Pro, the cached original city and CJ rendered offline, and normal
+touch emitted one unarmed animation marker without spending ammunition.
+This separate smoke does not verify multiplayer victim damage or retail timing.
+Incoming native player combat damage, full critical-hit/stat policies,
+multi-target legacy emissions and rendered iPhone combat remain unfinished.
+[open.mp damage callback](https://open.mp/docs/scripting/callbacks/OnPlayerGiveDamage)
+[Supplementary PC player damage calculator](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/PedDamageResponseCalculator.cpp)
+
 ### Police fire against the local occupied vehicle: partial parity
 
 Build 551 removes the on-foot-only eligibility rule from offline police gunfire.

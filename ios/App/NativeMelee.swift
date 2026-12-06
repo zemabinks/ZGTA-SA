@@ -15,6 +15,23 @@ struct NativeMeleeDefinitions {
     struct Combo:Decodable {let group:String;let attacks:[Blow];let flags:String}
     struct Definition:Decodable {
         let id:Int,range:Float,blocks:Bool,combo:Combo,moving:Blow?,ground:Blow?
+        /// Raw original-table intensity for this exact animation marker. Unused
+        /// combo slots and mismatched running/ground markers are not attacks.
+        func intensity(attack:Int,aside:String?) -> Float? {
+            let hit:Blow?
+            switch aside {
+            case nil:
+                guard let flags=UInt32(combo.flags.replacingOccurrences(of:"0x",with:""),radix:16),
+                      attack>=1,attack<=1+(flags&1 != 0 ? 1:0)+(flags&2 != 0 ? 1:0) else{return nil}
+                hit=blow(swing:attack-1,aside:nil)
+            case "run":guard attack==0 else{return nil};hit=moving
+            case "ground":guard attack == -1 else{return nil};hit=ground
+            default:return nil
+            }
+            guard let damage=hit?.damage,damage.isFinite,damage>0,
+                  damage<=Double(Float.greatestFiniteMagnitude) else{return nil}
+            return Float(damage)
+        }
         func blow(swing:Int,aside:String?)->Blow? {
             if aside=="run" {return moving};if aside=="ground" {return ground}
             return combo.attacks.indices.contains(swing) ? combo.attacks[swing]:nil

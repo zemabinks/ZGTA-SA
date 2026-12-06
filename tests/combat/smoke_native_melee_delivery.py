@@ -41,7 +41,8 @@ class Network {
  var health=100,passive=false,hits:[String]=[],reservations=0,connected=true,strikes=0,detonations=0
  var orderedPlayers:[RemotePlayer]=[]
  var players:[String:RemotePlayer]{Dictionary(uniqueKeysWithValues:orderedPlayers.map{($0.id,$0)})}
- func sendMeleeHit(to id:String,weapon:Int=0)->Bool{guard connected else{return false};hits.append(id);return true}
+ var meleeMarkers:[(Int,Int,String?)]=[]
+ func sendMeleeHit(to id:String,weapon:Int=0,attack:Int=1,aside:String?=nil)->Bool{guard connected else{return false};hits.append(id);meleeMarkers.append((weapon,attack,aside));return true}
  func recordMeleeStrike(weapon:Int)->Bool{guard connected else{return false};strikes+=1;return true}
  func reserveShot()->NativeShotTicket?{reservations+=1;return nil}
  func respawn(){health=100}
@@ -94,12 +95,13 @@ tests=r'''
 var checks=0
 func check(_ value:Bool,_ message:String){checks+=1;precondition(value,message)}
 let h=Harness();h.weapons.apply(["revision":1,"selected":0,"weapons":[]])
-let event=NativeMeleeEvent(weapon:0,attack:1,aside:nil,feet:.zero,heading:0,range:1,radius:0.3,simulationTime:1)
+let event=NativeMeleeEvent(weapon:0,attack:3,aside:nil,feet:.zero,heading:0,range:1,radius:0.3,simulationTime:1)
 h.network.orderedPlayers=[.init(id:"target",position:SIMD3(0,1,0))]
 for _ in 0..<100{h.attack()}
 check(h.renderer!.requests==100,"Press did not reach animation request")
 check(h.network.hits.isEmpty && h.network.reservations==0 && h.audio.hits==0,"Rejected animation request caused damage or reserved ammunition")
 check(h.consumeFootMeleeHit(event) && h.network.hits==["target"] && h.audio.hits==1,"Actual marker did not dispatch one hit")
+check(h.network.meleeMarkers.last?.0==0 && h.network.meleeMarkers.last?.1==3 && h.network.meleeMarkers.last?.2==nil,"VC lost the animation marker before damage reporting")
 let beforeStunHits=h.network.hits.count,beforeStunStrikes=h.network.strikes
 h.renderer!.canEmitFootCombatMarker=false
 check(!h.consumeFootMeleeHit(event) && h.network.hits.count==beforeStunHits && h.network.strikes==beforeStunStrikes,"VC bypassed the Renderer combat-marker ownership boundary")

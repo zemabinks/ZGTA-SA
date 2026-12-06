@@ -2,6 +2,8 @@
 
 > **Development checkpoint — 6 December 2026:** Native iPhone build 552 corrects original aircraft bullet damage: a normal touch test fired one pistol shot at the original Dodo, reducing hull health 1000→990, then boarded with that damage preserved. Build 551 verified offline police fire against the occupied original Infernus and its driver. Build 550 verified an incremental original-ISO weather update through Files and a cached cold reopen. Focused owner regressions and full optimized iOS builds passed; full retail timing, passenger/hidden-camera hit cases and aircraft flight remain open. See the [gameplay parity matrix](docs/development/CORE_GAMEPLAY_PARITY.md) and [ongoing development branch](https://github.com/zemabinks/ZGTA-SA/tree/codex/native-iso-world-crossplay-385) for evidence and remaining differences. This is an experimental source release, with no claim of complete 1:1 gameplay parity.
 
+The current development source also repairs outgoing SA-MP melee and firearm damage reports, verified against both stock server profiles. Incoming native combat damage and rendered crossplay acceptance remain unfinished.
+
 **An experimental GTA: San Andreas free-roam and multiplayer project for iPhone and iPad, built with Swift and Apple's Metal graphics API.**
 
 ZGTA:SA is a work-in-progress, independently developed native iOS client, with an optional self-hosted browser world and experimental connections to other multiplayer services. The goal is a faithful San Andreas sandbox where players can see the same characters, vehicles, customizations and interactions, whichever supported client they use.

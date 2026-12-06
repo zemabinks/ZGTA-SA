@@ -25,7 +25,7 @@ final class Audio {
     func stopLoop(_ id:String) {loops.remove(id)}
     // ACTUAL_AUDIO_METHODS
 }
-struct NativeMeleeEvent {var weapon:Int}
+struct NativeMeleeEvent {var weapon:Int;var attack=1;var aside:String?=nil}
 struct Target {var id:String="victim"}
 enum NativeMeleeTargeting {
     static var target:Target?=Target()
@@ -41,7 +41,7 @@ final class Network {
     struct Player {var name:String}
     var health=100,armour=0,passive=false,admit=true,hit=true,players:[String:Player]=[:]
     func recordMeleeStrike(weapon:Int)->Bool{admit}
-    func sendMeleeHit(to:String,weapon:Int)->Bool{hit}
+    func sendMeleeHit(to:String,weapon:Int,attack:Int=1,aside:String?=nil)->Bool{hit}
 }
 final class Weapons {
     struct Current {var isMelee=true}

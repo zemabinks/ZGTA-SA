@@ -634,7 +634,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             }
             renderer?.onLocalFatal = {[weak self] weapon in _=self?.network.reportLegacyFatal(weapon:weapon)}
         }
-        if let legacy=network.legacy as?NativeSAMPWorldConnection {legacy.weaponDamage = { [weak self] in self?.weapons.damage(for:$0) }}
+        if let legacy=network.legacy as?NativeSAMPWorldConnection {
+            legacy.weaponDamage = { [weak self] in self?.weapons.damage(for:$0) }
+            legacy.meleeIntensity = { [weak self] weapon,attack,aside in
+                self?.renderer?.legacyMeleeIntensity(weapon:weapon,attack:attack,aside:aside)
+            }
+        }
         network.onProjectiles = { [weak self] rows in self?.renderer?.synchronizeProjectiles(rows) }
         network.onBlast = { [weak self] weapon, position in
             guard let self, self.installedWorld != .offline else { return }
@@ -2946,7 +2951,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         // A valid miss still advances the remote animation counter. Damage
         // remains conditional on a selected visible victim and live transport.
         guard let target=NativeMeleeTargeting.select(event:event,candidates:meleeCandidates,visible:renderer.hasClearShot),
-              network.sendMeleeHit(to:target.id,weapon:event.weapon) else{return true}
+              network.sendMeleeHit(to:target.id,weapon:event.weapon,attack:event.attack,aside:event.aside) else{return true}
         audio.meleeHit(weapon:event.weapon)
         status.text="MELEE ATTACK ON \(network.players[target.id]?.name.uppercased() ?? "PEDESTRIAN")"
         return true

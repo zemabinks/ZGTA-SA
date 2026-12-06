@@ -2744,6 +2744,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         usesInstalledGameplay && meleeDefinitions?[id] != nil && footWeaponDefinitions[id]?.use == "melee"
     }
 
+    func legacyMeleeIntensity(weapon:Int,attack:Int,aside:String?) -> Float? {
+        guard usesInstalledGameplay,hasNativeFootMeleeTiming,canEmitFootCombatMarker,
+              equippedWeapon==weapon,let definition=activeMeleeDefinition,definition.id==weapon else{return nil}
+        return definition.intensity(attack:attack,aside:aside)
+    }
+
     private func makeInstalledDinghy() -> RemoteVehicle? {
         let point = SIMD3<Float>(876, -1904, 0)
         let model = NativeISOVehicleInstallation.Vehicle.dinghy

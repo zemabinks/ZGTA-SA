@@ -49,7 +49,15 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
         guard installedSkinsOnly, client.version == .dl else { return }
         client.onPlayers?(client.players.values.sorted { $0.id < $1.id })
     }
+    /// Raw PC weapon intensity; the adapter applies the player-victim factor
+    /// once. Incoming server health and locally reported injuries are separate.
     var weaponDamage:((Int)->Float?)?
+    var meleeIntensity:((Int,Int,String?)->Float?)?
+    static func playerDamage(intensity:Float,pellets:Int=1)->Float? {
+        guard intensity.isFinite,intensity>0,(1...15).contains(pellets) else{return nil}
+        let value=intensity*Float(pellets)*0.33
+        return value.isFinite && value>0 && value<=10000 ? value:nil
+    }
     /// Without an asset origin/catalog this is a raw-coordinate protocol probe.
     /// Native gameplay always supplies an origin and waits for exact metadata.
     init(client:NativeSAMPClient,assetServer:ServerAddress?=nil,vehicleCoordinates:NativeSAMPVehicleCoordinates?=nil,skinCatalog:NativeSAMPSkinCatalog?=nil,requiresInstalledResources:Bool=false){
@@ -581,18 +589,34 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
             return sent
         case "shot":
             guard state == .ready,client.controllable,!client.spectating,let origin=vector("o"),let hit=vector("h"),let weapon=message["w"]as?Int else{return false}
+            guard message["pellets"]==nil || message["pellets"] is Int,
+                  message["body"]==nil || message["body"] is Int else{return false}
+            let pellets=message["pellets"]as?Int ?? 1,body=message["body"]as?Int ?? 3
+            guard (1...((25...27).contains(weapon) ? 15:1)).contains(pellets),(3...9).contains(body) else{return false}
             let target = (message["target"] as? String).flatMap(UInt16.init)
             let kind = message["kind"] as? Int ?? (target == nil ? 0 : 1)
             let generation = client.gameplayGeneration
             guard let bullet = ordinaryBullet(weapon: weapon, origin: origin, hit: hit, kind: kind, owner: target),
                   let packet = try? NativeSAMPCombatSync.bullet(bullet), client.send(packet, reliability: 7) else { return false }
             if kind == 1, bullet.hitType != .none, let target, client.gameplayGeneration == generation,
-               let damage = weaponDamage?(weapon), let report = try? NativeSAMPProtocol.damage(taking:false,player:target,amount:damage,weapon:weapon) {
+               let intensity = weaponDamage?(weapon),let damage=Self.playerDamage(intensity:intensity,pellets:pellets),
+               let report = try? NativeSAMPProtocol.damage(taking:false,player:target,amount:damage,weapon:weapon,body:body) {
                 _ = client.send(report)
             }
             return true
         case "melee":
-            guard state == .ready,client.controllable,!client.spectating,let text=message["to"]as?String,let target=UInt16(text),let weapon=message["weapon"]as?Int,let damage=weaponDamage?(weapon),let packet=try?NativeSAMPProtocol.damage(taking:false,player:target,amount:damage,weapon:weapon)else{return false};return client.send(packet)
+            guard state == .ready,client.controllable,!client.spectating,let text=message["to"]as?String,let target=UInt16(text),
+                  target != client.localID,let peer=client.players[target],!peer.serverReportedDeath,
+                  let weapon=message["weapon"]as?Int,(0...15).contains(weapon),
+                  let attack=message["attack"]as?Int,
+                  message["aside"]==nil || message["aside"] is String,
+                  (message["aside"]==nil && (1...3).contains(attack)) ||
+                    (message["aside"]as?String=="run" && attack==0) ||
+                    (message["aside"]as?String=="ground" && attack == -1),
+                  let intensity=meleeIntensity?(weapon,attack,message["aside"]as?String),
+                  let damage=Self.playerDamage(intensity:intensity),
+                  let packet=try?NativeSAMPProtocol.damage(taking:false,player:target,amount:damage,weapon:weapon)else{return false}
+            return client.send(packet)
         default:return false
         }
     }

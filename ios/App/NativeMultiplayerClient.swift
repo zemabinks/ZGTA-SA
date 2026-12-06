@@ -1056,8 +1056,12 @@ final class NativeMultiplayerClient {
         return true
     }
 
-    @discardableResult func sendMeleeHit(to player: String, weapon: Int = 0) -> Bool {
-        if let legacy{return legacy.send(["t":"melee","to":player,"weapon":weapon])}
+    @discardableResult func sendMeleeHit(to player: String, weapon: Int = 0,attack:Int=1,aside:String?=nil) -> Bool {
+        if let legacy {
+            var packet:[String:Any]=["t":"melee","to":player,"weapon":weapon,"attack":attack]
+            if let aside{packet["aside"]=aside}
+            return legacy.send(packet)
+        }
         if usesOriginalWorldProtocol {
             guard isReady,socket != nil,health>0,!passive,(0...15).contains(weapon),!player.isEmpty else{return false}
             return sendOriginal(["t":"hit","to":player,"n":1])
@@ -1121,8 +1125,9 @@ final class NativeMultiplayerClient {
                         hitType:Int?=nil,pellets:Int=1,piece:Int?=nil,vehicleOwner:String?=nil) -> Bool {
         if let legacy {
             var packet: [String:Any] = ["t":"shot", "w":weapon, "o":[origin.x,origin.y,origin.z],
-                "h":[hit.x,hit.y,hit.z], "kind":hitType ?? (player == nil ? 0 : 1)]
+                "h":[hit.x,hit.y,hit.z], "kind":hitType ?? (player == nil ? 0 : 1),"pellets":pellets]
             if let owner = player ?? vehicleOwner { packet["target"] = owner }
+            if let piece{packet["body"]=piece}
             return legacy.send(packet)
         }
         if usesOriginalWorldProtocol {

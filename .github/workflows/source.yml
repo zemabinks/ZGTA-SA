@@ -103,6 +103,7 @@ jobs:
           python3 build_samp_transport.py --platform host --test
           python3 tests/network/smoke_samp_lifecycle.py
           python3 tests/network/smoke_samp_vehicle_condition.py
+          python3 tests/network/smoke_samp_combat_damage.py
       - name: Test offline gameplay saves
         run: |
           swiftc ios/App/NativeInstalledWalkResume.swift ios/App/NativeGameInput.swift tests/ui/smoke_native_installed_walk_resume.swift -o "$RUNNER_TEMP/walk-resume"
