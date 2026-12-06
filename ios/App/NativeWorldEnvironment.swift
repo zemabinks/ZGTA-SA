@@ -16,6 +16,7 @@ final class NativeWorldEnvironment {
         let waterColor: SIMD4<Float>
         let farClip: Float
         let fogStart: Float
+        var shadowStrength: Float = 0
     }
 
     private struct Document: Decodable {
@@ -74,9 +75,10 @@ final class NativeWorldEnvironment {
             let rgb = row[(9 + offset)..<(15 + offset)]
             let clip = row[(27 + offset)..<(29 + offset)]
             let water = row[(36 + offset)..<(40 + offset)]
+            let shadow = row[24 + offset]
             guard rgb.allSatisfy({ (0...255).contains($0) }), water.allSatisfy({ (0...255).contains($0) }),
-                  clip.first! > 0 else { throw Error.invalidTable }
-            colors[weather].append(Array(rgb) + Array(clip) + Array(water))
+                  (0...255).contains(shadow), clip.first! > 0 else { throw Error.invalidTable }
+            colors[weather].append(Array(rgb) + Array(clip) + Array(water) + [shadow])
         }
         try install(Document(hours: [0, 5, 6, 7, 12, 19, 20, 22], weatherNames: names, colors: colors))
     }
@@ -106,9 +108,10 @@ final class NativeWorldEnvironment {
               document.weatherNames.count == 23, document.colors.count == 23,
               document.colors.allSatisfy({ weather in
                   weather.count == 8 && weather.allSatisfy { row in
-                      row.count == 12 && row.allSatisfy { $0.isFinite }
+                      [12, 13].contains(row.count) && row.allSatisfy { $0.isFinite }
                   }
-              }) else { throw Error.invalidTable }
+              }), Set(document.colors.flatMap { $0.map(\.count) }).count == 1,
+              document.colors.allSatisfy({ $0.allSatisfy { $0.count == 12 || (0...255).contains($0[12]) } }) else { throw Error.invalidTable }
         hours = document.hours + [24]
         colors = document.colors
         weatherNames = document.weatherNames
@@ -147,7 +150,7 @@ final class NativeWorldEnvironment {
                           skyBottom: SIMD4(result[3] / 255, result[4] / 255, result[5] / 255, 1),
                           waterColor: SIMD4(result[8] / 255, result[9] / 255,
                                             result[10] / 255, result[11] / 255),
-                          farClip: far, fogStart: result[7])
+                          farClip: far, fogStart: result[7], shadowStrength: result.count > 12 ? result[12] : 0)
     }
 
     private func weatherRow(_ weather: Int, bin: Int, next: Int,

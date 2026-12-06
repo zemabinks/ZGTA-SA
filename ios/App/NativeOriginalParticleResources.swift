@@ -17,6 +17,7 @@ enum NativeOriginalParticleResources {
         let document: NativeFXP.Document
         let textures: NativeOriginalFXTextures.Plan
         let runtimeDefinitions: Data
+        var shadowTextures: [String: NativeRenderWareTXD.Texture] = [:]
     }
     static let missingSourcesMessage = "The selected disc lacks original particle definitions or textures."
 
@@ -58,10 +59,14 @@ enum NativeOriginalParticleResources {
         var limits = NativeRenderWareTXD.Limits.default
         limits.maximumFileBytes = 4 << 20; limits.maximumTextureCount = 256
         limits.maximumDecodedBytes = 64 << 20
+        let particle = try NativeRenderWareTXD.decode(files[1], limits: limits)
         let textures = try NativeOriginalFXTextures.prepare(document: document,
-            particle: NativeRenderWareTXD.decode(files[1], limits: limits),
+            particle: particle,
             effects: NativeRenderWareTXD.decode(files[2], limits: limits))
-        return Assets(document: document, textures: textures, runtimeDefinitions: try runtimeDefinitions(document))
+        let names: Set<String> = ["shad_ped", "shad_car", "shad_bike", "shad_heli", "shad_rcbaron"]
+        let shadows = particle.textures.filter { names.contains($0.lookupName) && $0.mipLevels.first?.rgba8 != nil }
+        return Assets(document: document, textures: textures, runtimeDefinitions: try runtimeDefinitions(document),
+                      shadowTextures: Dictionary(shadows.map { ($0.lookupName, $0) }, uniquingKeysWith: { first, _ in first }))
     }
 
     /// Adapt the original channel tables to the existing native FX core.

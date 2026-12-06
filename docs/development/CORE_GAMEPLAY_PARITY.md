@@ -32,12 +32,17 @@ wrecking and an active emergency siren release the alarm voice.
 The host regression exercises the actual audio consumer with an inert output
 and authored sound routes. It covers timing boundaries, frame rates, voice
 selection and cleanup. The iPhone SDK build passed and build 541 was installed
-in place with its existing app data preserved. Actual server acceptance,
-audible output and retail timing comparison remain open.
+in place with its existing app data preserved. Separate password-protected
+owned open.mp sessions using 0.3.7 and 0.3.DL both reached the original rendered
+world through the normal native connection form. In both sets of phone
+captures, the original Infernus front lamps visibly changed between bright
+and dark frames. Both test servers closed and the recorded resources, saves
+and preferences matched afterwards. Sparse screenshots do not prove exact
+flash cadence. Audible output and direct retail timing comparison remain open.
 The current source also clears alarm owners and horn timing on a full audio
 stop. The actual reload/audio lifecycle regression verifies suspend, stop and
 resume with the real alarm controller. This follow-up awaits the next device
-SDK and hardware batch; it is not part of installed build 541.
+hardware batch; its iPhone SDK build passed. It is not part of installed build 541.
 [Community PC horn reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Audio/Entities/AEVehicleAudioEntity.cpp),
 [community PC vehicle lamp reference](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Entity/Vehicle/Vehicle.cpp).
 
@@ -96,6 +101,33 @@ with the disc offline. On an iPhone 12 Pro, updating the same installation
 through Files and reopening the app loaded the original world without the
 Mac asset server. The HUD displayed “Landstalker” when the phone joined
 the owned open.mp server with the 0.3.DL profile and boarded model 400.
+
+### Original simple ground shadows
+
+The native pass reads the original pedestrian, car, bicycle, helicopter and
+small-aircraft shadow textures from the existing installed particle resource.
+It uses the original timecycle shadow strength, actor root pose and vehicle
+bounds. Receivers come from the current poses of original COL triangles and
+boxes. Clipping follows slopes, curbs and the projection height range; the
+Metal pass tests scene depth and leaves it unchanged. Distance fading uses the
+rendered camera rather than the player's streaming position.
+
+Host acceptance uses the owner's original textures and all 184 original
+weather/time entries. It exercises actual Rapier receiver poses, index
+retirement, slope/height clipping and visible Metal output with depth
+occlusion. Existing world-frame, actor-identity and original-particle checks
+also pass. iPhone 12 Pro build 543 joined the owned 0.3.7 room through the normal
+native form and displayed the shadows using its existing original installation,
+with no Mac asset server. Ordinary joystick walking moved 2.86 m and continued
+submitting shadows. The test closed its server and restored preferences; the
+in-place update preserved all 559 recorded resource/save files and four
+preference domains. This is the original simple shadow path; animated
+silhouette shadows, shadows on water and broader receiver coverage remain
+open. The community simple-pass reference targets world buildings, so a
+missing pedestrian shadow on a vehicle is not established as a classic-game
+defect. Direct retail comparison and broad performance acceptance remain open.
+[Community PC shadow reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Shadows.cpp),
+[community PC pedestrian shadow selection](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Entity/Ped/Ped.cpp).
 
 ### Night vehicle lighting
 

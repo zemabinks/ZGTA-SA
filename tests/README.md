@@ -29,6 +29,13 @@ python3 tests/core/smoke_core_148.py
 
 Some tests require Xcode, native dependencies or owner-provided local resources; inspect each runner's requirements. Passing authored fixtures does not establish retail accuracy, rendered gameplay or physical-device acceptance. Runtime receipts stay in ignored local storage.
 
+`python3 tests/rendering/smoke_native_simple_shadows.py --projection-only` checks
+clipped ground projection, weather strength, optional Metal output and depth
+ownership without a native physics archive. Omit `--projection-only` to include
+the source-stamped Rapier COL owner. Local acceptance can require Metal and use
+`--owned-models` for an original `models` directory and `--owned-timecycle` for
+the original timecycle table. It reuses existing resources; no ISO import is needed.
+
 [Developer documentation](../docs/DEVELOPMENT.md)
 
 Core 143: add `--require-gpu` locally to require actual offscreen world/pedestrian Metal sampling. The default source chain includes bounded native texture-plan checks and records GPU availability separately. Original game assets are not required for these authored fixtures.

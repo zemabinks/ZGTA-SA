@@ -629,6 +629,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var ordinaryShotDrawReported=false
     private var particleEffects:NativeParticleEffects?
     private var particleRenderer:NativeParticleRenderer?
+    private var simpleShadowRenderer: NativeSimpleShadowRenderer?
+    private var simpleShadowCasters: [NativeSimpleShadows.Footprint] = []
+    private(set) var installedGroundShadowTriangles = 0
     private var particleLoading=false
     private var particleAssetEpoch: UInt64 = 0
     private var particleDrawDelta:Double=0
@@ -2801,6 +2804,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedWalkAvatar = nil
         particleAssetEpoch &+= 1
         particleLoading = false; particleEffects = nil; particleRenderer = nil
+        simpleShadowRenderer = nil; simpleShadowCasters.removeAll(); installedGroundShadowTriangles = 0
         installedSection = nil
         weaponMuzzleCatalog = nil
         installedWeaponAnimations.removeAll()
@@ -9560,11 +9564,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         // occurrences may contribute heat, including when none remain.
         vehicleThermalHot.removeAll(keepingCapacity:true)
         deferredVehicleSurfaces=[]
-        drawActors(encoder: encoder, matrix: matrix, environment: installedEnvironment, headlights: headlights)
+        drawActors(encoder: encoder, matrix: matrix, environment: installedEnvironment, headlights: headlights, eye: eye)
         drawInstalledWeaponPickups(eye: eye, matrix: matrix, encoder: encoder)
         let transparentVehicles=deferredVehicleSurfaces ?? [];deferredVehicleSurfaces=nil
         drawLegacyObjects(encoder:encoder,matrix:matrix,eye:eye)
         drawHostedScenery(encoder:encoder,matrix:matrix,eye:eye)
+        drawGroundShadows(eye: eye, matrix: matrix, encoder: encoder)
         encodeWorldAndVehicleSurfaces(vehicles:transparentVehicles,encoder:encoder)
         deferredWorldSurfaces.removeAll(keepingCapacity:true)
         installedWaterEncoded = false
@@ -10189,7 +10194,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         encoder.setRenderPipelineState(pipeline);encoder.setDepthStencilState(depth)
     }
     private func drawActors(encoder: MTLRenderCommandEncoder, matrix: simd_float4x4,
-                            environment: NativeRenderWareModel.Environment, headlights: [InstalledHeadlight]) {
+                            environment: NativeRenderWareModel.Environment, headlights: [InstalledHeadlight], eye: SIMD3<Float>) {
+        simpleShadowCasters.removeAll(keepingCapacity: true)
         installedSeatedDriverEncoded = false
         installedSeatedPassengerEncoded = false
         installedRemoteAvatarsEncoded = 0
@@ -10881,6 +10887,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                                            lighting: modelLighting, scene: roadCarScene)
                     if submitted {
                         installedRoadVehiclesEncoded += 1
+                        if let bounds = originalCar.physics?.bounds,
+                           let shadow = NativeSimpleShadows.vehicle(model: originalCar.source.modelID,
+                            minimum: bounds.minimum, maximum: bounds.maximum, transform: transform,
+                            camera: eye, strength: conditions?.shadowStrength ?? 0, own: context.own != nil) {
+                            simpleShadowCasters.append(shadow)
+                        }
                         if let target = localShotVehicleTarget(context),
                            let generation = localShotVehicleIncarnation(target.owner),
                            let geometry = originalCar.shotGeometry,
@@ -11185,6 +11197,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 recordOwnFootContact(model:name,actor:customPed?.actor ?? actor,pose:pose,transform:transform,at:riderTime)
             }
 #endif
+            if actorDrawSubmitted, let queued, !queued.seatedDriver, !queued.seatedPassenger,
+               queued.remoteSeat == nil, queued.trafficOccupant == nil, queued.offlineDriverVehicleID == nil,
+               let pose, let actor = customPed?.actor ?? skeletalActors[name], let root = actor.transform(bone: 0, in: pose) {
+                let world = transform*root.columns.3
+                if let shadow = NativeSimpleShadows.pedestrian(at: SIMD3(world.x,world.y,world.z),
+                    sun: atmosphereSnapshot?.sunDirection ?? SIMD3(0,-1,0), camera: eye,
+                    strength: conditions?.shadowStrength ?? 0) { simpleShadowCasters.append(shadow) }
+            }
             if actorDrawSubmitted,queued?.actorFire==true,
                let origin=NativeOriginalWorldEffects.actorFireOrigin(atFeet:position,lowered:queued?.actorFireLowered==true) {
                 particleEffects?.burst("fire",at:origin,delta:particleDrawDelta)
@@ -11288,7 +11308,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private func installOriginalParticles(_ assets: NativeOriginalParticleResources.Assets?) {
         particleAssetEpoch &+= 1
         particleLoading = false; particleEffects = nil; particleRenderer = nil
+        simpleShadowRenderer = nil
         guard let assets else { return }
+        if let library = device.makeDefaultLibrary() {
+            simpleShadowRenderer = NativeSimpleShadowRenderer(device: device, library: library, sources: assets.shadowTextures)
+        }
         do {
             let metadata = try assets.textures.encodedMetadata()
             guard let library = device.makeDefaultLibrary(),
@@ -11301,6 +11325,32 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
             particleRenderer = renderer; particleEffects = effects
         } catch { onStatus?("Original particle installation failed: " + error.localizedDescription) }
+    }
+
+    private func drawGroundShadows(eye: SIMD3<Float>, matrix: simd_float4x4, encoder: MTLRenderCommandEncoder) {
+        installedGroundShadowTriangles = 0
+        guard let renderer = simpleShadowRenderer, let ground = installedSectionCollision?.owner,
+              !simpleShadowCasters.isEmpty else { return }
+        var batches: [String:[NativeSimpleShadows.Vertex]] = [:], remaining = 49_152
+        let casters = simpleShadowCasters.sorted {
+            simd_length_squared($0.center-eye) < simd_length_squared($1.center-eye)
+        }.prefix(48)
+        for caster in casters where renderer.textureNames.contains(caster.texture) {
+            let bounds = caster.bounds
+            var receivers = ground.shadowTriangles(minimum: bounds.minimum, maximum: bounds.maximum)
+            if let objects = legacyCollisionWorld {
+                receivers += objects.shadowTriangles(minimum: bounds.minimum, maximum: bounds.maximum, limit: 256)
+            }
+            for triangle in receivers {
+                let vertices = NativeSimpleShadows.project(caster, a: triangle.a, b: triangle.b, c: triangle.c,
+                                                           lighting: triangle.lighting, night: night)
+                guard vertices.count <= remaining else { continue }
+                batches[caster.texture,default: []].append(contentsOf: vertices); remaining -= vertices.count
+            }
+        }
+        renderer.encode(batches, matrix: matrix, encoder: encoder)
+        installedGroundShadowTriangles = renderer.triangles
+        encoder.setRenderPipelineState(pipeline); encoder.setDepthStencilState(depth)
     }
 
     private func loadParticleEffects() {
