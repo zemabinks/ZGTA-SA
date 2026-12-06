@@ -1,5 +1,31 @@
 ## Standalone acceptance and retail comparison
 
+### Tyre contact materials: corrected inputs, partial parity
+
+Wheel queries for the local car/bike and unattended vehicles now retain the
+actual COL face material. Collider-wide sound categories no longer feed the
+wet-grip calculation. The standard PC material enum supplies the adhesion class
+when installed COL geometry has no normalized query class. Unknown IDs retain
+the explicitly reported class, with the existing road fallback when neither is
+available. The six existing rubber/ground coefficients did not need changing.
+
+The focused host test compares all179 owner-supplied original surface rows,
+casts against actual original COL faces with deliberately conflicting coarse
+audio metadata, and exercises the production solver's dry-road, dry-grass and
+wet-grass lateral response. It passed920 checks. The group/wet lookup boundary
+also agrees with the supplementary
+[surface reference](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/SurfaceInfos_c.cpp).
+This covers the standard original material identities. Owner-modified surfinfo
+overrides and direct retail driving comparison remain unverified; this is not
+a claim of complete vehicle handling parity.
+
+The full arm64 SDK build545 passed. Its in-place iPhone12Pro update retained559
+resource/save files and four preference domains. The normal0.3.7 connection form
+joined the owned open.mp room with no asset server; a rendered native driver
+used the ordinary accelerator control and moved the original car6.85m. The room
+closed and test preferences/stores were restored. This phone case verifies the
+deployed driving path; matched grass/wet driving on the phone remains separate.
+
 ### Posed-character shadows: partial parity
 
 Build544 adds a bounded shadow mask from the local pedestrian's actual indexed

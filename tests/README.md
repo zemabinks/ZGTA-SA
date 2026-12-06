@@ -29,6 +29,14 @@ python3 tests/core/smoke_core_148.py
 
 Some tests require Xcode, native dependencies or owner-provided local resources; inspect each runner's requirements. Passing authored fixtures does not establish retail accuracy, rendered gameplay or physical-device acceptance. Runtime receipts stay in ignored local storage.
 
+`python3 tests/vehicles/smoke_native_surface_contacts.py --owned-game /path/to/installed/SA`
+checks original surface groups and wetness against the owner's table, then
+passes selected original COL faces through Rapier and the actual tyre-contact
+adapter. It also checks the production solver's lateral grip response. It
+reuses selected archive members without importing an ISO; original files,
+hashes and runtime results remain local. Modified surfinfo overrides and retail
+driving feel require separate acceptance.
+
 For external development storage, set `local-only/build-volume` to the mounted
 volume and run commands through `python3 tools/development/run_external.py -- COMMAND`.
 It refuses a missing or internal volume and routes temporary files and common

@@ -122,7 +122,8 @@ final class NativeUnattendedVehicle {
         let ray:(V,V,Double)->NativeVehicleDynamics.RayHit? = {[world,body] origin,direction,distance in
             guard let hit=world.raycast(origin:SIMD3<Float>(origin),direction:SIMD3<Float>(direction),distance:Float(distance),excludingBody:body) else{return nil}
             let velocity=hit.body.flatMap { world.velocity(at:hit.point,of:$0) }.map { V($0) } ?? .zero
-            return .init(distance:Double(hit.distance),normal:V(hit.normal),surface:hit.coarseSurface,material:hit.coarseMaterial,surfaceVelocity:velocity)
+            return NativeVehicleDynamics.RayHit.fromCollision(distance:Double(hit.distance),normal:V(hit.normal),
+                surface:hit.surface,material:hit.material,fallbackSurface:hit.coarseSurface,surfaceVelocity:velocity)
         }
         let gravity=world.legacyGravity.map(Double.init)
         let result=bike?.step(delta:delta,input:input,body:state,gravity:gravity,raycast:ray) ?? car!.step(delta:delta,input:input,body:state,gravity:gravity ?? 0.008,raycast:ray)

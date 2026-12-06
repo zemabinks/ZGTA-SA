@@ -90,6 +90,18 @@ final class NativeVehicleDynamics {
         var material = -1
         /// Rapier world-space contact velocity in units/s, including body rotation.
         var surfaceVelocity = Vector.zero
+
+        /// A collision face carries the original material ID. The collider's
+        /// coarse material is an audio category and must not feed tyre grip.
+        static func fromCollision(distance: Double, normal: Vector, surface: Int,
+                                  material: Int, fallbackSurface: Int,
+                                  surfaceVelocity: Vector = .zero) -> Self {
+            let reported = (0...5).contains(surface) ? surface :
+                (0...5).contains(fallbackSurface) ? fallbackSurface : 2
+            return .init(distance: distance, normal: normal,
+                         surface: NativeVehicleDynamics.originalAdhesionGroup(material: material) ?? reported,
+                         material: material, surfaceVelocity: surfaceVelocity)
+        }
     }
     struct Input {
         struct Drive {var throttle=0.0,steer=0.0;var handbrake=false;var accelerate:Double?,brake:Double?;var pedals:SIMD2<Double>?}
@@ -400,6 +412,20 @@ final class NativeVehicleDynamics {
     }
 
     static let surfaceTraction = [6.0, 3.6, 4.5, 3.2, 3.0, 2.8]
+    /// Behavioural classes of the standard PC material enum. COL stores only
+    /// this enum, while surfinfo assigns its adhesion group. Unknown/custom
+    /// IDs retain the caller's explicit class; modified surfinfo is separate.
+    static func originalAdhesionGroup(material: Int) -> Int? {
+        guard (0..<179).contains(material) else { return nil }
+        switch material {
+        case 60, 62, 67: return 0
+        case 22, 25, 35...37, 45...59, 63...66, 68...69, 71...72, 88: return 1
+        case 6, 9...20, 23, 40...41, 61, 80...87, 109...126, 128...132, 145...156: return 3
+        case 24, 28...29, 31...33, 74...79: return 4
+        case 38...39: return 5
+        default: return 2
+        }
+    }
     private static let wetRoad: Set<Int> = [0,1,4,7,24,25,34,42,43,61,66,69,70,71,72,158,159,160]
     private static let wetMud: Set<Int> = [9,10,11,12,13,14,15,16,18,19,20,23,45,50,51,52,53,54,55,56,57,58,59,60,62,63,64,67,68,145,146,147,148,149,150,151,152,153]
     private static let wetSand: Set<Int> = [28,29,30,31,32,33]

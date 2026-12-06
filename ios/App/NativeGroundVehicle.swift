@@ -964,7 +964,8 @@ final class NativeGroundVehicle {
             let cast: (SIMD3<Double>,SIMD3<Double>,Double)->NativeVehicleDynamics.RayHit? = { [world] origin,direction,distance in
                 guard let hit = world.raycast(origin: SIMD3<Float>(origin), direction: SIMD3<Float>(direction), distance: Float(distance), excludingBody: rigid) else { return nil }
                 let velocity=hit.body.flatMap { world.velocity(at:hit.point,of:$0) }.map { SIMD3<Double>($0) } ?? .zero
-                return .init(distance: Double(hit.distance), normal: SIMD3<Double>(hit.normal), surface: hit.coarseSurface, material: hit.coarseMaterial, surfaceVelocity:velocity)
+                return NativeVehicleDynamics.RayHit.fromCollision(distance: Double(hit.distance), normal: SIMD3<Double>(hit.normal),
+                    surface: hit.surface, material: hit.material, fallbackSurface: hit.coarseSurface, surfaceVelocity: velocity)
             }
             let result: NativeVehicleDynamics.Output
             var controls = input
