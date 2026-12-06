@@ -35,10 +35,12 @@ def main():
         assert 'resetControls()' in method(vc,'override func present(')
         assert 'resetControls()' in method(vc,'private func stopGame(')
         assert 'resetControls()' in method(vc,'private func applicationResigned(')
+        assert 'resetControls()' in method(vc,'private func setDrivingControls(')
+        assert 'renderer?.cancelCameraInput()' in method(vc,'private func resetControls()')
         assert 'mouseLookInput?.mouseMovedHandler = nil' in method(vc,'deinit {')
-    actor = ''.join(method(vc, x)+'\n' for x in ['override var prefersPointerLocked:', 'private var canUseMouseLook:', 'private var mouseOwnsFootLook:', 'private func startMouseDiscovery()', 'private func mouseDevicesChanged()', 'private func updateMouseLook(']) if has_mouse else 'override var prefersPointerLocked:Bool {false}; func startMouseDiscovery(){}; func updateMouseLook(enabled:Bool){}'
+    actor = ''.join(method(vc, x)+'\n' for x in ['override var prefersPointerLocked:', 'private var canUseMouseLook:', 'private var mouseOwnsCameraLook:', 'private func startMouseDiscovery()', 'private func mouseDevicesChanged()', 'private func updateMouseLook(']) if has_mouse else 'override var prefersPointerLocked:Bool {false}; func startMouseDiscovery(){}; func updateMouseLook(enabled:Bool){}'
     has_drag = 'func dragFootLook(' in renderer
-    methods = ['var acceptsFootMouseLook:', 'func lookMouse(']
+    methods = ['var acceptsMouseLook:', 'var acceptsFootMouseLook:', 'func lookMouse(', 'func lookInstalledWalk(', 'func cancelCameraInput()']
     if has_drag: methods.append('func dragFootLook(')
     look = ''.join(method(renderer,x)+'\n' for x in methods) if has_mouse else ''
     template = Path(__file__).with_suffix('.swift').read_text()

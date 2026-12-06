@@ -3077,9 +3077,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     func lookInstalledWalk(delta: CGPoint) {
         guard installedWalkSafeFeet != nil else { return }
-        gameCamera.lookTouch(x: Float(delta.x), y: Float(delta.y), sensitivity: Float(appPreferences.cameraSensitivity), inverted: appPreferences.invertY)
-        heading = gameCamera.heading
-        cameraPitch = gameCamera.pitch
+        gameCamera.lookTouch(x: Float(delta.x), y: Float(delta.y), driving: driving,
+                             sensitivity: Float(appPreferences.cameraSensitivity), inverted: appPreferences.invertY)
+        if !driving { heading = gameCamera.heading;cameraPitch = gameCamera.pitch }
     }
 
     /// Game Files creates its own renderer for the locally installed map section.
@@ -4771,17 +4771,17 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if let size = appPreferences.drawableSize(bounds: view.bounds.size, displayScale: scale),
            view.drawableSize != size { view.drawableSize = size }
     }
-    var acceptsFootMouseLook: Bool {
-        !driving && !isPassenger && !legacySpectating && legacyCameraSample?.active != true && gameCamera.hasFootProfile
+    var acceptsMouseLook: Bool {
+        !legacySpectating && legacyCameraSample?.active != true && gameCamera.hasFootProfile && (driving || !isPassenger)
     }
+    var acceptsFootMouseLook: Bool { !driving && !isPassenger && acceptsMouseLook }
 
     func lookMouse(deltaX: Float, deltaY: Float) {
-        guard acceptsFootMouseLook, deltaX.isFinite, deltaY.isFinite else { return }
-        let gain = Float(appPreferences.cameraSensitivity) * gameCamera.footTurning
+        guard acceptsMouseLook, deltaX.isFinite, deltaY.isFinite else { return }
+        let gain = Float(appPreferences.cameraSensitivity) * (driving ? 1 : gameCamera.footTurning)
         // GCMouse is +Y up. The camera's relative pixel owner is +Y down.
-        gameCamera.lookPixels(x: deltaX * gain, y: deltaY * gain * (appPreferences.invertY ? 1 : -1))
-        heading = gameCamera.heading
-        cameraPitch = gameCamera.pitch
+        gameCamera.lookPixels(x: deltaX * gain, y: deltaY * gain * (appPreferences.invertY ? 1 : -1), driving: driving)
+        if !driving { heading = gameCamera.heading;cameraPitch = gameCamera.pitch }
     }
 
     func dragFootLook(_ travel: CGPoint, viewportHeight: CGFloat) {

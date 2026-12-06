@@ -1,3 +1,19 @@
+## 6 December 2026 — vehicle camera input checkpoint 559
+
+Mouse input now reaches the vehicle camera for drivers and passengers. The
+local Game Files viewer also routes its driving drag to that camera, rather
+than changing the saved on-foot orientation. Modal, spectator and scripted
+camera ownership still suppress input; control resets clear queued movement.
+Actual-source host/iPhone SDK gates and the optimized device build passed.
+
+On iPhone 12 Pro, normal touch boarded the original Rumpo as driver and rear
+passenger, operated horizontal/vertical camera movement and exited normally.
+Peer-observed car and seat transforms stayed unchanged. The update preserved
+560 recorded original/save entries and four preference domains; after gameplay,
+the exact isolated save/settings and 559 other entries were restored. Test
+services stopped. The peers were headless. This does not verify physical mouse
+hardware or retail camera sensitivity, collision and recenter timing.
+
 ## 6 December 2026 — original van seat checkpoint 558
 
 The native vehicle builder now supplies the original rear-van offset and

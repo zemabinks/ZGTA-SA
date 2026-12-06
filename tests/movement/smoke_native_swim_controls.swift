@@ -8,7 +8,7 @@ private final class SurfaceSwimDispatch {
     var footMovementFromStick = false
     let swimController = NativeSwimController()
     func frame(touch: SIMD2<Float> = .zero, keyboard: Keys = .init(moving:false,forward:0,sideways:0),
-               left: SIMD2<Float> = .zero, acceptsInput: Bool = true, mouseOwnsFootLook: Bool = false,
+               left: SIMD2<Float> = .zero, acceptsInput: Bool = true, mouseOwnsCameraLook: Bool = false,
                mode: NativeInstalledPlayerMode? = .offline, delta: Double = 0.02) {
         let currentVehicle: Int? = nil, stick = Stick(value: touch)
         var forward = touch.y, sideways = touch.x
@@ -35,13 +35,13 @@ for delta in [1.0/30, 1.0/50, 1.0/60, 1.0/120] {
             for _ in 0..<Int((1/delta).rounded()) {
                 owner.frame(touch:controller || keyboard ? .zero : [0,1],
                             keyboard:keyboard ? key : .init(moving:false,forward:0,sideways:0),
-                            left:controller ? [0,1] : .zero,mouseOwnsFootLook:source=="mouse",
+                            left:controller ? [0,1] : .zero,mouseOwnsCameraLook:source=="mouse",
                             mode:mode,delta:delta)
             }
             precondition(motor.ratio == 1)
             let analog = mode?.usesClassicMovement == true && (source == "touch" || source == "pad")
             for tick in 1...Int((0.5/delta).rounded()) {
-                owner.frame(mouseOwnsFootLook:source=="mouse",mode:mode,delta:delta)
+                owner.frame(mouseOwnsCameraLook:source=="mouse",mode:mode,delta:delta)
                 let expected = analog ? max(0,1-2.5*Double(tick)*delta) : 0
                 precondition(abs(motor.ratio-expected)<1e-8, "Surface neutral ratio for "+source)
                 if abs(expected-0.5)>1e-8 { precondition(motor.state == (expected>0.5 ? .breast : .tread)) }

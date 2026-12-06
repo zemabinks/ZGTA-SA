@@ -61,7 +61,7 @@ enum NativeVehicleDynamics {
     }
 }
 final class Renderer {
-    var acceptsFootMouseLook = true
+    var acceptsMouseLook = true, driving = false
     var sampledPitch: Float = 0
     var sampledTurn: Float = 0
     var flightInputs = [[Bool]]()
@@ -122,7 +122,7 @@ final class Harness:UIViewController {
     var driverDriveBySide: DriveBySide? { touchDriveBySide }
     struct MouseInput { let leftButton = ButtonInput() }
     var availableMouseInput: MouseInput?
-    var footMovementFromStick = false, mouseOwnsFootLook = false
+    var footMovementFromStick = false, mouseOwnsCameraLook = false
     var sampledKeys=NativeSAMPInput.Frame()
     var installedWorld:InstalledWorld?
     var installedWorldReady=false,installedServerPlaced=false,waitingForInstalledPlay=false
@@ -217,10 +217,10 @@ if expectedHistorical {
         pad.neutral()
         _ = h.poll()
         check(h.renderer!.surfaceStick, "Neutral gamepad release lost its owner")
-        h.mouseOwnsFootLook = true
+        h.mouseOwnsCameraLook = true
         _ = h.poll()
         check(!h.renderer!.surfaceStick, "Active mouse inherited the analog swim release")
-        h.mouseOwnsFootLook = false
+        h.mouseOwnsCameraLook = false
         h.currentVehicle = Vehicle(id:"1",code:"car")
         _ = h.poll()
         check(!h.renderer!.surfaceStick && !h.footMovementFromStick, "Vehicle entry retained on-foot stick ownership")

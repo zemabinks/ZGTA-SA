@@ -179,13 +179,15 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     override var prefersPointerLocked: Bool { mouseLookInput != nil }
 
     private var canUseMouseLook: Bool {
-        installedWorld != nil && !gameStopped && acceptsHeldInput && currentVehicle == nil && renderer?.acceptsFootMouseLook == true
+        guard installedWorld != nil, !gameStopped, acceptsHeldInput, let renderer,
+              renderer.driving == (currentVehicle != nil) else { return false }
+        return renderer.acceptsMouseLook
     }
     private func usesFootLookDrag(in mode: NativeGameBindings.Mode) -> Bool {
         mode == .foot && !aiming && canUseMouseLook
     }
 
-    private var mouseOwnsFootLook: Bool {
+    private var mouseOwnsCameraLook: Bool {
         guard canUseMouseLook, let input = mouseLookInput else { return false }
         return viewIfLoaded?.window?.windowScene?.pointerLockState?.isLocked == true || input.rightButton?.isPressed == true
     }
@@ -222,7 +224,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 guard let self, self.mouseLookGeneration == generation, self.mouseLookInput === input else { return }
                 // The OS can decline pointer lock. Leave the cursor available for the HUD
                 // in that case and only orbit while the secondary button is held.
-                guard self.mouseOwnsFootLook else { return }
+                guard self.mouseOwnsCameraLook else { return }
                 self.renderer?.lookMouse(deltaX: dx, deltaY: dy)
             }
         }
@@ -3728,7 +3730,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         renderer?.weaponReloading = weapons.reloading
         renderer?.weaponReady = (weapons.canFire || canUseOfflineMelee) && !weaponCycle.busy
         if !acceptsInput || currentVehicle != nil { footMovementFromStick = false }
-        let surfaceSwimStick = footMovementFromStick && !mouseOwnsFootLook
+        let surfaceSwimStick = footMovementFromStick && !mouseOwnsCameraLook
         renderer?.beginGameplayFrame()
         for step in timing.steps {
             renderer?.move(forward: forward, sideways: sideways,

@@ -115,6 +115,12 @@ def main():
 '''
     generated=generated.replace('// ACTUAL_POLL_OWNER',body)
     generated=generated.replace('// EXPECTED_HISTORICAL',f'let expectedHistorical={str(a.expect_historical_drop).lower()}')
+    # Historical carriers must use the property names of their supplied source.
+    # Keep the older Menu regression runnable as camera ownership expands.
+    if 'mouseOwnsCameraLook' not in vc:
+        generated=generated.replace('mouseOwnsCameraLook','mouseOwnsFootLook')
+    if 'var acceptsMouseLook:' not in render:
+        generated=generated.replace('acceptsMouseLook','acceptsFootMouseLook')
     work=pathlib.Path(tempfile.mkdtemp(prefix='controller-owner-',dir=out));(work/'main.swift').write_text(generated)
     compile_inputs=[]
     for name in names[1:4]:

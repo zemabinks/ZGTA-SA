@@ -1,5 +1,21 @@
 ## Standalone acceptance and retail comparison
 
+### Vehicle camera input: scoped acceptance
+
+Build 559 admits driver/passenger mouse input to the vehicle camera and routes
+local Game Files driving drags there too. Vehicle look preserves saved on-foot
+orientation. Actual extracted owners test single consumption, axes, sensitivity,
+inversion, pointer-lock/right-button policy, stale callbacks, camera cancellation,
+scripted/spectator ownership and 30/60/120 FPS. Host, iPhone SDK and optimized
+device-build gates passed; existing controller and swimming checks remain intact.
+
+Normal touch on iPhone 12 Pro operated horizontal/up driver look and
+horizontal/down rear-passenger look in the original Rumpo. Peer-observed vehicle
+and seat transforms stayed unchanged; both normal exits completed. Exact prior
+save/preferences and 559 other recorded entries were restored. Three peers were
+headless and all services stopped. Physical mouse input, local-viewer hardware
+drags and matched retail sensitivity, collision and recenter timing remain open.
+
 ### Original rear van seats: resource and scoped phone acceptance
 
 Build 558 supplies animation-group-13 rear seats with the original 0.6 m

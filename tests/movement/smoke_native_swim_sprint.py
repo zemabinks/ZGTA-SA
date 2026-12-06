@@ -141,7 +141,7 @@ def installed_controls():
     assert 'strokeEffort:previousStrokeEffort,surfaceSubmergence:surfaceSubmergence)' in world
     assert 'diveDuration:library.duration(of:"swim/swim_dive_under")' in world
     assert 'surfaceSwimStick: surfaceSwimStick)' in view
-    assert 'guard self.mouseOwnsFootLook else' in view
+    assert 'guard self.mouseOwnsCameraLook else' in view
     assert 'pointerLockState?.isLocked == true || input.rightButton?.isPressed == true' in view
     fragments = {
         'SURFACE_TOUCH': line(view, 'if stick.value != .zero { footMovementFromStick = true }'),
