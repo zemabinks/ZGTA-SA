@@ -74,5 +74,5 @@ def main():
   subprocess.run(['node',str(js),*map(str,files),str(reference)],check=True)
   metal=work/'probe.metal';metal.write_text((ROOT/'ios/App/NativeAtmosphereShaders.metal').read_text()+PROBE)
   swift=work/'verify.swift';swift.write_text(''.join((ROOT/f'ios/App/{n}.swift').read_text() for n in ['ServerAddress','NativeWaterWaves'])+uniforms+SWIFT)
-  subprocess.run(['swift','-module-cache-path','/private/tmp/zgta-macos-swift-modules',str(swift),str(metal),str(ROOT/'local-only/site/game/native/water-waves.json'),str(reference)],check=True)
+  subprocess.run(['swift','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(swift),str(metal),str(ROOT/'local-only/site/game/native/water-waves.json'),str(reference)],check=True)
 if __name__=='__main__':main()

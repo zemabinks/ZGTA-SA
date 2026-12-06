@@ -164,7 +164,7 @@ def main():
         subprocess.run(['node', str(js), str(game), str(data), str(world), str(reference)], check=True)
         swift = work / 'verify.swift'
         swift.write_text(''.join((ROOT / f'ios/App/{name}.swift').read_text() for name in ['ServerAddress','NativeWorldEnvironment','NativeAtmosphere']) + SWIFT)
-        subprocess.run(['swift','-module-cache-path','/private/tmp/zgta-macos-swift-modules',str(swift),str(data),str(reference)],check=True)
+        subprocess.run(['swift','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(swift),str(data),str(reference)],check=True)
 
 
 if __name__ == '__main__':

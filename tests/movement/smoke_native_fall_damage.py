@@ -72,7 +72,7 @@ def main():
         names=['SwiftRapierWorld','NativeCharacterMotor','NativeRapierCharacterQueries','NativeCharacterController',
                'NativeClimbController','NativeRapierClimbQueries']
         subprocess.run(['swiftc','-parse-as-library','-whole-module-optimization','-Onone','-module-cache-path',
-                        '/private/tmp/zgtasa-core-swift-modules','-I',str(ROOT/'native-physics/include'),
+                        str(ROOT / 'local-only/swift-modules'),'-I',str(ROOT/'native-physics/include'),
                         *[str(ROOT/'ios/App'/f'{name}.swift') for name in names],str(work/'main.swift'),
                         '-L',str(ROOT/f'local-only/native-physics/macos-{platform.machine()}'),'-lzgtasa_native_physics',
                         '-framework','Security','-framework','CoreFoundation','-o',str(work/'verify')],check=True)

@@ -56,7 +56,7 @@ def main():
     authored(work)
     paths=[ROOT/'ios/App'/(n+'.swift')for n in NAMES]+[ROOT/'tests/resources/smoke_native_cj_assembly.swift',Path(__file__)]
     before={str(p):sha(p)for p in paths};(work/'source-owner-before.json').write_text(json.dumps(before,indent=2)+'\n')
-    command=['xcrun','swiftc','-Onone','-j','1','-parse-as-library','-module-cache-path','/private/tmp/zgtasa-core-swift-modules',*[str(p)for p in paths[:-1]],'-o',str(work/'verify')]
+    command=['xcrun','swiftc','-Onone','-j','1','-parse-as-library','-module-cache-path',str(ROOT / 'local-only/swift-modules'),*[str(p)for p in paths[:-1]],'-o',str(work/'verify')]
     build=subprocess.run(command,cwd=ROOT,capture_output=True,text=True,timeout=240);(work/'compile.log').write_text(build.stdout+build.stderr)
     if build.returncode:print(build.stdout+build.stderr);build.check_returncode()
     run=subprocess.run([str(work/'verify'),str(work)],cwd=ROOT,capture_output=True,text=True,timeout=90);(work/'runtime.log').write_text(run.stdout+run.stderr)

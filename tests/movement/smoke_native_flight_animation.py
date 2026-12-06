@@ -65,5 +65,5 @@ def main():
   subprocess.run(['node',str(work/'reference.js'),str(work/'reference.json')],cwd=ROOT,check=True)
   blend='struct NativeSkeletalBlend {enum Operation{case replace};var operation:Operation;var clip:String;var time:Double;var weight:Double}\n'
   (work/'verify.swift').write_text((ROOT/'ios/App/NativeFlightAnimation.swift').read_text()+blend+FOOT_SWIFT[:FOOT_SWIFT.index('let root=')]+SWIFT)
-  subprocess.run(['swift','-module-cache-path','/private/tmp/zgta-macos-swift-modules',str(work/'verify.swift'),str(work/'reference.json')],check=True)
+  subprocess.run(['swift','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(work/'verify.swift'),str(work/'reference.json')],check=True)
 if __name__=='__main__':main()

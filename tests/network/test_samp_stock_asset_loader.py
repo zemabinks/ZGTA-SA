@@ -221,7 +221,7 @@ try:
         sources=['NativeSAMPStockModels.swift','NativeRenderWareDFF.swift','NativeRenderWareTXD.swift',
                  'NativeRenderWareModel.swift','NativeRenderWareCollision.swift','NativeSAMPStockCollisionCatalog.swift','NativeStockAssetAccess.swift','NativeSAMPStockAssetLoader.swift']
         binary=OUT/'stock-asset-loader-tests'
-        command=['xcrun','swiftc','-Onone','-module-cache-path','/private/tmp/zgtasa-core-swift-modules',
+        command=['xcrun','swiftc','-Onone','-module-cache-path',str(ROOT / 'local-only/swift-modules'),
                  *[str(ROOT/'ios/App'/s) for s in sources],str(ROOT/'tests/stock_asset_loader/main.swift'),'-o',str(binary)]
         with (OUT/'build.log').open('w') as log:
             built=subprocess.Popen(command,stdout=log,stderr=subprocess.STDOUT,text=True,start_new_session=True)

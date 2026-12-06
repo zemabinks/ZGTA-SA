@@ -45,7 +45,8 @@ def run(command, volume, root=ROOT):
     require_external(volume, [root, Path.cwd(), cache, scratch])
     cache.mkdir(exist_ok=True)
     scratch.mkdir(parents=True, exist_ok=True)
-    environment = dict(os.environ, ZGTA_BUILD_VOLUME=str(volume))
+    environment = dict(os.environ, ZGTA_BUILD_VOLUME=str(volume),
+                       ZGTA_EXTERNAL_DEVELOPMENT_ACTIVE='1')
     for variable, name in CACHES.items():
         folder = cache / name
         require_external(volume, [folder])

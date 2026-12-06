@@ -104,6 +104,6 @@ def main():
         source=ROOT/'ios/App/NativeVehicleDamage.swift'
         if not source.exists():source=ROOT/'local-only/research/NativeVehicleDamage.swift'
         (folder/'main.swift').write_text(source.read_text()+'\n'+SWIFT)
-        subprocess.run(['swiftc','-O','-module-cache-path','/private/tmp/zgtasa-damage-module-cache',str(folder/'main.swift'),'-o',str(folder/'check')],check=True)
+        subprocess.run(['swiftc','-O','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(folder/'main.swift'),'-o',str(folder/'check')],check=True)
         subprocess.run([str(folder/'check'),str(folder/'fixture.json')],check=True)
 if __name__=='__main__':main()

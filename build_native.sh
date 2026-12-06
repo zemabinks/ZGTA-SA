@@ -2,6 +2,13 @@
 # Gameplay builds are optimized; --debug retains Xcode's unoptimized mode.
 set -euo pipefail
 project_dir="${0:A:h}"
+# A selected external volume also applies when this script is launched directly.
+# Re-enter once through the common launcher before running compilers or bridges.
+if [[ "${ZGTA_EXTERNAL_DEVELOPMENT_ACTIVE:-}" != 1 &&
+      ( -n "${ZGTA_BUILD_VOLUME:-}" || -f "$project_dir/local-only/build-volume" ) ]]; then
+  cd "$project_dir"
+  exec /usr/bin/python3 "$project_dir/tools/development/run_external.py" -- /bin/zsh "$0" "$@"
+fi
 configuration=Release
 target=simulator
 derived_data="$project_dir/local-only/native-build"

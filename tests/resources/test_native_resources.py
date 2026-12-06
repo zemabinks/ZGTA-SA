@@ -125,7 +125,7 @@ def test_animation_selection(snapshot,work,check,report):
     mesh.write_bytes(synthetic_animation_mesh())
     native_config=work/'animation-readers.json';save(native_config,{'cases':native_cases,'output':str(work/'animation-readers-report.json')})
     executable=work/'verify-animation-readers'
-    command=['swiftc','-swift-version','5','-parse-as-library','-Onone','-module-cache-path','/private/tmp/zgtasa-core-swift-modules']+[str(snapshot/'ios/App'/n) for n in ANIMATION_SWIFT]+[str(snapshot/'tests/resources/test_native_resources_animation.swift'),'-o',str(executable)]
+    command=['swiftc','-swift-version','5','-parse-as-library','-Onone','-module-cache-path',str(ROOT / 'local-only/swift-modules')]+[str(snapshot/'ios/App'/n) for n in ANIMATION_SWIFT]+[str(snapshot/'tests/resources/test_native_resources_animation.swift'),'-o',str(executable)]
     code,text=run(command,work,work/'animation-readers-compile.log',180)
     check(code==0,'actual native animation readers compile for independent selection oracle',text[-2000:] if code else None)
     if code==0:
@@ -184,7 +184,7 @@ def main():
         while not ready.exists() and time.time()<limit and helper.poll() is None:time.sleep(.025)
         if not ready.exists():raise RuntimeError('Resource helper not ready')
         hosts=json.loads(ready.read_text());swift_config={'work':str(work/'store'),'a':hosts['a'],'b':hosts['b'],'packageA':str(packages['A']),'packageB':str(packages['B']),'packageMalformed':str(malformed_package),'output':str(work/'swift-suite.json')};(work/'store').mkdir();config=work/'swift-config.json';save(config,swift_config)
-        executable=work/'verify-resources';command=['swiftc','-swift-version','5','-parse-as-library','-Onone','-module-cache-path','/private/tmp/zgtasa-core-swift-modules']+[str(snapshot/'ios/App'/n) for n in SWIFT]+[str(snapshot/'tests/resources/test_native_resources.swift'),'-o',str(executable)]
+        executable=work/'verify-resources';command=['swiftc','-swift-version','5','-parse-as-library','-Onone','-module-cache-path',str(ROOT / 'local-only/swift-modules')]+[str(snapshot/'ios/App'/n) for n in SWIFT]+[str(snapshot/'tests/resources/test_native_resources.swift'),'-o',str(executable)]
         code,text=run(command,work,work/'swift-compile.log',180);check(code==0,'actual immutable Swift resource sources compile',text[-2000:] if code else None)
         if code==0:
             code,text=run([str(executable),str(config),'suite'],work,work/'swift-suite.log',180);check(code==0,'actual Swift resource persistence/network suite',text[-2000:] if code else None)

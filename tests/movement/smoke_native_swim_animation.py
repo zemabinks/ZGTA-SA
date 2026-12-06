@@ -52,5 +52,5 @@ def main():
   blend='struct NativeSkeletalBlend {enum Operation{case replace};var operation:Operation;var clip:String;var time:Double;var weight:Double}\n'
   helper=FOOT_SWIFT[:FOOT_SWIFT.index('let root=')]
   (work/'verify.swift').write_text(source.read_text()+blend+helper+SWIFT)
-  subprocess.run(['swift','-module-cache-path','/private/tmp/zgta-macos-swift-modules',str(work/'verify.swift'),str(work/'reference.json')],check=True)
+  subprocess.run(['swift','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(work/'verify.swift'),str(work/'reference.json')],check=True)
 if __name__=='__main__':main()

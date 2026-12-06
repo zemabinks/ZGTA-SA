@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Exercise mount refusal, child cache routing and temporary-file cleanup."""
 import importlib.util
+import ast
 import os
 from pathlib import Path
 import sys
@@ -49,6 +50,7 @@ def main():
         # tempfile and inherited cache destinations, exit status, and cleanup.
         child = """import os,tempfile,pathlib
 volume=pathlib.Path(os.environ['ZGTA_BUILD_VOLUME'])
+assert os.environ['ZGTA_EXTERNAL_DEVELOPMENT_ACTIVE']=='1'
 for key in %r:
     assert pathlib.Path(os.environ[key]).is_relative_to(volume),key
 assert pathlib.Path(tempfile.gettempdir()).is_relative_to(volume)
@@ -60,6 +62,23 @@ raise SystemExit(7)
             assert runner.run([sys.executable, '-c', child], fake, root) == 7
         assert not list((root / 'local-only/process-tmp').iterdir())
         assert all((fake / '.zgtasa-development-cache' / value).is_dir() for value in runner.CACHES.values())
+        # These used to bypass TMPDIR with persistent boot-disk compiler caches
+        # and two debug output trees. Inspect arguments, not comments or fixtures.
+        legacy_prefix = '/private' + '/tmp/'
+        for path in (ROOT / 'tests').rglob('*.py'):
+            for value in ast.walk(ast.parse(path.read_text())):
+                if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                    assert not value.value.startswith(legacy_prefix), (path, value.value)
+    # A direct build invocation must refuse a missing configured drive before
+    # doing even dependency checks. This exercises the actual shell entry point.
+    if sys.platform == 'darwin':
+        import subprocess
+        environment = dict(os.environ, ZGTA_BUILD_VOLUME=str(output / 'absent-volume'))
+        environment.pop('ZGTA_EXTERNAL_DEVELOPMENT_ACTIVE', None)
+        failed = subprocess.run(['/bin/zsh', str(ROOT / 'build_native.sh'), '--help'],
+                                env=environment, capture_output=True, text=True, timeout=60)
+        assert failed.returncode != 0 and 'not mounted' in failed.stderr, failed
+        assert not (output / 'absent-volume').exists()
     print('PASS external development: invalid mounts and symlink escapes refused; real child caches/temp on configured volume; temporary files removed; exit code preserved')
 
 

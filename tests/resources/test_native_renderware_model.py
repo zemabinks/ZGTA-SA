@@ -22,7 +22,7 @@ import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--module-cache', type=pathlib.Path, default=pathlib.Path('/private/tmp/zgtasa-core-swift-modules'))
+parser.add_argument('--module-cache', type=pathlib.Path, default=pathlib.Path(str(ROOT / 'local-only/swift-modules')))
 parser.add_argument('--owner-corpus', type=pathlib.Path, help='read-only DFF/TXD folder for static-resource smoke test')
 parser.add_argument('--cpu-only', action='store_true', help='skip Metal device creation and all GPU calls')
 parser.add_argument('--metal-source', type=pathlib.Path, help='explicit alternate shader for a labelled historical negative; current Swift model stays unchanged')

@@ -65,6 +65,6 @@ def main():
  subprocess.run(['node',str(work/'reference.js'),str(work/'order.json'),str(work/'reference.json')],cwd=ROOT,check=True)
  names=['NativeActorAnimation','NativeGunAnimation','NativeSwimAnimation','NativeFlightAnimation','NativeFootAnimation','NativeRiderAnimation','NativeBoardingAnimation']
  (work/'verify.swift').write_text((ROOT/'ios/App/NativeSkeletalActor.swift').read_text()+'\n'.join((ROOT/'ios/App'/(name+'.swift')).read_text()for name in names)+(ROOT/'ios/App/NativeRiderPlayback.swift').read_text()+FOOT_SWIFT[:FOOT_SWIFT.index('let root=')]+SWIFT)
- subprocess.run(['swiftc','-Onone','-whole-module-optimization','-module-cache-path','/private/tmp/zgta-macos-swift-modules',str(work/'verify.swift'),'-o',str(work/'verify')],check=True)
+ subprocess.run(['swiftc','-Onone','-whole-module-optimization','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(work/'verify.swift'),'-o',str(work/'verify')],check=True)
  subprocess.run([str(work/'verify'),str(ROOT),str(work/'reference.json')],check=True)
 if __name__=='__main__':main()

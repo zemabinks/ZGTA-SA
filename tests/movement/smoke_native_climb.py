@@ -22,7 +22,7 @@ def main():
  durations={name:clips[clip][0] for name,clip in [('jump','climb_jump'),('pull','climb_pull'),('stand','climb_stand'),('vault','climb_jump_b')]}
  (evidence/'durations.json').write_text(json.dumps(durations))
  subprocess.run(['node',str(ROOT/'tests/movement/smoke_native_climb_reference.js'),str(evidence/'durations.json'),str(evidence/'reference.json')],cwd=ROOT,check=True)
- common=['swiftc','-whole-module-optimization','-Onone','-module-cache-path','/private/tmp/zgtasa-core-swift-modules']
+ common=['swiftc','-whole-module-optimization','-Onone','-module-cache-path',str(ROOT / 'local-only/swift-modules')]
  with tempfile.TemporaryDirectory(prefix='zgtasa-climb-') as temporary:
   executable=Path(temporary)/'controller'
   subprocess.run([*common,str(ROOT/'ios/App/NativeClimbController.swift'),str(ROOT/'tests/movement/smoke_native_climb.swift'),'-o',str(executable)],check=True)

@@ -24,7 +24,7 @@ def main():
       "let footLocomotion=NativeFootLocomotion(), personalFlight=NativePersonalFlightController()\n"+
       extract(renderer,'func setLegacyPlayerFacing(')+"\n}\n")
   subprocess.run(['swiftc','-whole-module-optimization','-Onone','-j','1','-num-threads','1','-module-cache-path',
-                  '/private/tmp/zgtasa-core-swift-modules',str(carrier),*[str(ROOT/p) for p in sources],
+                  str(ROOT / 'local-only/swift-modules'),str(carrier),*[str(ROOT/p) for p in sources],
                   '-o',str(work/'verify')],check=True)
   subprocess.run([str(work/'verify'),str(ROOT)],check=True)
  path=ROOT/'local-only/research/heading-transitions.json'

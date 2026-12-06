@@ -57,7 +57,7 @@ def main():
             with (work / 'main.swift').open('a') as file:
                 file.write('\nextension NativeCharacterController { var currentVelocity:SIMD3<Double> { stepVelocity }; var movementAvailable:Bool { true } }\n')
         subprocess.run(['swiftc', '-parse-as-library', '-whole-module-optimization', '-Onone', '-num-threads', '1', '-module-cache-path',
-                        '/private/tmp/zgtasa-core-swift-modules', '-I', str(ROOT / 'native-physics/include'),
+                        str(ROOT / 'local-only/swift-modules'), '-I', str(ROOT / 'native-physics/include'),
                         *map(str, sources), str(work / 'main.swift'), '-L',
                         str(ROOT / f'local-only/native-physics/macos-{platform.machine()}'),
                         '-lzgtasa_native_physics', '-framework', 'Security', '-framework', 'CoreFoundation',

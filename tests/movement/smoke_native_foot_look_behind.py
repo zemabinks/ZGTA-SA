@@ -66,6 +66,6 @@ def main():
   subprocess.run(['node',str(work/'reference.js'),str(main),str(vehicle),str(metadata),str(out/'reference.json')],check=True)
   sources=[ROOT/'ios/App/ServerAddress.swift',ROOT/'ios/App/NativeGameCamera.swift',ROOT/'tests/movement/smoke_native_foot_look_behind.swift']
   (work/'main.swift').write_text('\n'.join(p.read_text() for p in sources))
-  subprocess.run(['swift','-module-cache-path','/private/tmp/zgta-macos-swift-modules',str(work/'main.swift'),str(metadata),str(out/'reference.json'),str(out/'report.json')],check=True)
+  subprocess.run(['swift','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(work/'main.swift'),str(metadata),str(out/'reference.json'),str(out/'report.json')],check=True)
   (out/'source-hashes.json').write_text(json.dumps({str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in [main]+sources},indent=2)+'\n')
 if __name__=='__main__':main()

@@ -29,6 +29,14 @@ python3 tests/core/smoke_core_148.py
 
 Some tests require Xcode, native dependencies or owner-provided local resources; inspect each runner's requirements. Passing authored fixtures does not establish retail accuracy, rendered gameplay or physical-device acceptance. Runtime receipts stay in ignored local storage.
 
+For external development storage, set `local-only/build-volume` to the mounted
+volume and run commands through `python3 tools/development/run_external.py -- COMMAND`.
+It refuses a missing or internal volume and routes temporary files and common
+package/compiler caches externally. `build_native.sh` uses this launcher
+automatically when a volume is configured. Legacy Swift runners share
+`local-only/swift-modules` instead of hardcoding a boot-disk temporary path.
+This does not relocate macOS service data or existing Simulator installations.
+
 `python3 tests/rendering/smoke_native_simple_shadows.py --projection-only` checks
 clipped ground projection, weather strength, optional Metal output and depth
 ownership without a native physics archive. Omit `--projection-only` to include

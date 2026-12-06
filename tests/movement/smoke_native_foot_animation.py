@@ -141,6 +141,6 @@ def main():
         subprocess.run(['node', str(work / 'reference.js'), str(work / 'order.json'), str(work / 'reference.json')], cwd=ROOT, check=True)
         swift = '\n'.join((ROOT / 'ios/App' / (name + '.swift')).read_text() for name in ['NativeActorAnimation','NativeSkeletalActor','NativeGunAnimation','NativeSwimAnimation','NativeFlightAnimation','NativeFootAnimation','NativeRiderAnimation']) + SWIFT
         (work / 'verify.swift').write_text(swift)
-        subprocess.run(['swift','-module-cache-path','/private/tmp/zgta-macos-swift-modules',str(work / 'verify.swift'),str(ROOT),str(work / 'reference.json')],cwd=ROOT,check=True)
+        subprocess.run(['swift','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(work / 'verify.swift'),str(ROOT),str(work / 'reference.json')],cwd=ROOT,check=True)
 
 if __name__ == '__main__': main()

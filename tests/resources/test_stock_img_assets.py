@@ -109,7 +109,7 @@ with tempfile.TemporaryDirectory(dir=OUT,prefix='generated-') as temporary:
     configpath=work/'config.json';img.write_json(configpath,config)
     generated_manifest=work/'stock-models.json';img.write_json(generated_manifest,stock)
     binary=OUT/'stock-img-manifest-tests'
-    build=subprocess.run(['xcrun','swiftc','-Onone','-parse-as-library','-module-cache-path','/private/tmp/zgtasa-core-swift-modules',
+    build=subprocess.run(['xcrun','swiftc','-Onone','-parse-as-library','-module-cache-path',str(ROOT / 'local-only/swift-modules'),
                           str(ROOT/'ios/App/NativeSAMPStockModels.swift'),str(ROOT/'tests/stock_img/manifest.swift'),'-o',str(binary)],capture_output=True,text=True,timeout=90)
     (OUT/'swift-build.log').write_text(build.stdout+build.stderr)
     if build.returncode:raise RuntimeError(build.stdout+build.stderr)

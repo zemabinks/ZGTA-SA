@@ -32,7 +32,7 @@ def main():
     sink=metadata();harness=(ROOT/'tests/resources/test_native_resource_loaders.swift').read_bytes()
     for name,data in before.items():(snapshot/name).write_bytes(data)
     combined=snapshot/'LoaderRegression.swift';combined.write_text(harness.decode()+'\n'+sink)
-    args=['xcrun','swiftc','-swift-version','5','-parse-as-library','-whole-module-optimization','-Onone','-module-cache-path','/private/tmp/zgtasa-core-swift-modules']
+    args=['xcrun','swiftc','-swift-version','5','-parse-as-library','-whole-module-optimization','-Onone','-module-cache-path',str(ROOT / 'local-only/swift-modules')]
     args += [str(snapshot/name)for name in SOURCES]+[str(combined),'-o',str(out/'loader-tests')]
     with(out/'compile.log').open('w')as log:compile_run=subprocess.run(args,stdout=log,stderr=subprocess.STDOUT,timeout=300)
     if compile_run.returncode:

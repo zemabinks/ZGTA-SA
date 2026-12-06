@@ -44,7 +44,7 @@ try:
     binary=out/'session-tests'
     files=['NativeSAMPArtwork.swift','NativeSAMPArtworkSession.swift','NativeRenderWareDFF.swift','NativeRenderWareTXD.swift','NativeRenderWareModel.swift']
     if not args.skip_build:
-        build=subprocess.run(['xcrun','swiftc','-O','-module-cache-path','/private/tmp/zgtasa-core-swift-modules',*[str(ROOT/'ios/App'/p) for p in files],str(ROOT/'tests/artwork_session/main.swift'),'-o',str(binary)],capture_output=True,text=True)
+        build=subprocess.run(['xcrun','swiftc','-O','-module-cache-path',str(ROOT / 'local-only/swift-modules'),*[str(ROOT/'ios/App'/p) for p in files],str(ROOT/'tests/artwork_session/main.swift'),'-o',str(binary)],capture_output=True,text=True)
         (out/'build.log').write_text(build.stdout+build.stderr)
         if build.returncode:raise SystemExit(f'Compile exit {build.returncode}\n'+build.stdout+build.stderr)
     result=subprocess.run([str(binary),str(out),f'http://127.0.0.1:{server.server_port}'],capture_output=True,text=True,timeout=80)
