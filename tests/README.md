@@ -44,6 +44,14 @@ the source-stamped Rapier COL owner. Local acceptance can require Metal and use
 `--owned-models` for an original `models` directory and `--owned-timecycle` for
 the original timecycle table. It reuses existing resources; no ISO import is needed.
 
+`python3 tests/rendering/smoke_native_animated_shadows.py --owned-game /path/to/installed/SA`
+uses original VER2 pedestrian members and ANP3 tracks with the actual skeletal
+and Metal shadow renderers. It requires the host installer bridge and a Metal
+device, reads only selected original resources, and keeps captures and hashes
+under `local-only`. It checks posed silhouettes, world alignment, elapsed-time
+fade and the real ground blend/depth pass. This does not establish exact retail
+shadow bounds, receiver mapping, or normal iOS gameplay; those are separate gates.
+
 [Developer documentation](../docs/DEVELOPMENT.md)
 
 Core 143: add `--require-gpu` locally to require actual offscreen world/pedestrian Metal sampling. The default source chain includes bounded native texture-plan checks and records GPU availability separately. Original game assets are not required for these authored fixtures.

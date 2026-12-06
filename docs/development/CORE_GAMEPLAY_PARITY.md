@@ -1,5 +1,31 @@
 ## Standalone acceptance and retail comparison
 
+### Posed-character shadows: partial parity
+
+Build544 adds a bounded shadow mask from the local pedestrian's actual indexed
+skin buffer and animation palette. It renders at128 pixels, filters to64 pixels,
+and projects the result onto existing world collision surfaces with inverse-color
+blending and no depth writes. Pose construction now retains its exact outer
+model frame; the shadow does not reconstruct that frame from root quaternions.
+The fade uses elapsed time and resets when its owner stops casting.
+
+The owner-local Metal test decoded original `male01` DFF/TXD and pedestrian ANP3
+tracks and passed41 checks, including changing walk silhouettes, translated
+alignment,15–120Hz fade, alpha preservation and depth occlusion. Existing simple
+shadows passed223 checks and the main-frame/draw-plan regressions passed.
+On iPhone12Pro, the normal0.3.7 form joined the owned open.mp room and touch
+locomotion displayed the original running clip with the animated mask enabled.
+The update and both successful phone cases preserved existing resources, saves
+and preferences. This is not a sustained performance or matched retail test.
+
+Only the local supported foot pose currently uses this mask; other actors keep
+their existing simple shadow. DFF morph bounds or fitted composite bounds select
+the light volume. Exact PC allocation bounds and receiver UV projection,
+additional pose/actor owners, water and direct retail visual comparison remain
+open. The community shadow allocator/receiver functions are unreversed; REA
+could not identify the allocator at its reference address in the supplied PC
+executable. No protection mechanism or original executable was modified.
+
 ### Landing at vehicle edges
 
 When a jump ends on the rounded edge of a vehicle, the character controller's

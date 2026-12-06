@@ -312,6 +312,7 @@ final class NativeSkeletalActor {
         fileprivate var figurePosition=SIMD3<Double>.zero
         fileprivate var rawTurns:[SIMD4<Double>]?
         fileprivate var rawPlaces:[SIMD3<Double>]?
+        fileprivate var sourceModelFrame: simd_float4x4? = nil
     }
     private struct Frame {
         let parent: Int
@@ -480,11 +481,20 @@ final class NativeSkeletalActor {
         let hand = byBone[26].map { native[$0] } ?? matrix_identity_float4x4
         let pelvis = native[byBone[1]!]
         return Pose(palette: palette, hand: hand, pelvis: pelvis, localTurns: turns,
-                    localPlaces: places, nativeGlobals: native, rootTurn: rootTurn, rootHeight: rootHeight)
+                    localPlaces: places, nativeGlobals: native, rootTurn: rootTurn, rootHeight: rootHeight,
+                    sourceModelFrame: nativeBasis)
     }
 
     func transform(bone: Int, in pose: Pose) -> simd_float4x4? {
         byBone[bone].map { pose.nativeGlobals[$0] }
+    }
+
+    /// Exact outer frame that produced the visible palette. Recovering it from
+    /// root quaternions would lose original non-unit animation matrix behavior.
+    func sourceFrame(in pose: Pose) -> simd_float4x4? {
+        guard let result = pose.sourceModelFrame else { return nil }
+        guard (0..<4).allSatisfy({ c in (0..<4).allSatisfy { result[c][$0].isFinite } }) else { return nil }
+        return result
     }
 
     /// Direct public-browser pose path. The original root track is a local
@@ -652,7 +662,8 @@ final class NativeSkeletalActor {
         let native = globals().map { lift * $0 }, palette = bones.map { native[$0.frame] * $0.inverseBind }
         return Pose(palette: palette, hand: byBone[24].map { native[$0] } ?? matrix_identity_float4x4,
                     pelvis: native[byBone[1]!], localTurns: turns, localPlaces: places, nativeGlobals: native,
-                    rootTurn: simd_quatf(angle: 0, axis: SIMD3<Float>(0, 0, 1)), rootHeight: 0)
+                    rootTurn: simd_quatf(angle: 0, axis: SIMD3<Float>(0, 0, 1)), rootHeight: 0,
+                    sourceModelFrame: lift)
     }
 
     func bind(pose: Pose, encoder: MTLRenderCommandEncoder) {

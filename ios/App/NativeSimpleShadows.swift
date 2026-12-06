@@ -39,6 +39,16 @@ enum NativeSimpleShadows {
                      front: -axis*(length+1)*0.5, side: SIMD2(-axis.y,axis.x)*0.5,
                      depth: 4, texture: "shad_ped", strength: opacity)
     }
+    static func animatedPedestrian(at root: SIMD3<Float>, sun: SIMD3<Float>, camera: SIMD3<Float>, strength: Float) -> Footprint? {
+        guard let simple = pedestrian(at: root,sun: sun,camera: camera,strength: strength) else { return nil }
+        let plane = SIMD2(sun.x,sun.y), length = simd_length(plane)
+        let direction = length > 0.00001 ? plane/length : SIMD2<Float>(0,-1)
+        // The original real-time camera uses horizontal light orientation.
+        // Its projection reverses the simple texture's front/side basis.
+        return .init(center: root-SIMD3(direction.x,direction.y,0)*1.25,
+                     front: direction*1.5,side: SIMD2(direction.y,-direction.x)*0.75,
+                     depth: 4,texture: "native_rt_ped_own",strength: simple.strength)
+    }
     /// Bounds and basis come from this exact drawn original vehicle occurrence.
     static func vehicle(model: Int, minimum: SIMD3<Float>, maximum: SIMD3<Float>, transform: simd_float4x4,
                         camera: SIMD3<Float>, strength: Float, own: Bool = false, bikeLean: Float = 0) -> Footprint? {

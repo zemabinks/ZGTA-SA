@@ -630,8 +630,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var particleEffects:NativeParticleEffects?
     private var particleRenderer:NativeParticleRenderer?
     private var simpleShadowRenderer: NativeSimpleShadowRenderer?
+    private var animatedShadowRenderer: NativeAnimatedShadowRenderer?
     private var simpleShadowCasters: [NativeSimpleShadows.Footprint] = []
     private(set) var installedGroundShadowTriangles = 0
+    private(set) var installedAnimatedShadowEncoded = false
     private var particleLoading=false
     private var particleAssetEpoch: UInt64 = 0
     private var particleDrawDelta:Double=0
@@ -2804,7 +2806,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         installedWalkAvatar = nil
         particleAssetEpoch &+= 1
         particleLoading = false; particleEffects = nil; particleRenderer = nil
-        simpleShadowRenderer = nil; simpleShadowCasters.removeAll(); installedGroundShadowTriangles = 0
+        simpleShadowRenderer = nil; animatedShadowRenderer = nil
+        simpleShadowCasters.removeAll(); installedGroundShadowTriangles = 0; installedAnimatedShadowEncoded = false
         installedSection = nil
         weaponMuzzleCatalog = nil
         installedWeaponAnimations.removeAll()
@@ -10196,6 +10199,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private func drawActors(encoder: MTLRenderCommandEncoder, matrix: simd_float4x4,
                             environment: NativeRenderWareModel.Environment, headlights: [InstalledHeadlight], eye: SIMD3<Float>) {
         simpleShadowCasters.removeAll(keepingCapacity: true)
+        installedAnimatedShadowEncoded = false
+        defer { if !installedAnimatedShadowEncoded { animatedShadowRenderer?.reset() } }
         installedSeatedDriverEncoded = false
         installedSeatedPassengerEncoded = false
         installedRemoteAvatarsEncoded = 0
@@ -11201,9 +11206,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                queued.remoteSeat == nil, queued.trafficOccupant == nil, queued.offlineDriverVehicleID == nil,
                let pose, let actor = customPed?.actor ?? skeletalActors[name], let root = actor.transform(bone: 0, in: pose) {
                 let world = transform*root.columns.3
-                if let shadow = NativeSimpleShadows.pedestrian(at: SIMD3(world.x,world.y,world.z),
-                    sun: atmosphereSnapshot?.sunDirection ?? SIMD3(0,-1,0), camera: eye,
-                    strength: conditions?.shadowStrength ?? 0) { simpleShadowCasters.append(shadow) }
+                if let shadow = pedestrianGroundShadow(uploaded: customPed, actor: actor, pose: pose,
+                    transform: transform, root: SIMD3(world.x,world.y,world.z), own: queued.ownFoot,
+                    eye: eye, delta: riderDelta) { simpleShadowCasters.append(shadow) }
             }
             if actorDrawSubmitted,queued?.actorFire==true,
                let origin=NativeOriginalWorldEffects.actorFireOrigin(atFeet:position,lowered:queued?.actorFireLowered==true) {
@@ -11309,10 +11314,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         particleAssetEpoch &+= 1
         particleLoading = false; particleEffects = nil; particleRenderer = nil
         simpleShadowRenderer = nil
-        guard let assets else { return }
+        animatedShadowRenderer = nil
         if let library = device.makeDefaultLibrary() {
-            simpleShadowRenderer = NativeSimpleShadowRenderer(device: device, library: library, sources: assets.shadowTextures)
+            simpleShadowRenderer = NativeSimpleShadowRenderer(device: device, library: library, sources: assets?.shadowTextures ?? [:])
+            animatedShadowRenderer = NativeAnimatedShadowRenderer(device: device, queue: queue, library: library)
         }
+        guard let assets else { return }
         do {
             let metadata = try assets.textures.encodedMetadata()
             guard let library = device.makeDefaultLibrary(),
@@ -11325,6 +11332,22 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
             particleRenderer = renderer; particleEffects = effects
         } catch { onStatus?("Original particle installation failed: " + error.localizedDescription) }
+    }
+
+    private func pedestrianGroundShadow(uploaded: NativeRenderWarePedModel.Uploaded?, actor: NativeSkeletalActor,
+        pose: NativeSkeletalActor.Pose, transform: simd_float4x4, root: SIMD3<Float>, own: Bool,
+        eye: SIMD3<Float>, delta: Double) -> NativeSimpleShadows.Footprint? {
+        let sun = atmosphereSnapshot?.sunDirection ?? SIMD3(0,-1,0), strength = conditions?.shadowStrength ?? 0
+        if own, let uploaded, let frame = actor.sourceFrame(in: pose), let mask = animatedShadowRenderer,
+           let output = mask.encode(.init(identity: ObjectIdentifier(actor),skin: actor.skinVertices,
+            indices: uploaded.resources.geometries[0].indices,indexCount: uploaded.plan.model.geometries[0].indices.count,
+            palette: pose.palette,world: transform,sourceFrame: frame,sphere: uploaded.shadowSphere,
+            root: root,sun: sun,camera: eye,strength: strength),delta: delta),
+           simpleShadowRenderer?.installAnimated(output.texture) == true {
+            installedAnimatedShadowEncoded = mask.submittedIndices > 0
+            return output.footprint
+        }
+        return NativeSimpleShadows.pedestrian(at: root,sun: sun,camera: eye,strength: strength)
     }
 
     private func drawGroundShadows(eye: SIMD3<Float>, matrix: simd_float4x4, encoder: MTLRenderCommandEncoder) {

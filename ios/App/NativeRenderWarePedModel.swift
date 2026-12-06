@@ -22,6 +22,7 @@ enum NativeRenderWarePedModel {
         let skeleton: NativeRenderWareSkeleton.Plan
         /// Uses exactly skeleton.vertices order, with indices grouped by material.
         let model: NativeRenderWareModel.Plan
+        var shadowSphere: SIMD4<Float>? = nil
     }
 
     typealias Environment = NativeRenderWareModel.Environment
@@ -74,7 +75,7 @@ enum NativeRenderWarePedModel {
             frameName: dff.frames[dff.atomics[0].frame].name, frameTransform: identity)
         let model = NativeRenderWareModel.Plan(geometries: [mesh], textures: base.textures, instances: [instance],
             draws: base.draws, diagnostics: base.diagnostics, meshByteCount: bytes, textureByteCount: base.textureByteCount)
-        return Plan(skeleton: skeleton, model: model)
+        return Plan(skeleton: skeleton, model: model, shadowSphere: source.morphTargets.first?.boundingSphere)
     }
 
     struct Pipelines {
@@ -108,6 +109,7 @@ enum NativeRenderWarePedModel {
         let plan: Plan
         let actor: NativeSkeletalActor
         let resources: NativeRenderWareModel.Uploaded
+        let shadowSphere: SIMD4<Float>
         init(plan: Plan, device: MTLDevice, allowAccessory: Bool = false,
              validateActor: ((NativeSkeletalActor) throws -> Void)? = nil) throws {
             guard let actor = NativeSkeletalActor(data: plan.skeleton.encodedSKN1(),
@@ -117,6 +119,22 @@ enum NativeRenderWarePedModel {
             // Reject a foreign rig before allocating the material mesh/images.
             try validateActor?(actor)
             self.plan = plan; self.actor = actor
+            if let sphere = plan.shadowSphere, sphere.w > 0,
+               (0..<4).allSatisfy({ sphere[$0].isFinite }) {
+                shadowSphere = sphere
+            } else {
+                // Composite rigs have no single original morph sphere. Bound
+                // their actual source vertices, rather than a generic capsule.
+                guard let geometry = plan.model.geometries.first, !geometry.vertices.isEmpty else {
+                    throw Failure.incompatible("empty shadow mesh")
+                }
+                let vertices = geometry.vertices
+                var low = SIMD3<Float>(repeating: .greatestFiniteMagnitude), high = -low
+                for vertex in vertices { low = simd_min(low,vertex.position); high = simd_max(high,vertex.position) }
+                let center = (low+high)*0.5
+                let radius = vertices.reduce(Float(0)) { max($0,simd_distance($1.position,center)) }
+                shadowSphere = SIMD4(center,radius)
+            }
             resources = try NativeRenderWareModel.Uploaded(plan: plan.model, device: device)
         }
 

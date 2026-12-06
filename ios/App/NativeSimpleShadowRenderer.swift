@@ -8,6 +8,7 @@ import simd
 final class NativeSimpleShadowRenderer {
     private let device: MTLDevice
     private let pipeline: MTLRenderPipelineState
+    private let inversePipeline: MTLRenderPipelineState
     private let depth: MTLDepthStencilState
     private let sampler: MTLSamplerState
     private var textures: [String: MTLTexture] = [:]
@@ -26,9 +27,13 @@ final class NativeSimpleShadowRenderer {
         let d = MTLDepthStencilDescriptor(); d.depthCompareFunction = .lessEqual; d.isDepthWriteEnabled = false
         let s = MTLSamplerDescriptor(); s.sAddressMode = .clampToEdge; s.tAddressMode = .clampToEdge
         s.minFilter = .linear; s.magFilter = .linear; s.mipFilter = .notMipmapped
-        guard let pipeline = try? device.makeRenderPipelineState(descriptor: p),
+        guard let pipeline = try? device.makeRenderPipelineState(descriptor: p) else { return nil }
+        p.fragmentFunction = library.makeFunction(name: "nativeAnimatedGroundShadowFragment")
+        color.sourceRGBBlendFactor = .zero; color.destinationRGBBlendFactor = .oneMinusSourceColor
+        color.sourceAlphaBlendFactor = .zero; color.destinationAlphaBlendFactor = .one
+        guard let inversePipeline = try? device.makeRenderPipelineState(descriptor: p),
               let depth = device.makeDepthStencilState(descriptor: d), let sampler = device.makeSamplerState(descriptor: s) else { return nil }
-        self.device = device; self.pipeline = pipeline; self.depth = depth; self.sampler = sampler
+        self.device = device; self.pipeline = pipeline; self.inversePipeline = inversePipeline; self.depth = depth; self.sampler = sampler
         for (name, source) in sources {
             guard ["shad_ped","shad_car","shad_bike","shad_heli","shad_rcbaron"].contains(name),
                   let mip = source.mipLevels.first, (1...512).contains(mip.width), (1...512).contains(mip.height),
@@ -43,7 +48,13 @@ final class NativeSimpleShadowRenderer {
             }
             textures[name] = texture
         }
-        guard !textures.isEmpty else { return nil }
+    }
+    func installAnimated(_ texture: MTLTexture) -> Bool {
+        guard texture.width == 64, texture.height == 64, texture.textureType == .type2D,
+              texture.pixelFormat == .r8Unorm, texture.device.registryID == device.registryID,
+              texture.usage.contains(.shaderRead) else { return false }
+        textures["native_rt_ped_own"] = texture
+        return true
     }
     func encode(_ batches: [String:[NativeSimpleShadows.Vertex]], matrix: simd_float4x4, encoder: MTLRenderCommandEncoder) {
         triangles = 0
@@ -58,6 +69,7 @@ final class NativeSimpleShadowRenderer {
                   vertices.count%3 == 0, vertices.count <= remaining,
                   let buffer = device.makeBuffer(bytes: vertices,length: vertices.count*MemoryLayout<NativeSimpleShadows.Vertex>.stride,options: .storageModeShared) else { continue }
             encoder.setVertexBuffer(buffer,offset: 0,index: 0); encoder.setFragmentTexture(texture,index: 0)
+            encoder.setRenderPipelineState(name == "native_rt_ped_own" ? inversePipeline : pipeline)
             encoder.drawPrimitives(type: .triangle,vertexStart: 0,vertexCount: vertices.count)
             triangles += vertices.count/3; remaining -= vertices.count
         }
