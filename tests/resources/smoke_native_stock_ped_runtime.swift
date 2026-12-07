@@ -84,10 +84,26 @@ private final class CountedResource {let id:Int32;init(_ id:Int32){self.id=id}}
     require(reentrant.count==1 && reentrant.residentBytes==10 && reentrant.ready(102,at:now)?.sourceIdentity=="source-D","Retirement reentry crossed the replacement lifetime")
     reentrant.reset();owner.reset()
 
+    let unknown=try NativeStockPedAllocation.standalone(.init(size:0,align:0),minimum:1024)
+    require(unknown>=1024 && unknown<=256*1024*1024,"Unavailable heap estimate discarded the known resource cost")
+    for (size,minimum) in [(0,0),(-1,1024),(1,1024),(Int.max,1024),(0,Int.max)] {
+        do {_=try NativeStockPedAllocation.standalone(.init(size:size,align:256),minimum:minimum);throw TestFailure.unexpected}
+        catch NativeStockPedAllocation.Failure.budget {checks+=1}
+    }
     var levels=0
-    if let device=MTLCreateSystemDefaultDevice() {
+    let devices=MTLCopyAllDevices()
+    require(!devices.isEmpty || !CommandLine.arguments.contains("--require-gpu"),"Required actual Metal device unavailable")
+    for device in devices {
+        print("METAL",device.name,"appleFamily",device.supportsFamily(.apple1))
         let cpu3=try NativeStockPedLoader(fileLoader:files,sourceIdentity:{source})
-        let gpu=try NativeStockPedRuntime(loader:cpu3,sourceIdentity:{source},estimate:{try NativeStockPedAllocation.reservation($0,device:device)},upload:{try NativeStockPedAllocation.upload($0,device:device,allowance:$1)})
+        let gpu=try NativeStockPedRuntime(loader:cpu3,sourceIdentity:{source},estimate:{try NativeStockPedAllocation.reservation($0,device:device)},upload:{value,allowance in
+            let reservation=try NativeStockPedAllocation.reservation(value,device:device)
+            do {_=try NativeStockPedAllocation.upload(value,device:device,allowance:reservation-1);throw TestFailure.unexpected}
+            catch NativeStockPedAllocation.Failure.budget {checks+=1}
+            let result=try NativeStockPedAllocation.upload(value,device:device,allowance:allowance)
+            require(result.chargedBytes<=reservation,"Standalone allocation escaped the reserved budget")
+            return result
+        })
         gpu.setDemand([100]);try await wait(gpu,ids:[100]){gpu.ensure(resolutions[0],at:now)}
         guard let ready=gpu.ready(100,at:now)else{throw TestFailure.unexpected}
         let resource=ready.resource,plan=resource.plan
@@ -105,7 +121,7 @@ private final class CountedResource {let id:Int32;init(_ id:Int32){self.id=id}}
         let colors:[[UInt8]]=[[255,0,0,255],[0,255,0,255],[0,0,255,255]]
         for (level,b)in buffers.enumerated(){let p=b.contents().assumingMemoryBound(to:UInt8.self);require(Array(UnsafeBufferPointer(start:p,count:4))==colors[level],"Stored mip pixels changed");levels+=1}
         gpu.reset();require(gpu.residentBytes==0 && gpu.count==0,"GPU retirement retained charged resource")
-    }else{require(!CommandLine.arguments.contains("--require-gpu"),"Required actual Metal device unavailable")}
+    }
     print("PASS \(checks) actual acquisition/cache/lifetime checks, \(levels) Metal stored-mip readbacks; no renderer/UI/retail claim")
  }
 }

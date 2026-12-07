@@ -4,10 +4,33 @@ import simd
 /// Interpolates the eight daily samples for each authored weather. The table
 /// can come from the installed PC disc or an existing prepared resource.
 final class NativeWorldEnvironment {
+    struct EntityLighting {
+        var ambient: SIMD3<Float>
+        var objectAmbient: SIMD3<Float>
+        var directional: Float
+
+        func mixed(with other: Self, share: Float) -> Self {
+            .init(ambient: ambient * (1-share) + other.ambient * share,
+                  objectAmbient: objectAmbient * (1-share) + other.objectAmbient * share,
+                  directional: directional * (1-share) + other.directional * share)
+        }
+
+        func modelLighting(contacts: [UInt8?], hour: Float, sun: SIMD3<Float>?, flash: Bool) -> ModelLighting? {
+            guard hour.isFinite, let contact = NativeWorldEnvironment.contactLighting(contacts,
+                night: NativeWorldEnvironment.nightShare(hour: hour)) else { return nil }
+            var result = NativeWorldEnvironment.modelLighting(hour: hour, sun: sun, outdoors: true, flash: false)
+            let factor = ((ambient.x + ambient.y + ambient.z)/3 + contact) * 0.95 + 0.05
+            result.ambient = factor
+            result.ambientColor = flash ? SIMD3(repeating: 1) : objectAmbient
+            result.diffuse = factor * directional
+            return result
+        }
+    }
     struct ModelLighting {
         var ambient: Float = 1
         var diffuse: Float = 0
         var direction = SIMD3<Float>(0, 0, 1)
+        var ambientColor = SIMD3<Float>(repeating: 1)
     }
 
     struct Conditions {
@@ -17,6 +40,7 @@ final class NativeWorldEnvironment {
         let farClip: Float
         let fogStart: Float
         var shadowStrength: Float = 0
+        var entityLighting: EntityLighting? = nil
     }
 
     private struct Document: Decodable {
@@ -27,6 +51,7 @@ final class NativeWorldEnvironment {
     enum Error: Swift.Error { case invalidTable }
     private var hours: [Float] = []
     private var colors: [[[Float]]] = []
+    private var originalLights: [[EntityLighting?]] = []
     private(set) var weatherNames: [String] = []
     private var request: NativeResourceTask?
     var isLoaded: Bool { !colors.isEmpty }
@@ -44,6 +69,7 @@ final class NativeWorldEnvironment {
             throw Error.invalidTable
         }
         var names: [String] = [], colors: [[[Float]]] = []
+        var lights: [[EntityLighting?]] = []
         for line in text.split(whereSeparator: \.isNewline) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.hasPrefix("////") {
@@ -52,6 +78,7 @@ final class NativeWorldEnvironment {
                       !names.contains(name) else { throw Error.invalidTable }
                 names.append(name)
                 colors.append([])
+                lights.append([])
                 continue
             }
             let values = trimmed.prefix(while: { $0 != "/" }).split(whereSeparator: \.isWhitespace)
@@ -79,8 +106,23 @@ final class NativeWorldEnvironment {
             guard rgb.allSatisfy({ (0...255).contains($0) }), water.allSatisfy({ (0...255).contains($0) }),
                   (0...255).contains(shadow), clip.first! > 0 else { throw Error.invalidTable }
             colors[weather].append(Array(rgb) + Array(clip) + Array(water) + [shadow])
+            if offset == 0, row.prefix(6).allSatisfy({ (0...255).contains($0) }),
+               let directional = row.last, (0...255).contains(directional) {
+                // PC stores a byte after truncating the float and scaling by
+                // 100; ColourSet restores hundredths. The earlier direct RGB
+                // triplet is unused by that original lighting setup.
+                let packed = (Int(directional) * 100) & 255
+                lights[weather].append(.init(ambient: SIMD3(row[0],row[1],row[2])/255,
+                    objectAmbient: SIMD3(row[3],row[4],row[5])/255,
+                    directional: Float(packed)/100 * (255.0/256)))
+            } else {
+                // The known malformed 49-column row has no complete ambient
+                // RGB. Keep sky parsing, but do not invent entity lighting.
+                lights[weather].append(nil)
+            }
         }
         try install(Document(hours: [0, 5, 6, 7, 12, 19, 20, 22], weatherNames: names, colors: colors))
+        originalLights = lights
     }
 
     deinit { request?.cancel() }
@@ -114,6 +156,7 @@ final class NativeWorldEnvironment {
               document.colors.allSatisfy({ $0.allSatisfy { $0.count == 12 || (0...255).contains($0[12]) } }) else { throw Error.invalidTable }
         hours = document.hours + [24]
         colors = document.colors
+        originalLights = []
         weatherNames = document.weatherNames
     }
 
@@ -135,12 +178,19 @@ final class NativeWorldEnvironment {
         let from = weatherRow(weatherFrom, bin: bin, next: next, share: share, altitude: height)
         let to = weatherRow(weatherTo, bin: bin, next: next, share: share, altitude: height)
         var result = zip(from, to).map { $0 * (1 - weatherBlend) + $1 * weatherBlend }
+        var entityLight: EntityLighting?
+        let firstLight = lightRow(weatherFrom, bin: bin, next: next, share: share, altitude: height)
+        let lastLight = lightRow(weatherTo, bin: bin, next: next, share: share, altitude: height)
+        if weatherBlend == 0 { entityLight = firstLight }
+        else if weatherBlend == 1 { entityLight = lastLight }
+        else if let a = firstLight, let b = lastLight { entityLight = a.mixed(with: b, share: weatherBlend) }
         if let interiorSky, (1...16).contains(interiorSky) {
             let index = Int(interiorSky) - 1
             let extra = colors[21 + index / 8][index % 8]
             // An all-zero sky top preserves the active weather's sky.
             let startsAt = extra.prefix(3).allSatisfy { $0 == 0 } ? 6 : 0
             result.replaceSubrange(startsAt..<result.count, with: extra[startsAt...])
+            if !originalLights.isEmpty { entityLight = originalLights[21 + index / 8][index % 8] }
         }
         var far = result[6]
         if height > 200 && far > 1000 {
@@ -150,7 +200,28 @@ final class NativeWorldEnvironment {
                           skyBottom: SIMD4(result[3] / 255, result[4] / 255, result[5] / 255, 1),
                           waterColor: SIMD4(result[8] / 255, result[9] / 255,
                                             result[10] / 255, result[11] / 255),
-                          farClip: far, fogStart: result[7], shadowStrength: result.count > 12 ? result[12] : 0)
+                          farClip: far, fogStart: result[7], shadowStrength: result.count > 12 ? result[12] : 0,
+                          entityLighting: entityLight)
+    }
+
+    private func lightRow(_ weather: Int, bin: Int, next: Int, share: Float, altitude: Float) -> EntityLighting? {
+        if (weather == 2 || weather == 3), altitude >= 220 {
+            return lightRow(weather == 2 ? 0:1, bin: bin, next: next, share: share, altitude: altitude)
+        }
+        let id = originalLights.indices.contains(weather) ? weather : 10
+        guard originalLights.indices.contains(id), let a = originalLights[id][bin] else { return nil }
+        // A missing next sample must not discard an exact valid current hour.
+        let value: EntityLighting
+        if share == 0 { value = a }
+        else if let b = originalLights[id][next] { value = a.mixed(with: b, share: share) }
+        else { return nil }
+        if weather == 2 || weather == 3 {
+            let amount = max(0,min(1,(altitude-20)/200))
+            if amount == 0 { return value }
+            guard let clear = lightRow(weather == 2 ? 0:1, bin: bin, next: next, share: share, altitude: altitude) else { return nil }
+            return value.mixed(with: clear, share: amount)
+        }
+        return value
     }
 
     private func weatherRow(_ weather: Int, bin: Int, next: Int,
@@ -183,6 +254,19 @@ final class NativeWorldEnvironment {
         if time < 6 || time >= 21 { return 1 }
         if time < 7 { return 7 - time }
         return time < 20 ? 0 : time - 20
+    }
+
+    /// PC tColLighting defaults to half-scale nibble brightness. Vehicle
+    /// CalculateLightingFromCollision averages its four stored samples.
+    static func contactLighting(_ samples: [UInt8?], night: Float) -> Float? {
+        guard samples.count == 4, night.isFinite else { return nil }
+        let blend = max(0,min(1,night))
+        var total: Float = 0
+        for sample in samples {
+            guard let byte = sample else { return nil }
+            total += (Float(byte & 15)*(1-blend) + Float(byte >> 4)*blend)/30
+        }
+        return total/4
     }
 
     static func automaticVehicleLights(hour: Float, roadWetness: Float, outdoors: Bool, engineRunning: Bool) -> Bool {

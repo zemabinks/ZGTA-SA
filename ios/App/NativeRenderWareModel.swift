@@ -308,6 +308,7 @@ enum NativeRenderWareModel {
         var alphaCutoff: Float = 1 / 255
         var ambient: Float = 1
         var diffuse: Float = 0
+        var ambientColor = SIMD3<Float>(repeating: 1)
         var lightDirection = SIMD3<Float>(0, 0, 1)
         var textureOverride: MTLTexture?
         var samplerOverride: MTLSamplerState?
@@ -333,6 +334,7 @@ enum NativeRenderWareModel {
         var textureOffset: SIMD2<Float> = .zero
         var nightShare: Float = 0
         var alphaMaximum: Float = .greatestFiniteMagnitude
+        var ambientColor = SIMD4<Float>(repeating: 1)
     }
     struct Pipelines {
         let opaque: MTLRenderPipelineState
@@ -460,7 +462,7 @@ enum NativeRenderWareModel {
             guard finite(viewProjection), finite(model), determinant.isFinite, abs(determinant) > 1e-12,
                   overrides.tint.x.isFinite, overrides.tint.y.isFinite, overrides.tint.z.isFinite, overrides.tint.w.isFinite,
                   overrides.alphaCutoff.isFinite, overrides.ambient.isFinite, overrides.diffuse.isFinite,
-                  (0...1).contains(overrides.nightShare), finite(overrides.lightDirection),
+                  (0...1).contains(overrides.nightShare), finite(overrides.lightDirection), finite(overrides.ambientColor),
                   (0..<4).allSatisfy({ environment.fogColor[$0].isFinite && environment.fogSettings[$0].isFinite }) else { throw Failure.malformed("draw transform/lighting") }
             let normalMatrix = simd_transpose(simd_inverse(model))
             guard finite(normalMatrix) else { throw Failure.malformed("normal transform overflow") }
@@ -476,7 +478,7 @@ enum NativeRenderWareModel {
                                     lightDirectionAmbient: SIMD4(overrides.lightDirection, overrides.ambient),
                                     settings: SIMD4(overrides.diffuse, max(0, min(1, overrides.alphaCutoff)), overrides.ignoreVertexColor ? 1:0, boundTexture == nil ? 0:1),
                                     textureBasis: textureTransform.basis, textureOffset: textureTransform.offset,
-                                    nightShare: overrides.nightShare)
+                                    nightShare: overrides.nightShare, ambientColor: SIMD4(overrides.ambientColor, 1))
             let blend = overrides.blendOverride ?? (material.usesBlending || materialColor.w < 1 || overrides.tint.w < 1)
             encoder.setRenderPipelineState(blend ? pipelines.blended : pipelines.opaque)
             encoder.setDepthStencilState(blend ? pipelines.blendedDepth : pipelines.opaqueDepth)

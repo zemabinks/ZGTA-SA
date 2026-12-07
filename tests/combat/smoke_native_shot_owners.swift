@@ -33,6 +33,7 @@ enum NativeOtherVehicles {
         var position:SIMD3<Float>,heading:Float=0,pitch:Float=0,roll:Float=0,health:Int=1000,damage:String="",work:Int=0
         var rotor:Double=0,gearUp=false,dynamic=false,frontSpin:Double=0,rearSpin:Double=0,offsets:[Double]=[]
         var transform:simd_float4x4
+        var collisionLightingSamples:[UInt8?]=[]
     }
 }
 final class GroundSnapshot {
@@ -50,7 +51,7 @@ final class Harness {
     // ACTUAL_PERSON_FRAME
     // ACTUAL_PERSON_KEY
     var localShotPeople:[LocalShotPersonKey:LocalShotPersonFrame]=[:]
-    struct OwnVehicleDrawSnapshot {struct Input {var scorched=false};var input=Input()}
+    struct OwnVehicleDrawSnapshot {struct Input {var scorched=false};var input=Input();var collisionLightingSamples:[UInt8?]=[]}
     // ACTUAL_PARKED_SNAPSHOT
     // ACTUAL_DRAW_CONTEXT
     var localShotVehicles:[LocalShotVehicleFrame]=[]

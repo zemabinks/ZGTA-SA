@@ -24,6 +24,7 @@ final class NativeUnattendedVehicle {
     }
     private var impactBaseline: ImpactBaseline?
     private(set) var output:NativeVehicleDynamics.Output?
+    var collisionLighting: ((SwiftRapierWorld.ColliderID, Int?) -> UInt8?)?
     private(set) var frontSpin=0.0,rearSpin=0.0
     var mass:Double {bike?.mass ?? car!.mass}
     var turnMass:Double {bike?.turnMass ?? car!.turnMass}
@@ -121,11 +122,12 @@ final class NativeUnattendedVehicle {
             input.movingTow=parent.linearVelocity != .zero
         }
         let state=NativeVehicleDynamics.BodyState(position:V(current.position),rotation:Self.quaternion(current.rotation),linearVelocity:V(current.linearVelocity),angularVelocity:V(current.angularVelocity))
-        let ray:(V,V,Double)->NativeVehicleDynamics.RayHit? = {[world,body] origin,direction,distance in
+        let ray:(V,V,Double)->NativeVehicleDynamics.RayHit? = {[world,body,lighting=collisionLighting] origin,direction,distance in
             guard let hit=world.raycast(origin:SIMD3<Float>(origin),direction:SIMD3<Float>(direction),distance:Float(distance),excludingBody:body) else{return nil}
             let velocity=hit.body.flatMap { world.velocity(at:hit.point,of:$0) }.map { V($0) } ?? .zero
             return NativeVehicleDynamics.RayHit.fromCollision(distance:Double(hit.distance),normal:V(hit.normal),
-                surface:hit.surface,material:hit.material,fallbackSurface:hit.coarseSurface,surfaceVelocity:velocity)
+                surface:hit.surface,material:hit.material,fallbackSurface:hit.coarseSurface,surfaceVelocity:velocity,
+                lighting:lighting?(hit.collider,hit.triangle))
         }
         let gravity=world.legacyGravity.map(Double.init)
         let result=bike?.step(delta:delta,input:input,body:state,gravity:gravity,raycast:ray) ?? car!.step(delta:delta,input:input,body:state,gravity:gravity ?? 0.008,raycast:ray)

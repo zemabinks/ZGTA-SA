@@ -1,3 +1,26 @@
+## 597–598 — original contact lighting and live world-clock updates
+
+Installed vehicle draws now preserve original four-wheel COL bytes and combine
+them with original timecycle object RGB and directional data. Parked/remote cars
+use bounded read-only queries with exact resource/world ownership. Static and
+skinned Metal uniforms share the appended ambient RGB channel; lit lenses and
+scorched bodies retain their neutral replacement lighting.
+
+Actual build597 phone play exposed a missing live world-time RPC and rejection
+of installed kinematic COL supports. The fixes preserve the existing clock
+owner and admit only kinematic supports certified by the installed collision
+owner. Foreign vehicle bodies remain excluded. Focused protocol and real Rapier
+regressions pass, alongside the metadata, original-data, material and Metal gates.
+
+Build598 passes normal retained-resource iPhone/open.mp0.3.7 entry, night/day/night
+and exit. Its 136 samples retain all four original contacts and matching night
+RGB/scalars across the driver-to-parked handoff. Reviewed images show the actual
+clock, environment and car responding. The matching update preserves all 561
+recorded files and four preference domains; exact test state and server config
+are restored and owned endpoints closed. No fresh ISO import or Mac asset server
+is used. See the parity matrix for evidence boundaries. Wider model coverage,
+retail visual comparison and complete gameplay parity remain open.
+
 ## 577 — remote human vehicle-to-foot presentation owner
 
 Remote driver and passenger rendering now retain the last observed normal exit

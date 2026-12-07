@@ -11,12 +11,27 @@ final class Ground {
  func isCellLoaded(_ name:String)->Bool{ready}
 }
 final class Person {struct Queries{let walker:UInt64,probe:UInt64};var queries:Queries?}
+final class LightingOwner {
+ struct Surface {let lighting:UInt8}
+ struct Metadata {let surface:Surface?}
+ var byte:UInt8?=0xA5
+ var owned=Set<UInt64>()
+ func metadata(collider:UInt64,triangle:Int?)->Metadata? {owned.contains(collider) ? byte.map{.init(surface:.init(lighting:$0))}:nil}
+}
+struct LightingSection {
+ let owner:LightingOwner
+ var coverage=Float.greatestFiniteMagnitude
+ func residentCoveredDistance(from:SIMD3<Float>,direction:SIMD3<Float>,distance:Float)->Float{min(distance,coverage)}
+}
 final class Carrier {
  var groundVehicle:Ground?=Ground(),remoteSuspensionRayBudget=64,isInterior=false
+ var vehicleLightingRayBudget=16,installedSectionCollision:LightingSection?
  var character:Person?,collisionRequests=NativeCollisionRequests(),activeDetails=Set<String>(),desiredPhysicsCells=Set<String>(),loads=[String]()
  func loadCollision(name:String){loads.append(name)}
+ func retireUnretainedCollisionLoads(){}
  // ACTUAL_CONTACT_METHOD
  func query(_ ray:NativeRemoteSuspension.Ray)->NativeRemoteSuspension.Contact{remoteSuspensionContact(ray)}
+ func lightQuery(_ ray:NativeRemoteSuspension.Ray)->NativeRemoteSuspension.Contact{remoteSuspensionContact(ray,lighting:true)}
 }
 enum Transform {
  // ACTUAL_TRANSFORM_METHOD
@@ -59,8 +74,8 @@ for angle in [0.0,0.12,-0.18] {
  check(NativeRemoteSuspension.sample(config,model:matrix,query:carrier.query)==nil,"No world manufactured ground")
 }
 let carrier=Carrier(),world=carrier.groundVehicle!.world
-_=world.addBox(halfExtents:SIMD3(10,0.1,10),position:SIMD3(0,-0.1,0))
-_=world.addBox(halfExtents:SIMD3(2,0.075,0.3),position:SIMD3(0,0.075,-1.6));world.step()
+let baseCollider=world.addBox(halfExtents:SIMD3(10,0.1,10),position:SIMD3(0,-0.1,0))!
+let curbCollider=world.addBox(halfExtents:SIMD3(2,0.075,0.3),position:SIMD3(0,0.075,-1.6))!;world.step()
 let matrix=Transform.transform(position:SIMD3(0,0.001,0),rotation:simd_quatd(angle:0,axis:SIMD3(0,1,0)),origin:config.origin)
 let curb=NativeRemoteSuspension.sample(config,model:matrix,query:carrier.query)!
 near(curb.offsets[0]-curb.offsets[1],0.15,"Independent front curb travel")
@@ -92,4 +107,53 @@ near(flat.offsets[0],config.upper+0.35*0.75-0.6,"Flat tire effective radius")
 let missing=NativeRemoteSuspension.sample(config,model:matrix,tyres:[2,0,0,0],query:{_ in .hit(distance:0.6,normal:SIMD3(0,0,1))})!
 near(missing.offsets[0],config.lower,"Missing wheel cannot claim support",0)
 check(!missing.contacts[0],"Missing wheel marked contact")
+let metadata=LightingOwner();metadata.owned=[baseCollider,curbCollider];carrier.installedSectionCollision=LightingSection(owner:metadata)
+let lightFrame=NativeRemoteSuspension.sample(config,model:matrix,query:carrier.lightQuery)!
+check(lightFrame.lightingSamples==Array(repeating:0xA5,count:4),"Actual bounded static ray lost the COL metadata byte")
+check(lightFrame.offsets==curb.offsets,"Metadata projection changed suspension travel: \(lightFrame.offsets) vs \(curb.offsets)")
+carrier.vehicleLightingRayBudget=16;carrier.groundVehicle!.ready=false
+check(NativeRemoteSuspension.sample(config,model:matrix,query:carrier.lightQuery)?.lightingSamples==lightFrame.lightingSamples,"Installed COL incorrectly depended on prepared-browser cell residency")
+carrier.installedSectionCollision?.coverage=0;carrier.vehicleLightingRayBudget=16
+check(NativeRemoteSuspension.sample(config,model:matrix,query:carrier.lightQuery)==nil,"Missing installed coverage invented a lit floor")
+carrier.installedSectionCollision?.coverage=Float.greatestFiniteMagnitude
+carrier.vehicleLightingRayBudget=0
+if case .unavailable=carrier.lightQuery(.init(origin:SIMD3(0,0,1),direction:SIMD3(0,0,-1),distance:2)){checks+=1}else{fatalError("Lighting query budget bypassed")}
+check(carrier.remoteSuspensionRayBudget==0,"Lighting changed the independently exhausted visual-suspension budget")
+// Original installed COL placements use kinematicPosition bodies. Membership
+// in that exact owner, rather than the body kind alone, certifies map support.
+let mapBody=world.addBody(kind:.kinematicPosition,position:SIMD3(0,0.25,0))!
+let mapCollider=world.addBox(halfExtents:SIMD3(3,0.02,3),body:mapBody)!
+metadata.owned.insert(mapCollider);world.step();carrier.vehicleLightingRayBudget=16
+let mapFrame=NativeRemoteSuspension.sample(config,model:matrix,query:carrier.lightQuery)!
+check(mapFrame.lightingSamples==Array(repeating:0xA5,count:4),"Installed kinematic COL support was rejected")
+check(mapFrame.offsets != lightFrame.offsets,"Kinematic COL was skipped for a lower fixed surface")
+let foreign=world.addBody(kind:.kinematicPosition,position:SIMD3(0,0.35,0))!
+_=world.addBox(halfExtents:SIMD3(3,0.02,3),body:foreign);world.step();carrier.vehicleLightingRayBudget=16
+let foreignFrame=NativeRemoteSuspension.sample(config,model:matrix,query:carrier.lightQuery)!
+check(foreignFrame.offsets==mapFrame.offsets,"Foreign kinematic vehicle became floor support")
+metadata.owned.remove(mapCollider);carrier.vehicleLightingRayBudget=16
+let retired=NativeRemoteSuspension.sample(config,model:matrix,query:carrier.lightQuery)!
+check(retired.offsets==lightFrame.offsets,"Retired map owner retained kinematic support authority")
+check(NativeRemoteSuspension.Configuration(hydraulic,lightingOnly:true) != nil,"Read-only lighting rejected hydraulic wheel metadata")
+let cache=NativeVehicleLightingContacts(),source=NSObject(),asset=NSObject()
+var rays=0
+func cached(_ time:Double,_ samples:[UInt8?]=[],world:NSObject=source,model:NSObject=asset,pose:simd_float4x4=matrix)->[UInt8?] {
+ cache.samples(token:"registered-car",world:world,asset:model,pose:pose,physical:samples,configuration:config,now:time) {_ in
+  rays+=1;return .hit(distance:0.6,normal:SIMD3(0,0,1),lighting:0x0F)
+ }
+}
+let owned:[UInt8?]=[0,0xF0,0x0F,255]
+check(cached(1,owned)==owned && rays==0,"Physical contact owner needlessly queried or lost zero")
+check(cached(1.1)==owned && rays==0,"Driver-to-parked handoff lost original lighting")
+check(cached(1.6)==Array(repeating:0x0F,count:4) && rays==4,"Expired projection did not refresh")
+_ = cached(1.7,world:NSObject());check(rays==8,"New world reused previous-world lighting")
+_ = cached(1.8,model:NSObject());check(rays==12,"New asset reused previous-resource lighting")
+var moved=matrix;moved.columns.3.x+=2
+_ = cached(1.9,pose:moved);check(rays==16,"Moved vehicle reused unrelated floor lighting")
+_ = cached(1.0);check(rays==20,"Backward clock preserved an old projection")
+let unknown=cache.samples(token:"missing",world:source,asset:asset,pose:matrix,physical:[],configuration:config,now:2,query:{_ in .unavailable})
+check(unknown.isEmpty,"Unavailable coverage invented contact lighting")
+weak var released:NSObject?
+do {let temporary=NSObject();released=temporary;_ = cache.samples(token:"weak",world:temporary,asset:asset,pose:matrix,physical:owned,configuration:nil,now:2,query:{_ in .unavailable})}
+check(released==nil,"Lighting cache retained the previous installed world")
 print("PASS portable authored remote-suspension: \(checks) checks; real native Rapier, planes/curb, moving self-colliders, unloaded world and frame schedules. No original game input.")
