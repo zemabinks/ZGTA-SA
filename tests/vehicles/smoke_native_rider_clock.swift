@@ -192,6 +192,46 @@ import Darwin
         let exited=value.update(delta:0.1875,input:.init())!
         try check(exited.state == .stood && exited.doorPart==nil && exited.releasedDoor?.0==2,"exit release/clock completion")
     }
+    static func outsideCloseIntentChecks()throws {
+        // Binary-exact boundaries expose the decision on either side of the
+        // close task start, including a coarse frame that crosses both phases.
+        let f=try fixture(["open":0.125,"getIn":0.125,"closeIn":0.25,"getOut":0.375,"closeOut":0.25])
+        for seat in [0,1] {for rate in [15.0,30,50,60,120,144] {
+            let value=NativeRiderPlayback(definition:f.0,seat:seat,library:f.1)!
+            value.sit();value.leave(side:seat==0 ? -1:1)
+            var elapsed=0.0,last=value.update(delta:0,input:.init())!
+            while elapsed<0.375 {
+                let delta=min(1/rate,0.375-elapsed)
+                last=value.update(delta:delta,input:.init(skipOutsideClose:true))!;elapsed+=delta
+            }
+            try check(last.state == .stood,"outside door close ignored movement intent")
+            try check(last.doorPart==nil && last.releasedDoor?.0==seat+2,"skipped close lost door release")
+            try near(last.releasedDoor!.1,1,"skipped close did not leave door open")
+            try check(last.captureSerial==2,"unplayed outside close generated capture")
+        }}
+        let skipped=try playback(f);skipped.sit();skipped.leave()
+        let a=skipped.update(delta:0.5,input:.init(skipOutsideClose:true))!
+        let open=try playback(f);open.sit();open.leave(leaveOpen:true)
+        let b=open.update(delta:0.5,input:.init())!
+        try compare(a,b)
+        let released=try playback(f);released.sit();released.leave()
+        _=released.update(delta:0.25,input:.init(skipOutsideClose:true))
+        let closes=released.update(delta:0.125,input:.init())!
+        try check(closes.state == .leaving && closes.sample.pose.base=="invented/closeout","released intent latched through task start")
+        let closing=released.update(delta:0.125,input:.init(skipOutsideClose:true))!
+        try check(closing.state == .leaving && closing.sample.pose.base=="invented/closeout","late movement aborted an already playing close")
+        let done=released.update(delta:0.125,input:.init(skipOutsideClose:true))!
+        try check(done.state == .stood,"already playing close failed to finish")
+        try near(done.doorOpen,0,"late movement reopened closed door")
+        let invalid=try playback(f);invalid.sit();invalid.leave()
+        _=invalid.update(delta:0.25,input:.init())
+        let rejected=invalid.update(delta:.nan,input:.init(skipOutsideClose:true))!
+        try check(rejected.state == .leaving && rejected.sample.pose.base=="invented/getout","invalid step consumed exit queue")
+        try check(invalid.update(delta:0.125,input:.init())!.sample.pose.base=="invented/closeout","invalid step latched movement intent")
+        let entry=try playback(f);entry.enter()
+        try check(entry.update(delta:0.375,input:.init(skipOutsideClose:true))!.state == .entering,"outside intent skipped inside close")
+        try check(entry.update(delta:0.125,input:.init(skipOutsideClose:true))!.state == .inside,"entry close did not complete")
+    }
     static func interruptionChecks()throws {
         let f=try fixture(authored),value=try playback(f)
         value.enter(side:-1,jack:true);_=value.update(delta:0.13,input:.init())
@@ -321,7 +361,7 @@ import Darwin
 
     static func main() {
         do {
-            try scheduleChecks(fixture(authored));try captureChecks();try openDoorExitChecks();try boundedDoorOpeningChecks();try entryDoorSelectionChecks();try interruptionChecks();try seatTurnBoundaryChecks();try emptyChecks();try crawlChecks()
+            try outsideCloseIntentChecks();try scheduleChecks(fixture(authored));try captureChecks();try openDoorExitChecks();try boundedDoorOpeningChecks();try entryDoorSelectionChecks();try interruptionChecks();try seatTurnBoundaryChecks();try emptyChecks();try crawlChecks()
             try driverPulloutChecks()
             var metadata=false
             if CommandLine.arguments.count>1 {

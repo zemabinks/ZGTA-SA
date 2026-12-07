@@ -1,5 +1,34 @@
 ## Standalone acceptance and retail comparison
 
+### Movement through a voluntary vehicle exit
+
+Outside door closing now checks admitted movement or targeting when that phase
+starts. It leaves the door open and releases the seat when intent skips closing;
+earlier released intent is not latched, and a close already playing continues.
+This independently implements the movement decision in the PC
+[outside-close task](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Tasks/TaskTypes/TaskSimpleCarCloseDoorFromOutside.cpp).
+Entry closing and remote/NPC input ownership remain separate.
+
+A voluntary living-player exit retains held movement keys and the same active
+touch gesture. An admitted controller's left stick can continue while its other
+buttons, triggers and camera stick rearm through the normal neutral gate. Forced
+exit, death, blocked input, owner changes and invalid controller values clear
+that carry. Vehicle buttons do not synthesize foot jump or fire actions.
+
+The actual phase clock passes 4,912 checks; its predecessor fails the new skip
+witness. Production renderer owners pass 1,660, controller owners 233, the literal
+touch method/state 55, and real Rapier exit/placement owners 481 checks. SDK590
+and its matching-identity iPhone update pass, preserving 561 resource/save entries
+and four preference domains. Normal original Infernus play observes 4.806 m of
+continued foot movement with a two-contact touchscreen report and 5.458 m with a
+held keyboard key. Both stop with zero measured drift after release and settling;
+health stays 100 and vehicle health 1000. Exact isolated state is restored and
+the regular app reopened. No fresh ISO import or Mac asset service is used.
+
+Physical controller acceptance, matched retail timing, force-shut lock behavior,
+vehicle-fire/engine-damage closing exceptions and new rendered crossplay tests
+remain open. These checks do not establish full exit or gameplay parity.
+
 ### Automatic door approach pace
 
 Automatic entry now uses the normal foot motor with a running target-point blend,
@@ -53,7 +82,7 @@ clock fixtures are synthetic; original archive resources are used only locally.
 Final optimized SDK589 passes. Its matching-identity iPhone update preserves all
 561 recorded resource/save entries and four preference domains. The retained
 original world passes normal touch Infernus boarding and left driver exit with
-player health 100 and vehicle health 1000. A separate keyboard jump shows original
+player health 100 and vehicle health 1000. The earlier SDK588 keyboard jump shows original
 jump-glide and landing clips, airborne height change and unchanged sampled actor
 heading. Exact isolated state is restored after that run. Build 589 also passes normal
 touch entry through the original Infernus's passenger door, completed driver

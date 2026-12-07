@@ -177,6 +177,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var auxiliaryMode:String?
     private var vehicleTuck:Double=0
     private var heldKeys: Set<UIKeyboardHIDUsage> = []
+    private weak var admittedInputController: GCController?
+    private weak var carriedMovementController: GCController?
+    private var exitControllerCarry = NativeExitControllerCarry()
     private var canNavigateMenus:Bool { applicationActive && viewIfLoaded?.window != nil && presentedViewController == nil }
     private var acceptsHeldInput: Bool {
         canNavigateMenus && sessionPlayable && !legacySelection && !network.originalInputBlocked &&
@@ -303,6 +306,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         cancelTrafficApproach()
         legacyKeys=0;legacyAxes = .zero;legacySpecialKeys=0;legacyCrouchUntil=0;legacyMeleeAlternateUntil=0
         heldKeys.removeAll(); stick.reset(); lookStick.reset(); controllerGate.reset()
+        admittedInputController=nil;carriedMovementController=nil;exitControllerCarry.reset()
+        renderer?.exitFootIntent=false
         previousPad = .init(); resetControllerMenuInput(); weaponCycle.cancel()
         touchMeleeGuard=false
         renderer?.meleeGuardHeld=false;renderer?.meleeBlockHeld=false
@@ -3202,8 +3207,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             var announced = false
             if renderer.beginVehicleExit(onStart: { announced = self.network.beginLegacyVehicleExit(car.id) },
                                          onBlocked: { [weak self] in self?.status.text = "NO ROOM TO EXIT AT THIS DOOR" },
-                                         onReady: { [weak self] in self?.completeVehicleExit(notifyLegacyExit: !announced) }) {return}
-            completeVehicleExit();return
+                                         onReady: { [weak self] in self?.completeVehicleExit(notifyLegacyExit: !announced,continueMovement:true) }) {return}
+            completeVehicleExit(continueMovement:true);return
         }
         let registered = nearestRegisteredVehicleForEntry(using: renderer)
         if let traffic=nearbyTrafficVehicleForEntry {
@@ -3417,8 +3422,18 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     }
 
     private func completeVehicleExit(ejection:NativeBikeEjection.Event?=nil,wrecked:Bool=false,water:Bool=false,
-                                     notifyLegacyExit:Bool=true,afterExit:(()->Void)?=nil) {
+                                     notifyLegacyExit:Bool=true,continueMovement:Bool=false,afterExit:(()->Void)?=nil) {
         guard let renderer,currentVehicle != nil else{return}
+        let carryMovement=NativeVehicleExitInput.canContinue(active:acceptsHeldInput,
+            voluntary:continueMovement && ejection == nil && !wrecked && !water,alive:network.health>0 && renderer.health>0)
+        let movementKeys=heldKeys.filter { NativeVehicleExitInput.movementKeys.contains(Int($0.rawValue)) }
+        let movementController:GCController?
+        if carryMovement,let owner=admittedInputController,owner === activeGameController,
+           let pad=owner.extendedGamepad,
+           NativeVehicleExitInput.hasMovement(NativeInputMath.stick(x:pad.leftThumbstick.xAxis.value,
+               y:pad.leftThumbstick.yAxis.value,deadzone:Float(appSettings.snapshot.controllerDeadzone))) {
+            movementController=owner
+        }else{movementController=nil}
         let passenger=renderer.isPassenger
         let parked = renderer.vehicleWirePosition, heading = renderer.direction
         let pitch = renderer.vehicleNose, roll = renderer.vehicleRoll
@@ -3428,7 +3443,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             let vehicleID=currentVehicle?.id
             renderer.deferVehicleExit { [weak self,weak renderer] in
                 guard let self,let renderer,self.renderer === renderer,self.currentVehicle?.id==vehicleID else{return}
-                self.completeVehicleExit(ejection:ejection,wrecked:wrecked,water:water,notifyLegacyExit:notifyLegacyExit,afterExit:afterExit)
+                self.completeVehicleExit(ejection:ejection,wrecked:wrecked,water:water,notifyLegacyExit:notifyLegacyExit,continueMovement:continueMovement,afterExit:afterExit)
             }
             return
         }
@@ -3454,9 +3469,31 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         currentVehicle = nil
         vehicleButton.setTitle("ENTER CAR", for: .normal)
         gameHUD.updateVehicle(name: nil, speed: 0)
-        setDrivingControls(false)
+        if carryMovement {
+            stick.preserveGesture { setDrivingControls(false) }
+            heldKeys.formUnion(movementKeys)
+            carriedMovementController=movementController
+            exitControllerCarry.begin(admitted:movementController != nil)
+        }else{setDrivingControls(false)}
         radio.stop()
         afterExit?()
+    }
+
+    /// Sample before advancing the exit queue. Only the currently admitted
+    /// physical controller can supply intent; blocked input cannot skip a task.
+    private func updateExitMovementIntent() {
+        let keyboard=NativeGameBindings.keyboard(Set(heldKeys.map {Int($0.rawValue)}),context:.init())
+        var left=SIMD2<Float>.zero,target=false,dpad=false
+        if let owner=admittedInputController,owner === activeGameController,let pad=owner.extendedGamepad {
+            left=NativeInputMath.stick(x:pad.leftThumbstick.xAxis.value,y:pad.leftThumbstick.yAxis.value,
+                                     deadzone:Float(appSettings.snapshot.controllerDeadzone))
+            target=controllerPreset == .classic ? pad.rightShoulder.isPressed:pad.leftTrigger.isPressed
+            dpad=[pad.dpad.up,pad.dpad.down,pad.dpad.left,pad.dpad.right].contains {$0.isPressed}
+        }
+        renderer?.exitFootIntent=NativeVehicleExitInput.requested(active:acceptsHeldInput && currentVehicle != nil,
+            keyboard:SIMD2(keyboard.sideways,keyboard.forward),keyboardTarget:keyboard.aim,
+            touch:SIMD2(Float(stick.value.x),Float(-stick.value.y)),pad:left,padTarget:target,
+            padDpad:dpad,mouseTarget:availableMouseInput?.rightButton?.isPressed == true)
     }
 
     private func showObjective(_ state: [String: Any]) {
@@ -3589,6 +3626,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             renderer?.rebaseLegacyObjectClock()
         }
         let delta = Float(timing.delta)
+        updateExitMovementIntent()
         stepOriginalGameplay(timing.steps)
         weapons.tick()
         if network.usesOriginalWorldProtocol {
@@ -3652,16 +3690,26 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         var padFrame=NativeGameBindings.ControllerFrame()
         var controllerAllowed = false
         if let pad = controller {
+            let left=NativeInputMath.stick(x:pad.leftThumbstick.xAxis.value,y:pad.leftThumbstick.yAxis.value,
+                                          deadzone:Float(appSettings.snapshot.controllerDeadzone))
+            let finitePad=[pad.leftThumbstick.xAxis.value,pad.leftThumbstick.yAxis.value,
+                pad.rightThumbstick.xAxis.value,pad.rightThumbstick.yAxis.value,
+                pad.leftTrigger.value,pad.rightTrigger.value].allSatisfy(\.isFinite)
+            let carrying=exitControllerCarry.acceptsMovement(active:acceptsHeldInput && currentVehicle == nil && finitePad,
+                sameOwner:carriedMovementController != nil && carriedMovementController === activeGameController,left:left)
             let pressed = [pad.buttonA,pad.buttonB,pad.buttonX,pad.buttonY,pad.leftShoulder,pad.rightShoulder,
                            pad.dpad.up,pad.dpad.down,pad.dpad.left,pad.dpad.right,pad.buttonMenu].contains { $0.isPressed } ||
                 pad.leftThumbstickButton?.isPressed == true || pad.rightThumbstickButton?.isPressed == true || pad.buttonOptions?.isPressed == true
             // Server freezes, selection and connection loss require a fresh
             // neutral state too; blocked polls must not silently rearm input.
             controllerAllowed = controllerGate.accepts(active: acceptsInput,
-                left: SIMD2(pad.leftThumbstick.xAxis.value,pad.leftThumbstick.yAxis.value),
+                left: carrying ? .zero:SIMD2(pad.leftThumbstick.xAxis.value,pad.leftThumbstick.yAxis.value),
                 right: SIMD2(pad.rightThumbstick.xAxis.value,pad.rightThumbstick.yAxis.value),
                 triggers: SIMD2(pad.leftTrigger.value,pad.rightTrigger.value), pressed: pressed, deadzone:Float(appSettings.snapshot.controllerDeadzone))
-        } else { controllerGate.reset() }
+            if controllerAllowed {exitControllerCarry.reset();carriedMovementController=nil}
+            else if carrying {forward=left.y;sideways=left.x;footMovementFromStick=true}
+        } else { controllerGate.reset();exitControllerCarry.reset();carriedMovementController=nil }
+        admittedInputController=controllerAllowed ? activeGameController:nil
         if controllerAllowed, let pad = controller {
             let buttons=NativeGameBindings.Pad(a:pad.buttonA.isPressed,b:pad.buttonB.isPressed,x:pad.buttonX.isPressed,y:pad.buttonY.isPressed,
                 lb:pad.leftShoulder.isPressed,rb:pad.rightShoulder.isPressed,leftClick:pad.leftThumbstickButton?.isPressed == true,

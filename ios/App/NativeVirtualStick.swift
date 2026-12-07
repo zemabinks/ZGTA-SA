@@ -27,6 +27,18 @@ final class VirtualStick: UIView {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
     func reset() { state.reset(); activeTouch = nil; ring.isHidden = true; knob.isHidden = true; setNeedsLayout(); onReset?() }
+    /// A voluntary vehicle exit keeps this same movement surface. Preserve
+    /// its real touch through the normal reset, never after cancellation,
+    /// a window change, or a bounds change.
+    func preserveGesture(during operation: () -> Void) {
+        let touch=activeTouch, previous=state, previousWindow=window, previousBounds=bounds
+        operation()
+        guard let touch,previous.active,let previousWindow,window === previousWindow,
+              bounds == previousBounds,activeTouch == nil,
+              touch.phase == .began || touch.phase == .moved || touch.phase == .stationary else{return}
+        activeTouch=touch;state=previous
+        ring.isHidden = !showsControl;knob.isHidden = !showsControl;setNeedsLayout()
+    }
     override func point(inside point:CGPoint,with event:UIEvent?)->Bool {
         super.point(inside:point,with:event) && (acceptsPoint?(point) ?? true)
     }

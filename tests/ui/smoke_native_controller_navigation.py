@@ -83,6 +83,7 @@ def main():
         aim_previous = next(line for line in vc.splitlines() if line.strip() == 'lastGamepadAim=heldAim')
         running = aim_update + '\n' + aim_previous + '\n' + routing + '\n' + running
     markers=['private var canNavigateMenus:','private var acceptsHeldInput:','private func resetControls()',
+             'private func updateExitMovementIntent()',
              'private func performBinding(','@objc private func jump()',
              'override func present(_ viewControllerToPresent:']
     if owner_new:markers+=['private func resetControllerMenuInput()','private func pollControllerMenu(']
@@ -142,7 +143,7 @@ def main():
         generated=generated.replace('acceptsMouseLook','acceptsFootMouseLook')
     work=pathlib.Path(tempfile.mkdtemp(prefix='controller-owner-',dir=out));(work/'main.swift').write_text(generated)
     compile_inputs=[]
-    for name in [*names[1:4],'ios/App/NativeAppSettings.swift']:
+    for name in [*names[1:4],'ios/App/NativeAppSettings.swift','ios/App/NativeVehicleExitInput.swift']:
         if name not in inputs:inputs[name]=(root/name).read_text()
         target=work/pathlib.Path(name).name;target.write_text(inputs[name]);compile_inputs.append(str(target))
     samp_name='ios/App/NativeSAMPInput.swift'

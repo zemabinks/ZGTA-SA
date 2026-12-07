@@ -161,7 +161,7 @@ struct NativeRiderDefinitions: Decodable {
 /// supplied independently by the raw rider poser, never by the foot motor.
 final class NativeRiderAnimation {
     struct Configuration { var astride: Bool;var clips: [String:String];var passenger = false;var side: Int = -1 }
-    struct Input { var speed: Double = 0;var steer: Double = 0;var lean: Double = 0;var tuck: Double = 0;var pedal: Int?;var crank: Double?;var hop: Double = 0;var dead = false;var hopClipTime:Double?;var hopClipWeight:Double? }
+    struct Input { var speed: Double = 0;var steer: Double = 0;var lean: Double = 0;var tuck: Double = 0;var pedal: Int?;var crank: Double?;var hop: Double = 0;var dead = false;var hopClipTime:Double?;var hopClipWeight:Double?;var skipOutsideClose = false }
     struct Sample { var clip: String;var time: Double;var weight: Double }
     struct Frame { var base: String?;var time: Double = 0;var mixes: [Sample] = [] }
     private let duration:(String)->Double?

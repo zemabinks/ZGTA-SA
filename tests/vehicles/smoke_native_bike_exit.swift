@@ -82,6 +82,7 @@ final class BikeExitRenderer {
  // ACTUAL_RENDERER_EXIT
 }
 final class ExitNetwork {
+ var health=100
  struct Packet {let feet:SIMD3<Float>,parked:SIMD3<Float>,heading:Float,pitch:Float,roll:Float;let health:Int,damage:String,work:Int?;let footHeading:Float?;let legacyRotation:SIMD4<Float>?}
  var packets:[Packet]=[]
  var legacyExitNotifications=0
@@ -99,7 +100,21 @@ enum ExitButtonState {case normal}
 final class ExitButton {var title="";func setTitle(_ text:String,for state:ExitButtonState){title=text}}
 final class ExitHUD {var hidden=false;func updateVehicle(name:String?,speed:Float){hidden=name==nil}}
 final class ExitRadio {var stops=0;func stop(){stops+=1}}
+struct ExitHID:Hashable {let rawValue:Int}
+final class ExitAxis {var value:Float=0}
+final class ExitStickAxes {let xAxis=ExitAxis(),yAxis=ExitAxis()}
+final class ExitPad {let leftThumbstick=ExitStickAxes()}
+final class GCController {let extendedGamepad:ExitPad?=ExitPad()}
+final class ExitSettings {var snapshot=(controllerDeadzone:0.05,unused:0)}
+final class ExitTouchStick {
+ var moving=false,preserved=0
+ func preserveGesture(during operation:()->Void){let prior=moving;operation();moving=prior;preserved+=1}
+}
 final class BikeExitController {
+ var acceptsHeldInput=true,heldKeys=Set<ExitHID>()
+ weak var admittedInputController:GCController?,carriedMovementController:GCController?
+ var activeGameController:GCController?,exitControllerCarry=NativeExitControllerCarry()
+ let appSettings=ExitSettings(),stick=ExitTouchStick()
  enum InstalledWorld { case offline }
  var renderer:BikeExitRenderer?,currentVehicle:ExitVehicle?=ExitVehicle(id:"bike",code:"522.0.0.0.")
  let network=ExitNetwork(),vehicleButton=ExitButton(),gameHUD=ExitHUD(),radio=ExitRadio()
@@ -108,11 +123,12 @@ final class BikeExitController {
  var relocatedOfflineVehicles:[String:ExitVehicle]=[:]
  var registeredCars:[ExitVehicle] { offlineVehicles }
  var drivingControls=true
- func setDrivingControls(_ on:Bool){drivingControls=on}
+ func setDrivingControls(_ on:Bool){drivingControls=on;heldKeys=[];stick.moving=false;admittedInputController=nil;carriedMovementController=nil;exitControllerCarry.reset()}
  // ACTUAL_CONTROLLER_EXIT
  func leave(_ event:NativeBikeEjection.Event?,afterExit:(()->Void)?=nil){completeVehicleExit(ejection:event,afterExit:afterExit)}
  func wreck(afterExit:(()->Void)?=nil){completeVehicleExit(wrecked:true,afterExit:afterExit)}
  func waterExit(afterExit:(()->Void)?=nil){completeVehicleExit(water:true,afterExit:afterExit)}
+ func voluntaryExit(notify:Bool=true){completeVehicleExit(notifyLegacyExit:notify,continueMovement:true)}
 }
 let root=URL(fileURLWithPath:CommandLine.arguments[1])
 let library=NativeSkeletalAnimationLibrary(data:try Data(contentsOf:root.appendingPathComponent("local-only/site/game/native/models/animations.clips.bin")))!
