@@ -25,6 +25,6 @@ def main():
         result=subprocess.run([str(work/'verify'),str(reference)],capture_output=True,text=True)
         unchanged=all((ROOT/p).read_bytes()==data for p,data in before.items())
         report={'status':'PASS' if result.returncode==0 and unchanged else 'FAIL','sourceUnchanged':unchanged,'sources':{p:hashlib.sha256(data).hexdigest() for p,data in before.items()},'output':result.stdout+result.stderr,
-                'limits':['Actual archived coordinator executed with controlled body snapshots, broad-phase responses and synthetic tread triangles; not a full-world physical integration or retail test','All six frame rates compare the same original state-machine clock and inputs; a separate native controller integration gate is required']}
+                'limits':['Actual archived coordinator executed with controlled body snapshots, broad-phase responses and synthetic tread triangles; not a full-world physical integration or retail test','All six frame rates compare the original support state machine; momentum retains the original 50 Hz reference only. Other-rate native consistency has a separate gate; retail/controller integration remains separate.']}
         (OUT/'report.json').write_text(json.dumps(report,indent=2)+'\n');print(result.stdout+result.stderr,end='');result.check_returncode();assert unchanged
 if __name__=='__main__':main()

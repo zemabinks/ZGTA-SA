@@ -128,6 +128,7 @@ jobs:
       - run: python3 tests/ui/smoke_native_installed_play_gate.py
       - run: python3 tests/ui/smoke_native_controller_navigation.py
       - run: python3 tests/ui/smoke_native_vehicle_exit_input.py
+      - run: python3 tests/vehicles/smoke_native_ground_momentum.py
       - run: python3 tests/ui/smoke_native_mouse_camera.py
       - run: python3 tests/ui/smoke_native_camera_entry.py
       - run: python3 tests/ui/smoke_native_camera_volume.py

@@ -1,5 +1,22 @@
 ## Standalone acceptance and retail comparison
 
+### Grounded knock momentum across frame rates
+
+External knock travel now advances an internal 50 Hz decay/cutoff phase across
+variable simulation steps. This preserves the archived browser's observed 50 Hz
+sequence while removing its Euler displacement and stopping-time differences at
+other rates. Airborne velocity retains its separate owner. Reset and new impulses
+clear the phase; invalid or suspended time cannot become movement backlog.
+
+The production locomotion and frame clock pass 1,526 schedule/reference checks
+at 15–144 display Hz, including 1,200 exact archived-clause samples. The previous
+implementation fails the schedule witness. Existing moving-support queries,
+attachment transitions and 50 Hz momentum replay pass 273,528 checks over 3,876
+controlled archived ticks. CI uses authored fixtures without original resources.
+This is an intentional native consistency correction at non-reference rates,
+not a claim of retail knock physics. Direct handset knocks, collision response
+and multiplayer interaction still need qualification.
+
 ### Movement through a voluntary vehicle exit
 
 Outside door closing now checks admitted movement or targeting when that phase

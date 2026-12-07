@@ -40,13 +40,14 @@ final class NativeFootLocomotion {
     private var wholeBodyAim = false
     private var wantedHeading: Double = 0
     private var knockMomentum:SIMD2<Double>?
+    private var knockPhase:Double=0
     var heading: Double = 0
     var requestedMovementRatio: Double { requestedRatio }
     var reportedRatio: Double { wholeBodyAim ? min(1,simd_length(easedStrafe)) : smoothedRatio }
     func reset(heading: Double) {
         self.heading = heading; requestedRatio = 0; remainder = 0; smoothedRatio = 0
         wantedHeading = heading
-        easedStrafe = .zero; fightStrafe = .zero; wholeBodyAim = false;knockMomentum=nil
+        easedStrafe = .zero; fightStrafe = .zero; wholeBodyAim = false;knockMomentum=nil;knockPhase=0
     }
     func turn(by angle:Double) {
         guard angle.isFinite else{return}
@@ -55,14 +56,24 @@ final class NativeFootLocomotion {
     func cancelFightingMovement() { fightStrafe = .zero }
     func setKnockMomentum(_ velocity:SIMD3<Double>) {
         guard velocity.x.isFinite,velocity.y.isFinite,velocity.z.isFinite else{return}
-        knockMomentum=SIMD2(velocity.x,-velocity.z)
+        knockMomentum=SIMD2(velocity.x,-velocity.z);knockPhase=0
     }
-    /// The original external knock momentum advances only on grounded foot
+    /// Archived external knock momentum advances only on grounded foot
     /// motion. Air movement keeps its separately owned launch velocity.
     func groundMomentum(delta:Double)->SIMD3<Float> {
-        guard delta.isFinite,delta>0,let velocity=knockMomentum else{return .zero}
-        let travel=velocity*delta,next=velocity*pow(0.96,50*delta)
-        knockMomentum=simd_length_squared(next)<0.09 ? nil:next
+        guard delta.isFinite,delta>0,delta<=0.5,var velocity=knockMomentum else{return .zero}
+        var remaining=delta,travel=SIMD2<Double>.zero
+        // Preserve the established 50 Hz travel/decay/cutoff. Split the same
+        // grounded time across render frames without restarting the decay tick.
+        while remaining>0 {
+            let step=min(remaining,0.02-knockPhase)
+            travel+=velocity*step;remaining-=step;knockPhase+=step
+            if knockPhase>=0.02-1e-12 {
+                knockPhase=0;velocity*=0.96
+                if simd_length_squared(velocity)<0.09 {knockMomentum=nil;break}
+            }
+            knockMomentum=velocity
+        }
         return SIMD3(Float(travel.x),Float(travel.y),0)
     }
     static func supportKnockSide(velocity:SIMD3<Double>,heading:Double)->Int {
