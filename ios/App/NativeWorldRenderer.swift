@@ -4670,6 +4670,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         weaponFlashes.clear()
         localShotVehicles.removeAll();localShotPeople.removeAll();localShotVehicleSource=nil
         renderClock.reset();riderPoseClock.reset(at:riderMonotonicNow())
+        remoteRiderFootHandoff.reset()
         for (_,cached) in remoteFootAnimations { cached.1.resetDisplayClock() }
         resetRemoteFootPresentation()
     }

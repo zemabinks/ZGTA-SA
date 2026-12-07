@@ -143,6 +143,13 @@ final class DispatchQueue {
 }
 struct RenderClock {var resets=0;mutating func reset(){resets+=1}}
 final class RemoteFootClockSpy {var resets=0;func resetDisplayClock(){resets+=1}}
+// Original-resource pose blending is exercised separately. Observe the actual
+// renderer's clock/reset/retention dispatch without replacing that algorithm.
+final class RemotePoseOwnerSpy {
+    var resets=0,retains=0,ids=Set<String>()
+    func reset(){resets+=1;ids=[]}
+    func retain(_ ids:Set<String>,at:Double){retains+=1;self.ids=ids}
+}
 final class Actor {}
 struct Player {
     var id="remote",vehicleID:String?="car",ridingSeat=1,action=1,life=100
@@ -170,6 +177,8 @@ final class Ground {
 final class Coupling {func setOwnedVehicle(_ id:String?){}}
 final class RendererCarrier {
 ''' + declarations + r'''
+    let remoteRiderFootHandoff=RemotePoseOwnerSpy()
+    var remotePlayers=[Player()]
     let remoteGunAudio=NativeRemoteGunAudio(),weaponFlashes=NativeWeaponFlash()
     var onRemoteGunAudio:((NativeRemoteGunAudio.Event)->Void)?
     var legacyNetworkCamera: UInt8? = 53 // A previously completed frame.
