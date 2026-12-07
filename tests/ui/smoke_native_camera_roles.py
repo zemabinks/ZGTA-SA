@@ -27,6 +27,8 @@ def main():
         variants=([('historical',args.historical_renderer.resolve())]if args.historical_renderer else[])+[('candidate',renderer)]
         for label,path in variants:
             source=path.read_text();methods='\n'.join(block(source,n)for n in ['    private func cameraRay(','    private func worldRay('])
+            if 'private var vehicleFollowCameraActive:' in source:
+                methods+='\n'+block(source,'    private var vehicleFollowCameraActive:')
             trace=block(source,'        gameCamera.trace =')
             harness=test.read_text().replace('// ACTUAL_QUERY_METHODS',methods).replace('// ACTUAL_TRACE_ASSIGNMENT',trace)
             code=out/(label+'.swift');code.write_text(harness);exe=out/label

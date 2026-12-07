@@ -11,6 +11,7 @@ let owner=ExitBlendOwner();owner.skeletalActors["ped"]=actor;owner.skeletalLibra
 let civilians=CivilianBlendOwner()
 var checks=0,distinctExitPoses=0
 var distinctCivilianCuts=0
+var cabinBeforeControls=0
 var largestWorldHandoff:Float=0
 func check(_ value:Bool,_ message:String) {precondition(value,message);checks+=1}
 func difference(_ a:NativeSkeletalActor.Pose,_ b:NativeSkeletalActor.Pose)->Float {
@@ -31,6 +32,20 @@ for model in ["400","411","420","403"] {
     guard let definition=definitions.models[model] else{preconditionFailure("Required original rider definition unavailable")}
     for seat in 0..<min(2,definition.seats.count) {
         for rate in [15,30,60,120] {
+            let boarding=NativeRiderPlayback(definition:definition,seat:seat,library:clips)!
+            boarding.enter(side:seat==0 ? -1:1)
+            check(!boarding.cabinEntered,"Original door-opening phase already framed a seated rider")
+            var earlyCabin=false
+            for _ in 0..<(rate*12) {
+                let frame=boarding.update(delta:1/Double(rate),input:.init())!
+                if boarding.cabinEntered && !boarding.inside {
+                    earlyCabin=true
+                    check(frame.state == .entering,"Cabin framing changed original entry authority")
+                }
+                if boarding.inside {break}
+            }
+            check(boarding.inside && boarding.cabinEntered,"Original boarding failed to reach its seated phase")
+            if earlyCabin {cabinBeforeControls+=1}
             let playback=NativeRiderPlayback(definition:definition,seat:seat,library:clips)!
             playback.sit();playback.leave(side:seat==0 ? -1:1)
             var previous:NativeSkeletalActor.Pose?,capture:NativeSkeletalActor.Pose?,final:NativeSkeletalActor.Pose?
@@ -113,6 +128,7 @@ for model in ["400","411","420","403"] {
 }
 check(distinctExitPoses>0,"Original exit fixtures did not distinguish a hard cut from a handoff")
 check(distinctCivilianCuts==32,"Actual original fixtures did not witness civilian hard cuts")
+check(cabinBeforeControls==32,"Original door-closing phases never separated cabin framing from input authority")
 for reason in 0..<7 {
     var walker=NativeInstalledCivilianPopulation.Walker(feet:SIMD3(10,20,3),heading:0.7)
     let pose=actor.riderPose(frame:.init(base:"ped/car_getoutl_lhs",time:0.6),library:clips,figurePosition:.zero)

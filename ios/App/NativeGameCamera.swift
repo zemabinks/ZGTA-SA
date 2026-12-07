@@ -294,6 +294,7 @@ final class NativeGameCamera {
     /// Entering a different vehicle is a lifecycle boundary, beyond the public
     /// camera helper's reset flag. Old manual deltas must not affect the new car.
     func beginVehicle(from view:Frame?=nil) {
+        let currentLook=carLook
         carReset = true; carLookReset = false; manualHold = 0; carLook = .zero
         carYawVelocity = 0; carPitchVelocity = 0; oldElevation = -9999; oldAzimuth = -9999
         resetCockpit()
@@ -303,6 +304,7 @@ final class NativeGameCamera {
                   simd_distance(frame.source,frame.target)>0.001 else{return nil}
             return (frame,nil,0)
         }
+        if vehicleEntryView != nil {carLook=currentLook}
     }
     private func resetCockpit() { cockpitYaw = 0;cockpitPitch = 0;cockpitHold = 0;cinematicSource = nil }
     /// Browser pointer deltas are CSS pixels; positive y moves the view down.
@@ -479,6 +481,15 @@ final class NativeGameCamera {
                        random: () -> Double = { Double.random(in: 0..<1) }) -> Frame? {
         let observer=onVehicleObservation,orbit=carLook,reset=carReset || carLookReset
         vehicleTraceGeometry=nil
+        guard delta.isFinite,delta>=0 else{return nil}
+        if var entry=vehicleEntryView,entry.base==nil {
+            // Establish the new follow-camera origin without consuming this
+            // frame's look. Otherwise the first input becomes part of the
+            // difference we fade out and disappears at the mode boundary.
+            let queued=carLook;carLook = .zero
+            guard let baseline=processVehicle(input,delta:0,look:look) else{carLook=queued;return nil}
+            entry.base=baseline;vehicleEntryView=entry;carLook=queued
+        }
         guard let followed = processVehicle(input,delta: delta,look: look) else { return nil }
         let frame=vehicleEntryFrame(followed,delta:delta)
         var actual=frame

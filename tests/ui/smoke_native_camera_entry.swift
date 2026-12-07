@@ -2,6 +2,8 @@
 import Foundation
 import simd
 final class Mode {
+    struct Rider {var cabinEntered:Bool}
+    var ownRiderPlayback:Rider?
     var driving=true,seatPlacedByServer=false,controllingRCVehicle=false,boardingInProgress=true
     // ACTUAL_CAMERA_MODE_GATE
 }
@@ -14,6 +16,9 @@ func camera()->NativeGameCamera {
 }
 let mode=Mode()
 check(!mode.vehicleFollowCameraActive,"Entering driver prematurely selected car camera")
+mode.ownRiderPlayback = .init(cabinEntered:true)
+check(mode.vehicleFollowCameraActive && mode.boardingInProgress,"Door close delayed cabin framing until input authority changed")
+mode.ownRiderPlayback=nil
 mode.seatPlacedByServer=true;check(mode.vehicleFollowCameraActive,"Server placement waited for a nonexistent entry")
 mode.seatPlacedByServer=false;mode.controllingRCVehicle=true;check(mode.vehicleFollowCameraActive,"Remote-control car selected foot camera")
 mode.controllingRCVehicle=false;mode.boardingInProgress=false
@@ -62,6 +67,19 @@ for hz in [15,30,60,120] {
     check(near(a.followVehicle(car,delta:0)!.source,liveA.followVehicle(car,delta:0)!.source),"New vehicle retained old entry view")
 }
 check(firstCut>2,"Fixture failed to witness old immediate entry cut")
+// Current input may arrive after the rider enters the cabin but before the
+// first display update changes camera modes. Preserve and display that delta.
+do {
+    let c=camera(),baseline=camera()
+    let seed=c.followFoot(subject,delta:0)!
+    baseline.beginVehicle();let before=baseline.followVehicle(car,delta:0)!
+    baseline.lookPixels(x:50,y:-20,driving:true)
+    let after=baseline.followVehicle(car,delta:0)!
+    c.lookPixels(x:50,y:-20,driving:true);c.beginVehicle(from:seed)
+    let first=c.followVehicle(car,delta:0)!
+    check(near(first.source-seed.source,after.source-before.source),"Mode boundary swallowed the current frame's look")
+    check(simd_distance(first.source,seed.source)>0.01,"First-frame look was hidden by entry offset initialization")
+}
 // Use common absolute sample times, not integer-frame approximations.
 var checkpoints=[[SIMD3<Float>]]()
 for hz in [15,30,60,120] {

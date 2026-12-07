@@ -39,6 +39,8 @@ final class GCMouse {
 struct Settings { var cameraSensitivity = 1.0; var invertY = false }
 struct Sample { var active = false }
 final class Renderer {
+    struct Rider {var cabinEntered:Bool}
+    var ownRiderPlayback:Rider?
     var driving = false, isPassenger = false, legacySpectating = false
     var seatPlacedByServer=false,controllingRCVehicle=false,boardingInProgress=false
     var legacyCameraSample: Sample?, appPreferences = Settings()

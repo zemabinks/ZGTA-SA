@@ -1,23 +1,22 @@
 ## Standalone acceptance and retail comparison
 
-### Vehicle entry camera and exit handoff: partial, further device checks active
+### Vehicle transitions: scoped phone sequence passed; occlusion work remains
 
-Player and traffic exit handoffs convert the raw rider ROOT direction into the
-native foot heading and retain the complete visual root at checked physical feet.
-Original-data tests pass 2,676 assertions across four vehicle families, both front
-seats and 15/30/60/120 Hz. The largest initial player world-vertex difference is
-0.000442 m. Physics/seat-release checks pass 452 assertions. iPhone 565 video shows
-the original Infernus entry, door movement and driver-side exit; a later capture
-connection failure was recovered with exact test-state restoration.
+Original-track tests pass 3,596 assertions across four vehicle families, both
+front seats and 15/30/60/120 Hz, including 32 cabin/door-close transitions. Player
+and traffic exits preserve the full visible root at checked physical feet; the
+largest initial player world-vertex difference is 0.000442 m. Physics/seat-release
+checks pass 452 assertions. SDK 566 and its normal Infernus phone sequence passed;
+resource/save entries and preferences were preserved and isolated state restored.
 
-The owner's actual iPhone Definitive Edition entry/drive/exit recording is now a
-visual reference. The native camera keeps boarding and seated tracking separate,
-then fades the initial view difference with live input preserved and collision
-rechecked. The .8-second pullback is capture-guided, not verified PC timing.
-Entry-camera checks pass 320 assertions, and actual mouse/touch routing passes.
-SDK 566 and its rendered acceptance remain in progress. Broader approach/door,
-NPC rendered, terrain, multiplayer and precise retail timing comparisons remain
-open. These passes do not establish complete gameplay or 1:1 animation fidelity.
+The owner's actual iPhone Definitive Edition sequence guides visual comparison.
+The 566 video revealed vehicle-body camera occlusion, so rendered camera acceptance
+is not complete. Follow-up 567 separates foot/boarding collision from seated and
+legacy camera policies, begins framing at the original cabin phase, and preserves
+the first look delta. Entry-camera checks pass 323 assertions; actual collider
+policy, role and mouse/input gates pass. The .8-second pullback is capture-guided,
+not verified PC timing. SDK 567 and the next rendered comparison are pending.
+Broader door/terrain, NPC, multiplayer and precise retail timing remain open.
 
 ### Controller profiles and touch ownership: partial, host and SDK tested
 

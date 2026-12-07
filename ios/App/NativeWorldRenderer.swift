@@ -1155,7 +1155,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         ownRiderPlayback.map { $0.state == .entering } ?? (riderMonotonicNow() - entryStarted < 1)
     }
     private var vehicleFollowCameraActive:Bool {
-        driving && (seatPlacedByServer || controllingRCVehicle || !boardingInProgress)
+        driving && (seatPlacedByServer || controllingRCVehicle || !boardingInProgress || ownRiderPlayback?.cabinEntered == true)
     }
     var passengerWirePosition:SIMD3<Float>{
         if let feet=ownRiderFeet{return feet.position}
@@ -3418,7 +3418,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         gameCamera.trace = { [weak self] origin,direction,distance in
             guard let self else{return nil}
-            return self.cameraRay(from:origin,direction:direction,distance:distance,originalVehiclePolicy:self.driving && !self.isPassenger)
+            return self.cameraRay(from:origin,direction:direction,distance:distance,
+                originalVehiclePolicy:self.vehicleFollowCameraActive && !self.isPassenger,
+                nativeFootPolicy:!self.vehicleFollowCameraActive)
         }
         gameCamera.unavailableDistance = { [weak self] origin,direction,distance in
             guard let self,let vehicle=self.groundVehicle else {return 0}
@@ -5946,10 +5948,15 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
     }
 
-    private func cameraRay(from origin:SIMD3<Float>,direction:SIMD3<Float>,distance:Float,originalVehiclePolicy:Bool)->Float? {
-        let groups: UInt32 = self.driving && !self.isPassenger ? 0xffff0083 : 0xffff0001
-        var excluded = self.driving ? self.groundVehicle?.chassisColliders ?? [] : Set<UInt64>()
-        if self.isPassenger,let id=self.currentVehicleID{excluded.formUnion(self.groundVehicle?.otherVehicleColliders(id:id) ?? [])}
+    private func cameraRay(from origin:SIMD3<Float>,direction:SIMD3<Float>,distance:Float,originalVehiclePolicy:Bool,
+                           nativeFootPolicy:Bool=false)->Float? {
+        // Physics owns the car before the rider reaches its seat. The camera
+        // still follows that rider, so the newly owned hull must remain solid.
+        // Normal foot views also need vehicle geometry in their query mask.
+        // The explicit legacy adapter keeps its existing policy by default.
+        let groups: UInt32 = nativeFootPolicy ? 0xffff0081 : self.driving && !self.isPassenger ? 0xffff0083 : 0xffff0001
+        var excluded = self.driving && !nativeFootPolicy ? self.groundVehicle?.chassisColliders ?? [] : Set<UInt64>()
+        if self.isPassenger,!nativeFootPolicy,let id=self.currentVehicleID{excluded.formUnion(self.groundVehicle?.otherVehicleColliders(id:id) ?? [])}
         let ownExcludedCount=excluded.count
         let dynamicOthers=originalVehiclePolicy ? self.groundVehicle?.cameraExcludedOtherColliders ?? []:[]
         excluded.formUnion(dynamicOthers)

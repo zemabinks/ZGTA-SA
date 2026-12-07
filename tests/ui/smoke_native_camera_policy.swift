@@ -9,6 +9,9 @@ private func require(_ value:@autoclosure()->Bool,_ message:String)throws {
     if !value(){throw Failure.check(message)}
 }
 private final class QueryCarrier {
+    struct InstalledCoverage {
+        func residentCoveredDistance(from:SIMD3<Float>,direction:SIMD3<Float>,distance:Float)->Float{distance}
+    }
     struct Queries {let walker,probe:UInt64}
     struct Character {let queries:Queries?}
     var groundVehicle:NativeGroundVehicle?
@@ -16,6 +19,7 @@ private final class QueryCarrier {
     var currentVehicleID:String?
     var character:Character?
     var legacyCollisionWorld:NativeRenderWareCollisionWorld?
+    var installedSectionCollision:InstalledCoverage?
     var collisionRequests=NativeCollisionRequests()
     var activeDetails=Set<String>(),desiredPhysicsCells=Set<String>(),requestedCells=Set<String>()
     var passiveCameraTrace:NativePassiveCameraTrace?
@@ -25,8 +29,8 @@ private final class QueryCarrier {
     // Appearance loading is observed separately from the real body/query test.
     var sharpRequests=0
     func loadWorldSharpIfNeeded(){sharpRequests+=1}
-    func query(_ origin:SIMD3<Float>,_ direction:SIMD3<Float>,_ distance:Float,vehiclePolicy:Bool=true)->Float? {
-        cameraRay(from:origin,direction:direction,distance:distance,originalVehiclePolicy:vehiclePolicy)
+    func query(_ origin:SIMD3<Float>,_ direction:SIMD3<Float>,_ distance:Float,vehiclePolicy:Bool=true,nativeFoot:Bool=false)->Float? {
+        cameraRay(from:origin,direction:direction,distance:distance,originalVehiclePolicy:vehiclePolicy,nativeFootPolicy:nativeFoot)
     }
     // ACTUAL_RENDERER_QUERY_METHODS
 }
@@ -134,6 +138,8 @@ private func lifecycle(_ output:URL)throws {
     let own=manager.chassisColliders
     let ownOrigin=manager.bodyPosition+SIMD3(0,-3,1)
     try require(carrier.query(ownOrigin,SIMD3(0,1,0),6)==nil,"own body explicit exclusion preserved")
+    try require(carrier.query(ownOrigin,SIMD3(0,1,0),6,vehiclePolicy:false,nativeFoot:true) != nil,"Boarding foot camera passed through owned car")
+    try require(carrier.query(ownOrigin,SIMD3(0,1,0),6)==nil,"Foot query changed seated ownership")
     try require(!own.isEmpty && manager.cameraExcludedOtherColliders.isEmpty,"own body is not original-other membership")
     manager.exit()
 

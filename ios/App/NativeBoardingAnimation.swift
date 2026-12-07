@@ -30,6 +30,7 @@ final class NativeBoardingAnimation {
         var part:Int?
         var quits=false
         var closes=false
+        var cabin=false
     }
     struct Plan {var phases:[Phase];var anchor:SIMD3<Double>}
     private let duration:(String)->Double?
@@ -54,9 +55,9 @@ final class NativeBoardingAnimation {
         if let pull {phases.append(.init(clip:pull,anchor:anchor,door:chosen.opens ? SIMD4(1,1,0,0):nil,part:chosen.door,quits:true))}
         phases.append(.init(clip:entry,anchor:anchor,lower:SIMD4(lift,end.z,0,max(0.1,c.getInTime)),door:chosen.opens && !(jump && pull==nil) ? SIMD4(1,1,0,0):nil,part:chosen.door))
         if let close=clip(c,"closeIn",index),chosen.opens,!(jump && pull==nil),c.special&2==0 {
-            phases.append(.init(clip:close,anchor:end,door:doorRange(1,0,c.doorCloseIn),part:chosen.door))
+            phases.append(.init(clip:close,anchor:end,door:doorRange(1,0,c.doorCloseIn),part:chosen.door,cabin:true))
         }
-        if shuffle != nil,let clip=c.shuffle,duration(clip) != nil {phases.append(.init(clip:clip,anchor:end))}
+        if shuffle != nil,let clip=c.shuffle,duration(clip) != nil {phases.append(.init(clip:clip,anchor:end,cabin:true))}
         return Plan(phases:phases,anchor:anchor)
     }
     /// The original upright door exit path. The separately selected rollover

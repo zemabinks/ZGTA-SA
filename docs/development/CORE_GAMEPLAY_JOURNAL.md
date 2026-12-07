@@ -1,3 +1,16 @@
+## 567 — camera collision and original cabin phase
+
+Continuous phone video found a visible occlusion that endpoint/SDK checks could
+not establish. Normal foot and boarding camera queries now include vehicle hulls;
+the newly owned car stays solid until the original get-in phase reaches its cabin.
+Door closing still controls driving/network authority. The first look input is
+preserved when the camera establishes its new follow origin. Original-track checks
+pass 3,596 assertions, including 32 cabin-before-control cases; the camera gate
+passes 323, and real collider role/policy and mouse/input gates pass. SDK 567 and
+rendered occlusion acceptance remain pending. The .8s pullback still needs PC
+reference timing. A source change invalidated one intermediate immutable test;
+the final collision gate was rerun and passed with unchanged source.
+
 ## 566 — boarding camera ownership and traffic exit continuity
 
 An owner-operated Definitive Edition capture shows boarding framing continuing
