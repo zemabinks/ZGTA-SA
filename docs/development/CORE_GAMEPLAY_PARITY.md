@@ -38,7 +38,7 @@ tasks, then rebases that pose into the car for the first original blend. The
 original-resource renderer gate passes 96 cases (maximum initial world-vertex
 difference 0.000346 m), 12 lifetime rejections and a held-phase suspension case.
 SDK and actual iPhone entry/exit pass with reviewed footage; all recorded
-resources/preferences and exact isolated state were preserved. Remote handoffs
+resources/preferences and exact isolated state were preserved. Live passenger handoffs
 and broader vehicle coverage remain open. No complete gameplay or 1:1 parity
 is claimed.
 
@@ -58,6 +58,37 @@ including all three installed-versus-browser zooms at 15/30/60/120 Hz; the entry
 camera/anchor gate still passes 372. SDK 576 and actual iPhone normal camera
 cycling pass with unchanged feet/full health; exact prior isolated state was
 restored. This calibrates zoom distances, not the complete retail camera solver.
+
+### Remote human exits: scoped original-resource and rendered LAN acceptance
+
+Remote driver and passenger rendering now retain the last observed normal exit
+pose before rider caches are filtered out. A dedicated presentation owner rebases
+the full visual root once at the authoritative on-foot position and heading, then
+blends into the current foot animation. It never writes network movement or
+converts an already-authoritative human heading again. Identity/rig changes,
+expiry, discontinuities, death/ineligible motion and connection resets discard
+stale captures.
+
+The original-resource gate passes 4,484 checks, including 64 remote front-seat
+handoffs at 15/30/60/120 Hz and 18 rejection cases. Maximum initial world-vertex
+difference is 0.000442 m; 43 cases distinguish the former hard cut. All 195 actual
+connection-owner regressions pass. Optimized SDK 577 and its same-identity iPhone
+update pass, preserving the recorded original files and preferences.
+
+One actual rendered browser client and one actual rendered iPhone 12 Pro shared
+the independent test server. Normal browser entry used the right door for the
+driver seat, drove 5.665 m, then exited on the left; server observations recorded
+action 3 → 0 → 2 → foot and health 100. Reviewed private continuous iPhone footage
+shows the remote original character, entry, moving Infernus and completed exit.
+The phone endpoint served authenticated game APIs only, with zero original-asset
+requests; retained local resources were used. Exact isolated state was restored,
+the task browser group closed and all test services stopped.
+
+This is scoped LAN driver acceptance. Live passenger handoffs, latency/jitter,
+other vehicles, retail timing and numeric hardware vertex readback remain open.
+The apparent clock mismatch in earlier images was capture-time skew; the adjacent
+browser/native video clocks agree. No complete gameplay or 1:1 parity is claimed.
+PR #55 passed both complete CI jobs at `32d2f14` and merged as `bfaf3dc`.
 
 ### Controller profiles and touch ownership: partial, host and SDK tested
 
