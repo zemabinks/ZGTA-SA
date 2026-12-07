@@ -292,6 +292,7 @@ enum NativeISORegionInstallation {
         let water: NativeWorldWater?
         var waterSurfaceTexture: NativeWorldWater.SurfaceTexture? = nil
         var originalWeather: NativeOriginalWeatherTables? = nil
+        var cullZones: [NativeWorldPlacement.CullZone]? = nil
         let environment: NativeWorldEnvironment?
         let roadPaths: NativeOriginalPathGraph?
         private(set) var tagModelIDs: Set<Int>

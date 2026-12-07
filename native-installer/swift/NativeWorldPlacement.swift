@@ -72,6 +72,41 @@ enum NativeWorldPlacement {
         let closesAt: UInt8
     }
 
+    /// Original CULL attributes use quantized horizontal axes and absolute
+    /// vertical limits. Mirror records belong to a different namespace.
+    struct CullZone: Codable, Equatable {
+        let corner: SIMD2<Int16>
+        let first: SIMD2<Int16>
+        let second: SIMD2<Int16>
+        let bottom: Int16
+        let top: Int16
+        let flags: UInt16
+
+        var isValid: Bool {
+            flags != 0 && flags & 0x880 == 0 && bottom < top &&
+                first != .zero && second != .zero
+        }
+
+        func contains(_ point: SIMD3<Float>) -> Bool {
+            guard isValid, point.x.isFinite, point.y.isFinite, point.z.isFinite,
+                  point.z > Float(bottom), point.z < Float(top) else { return false }
+            let offset = SIMD2(point.x - Float(corner.x), point.y - Float(corner.y))
+            let a = SIMD2(Float(first.x), Float(first.y)), b = SIMD2(Float(second.x), Float(second.y))
+            let x = simd_dot(a, offset), y = simd_dot(b, offset)
+            return x >= 0 && x <= simd_length_squared(a) && y >= 0 && y <= simd_length_squared(b)
+        }
+
+        static func suppressesRain(_ zones: [CullZone], camera: SIMD3<Float>, player: SIMD3<Float>) -> Bool {
+            guard zones.count <= 1300 else { return false }
+            for zone in zones {
+                guard zone.flags & UInt16(8) != 0 else { continue }
+                if zone.contains(camera) { return true }
+                if zone.contains(player) { return true }
+            }
+            return false
+        }
+    }
+
     struct Region {
         let placementPath: String
         let definitions: [Int: Definition]
@@ -83,6 +118,7 @@ enum NativeWorldPlacement {
         var roadPathData: [Int: Data] = [:]
         var adjacentText: [String: [Instance]] = [:]
         var entryExits: [String: [EntryExit]] = [:]
+        var cullZones: [CullZone]? = nil
 
         func parentTextureNames(for dictionary: String) throws -> [String] {
             var current = dictionary.lowercased(), visited: Set<String> = [current], result: [String] = []
@@ -159,6 +195,90 @@ enum NativeWorldPlacement {
 
     private static func validName(_ text: String) -> Bool {
         !text.isEmpty && text.utf8.count <= 23 && text.unicodeScalars.allSatisfy(nameCharacters.contains)
+    }
+
+    /// PC LoadCullZone has eleven fields for attributes and fourteen for
+    /// mirrors. Tunnel-only bits do not enter the ordinary attribute table.
+    /// Reference: gta-reversed 353a8eee, FileLoader/CullZones.
+    static func readCullZones(_ data: Data, path: String) throws -> [CullZone] {
+        var result: [CullZone] = []
+        try records(data, path: path, supported: ["cull"]) { _, fields, line in
+            let error = invalid("Invalid CULL record in \(path) line \(line).")
+            guard fields.count == 11 || fields.count == 14,
+                  let flags = UInt16(fields[9]) else { throw error }
+            let values = try fields.prefix(9).map { field -> Float in
+                guard let value = Float(field), value.isFinite else { throw error }
+                return value
+            }
+            if fields.count == 14 {
+                guard fields.suffix(4).allSatisfy({ Float($0)?.isFinite == true }) else { throw error }
+                return
+            }
+            // Retail writes the ignored final word in both signed notation
+            // and unsigned 32-bit notation. Retain its full bit-pattern range.
+            guard Int32(fields[10]) != nil || UInt32(fields[10]) != nil else { throw error }
+            let attributes = flags & ~UInt16(0x880)
+            guard attributes != 0 else { return }
+            func quantize(_ value: Float) throws -> Int16 {
+                guard value.isFinite,
+                      let integer = Int16(exactly: value.rounded(.towardZero)) else { throw error }
+                return integer
+            }
+            let zone = try CullZone(
+                corner: SIMD2(quantize(values[0] - values[3] - values[6]), quantize(values[1] - values[4] - values[7])),
+                first: SIMD2(quantize(2 * values[3]), quantize(2 * values[4])),
+                second: SIMD2(quantize(2 * values[6]), quantize(2 * values[7])),
+                bottom: quantize(values[5]), top: quantize(values[8]), flags: attributes)
+            guard zone.isValid, result.count < 1300 else { throw error }
+            result.append(zone)
+        }
+        return result
+    }
+
+    /// Only small configured IPL tables are extracted. This path can update an
+    /// installed world without preparing models, textures or the world IMG again.
+    static func importCullZones(from url: URL, stagingParent: URL,
+                                cancellation: NativeISOExtraction.Cancellation) throws -> [CullZone]? {
+        try NativeISOExtraction.withCoordinatedRead(of: url) { file in
+            let source = try NativeISOExtraction(source: file, cancellation: cancellation)
+            return try importCullZones(source: source, stagingParent: stagingParent)
+        }
+    }
+
+    private static func importCullZones(source: NativeISOExtraction, stagingParent: URL) throws -> [CullZone]? {
+        let stage = stagingParent.appendingPathComponent("cull-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: stage) }
+        let catalogue = try source.gameResources()
+        var sourceNumber = 0
+        func read(_ path: String) throws -> Data {
+            if source.cancellation.isCancelled { throw NativeISOExtraction.Failure.cancelled }
+            let matches = catalogue.filter { $0.source == .cabinet && $0.path.lowercased() == path }
+            guard matches.count == 1, let entry = matches.first, entry.bytes > 0,
+                  entry.bytes <= UInt64(maxFile) else { throw invalid("Missing or oversized original weather zone source.") }
+            let destination = stage.appendingPathComponent("source-\(sourceNumber)", isDirectory: true)
+            sourceNumber += 1
+            try source.extract(indices: [entry.index], to: destination)
+            return try Data(contentsOf: destination.appendingPathComponent(entry.path))
+        }
+        var active: Set<String> = []
+        let supported: Set<String> = ["data/maps/cull.ipl", "data/maps/tunnels.ipl"]
+        for path in ["data/default.dat", "data/gta.dat"] {
+            try lines(read(path), path: path) { _, line in
+                let fields = line.split(whereSeparator: \.isWhitespace)
+                guard fields.first?.lowercased() == "ipl" else { return }
+                guard fields.count == 2 else { throw invalid("Invalid original weather zone declaration.") }
+                let name = fields[1].replacingOccurrences(of: "\\", with: "/").lowercased()
+                if supported.contains(name) { active.insert(name) }
+            }
+        }
+        guard active.contains("data/maps/cull.ipl") else { return nil }
+        var zones: [CullZone] = []
+        for path in active.sorted() {
+            zones += try readCullZones(read(path), path: path)
+            guard zones.count <= 1300 else { throw invalid("Excessive original weather attribute zones.") }
+        }
+        return zones
     }
 
     /// Look up the outer draw distance for compatible pickup models in original IDE records.
@@ -293,20 +413,20 @@ enum NativeWorldPlacement {
     /// for extraction come from the validated cabinet catalogue.
     static func importRegion(from url: URL, placementPath: String, additionalText: [String] = [],
                              placementDirectories: [String] = [], roadPathAreas: [Int] = [], includeWaterDictionary: Bool = false,
-                             includeEntryExits: Bool = false, stagingParent: URL,
+                             includeEntryExits: Bool = false, includeCullZones: Bool = false, stagingParent: URL,
                              cancellation: NativeISOExtraction.Cancellation) throws -> Region {
         try NativeISOExtraction.withCoordinatedRead(of: url) { file in
             let source = try NativeISOExtraction(source: file, cancellation: cancellation)
             return try importRegion(source: source, placementPath: placementPath, additionalText: additionalText,
                                     placementDirectories: placementDirectories, roadPathAreas: roadPathAreas,
-                                    includeWaterDictionary: includeWaterDictionary, includeEntryExits: includeEntryExits,
+                                    includeWaterDictionary: includeWaterDictionary, includeEntryExits: includeEntryExits, includeCullZones: includeCullZones,
                                     stagingParent: stagingParent)
         }
     }
 
     static func importRegion(source: NativeISOExtraction, placementPath: String, additionalText: [String] = [],
                              placementDirectories: [String] = [], roadPathAreas: [Int] = [], includeWaterDictionary: Bool = false,
-                             includeEntryExits: Bool = false, stagingParent: URL) throws -> Region {
+                             includeEntryExits: Bool = false, includeCullZones: Bool = false, stagingParent: URL) throws -> Region {
         let catalogue = try source.gameResources()
         let members = Dictionary(uniqueKeysWithValues: catalogue.filter { $0.source == .cabinet }.map { ($0.path.lowercased(), $0) })
         let requested = placementPath.lowercased()
@@ -422,9 +542,10 @@ enum NativeWorldPlacement {
             }
         }
         try check()
-        let region = Region(placementPath: requested, definitions: definitions, instances: instances, textureParents: parents,
+        var region = Region(placementPath: requested, definitions: definitions, instances: instances, textureParents: parents,
                             waterData: waterData, waterDictionary: waterDictionary, timecycleData: timecycleData,
                             roadPathData: roadData, adjacentText: adjacent, entryExits: entryExits)
+        if includeCullZones { region.cullZones = try importCullZones(source: source, stagingParent: stage) }
         for child in parents.keys { _ = try region.parentTextureNames(for: child) }
         return region
     }

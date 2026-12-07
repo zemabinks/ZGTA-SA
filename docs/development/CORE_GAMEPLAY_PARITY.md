@@ -1,5 +1,34 @@
 ## Standalone acceptance and retail comparison
 
+### Original weather shelter zones: integration under verification
+
+The current native candidate reads configured CULL tables directly from the
+owner's original ISO. It preserves quantized horizontal axes, open vertical
+boundaries and ordinary attribute flags; mirror records have a separate
+namespace. The actual disc resolves 1,180 ordinary attribute zones, including
+1,110 no-rain zones. Bounds, signed/unsigned trailing words, camera/pedestrian/
+occupied-model coordinates and the literal installed-section handoff have
+focused regression coverage.
+
+Fresh installation retains the optional table in its existing manifest. An
+atomic weather sidecar extends older installations through **Update Original
+Weather**, reusing verified wind data and extracting only small configured
+tables. Existing packs and the earlier wind sidecar remain readable. Either
+camera or player shelter suppresses rain effects and thunder; rain audio fades
+without silencing exterior wind. Global rain strength and wind continue, so
+leaving shelter resumes the retained rain strength.
+
+Actual ISO extraction and source/owner tests pass. The iPhone SDK and normal
+Files update/rendered shelter acceptance are still pending for this candidate.
+Only no-rain behavior is activated here; other CULL flags, tunnel/mirror effects,
+complete weather fidelity and direct retail comparison remain open.
+
+Build602 separately passed its preserving iPhone update, retained-original-world
+touch walking, a right-side camera drag and cold reopen with the test ISO
+unavailable. Exact save/preferences/ISO filename were restored. This is offline
+regression evidence, not proof of the hosted zero-heap-estimate path or full
+gameplay parity.
+
 ### Burning-vehicle exit closing
 
 Local driver and passenger exits now skip an unstarted outside door close when
@@ -730,6 +759,16 @@ queries, complete original damage/stat policy, and matched retail fire, damage
 and destruction timing remain unverified or incomplete. This is not 1:1 combat.
 
 ### Original wind and aircraft input: partial parity
+
+Later build599 completed a scoped physical-iPhone/open.mp0.3.7 Dodo run using
+normal boarding and one uninterrupted throttle/cut/brake sequence. The original
+aircraft rose from Z12.547 to21.482 and touched the original runway at13.23s,
+retaining its driver throughout258 observations. The script then held brake
+into reverse after missing a zero-speed crossing; controlled stopping is not
+qualified. Rendered short flight/touchdown extends the earlier taxi evidence,
+but manual pitch/bank/landing control, other aircraft, retail feel and broader
+aircraft crossplay remain unverified. Exact phone state and server configuration
+were restored and owned endpoints closed.
 
 Build 550 reads the gust and direction tables from the owner's checksum-verified
 PC executable during ISO conversion. Existing installations can select

@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 ROOT=Path(__file__).resolve().parents[2]
 JS=r'''
-const fs=require('node:fs'),vm=require('node:vm'),{archivedModules}=require(process.argv[2]+'/smoke_vehicle_dynamics'),load=archivedModules();
+const fs=require('node:fs'),vm=require('node:vm'),{archivedModules}=require(process.argv[2]+'/tests/vehicles/smoke_vehicle_dynamics.js'),load=archivedModules();
 const folder=process.argv[2]+'/local-only/site/_next/static/chunks',text=fs.readdirSync(folder).filter(x=>x.endsWith('.js')).map(x=>fs.readFileSync(folder+'/'+x,'utf8')).find(x=>x.includes('((e,t,l)=>{let r=n();'));
 const start=text.indexOf('((e,t,l)=>{let r=n();'),end=text.indexOf('})(K,P,ep.y)',start);
 const thunderStart=text.indexOf('e&&(e=>{let t=Math.min(1,yg(20*Math.log10'),thunderEnd=text.indexOf('})(e)',thunderStart);

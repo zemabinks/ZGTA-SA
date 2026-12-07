@@ -470,6 +470,7 @@ enum NativeISOGeographicSection {
         var waterSurfaceTexture: NativeWorldWater.SurfaceTexture? = nil
         let timecycleData: Data?
         var originalWeather: NativeOriginalWeatherTables? = nil
+        var cullZones: [NativeWorldPlacement.CullZone]? = nil
         var roadPaths: [RoadPathPart]? = nil
         var population: NativeOriginalPopulationTables? = nil
         var originalTrainTracks: [Data]? = nil
@@ -1255,7 +1256,8 @@ enum NativeISOGeographicSection {
         progress("Reading the original exterior definitions and placements…")
         let world = try NativeWorldPlacement.importRegion(from: iso, placementPath: path,
             additionalText: [adjacentPath, centralPath], placementDirectories: NativeWorldPlacement.exteriorDirectories,
-            roadPathAreas: worldRoadAreas, includeWaterDictionary: true, stagingParent: sourceScratch, cancellation: cancellation)
+            roadPathAreas: worldRoadAreas, includeWaterDictionary: true, includeCullZones: true,
+            stagingParent: sourceScratch, cancellation: cancellation)
         let areas = try world.roadPathData.map { try NativeOriginalPathArea(data: $0.value, expectedArea: UInt16($0.key)) }
         let corridor = try plannedCoverage(graph: .init(areas: areas), includeAirport: true, includeWaterfront: true,
                                            includeRunway: true, includeAirfield: true, includeCountryside: true, includeRunwayMidfield: true,
@@ -1646,6 +1648,7 @@ enum NativeISOGeographicSection {
                 }
             }
             var primary = base.primary
+            primary.cullZones = world.cullZones
             var avatar = base.avatar
             if resumed != nil, let previous = avatar {
                 progress("Checking saved original character animations and combat models…")
@@ -2301,6 +2304,39 @@ enum NativeISOGeographicSection {
     }
 
     private static let weatherUpdateName="original-weather-wind-v1.json"
+    private static let weatherZonesUpdateName="original-weather-zones-v1.json"
+    private struct WeatherZonesUpdate:Codable {
+        let schema:Int
+        let weather:NativeOriginalWeatherTables
+        let zones:[NativeWorldPlacement.CullZone]
+    }
+    private static func weatherZonesUpdate(for base:NativeOriginalWeatherTables,in root:URL)->WeatherZonesUpdate? {
+        do {
+            let file=try openCell(root.appendingPathComponent(weatherZonesUpdateName))
+            defer {try? file.close()}
+            let stamp=try NativeRawResourceFileStamp.read(file.fileDescriptor)
+            guard (1...512*1024).contains(stamp.size) else{return nil}
+            let value=try JSONDecoder().decode(WeatherZonesUpdate.self,from:Section.exact(Int(stamp.size),from:file))
+            guard value.schema==1,value.weather.isValid,value.weather.hasWindDirection,
+                  value.weather.sharesBase(with:base),value.zones.count<=1300,
+                  value.zones.allSatisfy(\.isValid) else{return nil}
+            return value
+        } catch {return nil}
+    }
+    private static func installedCullZones(in root:URL)throws->[NativeWorldPlacement.CullZone]? {
+        struct Header:Decodable {let schema:Int;let cullZones:[NativeWorldPlacement.CullZone]?}
+        let file=try openCell(root.appendingPathComponent(Section.receiptName))
+        defer {try? file.close()}
+        let stamp=try NativeRawResourceFileStamp.read(file.fileDescriptor)
+        let value=try JSONDecoder().decode(Header.self,from:primaryIndex(file,length:stamp.size))
+        guard value.schema==4,let zones=value.cullZones,zones.count<=1300,zones.allSatisfy(\.isValid) else{return nil}
+        return zones
+    }
+    static func updatedCullZones(for base:[NativeWorldPlacement.CullZone]?,weather:NativeOriginalWeatherTables?,in root:URL)->[NativeWorldPlacement.CullZone]? {
+        if let base,base.count<=1300,base.allSatisfy(\.isValid) {return base}
+        guard let weather,weather.isValid else{return nil}
+        return weatherZonesUpdate(for:weather,in:root)?.zones
+    }
     private static func installedWeatherBase(in root:URL)throws->NativeOriginalWeatherTables? {
         struct Header:Decodable {let schema:Int;let originalWeather:NativeOriginalWeatherTables?}
         let file=try openCell(root.appendingPathComponent(Section.receiptName))
@@ -2315,6 +2351,7 @@ enum NativeISOGeographicSection {
     /// untouched. All numbers must match the supported owner's data profiles.
     static func updatedWeather(for base:NativeOriginalWeatherTables?,in root:URL)->NativeOriginalWeatherTables? {
         guard let base,base.isValid else{return nil}
+        if let update=weatherZonesUpdate(for:base,in:root) {return update.weather}
         if base.hasWindDirection {return base}
         do {
             let file=try openCell(root.appendingPathComponent(weatherUpdateName))
@@ -2330,30 +2367,38 @@ enum NativeISOGeographicSection {
 
     static func hasOlderInstalledWeather(in root:URL)->Bool {
         guard let base=try? installedWeatherBase(in:root) else{return false}
-        return updatedWeather(for:base,in:root)==nil
+        return updatedWeather(for:base,in:root)==nil ||
+            updatedCullZones(for:try? installedCullZones(in:root),weather:base,in:root)==nil
     }
 
     static func updateInstalledWeather(from iso:URL,base:NativeOriginalWeatherTables,in root:URL,
                                       cancellation:NativeISOExtraction.Cancellation,progress:(String)->Void)throws->NativeOriginalWeatherTables {
-        if let current=updatedWeather(for:base,in:root) {return current}
+        let current=updatedWeather(for:base,in:root)
+        let currentZones=updatedCullZones(for:try installedCullZones(in:root),weather:base,in:root)
+        if let current,currentZones != nil {return current}
         let work=root.appendingPathComponent("staging/weather-update-"+UUID().uuidString,isDirectory:true)
         try FileManager.default.createDirectory(at:work,withIntermediateDirectories:true)
         defer {try? FileManager.default.removeItem(at:work)}
         progress("Reading the original weather data from your disc…")
-        guard let updated=try readOriginalWeather(from:iso,stage:work,cancellation:cancellation),
+        guard let updated=try current ?? readOriginalWeather(from:iso,stage:work,cancellation:cancellation),
               updated.isValid,updated.hasWindDirection,updated.sharesBase(with:base) else {
             throw fail("The selected original disc does not contain matching weather data.")
         }
         try check(cancellation)
-        let payload=try JSONEncoder().encode(updated)
-        guard payload.count<=16*1024 else{throw fail("Invalid original weather update size.")}
+        progress("Reading the original weather shelter zones from your disc…")
+        guard let zones=try currentZones ?? NativeWorldPlacement.importCullZones(from:iso,stagingParent:work,cancellation:cancellation),
+              zones.count<=1300,zones.allSatisfy(\.isValid) else {
+            throw fail("The selected original disc does not contain compatible weather zones.")
+        }
+        let payload=try JSONEncoder().encode(WeatherZonesUpdate(schema:1,weather:updated,zones:zones))
+        guard payload.count<=512*1024 else{throw fail("Invalid original weather update size.")}
         let lock=try lockedDirectory(root,wait:true)
         defer {Darwin.close(lock)}
         try check(cancellation)
         guard let current=try installedWeatherBase(in:root),current.sharesBase(with:base) else {
             throw fail("The installed world changed. Reopen it before updating weather.")
         }
-        try payload.write(to:root.appendingPathComponent(weatherUpdateName),options:.atomic)
+        try payload.write(to:root.appendingPathComponent(weatherZonesUpdateName),options:.atomic)
         return updated
     }
 
@@ -3919,6 +3964,10 @@ enum NativeISOGeographicSection {
         section.sectorPacks = value.sectorPacks
         section.waterSurfaceTexture = value.waterSurfaceTexture
         section.originalWeather = value.originalWeather
+        if let zones = value.cullZones {
+            guard zones.count <= 1300, zones.allSatisfy(\.isValid) else { throw fail("Invalid installed original weather zones.") }
+            section.cullZones = zones
+        }
         guard combineWithPrimary, var combined = primary else { return section }
         var merger = CoverageMerge(combined)
         try merger.append(section, to: &combined)

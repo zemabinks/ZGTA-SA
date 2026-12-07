@@ -350,6 +350,7 @@ final class NativeInstalledWorldSection {
     let waterTexture: MTLTexture?
     var environment: NativeWorldEnvironment? { region.environment }
     var originalWeather: NativeOriginalWeatherTables? { region.originalWeather }
+    var cullZones: [NativeWorldPlacement.CullZone]? { region.cullZones }
     var installedFirearms: [Int: [NativeISOWeaponModels.Firearm]] { region.installedFirearms }
     func weaponPickups() -> [WeaponPickup] {
         (region.population?.weaponPickups ?? []).compactMap { source in

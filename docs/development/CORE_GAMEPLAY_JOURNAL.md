@@ -1,3 +1,20 @@
+## 603 — original weather shelter zones, under verification
+
+Configured original CULL records now have a bounded native decoder and targeted
+ISO extraction path. Real-disc checks resolve1,180 ordinary attributes/1,110
+no-rain zones. Installed-region metadata, the render-section accessor and an
+atomic incremental weather update carry this optional table without replacing
+existing world packs. Camera/player/occupied-root selection, rain visibility,
+rain-audio fading and retained exterior wind have focused coverage. The wind
+clock and global rain strength continue while sheltered. Existing audio and
+particle reference comparisons pass; the iPhone SDK and rendered on-device
+update remain pending. See the parity matrix for evidence limits.
+
+Build602 separately passed scoped original-resource offline iPhone play and
+cold reopen with the ISO unavailable. The later Dodo599 run extends taxi evidence
+to a short flight and touchdown, while controlled stopping and full aircraft
+fidelity remain open. All completed device tests restored exact prior state.
+
 ## 599 — live legacy weather and session ownership
 
 Official one-byte RPC152 now reaches the common environment path. Supported

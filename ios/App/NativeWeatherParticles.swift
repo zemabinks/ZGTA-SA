@@ -126,7 +126,7 @@ final class NativeWeatherParticles {
     /// Ground returns an absolute native z, queried from camera.z+40 down 80 m.
     /// Missing geometry returns nil and suppresses that sample's splash sprites.
     func update(delta: Float,camera: SIMD3<Float>,forward: SIMD3<Float>,cameraRight: SIMD3<Float>,cameraUp: SIMD3<Float>,
-                weatherFrom: Int,weatherTo: Int,blend: Float,skyTop: SIMD3<Float>,outdoors: Bool,
+                weatherFrom: Int,weatherTo: Int,blend: Float,skyTop: SIMD3<Float>,outdoors: Bool,rainSheltered: Bool = false,
                 textured: Bool = true,ground: ((Float,Float,Float,Float) -> Float?)? = nil,
                 random: () -> Double = { Double.random(in: 0..<1) }) -> Snapshot? {
         guard let table,delta.isFinite,camera.x.isFinite,camera.y.isFinite,camera.z.isFinite else { return nil }
@@ -149,7 +149,7 @@ final class NativeWeatherParticles {
             while accumulator >= step {
                 accumulator -= step
                 tick(camera: camera,forward: forward,from: from,to: weatherTo,blend: change,
-                     skyTop: skyTop,outdoors: outdoors && camera.z < 900,textured: textured,ground: ground,random: random)
+                     skyTop: skyTop,outdoors: outdoors && camera.z < 900,rainSheltered: rainSheltered,textured: textured,ground: ground,random: random)
             }
         } else { accumulator=0;bursting = false; flash = false }
         let quads = particles(camera: camera,right: cameraRight,up: cameraUp)
@@ -159,9 +159,10 @@ final class NativeWeatherParticles {
     }
 
     private func tick(camera: SIMD3<Float>,forward: SIMD3<Float>,from: Int,to: Int,blend: Double,
-                      skyTop: SIMD3<Float>,outdoors: Bool,textured: Bool,
+                      skyTop: SIMD3<Float>,outdoors: Bool,rainSheltered: Bool,textured: Bool,
                       ground: ((Float,Float,Float,Float) -> Float?)?,random: () -> Double) {
         guard table != nil else { return }
+        let exposed = outdoors && !rainSheltered
         func between(_ lo: Double,_ hi: Double) -> Double { lo+random()*(hi-lo) }
         func weather(_ values: [Int]) -> Double { (values.contains(from) ? 1-blend : 0)+(values.contains(to) ? blend : 0) }
         let ms = 1000*clock,level = floor(ms/8192).truncatingRemainder(dividingBy: 4)*0.1+0.7
@@ -170,7 +171,7 @@ final class NativeWeatherParticles {
         fog = weather([9])
         let eye = SIMD3<Double>(Double(camera.x),Double(camera.z),-Double(camera.y))
         let aim = SIMD3<Double>(Double(forward.x),Double(forward.z),-Double(forward.y))
-        if outdoors && [8,16].contains(from) && [8,16].contains(to) {
+        if exposed && [8,16].contains(from) && [8,16].contains(to) {
             if bursting {
                 if random() < 24/256.0 {
                     bursting = false; flash = false
@@ -186,12 +187,14 @@ final class NativeWeatherParticles {
         } else { bursting = false; flash = false }
         if thunderAt != 0 && ms > thunderAt {
             thunderAt = 0; claps += 1; onThunder?(Thunder(durationTicks: durationTicks,serial: claps))
-            if outdoors { audio?.thunder(durationTicks:durationTicks,serial:claps-1) }
+            if exposed { audio?.thunder(durationTicks:durationTicks,serial:claps-1) }
         }
+        // PC rain strength advances before its zone visibility check. Keep
+        // that state warm under a shelter, without spawning hidden streaks.
         let wanted = outdoors ? Int(floor(110*rain)) : 0
         if streakCount < wanted { streakCount += 1 } else if streakCount > 0 && streakCount > wanted { streakCount -= 1 }
         lines.removeAll(keepingCapacity: true)
-        if streakCount > 0 {
+        if streakCount > 0 && !rainSheltered {
             for i in 0..<32 {
                 let oldSeed = lineSeeds[i]
                 let distance = simd_length(SIMD3(Double(oldSeed.x),Double(oldSeed.y),Double(oldSeed.z))-eye)
@@ -220,7 +223,7 @@ final class NativeWeatherParticles {
             haze[hazeIndex] = particle(position,way*velocity,1,size,size,angle,spin,SIMD4(color,alpha))
             hazeIndex = (hazeIndex+1)%haze.count
         }
-        let effects = outdoors && textured
+        let effects = exposed && textured
         if effects && wind > 1.01 { putHaze(25,SIMD3(pow(0.67,2.2),pow(0.65,2.2),pow(0.55,2.2)),0.25) }
         if effects && (rain > 0.1 || hazeAlpha > 0) {
             let count = Int(floor(5*rain)),drops = 15+Int(floor(2*rain))
@@ -246,9 +249,9 @@ final class NativeWeatherParticles {
             }
             hazeAlpha = Self.approach(hazeAlpha,0.2*rain,0.0025)
             putHaze(15,SIMD3(pow(0.9,2.2),pow(0.9,2.2),1),hazeAlpha)
-        } else if !outdoors { hazeAlpha = 0 }
+        } else if !exposed { hazeAlpha = 0 }
         hazeShade = min(1,0.25+Double(skyTop.x+skyTop.y+skyTop.z)*0.9)
-        fogIn = fog > 0 && outdoors ? min(1,fogIn+1/180.0) : max(0,fogIn-1/180.0)
+        fogIn = fog > 0 && exposed ? min(1,fogIn+1/180.0) : max(0,fogIn-1/180.0)
         mistStrength = textured ? fog*fogIn : 0
         if mistStrength > 0 {
             for i in 0..<mist.count {
@@ -266,7 +269,7 @@ final class NativeWeatherParticles {
             hasMist = true
             fogShade = SIMD3(Self.linear(min(1,Double(skyTop.x)+132/255.0)),Self.linear(min(1,Double(skyTop.y)+132/255.0)),Self.linear(min(1,Double(skyTop.z)+132/255.0)))
         } else { hasMist = false }
-        audio?.step(milliseconds:ms,outdoors:outdoors,altitude:Double(camera.z),rain:rain,wind:wind,sand:sand,random:random)
+        audio?.step(milliseconds:ms,outdoors:outdoors,rainSheltered:rainSheltered,altitude:Double(camera.z),rain:rain,wind:wind,sand:sand,random:random)
     }
 
     private func particles(camera: SIMD3<Float>,right: SIMD3<Float>,up: SIMD3<Float>) -> [NativeAtmosphere.Quad] {
