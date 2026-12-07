@@ -6353,7 +6353,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
               let definition=riderDefinitions?.models[model],definition.afloat != true,
               definition.seats.indices.contains(seat),let library=skeletalLibrary,
               let configuration=NativeRiderPlayback.configuration(definition,seat:seat),
-              let collision=installedSectionCollision,let character else{return nil}
+              let collision=installedSectionCollision,let physics=installedSection?.roadCars[model]?.physics,
+              let character else{return nil}
         let car=sharedVehicleFrame(id:vehicle.id)?.transform ??
             (Self.translation(vehicle.position)*Self.rotationZ(-vehicle.heading)*Self.rotationX(vehicle.pitch)*Self.rotationY(vehicle.roll)*Self.translation(SIMD3(0,0,Float(definition.origin))))
         let from=car.inverse*SIMD4(camera,1)
@@ -6365,7 +6366,16 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let point=car*SIMD4(SIMD3<Float>(local),1)
         guard let feet=collision.support(near:SIMD3(point.x,point.y,point.z),above:0.5,below:1,
             excluding:[character.queries.walker,character.queries.probe]) else{return nil}
-        return .init(feet:feet,side:selectedSide)
+        let low=SIMD2(physics.bounds.minimum.x,physics.bounds.minimum.y),high=SIMD2(physics.bounds.maximum.x,physics.bounds.maximum.y)
+        let stage=NativeVehicleDoorRoute.staging(door:SIMD2(Float(local.x),Float(local.y)),side:selectedSide,minimum:low,maximum:high)
+        guard let waypoint=NativeVehicleDoorRoute.waypoint(from:SIMD2(from.x,from.y),to:stage,minimum:low,maximum:high) else{return nil}
+        func support(_ local:SIMD2<Float>)->SIMD3<Float>? {
+            let point=car*SIMD4(local.x,local.y,-Float(definition.origin),1)
+            return collision.support(near:SIMD3(point.x,point.y,point.z),above:0.75,below:1.5,
+                excluding:[character.queries.walker,character.queries.probe])
+        }
+        guard let staged=support(stage),let next=support(waypoint) else{return nil}
+        return .init(feet:feet,side:selectedSide,staging:staged,waypoint:next)
     }
     private static func sharedDoorOpen(_ part:Int?,damage:String)->Bool {
         guard let part,let state=NativeVehicleDamage.decode(damage),state.open.indices.contains(part)else{return false}

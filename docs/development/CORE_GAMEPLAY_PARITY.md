@@ -1,36 +1,36 @@
 ## Standalone acceptance and retail comparison
 
-### Vehicle transitions: scoped phone sequence passed; approach work remains
+### Vehicle transitions: scoped original-resource and phone acceptance
 
-Original-track tests pass 3,628 assertions across four vehicle families, both
-front seats and 15/30/60/120 Hz, including 32 cabin/door-close transitions and
-the original door point against the first entry pose. Player
-and traffic exits preserve the full visible root at checked physical feet; the
-largest initial player world-vertex difference is 0.000442 m. Physics/seat-release
-checks pass 452 assertions. SDK 566 and its normal Infernus phone sequence passed;
-resource/save entries and preferences were preserved and isolated state restored.
+Completed player and traffic exits preserve the full visible ROOT and limb pose
+at checked feet; the maximum initial exit world-vertex difference is 0.000442 m.
+The original-resource gate passes 3,628 checks across four car families, both front
+seats and 15/30/60/120 Hz, including original door endpoints and cabin transitions.
+Physics/seat-release checks pass 452 assertions. Camera entry, collision policy,
+role/input and walking-camera gates pass. Vehicle framing starts at the cabin
+phase, while original door closing still blocks driving. Initial look input is
+preserved and normal foot cameras include nearby vehicle hulls.
 
-The owner's actual iPhone Definitive Edition sequence guides visual comparison.
-The 566 video revealed vehicle-body camera occlusion, so rendered camera acceptance
-is not complete. Follow-up 567 separates foot/boarding collision from seated and
-legacy camera policies, begins framing at the original cabin phase, and preserves
-the first look delta. Entry-camera checks pass 323 assertions; actual collider
-policy, role and mouse/input gates pass. The .8-second pullback is capture-guided,
-not verified PC timing. SDK 567 and its retained-resource iPhone sequence passed.
-Reviewed continuous footage no longer shows the camera inside the nearby car;
-normal driver-side exit and positive touch movement/look were observed. It still
-shows an immediate jump to the door at entry. The normal controller now has a
-pre-seat walking task using the original entry-root door position; focused task
-and controller tests pass. SDK 568 and the actual normal-menu iPhone sequence
-also pass: 30 on-foot samples span 4.97 seconds, with a maximum sampled step of
-0.335 m, before original Infernus entry and driver-side exit. Continuous footage
-confirms the approach; it also shows a small vehicle nudge, so complete obstacle
-routing remains open. Test resources and preferences were restored afterward.
-The next source checkpoint keeps the approach side stable and rechecks the
-current seat's door before a request; 42 literal controller-boundary checks pass,
-including a driver taking the intended seat during the walk. Its SDK 569/device
-acceptance, complete route finding and entry-pose turning remain open.
-Broader door/terrain, NPC, multiplayer and precise retail timing remain open.
+Normal installed gameplay walks to the original door point before requesting a
+seat. Stable side selection and latest-door revalidation pass 42 actual controller
+boundary checks, including a driver taking the intended seat during the walk.
+The closer-bumper phone failure exposed an obstructed direct path. Build 570 adds
+vehicle-bound routing and separate door staging; 40 authored-bound routes and
+18,666 task checks pass. World obstacles still use the real motor and safe
+cancellation; complete world route finding is not claimed.
+
+SDK 570 and its matching-identity update passed. Actual retained-resource iPhone
+play from the closer bumper now reaches the original Infernus door: 24 on-foot
+samples span 3.89 seconds, maximum sampled displacement 0.374 m, parked car root
+unchanged. Reviewed continuous footage shows entry, cabin pullback and driver-side
+exit. Original BMX boarding/dismount and full health also passed. Exact isolated
+save/preferences/ISO filename were restored; no fresh ISO import was required.
+
+The owner's actual iPhone Definitive Edition recording is the visual reference.
+The .8-second pullback is capture-guided; exact PC navigation/camera timing,
+broader vehicles/terrain/NPC/multiplayer acceptance and entry-pose turning remain
+open. A private original-resource entry-capture prototype passes 96 coordinate
+cases but is not integrated. No complete gameplay or 1:1 parity is claimed.
 
 ### Controller profiles and touch ownership: partial, host and SDK tested
 

@@ -1,43 +1,38 @@
-## 7 December 2026 — vehicle transitions and remaining door approach
+## 7 December 2026 — native vehicle transition checkpoints
 
-Completed player and traffic-driver exits retain the original pose and full
-visual root at collision-checked feet. The original-track gate now passes 3,628
-checks across four vehicle families, both front seats and 15/30/60/120 Hz. It also
-checks 32 original cabin/door-close transitions independently from input authority
-and verifies the original door approach point against the first entry pose.
-The physics/seat-release gate passes 452 checks. iPhone 566 completed normal menu,
-retained offline world, original Infernus entry, full-health seated driver and
-driver-side exit. All 561 recorded resource/save entries and four preference
-domains survived the update; exact isolated QA state was restored afterward.
+Completed player and traffic-driver exits preserve the original limb pose and
+full visual root at collision-checked feet. Heading conversion no longer applies
+the idle ROOT turn twice. Native foot/boarding cameras include nearby vehicle
+hulls, and vehicle framing starts at the original cabin phase while door closing
+still owns input. The first look input is preserved.
 
-The owner's 72-second iPhone Definitive Edition entry/drive/exit recording is a
-visual reference. Build 566's continuous video exposed camera occlusion by the
-nearby car body. Follow-up 567 includes vehicle geometry in normal foot queries,
-retains the owned hull while boarding and starts vehicle framing at the original
-cabin phase while door closing still blocks driving. Current look input survives
-the first display frame. The .8-second pullback remains capture-guided tuning,
-not verified PC timing. Tests pass 323 entry-camera checks, real-physics collision
-policy and role gates, mouse/touch routing, and the 4,229-check walking-camera gate.
-SDK 567 and its normal iPhone menu/world/entry/exit sequence passed. Reviewed
-continuous footage no longer shows the camera inside the nearby car body; the
-character leaves at the driver's door. Touch movement and the right look region
-were tested with the required paired media session. The same footage still shows
-an immediate move from the approach point to the door when boarding starts.
-Build 568's optimized SDK and normal iPhone walking/entry/exit sequence passed:
-30 on-foot samples span 4.97 seconds before the seat transition, with a largest
-sampled foot displacement of 0.335 m. Continuous footage shows walking to the
-original entry-root door position and driver-side exit. The car was nudged about
-0.18 m during approach; complete obstacle routing and entry-pose turning remain
-open. The follow-up fixes the chosen approach side and rechecks the latest door
-when another player takes a seat. Its actual controller-request gate passes 42
-checks; SDK 569 and hardware acceptance remain pending. Wider door/terrain,
-rendered NPC/multiplayer and exact retail timing acceptance remain open.
+Normal installed gameplay walks toward the original entry-root door point before
+requesting a seat. The approach side stays stable, and the latest seat/door is
+rechecked if another player takes the intended seat. A closer bumper start exposed
+the direct path pressing against the hull. Build 570 routes around the original
+vehicle bounds before approaching the door; the ordinary motor still owns world
+collision and support. This is independent navigation, not verified PC task timing.
 
-PR #53 remains a development checkpoint. Earlier native CI attempts exposed
-outdated connection-owner and foot-aim extraction carriers. The updated carriers
-retain the actual production methods and explicit boundary tests; the connection
-gate passes 195 lifecycle checks. Both complete jobs must pass on the final head
-before integration. No 1:1 gameplay or complete camera acceptance is claimed.
+SDK 570, its matching-identity update and the actual closer-bumper retry passed
+on iPhone 12 Pro. Twenty-four on-foot samples span 3.89 seconds, with a largest
+sampled step of 0.374 m and the parked Infernus root unchanged. Reviewed continuous
+footage shows the approach, entry, cabin camera transition and driver-side exit.
+Original BMX boarding and dismount also passed, with full health. All recorded
+resources/preferences survived, exact isolated state was restored and owned test
+services stopped. Existing resources were reused without another ISO import.
+
+Original-resource pose tests pass 3,628 checks across four car families, both front
+seats and 15/30/60/120 Hz; the largest initial exit world-vertex difference is
+0.000442 m. Focused gates pass 452 physics/exit, 323 entry-camera, 4,229 walking-camera,
+40 authored-bound routes, 18,666 approach-task and 42 controller-request checks.
+Both complete CI jobs passed for source `2d6acce`; final-head CI is required for
+570 before integration. PR #53 remains a development checkpoint.
+
+The owner's 72-second Definitive Edition recording guides visual comparison. The
+.8-second camera pullback is capture-guided, not verified PC timing. General world
+route finding, broader vehicles/terrain/NPC/multiplayer and exact retail timing
+remain open. A private entry-pose capture prototype passes 96 original-resource
+coordinate cases but is not integrated into gameplay. No 1:1 completion is claimed.
 
 ## 6 December 2026 — native controller checkpoints 562–563
 

@@ -3296,7 +3296,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         guard let task=vehicleDoorApproach.pending else{return nil}
         guard let renderer else{vehicleDoorApproach.cancel();return nil}
         let car=nearestRegisteredVehicleForEntry(using:renderer,matching:task.vehicle)
-        let target=car.flatMap{ $0.legacyLocked == true ? nil:renderer.vehicleEntryDoor($0,seat:task.seat,side:task.side)?.feet }
+        let target=car.flatMap{ $0.legacyLocked == true ? nil:renderer.vehicleEntryDoor($0,seat:task.seat,side:task.side) }
         switch vehicleDoorApproach.step(delta:delta,feet:renderer.position,target:target,camera:renderer.cameraHeading,
             allowed:allowed && currentVehicle==nil && network.health>0,interrupted:interrupted) {
         case .waiting(let movement):return movement
