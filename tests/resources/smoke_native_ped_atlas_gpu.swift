@@ -288,7 +288,7 @@ private func rejectsResource(_ expected:NativePedTextureArrays.Failure,_ action:
     do{try action();throw Failure.assertion("Resource accepted invalid \(expected)")}
     catch let error as NativePedTextureArrays.Failure{try require(error==expected,"Resource failure \(error) expected \(expected)")}
 }
-for limit in [0,32,NativePedTextureArrays.maximumAllocationBytes+1] {
+for limit in [0,32,orderedPlan.copiedTexelBytes-1,NativePedTextureArrays.maximumAllocationBytes+1] {
     try rejectsResource(.budget){_=try NativePedTextureArrays(device:device,queue:queue,atlas:orderedFixture.texture,plan:orderedPlan,maximumAllocationBytes:limit)}
 }
 try require(orderedNative.allocatedBytes>orderedPlan.copiedTexelBytes && orderedNative.allocatedBytes<=NativePedTextureArrays.maximumAllocationBytes,"Actual native allocations are counted and bounded")

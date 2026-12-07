@@ -88,6 +88,8 @@ final class NativeVehicleDynamics {
         let normal: Vector
         var surface = 2
         var material = -1
+        /// Original COL day/night nibbles, absent for unowned query geometry.
+        var lighting: UInt8? = nil
         /// Rapier world-space contact velocity in units/s, including body rotation.
         var surfaceVelocity = Vector.zero
 
@@ -95,12 +97,12 @@ final class NativeVehicleDynamics {
         /// coarse material is an audio category and must not feed tyre grip.
         static func fromCollision(distance: Double, normal: Vector, surface: Int,
                                   material: Int, fallbackSurface: Int,
-                                  surfaceVelocity: Vector = .zero) -> Self {
+                                  surfaceVelocity: Vector = .zero, lighting: UInt8? = nil) -> Self {
             let reported = (0...5).contains(surface) ? surface :
                 (0...5).contains(fallbackSurface) ? fallbackSurface : 2
             return .init(distance: distance, normal: normal,
                          surface: NativeVehicleDynamics.originalAdhesionGroup(material: material) ?? reported,
-                         material: material, surfaceVelocity: surfaceVelocity)
+                         material: material, lighting: lighting, surfaceVelocity: surfaceVelocity)
         }
     }
     struct Input {
@@ -143,6 +145,7 @@ final class NativeVehicleDynamics {
         let normal: Vector
         var tyre=0
         var surface=2
+        var lighting: UInt8? = nil
     }
     struct Output {
         let linearVelocity: Vector
@@ -216,6 +219,7 @@ final class NativeVehicleDynamics {
         var groundVelocity = Vector.zero
         var point = Vector.zero, normal = Vector(0,1,0)
         var surface = 2, material = -1, tyre = 0
+        var lighting: UInt8? = nil
         var spin = 0.0, road = 0.0
         init(index: Int, specification: WheelSpecification, table: Table) {
             self.index = index; front = specification.front; left = specification.left
@@ -247,7 +251,7 @@ final class NativeVehicleDynamics {
     var heard:HeardSnapshot {.init(box:transmissionSnapshot,gear:transmission.gear,accel:heardAccel,brake:heardBrake,handbrake:heardHandbrake,
         grounded:heardGrounded,spin:soundSpin,climb:heardClimb,bike:false,lean:0)}
     func resetSuspensionContacts() {
-        for wheel in wheels {wheel.compression=1;wheel.counts=0;wheel.spin=0;wheel.state=0}
+        for wheel in wheels {wheel.compression=1;wheel.counts=0;wheel.spin=0;wheel.state=0;wheel.lighting=nil}
         heardGrounded=0
     }
     var fun = 0
@@ -578,6 +582,7 @@ final class NativeVehicleDynamics {
                 wheel.groundVelocity = hit.surfaceVelocity / 50
                 wheel.point = start - up * hit.distance - place
                 wheel.normal = hit.normal; wheel.surface = hit.surface; wheel.material = hit.material
+                wheel.lighting = hit.lighting
                 let radiusShare = 1 - wheel.spring / wheel.length
                 wheel.compression = (fraction - radiusShare) / (1 - radiusShare)
                 wheel.offset = min(table.upper, table.upper + wheel.radius * (wheel.tyre == 1 ? 0.75 : 1) - hit.distance) - offset
@@ -761,6 +766,6 @@ final class NativeVehicleDynamics {
             steering: buoyancy?.hasBoat == true ? buoyancy!.rudder : steering, rearSteering: flags & 32 != 0 ? -steering : flags & 64 != 0 ? rearSteering : 0,
             gear: transmission.gear, gas: gas, brake: braking, burnout: burnout, wheelSpeed: wheelSpeed,
             wheels: wheels.map { WheelSnapshot(index: $0.index, compression: $0.compression, offset: $0.offset,
-                counts: $0.counts, state: $0.state, spin: $0.spin * 50, point: $0.point, normal: $0.normal,tyre:$0.tyre,surface:$0.surface) })
+                counts: $0.counts, state: $0.state, spin: $0.spin * 50, point: $0.point, normal: $0.normal,tyre:$0.tyre,surface:$0.surface,lighting:$0.lighting) })
     }
 }

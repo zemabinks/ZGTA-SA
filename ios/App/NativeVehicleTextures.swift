@@ -24,7 +24,17 @@ final class NativeVehicleTextures {
         for (index,r) in layout.rects.enumerated() {
             let d=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:atlas.pixelFormat,width:r[2],height:r[3],mipmapped:layout.samplers[index].mipmapped)
             d.storageMode = .private;d.usage = .shaderRead
-            let size=device.heapTextureSizeAndAlign(descriptor:d).size
+            var width=d.width,height=d.height,payload=0
+            for _ in 0..<d.mipmapLevelCount {
+                guard width>0,height>0,width<=maximumAllocationBytes/4,
+                      height<=maximumAllocationBytes/(width*4) else{throw Failure.budget}
+                let bytes=width*height*4
+                guard payload<=maximumAllocationBytes-bytes else{throw Failure.budget}
+                payload+=bytes;width=max(1,width/2);height=max(1,height/2)
+            }
+            let reported=device.heapTextureSizeAndAlign(descriptor:d).size
+            guard reported>=0 else{throw Failure.budget}
+            let size=max(reported,payload)
             guard size>0,size<=maximumAllocationBytes-estimated else{throw Failure.budget}
             estimated+=size;descriptors.append(d);estimates.append(size)
         }

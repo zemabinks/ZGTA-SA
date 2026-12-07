@@ -693,6 +693,13 @@ final class NativeSAMPClient {
             if wasDriving && generation == gameplayGeneration && state == .spawned { publishedVehicles() }
         case 19:onHeading?(-(try r.float()) * .pi/180)
         case 29:onEnvironment?(Int(try r.integer(1)),Int(try r.integer(1)),nil,nil)
+        case 94:
+            // open.mp SetPlayerWorldTime carries one hour byte. It changes
+            // the world clock without resetting weather or clock-running state.
+            guard rpc.bits == 8 else { throw NativeSAMPProtocol.Error.invalid }
+            let hour=Int(try r.integer(1))
+            guard hour < 24 else { throw NativeSAMPProtocol.Error.invalid }
+            onEnvironment?(hour,0,nil,nil)
         case 30:onEnvironment?(nil,nil,nil,try r.integer(1) != 0)
         case 156:
             interior=UInt8(try r.integer(1));onInterior?(interior)

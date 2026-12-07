@@ -35,6 +35,53 @@ with the test ISO unavailable and no Mac asset server. Exact prior test state
 and the ISO filename are restored, and the regular app is reopened. These are
 regressions of normal play, not direct burning-car or offline passenger acceptance.
 
+### Original COL and timecycle vehicle lighting
+
+Original four-wheel contact bytes now remain attached to the car and bike
+suspension snapshots. Installed vehicles combine the original day/night COL
+nibbles with the original timecycle world ambient, object ambient RGB and
+packed directional multiplier. A bounded read-only projection supplies contacts
+for parked and remote cars without acquiring their physics. Short-lived samples
+use the exact world, asset and vehicle identity; unknown coverage retains the
+previous lighting fallback. Lit lamps and scorched materials remain neutral.
+
+The appended RGB uniform passes 1,243 actual host Metal loader/readback checks;
+static and skinned encode paths use the same layout. Focused gates pass 300
+metadata/solver checks, 849 timecycle cases (including an owner-local original
+file run), 128 scorch dispatch checks and 110 real Rapier projection/ownership
+checks. These have distinct scopes and do not establish retail visual parity.
+
+Build 597 actually rendered original contact bytes on the iPhone, but its normal
+owned-server test exposed two integration failures: missing live world-time
+RPC94 and rejection of installed COL kinematic bodies by the read-only query.
+The client now independently decodes the official one-byte
+[world-time message](https://github.com/openmultiplayer/open.mp/blob/2b4a69dd606dc2f93e98b0f1ffe8801cc01633f5/Shared/NetCode/core.hpp)
+through the existing clock owner. The projection admits a kinematic body only
+when the exact installed collision owner certifies it; foreign vehicle bodies
+remain excluded. The real original Infernus configuration is supported. Both
+protocol profiles pass the affected actual-client regression (1,352 combined
+command/authority checks). Optimized SDK598 and its same-identity iPhone update
+pass, preserving 561 resource/save entries and four preference domains. Normal
+0.3.7 server joining, original skin 7/Infernus entry, 23:00 → 12:00 → 23:00 and
+exit produce 136 native samples. Reviewed handset images show the clock/world
+and car changing together; all four original contact bytes remain available
+and night RGB/scalars agree before entry, while driving and after parking.
+The retained ISO installation is used without a Mac asset server or reimport.
+Exact isolated save/preferences/ISO filename are restored, the regular app
+reopened, owned endpoints closed and prior server configuration restored.
+
+Full material calibration, reflections, point lights, wider vehicle/pedestrian
+coverage and direct original PC retail comparison remain open. No 1:1 lighting
+or sustained-performance claim is made.
+
+The previous complete Intel CI job exposed a separate stock-character cache
+preflight failure. Reservation now uses a supported heap mode on non-Apple Mac
+GPUs and preserves a bounded payload floor when a heap estimate is unavailable.
+Size caps, conservative block slack and post-upload resident-budget validation
+remain intact. Both local AMD and Intel GPUs pass 44 acquisition/cache/budget
+checks and six actual stored-mip readbacks. Hosted CI and the subsequent native
+SDK remain separate qualification gates; this is not a whole-process RAM limit.
+
 ### Original installed vehicle scorch lighting
 
 The installed DFF draw path now receives scorch state from the same immutable
@@ -53,9 +100,9 @@ material witness. Cases cover day/night, a missing rig, opaque frames, registere
 and remote vehicles, traffic, carriages and a healthy draw after a wreck. Existing
 vehicle identity/presentation and shot-owner regressions pass. These are host
 state-dispatch checks, not Metal pixels, physical gameplay or retail comparison.
-The ordinary healthy day/night lighting still uses scalar approximations;
-original timecycle ambient RGB, contact-lighting calibration and full retail
-lighting parity remain open. No healthy-night brightness change is claimed.
+That checkpoint retained the earlier healthy-lighting fallback. The separate
+original COL/timecycle/RGB milestone above supersedes it only for supported
+installed exterior contacts; full retail lighting calibration remains open.
 
 The preceding build 594 also completed a separate actual iPhone/open.mp 0.3.7
 fire-exit scenario: normal skin 7/Infernus entry, server health 200, visible fire,
@@ -64,7 +111,11 @@ exact isolated state restored and both owned UDP endpoints closed. The independe
 [server fixture](../../tests/network/smoke_samp_vehicle_fire.pwn) is public source
 only. This one-client scenario does not establish 0.3.DL, a second rendered client,
 complete fire physics or exact retail timing. PR #64 passed both full CI jobs
-and is merged; the new lighting change has separate native/hardware gates.
+and is merged. Build596 subsequently passed a scoped actual iPhone/open.mp
+0.3.DL fire/exit and 13.612 m foot escape, parked original-car rendering after
+health zero, and expanded camera-touch yaw with unchanged feet. Exact state
+was restored and owned services closed. This still does not qualify a second
+rendered peer, physical controller or retail/GPU pixel parity.
 
 ### Grounded knock momentum across frame rates
 

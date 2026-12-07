@@ -19,7 +19,8 @@ def main():
  out=ROOT/'local-only/research/owned-wheel-phase-130'/str(time.time_ns());out.mkdir(parents=True)
  library=ROOT/('local-only/native-physics/macos-'+platform.machine())/'libzgtasa_native_physics.a';assert library.is_file()
  sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
- paths=[ROOT/'ios/App'/(n+'.swift') for n in NAMES]+[ROOT/'ios/App/NativeWorldRenderer.swift',ROOT/'tests/vehicles/smoke_native_owned_wheel_phase.swift',Path(__file__).resolve(),library]
+ extra=[ROOT/'ios/App/NativeOriginalPathQuery.swift',ROOT/'native-installer/swift/NativeOriginalZoneInitialization.swift']
+ paths=[ROOT/'ios/App'/(n+'.swift') for n in NAMES]+extra+[ROOT/'ios/App/NativeWorldRenderer.swift',ROOT/'tests/vehicles/smoke_native_owned_wheel_phase.swift',Path(__file__).resolve(),library]
  variants=([('historical',args.historical_root.resolve())] if args.historical_root else [])+[('current',ROOT)]
  if args.historical_root:paths += [args.historical_root/'ios/App'/(n+'.swift') for n in ['NativeGroundVehicle','NativeOtherVehicles','NativeWorldRenderer']]
  frozen={str(p):sha(p) for p in paths};results=[]
@@ -33,6 +34,8 @@ def main():
      # Interface only; old parking/entry/solver behavior stays literal.
      text+='\nextension NativeGroundVehicle{func restoreWheelSpin(front:Double,rear:Double){}}\n'
    dest=work/(name+'.swift');dest.write_text(text);sources.append(str(dest))
+  for path in extra:
+   dest=work/path.name;dest.write_bytes(path.read_bytes());sources.append(str(dest))
   renderer=(root/'ios/App/NativeWorldRenderer.swift').read_text()
   if label=='historical':
    getter='private var ownVehicleWheelClocks:[Double]{groundVehicle.wheelAnglesDouble}'

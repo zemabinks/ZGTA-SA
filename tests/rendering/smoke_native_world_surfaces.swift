@@ -177,6 +177,10 @@ private final class Harness {
   try close(mixed,SIMD4(96,135,167,255),"World/vehicle back-to-front composition and per-packet paint ABI")
   let image=try texture(2048,256,Array(repeating:[UInt8(0),0,255,128],count:2048*256).flatMap{$0})
   let layout=try NativeWorldSharpLayout(baseLayers:2,mapping:[1,0],sharpLayers:1,width:2048,height:256)
+  do {
+   _=try NativeWorldSharpTextures(device:device,queue:queue,atlas:image,layout:layout,maximumAllocationBytes:layout.fullMipTexelBytes-1)
+   throw Failed.check("World texture admitted less than its full mip payload")
+  } catch NativeWorldSharpTextures.Failure.budget {checks+=1}
   let native=try NativeWorldSharpTextures(device:device,queue:queue,atlas:image,layout:layout);try native.finishUpload()
   let sharp=try render{e in
    _=encodeWorldSurface(mesh:solid,range:.init(start:0,count:3),uniforms:uniforms(solid),native:native,clear:false,encoder:e)

@@ -84,7 +84,8 @@ jobs:
       - run: node tests/browser/smoke_browser_entry_epochs.js
       - run: node tests/browser/smoke_browser_task_policy_http.js
   native-foundation:
-    runs-on: macos-latest
+    # The arm64 hosted pool failed to acquire a runner twice.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -112,6 +113,8 @@ jobs:
       - run: python3 tests/vehicles/smoke_native_original_aircraft.py
       - run: python3 tests/rendering/smoke_native_original_wind.py
       - run: python3 tests/rendering/smoke_native_vehicle_scorched.py
+      - run: python3 tests/rendering/smoke_native_contact_lighting.py
+      - run: python3 tests/rendering/smoke_native_timecycle_lighting.py
       - run: python3 tests/vehicles/smoke_native_driveby_selection.py
       - run: python3 tests/vehicles/smoke_native_driveby_clock.py
       - run: python3 tests/vehicles/smoke_native_driveby_presentation.py

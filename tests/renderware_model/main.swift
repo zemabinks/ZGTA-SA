@@ -48,12 +48,13 @@ require(MemoryLayout<Model.Vertex>.offset(of: \.normal) == 16, "normal ABI")
 require(MemoryLayout<Model.Vertex>.offset(of: \.uv) == 32, "UV ABI")
 require(MemoryLayout<Model.Vertex>.offset(of: \.nightColor) == 40, "night color ABI")
 require(MemoryLayout<Model.Vertex>.offset(of: \.color) == 48, "color ABI")
-require(MemoryLayout<Model.Uniforms>.stride == 272, "Metal uniform ABI")
+require(MemoryLayout<Model.Uniforms>.stride == 288, "Metal uniform ABI")
 require(MemoryLayout<Model.Uniforms>.offset(of: \.settings) == 224, "settings ABI")
 require(MemoryLayout<Model.Uniforms>.offset(of: \.textureBasis) == 240, "texture basis ABI")
 require(MemoryLayout<Model.Uniforms>.offset(of: \.textureOffset) == 256, "texture offset ABI")
 require(MemoryLayout<Model.Uniforms>.offset(of: \.nightShare) == 264, "night share ABI")
-require(MemoryLayout<Model.Uniforms>.offset(of: \.alphaMaximum) == 268, "alpha interval occupies the uniform tail padding")
+require(MemoryLayout<Model.Uniforms>.offset(of: \.alphaMaximum) == 268, "alpha interval ABI preserved")
+require(MemoryLayout<Model.Uniforms>.offset(of: \.ambientColor) == 272, "ambient RGB ABI")
 require(MemoryLayout<Model.Headlight>.stride == 48 &&
         MemoryLayout<Model.Headlight>.offset(of: \.occluder) == 32, "Metal headlight ABI")
 require(MemoryLayout<Model.Environment>.stride == 224, "Metal scene ABI")
@@ -357,6 +358,11 @@ if !cpuOnly, let device = MTLCreateSystemDefaultDevice() {
     let nightPixels = try drawPixels(blueSurface, overrides: lowLight)
     solidPixels(nightPixels, SIMD4(83.0 / 1020, 142.0 / 1020, 167.0 / 1020, 1),
                 "low ambient darkens painted geometry while retaining colour and opacity")
+    var coloredLight = lowLight
+    coloredLight.ambientColor = SIMD3(0.25, 0.5, 0.75)
+    solidPixels(try drawPixels(blueSurface, overrides: coloredLight),
+        SIMD4(83.0/1020*0.25,142.0/1020*0.5,167.0/1020*0.75,1),
+        "ambient RGB preserves the independent original channels and alpha")
     var spotScene = Model.Environment()
     let pointingAtSurface = Model.Headlight(originRange: SIMD4(0, -4, 1.5, 14),
         axisPower: SIMD4(simd_normalize(SIMD3<Float>(0, 4, -1.5)), 1.05))

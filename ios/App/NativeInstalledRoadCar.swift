@@ -12,6 +12,7 @@ final class NativeInstalledRoadCar {
 
     let source: NativeISOVehicleInstallation.Asset
     let physics: NativeGroundVehicle.Definition?
+    let lightingSuspension: NativeRemoteSuspension.Configuration?
     let rig: NativeInstalledVehicleRig?
     let seats: [SIMD3<Float>]
     let doors: [SIMD3<Float>]
@@ -46,6 +47,7 @@ final class NativeInstalledRoadCar {
         var seatPositions: [SIMD3<Float>] = [], hinges: [SIMD3<Float>] = []
         var tyres: [NativeLocalShots.Tyre] = []
         var issue: String?
+        var lightingProbe: NativeRemoteSuspension.Configuration?
         if let inputs = source.physicsInputs {
             do {
                 let model = try NativeRenderWareDFF.decode(inputs.dff)
@@ -55,6 +57,7 @@ final class NativeInstalledRoadCar {
                                                             boatParameters: source.boatParameters,
                                                             flightParameters: source.flightParameters,
                                                             modelOrigin: source.isPersonalReplacement ? .personalReplacement : .installed)
+                lightingProbe = NativeRemoteSuspension.Configuration(row, lightingOnly: true)
                 guard let vehicle = NativeGroundVehicle.Definition(row), let positions = row["seatPositions"] as? [SIMD3<Float>],
                       let doors = row["doorPositions"] as? [SIMD3<Float>] else {
                     throw NativeRenderWareModel.Failure.malformed("installed vehicle physics")
@@ -119,6 +122,7 @@ final class NativeInstalledRoadCar {
             }
         } else { issue = "Reimport the ISO to enable original vehicle handling." }
         physics = definition
+        lightingSuspension = lightingProbe
         seats = seatPositions
         doors = hinges
         shotTyres = tyres
@@ -209,6 +213,7 @@ final class NativeInstalledRoadCar {
             state.transform = pose.transform
             state.ambient = lighting.ambient
             state.diffuse = lighting.diffuse
+            state.ambientColor = lighting.ambientColor
             state.lightDirection = lighting.direction
             let alpha = Float(material.color.w) / 255
             if material.textureName?.lowercased() == "vehiclelights128" {
@@ -221,6 +226,7 @@ final class NativeInstalledRoadCar {
                     state.ignoreVertexColor = true
                     state.ambient = 1
                     state.diffuse = 0
+                    state.ambientColor = SIMD3(repeating: 1)
                 }
             } else if let paint, let colors, let slot = NativeRenderWareVehicle.paintSlot(material.color),
                       let rgb = paint.encodedColor(slot: slot, colors: colors) {
@@ -229,6 +235,7 @@ final class NativeInstalledRoadCar {
             if scorched {
                 state.ambient = 0.18
                 state.diffuse = 0
+                state.ambientColor = SIMD3(repeating: 1)
             }
             try car.encode(drawIndex: i, encoder: encoder, pipelines: pipelines, viewProjection: matrix,
                            modelTransform: transform, overrides: state, environment: materialScene)

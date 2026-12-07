@@ -127,7 +127,8 @@ if let device=MTLCreateSystemDefaultDevice(),let queue=device.makeCommandQueue()
             }
         }
     }}
-    for budget in [0,1]{do{_ = try NativeVehicleTextures(device:device,queue:queue,atlas:atlas,rig:current,world:world,maximumAllocationBytes:budget);throw Failure.check("Allocation budget ignored")}catch NativeVehicleTextures.Failure.budget{checks+=1}}
+    let basePayload=(layout["rects"]as![[Int]]).reduce(0){$0+$1[2]*$1[3]*4}
+    for budget in [0,1,basePayload-1]{do{_ = try NativeVehicleTextures(device:device,queue:queue,atlas:atlas,rig:current,world:world,maximumAllocationBytes:budget);throw Failure.check("Allocation budget ignored")}catch NativeVehicleTextures.Failure.budget{checks+=1}}
     let images=try NativeVehicleTextures(device:device,queue:queue,atlas:atlas,rig:current,world:world)
     let pass=MTLRenderPassDescriptor();pass.colorAttachments[0].texture=target;pass.colorAttachments[0].loadAction = .clear;pass.colorAttachments[0].storeAction = .store
     let command=queue.makeCommandBuffer()!,encoder=command.makeRenderCommandEncoder(descriptor:pass)!
