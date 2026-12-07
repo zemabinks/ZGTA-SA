@@ -353,6 +353,46 @@ private func cameraVolume()throws {
     try require(carrier.query(SIMD3(374.9,30,2),SIMD3(0,-1,0),3.5,nativeFoot:true,radius:radius)==0,"unloaded neighbouring cell treated as clear volume")
 }
 
+// Real production query at a loaded cell edge: its centre is resident but
+// the projected near plane touches a missing neighbour and allows zero travel.
+private func cameraAtUnloadedNeighbour()throws {
+    let manager=try readyManager(),carrier=QueryCarrier(manager)
+    let p=SIMD3<Float>(374.9,30,3)
+    for look in [nil,"behind"] as [String?] {
+        let clear=NativeGameCamera(persistViews:false),blocked=NativeGameCamera(persistViews:false)
+        for c in [clear,blocked]{c.setInstalledWorldProfile(true);c.viewportAspect=2.165;c.setDirection(heading:0,pitch:-0.2)}
+        carrier.vehicleFollowCameraActive=false
+        var origin:SIMD3<Float>?
+        blocked.volumeTrace={o,d,m,r in
+            origin=o
+            let hit=carrier.gameCamera.volumeTrace!(o,d,m,r)
+            try! require(hit==0,"real missing-neighbour foot query was not zero travel")
+            return hit
+        }
+        let a=clear.followFoot(.init(position:p,planarSpeed:0),delta:0,look:look)!
+        let b=blocked.followFoot(.init(position:p,planarSpeed:0),delta:0,look:look)!
+        try require(simd_distance(b.source,origin!)<0.00001,"missing-cell foot repair moved the bounded eye")
+        try require(simd_distance(simd_normalize(a.target-a.source),simd_normalize(b.target-b.source))<0.0002,"missing-cell foot view lost intended direction")
+    }
+    let car=NativeGameCamera.Vehicle(position:p,forward:SIMD3(0,1,0),right:SIMD3(1,0,0),up:SIMD3(0,0,1),bounds:.init(maxX:1,minY:-2,maxZ:1.2))
+    for view in 1...3 {for look in [nil,"left","right","behind"] as [String?] {
+        let clear=NativeGameCamera(persistViews:false),blocked=NativeGameCamera(persistViews:false)
+        for c in [clear,blocked]{c.setInstalledWorldProfile(true);c.viewportAspect=2.165;c.setVehicleView(view);c.beginVehicle()}
+        carrier.vehicleFollowCameraActive=true
+        var origin:SIMD3<Float>?
+        blocked.volumeTrace={o,d,m,r in
+            origin=o
+            let hit=carrier.gameCamera.volumeTrace!(o,d,m,r)
+            try! require(hit==0,"real missing-neighbour vehicle query was not zero travel")
+            return hit
+        }
+        let a=clear.followVehicle(car,delta:0,look:look,nowMilliseconds:0)!
+        let b=blocked.followVehicle(car,delta:0,look:look,nowMilliseconds:0)!
+        try require(simd_distance(b.source,origin!)<0.00001,"missing-cell vehicle repair moved the bounded eye")
+        try require(simd_distance(simd_normalize(a.target-a.source),simd_normalize(b.target-b.source))<0.0002,"missing-cell vehicle view lost intended direction")
+    }}
+}
+
 private func vehicleCameraVolume()throws {
     let manager=try readyManager(),carrier=QueryCarrier(manager),world=manager.world
     let car=NativeGameCamera.Vehicle(position:SIMD3(30,30,3),forward:SIMD3(0,1,0),right:SIMD3(1,0,0),up:SIMD3(0,0,1),
@@ -392,6 +432,7 @@ do {
     try lifecycle(output)
     try cameraVolume()
     try vehicleCameraVolume()
+    try cameraAtUnloadedNeighbour()
     try cameraObservations()
     try writer(output)
     let report:[String:Any]=["status":"PASS","checks":checks,"runtime":"actual host Rapier/Swift and extracted Renderer queries","originalResourcesUsed":false]

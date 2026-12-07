@@ -1,5 +1,35 @@
 ## Standalone acceptance and retail comparison
 
+### Camera direction at zero and near-zero clearance
+
+A fully compressed camera could silently drop held foot look-behind or make an
+exterior vehicle view face a fixed world direction. Aim-release offsets and Float
+rounding exposed additional cases. The native camera now retains this call's
+intended direction while its eye stays at the bounded collision position. The
+ordinary follow state, input yaw/pitch and radar remain separate from temporary
+reverse view. Body-mounted and cinematic views keep their existing contracts.
+
+The actual camera and literal renderer view matrix pass 333,373 focused checks
+across 15–144 Hz, covering zero/tiny/missing coverage, movement and stance changes,
+three exterior zooms, glances, entry and shake. The 22,814 real native physics/query
+checks include the actual production binding at a loaded cell whose projected
+view reaches an unloaded neighbour. Entry, input ownership and mouse/touch gates
+also pass. These are native direction-safety checks; exact retail collision
+response and complete gameplay fidelity remain unverified.
+
+Final SDK585 passed the matching-identity iPhone update, preserving 561 recorded
+resource/save entries and four preference domains. Normal menus loaded the retained
+original world with the test ISO unavailable and no Mac asset service started.
+Touch entry into the original Infernus, three exterior view selections, orbit,
+a sampled 6.199-metre drive, driver-side exit and fresh foot look passed. Sustained
+keyboard reverse view returned on release. Cold reopening restored the saved
+horizontal position; floor projection adjusted height by 0.020 m. Both isolated
+runs restored exact save/preferences bytes and the ISO filename. Initial short
+HID keyboard injections were inconclusive; later sustained inputs were observed.
+This does not establish a calibrated hardware zero-travel collision measurement,
+a controlled zoom-distance comparison or exact retail response. Physical
+PlayStation input and broader gameplay/crossplay qualification remain open.
+
 ### Exterior vehicle camera clearance: final-eye ownership
 
 The three exterior vehicle zooms check their final projected eye after entry
