@@ -82,7 +82,7 @@ def main():
             assert negative['result']['failure'] in ['phase clock schedule dependence',
                 'phase sample schedule dependence','phase sample elapsed lost','phase anchor schedule dependence',
                 'phase serial schedule dependence','door owner schedule dependence','door elapsed schedule dependence',
-                'transition elapsed schedule dependence'],negative
+                'transition elapsed schedule dependence','already-open exit snapped door closed'],negative
         positive=compile_and_run('current',sources[3])
         assert positive['runExit']==0 and positive['result']['status']=='PASS',positive
     after={p:sha(Path(p)) for p in before}

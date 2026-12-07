@@ -159,12 +159,19 @@ struct Vehicle {var damage=""}
 struct Shared {var vehicle=Vehicle(); var transform=matrix_identity_float4x4}
 enum NativeVehicleDamage {
     struct Decoded {var open=Array(repeating:false,count:8)}
-    static func decode(_ text:String)->Decoded?{Decoded()}
+    // Authored damage adapter: numeric bit mask, not the production wire codec.
+    static func decode(_ text:String)->Decoded? {
+        guard let bits=UInt8(text) else{return nil}
+        var value=Decoded()
+        for part in value.open.indices{value.open[part]=(bits & (1 << part)) != 0}
+        return value
+    }
 }
 final class DamageState {
-    struct Door {var open:Double=1}
+    struct Door {var open:Double=1,closed:Double=0,angle:Double=0}
     var doors=Array(repeating:Door(),count:8),releases:[(Int,Double)]=[]
-    func isOpen(_ part:Int)->Bool{false}
+    var openParts=Set<Int>()
+    func isOpen(_ part:Int)->Bool{openParts.contains(part)}
     func letGo(_ part:Int,angle:Double){releases.append((part,angle))}
 }
 final class DamageController {let state=DamageState()}
@@ -274,8 +281,8 @@ final class RendererCarrier {
 ''' + own_driver + r'''
         return ownRiderPlayback?.update(interval:interval,input:input)
     }
-    func passenger(_ interval:NativeRiderPoseClock.Interval,at riderTime:Double,player:Player,vehicleID:String,model:String="invented",actor:Actor,definition:NativeRiderDefinitions.Definition,library:NativeSkeletalAnimationLibrary)->NativeRiderPlayback.Frame? {
-        let shared=Shared()
+    func passenger(_ interval:NativeRiderPoseClock.Interval,at riderTime:Double,player:Player,vehicleID:String,model:String="invented",damage:String="",actor:Actor,definition:NativeRiderDefinitions.Definition,library:NativeSkeletalAnimationLibrary)->NativeRiderPlayback.Frame? {
+        let shared=Shared(vehicle:Vehicle(damage:damage))
 ''' + passenger_cache + r'''
         if let playback {
             let action=player.action&63,sourceSeat=definition.seats[player.ridingSeat]
@@ -345,9 +352,14 @@ def main():
         assert (ROOT/'ios/App'/name).read_bytes()==(old/'ios/App'/name).read_bytes(),'Legacy boarding equations changed.'
     library=paths[0].read_text().split('struct NativeSkeletalLayer {',1)[0].replace('import Metal\n','')
     fixture=paths[5].read_text().replace('@main enum RiderClockSmoke {','enum RiderClockSmoke {')
+    renderer_carrier=carrier(paths[4].read_text(),(old/'ios/App/NativeWorldRenderer.swift').read_text() if old else None)
+    placeholder='    static func sharedDoorOpen(_ part:Int?,damage:String)->Bool{false}'
+    assert renderer_carrier.count(placeholder)==1
+    renderer_carrier=renderer_carrier.replace(placeholder,block(paths[4].read_text(),
+        '    private static func sharedDoorOpen(').replace('private static func','static func',1))
     snapshots={'ActualClipLibrary.swift':library,'RiderAnimation.swift':paths[1].read_text(),
         'BoardingAnimation.swift':paths[2].read_text(),'Playback.swift':current,
-        'Fixtures.swift':fixture,'RendererCarrier.swift':carrier(paths[4].read_text(),(old/'ios/App/NativeWorldRenderer.swift').read_text() if old else None),
+        'Fixtures.swift':fixture,'RendererCarrier.swift':renderer_carrier,
         'TimedTests.swift':paths[7].read_text()}
     for path in shot_sources:snapshots[path.name]=path.read_text()
     if historical is not None:

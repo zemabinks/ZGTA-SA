@@ -6651,7 +6651,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
         }
         if usesInstalledGameplay, let seated = playback.simulationFrame(in: .inside) { captureInstalledExitPose(seated) }
-        guard startLocalExitPlayback(playback, leaveOpen: leaveOpen) else { return true }
+        var doorOpen:Double = leaveOpen ? 1:0
+        if !isPassenger,let part,let doors=groundVehicle?.damageController?.state.doors,doors.indices.contains(part) {
+            let door=doors[part],span=door.open-door.closed
+            if span.isFinite,abs(span)>1e-12,door.angle.isFinite {
+                doorOpen=min(1,max(0,(door.angle-door.closed)/span))
+            }
+        }
+        guard startLocalExitPlayback(playback, leaveOpen: leaveOpen, doorOpen: doorOpen) else { return true }
         let serial=vehicleExitSerial
         pendingVehicleExit = { [weak self,weak playback] in
             guard let self,let playback,self.vehicleExitSerial==serial,self.driving,self.ownRiderPlayback === playback else{return}
@@ -6688,7 +6695,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         return true
     }
 
-    private func startLocalExitPlayback(_ playback: NativeRiderPlayback, leaveOpen: Bool) -> Bool {
+    private func startLocalExitPlayback(_ playback: NativeRiderPlayback, leaveOpen: Bool, doorOpen: Double) -> Bool {
         let vehicle = isPassenger ? passengerFrame?.transform : nativeVehicleTransform
         let preferredSide = ownRiderExitSide
         if installedOffline, vehicleKind == "car", let vehicle,
@@ -6707,7 +6714,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
         }
         ownRiderSide = preferredSide
-        playback.leave(at: riderMonotonicNow(), side: preferredSide, leaveOpen: leaveOpen)
+        playback.leave(at: riderMonotonicNow(), side: preferredSide, leaveOpen: leaveOpen, doorOpen: doorOpen)
         return true
     }
 
@@ -8316,7 +8323,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         }
                         guard started else { continue }
                     } else {
-                        playback.leave(side: side, leaveOpen: true)
+                        playback.leave(side: side, leaveOpen: true, doorOpen: Self.sharedDoorOpen(
+                            riderDefinitions?.models[driver.vehicleModel]?.seats.first?.door, damage: car.vehicle.damage) ? 1:0)
                         if (patrolExit || escapingGunfire) && playback.state != .leaving {
                             playback.sit()
                             continue
@@ -10939,9 +10947,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     let action=player.action&63,sourceSeat=definition.seats[player.ridingSeat]
                     if remoteRiderActions[player.id] != action {
                         remoteRiderActions[player.id]=action
+                        let doorOpen=Self.sharedDoorOpen(sourceSeat.door,damage:shared.vehicle.damage)
                         switch action {
-                        case 1,3:playback.enter(at:riderTime,side:action==1 ? -1:1)
-                        case 2,4:playback.leave(at:riderTime,side:action==2 ? -1:1,leaveOpen:sourceSeat.door.map{NativeVehicleDamage.decode(shared.vehicle.damage)?.open[$0] ?? false} ?? false)
+                        case 1,3:playback.enter(at:riderTime,side:action==1 ? -1:1,doorOpen:doorOpen ? 1:0)
+                        case 2,4:playback.leave(at:riderTime,side:action==2 ? -1:1,leaveOpen:doorOpen,doorOpen:doorOpen ? 1:0)
                         default:if playback.state != .entering{playback.sit(at:riderTime)}
                         }
                     }
@@ -11066,9 +11075,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 let action=player.action&63
                 if remoteRiderActions[player.id] != action {
                     remoteRiderActions[player.id]=action
+                    let doorOpen=Self.sharedDoorOpen(sourceSeat.door,damage:player.vehicleDamage)
                     switch action {
-                    case 1,3,5,6:playback.enter(at:riderTime,side:action==1 || action==5 ? -1:1,jack:action==5 || action==6)
-                    case 2,4:playback.leave(at:riderTime,side:action==2 ? -1:1,leaveOpen:sourceSeat.door.map{NativeVehicleDamage.decode(player.vehicleDamage)?.open[$0] ?? false} ?? false)
+                    case 1,3,5,6:playback.enter(at:riderTime,side:action==1 || action==5 ? -1:1,jack:action==5 || action==6,doorOpen:doorOpen ? 1:0)
+                    case 2,4:playback.leave(at:riderTime,side:action==2 ? -1:1,leaveOpen:doorOpen,doorOpen:doorOpen ? 1:0)
                     default:if playback.state != .entering{playback.sit(at:riderTime)}
                     }
                 }

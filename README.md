@@ -1,6 +1,6 @@
 # ZGTA:SA
 
-> **Development checkpoint — 7 December 2026:** Native touch controls, vehicle transitions and collision-safe camera direction are integrated through [PR #60](https://github.com/zemabinks/ZGTA-SA/pull/60), with both full CI jobs passing. Build 587 adds running door approach with close-range slowdown, verified by original-resource iPhone touch boarding, driver exit and manual interruption. A rendered browser passenger previously shared a short trip with the native driver. Full gameplay fidelity and broader crossplay remain open. See the [gameplay matrix](docs/development/CORE_GAMEPLAY_PARITY.md).
+> **Development checkpoint — 7 December 2026:** Native touch controls, vehicle transitions, collision-safe cameras and running door approaches are integrated through [PR #61](https://github.com/zemabinks/ZGTA-SA/pull/61), with both full CI jobs passing. Build 588 adds door-state continuity with component/owner regressions and retained-original-world iPhone entry, driver exit and jump/landing checks. A rendered browser passenger previously shared a short trip with the native driver. Full gameplay fidelity and broader crossplay remain open. See the [gameplay matrix](docs/development/CORE_GAMEPLAY_PARITY.md).
 
 **An experimental GTA: San Andreas free-roam and multiplayer project for iPhone and iPad, built with Swift and Apple's Metal graphics API.**
 
