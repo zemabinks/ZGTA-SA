@@ -1,3 +1,16 @@
+## 599 — live legacy weather and session ownership
+
+Official one-byte RPC152 now reaches the common environment path. Supported
+server weather preempts regional/offline selection without changing local
+preferences; admitted reset clears the override and stale reset cannot. The
+pause menu offers no local weather toggle during legacy server play.
+
+The 197 owner, 1,378 protocol and 328 real Rapier/reset checks pass. SDK599 and
+normal iPhone0.3.DL clear/rain/clear playback pass with 126 samples, a fixed noon
+clock, responding wind/light and preserved parked contacts. Reviewed images and
+exact state restoration qualify this one-client scenario; full storms, retail
+comparison and wider crossplay remain open. See the parity matrix for limits.
+
 ## 597–598 — original contact lighting and live world-clock updates
 
 Installed vehicle draws now preserve original four-wheel COL bytes and combine

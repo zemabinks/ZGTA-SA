@@ -139,9 +139,11 @@ final class NativePausePanel: UIViewController {
         if driving { _ = button("NEXT RADIO STATION") { [weak self] in self?.dismiss(animated:true,completion:self?.onRadio) } }
         else { _ = button("ANIMATIONS") { [weak self] in self?.dismiss(animated:true,completion:self?.onAnimations) } }
         if !driving, onFlightGear != nil {_ = button("FLIGHT EQUIPMENT") { [weak self] in self?.dismiss(animated:true,completion:self?.onFlightGear) }}
-        weatherButton = button("WEATHER: \(weatherName?().uppercased() ?? "SERVER")") { [weak self] in
-            guard let self else { return };self.onWeather?()
-            self.weatherButton?.setTitle("WEATHER: \(self.weatherName?().uppercased() ?? "SERVER")",for:.normal)
+        if onWeather != nil {
+            weatherButton = button("WEATHER: \(weatherName?().uppercased() ?? "SERVER")") { [weak self] in
+                guard let self else { return };self.onWeather?()
+                self.weatherButton?.setTitle("WEATHER: \(self.weatherName?().uppercased() ?? "SERVER")",for:.normal)
+            }
         }
         _ = button("RETURN TO MAIN MENU") { [weak self] in self?.dismiss(animated:true,completion:self?.onLeave) }
         let hint = NativeHUDTextLabel();hint.text = controlsHint ?? NativeGameBindings.legend(.init(mode:driving ? .vehicle("car"):.foot))

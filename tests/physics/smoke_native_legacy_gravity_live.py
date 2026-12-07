@@ -27,7 +27,8 @@ def main():
     out=ROOT/'local-only/research/legacy-gravity-144/live'/str(time.time_ns());work=out/'source';work.mkdir(parents=True);work.chmod(0o777)
     names=list(dict.fromkeys(NETWORK_NAMES+PHYSICS_NAMES+['NativeSAMPGameCamera','NativeCharacterMotor','NativeCharacterController','NativeRapierCharacterQueries']))
     fixtures=[Path(__file__),Path(__file__).with_suffix('.swift'),Path(__file__).with_suffix('.pwn'),ROOT/'tests/physics/smoke_native_legacy_gravity.swift',ROOT/'ios/App/NativeWorldRenderer.swift',ROOT/'ios/App/NativeActorAnimation.swift']
-    files=[ROOT/'ios/App'/(name+'.swift') for name in names]+fixtures
+    extra=[ROOT/'ios/App/NativeOriginalPathQuery.swift',ROOT/'native-installer/swift/NativeOriginalZoneInitialization.swift']
+    files=[ROOT/'ios/App'/(name+'.swift') for name in names]+extra+fixtures
     captured={p:p.read_bytes() for p in files}
     sha=lambda raw:hashlib.sha256(raw).hexdigest()
     renderer=captured[ROOT/'ios/App/NativeWorldRenderer.swift'].decode()
@@ -39,13 +40,14 @@ def main():
     motion=actor[actor.index('struct NativePedestrianMotion {'):actor.index('struct NativeWeaponAnimation {')]
     (work/'Motion.swift').write_text('import Foundation\nimport simd\n'+motion)
     for name in names:(work/(name+'.swift')).write_bytes(captured[ROOT/'ios/App'/(name+'.swift')])
+    for path in extra:(work/path.name).write_bytes(captured[path])
     native=ROOT/('local-only/native-physics/macos-'+platform.machine())
     samp=ROOT/('local-only/native-samp/macos-'+platform.machine())
     subprocess.run(['python3','native-physics/source_stamp.py','check',str(native)],cwd=ROOT,check=True)
     frozen_bridges={p:sha(p.read_bytes()) for p in [native/'libzgtasa_native_physics.a',samp/'libzgtasa_samp.a']}
     command=['xcrun','swiftc','-parse-as-library','-j','1','-whole-module-optimization','-num-threads','1','-Onone',
              '-module-cache-path',str(out/'modules'),'-I',str(ROOT/'native-physics/include'),'-I',str(ROOT/'native-samp/include'),
-             *[str(work/(n+'.swift')) for n in names],str(work/'Motion.swift'),str(work/'Gate.swift'),
+             *[str(work/(n+'.swift')) for n in names],*[str(work/p.name) for p in extra],str(work/'Motion.swift'),str(work/'Gate.swift'),
              '-L',str(native),'-L',str(samp),'-lzgtasa_native_physics','-lzgtasa_samp','-lresolv',
              '-framework','Security','-framework','CoreFoundation','-o',str(work/'verify')]
     with (out/'swift-build.log').open('w')as log:built=subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,timeout=600)

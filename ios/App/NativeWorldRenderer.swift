@@ -748,6 +748,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var weatherFrom = 10
     private var weatherTo = 10
     private var weatherChanged: Double = 0
+    private var legacyWeatherOverride: Int?
     private var manualWeatherSelection = 10
     private var returningToRegionalWeather = false
     private var automaticWeather = UserDefaults.standard.bool(forKey: "world.weather.auto") {
@@ -778,6 +779,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
             automaticWeather = true
         }
+    }
+    /// Legacy server weather owns the current session, not the user's saved
+    /// manual/automatic weather preference or the offline regional clock.
+    func setLegacyWeather(_ id: Int?) {
+        if let id { guard (0..<23).contains(id) else { return } }
+        legacyWeatherOverride = id
     }
     var dayShift: Double = 0
     var dayHold: Double?
@@ -9134,7 +9141,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         do {
             guard try legacyGameCamera.apply(event,at:now,seed:seed) else{return}
             switch event.command {
-            case .reset:legacyGravity=nil;pendingLegacyVehicleMotion=nil;_ = groundVehicle?.world.setLegacyGravity(nil)
+            case .reset:legacyGravity=nil;pendingLegacyVehicleMotion=nil;_ = groundVehicle?.world.setLegacyGravity(nil);legacyWeatherOverride=nil
             case .gravity(let value):
                 if groundVehicle?.world.setLegacyGravity(value) != false{legacyGravity=value}
                 else{onStatus?("SERVER GRAVITY COULD NOT BE APPLIED")}
@@ -9999,7 +10006,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let up = SIMD3(viewMatrix.columns.0.y,viewMatrix.columns.1.y,viewMatrix.columns.2.y)
         bulletPass.update(delta:Double(delta),camera:.init(eye:SIMD3<Double>(eye),right:SIMD3<Double>(right),up:SIMD3<Double>(up),forward:SIMD3<Double>(forward)))
         let weather: NativeRegionalWeather.State
-        if installedOffline && (!automaticWeather || !regionalWeather.isLoaded) {
+        if let legacyWeatherOverride {
+            weather = .init(from: legacyWeatherOverride, to: legacyWeatherOverride, blend: 0)
+        } else if installedOffline && (!automaticWeather || !regionalWeather.isLoaded) {
             weather = originalWeatherClock?.sample(hour: hour, camera: eye) ?? .init(from: 0, to: 0, blend: 0)
         } else {
             weather = regionalWeather.pick(automatic: automaticWeather && !returningToRegionalWeather,
