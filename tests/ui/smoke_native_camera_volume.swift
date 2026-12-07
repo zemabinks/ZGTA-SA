@@ -88,4 +88,63 @@ let rear=reverse.followFoot(.init(position:SIMD3(30,30,1)),delta:0,look:"behind"
 check(rearQuery != nil && abs(rearQuery!.1.z)>0.1,"look-behind volume tested horizontal ray instead of actual camera height")
 check(simd_distance(rear.source,rearQuery!.0+rearQuery!.1*0.395)<0.00001,"look-behind did not use swept-ball centre travel")
 check(reverse.heading==0 && reverse.pitch == -0.4 && reverse.radarHeading==0,"look-behind volume mutated persistent input")
+for invalid in 0..<4 {
+    let a=NativeGameCamera(persistViews:false),b=NativeGameCamera(persistViews:false)
+    for camera in [a,b]{camera.setInstalledWorldProfile(true)}
+    a.volumeTrace={_,_,distance,_ in
+        switch invalid {case 0:return .nan;case 1:return .infinity;case 2:return -1;default:return distance.nextUp}
+    }
+    let subject=NativeGameCamera.Foot(position:SIMD3(30,30,1),planarSpeed:0)
+    check(a.followFoot(subject,delta:0)!.source==b.followFoot(subject,delta:0)!.source,"out-of-contract volume result accepted")
+}
+// Clear space must retain every original follow/glance/body-mounted pose.
+// Only the three exterior zooms opt into the additional projection query.
+for hz in [15,30,60,120,144] {for kind in ["car","bike","boat","plane","heli"] {for view in 1...6 {
+    let a=NativeGameCamera(persistViews:false),b=NativeGameCamera(persistViews:false)
+    for camera in [a,b]{camera.setInstalledWorldProfile(true);camera.setVehicleView(view);camera.beginVehicle()}
+    var calls=0
+    a.volumeTrace={_,direction,distance,radius in
+        calls+=1;check(abs(simd_length(direction)-1)<0.00001 && distance>0 && radius>0,"vehicle projection query dimensions");return nil
+    }
+    var car=NativeGameCamera.Vehicle(kind:kind,position:SIMD3(30,30,3),forward:SIMD3(0,1,0),right:SIMD3(1,0,0),up:SIMD3(0,0,1),
+        bounds:.init(maxX:1,minY:-2,maxZ:1.2),eye:SIMD3(-0.4,0,0.5))
+    for i in 0..<hz {
+        car.position.x += 0.01;car.moveSpeed=SIMD3(0,0.05,0)
+        let look:String?=i<hz/3 ? nil:i<2*hz/3 ? "right":"behind"
+        let x=a.followVehicle(car,delta:i==0 ? 0:1/Float(hz),look:look,nowMilliseconds:0)!
+        let y=b.followVehicle(car,delta:i==0 ? 0:1/Float(hz),look:look,nowMilliseconds:0)!
+        check(x.source==y.source && x.target==y.target && x.verticalFov==y.verticalFov && x.up==y.up,"clear vehicle view changed")
+    }
+    check(view<=3 ? calls>=hz:calls==0,"vehicle volume crossed exterior/body-mounted ownership")
+}}}
+// The rendered, shaken eye owns the final query. One sweep covers the result
+// of the entry blend; diagnostics cannot choose a different glance origin.
+for look in [nil,"right","behind"] as [String?] {for hz in [15,30,60,120] {
+    let a=NativeGameCamera(persistViews:false),b=NativeGameCamera(persistViews:false)
+    let foot=NativeGameCamera.Foot(position:SIMD3(32,29,1),planarSpeed:0)
+    let car=NativeGameCamera.Vehicle(position:SIMD3(30,30,3),forward:SIMD3(0,1,0),right:SIMD3(1,0,0),
+        bounds:.init(maxX:1,minY:-2,maxZ:1.2))
+    var queries=[(SIMD3<Float>,SIMD3<Float>,Float)]()
+    for camera in [a,b] {
+        camera.setInstalledWorldProfile(true)
+        let seed=camera.followFoot(foot,delta:0)!
+        camera.beginVehicle(from:seed)
+        camera.trace={_,_,distance in min(distance,1.4)}
+    }
+    a.onVehicleObservation={_ in}
+    a.volumeTrace={o,d,m,_ in queries.append((o,d,m));return min(m,0.75)}
+    b.volumeTrace={_,_,m,_ in min(m,0.75)}
+    for i in 0..<hz {
+        if i==0 {for camera in [a,b]{camera.shake(at:car.position,strength:2,nowMilliseconds:0)}}
+        queries=[]
+        let now=Double(i)*1000/Double(hz)
+        let x=a.followVehicle(car,delta:1/Float(hz),look:look,nowMilliseconds:now,random:{0.9})!
+        let y=b.followVehicle(car,delta:1/Float(hz),look:look,nowMilliseconds:now,random:{0.9})!
+        check(x.source==y.source && x.target==y.target,"diagnostics changed entry/glance collision")
+        check(queries.count==1,"intermediate vehicle pose consumed projection queries")
+        let q=queries[0]
+        let expected=q.0+q.1*max(0,min(q.2,0.75)-0.005)
+        check(simd_distance(x.source,expected)<0.00001,"shake/entry clearance mismatch hz=\(hz) look=\(look ?? "none") frame=\(i) request=\(q.2) error=\(simd_distance(x.source,expected))")
+    }
+}}
 print("PASS \(checks) projection/camera-call and literal installed/grid volume-coverage checks")

@@ -3466,7 +3466,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         gameCamera.volumeTrace = { [weak self] origin,direction,distance,radius in
             guard let self else{return 0}
             return self.cameraRay(from:origin,direction:direction,distance:distance,
-                originalVehiclePolicy:false,nativeFootPolicy:true,radius:radius)
+                originalVehiclePolicy:self.vehicleFollowCameraActive && !self.isPassenger,
+                nativeFootPolicy:!self.vehicleFollowCameraActive,radius:radius)
         }
         gameCamera.unavailableDistance = { [weak self] origin,direction,distance in
             guard let self,let vehicle=self.groundVehicle else {return 0}

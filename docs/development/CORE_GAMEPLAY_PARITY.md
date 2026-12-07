@@ -1,5 +1,50 @@
 ## Standalone acceptance and retail comparison
 
+### Exterior vehicle camera clearance: final-eye ownership
+
+The three exterior vehicle zooms check their final projected eye after entry
+interpolation and shake. The sweep retains the centre ray's vehicle policy and
+own-chassis exclusions; body-mounted and cinematic views keep their separate
+contracts. Entry/glance collision origins no longer depend on whether passive
+diagnostics are enabled. A reproduced Float/Double endpoint mismatch no longer
+discards a valid sweep hit; nonfinite, negative and out-of-contract results remain
+rejected.
+
+Focused gates pass 27,841 projection/coverage/bounds/entry/shake checks, 22,769
+actual host Rapier and literal production-query/binding checks, plus 372 entry
+checks and camera-role regressions. Off-axis authored obstacles distinguish a
+clear centre ray from an obstructed picture. Clear-space camera poses remain
+equal across five vehicle classes and six views at 15/30/60/120/144 Hz.
+
+Final SDK583 and the same-signer/entitlements update pass, preserving all 561
+recorded resource/save entries and four preference domains. Normal iPhone play
+uses the retained original world without a Mac asset server: movement, original
+Infernus entry, six camera selections, three glances, touch orbit, a sampled
+4.629-metre short drive and driver-side exit pass. A fresh upper-area foot gesture
+then rotates 0.59231 radians without moving the feet. Player health stays 100 and
+vehicle health 1000. Exact isolated state is restored. The subsequent settled
+zoom attempt encountered visible ambient traffic contact and vehicle displacement;
+it does not establish a controlled static zoom-distance comparison.
+
+This is a conservative native projection guard. The community reconstruction's
+[cone resolver](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Camera.cpp#L1882)
+delegates world collision, while the complete reaction routine remains an original
+binary call. Exact retail radius/response, body-view clearance, physical
+controller behavior and broader hardware/performance acceptance remain open.
+
+### Native driver and browser passenger: rendered LAN acceptance
+
+With retained original resources, the native iPhone driver and a distinct actual
+browser passenger shared the original Infernus in the independent LAN world.
+Normal G boarding acquired front seat 1. Both clients followed a 4.346-metre trip;
+maximum recorded position skew was below 0.001 m. Reviewed native frames show
+the right-door passenger exit and return to standing; both clients also rendered
+the subsequent driver exit. Player health stayed 100. The phone endpoint received
+only authenticated game APIs, with zero original-asset requests. Private continuous
+footage remains local. Exact isolated state was restored, the single disposable
+browser closed and all test services stopped. Other vehicles, latency/jitter,
+retail timing and other server destinations remain separate acceptance work.
+
 ### On-foot touch look: scoped iPhone acceptance
 
 Ordinary foot look accepts direct touches in blank right-side world space behind

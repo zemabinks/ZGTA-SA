@@ -25,7 +25,12 @@ private final class QueryCarrier {
     var recordIsolatedDrawing=false,boardingInProgress=false // Explicit QA/mode boundary.
     var passiveCameraTrace:NativePassiveCameraTrace?
     var passiveCameraRay:NativePassiveCameraTrace.Ray?
-    init(_ manager:NativeGroundVehicle){groundVehicle=manager}
+    let gameCamera=NativeGameCamera(persistViews:false)
+    var vehicleFollowCameraActive=true
+    init(_ manager:NativeGroundVehicle){groundVehicle=manager;bindProjectionVolume()}
+    func bindProjectionVolume(){
+        // ACTUAL_RENDERER_VOLUME_BINDING
+    }
     func loadCollision(name:String){requestedCells.insert(name)}
     // Appearance loading is observed separately from the real body/query test.
     var sharpRequests=0
@@ -142,6 +147,13 @@ private func lifecycle(_ output:URL)throws {
     try require(carrier.query(ownOrigin,SIMD3(0,1,0),6,vehiclePolicy:false,nativeFoot:true) != nil,"Boarding foot camera passed through owned car")
     try require(carrier.query(ownOrigin,SIMD3(0,1,0),6)==nil,"Foot query changed seated ownership")
     try require(!own.isEmpty && manager.cameraExcludedOtherColliders.isEmpty,"own body is not original-other membership")
+    // Execute the literal production closure, not a separately wired test
+    // lambda: a vehicle sweep must ignore its own hull, while an entry's foot
+    // view must continue to collide with that same newly owned chassis.
+    try require(carrier.gameCamera.volumeTrace!(ownOrigin,SIMD3(0,1,0),6,0.25)==nil,"production volume binding hit its own chassis")
+    carrier.vehicleFollowCameraActive=false
+    try require(carrier.gameCamera.volumeTrace!(ownOrigin,SIMD3(0,1,0),6,0.25) != nil,"production foot volume lost the owned chassis")
+    carrier.vehicleFollowCameraActive=true
     manager.exit()
 
     // SA-MP authored custom objects keep their explicit camera flag, without
@@ -341,10 +353,45 @@ private func cameraVolume()throws {
     try require(carrier.query(SIMD3(374.9,30,2),SIMD3(0,-1,0),3.5,nativeFoot:true,radius:radius)==0,"unloaded neighbouring cell treated as clear volume")
 }
 
+private func vehicleCameraVolume()throws {
+    let manager=try readyManager(),carrier=QueryCarrier(manager),world=manager.world
+    let car=NativeGameCamera.Vehicle(position:SIMD3(30,30,3),forward:SIMD3(0,1,0),right:SIMD3(1,0,0),up:SIMD3(0,0,1),
+        bounds:.init(maxX:1,minY:-2,maxZ:1.2),eye:SIMD3(-0.4,0,0.5))
+    for view in 1...3 {for look in [nil,"right","behind"] as [String?] {
+        let baseline=NativeGameCamera(persistViews:false);baseline.setInstalledWorldProfile(true);baseline.setVehicleView(view)
+        baseline.viewportAspect=2.165;baseline.beginVehicle()
+        var observed:NativeGameCamera.VehicleObservation?
+        baseline.onVehicleObservation={observed=$0}
+        let clear=baseline.followVehicle(car,delta:0,look:look,nowMilliseconds:0)!,o=observed!
+        let origin=SIMD3(o.around[0],o.around[1],o.around[2]),offset=clear.source-origin
+        let distance=simd_length(offset),direction=offset/distance
+        let radius=NativeGameCamera.volumeRadius(verticalFov:clear.verticalFov,aspect:2.165)!
+        let side=simd_normalize(simd_cross(direction,SIMD3<Float>(0,0,1)))
+        let obstacle=world.addSphere(radius:0.025,position:SwiftRapierWorld.gtaToRapier(origin+offset*0.55+side*radius*0.8))!
+        world.setColliderGroups(obstacle,collision:131071,solver:0xffffffff)
+        try require(carrier.query(origin,direction,distance)==nil,"vehicle witness centre ray was not clear")
+        for hz in [15,30,60,120,144] {
+            let camera=NativeGameCamera(persistViews:false);camera.setInstalledWorldProfile(true);camera.setVehicleView(view)
+            camera.viewportAspect=2.165;camera.beginVehicle()
+            camera.trace={carrier.query($0,$1,$2)}
+            camera.volumeTrace=carrier.gameCamera.volumeTrace
+            for i in 0..<hz {
+                let frame=camera.followVehicle(car,delta:i==0 ? 0:1/Float(hz),look:look,nowMilliseconds:0)!
+                try require(simd_distance(frame.source,clear.source)>0.1,"vehicle ignored an off-axis projection obstruction")
+                let overlaps=world.sphereIntersections(center:SwiftRapierWorld.gtaToRapier(frame.source),radius:radius,groups:0xffff0083)
+                try require(!overlaps.contains{$0.id==obstacle},"vehicle picture still overlaps the obstruction")
+                try require(frame.target==clear.target,"clearance changed vehicle target or input state")
+            }
+        }
+        _=world.removeCollider(obstacle)
+    }}
+}
+
 do {
     let output=URL(fileURLWithPath:CommandLine.arguments[1]);try FileManager.default.createDirectory(at:output,withIntermediateDirectories:true)
     try lifecycle(output)
     try cameraVolume()
+    try vehicleCameraVolume()
     try cameraObservations()
     try writer(output)
     let report:[String:Any]=["status":"PASS","checks":checks,"runtime":"actual host Rapier/Swift and extracted Renderer queries","originalResourcesUsed":false]

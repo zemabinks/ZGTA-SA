@@ -515,12 +515,15 @@ final class NativeGameCamera {
         guard let volumeTrace,let radius=Self.volumeRadius(verticalFov:verticalFov,aspect:viewportAspect)else{return source}
         let offset=source-origin,distance=simd_length(offset)
         guard distance.isFinite,distance>0.0001 else{return source}
-        let direction=offset/distance
-        guard let hit=volumeTrace(Self.float(origin),Self.float(direction),Float(distance),radius),
-              hit.isFinite,hit>=0,Double(hit)<=distance else{return source}
+        let direction=offset/distance,requested=Float(distance)
+        guard requested.isFinite,
+              let hit=volumeTrace(Self.float(origin),Self.float(direction),requested,radius),
+              hit.isFinite,hit>=0,hit<=requested else{return source}
         // The shape query already includes radius. Reusing the centre-ray
         // .25m padding here would subtract the same clearance twice.
-        return origin+direction*max(0,Double(hit)-0.005)
+        // Validate against the Float query contract, then clamp back to the
+        // Double segment: an endpoint rounded up must not discard a real hit.
+        return origin+direction*max(0,min(distance,Double(hit))-0.005)
     }
 
     /// Exact blast/collision camera shake envelope from the vehicle wrapper.
@@ -557,6 +560,19 @@ final class NativeGameCamera {
                 heading: Float(atan2(direction.x,direction.y)),pitch: Float(asin(Self.clamp(direction.z,-1,1))),
                 hidesPlayer: frame.hidesPlayer,aimSource: frame.aimSource,up: frame.up)
         } else {shakeGain = 0}
+        // Clear the eye that will actually be rendered, after both the entry
+        // interpolation and camera shake. Neither intermediate endpoints nor
+        // a pre-shake query establish clearance for that final position.
+        if vehicleView<=3,let geometry=vehicleTraceGeometry {
+            let source=Self.float(clearCameraVolume(from:geometry.around,to:Self.double(actual.source),verticalFov:actual.verticalFov))
+            if source != actual.source {
+                let direction=Self.normalized(Self.double(actual.target)-Self.double(source))
+                actual=Frame(source:source,target:actual.target,verticalFov:actual.verticalFov,
+                    heading:Float(atan2(direction.x,direction.y)),pitch:Float(asin(Self.clamp(direction.z,-1,1))),
+                    hidesPlayer:actual.hidesPlayer,aimSource:actual.aimSource,up:actual.up)
+                lastSource=Self.double(source)
+            }
+        }
         if let observer,let geometry=vehicleTraceGeometry {
             func array(_ v:SIMD3<Float>)->[Float]{[v.x,v.y,v.z]}
             observer(.init(monotonicMilliseconds:nowMilliseconds,delta:delta,view:vehicleView,
@@ -796,9 +812,9 @@ final class NativeGameCamera {
             let covered = usesInstalledWorldProfile ? availableReach(around, direction, clamped, padding: 0.3) : clamped
             if covered < distance { source = around + direction * covered }
         }
-        if onVehicleObservation != nil {
-            vehicleTraceGeometry = .init(around:around,desired:desired,resolved:source,requestedDistance:requested,hit:contact)
-        }
+        // Entry interpolation consumes this origin even without diagnostics.
+        // Enabling an observer must never change the camera collision solve.
+        vehicleTraceGeometry = .init(around:around,desired:desired,resolved:source,requestedDistance:requested,hit:contact)
         return frame(source: source,target: target,fov: vertical ? fov:Self.verticalFov(fov))
     }
     private static func finite(_ value: SIMD3<Float>) -> Bool { value.x.isFinite && value.y.isFinite && value.z.isFinite }

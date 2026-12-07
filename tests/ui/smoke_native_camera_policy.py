@@ -42,11 +42,12 @@ def main():
     before={str(p.relative_to(ROOT)):p.read_bytes() for p in paths}
     renderer=before['ios/App/NativeWorldRenderer.swift'].decode()
     methods='\n\n'.join(function(renderer,m) for m in ['private func cameraRay(','private func worldRay('])
+    volume_binding=function(renderer,'        gameCamera.volumeTrace =')
     work=OUT/'snapshot';work.mkdir(exist_ok=True)
     sources=[]
     for name in NAMES:
         file=work/(name+'.swift');file.write_bytes(before['ios/App/'+name+'.swift']);sources.append(str(file))
-    harness=before['tests/ui/smoke_native_camera_policy.swift'].decode()
+    harness=before['tests/ui/smoke_native_camera_policy.swift'].decode().replace('// ACTUAL_RENDERER_VOLUME_BINDING',volume_binding)
     carrier=work/'main.swift';carrier.write_text(harness.replace('// ACTUAL_RENDERER_QUERY_METHODS',methods))
     archive=args.library/'libzgtasa_native_physics.a'
     archive_hash=hashlib.sha256(archive.read_bytes()).hexdigest()
