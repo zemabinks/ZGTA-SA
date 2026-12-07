@@ -89,6 +89,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private let vitals = UILabel()
     private let stick = VirtualStick()
     private let lookStick = VirtualStick()
+    private let backgroundLook = VirtualStick()
     private weak var gameplayPanel: NativeGameplayPanel?
     private weak var chatPanel: NativeChatPanel?
     private weak var weaponPanel: NativeWeaponShopPanel?
@@ -1606,11 +1607,39 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         brakeButton.accessibilityIdentifier = "gameplay.brake"
         stick.translatesAutoresizingMaskIntoConstraints = false
         gameplayTouchControls.addSubview(stick)
-        let look = lookStick
+        let look = lookStick,background=backgroundLook
         look.onDrag = { [weak self] travel in
             guard let self,!self.gameplayTouchControls.isHidden,self.gameplayTouchControls.isUserInteractionEnabled, self.usesFootLookDrag(in: self.bindingMode) else { return }
             self.renderer?.dragFootLook(travel, viewportHeight: self.view.bounds.height)
         }
+        // The small analog pad still owns aiming and vehicle orbit. Ordinary
+        // foot look belongs to one invisible surface behind the HUD buttons,
+        // including blank space above the old bottom-corner pad.
+        background.showsControl=false;background.directTouchesOnly=true
+        background.isAccessibilityElement=false;background.accessibilityElementsHidden=true
+        background.acceptsPoint = { [weak self] point in
+            guard let self else{return false}
+            return point.x>=self.backgroundLook.bounds.midX && self.usesFootLookDrag(in:self.bindingMode)
+        }
+        look.acceptsPoint = { [weak self] _ in
+            guard let self else{return false};return !self.usesFootLookDrag(in:self.bindingMode)
+        }
+        background.onDrag=look.onDrag
+        // A newly admitted look touch takes ownership from the other surface,
+        // including a finger held across an aim/movement-mode transition.
+        background.onBegin = { [weak look] in look?.reset() }
+        look.onBegin = { [weak background] in background?.reset() }
+        // Every existing pause/ownership/rotation cleanup already resets the
+        // analog pad. Retire this surface's held touch at that same boundary.
+        look.onReset = { [weak background] in background?.reset() }
+        background.translatesAutoresizingMaskIntoConstraints=false
+        gameplayTouchControls.insertSubview(background,at:0)
+        NSLayoutConstraint.activate([
+            background.leadingAnchor.constraint(equalTo:gameplayTouchControls.leadingAnchor),
+            background.trailingAnchor.constraint(equalTo:gameplayTouchControls.trailingAnchor),
+            background.topAnchor.constraint(equalTo:gameplayTouchControls.topAnchor),
+            background.bottomAnchor.constraint(equalTo:gameplayTouchControls.bottomAnchor)
+        ])
         stick.accessibilityLabel = "Movement stick"; look.accessibilityLabel = "Camera look stick"
         look.translatesAutoresizingMaskIntoConstraints = false
         gameplayTouchControls.addSubview(look)

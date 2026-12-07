@@ -8,6 +8,11 @@ final class VirtualStick: UIView {
     private var activeTouch: UITouch?
     var value: CGPoint { state.value }
     var onDrag: ((CGPoint) -> Void)?
+    var acceptsPoint: ((CGPoint) -> Bool)?
+    var directTouchesOnly = false
+    var showsControl = true
+    var onBegin: (() -> Void)?
+    var onReset: (() -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -21,7 +26,10 @@ final class VirtualStick: UIView {
         accessibilityLabel = "Analog stick"; accessibilityTraits = .allowsDirectInteraction
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-    func reset() { state.reset(); activeTouch = nil; ring.isHidden = true; knob.isHidden = true; setNeedsLayout() }
+    func reset() { state.reset(); activeTouch = nil; ring.isHidden = true; knob.isHidden = true; setNeedsLayout(); onReset?() }
+    override func point(inside point:CGPoint,with event:UIEvent?)->Bool {
+        super.point(inside:point,with:event) && (acceptsPoint?(point) ?? true)
+    }
     override func didMoveToWindow() { super.didMoveToWindow(); if window == nil { reset() } }
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -33,9 +41,11 @@ final class VirtualStick: UIView {
                               y: center.y + state.value.y * NativeVirtualStickState.travel)
     }
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard activeTouch == nil, let touch = touches.first else { return }
+        guard activeTouch == nil, let touch = touches.first,
+              !directTouchesOnly || touch.type == .direct else { return }
+        onBegin?()
         activeTouch = touch; state.begin(at: touch.location(in: self), bounds: bounds)
-        ring.isHidden = !state.active; knob.isHidden = !state.active; setNeedsLayout()
+        ring.isHidden = !state.active || !showsControl; knob.isHidden = !state.active || !showsControl; setNeedsLayout()
     }
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let touch = activeTouch, touches.contains(touch) else { return }
