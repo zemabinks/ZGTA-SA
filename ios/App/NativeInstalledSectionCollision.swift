@@ -252,15 +252,16 @@ final class NativeInstalledSectionCollision {
 
     /// Queries against the live Rapier world can only certify a clear ray
     /// where every original collider has been registered.
-    func residentCoveredDistance(from origin: SIMD3<Float>, direction: SIMD3<Float>, distance: Float) -> Float {
-        guard distance.isFinite, distance > 0 else { return 0 }
+    func residentCoveredDistance(from origin: SIMD3<Float>, direction: SIMD3<Float>, distance: Float, radius queryRadius: Float = 0) -> Float {
+        guard distance.isFinite, distance > 0, queryRadius.isFinite, queryRadius >= 0 else { return 0 }
         var limit = distance
         if streamsCollision {
             guard let focus = admittedFocus else { return 0 }
             let offset = SIMD2(Double(origin.x) - Double(focus.x), Double(origin.y) - Double(focus.y))
             let horizontal = SIMD2(Double(direction.x), Double(direction.y))
             let a = simd_length_squared(horizontal)
-            let radius = Double(Self.admissionRadius)
+            let radius = Double(Self.admissionRadius-queryRadius)
+            guard radius > 0 else { return 0 }
             let c = simd_length_squared(offset) - radius * radius
             guard c.isFinite, c <= 0, a.isFinite else { return 0 }
             if a >= 1e-16 {
@@ -269,21 +270,33 @@ final class NativeInstalledSectionCollision {
                 limit = Float(min(Double(distance), exit))
             }
         }
-        return coveredDistance(from: origin, direction: direction, distance: limit)
+        return coveredDistance(from: origin, direction: direction, distance: limit, radius: queryRadius)
     }
 
     /// Continuous horizontal coverage of a ray by the installed circular cells.
     /// Return the first gap, even when a farther cell contains the endpoint.
-    func coveredDistance(from origin: SIMD3<Float>, direction: SIMD3<Float>, distance: Float) -> Float {
-        guard distance.isFinite, distance > 0, containsMappedPosition(origin) else { return 0 }
+    func coveredDistance(from origin: SIMD3<Float>, direction: SIMD3<Float>, distance: Float, radius queryRadius: Float = 0) -> Float {
+        guard distance.isFinite, distance > 0, queryRadius.isFinite, queryRadius >= 0, containsMappedPosition(origin) else { return 0 }
         let horizontal = SIMD2<Double>(Double(direction.x), Double(direction.y))
         let a = simd_length_squared(horizontal)
         guard a.isFinite else { return 0 }
-        if a < 1e-16 { return distance }
+        if a < 1e-16 {
+            if queryRadius == 0 { return distance }
+            let covered = walkingAreaSectors.candidates(near: origin).contains { index in
+                let area=walkingAreas[index],radius=area.radius-queryRadius
+                return radius>0 && simd_length_squared(SIMD2(origin.x-area.center.x,origin.y-area.center.y))<=radius*radius
+            } || (usesAuthoredFootprintCoverage && sectors.candidates(near: origin).contains { index in
+                let footprint=placements[index].footprint
+                return (0..<2).allSatisfy{origin[$0]>=footprint.low[$0]+queryRadius && origin[$0]<=footprint.high[$0]-queryRadius}
+            })
+            return covered ? distance:0
+        }
         func interval(in area: SpawnArea) -> (Double, Double)? {
+            let radius=Double(area.radius-queryRadius)
+            guard radius>0 else{return nil}
             let offset = SIMD2<Double>(Double(origin.x-area.center.x), Double(origin.y-area.center.y))
             let b = simd_dot(offset, horizontal)
-            let discriminant = b*b - a*(simd_length_squared(offset) - Double(area.radius)*Double(area.radius))
+            let discriminant = b*b - a*(simd_length_squared(offset) - radius*radius)
             guard discriminant >= 0 else { return nil }
             let span = sqrt(discriminant)
             return ((-b-span)/a, (-b+span)/a)
@@ -319,8 +332,9 @@ final class NativeInstalledSectionCollision {
             let footprint = placements[index].footprint
             var start = 0.0, end = Double(distance)
             for axis in 0..<2 {
-                let low = Double(footprint.low[axis]) - Double(origin[axis])
-                let high = Double(footprint.high[axis]) - Double(origin[axis])
+                let low = Double(footprint.low[axis]+queryRadius) - Double(origin[axis])
+                let high = Double(footprint.high[axis]-queryRadius) - Double(origin[axis])
+                if low>high {end = -1;break}
                 let speed = horizontal[axis]
                 if abs(speed) < 1e-10 {
                     if low > 0 || high < 0 { end = -1; break }

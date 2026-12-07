@@ -10,7 +10,7 @@ private func require(_ value:@autoclosure()->Bool,_ message:String)throws {
 }
 private final class QueryCarrier {
     struct InstalledCoverage {
-        func residentCoveredDistance(from:SIMD3<Float>,direction:SIMD3<Float>,distance:Float)->Float{distance}
+        func residentCoveredDistance(from:SIMD3<Float>,direction:SIMD3<Float>,distance:Float,radius:Float=0)->Float{distance}
     }
     struct Queries {let walker,probe:UInt64}
     struct Character {let queries:Queries?}
@@ -30,8 +30,8 @@ private final class QueryCarrier {
     // Appearance loading is observed separately from the real body/query test.
     var sharpRequests=0
     func loadWorldSharpIfNeeded(){sharpRequests+=1}
-    func query(_ origin:SIMD3<Float>,_ direction:SIMD3<Float>,_ distance:Float,vehiclePolicy:Bool=true,nativeFoot:Bool=false)->Float? {
-        cameraRay(from:origin,direction:direction,distance:distance,originalVehiclePolicy:vehiclePolicy,nativeFootPolicy:nativeFoot)
+    func query(_ origin:SIMD3<Float>,_ direction:SIMD3<Float>,_ distance:Float,vehiclePolicy:Bool=true,nativeFoot:Bool=false,radius:Float=0)->Float? {
+        cameraRay(from:origin,direction:direction,distance:distance,originalVehiclePolicy:vehiclePolicy,nativeFootPolicy:nativeFoot,radius:radius)
     }
     // ACTUAL_RENDERER_QUERY_METHODS
 }
@@ -305,9 +305,46 @@ private func writer(_ output:URL)throws {
     try require(files.filter{$0.pathExtension=="jsonl"}.count==4 && FileManager.default.fileExists(atPath:unrelated.path),"retention bounds only diagnostic files")
 }
 
+private func cameraVolume()throws {
+    let manager=try readyManager(),carrier=QueryCarrier(manager),world=manager.world
+    carrier.driving=false
+    let feet=SIMD3<Float>(30,30,1),origin=feet+SIMD3(0,0,1.6)
+    // The thin authored obstruction is beside a clear centre line. The
+    // camera's near-plane corners intersect it on a wide landscape display.
+    let obstacle=world.addBox(halfExtents:SIMD3(0.025,0.5,0.08),position:SwiftRapierWorld.gtaToRapier(origin+SIMD3(0.24,-1.7,0)))!
+    world.setColliderGroups(obstacle,collision:131071,solver:0xffffffff)
+    try require(carrier.query(origin,SIMD3(0,-1,0),3.5,nativeFoot:true)==nil,"authored centre-line witness must be clear")
+    let radius=NativeGameCamera.volumeRadius(verticalFov:55.41293,aspect:2.165)!
+    let hit=carrier.query(origin,SIMD3(0,-1,0),3.5,nativeFoot:true,radius:radius)
+    try require(hit != nil && hit!>1 && hit!<2,"real sphere query missed off-axis camera obstruction")
+    for hz in [15,30,60,120,144] {
+        let camera=NativeGameCamera(persistViews:false);camera.setInstalledWorldProfile(true);camera.viewportAspect=2.165
+        camera.setDirection(heading:0,pitch:0)
+        camera.trace={carrier.query($0,$1,$2,nativeFoot:true)}
+        camera.volumeTrace={carrier.query($0,$1,$2,nativeFoot:true,radius:$3)}
+        for i in 0..<hz {
+            let frame=camera.followFoot(.init(position:feet,planarSpeed:0),delta:i==0 ? 0:1/Float(hz))!
+            try require(frame.source.y>28 && frame.source.y<29,"camera ignored the actual swept-ball travel")
+            let overlaps=world.sphereIntersections(center:SwiftRapierWorld.gtaToRapier(frame.source),radius:radius,groups:0xffff0085)
+            try require(!overlaps.contains{$0.id==obstacle},"resolved camera still overlaps authored obstruction")
+            try require(camera.heading==0 && camera.pitch==0 && camera.radarHeading==0,"volume changed input direction or radar")
+        }
+    }
+    _=world.removeCollider(obstacle)
+    // The same native query must retain walker exclusion, owned-hull mask
+    // and missing-cell barriers rather than falling back to an unfiltered cast.
+    let walker=world.addSphere(radius:0.4,position:SwiftRapierWorld.gtaToRapier(origin+SIMD3(0,-1,0)))!
+    world.setColliderGroups(walker,collision:131071,solver:0xffffffff)
+    carrier.character = .init(queries:.init(walker:walker,probe:walker))
+    try require(carrier.query(origin,SIMD3(0,-1,0),3.5,nativeFoot:true,radius:radius)==nil,"camera volume hit its own excluded walker")
+    _=world.removeCollider(walker)
+    try require(carrier.query(SIMD3(374.9,30,2),SIMD3(0,-1,0),3.5,nativeFoot:true,radius:radius)==0,"unloaded neighbouring cell treated as clear volume")
+}
+
 do {
     let output=URL(fileURLWithPath:CommandLine.arguments[1]);try FileManager.default.createDirectory(at:output,withIntermediateDirectories:true)
     try lifecycle(output)
+    try cameraVolume()
     try cameraObservations()
     try writer(output)
     let report:[String:Any]=["status":"PASS","checks":checks,"runtime":"actual host Rapier/Swift and extracted Renderer queries","originalResourcesUsed":false]

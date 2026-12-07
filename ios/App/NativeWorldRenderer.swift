@@ -3463,6 +3463,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 originalVehiclePolicy:self.vehicleFollowCameraActive && !self.isPassenger,
                 nativeFootPolicy:!self.vehicleFollowCameraActive)
         }
+        gameCamera.volumeTrace = { [weak self] origin,direction,distance,radius in
+            guard let self else{return 0}
+            return self.cameraRay(from:origin,direction:direction,distance:distance,
+                originalVehiclePolicy:false,nativeFootPolicy:true,radius:radius)
+        }
         gameCamera.unavailableDistance = { [weak self] origin,direction,distance in
             guard let self,let vehicle=self.groundVehicle else {return 0}
             if let installed = self.installedSectionCollision {
@@ -6021,7 +6026,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     private func cameraRay(from origin:SIMD3<Float>,direction:SIMD3<Float>,distance:Float,originalVehiclePolicy:Bool,
-                           nativeFootPolicy:Bool=false)->Float? {
+                           nativeFootPolicy:Bool=false,radius:Float=0)->Float? {
         // Physics owns the car before the rider reaches its seat. The camera
         // still follows that rider, so the newly owned hull must remain solid.
         // Normal foot views include parked/ambient membership0x80 and the
@@ -6039,12 +6044,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         var exactHit:SwiftRapierWorld.Hit?
         let observing=self.passiveCameraTrace != nil || (self.recordIsolatedDrawing && self.driving && self.boardingInProgress)
         let observer:((SwiftRapierWorld.Hit)->Void)?=observing ? {exactHit=$0}:nil
-        let result=self.worldRay(from:origin,direction:direction,distance:distance,groups:groups,excluding:excluded,onHit:observer)
+        let result=self.worldRay(from:origin,direction:direction,distance:distance,groups:groups,excluding:excluded,radius:radius,onHit:observer)
         if observing {
             func array(_ v:SIMD3<Float>)->[Float]{[v.x,v.y,v.z]}
             var record=NativePassiveCameraTrace.Ray(origin:array(origin),direction:array(direction),requestedDistance:distance,
                 groups:groups,vehiclePolicyApplied:originalVehiclePolicy,result:"clear",excludedDynamicOtherCount:dynamicOthers.count,excludedLegacyCount:legacyExcluded.count,
                 excludedOwnCount:ownExcludedCount,excludedDynamicOtherSample:Array(dynamicOthers.sorted().prefix(32)))
+            record.radius=radius>0 ? radius:nil
             switch result {
             case .hit(let hit):record.result="hit";record.resultDistance=hit.distance
             case .unavailable(let distance):record.result="unavailable";record.resultDistance=distance
@@ -6097,23 +6103,27 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     private func worldRay(from origin:SIMD3<Float>,direction:SIMD3<Float>,distance:Float,
-                          groups:UInt32,excluding:Set<UInt64>=[],onHit:((SwiftRapierWorld.Hit)->Void)?=nil) -> NativeWorldRay.Result {
+                          groups:UInt32,excluding:Set<UInt64>=[],radius:Float=0,onHit:((SwiftRapierWorld.Hit)->Void)?=nil) -> NativeWorldRay.Result {
         guard let vehicle=groundVehicle else{return .unavailable(0)}
         let magnitude=simd_length(direction)
-        guard magnitude.isFinite,magnitude>0.0001,distance.isFinite,distance>0 else{return .unavailable(0)}
+        guard magnitude.isFinite,magnitude>0.0001,distance.isFinite,distance>0,radius.isFinite,radius>=0 else{return .unavailable(0)}
         let unit=direction/magnitude
         if let section = installedSectionCollision {
-            let available = section.residentCoveredDistance(from: origin, direction: unit, distance: distance)
+            let available = section.residentCoveredDistance(from: origin, direction: unit, distance: distance, radius:radius)
             var ignored = excluding
             if let queries = character?.queries { ignored.formUnion([queries.walker,queries.probe]) }
-            if available > 0, let hit = vehicle.world.raycast(origin: SwiftRapierWorld.gtaToRapier(origin),
+            if available>0,radius>0,let hit=vehicle.world.castBall(origin:SwiftRapierWorld.gtaToRapier(origin),
+                direction:SwiftRapierWorld.gtaToRapier(unit),radius:radius,distance:available,groups:groups,excludingColliders:ignored) {
+                return .hit(.init(distance:hit.distance,normal:SwiftRapierWorld.rapierToGTA(hit.normal)))
+            }
+            if available > 0,radius==0,let hit = vehicle.world.raycast(origin: SwiftRapierWorld.gtaToRapier(origin),
                 direction: SwiftRapierWorld.gtaToRapier(unit), distance: available, excludingColliders: ignored, groups: groups) {
                 onHit?(hit)
                 return .hit(.init(distance: hit.distance, normal: SwiftRapierWorld.rapierToGTA(hit.normal)))
             }
             return available < distance ? .unavailable(available) : .clear
         }
-        if let coverage=NativeWorldRay.coverage(from:origin,to:origin+unit*distance,interior:isInterior,loaded:{_ in true}) {
+        if let coverage=NativeWorldRay.coverage(from:origin,to:origin+unit*distance,interior:isInterior,radius:radius,loaded:{_ in true}) {
             collisionRequests.request(coverage.cells,now:ProcessInfo.processInfo.systemUptime,visible:activeDetails)
             desiredPhysicsCells=collisionRequests.retained(now:ProcessInfo.processInfo.systemUptime,visible:activeDetails)
             for name in desiredPhysicsCells {loadCollision(name:name)}
@@ -6121,8 +6131,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         var excluded=excluding
         if let queries=character?.queries {excluded.formUnion([queries.walker,queries.probe])}
-        return NativeWorldRay.query(from:origin,direction:unit,distance:distance,interior:isInterior,loaded:vehicle.isCellLoaded) { start,way,limit in
-            vehicle.world.raycast(origin:SwiftRapierWorld.gtaToRapier(start),direction:SwiftRapierWorld.gtaToRapier(way),
+        return NativeWorldRay.query(from:origin,direction:unit,distance:distance,interior:isInterior,radius:radius,loaded:vehicle.isCellLoaded) { start,way,limit in
+            if radius>0 {
+                return vehicle.world.castBall(origin:SwiftRapierWorld.gtaToRapier(start),direction:SwiftRapierWorld.gtaToRapier(way),
+                    radius:radius,distance:limit,groups:groups,excludingColliders:excluded).map {
+                        .init(distance:$0.distance,normal:SwiftRapierWorld.rapierToGTA($0.normal))
+                    }
+            }
+            return vehicle.world.raycast(origin:SwiftRapierWorld.gtaToRapier(start),direction:SwiftRapierWorld.gtaToRapier(way),
                 distance:limit,excludingColliders:excluded,groups:groups).map {
                     onHit?($0)
                     return .init(distance:$0.distance,normal:SwiftRapierWorld.rapierToGTA($0.normal))
@@ -9862,6 +9878,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let manualBlend = Float(min(1,max(0,(now-weatherChanged)/4)))
         if returningToRegionalWeather && manualBlend >= 1 { returningToRegionalWeather = false }
         let aspect = max(0.1,Float(view.drawableSize.width/max(1,view.drawableSize.height)))
+        gameCamera.viewportAspect=aspect
         if cameraWasDriving != vehicleFollowCameraActive {
             cameraWasDriving = vehicleFollowCameraActive
             if vehicleFollowCameraActive {gameCamera.beginVehicle(from:seatPlacedByServer || controllingRCVehicle ? nil:gameCameraFrame)}

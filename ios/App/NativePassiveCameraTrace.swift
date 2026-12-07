@@ -7,6 +7,7 @@ final class NativePassiveCameraTrace {
     struct Ray: Codable {
         let origin, direction: [Float]
         let requestedDistance: Float
+        var radius: Float? = nil
         let groups: UInt32
         let vehiclePolicyApplied: Bool
         var result: String

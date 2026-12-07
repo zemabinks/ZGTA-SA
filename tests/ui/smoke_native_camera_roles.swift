@@ -24,7 +24,7 @@ private final class Carrier {
     var ownRiderPlayback:Rider?
     struct InstalledCoverage {
         var available:Float
-        func residentCoveredDistance(from:SIMD3<Float>,direction:SIMD3<Float>,distance:Float)->Float{min(available,distance)}
+        func residentCoveredDistance(from:SIMD3<Float>,direction:SIMD3<Float>,distance:Float,radius:Float=0)->Float{min(available,distance)}
     }
     struct Character {struct Queries {let walker:UInt64,probe:UInt64};let queries:Queries?}
     let groundVehicle:Ground?
