@@ -189,10 +189,15 @@ final class NativeInstalledRoadCar {
 
     @discardableResult func encode(appearance: String, transform: simd_float4x4, matrix: simd_float4x4,
                            encoder: MTLRenderCommandEncoder, pipelines: NativeRenderWareModel.Pipelines, frame: NativeVehicleRig.Frame?,
+                           scorched: Bool = false,
                            lighting: NativeWorldEnvironment.ModelLighting = .init(),
                            scene: NativeRenderWareModel.Environment = .init()) throws -> Bool {
         let paint = source.paint
         let colors = paint?.colors(code: appearance, model: source.modelID)
+        var materialScene = scene
+        // The original scorched entity path replaces ambient with 0.18 grey
+        // and returns before directional/generated point-light additions.
+        if scorched { materialScene.setHeadlights([]) }
         var submitted = false
         for i in carDrawOrder {
             let draw = car.plan.draws[i]
@@ -221,8 +226,12 @@ final class NativeInstalledRoadCar {
                       let rgb = paint.encodedColor(slot: slot, colors: colors) {
                 state.materialColorOverride = SIMD4(rgb, alpha)
             }
+            if scorched {
+                state.ambient = 0.18
+                state.diffuse = 0
+            }
             try car.encode(drawIndex: i, encoder: encoder, pipelines: pipelines, viewProjection: matrix,
-                           modelTransform: transform, overrides: state, environment: scene)
+                           modelTransform: transform, overrides: state, environment: materialScene)
             submitted = true
         }
         return submitted

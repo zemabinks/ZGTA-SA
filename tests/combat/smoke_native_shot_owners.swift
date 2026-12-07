@@ -50,7 +50,7 @@ final class Harness {
     // ACTUAL_PERSON_FRAME
     // ACTUAL_PERSON_KEY
     var localShotPeople:[LocalShotPersonKey:LocalShotPersonFrame]=[:]
-    struct OwnVehicleDrawSnapshot {}
+    struct OwnVehicleDrawSnapshot {struct Input {var scorched=false};var input=Input()}
     // ACTUAL_PARKED_SNAPSHOT
     // ACTUAL_DRAW_CONTEXT
     var localShotVehicles:[LocalShotVehicleFrame]=[]

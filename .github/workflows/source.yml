@@ -111,6 +111,7 @@ jobs:
       - run: python3 tests/vehicles/smoke_native_vehicle_power.py
       - run: python3 tests/vehicles/smoke_native_original_aircraft.py
       - run: python3 tests/rendering/smoke_native_original_wind.py
+      - run: python3 tests/rendering/smoke_native_vehicle_scorched.py
       - run: python3 tests/vehicles/smoke_native_driveby_selection.py
       - run: python3 tests/vehicles/smoke_native_driveby_clock.py
       - run: python3 tests/vehicles/smoke_native_driveby_presentation.py

@@ -35,6 +35,37 @@ with the test ISO unavailable and no Mac asset server. Exact prior test state
 and the ISO filename are restored, and the regular app is reopened. These are
 regressions of normal play, not direct burning-car or offline passenger acceptance.
 
+### Original installed vehicle scorch lighting
+
+The installed DFF draw path now receives scorch state from the same immutable
+vehicle draw context as the animation rig. It works without a rig frame and
+retains local damage ownership versus registered/remote health ownership.
+Scorched materials use fixed 0.18 grey ambient, no directional contribution and
+no generated headlight additions. Paint, texture selection, material alpha,
+visibility, transforms and weather fog retain their existing owners.
+This independently follows the PC
+[entity lighting branch](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Renderer.cpp)
+and [light replacement](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/app/app_light.cpp).
+
+The literal production context, draw binding and ISO material owner pass 116
+focused authored checks; the predecessor compiles and fails the first wrecked
+material witness. Cases cover day/night, a missing rig, opaque frames, registered
+and remote vehicles, traffic, carriages and a healthy draw after a wreck. Existing
+vehicle identity/presentation and shot-owner regressions pass. These are host
+state-dispatch checks, not Metal pixels, physical gameplay or retail comparison.
+The ordinary healthy day/night lighting still uses scalar approximations;
+original timecycle ambient RGB, contact-lighting calibration and full retail
+lighting parity remain open. No healthy-night brightness change is claimed.
+
+The preceding build 594 also completed a separate actual iPhone/open.mp 0.3.7
+fire-exit scenario: normal skin 7/Infernus entry, server health 200, visible fire,
+driver exit and 9.729 m of foot escape. Seventy-three samples were recorded,
+exact isolated state restored and both owned UDP endpoints closed. The independent
+[server fixture](../../tests/network/smoke_samp_vehicle_fire.pwn) is public source
+only. This one-client scenario does not establish 0.3.DL, a second rendered client,
+complete fire physics or exact retail timing. PR #64 passed both full CI jobs
+and is merged; the new lighting change has separate native/hardware gates.
+
 ### Grounded knock momentum across frame rates
 
 External knock travel now advances an internal 50 Hz decay/cutoff phase across

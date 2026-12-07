@@ -548,6 +548,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         var traffic:NativeAmbientTrafficScene.Frame? {if case .traffic(let value)=source{return value};return nil}
         var isCarriage:Bool {if case .carriage=source{return true};return false}
         var carriageSpeed:Float {if case .carriage(let value)=source{return value};return 0}
+        var scorched: Bool {
+            if let own { return own.input.scorched }
+            // Compact health controls its own effects; zero alone does not
+            // request burnt materials. Registered vehicle appearance retains
+            // its existing health ownership, independently of rig availability.
+            return traffic == nil && (player?.vehicleHealth ?? parked?.health ?? 1000) <= 0
+        }
     }
     private enum HeadlightOwner: Equatable {
         case localDriver
@@ -11433,6 +11440,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     }
                     let submitted = try originalCar.encode(appearance: context.appearanceCode, transform: transform, matrix: matrix,
                                            encoder: encoder, pipelines: section.pipelines, frame: carFrame,
+                                           scorched: context.scorched,
                                            lighting: modelLighting, scene: roadCarScene)
                     if submitted {
                         installedRoadVehiclesEncoded += 1
@@ -12128,10 +12136,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 input.doorAngles=damage.doors.indices.map{decoded.open[$0] ? damage.doors[$0].open:damage.doors[$0].closed}
                 input.doorAxes=damage.doors.map(\.axis)
             }
-            // Compact health controls its own effects; zero alone does not
-            // request burnt materials. Returned built-object appearance still
-            // needs its separate registered/compact ownership handoff.
-            input.scorched=context.traffic==nil && Double(player?.vehicleHealth ?? parked?.health ?? 1000)<=0
+            input.scorched=context.scorched
             if let traffic=context.traffic {
                 input.lights=NativeAmbientTrafficPresentation.mainLamps(hour:Double(gameHour),id:traffic.identity.id,weatherShare:Double(roadWetness))
                 input.braking=traffic.braking
