@@ -16,11 +16,13 @@ private struct GroundFixture {
     struct Damage {var state:NativeVehicleDamage}
     struct Other {
         var transform=matrix_identity_float4x4
+        var collisionLightingSamples:[UInt8?]=[]
         var health=1000,burning:Bool?=nil
         var velocity=SIMD3<Float>.zero
         var work=0,rotor=0.0,gearUp=false,dynamic=false,frontSpin=0.0,rearSpin=0.0,offsets=[Double]()
     }
     var active=true
+    var collisionLightingSamples:[UInt8?]=[]
     var nativeLinearVelocity=SIMD3<Float>.zero
     func electric(_ model:String)->Bool{false}
     var workingRenderValue=0.0,output:Output?,wheelAnglesDouble=[Double](),damageController:Damage?

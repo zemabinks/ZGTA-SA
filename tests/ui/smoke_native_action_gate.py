@@ -39,6 +39,7 @@ def main():
     source_path = ROOT / 'ios/App/NativeGameViewController.swift'
     source = source_path.read_text()
     inputs = [source_path, ROOT / 'ios/App/NativeGameInput.swift', ROOT / 'ios/App/NativeGameBindings.swift',
+              ROOT / 'ios/App/NativeVehicleExitInput.swift',
               ROOT / 'tests/ui/smoke_native_action_gate.py', ROOT / 'tests/ui/smoke_native_action_gate.swift']
     before = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}
     names = ['toggleRun', 'jump', 'toggleAim', 'toggleGear', 'toggleCrouch', 'nextRadioStation']
@@ -55,6 +56,12 @@ def main():
         depth += (source[end] == '(') - (source[end] == ')')
         end += 1
     controller_call = source[start:end].replace('controllerGate.accepts', 'gate.accepts', 1)
+    carry=''
+    if 'left: carrying ?' in controller_call:
+        first=source.index('            let left=NativeInputMath.stick(',source.index('        var controllerAllowed = false'))
+        carry=source[first:source.index('            let pressed =',first)]
+        assert len(carry)<1400
+        controller_call='return '+controller_call
     start = source.index('            let right = NativeInputMath.stick(')
     end = source.index('            gamepadRunning =', start)
     right_delivery = source[start:end]
@@ -64,6 +71,8 @@ def main():
     fixture = fixture.replace('/* ACTUAL_HANDLERS */', extracted)
     fixture = fixture.replace('/* ACTUAL_CONTROLLER_ELIGIBILITY */', eligibility)
     fixture = fixture.replace('/* ACTUAL_CONTROLLER_CALL */', controller_call)
+    fixture = fixture.replace('/* ACTUAL_CARRY */', carry)
+    fixture = fixture.replace('/* CARRY_SUPPORTED */', 'let exitCarryAvailable='+str(bool(carry)).lower())
     fixture = fixture.replace('/* ACTUAL_RIGHT_DELIVERY */', right_delivery)
     output = ROOT / 'local-only/research/input-gate-112'
     output.mkdir(parents=True, exist_ok=True)
@@ -72,6 +81,7 @@ def main():
         (directory / 'main.swift').write_text(fixture)
         subprocess.run(['xcrun', 'swiftc', '-j','1','-whole-module-optimization','-num-threads','1','-O', '-module-cache-path', str(output / 'modules'),
                         str(ROOT / 'ios/App/NativeGameInput.swift'), str(ROOT / 'ios/App/NativeGameBindings.swift'),
+                        str(ROOT / 'ios/App/NativeVehicleExitInput.swift'),
                         str(directory / 'main.swift'),
                         '-o', str(directory / 'verify')], check=True, timeout=180)
         mode = ('old' if args.expect_old else 'radial-old' if args.expect_radial_old else

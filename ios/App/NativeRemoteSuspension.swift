@@ -17,7 +17,7 @@ enum NativeRemoteSuspension {
 
         /// Aircraft, rail, watercraft and astride rigs have separate suspension
         /// and gear/lean controls. Hydraulic travel must keep its existing owner.
-        init?(_ row: [String: Any]) {
+        init?(_ row: [String: Any], lightingOnly: Bool = false) {
             func number(_ raw: Any?) -> Double? {
                 guard let n = raw as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue.isFinite else { return nil }
                 return n.doubleValue
@@ -27,8 +27,8 @@ enum NativeRemoteSuspension {
                   let origin = number(row["origin"]), abs(origin) < 100,
                   let table = row["table"] as? [String: Any], let upper = number(table["upper"]),
                   let lower = number(table["lower"]), lower < upper, upper <= 5, lower >= -5,
-                  let flags = number(table["flags"]).flatMap(Int.init(exactly:)), flags & 131072 == 0,
-                  row["hydraulics"] as? Bool != true,
+                  let flags = number(table["flags"]).flatMap(Int.init(exactly:)),
+                  lightingOnly || (flags & 131072 == 0 && row["hydraulics"] as? Bool != true),
                   let rows = (row["struts"] ?? row["wheels"]) as? [[String: Any]], (1...16).contains(rows.count) else { return nil }
             var selected = [Int: Wheel]()
             for row in rows {
@@ -50,8 +50,8 @@ enum NativeRemoteSuspension {
         }
     }
     struct Ray { let origin: V; let direction: V; let distance: Double }
-    enum Contact { case unavailable, clear, hit(distance: Double, normal: V) }
-    struct Frame { let offsets: [Double]; let contacts: [Bool] }
+    enum Contact { case unavailable, clear, hit(distance: Double, normal: V, lighting: UInt8? = nil) }
+    struct Frame { let offsets: [Double]; let contacts: [Bool]; var lightingSamples: [UInt8?] = [] }
 
     /// No time integration or easing: equal draw poses and collision coverage
     /// produce equal travel at 15/30/60/120/144 Hz. Missing coverage returns nil
@@ -68,6 +68,7 @@ enum NativeRemoteSuspension {
               abs(simd_dot(forward, up)) < 0.003, up.z > 0.15,
               abs(simd_determinant(simd_double3x3(columns: (right, forward, up))) - 1) < 0.003 else { return nil }
         var offsets = [Double](repeating: 0, count: 4), contacts = [Bool](repeating: false, count: 4)
+        var lights = [UInt8?](repeating: nil, count: 4)
         for wheel in configuration.wheels {
             offsets[wheel.index] = configuration.lower
             let start = wheel.centre + V(0, 0, configuration.upper)
@@ -76,7 +77,7 @@ enum NativeRemoteSuspension {
             switch query(Ray(origin: origin, direction: -up, distance: length)) {
             case .unavailable: return nil
             case .clear: break
-            case let .hit(distance, normal):
+            case let .hit(distance, normal, lighting):
                 guard distance.isFinite, distance >= 0, distance <= length + 0.00001,
                       normal.x.isFinite, normal.y.isFinite, normal.z.isFinite,
                       simd_length_squared(normal) > 0.000001 else { return nil }
@@ -86,8 +87,9 @@ enum NativeRemoteSuspension {
                 let radius = wheel.radius * (tyre == 1 ? 0.75 : 1)
                 offsets[wheel.index] = max(configuration.lower, min(configuration.upper, configuration.upper + radius - distance))
                 contacts[wheel.index] = true
+                lights[wheel.index] = lighting
             }
         }
-        return Frame(offsets: offsets, contacts: contacts)
+        return Frame(offsets: offsets, contacts: contacts, lightingSamples: lights)
     }
 }

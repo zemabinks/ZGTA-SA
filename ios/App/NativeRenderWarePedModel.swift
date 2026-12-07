@@ -158,6 +158,7 @@ enum NativeRenderWarePedModel {
                   (0..<4).allSatisfy({ overrides.tint[$0].isFinite }), overrides.alphaCutoff.isFinite,
                   (0..<4).allSatisfy({environment.fogColor[$0].isFinite && environment.fogSettings[$0].isFinite}),
                   overrides.ambient.isFinite, overrides.diffuse.isFinite,
+                  overrides.ambientColor.x.isFinite, overrides.ambientColor.y.isFinite, overrides.ambientColor.z.isFinite,
                   (0..<3).allSatisfy({ overrides.lightDirection[$0].isFinite }) else {
                 throw Failure.malformed("non-finite/singular transform or lighting")
             }
@@ -175,7 +176,8 @@ enum NativeRenderWarePedModel {
             var uniforms = NativeRenderWareModel.Uniforms(viewProjection: viewProjection, model: model, normalMatrix: normal,
                 color: materialColor * overrides.tint,
                 lightDirectionAmbient: SIMD4(overrides.lightDirection, overrides.ambient),
-                settings: SIMD4(overrides.diffuse, max(0, min(1, overrides.alphaCutoff)), overrides.ignoreVertexColor ? 1:0, boundTexture == nil ? 0:1))
+                settings: SIMD4(overrides.diffuse, max(0, min(1, overrides.alphaCutoff)), overrides.ignoreVertexColor ? 1:0, boundTexture == nil ? 0:1),
+                ambientColor: SIMD4(overrides.ambientColor, 1))
             let blend = overrides.blendOverride ?? (material.usesBlending || materialColor.w < 1 || overrides.tint.w < 1)
             encoder.setRenderPipelineState(blend ? pipelines.blended : pipelines.opaque)
             encoder.setDepthStencilState(blend ? pipelines.blendedDepth : pipelines.opaqueDepth)

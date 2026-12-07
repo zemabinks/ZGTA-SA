@@ -47,6 +47,7 @@ final class NativeOtherVehicles {
         var angularVelocity=SIMD3<Float>.zero
         var railPosition:NativeTrainDynamics.RailPosition?=nil
         var followingRoad = false
+        var collisionLightingSamples: [UInt8?] = []
     }
     enum OfflineTrafficTransition {
         case blast(velocity: SIMD3<Float>, yawRate: Double, centre: SIMD3<Float>, radius: Double,
@@ -123,6 +124,9 @@ final class NativeOtherVehicles {
         return result
     }
     var onMove:((String,[String:Any])->Void)?
+    var collisionLighting: ((SwiftRapierWorld.ColliderID, Int?) -> UInt8?)? {
+        didSet { for entry in entries.values { entry.rig?.collisionLighting = collisionLighting } }
+    }
     var onOfflineWreck: ((SIMD3<Float>, String?) -> Void)?
     var onCollidersChanged:(()->Void)?
     var waterLevel:((V)->Double?)?
@@ -390,6 +394,7 @@ final class NativeOtherVehicles {
             rotor:entry.rotor,gearUp:entry.gearUp,waterLevel:{[weak self] in self?.waterLevel?($0)},
             waterWave:{[weak self] in self?.waterWave?($0) ?? .init(height:0,normal:V(0,1,0))}) else { return false }
         rig.restoreWheelSpin(front: entry.frontSpin, rear: entry.rearSpin)
+        rig.collisionLighting = { [weak self] collider, triangle in self?.collisionLighting?(collider, triangle) }
         rig.random = random
         entry.rig = rig
         entry.fallen = rig.fallen
@@ -695,13 +700,17 @@ final class NativeOtherVehicles {
         let e=NativeUnattendedVehicle.euler(entry.pose.rotation),output=entry.rig?.output
         var offsets=[Double](repeating:0,count:4)
         for wheel in output?.wheels ?? [] where offsets.indices.contains(wheel.index){offsets[wheel.index]=wheel.offset}
-        return .init(physicalPose:entry.pose,position:SwiftRapierWorld.rapierToGTA(SIMD3<Float>(entry.pose.position)),heading:Float(-e.heading),pitch:Float(e.pitch),roll:Float(-e.roll),
+        let bodyState=entry.bodyID.flatMap{world.bodyState($0)}
+        let velocity:SIMD3<Float>=bodyState.map{SwiftRapierWorld.rapierToGTA($0.linearVelocity)} ?? .zero
+        let angular:SIMD3<Float>=bodyState.map{SwiftRapierWorld.rapierToGTA($0.angularVelocity)} ?? .zero
+        let lightSamples:[UInt8?]=output?.wheels.map{$0.lighting} ?? []
+        return Snapshot(physicalPose:entry.pose,position:SwiftRapierWorld.rapierToGTA(SIMD3<Float>(entry.pose.position)),heading:Float(-e.heading),pitch:Float(e.pitch),roll:Float(-e.roll),
             transform:NativeGroundVehicle.transform(position:entry.pose.position,rotation:entry.pose.rotation,origin:entry.definition.configuration.origin),
             health:entry.health,damage:entry.damage,work:entry.work,dynamic:entry.rig != nil,frontSpin:entry.rig?.frontSpin ?? entry.frontSpin,rearSpin:entry.rig?.rearSpin ?? entry.rearSpin,offsets:offsets,
             rotor:entry.rig?.rotor ?? entry.rotor,gearUp:entry.rig?.gearUp ?? entry.gearUp,
-            burning:entry.rig?.damage.burning,velocity:entry.bodyID.flatMap{world.bodyState($0)}.map{SwiftRapierWorld.rapierToGTA($0.linearVelocity)} ?? .zero,
-            angularVelocity:entry.bodyID.flatMap{world.bodyState($0)}.map{SwiftRapierWorld.rapierToGTA($0.angularVelocity)} ?? .zero,
-            railPosition:entry.railPosition,followingRoad:entry.rig?.followingRoad == true)
+            burning:entry.rig?.damage.burning,velocity:velocity,angularVelocity:angular,
+            railPosition:entry.railPosition,followingRoad:entry.rig?.followingRoad == true,
+            collisionLightingSamples:lightSamples)
     }
     func movePacket(_ id:String)->[String:Any]? {
         guard let entry=entries[id] else{return nil}

@@ -204,6 +204,10 @@ final class NativeGroundVehicle {
     }
     let world: SwiftRapierWorld
     private(set) lazy var others = NativeOtherVehicles(world:world)
+    var collisionLightingSamples: [UInt8?] { output?.wheels.map(\.lighting) ?? [] }
+    var collisionLighting: ((SwiftRapierWorld.ColliderID, Int?) -> UInt8?)? {
+        didSet { others.collisionLighting = collisionLighting }
+    }
     var otherColliders: Set<SwiftRapierWorld.ColliderID> {others.colliders}
     /// Only proven original-other dynamic vehicles. Kinematic neighbors stay
     /// camera-solid; no native material ID is promoted to registry membership.
@@ -965,11 +969,12 @@ final class NativeGroundVehicle {
             let state = NativeVehicleDynamics.BodyState(position: SIMD3<Double>(body.position),
                 rotation: simd_quatd(ix: Double(rotation.imag.x),iy: Double(rotation.imag.y),iz: Double(rotation.imag.z),r: Double(rotation.real)),
                 linearVelocity: SIMD3<Double>(body.linearVelocity), angularVelocity: SIMD3<Double>(body.angularVelocity))
-            let cast: (SIMD3<Double>,SIMD3<Double>,Double)->NativeVehicleDynamics.RayHit? = { [world] origin,direction,distance in
+            let cast: (SIMD3<Double>,SIMD3<Double>,Double)->NativeVehicleDynamics.RayHit? = { [world, lighting = collisionLighting] origin,direction,distance in
                 guard let hit = world.raycast(origin: SIMD3<Float>(origin), direction: SIMD3<Float>(direction), distance: Float(distance), excludingBody: rigid) else { return nil }
                 let velocity=hit.body.flatMap { world.velocity(at:hit.point,of:$0) }.map { SIMD3<Double>($0) } ?? .zero
                 return NativeVehicleDynamics.RayHit.fromCollision(distance: Double(hit.distance), normal: SIMD3<Double>(hit.normal),
-                    surface: hit.surface, material: hit.material, fallbackSurface: hit.coarseSurface, surfaceVelocity: velocity)
+                    surface: hit.surface, material: hit.material, fallbackSurface: hit.coarseSurface, surfaceVelocity: velocity,
+                    lighting: lighting?(hit.collider, hit.triangle))
             }
             let result: NativeVehicleDynamics.Output
             var controls = input

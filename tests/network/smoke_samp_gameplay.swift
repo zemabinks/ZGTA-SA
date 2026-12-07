@@ -69,6 +69,26 @@ check(!authority.apply(event(5,999,.vehicleHeading(1,0))) && authority.sequence=
 
 // Actual Client→adapter→NMP callback and generation admission. No socket is
 // opened in this decoder test; the live owned-server gate is separate.
+for version:NativeSAMPProtocol.Version in [.v037,.dl] {
+ let clockClient=NativeSAMPClient(address:"127.0.0.1:1",nickname:"Clock_QA",version:version,installationID:"Clock")
+ let clockAdapter=NativeSAMPWorldConnection(client:clockClient)
+ let clockNetwork=NativeMultiplayerClient(server:ServerAddress("http://127.0.0.1:1")!,automaticRecoveryTimer:false,legacy:clockAdapter)
+ var clockEvents=[(Double?,Double?)]()
+ clockNetwork.onEnvironment={_,shift,hold in clockEvents.append((shift,hold))}
+ clockClient.disconnect()
+ for hour:UInt32 in [23,12,0,23] {
+  var message=NativeSAMPProtocol.Writer();message.integer(hour,size:1)
+  let count=clockEvents.count
+  try clockClient.receive(NativeSAMPProtocol.rpc(94,message))
+  check(clockEvents.count==count+1 && clockEvents.last?.1==Double(hour)*60_000,"Actual legacy world-time update did not reach NMP's held clock")
+ }
+ let count=clockEvents.count
+ for (bytes,bits) in [("",0),("0c",7),("1800",8),("ff",8),("0c00",16)] {
+  do {try clockClient.receive(NativeSAMPProtocol.rpc(94,{var w=NativeSAMPProtocol.Writer();w.bytes(hex(bytes),bits:bits);return w}()));check(false,"Malformed world-time update accepted")}
+  catch NativeSAMPProtocol.Error.invalid {}
+  check(clockEvents.count==count,"Malformed world-time update mutated the live clock")
+ }
+}
 let client=NativeSAMPClient(address:"127.0.0.1:1",nickname:"Local_QA",version:.v037,installationID:"A")
 let adapter=NativeSAMPWorldConnection(client:client)
 let network=NativeMultiplayerClient(server:ServerAddress("http://127.0.0.1:1")!,automaticRecoveryTimer:false,legacy:adapter)

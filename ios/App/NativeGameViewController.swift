@@ -4028,6 +4028,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 if let recovery=renderer.installedLastDriverRecovery {
                     renderer.view.accessibilityValue? += " originalDriverRecovery=\(recovery)"
                 }
+                if !renderer.installedVehicleLightingTrace.isEmpty {
+                    renderer.view.accessibilityValue? += " vehicleLighting=\(renderer.installedVehicleLightingTrace)"
+                }
                 if installedWorld == .offline {
                     renderer.view.accessibilityValue? += " civilianTrace=\(renderer.installedCivilianTrace) civiliansFleeing=\(renderer.installedFleeingCiviliansEncoded) unarmedStrikes=\(isolatedUnarmedStrikes) trafficTrace=\(renderer.installedTrafficTrace) pickupModel=\(renderer.installedPickupModel ?? 0)"
                     renderer.view.accessibilityValue? += " civilianVehicleImpact=\(renderer.installedVehiclePedestrianImpactTrace)"

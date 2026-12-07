@@ -24,6 +24,7 @@ final class NativeBikeDynamics {
         var compression = 1.0, counts = 0.0, state = 0, tyre = 0
         var groundVelocity = V.zero
         var point = V.zero, normal = V(0,1,0), surface = 2, material = -1
+        var lighting: UInt8? = nil
         var spin = 0.0, road = 0.0
         var front: Bool { index < 2 }
         init(index: Int, hub: Hub, share: Double, configuration: Configuration) {
@@ -43,7 +44,7 @@ final class NativeBikeDynamics {
     private var heardAccel=0.0,heardBrake=0.0,heardGrounded=0.0,heardClimb=0.0,heardLean=0.0
     private var heardHandbrake=false
     func resetSuspensionContacts() {
-        for wheel in wheels {wheel.compression=1;wheel.counts=0;wheel.spin=0;wheel.state=0}
+        for wheel in wheels {wheel.compression=1;wheel.counts=0;wheel.spin=0;wheel.state=0;wheel.lighting=nil}
         heardGrounded=0
     }
     var heard:NativeVehicleDynamics.HeardSnapshot {.init(box:transmission.transmissionSnapshot,gear:transmission.transmissionGear,
@@ -214,6 +215,7 @@ final class NativeBikeDynamics {
             if let hit = raycast(start,-up,wheel.length) {
                 wheel.groundVelocity = hit.surfaceVelocity/50
                 wheel.point = start-up*hit.distance-place; wheel.normal = hit.normal; wheel.surface = hit.surface; wheel.material = hit.material
+                wheel.lighting = hit.lighting
                 let radiusShare = 1-wheel.spring/wheel.length
                 let fraction = hit.distance/wheel.length+(bump ? 0.2*wheel.radius/wheel.length : 0)
                 wheel.compression = min(1,(fraction-radiusShare)/(1-radiusShare))
@@ -376,7 +378,7 @@ final class NativeBikeDynamics {
         else if rearAir && !frontAir && forward.y<0 { balance(parameter("stoppieAng"),-0.15,-0.3,parameter("stoppieStab"),min(5*simd_length(move),1)) }
         return Output(linearVelocity:move*50,angularVelocity:turn*50,steering:steer,rearSteering:0,gear:transmission.transmissionGear,
             gas:gas,brake:brake,burnout:burnout,wheelSpeed:abs(wheels[2].spin)*50,
-            wheels:wheels.map { .init(index:$0.index,compression:$0.compression,offset:table.lower,counts:$0.counts,state:$0.state,spin:$0.spin*50,point:$0.point,normal:$0.normal,tyre:$0.tyre,surface:$0.surface) })
+            wheels:wheels.map { .init(index:$0.index,compression:$0.compression,offset:table.lower,counts:$0.counts,state:$0.state,spin:$0.spin*50,point:$0.point,normal:$0.normal,tyre:$0.tyre,surface:$0.surface,lighting:$0.lighting) })
     }
 }
 

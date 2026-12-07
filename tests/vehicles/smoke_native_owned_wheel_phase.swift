@@ -26,9 +26,9 @@ final class OwnedWheelEntryProbe {
 
 // Opaque records permit executing the literal raw wheel selector without a
 // model/texture/graphics context. They carry no game data or render algorithm.
-enum NativeVehicleRig{struct Input{}}
-struct RemotePlayer{}
-struct RemoteVehicle{}
+enum NativeVehicleRig{struct Input{var scorched=false}}
+struct RemotePlayer{var vehicleHealth=1000}
+struct RemoteVehicle{var health=1000}
 final class RawWheelProbe{
     // ACTUAL_RAW_CONTEXT
     // ACTUAL_RAW_SELECTOR

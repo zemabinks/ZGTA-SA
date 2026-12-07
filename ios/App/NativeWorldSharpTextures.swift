@@ -19,7 +19,11 @@ final class NativeWorldSharpTextures {
         let descriptor=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:atlas.pixelFormat,width:256,height:256,mipmapped:true)
         descriptor.textureType = .type2DArray;descriptor.arrayLength=layout.sharpLayers
         descriptor.storageMode = .private;descriptor.usage = .shaderRead
-        let estimate=device.heapTextureSizeAndAlign(descriptor:descriptor).size
+        // Standalone textures need not support heap suballocation. Preserve
+        // the validated full-mip payload floor when the heap query is absent.
+        let reported=device.heapTextureSizeAndAlign(descriptor:descriptor).size
+        guard reported>=0 else{throw Failure.budget}
+        let estimate=max(reported,layout.fullMipTexelBytes)
         let mapBytes=layout.map.count*MemoryLayout<UInt32>.stride,reserve=max(65536,mapBytes)
         guard estimate>0,reserve<=maximumAllocationBytes,estimate<=maximumAllocationBytes-reserve else{throw Failure.budget}
         let sampling=MTLSamplerDescriptor();sampling.sAddressMode = .repeat;sampling.tAddressMode = .repeat

@@ -30,7 +30,8 @@ def main():
     library=ROOT/('local-only/native-physics/macos-'+platform.machine())/'libzgtasa_native_physics.a'
     assert library.is_file(),'Build native-physics for this Mac first'
     sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
-    paths=[ROOT/'ios/App'/(n+'.swift') for n in NAMES]+[Path(__file__).resolve(),ROOT/'tests/vehicles/smoke_native_parked_phase.swift',library]
+    extra=[ROOT/'ios/App/NativeOriginalPathQuery.swift',ROOT/'native-installer/swift/NativeOriginalZoneInitialization.swift']
+    paths=[ROOT/'ios/App'/(n+'.swift') for n in NAMES]+extra+[Path(__file__).resolve(),ROOT/'tests/vehicles/smoke_native_parked_phase.swift',library]
     roots=[('historical',a.historical_root.resolve())] if a.historical_root else []
     roots+=[('current',ROOT)]
     for label,r in roots:
@@ -48,6 +49,8 @@ def main():
                 # no counters, reproducing the prior admission contract.
                 text+='\nextension NativeUnattendedVehicle {func restoreWheelSpin(front:Double,rear:Double){}}\n'
             dest=work/(name+'.swift');dest.write_text(text);sources.append(str(dest))
+        for path in extra:
+            dest=work/path.name;dest.write_bytes(path.read_bytes());sources.append(str(dest))
         main=work/'Gate.swift';main.write_bytes((ROOT/'tests/vehicles/smoke_native_parked_phase.swift').read_bytes());sources.append(str(main))
         exe=work/'verify'
         cmd=['xcrun','swiftc','-parse-as-library','-whole-module-optimization','-Onone','-num-threads','1',

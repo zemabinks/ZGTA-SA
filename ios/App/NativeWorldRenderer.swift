@@ -526,10 +526,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let wheelOffsets:[Int:Double],wheelAngles:[Float]
         let speed:Float,steering:Double,rearSteering:Double,fallbackSteering:Float
         var wheelPhaseOwned=false
+        var collisionLightingSamples: [UInt8?] = []
     }
     private struct ParkedVehicleDrawSnapshot {
         let work:Double,rotor:Double,gearUp:Bool,dynamic:Bool
         let frontSpin:Double,rearSpin:Double,offsets:[Double]
+        var collisionLightingSamples: [UInt8?] = []
     }
     private struct VehicleDrawContext {
         enum Source {
@@ -548,6 +550,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         var traffic:NativeAmbientTrafficScene.Frame? {if case .traffic(let value)=source{return value};return nil}
         var isCarriage:Bool {if case .carriage=source{return true};return false}
         var carriageSpeed:Float {if case .carriage(let value)=source{return value};return 0}
+        var collisionLightingSamples: [UInt8?] { own?.collisionLightingSamples ?? parkedPhysical?.collisionLightingSamples ?? [] }
+        var scorched: Bool {
+            if let own { return own.input.scorched }
+            // Compact health controls its own effects; zero alone does not
+            // request burnt materials. Registered vehicle appearance retains
+            // its existing health ownership, independently of rig availability.
+            return traffic == nil && (player?.vehicleHealth ?? parked?.health ?? 1000) <= 0
+        }
     }
     private enum HeadlightOwner: Equatable {
         case localDriver
@@ -1007,6 +1017,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var vehicleHandling: [String: VehicleHandling] = [:]
     private var remoteSuspensionConfigurations = [Int: NativeRemoteSuspension.Configuration]()
     private var remoteSuspensionRayBudget = 0
+    private var vehicleLightingRayBudget = 0
+    private let vehicleLightingContacts = NativeVehicleLightingContacts()
+    private(set) var installedVehicleLightingTrace = ""
     private var vehicleInfo: [String: [String: String]] = [:]
     private var activeVehicleModel = "" {
         didSet { controllingRCVehicle = Int(activeVehicleModel).map(NativeOriginalCarPhysics.isRemoteControlled) == true }
@@ -3412,6 +3425,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
 
         groundVehicle?.onCollisions = { [weak self] collisions,body in self?.onContactAudio?(collisions,body) }
+        groundVehicle?.collisionLighting = { [weak self] collider, triangle in
+            self?.installedSectionCollision?.owner.metadata(collider: collider, triangle: triangle)?.surface?.lighting
+        }
         groundVehicle?.onDamageEvents = { [weak self] events,body in
             guard let self else { return }
             for event in events {
@@ -6183,7 +6199,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         input.braking=(groundVehicle?.output?.brake ?? 0)>0
         let own=OwnVehicleDrawSnapshot(input:input,doors:damage?.doors,wheelOffsets:wheelOffsets,wheelAngles:nativeVehicleWheelAngles,
             speed:drivingSpeed,steering:groundVehicle?.output?.steering ?? 0,rearSteering:groundVehicle?.output?.rearSteering ?? 0,
-            fallbackSteering:steeringInput,wheelPhaseOwned:groundVehicle?.active == true || pendingVehicleSnapshot != nil)
+            fallbackSteering:steeringInput,wheelPhaseOwned:groundVehicle?.active == true || pendingVehicleSnapshot != nil,
+            collisionLightingSamples:groundVehicle?.collisionLightingSamples ?? [])
         // The existing own fallback uses the base model matrix; the physical
         // transform, when available, already includes its roll and origin.
         let identity=Self.remoteDriverRenderKey(playerID:name,vehicleID:currentVehicleID)
@@ -6197,7 +6214,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private func parkedVehicleDrawContext(name:String,vehicle:RemoteVehicle)->VehicleDrawContext {
         let frame=groundVehicle?.otherVehicle(vehicle.id)
         let physical=frame.map{ParkedVehicleDrawSnapshot(work:Double($0.work),rotor:$0.rotor,gearUp:$0.gearUp,dynamic:$0.dynamic,
-            frontSpin:$0.frontSpin,rearSpin:$0.rearSpin,offsets:$0.offsets)}
+            frontSpin:$0.frontSpin,rearSpin:$0.rearSpin,offsets:$0.offsets,collisionLightingSamples:$0.collisionLightingSamples)}
         let identity=Self.remoteDriverRenderKey(playerID:name,vehicleID:vehicle.id)
         return .init(source:.parked(vehicle,physical),token:"remote:\(identity):\(name)",appearanceCode:vehicle.code,
             roll:vehicle.roll,origin:vehicleModelOrigin(vehicle.code),exactTransform:frame?.transform,heldDoorID:vehicle.id)
@@ -10718,6 +10735,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         isolatedCivilianHazards.removeAll(keepingCapacity: true)
         isolatedPoliceDraws.removeAll(keepingCapacity: true)
         installedRoadVehiclesEncoded = 0
+        installedVehicleLightingTrace = ""
         installedTrafficTrace = ""
         isolatedMovingTraffic.removeAll(keepingCapacity: true)
         isolatedRoadPursuit.removeAll(keepingCapacity: true)
@@ -10727,6 +10745,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         // Establish the selected actor before constructing this frame's poses.
         synchronizeStockPedDemand()
         remoteSuspensionRayBudget = 64
+        vehicleLightingRayBudget = 16
         let riderTime = riderMonotonicNow()
         lastRiderDraw = riderTime
         let riderPoseInterval=riderPoseClock.interval(at:riderTime,
@@ -11431,9 +11450,28 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     if let owner = HeadlightOwner.of(context), headlights.contains(where: { $0.owner == owner }) {
                         roadCarScene.setHeadlights(headlights.compactMap { $0.owner == owner ? nil : $0.light })
                     }
+                    // The four original COL samples belong to this draw occurrence.
+                    // Unknown/kinematic contacts retain the earlier fallback.
+                    let lightSamples: [UInt8?]
+                    if usesInstalledGameplay, !isInterior, conditions?.entityLighting != nil, let world=installedSectionCollision {
+                        lightSamples=vehicleLightingContacts.samples(token:context.heldDoorID ?? context.token,
+                            world:world,asset:originalCar,pose:transform,physical:context.collisionLightingSamples,
+                            configuration:originalCar.lightingSuspension,now:ProcessInfo.processInfo.systemUptime,
+                            query:{self.remoteSuspensionContact($0,lighting:true)})
+                    } else { lightSamples=[] }
+                    let carLighting = usesInstalledGameplay && !isInterior ?
+                        conditions?.entityLighting?.modelLighting(contacts: lightSamples,
+                            hour: gameHour, sun: atmosphereSnapshot?.sunDirection, flash: weatherSnapshot?.flash == true) ?? modelLighting : modelLighting
+                    if recordIsolatedDrawing, context.own != nil || installedVehicleLightingTrace.isEmpty {
+                        let bytes=lightSamples.map{$0.map{String($0)} ?? "u"}.joined(separator:",")
+                        installedVehicleLightingTrace=String(format:"%d;%@;%@;%.4f;%.4f,%.4f,%.4f;%.4f",
+                            originalCar.source.modelID,context.own != nil ? "driver":"other",bytes,carLighting.ambient,carLighting.ambientColor.x,
+                            carLighting.ambientColor.y,carLighting.ambientColor.z,carLighting.diffuse)
+                    }
                     let submitted = try originalCar.encode(appearance: context.appearanceCode, transform: transform, matrix: matrix,
                                            encoder: encoder, pipelines: section.pipelines, frame: carFrame,
-                                           lighting: modelLighting, scene: roadCarScene)
+                                           scorched: context.scorched,
+                                           lighting: carLighting, scene: roadCarScene)
                     if submitted {
                         installedRoadVehiclesEncoded += 1
                         if let bounds = originalCar.physics?.bounds,
@@ -11549,6 +11587,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 if usesInstalledGameplay {
                     overrides.ambient = modelLighting.ambient
                     overrides.diffuse = modelLighting.diffuse
+                    overrides.ambientColor = modelLighting.ambientColor
                     overrides.lightDirection = modelLighting.direction
                 }
                 do {for index in customPed.plan.model.draws.indices {
@@ -12128,10 +12167,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 input.doorAngles=damage.doors.indices.map{decoded.open[$0] ? damage.doors[$0].open:damage.doors[$0].closed}
                 input.doorAxes=damage.doors.map(\.axis)
             }
-            // Compact health controls its own effects; zero alone does not
-            // request burnt materials. Returned built-object appearance still
-            // needs its separate registered/compact ownership handoff.
-            input.scorched=context.traffic==nil && Double(player?.vehicleHealth ?? parked?.health ?? 1000)<=0
+            input.scorched=context.scorched
             if let traffic=context.traffic {
                 input.lights=NativeAmbientTrafficPresentation.mainLamps(hour:Double(gameHour),id:traffic.identity.id,weatherShare:Double(roadWetness))
                 input.braking=traffic.braking
@@ -12140,7 +12176,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             // takes priority. Remote projection changes wheel locals only.
             if input.offsets.isEmpty, !context.isCarriage, simd_distance(position,camera)<120,
                let configuration=remoteSuspensionConfigurations[rig.document.id],
-               let projected=NativeRemoteSuspension.sample(configuration,model:modelTransform,tyres:input.tyres,query:remoteSuspensionContact) {
+               let projected=NativeRemoteSuspension.sample(configuration,model:modelTransform,tyres:input.tyres,query:{remoteSuspensionContact($0)}) {
                 input.offsets=projected.offsets
             }
         }
@@ -12210,34 +12246,61 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         NativeVehicleThermalEffects.render(emissions,into:effects)
     }
 
-    private func remoteSuspensionContact(_ ray:NativeRemoteSuspension.Ray)->NativeRemoteSuspension.Contact {
-        guard remoteSuspensionRayBudget>0,let vehicle=groundVehicle else{return .unavailable}
-        remoteSuspensionRayBudget-=1
+    private func remoteSuspensionContact(_ ray:NativeRemoteSuspension.Ray, lighting: Bool = false)->NativeRemoteSuspension.Contact {
+        guard let vehicle=groundVehicle else{return .unavailable}
+        if lighting { guard vehicleLightingRayBudget>0 else{return .unavailable};vehicleLightingRayBudget-=1 }
+        else { guard remoteSuspensionRayBudget>0 else{return .unavailable};remoteSuspensionRayBudget-=1 }
         let origin=SIMD3<Float>(ray.origin),direction=SIMD3<Float>(ray.direction),distance=Float(ray.distance)
+        let magnitude=simd_length(direction)
+        guard distance.isFinite,distance>0,(0..<3).allSatisfy({origin[$0].isFinite && direction[$0].isFinite}),
+              magnitude.isFinite,magnitude>0.0001 else{return .unavailable}
+        let unit=direction/magnitude
+        let installed=installedSectionCollision
+        if let installed {
+            guard installed.residentCoveredDistance(from:origin,direction:unit,distance:distance)>=distance-0.00001 else{return .unavailable}
+        } else {
         guard let coverage=NativeWorldRay.coverage(from:origin,to:origin+direction*distance,interior:isInterior,loaded:{_ in true})else{return .unavailable}
         collisionRequests.request(coverage.cells,now:ProcessInfo.processInfo.systemUptime,visible:activeDetails)
         desiredPhysicsCells=collisionRequests.retained(now:ProcessInfo.processInfo.systemUptime,visible:activeDetails)
         retireUnretainedCollisionLoads()
         for name in desiredPhysicsCells {loadCollision(name:name)}
+        }
         var excluded=vehicle.otherColliders.union(vehicle.chassisColliders)
         if let queries=character?.queries{excluded.formUnion([queries.walker,queries.probe])}
         var exhausted=false
-        let result=NativeWorldRay.query(from:origin,direction:direction,distance:distance,interior:isInterior,loaded:vehicle.isCellLoaded) {start,way,limit in
+        var contactLighting: UInt8?
+        let trace:(SIMD3<Float>,SIMD3<Float>,Float)->NativeWorldRay.Hit? = {start,way,limit in
             // Query only authored static supports. A parked/kinematic/remote
             // chassis or a pedestrian must never become its own tire contact.
             for _ in 0..<16 {
-                guard let hit=vehicle.world.queryRay(origin:SwiftRapierWorld.gtaToRapier(start),direction:SwiftRapierWorld.gtaToRapier(way),
-                    distance:limit,groups:0xffff0001,excludingColliders:excluded)else{return nil}
-                if let body=hit.collider.body,vehicle.world.bodyKind(body) != .fixed {excluded.insert(hit.collider.id);continue}
+                guard let hit=vehicle.world.raycast(origin:SwiftRapierWorld.gtaToRapier(start),direction:SwiftRapierWorld.gtaToRapier(way),
+                    distance:limit,excludingColliders:excluded,groups:0xffff0001)else{return nil}
+                let metadata=self.installedSectionCollision?.owner.metadata(collider:hit.collider,triangle:hit.triangle)
+                if let body=hit.body {
+                    let kind=vehicle.world.bodyKind(body)
+                    // Installed COL placements use kinematic transforms. Only
+                    // that exact map owner may certify a non-fixed support.
+                    guard kind == .fixed || (kind == .kinematicPosition && metadata != nil) else {
+                        excluded.insert(hit.collider);continue
+                    }
+                }
+                contactLighting=metadata?.surface?.lighting
                 return .init(distance:hit.distance,normal:SwiftRapierWorld.rapierToGTA(hit.normal))
             }
             exhausted=true;return nil
+        }
+        let result:NativeWorldRay.Result
+        if installed != nil {
+            result=trace(origin,unit,distance).map{.hit($0)} ?? .clear
+        } else {
+            result=NativeWorldRay.query(from:origin,direction:direction,distance:distance,interior:isInterior,
+                loaded:vehicle.isCellLoaded,trace:trace)
         }
         if exhausted{return .unavailable}
         switch result {
         case .unavailable:return .unavailable
         case .clear:return .clear
-        case .hit(let hit):return .hit(distance:Double(hit.distance),normal:SIMD3<Double>(hit.normal))
+        case .hit(let hit):return .hit(distance:Double(hit.distance),normal:SIMD3<Double>(hit.normal),lighting:contactLighting)
         }
     }
 
