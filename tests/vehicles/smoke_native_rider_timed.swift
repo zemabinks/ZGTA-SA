@@ -703,6 +703,152 @@ import Darwin
             try near(leaving.doorOpen,0,"driver exit reused the right entry opening")
         }
     }
+    static func burningExitOwnerChecks()throws {
+        // Binary-exact authored phase lengths isolate the outside-close boundary;
+        // these are not measurements of retail animation duration or fire timing.
+        let f=try F.fixture(["getOut":0.375,"closeOut":0.25])
+        func setup(_ mode:String)throws->RendererCarrier {
+            let c=RendererCarrier(),seat=mode=="driver" ? 0:1
+            c.riderDefinitions = .init(models:["invented":f.0]);c.skeletalLibrary=f.1
+            c.passengerSeat=seat==0 ? nil:seat;c.passengerFrame=seat==0 ? nil:Shared()
+            c.usesInstalledGameplay=mode=="installed-passenger"
+            c.ownRiderPlayback=NativeRiderPlayback(definition:f.0,seat:seat,library:f.1)
+            c.ownRiderPlayback!.sit(at:0)
+            try check(c.beginVehicleExit(onReady:{}),"burning fixture exit admission")
+            return c
+        }
+        func advance(_ c:RendererCarrier,_ mode:String,_ start:Double,_ end:Double)throws->NativeRiderPlayback.Frame {
+            c.now=end
+            let frame:NativeRiderPlayback.Frame?
+            if mode=="driver" {
+                frame=c.ownRiderPlayback!.update(interval:interval(start,end),input:c.driverInputForTest)
+            }else if mode=="installed-passenger" {
+                c.advancePassengerForTest(end-start);frame=c.ownRiderPlayback!.consumeSimulationPose()
+            }else {
+                frame=c.ownPassenger(interval(start,end),at:end,definition:f.0,library:f.1)
+            }
+            guard let frame else{throw Failure(message:"local exit owner lost its pose: "+mode)}
+            return frame
+        }
+        for mode in ["driver","installed-passenger","draw-passenger"] {
+            let cases=mode=="driver" ? ["healthy","burning","held"]:
+                ["healthy","burning","shared-hot","shared-wreck","shared-threshold","physical-cold","physical-hot","physical-health","unattached","held"]
+            for name in cases {
+                let c=try setup(mode)
+                switch name {
+                case "burning":
+                    c.groundVehicle!.damageController!.state.burning=true
+                    if mode != "driver" {c.groundVehicle!.others["same-id"] = .init(health:1000,burning:true)}
+                case "shared-hot":c.passengerFrame!.vehicle.health=249
+                case "shared-wreck":c.passengerFrame!.vehicle.health=0
+                case "shared-threshold":c.passengerFrame!.vehicle.health=250
+                case "physical-cold":
+                    c.passengerFrame!.vehicle.health=100
+                    c.groundVehicle!.others["same-id"] = .init(health:100,burning:false)
+                case "physical-hot":c.groundVehicle!.others["same-id"] = .init(health:1000,burning:true)
+                case "physical-health":c.groundVehicle!.others["same-id"] = .init(health:249,burning:nil)
+                case "unattached":
+                    c.passengerFrame=nil;c.groundVehicle!.damageController!.state.burning=true
+                case "held":c.exitFootIntent=true
+                default:break
+                }
+                let skip=["burning","shared-hot","physical-hot","physical-health","held"].contains(name)
+                _=try advance(c,mode,0,0)
+                _=try advance(c,mode,0,0.25)
+                let frame=try advance(c,mode,0.25,0.375)
+                if skip {
+                    try check(frame.state == .stood,"burning or held exit still closes outside door: "+mode+"/"+name)
+                    try near(frame.doorOpen,1,"skipped close lost its open door")
+                    if mode=="installed-passenger" {
+                        try check(frame.releasedDoor == nil,"simulation door event leaked into the presentation pose")
+                    }else {
+                        try check(frame.releasedDoor?.0 == (mode=="driver" ? 2:3),"skipped close released the wrong occupant door")
+                    }
+                }else {
+                    try check(frame.state == .leaving && frame.sample.pose.base=="invented/closeout",
+                              "healthy, submerged or wrecked observation incorrectly skipped close: "+mode+"/"+name)
+                }
+            }
+            // Fire is observed at phase admission, without latching an earlier
+            // transient or interrupting a close animation already in progress.
+            let c=try setup(mode)
+            _=try advance(c,mode,0,0)
+            _=try advance(c,mode,0,0.25)
+            c.groundVehicle!.damageController!.state.burning=true
+            if mode != "driver" {c.groundVehicle!.others["same-id"] = .init(health:200,burning:true)}
+            let late=try advance(c,mode,0.25,0.375)
+            try check(late.state == .stood,"late fire did not skip unstarted outside close: "+mode)
+            let closing=try setup(mode)
+            _=try advance(closing,mode,0,0)
+            _=try advance(closing,mode,0,0.375)
+            closing.groundVehicle!.damageController!.state.burning=true
+            if mode != "driver" {closing.groundVehicle!.others["same-id"] = .init(health:200,burning:true)}
+            let held=try advance(closing,mode,0.375,0.5)
+            try check(held.state == .leaving && held.sample.pose.base=="invented/closeout",
+                      "new fire interrupted an already started outside close: "+mode)
+            let extinguished=try setup(mode)
+            extinguished.groundVehicle!.damageController!.state.burning=true
+            if mode != "driver" {extinguished.groundVehicle!.others["same-id"] = .init(health:200,burning:true)}
+            _=try advance(extinguished,mode,0,0.25)
+            extinguished.groundVehicle!.damageController!.state.burning=false
+            extinguished.groundVehicle!.others.removeAll()
+            let normal=try advance(extinguished,mode,0.25,0.375)
+            try check(normal.state == .leaving && normal.sample.pose.base=="invented/closeout",
+                      "extinguished fire latched an earlier skip: "+mode)
+        }
+        // A remote observer must not borrow this machine's local fire/input.
+        for seat in [0,1] {
+            let c=RendererCarrier(),actor=Actor();c.exitFootIntent=true
+            c.groundVehicle!.damageController!.state.burning=true
+            var peer=Player();peer.ridingSeat=seat;peer.action=2
+            func remote(_ start:Double,_ end:Double)->NativeRiderPlayback.Frame? {
+                if seat==0{return c.driver(interval(start,end),at:end,player:peer,actor:actor,source:f.0,library:f.1)}
+                return c.passenger(interval(start,end),at:end,player:peer,vehicleID:"car",actor:actor,definition:f.0,library:f.1)
+            }
+            _=remote(0,0);_=remote(0,0.25)
+            let frame=remote(0.25,0.375)
+            try check(frame?.state == .leaving && frame?.sample.pose.base=="invented/closeout",
+                      "remote exit inherited local fire or movement")
+        }
+    }
+    static func passengerDoorReleaseChecks()throws {
+        let f=try F.fixture(["open":0.125,"getIn":0.125,"closeIn":0.125,"getOut":0.125,"closeOut":0.125])
+        for installed in [false,true] {for action in ["entry","exit","held-exit"] {for ownership in ["offline","network","missing","rigless"] {
+            let c=RendererCarrier(),entry=OtherDoorEntry()
+            c.riderDefinitions = .init(models:["invented":f.0]);c.skeletalLibrary=f.1
+            c.passengerSeat=1;c.passengerFrame=Shared();c.usesInstalledGameplay=installed
+            entry.source.offlineDamage=ownership != "network"
+            let damage=entry.rig!.damage!
+            damage.doors[3].open = -1.4
+            if ownership=="rigless" {entry.rig=nil}
+            if ownership != "missing" {c.groundVehicle!.others.entries["same-id"]=entry}
+            c.ownRiderPlayback=NativeRiderPlayback(definition:f.0,seat:1,library:f.1)
+            if action=="entry" {c.ownRiderPlayback!.enter(at:0,side:1)}
+            else {
+                c.ownRiderPlayback!.sit(at:0)
+                c.exitFootIntent=action=="held-exit"
+                try check(c.beginVehicleExit(onReady:{}),"passenger release exit admission")
+            }
+            for step in 0...6 {
+                let end=Double(step)*0.125,start=max(0,end-0.125);c.now=end
+                if installed {c.advancePassengerForTest(end-start);_=c.ownRiderPlayback!.consumeSimulationPose()}
+                else {_=c.ownPassenger(interval(start,end),at:end,definition:f.0,library:f.1)}
+            }
+            try check(c.ownRiderPlayback!.state == (action=="entry" ? .inside:.stood),"passenger animation did not finish")
+            if ownership=="offline" {
+                try check(damage.releases.count==1,"passenger door release missing or repeated: \(installed)/\(action)")
+                try check(damage.releases[0].0==3,"passenger release changed the driver door")
+                try near(damage.releases[0].1,action=="held-exit" ? -1.4:0,"shared damage did not receive the terminal hinge angle")
+            }else {
+                try check(damage.releases.isEmpty,"passenger changed damage without an offline physical owner: "+ownership)
+            }
+            // The same literal sink must reject unknown bodies and invalid parts.
+            c.groundVehicle!.others.releaseDoor("absent",part:3,amount:1)
+            c.groundVehicle!.others.releaseDoor("same-id",part:-1,amount:1)
+            c.groundVehicle!.others.releaseDoor("same-id",part:8,amount:1)
+            try check(damage.releases.count==(ownership=="offline" ? 1:0),"invalid release reached a damage owner")
+        }}}
+    }
     static func localDoorAngleChecks()throws {
         let f=try F.fixture(F.authored)
         for limit in [-1.4,1.4] {for fraction in [0.0,0.2,0.6,1.0] {
@@ -828,6 +974,8 @@ import Darwin
     }
     static func main() {
         do {
+            try burningExitOwnerChecks()
+            try passengerDoorReleaseChecks()
             try clockChecks();try exactSingleCallChecks();try wrapperChecks();try rejectedChecks()
             try rateChecks();try rendererOwnershipChecks();try blockedDoorOwnershipChecks();try groundedCrawlOwnershipChecks();try remoteChecks();try openDoorCommandChecks();try ownedRightDoorCommandChecks();try localDoorAngleChecks();try remoteExitPlacementChecks();try queuedExitOwnershipChecks()
             let result:[String:Any]=["status":"PASS","checks":checks,"fixtureChecks":F.checks,

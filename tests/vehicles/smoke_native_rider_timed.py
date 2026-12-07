@@ -76,6 +76,12 @@ def carrier(renderer, historical=None):
     driver_action = block(driver, '                if remoteRiderActions[player.id] != action {')
     local_passenger = block(draw, '        if driving,isPassenger,!legacySpectating,')
     own_passenger = block(local_passenger, '                if !usesInstalledGameplay {')
+    passenger_update = next(line.strip() for line in local_passenger.splitlines()
+                            if 'ownRiderPlayback?.update(interval:riderPoseInterval, input:' in line)
+    passenger_input = passenger_update.split('input: ', 1)[1][:-1]
+    release_marker='                    if let release=sample.releasedDoor,let id=currentVehicleID {'
+    passenger_release=block(local_passenger,release_marker) if release_marker in local_passenger else ''
+    other_release=block((ROOT/'ios/App/NativeOtherVehicles.swift').read_text(),'    func releaseDoor(')
     own_driver = block(draw, '                        if ownRiderPlayback==nil,let playback=NativeRiderPlayback(definition:definition,library:library) {')
     completion_driver = block(draw, '                            if !usesInstalledGameplay, frame.state == .stood,')
     completion_passenger = block(draw, '                    if !usesInstalledGameplay, sample.state == .stood,')
@@ -158,7 +164,7 @@ struct Player {
     var id="remote",vehicleID:String?="car",ridingSeat=1,action=1,life=100
     var vehicleDamage=""
 }
-struct Vehicle {var damage=""}
+struct Vehicle {var damage="";var id="same-id";var health=1000}
 struct Shared {var vehicle=Vehicle(); var transform=matrix_identity_float4x4}
 enum NativeVehicleDamage {
     struct Decoded {var open=Array(repeating:false,count:8)}
@@ -174,11 +180,29 @@ final class DamageState {
     struct Door {var open:Double=1,closed:Double=0,angle:Double=0}
     var doors=Array(repeating:Door(),count:8),releases:[(Int,Double)]=[]
     var openParts=Set<Int>()
+    var burning=false
     func isOpen(_ part:Int)->Bool{openParts.contains(part)}
     func letGo(_ part:Int,angle:Double){releases.append((part,angle))}
 }
 final class DamageController {let state=DamageState()}
+final class OtherDoorEntry {
+    struct Source {var offlineDamage=true}
+    final class Rig {var damage:DamageState?=DamageState()}
+    var source=Source(),rig:Rig?=Rig()
+}
+final class OtherPool {
+    var entries:[String:OtherDoorEntry]=[:],snapshots:[String:Ground.Other]=[:]
+    subscript(_ id:String)->Ground.Other? {get{snapshots[id]}set{snapshots[id]=newValue}}
+    func removeAll(){snapshots.removeAll()}
+''' + other_release + r'''
+}
 final class Ground {
+    struct Output {var steering:Double=0}
+    struct Other {var health=1000;var burning:Bool?}
+    var output:Output?,bikeLean:Float=0,bicyclePedal:Int?,bicycleCrank:Float=0,bicycleHop:Float=0
+    var bicycleHopClipTime:Double?,bicycleHopClipWeight:Double?
+    var others=OtherPool()
+    func otherVehicle(_ id:String)->Other?{others[id]}
     let damageController: DamageController? = DamageController()
     let chassisColliders = Set<UInt64>()
     func shotVehicleColliders(_ id: String) -> Set<UInt64> { [] }
@@ -233,7 +257,7 @@ final class RendererCarrier {
     // Opaque pre130 carrier for the optional historical control only.
     var pendingVehicleBodyPose:Int?
     var activeHandling:Int?,vehicleKind="car",vehicleHorn=false,vehicleSiren=false,steeringInput:Float=0
-    var vehicleWorkingControl:Float=0,vehicleHop=false,exitFootIntent=false,riderDoorHolds:[String:[Int:Double]]=[:]
+    var vehicleWorkingControl:Float=0,vehicleLeanInput:Float=0,vehicleHop=false,exitFootIntent=false,riderDoorHolds:[String:[Int:Double]]=[:]
     var vehicleCoupling:Coupling?=Coupling()
     var riderDefinitions:NativeRiderDefinitions?,activeVehicleModel="invented",passengerSeat:Int?
     var isPassenger:Bool{passengerSeat != nil}
@@ -249,11 +273,13 @@ final class RendererCarrier {
     init(){riderMonotonicNow = {[unowned self] in self.now}}
     static func sharedDoorOpen(_ part:Int?,damage:String)->Bool{false}
 ''' + '\n'.join(block(renderer, marker) for marker in [
+    '    private var localExitSkipsOutsideClose:', '    private var driverRiderInput:',
     '    var boardingFacing:', '    private var boardingInProgress:', '    var passengerBoardingFeet:',
     '    var driverBoardingFeet:', '    private func startPassengerBoarding(', '    private func advancePassengerBoarding(',
     '    func finishServerSeatPlacement(', '    func requestServerVehicleExit(', '    private func finishInstalledVehicleExit(',
     '    private var ownRiderExitSide:', '    private func startLocalExitPlayback(']) + r'''
     func advancePassengerForTest(_ dt: Double) { advancePassengerBoarding(delta: dt) }
+    var driverInputForTest:NativeRiderAnimation.Input{driverRiderInput}
     func checkInstalledExitForTest()->Bool{finishInstalledVehicleExit()}
 ''' + block(renderer, '    var riderWireAction:Int') + '\n' + block(renderer, '    func deferVehicleExit(') + '\n' + block(renderer, '    func resetDisplayClock()') + '\n' + block(renderer, '    @discardableResult func beginVehicleExit(') + '\n' + old_begin + '\n' + block(renderer,'    private func discardOwnedVehicle()') + '\n' + revoke + r'''
     func resetOwnerForTest(){
@@ -275,9 +301,11 @@ final class RendererCarrier {
         return (riderTime,riderDelta,riderPoseInterval)
     }
     func ownPassenger(_ interval:NativeRiderPoseClock.Interval,at riderTime:Double,definition:NativeRiderDefinitions.Definition,library:NativeSkeletalAnimationLibrary,dead:Bool=false)->NativeRiderPlayback.Frame? {
-        let seat=passengerSeat ?? 1,frame=Shared()
+        let seat=passengerSeat ?? 1,frame=passengerFrame ?? Shared(),health=dead ? 0:self.health
 ''' + own_passenger + r'''
-        return ownRiderPlayback?.update(interval:interval,input:.init(dead:dead))
+        guard let sample=ownRiderPlayback?.update(interval:interval,input:''' + passenger_input + r''') else{return nil}
+''' + passenger_release + r'''
+        return sample
     }
     func ownDriver(_ interval:NativeRiderPoseClock.Interval,at riderTime:Double,age time:Double,definition:NativeRiderDefinitions.Definition,library:NativeSkeletalAnimationLibrary,input:NativeRiderAnimation.Input = .init(),entryOrigin:SIMD3<Float> = SIMD3(-1,0,0))->NativeRiderPlayback.Frame? {
         let sourceSeat=definition.seats[0],car=matrix_identity_float4x4
@@ -333,6 +361,10 @@ final class HistoricalRendererCarrier {
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--historical-root',type=Path,help='Optional frozen Core115 checkout for literal historical controls, read only.')
+    parser.add_argument('--before-burning-bindings',action='store_true',
+                        help='Negative control: restore the three pre-fix local input bindings while retaining the current interface.')
+    parser.add_argument('--before-passenger-release-bindings',action='store_true',
+                        help='Negative control: restore both pre-fix local passenger release consumers.')
     parser.add_argument('--out',type=Path,default=ROOT/'local-only/research/rider-timed-116/gate')
     args=parser.parse_args()
     out=Path(os.path.abspath(args.out))
@@ -347,6 +379,7 @@ def main():
     paths += [ROOT/'tests/vehicles/smoke_native_rider_clock.swift',Path(__file__).resolve(),ROOT/'tests/vehicles/smoke_native_rider_timed.swift']
     shot_sources=[ROOT/'ios/App'/name for name in ['NativeAmbientPedestrianProtocol.swift','NativeAmbientTrafficProtocol.swift','NativeOrdinaryShot.swift','NativeRemoteGunAudio.swift','NativeWeaponFlash.swift']]
     paths += shot_sources
+    paths += [ROOT/'ios/App/NativeOtherVehicles.swift']
     if old is not None:
         paths += [old/'ios/App'/name for name in ['NativeRiderPlayback.swift','NativeWorldRenderer.swift',
             'NativeRiderAnimation.swift','NativeBoardingAnimation.swift']]
@@ -362,7 +395,20 @@ def main():
         assert (ROOT/'ios/App'/name).read_bytes()==(old/'ios/App'/name).read_bytes(),'Legacy boarding equations changed.'
     library=paths[0].read_text().split('struct NativeSkeletalLayer {',1)[0].replace('import Metal\n','')
     fixture=paths[5].read_text().replace('@main enum RiderClockSmoke {','enum RiderClockSmoke {')
-    renderer_carrier=carrier(paths[4].read_text(),(old/'ios/App/NativeWorldRenderer.swift').read_text() if old else None)
+    renderer=paths[4].read_text()
+    if args.before_burning_bindings:
+        binding='skipOutsideClose: localExitSkipsOutsideClose'
+        assert renderer.count(binding)==3,'Local close-skip binding ownership changed.'
+        renderer=renderer.replace(binding,'skipOutsideClose: exitFootIntent')
+    if args.before_passenger_release_bindings:
+        marker='        if let release = ownRiderPlayback?.advanceSimulation(delta: delta, input: .init(dead: health <= 0, skipOutsideClose: localExitSkipsOutsideClose)), let id = currentVehicleID {'
+        old='        ownRiderPlayback?.advanceSimulation(delta: delta, input: .init(dead: health <= 0, skipOutsideClose: localExitSkipsOutsideClose))'
+        assert renderer.count(marker)==1
+        renderer=renderer.replace(block(renderer,marker),old,1)
+        marker='                    if let release=sample.releasedDoor,let id=currentVehicleID {'
+        assert renderer.count(marker)==1
+        renderer=renderer.replace(block(renderer,marker),'',1)
+    renderer_carrier=carrier(renderer,(old/'ios/App/NativeWorldRenderer.swift').read_text() if old else None)
     placeholder='    static func sharedDoorOpen(_ part:Int?,damage:String)->Bool{false}'
     assert renderer_carrier.count(placeholder)==1
     renderer_carrier=renderer_carrier.replace(placeholder,block(paths[4].read_text(),
@@ -400,6 +446,8 @@ def main():
         seconds=time.monotonic()-start,sourceHashes=before,sourceUnchanged=True,
         historicalExecuted=data.get('historicalExecuted',False),historicalRequested=old is not None,directDeltaConsumerUnchanged=True if old else None,
         literalRendererClockAndCommandBlocks=True,historicalClassRenameOnly=True if old else None,result=data,
+        beforeBurningBindings=args.before_burning_bindings,
+        beforePassengerReleaseBindings=args.before_passenger_release_bindings,
         scope='Actual CLP1 reader/planner/playback, actual clock and extracted literal renderer admission/cache/completion blocks; invented tracks and adapters. No UIKit/Metal/device/server/retail acceptance.')
     (out/'report.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
     print(json.dumps(report,indent=2,sort_keys=True))
