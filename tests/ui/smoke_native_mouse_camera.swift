@@ -219,10 +219,11 @@ for hz in [30,60,120] {
         }
     }
 }
-// Boarding still owns the foot camera while the door/seat animation runs.
+// Body-mounted views retain the foot camera until the rider reaches its cabin.
 // Look must remain immediate without changing the physical car heading or
 // queuing a delayed vehicle-camera orbit for the moment the rider sits down.
 r.driving=true;r.boardingInProgress=true;r.seatPlacedByServer=false;r.controllingRCVehicle=false
+r.gameCamera.setVehicleView(4);r.appPreferences.cameraSensitivity=1;r.appPreferences.invertY=false
 r.isPassenger=false;r.legacySpectating=false;r.legacyCameraSample=nil
 c.currentVehicle=1;c.viewIfLoaded!.window!.windowScene!.pointerLockState!.isLocked=true
 c.updateMouseLook(enabled:true)
@@ -235,8 +236,23 @@ check(r.heading==physicalHeading,"Boarding mouse changed the physical car headin
 let beforeBoardingTouch=r.gameCamera.heading
 r.lookInstalledWalk(delta:CGPoint(x:6,y:-4))
 check(r.gameCamera.heading>beforeBoardingTouch,"Boarding touch look was deferred until seated")
+r.gameCamera.setVehicleView(2)
 _=r.gameCamera.followVehicle(car,delta:0)
 check(observed?.orbitPixels==[0,0],"Boarding look queued a second orbit for the vehicle camera")
+// Exterior entry uses its live seeded vehicle view immediately. Input must
+// reach that owner once without changing the saved foot direction or car.
+r.gameCamera.beginVehicle();_=r.gameCamera.followVehicle(car,delta:0)
+let savedFootHeading=r.gameCamera.heading,savedFootPitch=r.gameCamera.pitch
+input.move(10,20);_=r.gameCamera.followVehicle(car,delta:0)
+check(observed?.orbitPixels==[10,-20],"Exterior boarding mouse missed the active vehicle camera")
+check(r.gameCamera.heading==savedFootHeading && r.gameCamera.pitch==savedFootPitch && r.heading==physicalHeading,
+      "Exterior boarding mouse changed saved foot view or physical car heading")
+_=r.gameCamera.followVehicle(car,delta:0)
+check(observed?.orbitPixels==[0,0],"Exterior boarding mouse was consumed twice")
+r.lookInstalledWalk(delta:CGPoint(x:6,y:-4));_=r.gameCamera.followVehicle(car,delta:0)
+check(observed?.orbitPixels != [0,0],"Exterior boarding touch missed its active camera")
+_=r.gameCamera.followVehicle(car,delta:0)
+check(observed?.orbitPixels==[0,0],"Exterior boarding touch was consumed twice")
 r.boardingInProgress=false;r.driving=false;c.currentVehicle=nil
 print("PASS mouse ownership, boarding camera routing and analog camera at 30/60/120 Hz")
 #endif
