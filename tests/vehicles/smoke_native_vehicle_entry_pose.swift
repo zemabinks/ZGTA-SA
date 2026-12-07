@@ -11,7 +11,9 @@ for model in ["400","411","420","403"] {
     for seat in 0..<2 {
         let configuration=NativeRiderPlayback.configuration(definition,seat:seat)!
         let planner=NativeBoardingAnimation(duration:clips.duration(of:),root:clips.rootPosition(_:at:))
-        let plan=planner.enter(configuration,side:seat==0 ? -1:1)
+        // A driver can enter through the passenger door and shuffle across.
+        for side in seat==0 ? [-1,1]:[1] {
+        let plan=planner.enter(configuration,side:side)
         for heading:Float in [0,0.7,Float.pi,-1.2] {
             for clip in ["ped/idle_stance","ped/walk_player","ped/gun_stand"] where clips.contains(clip) {
                 let foot=actor.originalPose(blends:[.init(clip:clip,time:0.23,weight:1)],library:clips)
@@ -30,7 +32,7 @@ for model in ["400","411","420","403"] {
                 owner.vehicleExitSerial &+= 1;owner.driving=true
                 owner.isPassenger=seat>0;owner.passengerFrame = .init(transform:car);owner.nativeVehicleTransform=car
                 let playback=NativeRiderPlayback(definition:definition,seat:seat,library:clips)!
-                playback.enter(side:seat==0 ? -1:1)
+                playback.enter(side:side)
                 var frame=playback.update(delta:0,input:.init())!
                 let first=owner.localRiderPose(frame,actor:actor,library:clips)
                 precondition(owner.ownFootEntryCapture==nil,"Entry capture was not consumed once")
@@ -49,8 +51,10 @@ for model in ["400","411","420","403"] {
                 checks+=1
             }
         }
+        }
     }
 }
+precondition(checks==144 && oldCuts==144,"Both driver entry sides and the normal passenger side were not covered")
 print("PASS actual renderer original entry capture: \(checks) cases, \(oldCuts) old hard-cut witnesses, largest initial world-vertex error \(largest)m. Literal capture/poser integration; device and retail timing acceptance are separate.")
 let otherActor=NativeSkeletalActor(data:rig,vertexCount:822,device:MTLCreateSystemDefaultDevice()!)!
 let otherLibrary=NativeSkeletalAnimationLibrary(data:try Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[2])))!

@@ -415,6 +415,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var entryStarted: Double = 0
     private var entryOrigin = SIMD3<Float>.zero
     private var entryFacing: Float = 0
+    private var boardingCameraAnchor:NativeBoardingCameraAnchor?
     private var actorAnimations: [String: NativeActorAnimation] = [:]
     private var skeletalActors: [String: NativeSkeletalActor] = [:]
     private var skeletalLibrary: NativeSkeletalAnimationLibrary?
@@ -1155,8 +1156,40 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var boardingInProgress: Bool {
         ownRiderPlayback.map { $0.state == .entering } ?? (riderMonotonicNow() - entryStarted < 1)
     }
+    private var boardingCameraModel:simd_float4x4? {
+        if let model=nativeVehicleTransform{return model}
+        guard !isPassenger else{return nil}
+        return Self.translation(camera)*Self.rotationZ(-heading)*Self.rotationX(vehiclePitch)*Self.rotationY(vehicleFallbackRoll)
+    }
+    private func captureBoardingCameraOrigin() {
+        boardingCameraAnchor=nil
+        guard usesInstalledGameplay,driving,!seatPlacedByServer,let id=currentVehicleID,
+              let model=boardingCameraModel else{return}
+        boardingCameraAnchor=NativeBoardingCameraAnchor(feet:entryOrigin,vehicle:model,
+            vehicleID:id,serial:vehicleExitSerial)
+    }
+    private var boardingCameraFeet:SIMD3<Float> {
+        guard driving,let id=currentVehicleID,let model=boardingCameraModel else{return entryOrigin}
+        return boardingCameraAnchor?.position(vehicle:model,vehicleID:id,serial:vehicleExitSerial) ?? entryOrigin
+    }
+    /// Read-only QA telemetry for the actual rendered boarding view. Normal
+    /// installations never expose this; it does not change camera or input.
+    var isolatedBoardingCamera:String? {
+        guard recordIsolatedDrawing,driving,boardingInProgress,let frame=gameCameraFrame else{return nil}
+        func point(_ v:SIMD3<Float>)->String{String(format:"%.4f,%.4f,%.4f",v.x,v.y,v.z)}
+        let origin=boardingCameraFeet
+        let rider=ownRiderFeet.map{point($0.position)} ?? "none"
+        let body=nativeVehicleTransform.map{point(SIMD3($0.columns.3.x,$0.columns.3.y,$0.columns.3.z))} ?? "none"
+        let hit=passiveCameraRay.map{String(format:"%@,%.4f,%.4f,%llu",$0.result,$0.requestedDistance,$0.resultDistance ?? -1,$0.collider ?? 0)} ?? "none"
+        let owner=passiveCameraRay?.collider.map{groundVehicle?.chassisColliders.contains($0)==true ? "ownHull":groundVehicle?.otherColliders.contains($0)==true ? "otherVehicle":"world"} ?? "none"
+        return ["anchor:"+point(origin),"rider:"+rider,"eye:"+point(frame.source),"target:"+point(frame.target),
+            "body:"+body,"ray:"+hit,"hitOwner:"+owner,
+            String(format:"fov:%.4f;eyeFromAnchor:%.4f",frame.verticalFov,simd_distance(frame.source,origin)),
+            "override:"+String(legacyCameraSample?.active == true)].joined(separator:";")
+    }
     private var vehicleFollowCameraActive:Bool {
-        driving && (seatPlacedByServer || controllingRCVehicle || !boardingInProgress || ownRiderPlayback?.cabinEntered == true)
+        driving && (seatPlacedByServer || controllingRCVehicle || !boardingInProgress ||
+            ownRiderPlayback?.cabinEntered == true || (1...3).contains(gameCamera.vehicleView))
     }
     var passengerWirePosition:SIMD3<Float>{
         if let feet=ownRiderFeet{return feet.position}
@@ -5989,9 +6022,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                            nativeFootPolicy:Bool=false)->Float? {
         // Physics owns the car before the rider reaches its seat. The camera
         // still follows that rider, so the newly owned hull must remain solid.
-        // Normal foot views also need vehicle geometry in their query mask.
+        // Normal foot views include parked/ambient membership0x80 and the
+        // original owned chassis membership0x04, which replaces it on boarding.
         // The explicit legacy adapter keeps its existing policy by default.
-        let groups: UInt32 = nativeFootPolicy ? 0xffff0081 : self.driving && !self.isPassenger ? 0xffff0083 : 0xffff0001
+        let groups: UInt32 = nativeFootPolicy ? 0xffff0085 : self.driving && !self.isPassenger ? 0xffff0083 : 0xffff0001
         var excluded = self.driving && !nativeFootPolicy ? self.groundVehicle?.chassisColliders ?? [] : Set<UInt64>()
         if self.isPassenger,!nativeFootPolicy,let id=self.currentVehicleID{excluded.formUnion(self.groundVehicle?.otherVehicleColliders(id:id) ?? [])}
         let ownExcludedCount=excluded.count
@@ -6001,7 +6035,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let legacyExcluded=self.legacyCollisionWorld?.cameraExcludedColliderIDs ?? []
         excluded.formUnion(legacyExcluded)
         var exactHit:SwiftRapierWorld.Hit?
-        let observing=self.passiveCameraTrace != nil
+        let observing=self.passiveCameraTrace != nil || (self.recordIsolatedDrawing && self.driving && self.boardingInProgress)
         let observer:((SwiftRapierWorld.Hit)->Void)?=observing ? {exactHit=$0}:nil
         let result=self.worldRay(from:origin,direction:direction,distance:distance,groups:groups,excluding:excluded,onHit:observer)
         if observing {
@@ -6437,6 +6471,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         ownRiderAnimation=nil;vehicleHorn=false;vehicleSiren=false;steeringInput=0
         if let frame=sharedVehicleFrame(id:source.id){passengerFrame=frame;camera=SIMD3(frame.transform.columns.3.x,frame.transform.columns.3.y,frame.transform.columns.3.z);heading=frame.vehicle.heading}
         advancePassengerBoarding(delta: 0)
+        captureBoardingCameraOrigin()
         loadNearby();return true
     }
     /// A server revocation/despawn is not a driver's park operation. Retain
@@ -6498,6 +6533,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         crouching = false
         currentVehicleID = vehicle.id
         advanceDriverBoarding(delta: 0)
+        captureBoardingCameraOrigin()
         loadNearby()
     }
 
@@ -7095,7 +7131,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     /// Despawning/losing ownership must not manufacture a parked body or play
     /// a queued exit after the old vehicle has already ceased to exist.
     private func discardOwnedVehicle() {
-        ownFootEntryCapture=nil
+        ownFootEntryCapture=nil;boardingCameraAnchor=nil
         cancelOfflineVehicleCapture()
         vehicleCoupling?.setOwnedVehicle(nil)
         groundVehicle?.exit()
@@ -7192,7 +7228,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     func teleport(x: Float, y: Float, z: Float, direction: Float? = nil) {
-        ownFootEntryCapture=nil
+        ownFootEntryCapture=nil;boardingCameraAnchor=nil
         guard x.isFinite,y.isFinite,z.isFinite,direction?.isFinite != false else{return}
         ownFootExitBlend=nil
         pendingFootHit=nil
@@ -9836,10 +9872,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         // only once. Render positions are current poses, not retroactive input.
         for step in timing.steps.isEmpty ? [0]:timing.steps {
             if driving,!vehicleFollowCameraActive {
-                gameCameraFrame=gameCamera.followFoot(.init(position:ownRiderFeet?.position ?? entryOrigin,
+                if recordIsolatedDrawing {passiveCameraRay=nil}
+                gameCameraFrame=gameCamera.followFoot(.init(position:boardingCameraFeet,
                     actorHeading:entryFacing,planarSpeed:0),delta:Float(step),look:cameraLookDirection)
             } else if driving,let input = nativeCameraVehicle() {
-                if passiveCameraTrace != nil{passiveCameraRay=nil}
+                if passiveCameraTrace != nil || (recordIsolatedDrawing && boardingInProgress){passiveCameraRay=nil}
                 gameCameraFrame = gameCamera.followVehicle(input,delta:Float(step),look:cameraLookDirection,nowMilliseconds:now*1000)
             } else if !driving {
                 gameCamera.setDirection(heading:heading,pitch:cameraPitch)

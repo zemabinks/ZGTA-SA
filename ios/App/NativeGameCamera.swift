@@ -1,6 +1,32 @@
 import Foundation
 import simd
 
+/// Keep boarding's third-person target outside the door while the original
+/// rider root moves into the cabin. The anchor follows the actual vehicle;
+/// it never changes the rider, physics feet, seat state or camera collision.
+struct NativeBoardingCameraAnchor {
+    let vehicleID:String,serial:UInt64
+    private let local:SIMD3<Float>
+    init?(feet:SIMD3<Float>,vehicle:simd_float4x4,vehicleID:String,serial:UInt64) {
+        guard !vehicleID.isEmpty,(0..<3).allSatisfy({feet[$0].isFinite}),
+              Self.valid(vehicle) else{return nil}
+        let point=vehicle.inverse*SIMD4(feet,1)
+        guard (0..<4).allSatisfy({point[$0].isFinite}),abs(point.w-1)<0.0001 else{return nil}
+        self.vehicleID=vehicleID;self.serial=serial;local=SIMD3(point.x,point.y,point.z)
+    }
+    func position(vehicle:simd_float4x4,vehicleID:String,serial:UInt64)->SIMD3<Float>? {
+        guard self.vehicleID==vehicleID,self.serial==serial,Self.valid(vehicle) else{return nil}
+        let point=vehicle*SIMD4(local,1)
+        guard (0..<4).allSatisfy({point[$0].isFinite}),abs(point.w-1)<0.0001 else{return nil}
+        return SIMD3(point.x,point.y,point.z)
+    }
+    private static func valid(_ value:simd_float4x4)->Bool {
+        let determinant=simd_determinant(value)
+        return determinant.isFinite && abs(determinant)>0.000001 &&
+            (0..<4).allSatisfy({c in (0..<4).allSatisfy{value[c][$0].isFinite}})
+    }
+}
+
 /// Public client camera algorithms: main9737 on-foot follow, module98726 vehicle
 /// cameras, and module62540 camera collision/FOV wrapper. Native GTA axes.
 final class NativeGameCamera {
@@ -520,8 +546,8 @@ final class NativeGameCamera {
         return actual
     }
 
-    /// Keep a normal player entry continuous after the rider actually reaches
-    /// the cabin. Fade only the initial view difference: current car motion and
+    /// Keep a normal exterior player entry continuous from its accepted door
+    /// transition. Fade only the initial view difference: current car motion and
     /// look input still contribute on every frame. The .8s pullback is guided by
     /// the owner's DE capture; exact PC transition timing remains unverified.
     private func vehicleEntryFrame(_ live:Frame,delta:Float)->Frame {

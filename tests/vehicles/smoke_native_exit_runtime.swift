@@ -542,3 +542,40 @@ do {
  check(!app.clearCrawl(from: crawlStart, to: feet, excluding: hull), "The crawl crossed unavailable geometry")
 }
 print("PASS inverted body, delayed fire and collision-checked exit ground: \(checks) total")
+
+// Captured boarding ray in model-relative GTA axes. The original owner-supplied
+// Infernus chassis uses membership4; parking adapters use membership0x80.
+// A compact parked-hull fixture cannot prove the promoted owned query works.
+do {
+    let app=try instance("411")
+    let world=app.groundVehicle!.world
+    app.driving=true;app.boardingInProgress=true;app.ownRiderPlayback=nil
+    app.gameCamera.vehicleView=4 // Outside/cabin view boundary, not a drive-control gate.
+    app.configureCameraTrace()
+    check(world.step(),"Original owned chassis query indexing failed")
+    let model=app.groundVehicle!.modelTransform
+    func placed(_ local:SIMD3<Float>)->SIMD3<Float> {
+        let point=model*SIMD4(local,1);return SIMD3(point.x,point.y,point.z)
+    }
+    let focus=placed(SIMD3<Float>(1.5860,-0.4716,0.8325))
+    let eye=placed(SIMD3<Float>(-2.1708,-0.4664,0.4428))
+    let direction=simd_normalize(eye-focus),distance=simd_distance(eye,focus)
+    let ignored=Set([app.character!.queries.walker,app.character!.queries.probe])
+    let old=world.queryRay(origin:SwiftRapierWorld.gtaToRapier(focus),direction:SwiftRapierWorld.gtaToRapier(direction),
+        distance:distance,groups:0xffff0081,excludingColliders:ignored)
+    let actual=app.gameCamera.trace!(focus,direction,distance)
+    check(old==nil,"Original captured ray did not distinguish the old missing-owned mask")
+    check(actual==nil,"Captured centre ray incorrectly hit above the original roof")
+    let lower=focus-SIMD3<Float>(0,0,0.2)
+    let oldLower=world.queryRay(origin:SwiftRapierWorld.gtaToRapier(lower),direction:SwiftRapierWorld.gtaToRapier(direction),
+        distance:distance,groups:0xffff0081,excludingColliders:ignored)
+    let actualLower=app.gameCamera.trace!(lower,direction,distance)
+    check(oldLower==nil,"Lower original probe did not witness the old missing-owned filter")
+    if actualLower==nil {
+        let direct=world.queryRay(origin:SwiftRapierWorld.gtaToRapier(lower),direction:SwiftRapierWorld.gtaToRapier(direction),
+            distance:distance,groups:0xffff0085,excludingColliders:ignored)
+        print("OWNED_RAY_DIAGNOSTIC focus=\(lower) eye=\(eye) direct=\(String(describing:direct?.distance)) transform=\(model)")
+    }
+    check(actualLower != nil && actualLower!<distance,"Original owned chassis remained absent from the corrected foot mask")
+}
+print("PASS owned original camera membership: \(checks) total real runtime checks; captured model-relative boarding ray distinguishes membership4 from parked membership0x80")

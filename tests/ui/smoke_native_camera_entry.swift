@@ -5,6 +5,14 @@ final class Mode {
     struct Rider {var cabinEntered:Bool}
     var ownRiderPlayback:Rider?
     var driving=true,seatPlacedByServer=false,controllingRCVehicle=false,boardingInProgress=true
+    struct Selection {var vehicleView=2}
+    var gameCamera=Selection()
+    var usesInstalledGameplay=true,isPassenger=false
+    var currentVehicleID:String?="car",vehicleExitSerial:UInt64=1
+    var camera=SIMD3<Float>.zero,heading:Float=0,vehiclePitch:Float=0,vehicleFallbackRoll:Float=0
+    var entryOrigin=SIMD3<Float>.zero,nativeVehicleTransform:simd_float4x4?
+    var boardingCameraAnchor:NativeBoardingCameraAnchor?
+    // ACTUAL_BOARDING_CAMERA_ANCHOR
     // ACTUAL_CAMERA_MODE_GATE
 }
 var checks=0
@@ -15,7 +23,12 @@ func camera()->NativeGameCamera {
     c.resetFoot(heading:1.6,pitch:-0.1);return c
 }
 let mode=Mode()
-check(!mode.vehicleFollowCameraActive,"Entering driver prematurely selected car camera")
+check(mode.vehicleFollowCameraActive,"Exterior boarding did not start its seeded vehicle framing")
+for view in [4,5,6] {
+    mode.gameCamera.vehicleView=view
+    check(!mode.vehicleFollowCameraActive,"Non-exterior camera entered the cabin before the rider")
+}
+mode.gameCamera.vehicleView=2
 mode.ownRiderPlayback = .init(cabinEntered:true)
 check(mode.vehicleFollowCameraActive && mode.boardingInProgress,"Door close delayed cabin framing until input authority changed")
 mode.ownRiderPlayback=nil
@@ -117,3 +130,60 @@ for invalid in [Float.nan,0,180] {
     check(near(c.followVehicle(car,delta:0)!.source,normal.followVehicle(car,delta:0)!.source),"Invalid seed reached entry renderer")
 }
 print("PASS vehicle entry camera: \(checks) checks; old first-eye cut \(firstCut)m, mode gate, exact zero-time continuity, 15/30/60/120Hz, live input, collision, streaming, invalid seed and lifecycle. No exact retail-timing claim.")
+
+// Actual renderer binding follows the vehicle, while root motion into its
+// cabin cannot drag the outside foot-camera target inside the hull.
+for angle:Float in [0,0.7,Float.pi,-1.2] {
+    for side:Float in [-1,1] {
+        let owner=Mode()
+        var start=simd_float4x4(simd_quatf(angle:angle,axis:SIMD3(0,0,1)))
+        start.columns.3=SIMD4(2039,-1610,12,1)
+        let local=SIMD3<Float>(side*1.8,-0.4,0)
+        let world=start*SIMD4(local,1)
+        owner.entryOrigin=SIMD3(world.x,world.y,world.z);owner.nativeVehicleTransform=start
+        owner.captureBoardingCameraOrigin()
+        check(near(owner.boardingCameraFeet,owner.entryOrigin,0.0005),"Accepted door camera anchor changed world position")
+        var moved=simd_float4x4(simd_quatf(angle:angle+0.4,axis:SIMD3(0,0,1)))
+        moved *= simd_float4x4(simd_quatf(angle:0.1,axis:SIMD3(1,0,0)))
+        moved.columns.3=SIMD4(2040,-1608,12.2,1);owner.nativeVehicleTransform=moved
+        let expected=moved*SIMD4(local,1)
+        check(near(owner.boardingCameraFeet,SIMD3(expected.x,expected.y,expected.z),0.0006),"Boarding camera left the moving/rotating vehicle door")
+        owner.currentVehicleID="other"
+        check(owner.boardingCameraFeet==owner.entryOrigin,"Different vehicle inherited a door anchor")
+        owner.currentVehicleID="car";owner.vehicleExitSerial+=1
+        check(owner.boardingCameraFeet==owner.entryOrigin,"Later seat lifetime inherited a door anchor")
+        owner.seatPlacedByServer=true;owner.captureBoardingCameraOrigin()
+        check(owner.boardingCameraAnchor==nil,"Forced seat placement invented a door approach")
+    }
+}
+func boxRay(_ origin:SIMD3<Double>,_ direction:SIMD3<Double>,_ limit:Double)->Double? {
+    let low=SIMD3<Double>(-1.2,-2.2,0),high=SIMD3<Double>(1.2,2.2,2.4)
+    var enter=0.0,leave=limit
+    for axis in 0..<3 {
+        if abs(direction[axis])<1e-10 {
+            if origin[axis]<low[axis] || origin[axis]>high[axis] {return nil}
+        } else {
+            let a=(low[axis]-origin[axis])/direction[axis],b=(high[axis]-origin[axis])/direction[axis]
+            enter=max(enter,min(a,b));leave=min(leave,max(a,b))
+            if enter>leave{return nil}
+        }
+    }
+    return enter<=limit ? enter:nil
+}
+let doorOwner=Mode();doorOwner.entryOrigin=SIMD3(1.8,-0.4,0)
+doorOwner.nativeVehicleTransform=matrix_identity_float4x4;doorOwner.captureBoardingCameraOrigin()
+let stable=camera(),rootFollowing=camera()
+for c in [stable,rootFollowing] {c.resetFoot(heading:0,pitch:-0.1);c.trace={boxRay(SIMD3<Double>($0),SIMD3<Double>($1),Double($2)).map(Float.init)}}
+let outside=stable.followFoot(.init(position:doorOwner.boardingCameraFeet,planarSpeed:0),delta:0)!
+let inside=rootFollowing.followFoot(.init(position:SIMD3(0.5,-0.4,0),planarSpeed:0),delta:0)!
+check(simd_distance(outside.source,doorOwner.boardingCameraFeet)>3,"Outside door target collapsed into the authored vehicle hull")
+check(simd_distance(inside.source,SIMD3(0.5,-0.4,1.6))<1,"Authored scene did not witness the old root-following camera collapse")
+stable.lookPixels(x:50,y:-20,driving:false)
+let looked=stable.followFoot(.init(position:doorOwner.boardingCameraFeet,planarSpeed:0),delta:1/60)!
+check(simd_distance(looked.source,outside.source)>0.05,"Outside anchor swallowed boarding look input")
+for invalid in 0..<3 {
+    var value=matrix_identity_float4x4
+    switch invalid {case 0:value.columns.0 = .zero;case 1:value.columns.3.x = .nan;default:value.columns.3.w=2}
+    check(NativeBoardingCameraAnchor(feet:.zero,vehicle:value,vehicleID:"car",serial:1)==nil,"Invalid transform bound a camera anchor")
+}
+print("PASS boarding outside-target anchor: moving/rotating car, both sides, identity/lifetime/placement, real camera with authored box-ray obstruction and live look. Total checks=\(checks); actual phone framing acceptance remains separate.")

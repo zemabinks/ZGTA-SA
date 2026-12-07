@@ -1,10 +1,36 @@
+## 7 December 2026 — boarding camera and collision checkpoint 575
+
+The on-foot camera query now includes the original owned-chassis collision group,
+which differs from parked/ambient vehicles. A real original Infernus ray replay
+keeps the correctly clear centre ray and catches the previously missed lower
+probe. Exterior views start a seeded follow transition at accepted entry; body
+mounted views wait for the cabin. Pre-cabin foot framing retains an outside-door
+anchor bound to the actual vehicle and entry lifetime. Read-only diagnostics are
+restricted to isolated QA installations.
+
+The optimized iPhone SDK and matching-identity update passed. Normal retained-
+resource iPhone play completed passenger-side entry into the driver seat, left-
+driver exit, then driver-side re-entry and exit. Health remained 100 and the car
+root stayed unchanged. Reviewed continuous footage shows the earlier clear follow
+framing and completed doors; it does not establish exact retail camera timing.
+All 561 recorded resource/save entries and four preference domains survived the
+update, and exact isolated state was restored. No new ISO import was required.
+
+Focused gates pass 372 camera-entry/anchor, 457 original physics/exit/ray and
+11,680 camera-policy checks, plus actual camera-role and lifecycle regressions.
+PR #54 passed both complete CI jobs at `a3a075a` and merged as `331647a`, including
+the entry-pose and ambient handoff fixes. Camera source CI remains a separate
+gate. Foot zoom calibration, volume-based camera collision, exit framing,
+remote-human pose handoffs and rendered multiplayer acceptance remain open.
+This is an intermediate checkpoint; 1:1 gameplay is not claimed.
+
 ## 7 December 2026 — native vehicle transition checkpoints
 
 Completed player and traffic-driver exits preserve the original limb pose and
 full visual root at collision-checked feet. Heading conversion no longer applies
 the idle ROOT turn twice. Native foot/boarding cameras include nearby vehicle
-hulls, and vehicle framing starts at the original cabin phase while door closing
-still owns input. The first look input is preserved.
+hulls. The earlier cabin-only framing policy is superseded by checkpoint 575;
+door closing still owns input. The first look input is preserved.
 
 Normal installed gameplay walks toward the original entry-root door point before
 requesting a seat. The approach side stays stable, and the latest seat/door is
@@ -46,7 +72,7 @@ expanded original-resource gate passes 4,209 checks, including 64 car handoffs
 and 28 actual bicycle/motorcycle fall-owner handoffs at 15/30/60/120 Hz. Maximum
 initial world-vertex error is 0.000442 m; 43 old raw-root cases distinguish the
 fix. Rig replacement, expiry, discontinuities and repeated pose queries are
-covered. Device SDK and live multiplayer rendering of this change remain pending.
+covered. The device SDK passes; live multiplayer rendering of these ambient handoffs remains pending.
 
 ## 6 December 2026 — native controller checkpoints 562–563
 
