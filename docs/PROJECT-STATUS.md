@@ -25,14 +25,28 @@ Original-resource pose tests pass 3,628 checks across four car families, both fr
 seats and 15/30/60/120 Hz; the largest initial exit world-vertex difference is
 0.000442 m. Focused gates pass 452 physics/exit, 323 entry-camera, 4,229 walking-camera,
 40 authored-bound routes, 18,666 approach-task and 42 controller-request checks.
-Both complete CI jobs passed for source `2d6acce`; final-head CI is required for
-570 before integration. PR #53 remains a development checkpoint.
+Both complete CI jobs passed for final source `912a96d`; PR #53 is merged into
+`main` as `65db320`. It remains an intermediate gameplay checkpoint.
 
 The owner's 72-second Definitive Edition recording guides visual comparison. The
 .8-second camera pullback is capture-guided, not verified PC timing. General world
 route finding, broader vehicles/terrain/NPC/multiplayer and exact retail timing
-remain open. A private entry-pose capture prototype passes 96 original-resource
-coordinate cases but is not integrated into gameplay. No 1:1 completion is claimed.
+remain open. Build 571 integrates actual on-foot pose capture before the original entry
+blend: 96 original-resource cases preserve every tested initial world vertex
+within 0.000346 m, with 12 lifetime rejection cases and a held-phase suspension
+case. SDK and actual iPhone entry/exit pass; reviewed footage shows the walking,
+entry, cabin and exit sequence. Existing files/preferences and exact isolated
+state were preserved. Broader remote transitions remain open. No 1:1 completion
+is claimed.
+
+Network ambient ejections and fallen-rider arrivals now retain the original
+vehicle model, convert the foot heading once and rebase the visual root at
+adoption. Subsequent movement stays with the existing pedestrian motor. The
+expanded original-resource gate passes 4,209 checks, including 64 car handoffs
+and 28 actual bicycle/motorcycle fall-owner handoffs at 15/30/60/120 Hz. Maximum
+initial world-vertex error is 0.000442 m; 43 old raw-root cases distinguish the
+fix. Rig replacement, expiry, discontinuities and repeated pose queries are
+covered. Device SDK and live multiplayer rendering of this change remain pending.
 
 ## 6 December 2026 — native controller checkpoints 562–563
 

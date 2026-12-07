@@ -206,6 +206,7 @@ final class RendererCarrier {
     func advanceDriverBoarding(delta: Double) {}
     func cancelOfflineVehicleCapture() {}
     var ownRiderCapture:Int?,ownRiderPrevious:Int?,ownRiderAnimation:Int?
+    var ownFootEntryCapture:Int?,boardingCameraAnchor:Int? // Presentation caches; actual teardown is extracted.
     var passengerAccumulator:Double=0,drivingSpeed:Float=0,flightVerticalSpeed:Float=0
     var vehiclePitch:Float=0,vehicleFallbackRoll:Float=0,activeModelOrigin:Float=0,pendingVehicleSnapshot:Int?
     var entryFlightKit:[Float]?,pullingTrafficDriver=false

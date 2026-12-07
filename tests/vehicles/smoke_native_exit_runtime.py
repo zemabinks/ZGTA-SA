@@ -61,7 +61,7 @@ def main():
   resolveVehicleExit(wanted: nil, requireClearance: true, occupiedDoorOnly: occupiedDoorOnly, traffic: (id, model, seat, side))
  }
  let collision:ExitCollision?=ExitCollision()''')
- camera=' func configureCameraTrace(){\n'+function(renderer,'        gameCamera.trace =')+'\n}\n'+'\n'+function(renderer,'    private func cameraRay(')
+ camera=' func configureCameraTrace(){\n'+function(renderer,'        gameCamera.trace =')+'\n}\n'+'\n'+function(renderer,'    private func cameraRay(')+'\n'+function(renderer,'    private var vehicleFollowCameraActive:')
  harness=harness.replace(' func dispatch(){dispatchOwnedVehicleExit()}', ' func dispatch(){dispatchOwnedVehicleExit()}\n'+camera)
  harness=harness.replace('final class ExitPedestrian {','final class ExitPedestrian {func clearAction(){};')
  source+='\n'+harness+'\n'+before['tests/vehicles/smoke_native_exit_runtime.swift'].decode()

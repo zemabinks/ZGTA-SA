@@ -36,7 +36,8 @@ def main():
             parser.error('Required owner-supplied resource is missing: '+str(path))
     renderer = (ROOT / 'ios/App/NativeWorldRenderer.swift').read_text()
     # Presentation, hit volumes and the firing hand must share the same pose.
-    assert renderer.count('localFootPose(actor:actor,library:library,frame:') == 3
+    assert renderer.count('localFootPose(actor:actor,library:library,frame:') == 4
+    assert 'localFootPose(actor:actor,library:library,frame:' in block(renderer,'    private func rememberFootEntryPose(')
     exit_body = block(renderer, '    func exitVehicle(')
     assert exit_body.index('beginFootExitBlend(allow:!forced && exactFeet != nil && placedFeet != nil,riderModel:blendModel)') < exit_body.index('ownRiderPlayback=nil;ownRiderPrevious=nil;')
     assert 'if !forced,exactFeet != nil {primeFootExitAnimation()}' in exit_body
@@ -74,8 +75,18 @@ enum NativeInstalledCivilianPopulation {
 }
 final class CivilianBlendOwner {
 '''+civilian_declaration.replace('private ','')+'\n'+block(renderer,'    private func beginInstalledCivilianExitBlend(')+'\n'+block(renderer,'    private func installedCivilianExitPose(')+'\n}\n'
+    # Both network-observed ejections and fallen bike arrivals must retain
+    # their frozen model matrix; the normal ambient draw owns the same poser.
+    draw=block(renderer,'    private func drawActors(')
+    assert 'actor:entry.owner.actor,pose:output.pose,model:output.model' in draw
+    assert 'heading:facing,at:riderTime)' in draw
+    assert 'heading:Double(actor.footHeading(fromRider:feet.heading,library:library))' in draw
+    assert 'blend:releasedTrafficBlends[destination] ?? arrival?.blend' in draw
+    assert 'model:landed.transform,feet:drawPosition,heading:drawHeading' in draw
+    carrier+='\nfinal class AmbientBlendOwner {\n'+block(renderer,'    private struct AmbientFootBlend {')+'\n'+block(renderer,'    private func ambientRiderFootBlend(')+'\n'+block(renderer,'    private func ambientRiderFootPose(')+'\n}\n'
     names = ['NativeSkeletalActor', 'NativeActorAnimation', 'NativeGunAnimation', 'NativeSwimAnimation',
-             'NativeFlightAnimation', 'NativeFootAnimation', 'NativeRiderAnimation', 'NativeBoardingAnimation', 'NativeRiderPlayback']
+             'NativeFlightAnimation', 'NativeFootAnimation', 'NativeRiderAnimation', 'NativeBoardingAnimation', 'NativeRiderPlayback',
+             'NativeTrafficOccupants','NativeTrafficRiderFall','NativeTrafficRiderActor']
     with tempfile.TemporaryDirectory(prefix='vehicle-exit-blend-') as temporary:
         work = Path(temporary)
         source = work / 'main.swift'

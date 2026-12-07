@@ -95,6 +95,7 @@ final class Renderer {
  struct Rider {enum State {case seated, stood};var state = State.seated}
  var ownRiderPlayback:Rider?=Rider(),ownRiderFeet:(position:SIMD3<Float>,heading:Float)?
  var pendingVehicleExit:(()->Void)?={},ownRiderPrevious:Int?=1,ownRiderCapture:Int?=1
+ var ownFootEntryCapture:Int?=1
  var footExitModelReads=0,footExitPrimeCount=0,footExitBlendSources:[Int?]=[]
  func footExitRiderModel()->simd_float4x4?{precondition(driving);footExitModelReads+=1;return matrix_identity_float4x4}
  func beginFootExitBlend(allow:Bool,riderModel:simd_float4x4?=nil,pose:Int?=nil){precondition(allow && !driving && riderModel != nil);footExitBlendSources.append(pose)}
