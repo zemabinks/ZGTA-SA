@@ -1,6 +1,6 @@
 # ZGTA:SA
 
-> **Development checkpoint — 7 December 2026:** Native vehicle pose, camera and door-approach corrections are integrated into `main` through PR #53, with both full CI jobs passing. iPhone 12 Pro verified original-resource walking, Infernus entry/exit and BMX boarding/dismount. The next batch preserves the actual on-foot pose when entry starts and corrects network pedestrian handoffs. Full gameplay fidelity and broader rendered crossplay remain open. See the [gameplay matrix](docs/development/CORE_GAMEPLAY_PARITY.md) and [current development work](https://github.com/zemabinks/ZGTA-SA/tree/codex/native-entry-pose-571).
+> **Development checkpoint — 7 December 2026:** Native touch controls, vehicle transitions and exterior camera clearance are integrated through [PR #59](https://github.com/zemabinks/ZGTA-SA/pull/59), with both full CI jobs passing. Retained original-world iPhone checks cover movement, Infernus entry/exit and camera controls; a rendered browser passenger shared a short trip with the native driver. The current camera work preserves view direction at zero or near-zero collision clearance. Full gameplay fidelity and broader crossplay remain open. See the [gameplay matrix](docs/development/CORE_GAMEPLAY_PARITY.md).
 
 **An experimental GTA: San Andreas free-roam and multiplayer project for iPhone and iPad, built with Swift and Apple's Metal graphics API.**
 

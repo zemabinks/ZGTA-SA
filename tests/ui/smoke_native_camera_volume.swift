@@ -6,6 +6,14 @@ private var checks=0
 private func check(_ condition:Bool,_ message:String){
     checks+=1;if !condition{fputs("FAIL camera volume: \(message)\n",stderr);exit(1)}
 }
+private enum ActualCameraView {
+    // ACTUAL_RENDERER_LOOK_AT
+}
+private func renderedForward(_ frame:NativeGameCamera.Frame)->SIMD3<Float> {
+    let m=ActualCameraView.lookAt(eye:frame.source,target:frame.target,up:frame.up)
+    check((0..<4).allSatisfy{c in (0..<4).allSatisfy{m[c][$0].isFinite}},"nonfinite rendered view")
+    return SIMD3(-m.columns.0.z,-m.columns.1.z,-m.columns.2.z)
+}
 // Only metadata and its index are authored. All three coverage methods below
 // are extracted literally from the installed native resource owner.
 private final class InstalledCoverage {
@@ -147,4 +155,60 @@ for look in [nil,"right","behind"] as [String?] {for hz in [15,30,60,120] {
         check(simd_distance(x.source,expected)<0.00001,"shake/entry clearance mismatch hz=\(hz) look=\(look ?? "none") frame=\(i) request=\(q.2) error=\(simd_distance(x.source,expected))")
     }
 }}
+// Zero travel and sub-ULP travel are real outcomes at an unloaded neighbour.
+// Verify the actual rendered direction, not merely nonzero Frame metadata.
+for hz in [15,30,60,120,144] {for zoom in 1...3 {for stance in 0..<5 {for look in [nil,"behind"] as [String?] {for blocker in 0..<4 {
+    let clear=NativeGameCamera(persistViews:false),blocked=NativeGameCamera(persistViews:false)
+    for c in [clear,blocked]{c.setInstalledWorldProfile(true);c.setFootZoom(zoom)}
+    var boundedOrigin:SIMD3<Float>?
+    if blocker==2 {blocked.unavailableDistance={o,_,_ in boundedOrigin=o;return 0}}
+    else {blocked.volumeTrace={o,_,_,_ in boundedOrigin=o;return blocker==0 ? 0:(blocker==1 ? 0.0050001:0.00501)}}
+    for i in 0..<hz {
+        let heading:Float = -2.4+Float(i)*0.008,pitch:Float = i<hz/2 ? -0.3:0.35
+        for c in [clear,blocked]{c.setDirection(heading:heading,pitch:pitch)}
+        let foot=NativeGameCamera.Foot(position:SIMD3(2800+Float(i)*0.01,stance%2==0 ? 30:-1666,1),actorHeading:heading,
+            weapon:stance==2 ? 22:0,aiming:stance==2 && i<hz/2,crouching:stance==1,
+            holdingLedge:stance==3,parachuting:stance==4,deployedCanopy:stance==4,planarSpeed:3)
+        let a=clear.followFoot(foot,delta:i==0 ? 0:1/Float(hz),look:look)!
+        let b=blocked.followFoot(foot,delta:i==0 ? 0:1/Float(hz),look:look)!
+        let av=renderedForward(a),bv=renderedForward(b)
+        check(simd_distance(av,bv)<0.0002,"blocked foot view lost current reverse/stance/look intent hz=\(hz) zoom=\(zoom) stance=\(stance) look=\(look ?? "none") blocker=\(blocker) step=\(i) clear=\(av) blocked=\(bv) source=\(b.source) target=\(b.target)")
+        let quantization = blocker==1 || blocker==3 ? 0.000011+simd_length(SIMD3(boundedOrigin!.x.ulp,boundedOrigin!.y.ulp,boundedOrigin!.z.ulp)):0.00001
+        check(b.source != b.target && simd_distance(b.source,boundedOrigin!)<=quantization,"foot orientation repair moved the bounded eye hz=\(hz) zoom=\(zoom) stance=\(stance) look=\(look ?? "none") blocker=\(blocker) step=\(i) origin=\(boundedOrigin!) source=\(b.source) target=\(b.target)")
+        check(abs(blocked.heading-clear.heading)<0.00001 && abs(blocked.pitch-clear.pitch)<0.00001 && abs(blocked.radarHeading-clear.radarHeading)<0.00001,"reverse fallback mutated persistent input or radar")
+    }
+}}}}}
+for hz in [15,30,60,120,144] {for zoom in 1...3 {for look in [nil,"left","right","behind"] as [String?] {for blocker in 0..<4 {
+    let clear=NativeGameCamera(persistViews:false),blocked=NativeGameCamera(persistViews:false)
+    for c in [clear,blocked] {
+        c.setInstalledWorldProfile(true);c.setVehicleView(zoom)
+        let seed=c.followFoot(.init(position:SIMD3(2802,29,1.3),planarSpeed:0),delta:0)!
+        c.beginVehicle(from:blocker==2 ? nil:seed)
+        if blocker != 2 {c.shake(at:SIMD3(2800,30,3),strength:1,nowMilliseconds:0)}
+    }
+    var observed:NativeGameCamera.VehicleObservation?
+    blocked.onVehicleObservation={observed=$0}
+    if blocker==2 {blocked.trace={_,_,_ in 0}}
+    else {blocked.volumeTrace={_,_,_,_ in blocker==0 ? 0:(blocker==1 ? 0.0050001:0.00501)}}
+    for i in 0..<hz {
+        let yaw:Float = 0.6+Float(i)*0.002
+        let car=NativeGameCamera.Vehicle(position:SIMD3(2800+Float(i)*0.01,30,3),
+            forward:SIMD3(sin(yaw),cos(yaw),0),right:SIMD3(cos(yaw),-sin(yaw),0),
+            moveSpeed:SIMD3(0.03,0.05,0),bounds:.init(maxX:1,minY:-2,maxZ:1.2))
+        for c in [clear,blocked]{if i%17==0 {c.lookPixels(x:3,y:-1,driving:true)}}
+        let a=clear.followVehicle(car,delta:1/Float(hz),look:look,nowMilliseconds:Double(i)*1000/Double(hz),random:{0.9})!
+        let b=blocked.followVehicle(car,delta:1/Float(hz),look:look,nowMilliseconds:Double(i)*1000/Double(hz),random:{0.9})!
+        let av=renderedForward(a),bv=renderedForward(b)
+        check(simd_distance(av,bv)<0.0002,"blocked vehicle eye lost final entry/shake/glance intent hz=\(hz) zoom=\(zoom) look=\(look ?? "none") blocker=\(blocker) step=\(i) clear=\(av) blocked=\(bv)")
+        let origin=observed!.around
+        // Centre-ray collision precedes shake. A projection query additionally
+        // bounds the final eye, while both paths must keep a usable view.
+        if blocker != 2 {
+            let o=SIMD3(origin[0],origin[1],origin[2])
+            let tolerance:Float = blocker==3 ? 0.000011+simd_length(SIMD3(o.x.ulp,o.y.ulp,o.z.ulp)):0.00001
+            check(simd_distance(b.source,o)<=tolerance,"vehicle view repair moved the bounded eye")
+        }
+        check(b.source != b.target,"vehicle retained a degenerate eye/target")
+    }
+}}}}
 print("PASS \(checks) projection/camera-call and literal installed/grid volume-coverage checks")

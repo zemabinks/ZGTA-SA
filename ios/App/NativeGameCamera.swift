@@ -168,6 +168,9 @@ final class NativeGameCamera {
     private var nearPlane: Float = 2,farPlane: Float = 60000
     private var currentVerticalFov: Double = 45
     private var lastSource = SIMD3<Double>.zero
+    /// Intent for this followFoot call, before collision compresses the eye.
+    /// It is never a placement or a collision result, and is cleared per call.
+    private var footReverseReference:(eye:SIMD3<Double>,compressed:Bool)?
     private var vehicleEntryView:(seed:Frame,base:Frame?,elapsed:Double)?
     private var shakeGain: Double = 0,shakeSince: Double = 0
     private var footDistance: Double = 1.5
@@ -378,29 +381,44 @@ final class NativeGameCamera {
     /// follow, restored before the next update. Keep chase/aim and input yaw
     /// advancing normally; never feed the returned reverse heading into them.
     func followFoot(_ input: Foot,delta: Float,look: String? = nil) -> Frame? {
+        footReverseReference=nil
         guard let normal=processFoot(input,delta:delta) else{return nil}
         radarHeading = normal.heading
         guard look == "behind",!input.aiming else{return normal}
         let focus=Self.double(input.position)+SIMD3(0,0,1.4)
         var direction=focus-lastSource;direction.z=0
-        let distance=simd_length(direction)
-        guard distance>0.05 else{return normal}
-        direction /= distance
+        let separation=simd_length(direction),compressed=separation<=0.05 || footReverseReference?.compressed==true
+        var height=lastSource.z
+        let distance:Double
+        if compressed {
+            // A fully clipped ordinary eye cannot supply the reverse offset.
+            // Use this call's preferred eye, preserving current zoom, chase,
+            // stance and look input without placing an eye beyond the query.
+            guard let reference=footReverseReference?.eye else{return normal}
+            direction=focus-reference;direction.z=0;distance=simd_length(direction)
+            guard distance>0.05 else{return normal}
+            direction /= distance;height=reference.z
+        }else{direction /= separation;distance=separation}
         let hit=collision(focus,direction,distance)
         let contact=hit.flatMap{$0.isFinite && $0>=0 && $0<=distance ? $0:nil}
         // The archived solid-wall minimum is .6m. Missing streamed geometry
         // remains a boundary and may shorten that minimum, as in normal follow.
-        let reach=availableReach(focus,direction,max(0.6,(contact ?? distance)-0.3),padding:0.3)
-        var source=focus+direction*reach;source.z=lastSource.z
+        let preferred=max(0.6,(contact ?? distance)-0.3)
+        let reach=availableReach(focus,direction,preferred,padding:0.3)
+        var intended=focus+direction*preferred;intended.z=height
+        var source=focus+direction*reach
+        source.z=compressed ? focus.z+(height-focus.z)*reach/preferred:height
         source=clearCameraVolume(from:focus,to:source,verticalFov:normal.verticalFov)
-        let displaySource=Self.float(source),displayTarget=Self.float(focus)
-        // An unavailable boundary can reduce reach below the archived .6m
-        // minimum. At equal view/focus heights Float conversion may then make
-        // eye==target; retain the ordinary view rather than return a frame
-        // that needs the renderer's generic direction fallback.
+        let displaySource=Self.float(source)
+        let flatDelta=SIMD2(displaySource.x-Float(focus.x),displaySource.y-Float(focus.y))
+        // Keep reverse view ownership when the bounded eye has no horizontal
+        // offset, including Float rounding at streamed geometry boundaries.
+        let target=simd_length_squared(flatDelta)==0 || Self.hasCompressedEyeOffset(source,around:focus)
+            ? source+Self.normalized(focus-intended)*10:focus
+        let displayTarget=Self.float(target)
         guard Self.finite(displaySource),Self.finite(displayTarget),
               simd_length_squared(displayTarget-displaySource)>0 else{return normal}
-        let facing=Self.normalized(focus-source)
+        let facing=Self.normalized(target-source)
         // Do not call frame(): lastSource belongs to normal follow, just as the
         // original wrapper restores its saved camera after drawing this view.
         return Frame(source:displaySource,target:displayTarget,verticalFov:normal.verticalFov,
@@ -498,6 +516,9 @@ final class NativeGameCamera {
         let hit = collision(focus,back,reach+0.25)
         let actual = availableReach(focus,back,hit.map {max(0.4,$0-0.25)} ?? reach,padding:0.25)
         let source = clearCameraVolume(from:focus,to:focus+back*actual,verticalFov:Float(fov))
+        // Aim release can offset this focus from the reverse-view pivot.
+        // Detect compression against the actual query origin, not that pivot.
+        footReverseReference=(focus+back*reach,Self.horizontal(source-focus)<=0.05)
         return frame(source: source,target: source+forward*10,fov: fov,hidesPlayer: false,aimSource: footAimSource)
     }
 
@@ -566,8 +587,10 @@ final class NativeGameCamera {
         if vehicleView<=3,let geometry=vehicleTraceGeometry {
             let source=Self.float(clearCameraVolume(from:geometry.around,to:Self.double(actual.source),verticalFov:actual.verticalFov))
             if source != actual.source {
-                let direction=Self.normalized(Self.double(actual.target)-Self.double(source))
-                actual=Frame(source:source,target:actual.target,verticalFov:actual.verticalFov,
+                let target=Self.hasCompressedEyeOffset(Self.double(source),around:geometry.around)
+                    ? source+Self.float(Self.normalized(Self.double(actual.target)-Self.double(actual.source)))*10:actual.target
+                let direction=Self.normalized(Self.double(target)-Self.double(source))
+                actual=Frame(source:source,target:target,verticalFov:actual.verticalFov,
                     heading:Float(atan2(direction.x,direction.y)),pitch:Float(asin(Self.clamp(direction.z,-1,1))),
                     hidesPlayer:actual.hidesPlayer,aimSource:actual.aimSource,up:actual.up)
                 lastSource=Self.double(source)
@@ -815,7 +838,16 @@ final class NativeGameCamera {
         // Entry interpolation consumes this origin even without diagnostics.
         // Enabling an observer must never change the camera collision solve.
         vehicleTraceGeometry = .init(around:around,desired:desired,resolved:source,requestedDistance:requested,hit:contact)
-        return frame(source: source,target: target,fov: vertical ? fov:Self.verticalFov(fov))
+        let resolvedTarget=vehicleView<=3 && Self.hasCompressedEyeOffset(source,around:around)
+            ? source+Self.normalized(target-desired)*10:target
+        return frame(source: source,target: resolvedTarget,fov: vertical ? fov:Self.verticalFov(fov))
+    }
+    /// Below a few Float coordinate steps, subtracting rounded world points
+    /// can remove XY while retaining Z. Keep the intended view direction;
+    /// the eye itself remains at the collision result.
+    private static func hasCompressedEyeOffset(_ source:SIMD3<Double>,around:SIMD3<Double>)->Bool {
+        let p=Self.float(around),resolution=max(p.x.ulp,max(p.y.ulp,p.z.ulp))
+        return simd_distance(source,around)<=max(0.00001,Double(resolution)*4)
     }
     private static func finite(_ value: SIMD3<Float>) -> Bool { value.x.isFinite && value.y.isFinite && value.z.isFinite }
     private static func horizontal(_ value: SIMD3<Double>) -> Double { hypot(value.x,value.y) }

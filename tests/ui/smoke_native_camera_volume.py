@@ -28,6 +28,7 @@ def main():
         '    func residentCoveredDistance(', '    func coveredDistance('])
     source=frozen[harness].decode().replace('// ACTUAL_INSTALLED_COVERAGE',methods)
     text=frozen[renderer].decode()
+    source=source.replace('// ACTUAL_RENDERER_LOOK_AT',block(text,'    static func lookAt('))
     assert 'gameCamera.viewportAspect=aspect' in text
     binding=block(text,'        gameCamera.volumeTrace =')
     assert 'originalVehiclePolicy:self.vehicleFollowCameraActive && !self.isPassenger' in binding
