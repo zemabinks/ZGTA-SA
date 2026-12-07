@@ -22,7 +22,7 @@ enum NativeAtmosphere {
 final class NativeWeatherAudio {
     var active=false
     func thunder(durationTicks:Int,serial:Int){}
-    func step(milliseconds:Double,outdoors:Bool,altitude:Double,rain:Double,wind:Double,sand:Double,random:()->Double){}
+    func step(milliseconds:Double,outdoors:Bool,rainSheltered:Bool = false,altitude:Double,rain:Double,wind:Double,sand:Double,random:()->Double){}
 }
 
 @main enum OriginalWindGate {
@@ -59,6 +59,20 @@ final class NativeWeatherAudio {
         check(!weather.isLoaded && weather.originalWindDirection == .zero,"Missing table retained another world's wind")
         check(weather.useOriginalWind(wind:wind,gusts:gusts,directions:directions),"Complete compatible original table rejected")
         check(NativeWeatherParticles.sampleOriginalWind(milliseconds:.nan,strength:1,gusts:gusts,directions:directions) == .zero,"Invalid clock reached wind indices")
+        var stormTables=authored,stormWind=wind;stormWind[8]=0.8;stormTables["wind"]=stormWind
+        let openStorm=try NativeWeatherParticles(data:JSONSerialization.data(withJSONObject:stormTables))
+        let shelteredStorm=try NativeWeatherParticles(data:JSONSerialization.data(withJSONObject:stormTables))
+        func stormFrame(_ owner:NativeWeatherParticles,sheltered:Bool)->NativeWeatherParticles.Snapshot {
+            owner.update(delta:1/30,camera:SIMD3(0,0,10),forward:SIMD3(0,1,0),cameraRight:SIMD3(1,0,0),cameraUp:SIMD3(0,0,1),
+                weatherFrom:8,weatherTo:8,blend:0,skyTop:.zero,outdoors:true,rainSheltered:sheltered,textured:false,random:{0.99})!
+        }
+        var openFrame=stormFrame(openStorm,sheltered:false),shelteredFrame=stormFrame(shelteredStorm,sheltered:true)
+        for _ in 1..<120 {openFrame=stormFrame(openStorm,sheltered:false);shelteredFrame=stormFrame(shelteredStorm,sheltered:true)}
+        check(shelteredFrame.lines.isEmpty,"Rain streaks were spawned inside an original shelter")
+        check(shelteredFrame.streaks==openFrame.streaks && shelteredFrame.streaks>0,"Shelter reset global rain strength")
+        check(shelteredFrame.rain==openFrame.rain && shelteredFrame.windVector==openFrame.windVector,"Shelter changed global rain/wind or its clock")
+        let leaving=stormFrame(shelteredStorm,sheltered:false)
+        check(leaving.lines.count==32 && leaving.streaks>=shelteredFrame.streaks,"Leaving shelter did not resume the retained rain strength")
         if CommandLine.arguments.count>2 {
             let bytes=try Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[2]))
             let original=NativeOriginalWeatherTables.read(retailExecutable:bytes)!

@@ -978,6 +978,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 } else {
                     region.originalWeather=NativeISOGeographicSection.updatedWeather(for:region.originalWeather,in:store.root) ?? region.originalWeather
                 }
+                region.cullZones=NativeISOGeographicSection.updatedCullZones(for:region.cullZones,weather:region.originalWeather,in:store.root)
                 guard !operation.isCancelled else { throw NativeISOExtraction.Failure.cancelled }
                 typealias Installation = NativeISORegionInstallation
                 var interiors: [String: Installation.Region] = [:]

@@ -16,7 +16,11 @@ import tempfile
 
 ROOT=Path(__file__).resolve().parents[2]
 JS=r'''
-const fs=require('node:fs'),vm=require('node:vm'),source=fs.readFileSync(process.argv[2],'utf8'),meta=JSON.parse(fs.readFileSync(process.argv[3],'utf8'));
+const fs=require('node:fs'),vm=require('node:vm'),source=fs.readFileSync(process.argv[2],'utf8');
+const {archivedModules}=require(process.argv[5]+'/tests/vehicles/smoke_vehicle_dynamics.js'),tables=archivedModules()(93265);
+const meta={wind:tables.LO,gusts:tables.ZL,directions:tables.Li};
+if(meta.wind.length!==23||meta.gusts.length!==16||meta.directions.length!==16)throw Error('Archived weather table dimensions');
+fs.writeFileSync(process.argv[3],JSON.stringify(meta));
 class V{
  constructor(x=0,y=0,z=0){this.set(x,y,z)}set(x,y,z){Object.assign(this,{x,y,z});return this}copy(v){return this.set(v.x,v.y,v.z)}
  setScalar(n){return this.set(n,n,n)}toArray(){return [this.x,this.y,this.z]}
@@ -92,10 +96,9 @@ print("PASS: \(cases.count) archived JS weather frames / \(captures) visual capt
 def main():
     chunks=ROOT/'local-only/site/_next/static/chunks'
     source=next(p for p in chunks.glob('*.js') if 'function(e){let{scene:t,below:l,voice:n}=e' in p.read_text())
-    data=ROOT/'local-only/site/game/native/atmosphere.json'
     with tempfile.TemporaryDirectory(prefix='zgta-weather-particles-') as tmp:
-        work=Path(tmp);js=work/'reference.js';js.write_text(JS);reference=work/'reference.json'
-        subprocess.run(['node',str(js),str(source),str(data),str(reference)],check=True)
+        work=Path(tmp);js=work/'reference.js';js.write_text(JS);reference=work/'reference.json';data=work/'atmosphere.json'
+        subprocess.run(['node',str(js),str(source),str(data),str(reference),str(ROOT)],check=True)
         swift=work/'verify.swift';swift.write_text(''.join((ROOT/f'ios/App/{n}.swift').read_text() for n in ['ServerAddress','NativeWorldEnvironment','NativeAtmosphere','NativeWeatherAudio','NativeWeatherParticles'])+SWIFT)
         subprocess.run(['swift','-module-cache-path',str(ROOT / 'local-only/swift-modules'),str(swift),str(data),str(reference)],check=True)
 

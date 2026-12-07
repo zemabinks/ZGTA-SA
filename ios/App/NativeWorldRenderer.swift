@@ -10018,6 +10018,16 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let sampledWeatherFrom = weather.from,sampledWeatherTo = weather.to,blend = weather.blend
         roadWetness = ([8,16].contains(sampledWeatherFrom) ? 1-blend : 0)+([8,16].contains(sampledWeatherTo) ? blend : 0)
         let indoors = isInterior
+        // FindPlayerCoors uses the model origin of the occupied vehicle, or
+        // the pedestrian root (one metre above the native motor's feet).
+        let weatherPlayerRoot: SIMD3<Float>
+        if (driving || isPassenger), let vehicle = nativeVehicleTransform {
+            weatherPlayerRoot = SIMD3(vehicle.columns.3.x, vehicle.columns.3.y, vehicle.columns.3.z)
+        } else { weatherPlayerRoot = camera + SIMD3(0, 0, 1) }
+        let noRain: Bool
+        if let zones = installedSection?.cullZones {
+            noRain = NativeWorldPlacement.CullZone.suppressesRain(zones, camera: eye, player: weatherPlayerRoot)
+        } else { noRain = false }
         atmosphereAir = indoors ? 0 : eye.z < 900 ? min(1,atmosphereAir+delta) : max(0,atmosphereAir-delta)
         conditions = environment?.sample(weatherFrom: sampledWeatherFrom, to: sampledWeatherTo, blend: blend,
                                          hour: hour, altitude: eye.z, interiorSky: installedSection?.interiorSky)
@@ -10042,11 +10052,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 camera: eye,cameraFar: planes.far,cameraRight: right,cameraUp: up,conditions: conditions,air: atmosphereAir,interiorColor: indoors ? 0 : nil)
             let weatherFrame = weatherParticles.update(delta: delta,camera: eye,forward: forward,cameraRight: right,cameraUp: up,
                 weatherFrom: sampledWeatherFrom,weatherTo: sampledWeatherTo,blend: blend,skyTop: SIMD3(conditions.skyTop.x,conditions.skyTop.y,conditions.skyTop.z),
-                outdoors: !indoors,textured: effectAtlas != nil,ground: { [weak self] x,y,z,drop in
+                outdoors: !indoors,rainSheltered: noRain,textured: effectAtlas != nil,ground: { [weak self] x,y,z,drop in
                     guard let self else { return nil }
                     return self.collisionFor(SIMD3(x,y,self.camera.z))?.height(x: x,y: y,near: z,maxDrop: drop)
                 })
-            weatherSnapshot = indoors ? nil : weatherFrame
+            weatherSnapshot = indoors || noRain ? nil : weatherFrame
             waterWaves.set(timeMilliseconds: atmosphereMilliseconds,roughness: waterWaves.weatherRoughness(from: sampledWeatherFrom,to: sampledWeatherTo,blend: blend))
             waterWaves.look(x: eye.x,y: eye.y)
             view.clearColor = MTLClearColor(red: Double(conditions.skyBottom.x),green: Double(conditions.skyBottom.y),blue: Double(conditions.skyBottom.z),alpha: 1)

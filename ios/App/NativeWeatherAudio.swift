@@ -46,7 +46,7 @@ final class NativeWeatherAudio {
         }
         onEvents?(events)
     }
-    func step(milliseconds: Double,outdoors: Bool,altitude: Double,rain: Double,wind: Double,sand: Double,
+    func step(milliseconds: Double,outdoors: Bool,rainSheltered: Bool = false,altitude: Double,rain: Double,wind: Double,sand: Double,
               random: () -> Double = { Double.random(in:0..<1) }) {
         var events: [Event] = []
         func hold(_ id: String,_ sample: String,_ db: Double,_ pan: Double,_ rate: Double = 1) {
@@ -57,7 +57,7 @@ final class NativeWeatherAudio {
             warmed = true
             events.append(Event(kind:"ready",samples:["105_1","105_0","59_29","59_30","52_4","52_1"]+(2...11).map { "105_\($0)" }))
         }
-        let target = rain > 0.2 && outdoors ? -12+20*log10((rain-0.2)/0.8) : -100
+        let target = rain > 0.2 && outdoors && !rainSheltered ? -12+20*log10((rain-0.2)/0.8) : -100
         if target > -100 { rainDb = max(rainDb,-50) }
         rainDb = approach(rainDb,target,0.5)
         if target == -100 && rainDb <= -50 {
