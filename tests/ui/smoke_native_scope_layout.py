@@ -7,6 +7,15 @@ Portable geometry coverage only. UIKit clipping/pixels require the actual App.
 from pathlib import Path
 import argparse,hashlib,json,os,re,subprocess,time
 ROOT=Path(__file__).resolve().parents[2]
+def lower_priority():
+ # nice(1) adds to an inherited value; hosted runners may already be nice.
+ # Keep an already lower priority instead of trying to raise it back to15.
+ before=os.getpriority(os.PRIO_PROCESS,0)
+ target=max(15,before)
+ os.setpriority(os.PRIO_PROCESS,0,target)
+ observed=os.getpriority(os.PRIO_PROCESS,0)
+ assert observed>=15 and observed>=before
+ return {'before':before,'requested':target,'observed':observed}
 def body(source,marker):
  start=source.index('{',source.index(marker));depth=1;end=start+1
  while depth:
@@ -32,7 +41,7 @@ def main():
  frozen={str(path.resolve()):hashlib.sha256(path.read_bytes()).hexdigest()for path in [args.source,args.controller_source,Path(__file__),ROOT/'tests/ui/smoke_native_scope_layout.swift']}
  report={'status':'PREPARED_NOT_COMPILED','source':str(args.source.resolve()),'sourceSHA256':frozen,'drawOnly':args.draw_only,'scope':'Actual source branches plus geometry spies, not UIKit/optical/retail acceptance'}
  if not args.prepare_only:
-  assert os.getpriority(os.PRIO_PROCESS,0)==15
+  report['processPriority']=lower_priority()
   started=time.time();command=['xcrun','swiftc','-j','1','-whole-module-optimization','-num-threads','1','-Onone','-module-cache-path',str(out/'modules'),str(program),'-o',str(out/'scope-tests')]
   with(out/'build.log').open('x')as log:r=subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,timeout=180)
   report['compilerExitCode']=r.returncode

@@ -1,5 +1,33 @@
 ## Standalone acceptance and retail comparison
 
+### Separate aim and scope sensitivity: scoped iPhone acceptance
+
+Build 606 adds persistent aim and scope multipliers in Options. Both default to
+1×, retaining the existing camera response and its FOV-dependent turning factor.
+The active camera selects the gain for touch drag, aiming-pad/controller input
+and mouse movement. Ordinary look and vehicle controls retain their existing
+gain; zoom range, physics and multiplayer authority are unchanged.
+
+Settings, partial-document migration, bounds, live/reset owners and actual camera
+input at 15–144 Hz pass 1,415 checks. The extracted mouse owner and iPhone SDK
+typecheck pass; the 95 zoom and 21 camera-role checks also pass. The settings
+carrier now includes its real boarding-camera dependency, and CI runs this
+settings gate explicitly.
+
+Optimized SDK606 and its preserving update pass on iPhone 12 Pro with 562 recorded
+resource/save entries and four preference domains retained. Through normal
+Options UI, scope gain 0.55× produces 0.55023 of the default horizontal and vertical
+turn for matched aiming-pad gestures in the original world on owned open.mp 0.3.7;
+player feet remain unchanged. The value survives app closure/reopening and is
+shown again in Options. Changing ordinary aim to 0.75× separately preserves scope
+0.55× and camera 1×. Exact prior save/preferences/ISO filename are restored, with
+four preference files checked again after the regular app reopens; server and
+relay close with their prior configuration restored.
+
+This verifies the preference and scoped touch integration. Physical-controller
+and mouse hardware, ordinary-gun handset response, sustained performance and
+direct retail camera fidelity remain separate acceptance requirements.
+
 ### Sniper zoom inputs and HUD: scoped iPhone acceptance
 
 Candidate 604 connects the existing zoomable sight to PC X/Page Up and

@@ -9,6 +9,8 @@ final class NativeAppSettings {
         var renderScale: Double = 1
         var frameRate: Int = 60
         var cameraSensitivity: Double = 1
+        var aimSensitivity: Double = 1
+        var scopedSensitivity: Double = 1
         var invertY = false
         var controllerPreset = 0 // 0 Modern, 1 Classic; unknown values recover to Modern.
         var touchControlsAlwaysVisible = false
@@ -42,6 +44,8 @@ final class NativeAppSettings {
             value.renderScale = bounded(renderScale, 0.5...1, fallback: 1)
             value.frameRate = min(120, max(30, frameRate))
             value.cameraSensitivity = bounded(cameraSensitivity, 0.25...3, fallback: 1)
+            value.aimSensitivity = bounded(aimSensitivity, 0.25...3, fallback: 1)
+            value.scopedSensitivity = bounded(scopedSensitivity, 0.25...3, fallback: 1)
             value.controllerPreset = controllerPreset == 1 ? 1:0
             value.controllerDeadzone = bounded(controllerDeadzone, 0...0.4, fallback: 0.05)
             value.footView = min(3, max(1, footView))
@@ -75,6 +79,7 @@ final class NativeAppSettings {
         init() {}
         private enum CodingKeys: String, CodingKey, CaseIterable {
             case renderScale, frameRate, cameraSensitivity, invertY, footView, vehicleView
+            case aimSensitivity, scopedSensitivity
             case controllerPreset, touchControlsAlwaysVisible, controllerDeadzone
             case radarVisible, radarCircular, radarSpan, radarWorldMarkers, regionalWeather, reduceMenuMotion
             case masterVolume, effectsVolume, radioVolume
@@ -87,6 +92,8 @@ final class NativeAppSettings {
             renderScale = (try? values.decode(Double.self, forKey: .renderScale)) ?? renderScale
             frameRate = (try? values.decode(Int.self, forKey: .frameRate)) ?? frameRate
             cameraSensitivity = (try? values.decode(Double.self, forKey: .cameraSensitivity)) ?? cameraSensitivity
+            aimSensitivity = (try? values.decode(Double.self, forKey: .aimSensitivity)) ?? aimSensitivity
+            scopedSensitivity = (try? values.decode(Double.self, forKey: .scopedSensitivity)) ?? scopedSensitivity
             invertY = (try? values.decode(Bool.self, forKey: .invertY)) ?? invertY
             controllerPreset = (try? values.decode(Int.self, forKey: .controllerPreset)) ?? controllerPreset
             touchControlsAlwaysVisible = (try? values.decode(Bool.self, forKey: .touchControlsAlwaysVisible)) ?? touchControlsAlwaysVisible

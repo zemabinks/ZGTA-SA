@@ -203,6 +203,14 @@ final class NativeGameCamera {
     var isLoaded: Bool { table != nil }
     var hasFootProfile: Bool { isLoaded || usesInstalledWorldProfile }
     var footTurning: Float { Float(sight.flatMap { sightFov[$0] }.map { $0/80 } ?? ((70+(targetFov-70)*aimShare)/70)) }
+    private var aimSensitivity: Float = 1, scopedSensitivity: Float = 1
+    // The active camera owns this context. A held target key during swimming,
+    // vehicle use or another incompatible task cannot select an aiming gain.
+    var footLookSensitivity: Float { sight != nil ? scopedSensitivity : footAim ? aimSensitivity : 1 }
+    func setLookSensitivity(aim: Float, scoped: Float) {
+        func bounded(_ value: Float) -> Float { value.isFinite ? min(3, max(0.25, value)) : 1 }
+        aimSensitivity = bounded(aim); scopedSensitivity = bounded(scoped)
+    }
     var vehicleViewName: String { ["near","middle","far","eye","bumper","cinematic"][vehicleView-1] }
     init(persistViews: Bool = true) {
         self.persistViews = persistViews
@@ -355,7 +363,7 @@ final class NativeGameCamera {
     }
     func dragFootLook(viewportHeights: SIMD2<Float>, sensitivity: Float, inverted: Bool) {
         guard viewportHeights.x.isFinite, viewportHeights.y.isFinite, sensitivity.isFinite, sensitivity >= 0 else { return }
-        let gain = sensitivity * footTurning
+        let gain = sensitivity * footTurning * footLookSensitivity
         // A 6%-width right drag rotated the reference compass about 41° on iPhone 12 Pro.
         heading += viewportHeights.x * 5.5 * gain
         let tilt = viewportHeights.y * (2 * .pi) * gain
@@ -363,12 +371,12 @@ final class NativeGameCamera {
     }
     func lookTouch(x: Float,y: Float,driving: Bool = false,sensitivity: Float = 1,aimSensitivity: Float = 1,inverted: Bool = false) {
         guard sensitivity.isFinite, aimSensitivity.isFinite, sensitivity >= 0, aimSensitivity >= 0 else { return }
-        let scale = sensitivity*(driving ? 1.5 : 2.3)*(driving ? 1 : footTurning*(footAim || sight != nil ? aimSensitivity : 1))
+        let scale = sensitivity*(driving ? 1.5 : 2.3)*(driving ? 1 : footTurning*footLookSensitivity*(footAim || sight != nil ? aimSensitivity : 1))
         lookPixels(x: x*scale,y: y*scale*(inverted ? -1 : 1),driving: driving)
     }
     func lookAnalog(x: Float,y: Float,delta: Float,driving: Bool = false,sensitivity: Float = 1,inverted: Bool = false) {
         guard x.isFinite, y.isFinite, delta.isFinite, delta > 0, sensitivity.isFinite, sensitivity >= 0 else { return }
-        let scale = 3.2*sensitivity*(0.3+0.7*hypot(x,y))*(driving ? 1 : footTurning*(footAim || sight != nil ? 0.5 : 1))*delta/0.0022
+        let scale = 3.2*sensitivity*(0.3+0.7*hypot(x,y))*(driving ? 1 : footTurning*footLookSensitivity*(footAim || sight != nil ? 0.5 : 1))*delta/0.0022
         lookPixels(x: x*scale,y: y*scale*0.6*(inverted ? -1 : 1),driving: driving)
     }
     func supportsSightZoom(weapon:Int)->Bool {
