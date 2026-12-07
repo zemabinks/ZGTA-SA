@@ -8,7 +8,9 @@ let rootFrame=(0..<Int(u32(8))).first{Int32(bitPattern:u32(144+$0*72+4))==0}!
 guard let gpu=MTLCreateSystemDefaultDevice() else{fatalError("Metal GPU access is unavailable in this execution environment")}
 guard let actor=NativeSkeletalActor(data:rig,vertexCount:Int(CommandLine.arguments[4])!,device:gpu) else{fatalError("Original rig rejected")}
 let owner=ExitBlendOwner();owner.skeletalActors["ped"]=actor;owner.skeletalLibrary=clips
+let civilians=CivilianBlendOwner()
 var checks=0,distinctExitPoses=0
+var distinctCivilianCuts=0
 var largestWorldHandoff:Float=0
 func check(_ value:Bool,_ message:String) {precondition(value,message);checks+=1}
 func difference(_ a:NativeSkeletalActor.Pose,_ b:NativeSkeletalActor.Pose)->Float {
@@ -73,6 +75,20 @@ for model in ["400","411","420","403"] {
                 FileHandle.standardError.write(Data(message.utf8))
             }
             check(worldError<0.005,"Exit-to-foot world placement jumped: \(model)/\(seat)/\(rate), \(worldError)m")
+            // Fleeing AI can select a new route heading at adoption. Keep the
+            // checked physical state, while the visible original exit reaches
+            // that heading through its full root and limb blend.
+            let walker=NativeInstalledCivilianPopulation.Walker(feet:SIMD3<Double>(feet.position),heading:Double(facing)+1.3)
+            civilians.beginInstalledCivilianExitBlend(walker:walker,actor:actor,pose:endpoint,model:car,library:clips,at:10)
+            var walkerWorld=simd_float4x4(simd_quatf(angle:-Float(walker.heading),axis:SIMD3(0,0,1)))
+            walkerWorld.columns.3=SIMD4(feet.position,1)
+            let civilianFirst=civilians.installedCivilianExitPose(walker:walker,actor:actor,blends:idle.blends,library:clips,at:10)
+            let civilianError=zip(before,actor.positions(pose:civilianFirst)).map{simd_distance(car*SIMD4($0,1),walkerWorld*SIMD4($1,1))}.max()!
+            check(civilianError<0.005,"Adopted driver snapped into on-foot heading: \(model)/\(seat)/\(rate), \(civilianError)m")
+            let cutError=zip(before,actor.positions(pose:cut)).map{simd_distance(car*SIMD4($0,1),walkerWorld*SIMD4($1,1))}.max()!
+            if cutError>0.1 {distinctCivilianCuts+=1}
+            check(difference(civilians.installedCivilianExitPose(walker:walker,actor:actor,blends:idle.blends,library:clips,at:10.25),cut)<0.00001,"Adopted driver retained expired vehicle pose")
+            check(civilians.installedCivilianExitBlends.isEmpty,"Civilian handoff retained expired owner")
             if difference(first,cut)>0.01 {distinctExitPoses+=1}
             var remaining=jointDifference(first,cut)
             let idleRoot=actor.transform(bone:0,in:cut)!
@@ -96,6 +112,24 @@ for model in ["400","411","420","403"] {
     }
 }
 check(distinctExitPoses>0,"Original exit fixtures did not distinguish a hard cut from a handoff")
+check(distinctCivilianCuts==32,"Actual original fixtures did not witness civilian hard cuts")
+for reason in 0..<7 {
+    var walker=NativeInstalledCivilianPopulation.Walker(feet:SIMD3(10,20,3),heading:0.7)
+    let pose=actor.riderPose(frame:.init(base:"ped/car_getoutl_lhs",time:0.6),library:clips,figurePosition:.zero)
+    civilians.beginInstalledCivilianExitBlend(walker:walker,actor:actor,pose:pose,model:matrix_identity_float4x4,library:clips,at:10)
+    var target=actor,time=10.01
+    switch reason {
+    case 0:walker.health=0
+    case 1:walker.reaction=1
+    case 2:time=9.9
+    case 3:time = .nan
+    case 4:walker.feet.x+=5
+    case 5:target=NativeSkeletalActor(data:rig,vertexCount:Int(CommandLine.arguments[4])!,device:gpu)!
+    default:time=10.25
+    }
+    _=civilians.installedCivilianExitPose(walker:walker,actor:target,blends:idle.blends,library:clips,at:time)
+    check(civilians.installedCivilianExitBlends.isEmpty,"Invalid civilian handoff survived case \(reason)")
+}
 owner.footAnimator=NativeFootAnimation(library:clips,random:{0.5})
 owner.primeFootExitAnimation()
 check(owner.prepared==1 && owner.footAnimationFrame != nil,"Seat release left an empty frame before the next physics step")
@@ -121,4 +155,4 @@ for reason in 0..<9 {
     _=owner.localFootPose(actor:target,library:clips,frame:idle,at:time)
     check(owner.ownFootExitBlend==nil,"Invalid handoff survived case \(reason)")
 }
-print("PASS actual local vehicle-exit handoff: \(checks) assertions, \(distinctExitPoses) original exit endpoints distinguish the old hard cut; largest world handoff \(largestWorldHandoff)m; 15/30/60/120 Hz, lifecycle and shared-pose integration. No retail/device parity claim.")
+print("PASS actual local vehicle-exit handoff: \(checks) assertions, \(distinctExitPoses) player and \(distinctCivilianCuts) traffic endpoints distinguish old hard cuts; largest player world handoff \(largestWorldHandoff)m; 15/30/60/120 Hz, lifecycle and shared-pose integration. No retail/device parity claim.")

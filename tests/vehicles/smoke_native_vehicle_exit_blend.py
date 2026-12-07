@@ -45,6 +45,12 @@ def main():
     finish = block(renderer, '    private func installedExitFeet(')
     assert 'ownRiderPrevious=pose' in finish
     assert 'actor.footHeading(fromRider:placement.heading,library:' in block(renderer, '    private func localRiderFeet(')
+    traffic = block(renderer, '    private func advanceInstalledTrafficDrivers(')
+    assert 'actor.footHeading(fromRider:$0.heading,library:library)' in traffic
+    assert traffic.index('guard let pedestrianID') < traffic.index('beginInstalledCivilianExitBlend(') < traffic.index('installedTrafficDrivers[id] = nil',traffic.index('guard let pedestrianID'))
+    assert 'installedCivilianExitPose(walker:' in block(renderer, '    private func installedCivilianPose(')
+    for reset in ('    private func resetInstalledPedestrianStreaming(', '    func enableInstalledCivilianPopulation('):
+        assert 'installedCivilianExitBlends.removeAll()' in block(renderer,reset)
     declaration = next(line for line in renderer.splitlines() if 'private var ownFootExitBlend:' in line)
     carrier = '''
 final class ExitBlendOwner {
@@ -59,6 +65,15 @@ final class ExitBlendOwner {
     func prepareFootAnimation(){prepared+=1}
     var riderMonotonicNow:()->Double { {self.now} }
 '''+declaration.replace('private ', '')+'\n'+block(renderer, '    private func beginFootExitBlend(')+'\n'+block(renderer, '    private func primeFootExitAnimation(')+'\n'+block(renderer, '    private func localFootPose(')+'\n}\n'
+    civilian_declaration=renderer[renderer.index('    private var installedCivilianExitBlends:'):renderer.index('=[:]',renderer.index('    private var installedCivilianExitBlends:'))+5]
+    carrier+='''
+enum NativeInstalledCivilianPopulation {
+    struct Walker {
+        var id:UInt64=1,feet:SIMD3<Double>,heading:Double,health:Double=100,reaction:Int?=nil
+    }
+}
+final class CivilianBlendOwner {
+'''+civilian_declaration.replace('private ','')+'\n'+block(renderer,'    private func beginInstalledCivilianExitBlend(')+'\n'+block(renderer,'    private func installedCivilianExitPose(')+'\n}\n'
     names = ['NativeSkeletalActor', 'NativeActorAnimation', 'NativeGunAnimation', 'NativeSwimAnimation',
              'NativeFlightAnimation', 'NativeFootAnimation', 'NativeRiderAnimation', 'NativeBoardingAnimation', 'NativeRiderPlayback']
     with tempfile.TemporaryDirectory(prefix='vehicle-exit-blend-') as temporary:

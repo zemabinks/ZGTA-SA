@@ -1,16 +1,23 @@
 ## Standalone acceptance and retail comparison
 
-### Vehicle exit handoff: original-data gates passed; rendered acceptance pending
+### Vehicle entry camera and exit handoff: partial, further device checks active
 
-The local handoff now converts raw rider ROOT direction into the native outer
-foot heading and rebases the complete visual root before blending. Physical
-feet remain collision-checked and unchanged. Completed server exits retain their
-pose across seat release; forced removals retain their immediate recovery path.
-The first real foot frame is ready before the next movement step. Original-data
-checks pass 2,572 assertions across four vehicle families, both front seats,
-15/30/60/120 Hz and pitched/rolled models (maximum world-vertex difference
-0.000442 m). Real-physics exit checks pass 452 assertions. The optimized iPhone SDK 565 passes. Normal iPhone car-sequence capture, direct retail timing, NPC handoffs and broader door/terrain
-coverage remain open. No 1:1 animation claim is made.
+Player and traffic exit handoffs convert the raw rider ROOT direction into the
+native foot heading and retain the complete visual root at checked physical feet.
+Original-data tests pass 2,676 assertions across four vehicle families, both front
+seats and 15/30/60/120 Hz. The largest initial player world-vertex difference is
+0.000442 m. Physics/seat-release checks pass 452 assertions. iPhone 565 video shows
+the original Infernus entry, door movement and driver-side exit; a later capture
+connection failure was recovered with exact test-state restoration.
+
+The owner's actual iPhone Definitive Edition entry/drive/exit recording is now a
+visual reference. The native camera keeps boarding and seated tracking separate,
+then fades the initial view difference with live input preserved and collision
+rechecked. The .8-second pullback is capture-guided, not verified PC timing.
+Entry-camera checks pass 320 assertions, and actual mouse/touch routing passes.
+SDK 566 and its rendered acceptance remain in progress. Broader approach/door,
+NPC rendered, terrain, multiplayer and precise retail timing comparisons remain
+open. These passes do not establish complete gameplay or 1:1 animation fidelity.
 
 ### Controller profiles and touch ownership: partial, host and SDK tested
 

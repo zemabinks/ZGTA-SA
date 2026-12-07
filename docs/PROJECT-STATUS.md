@@ -1,21 +1,28 @@
-## 7 December 2026 — vehicle exit coordinates, verification in progress
+## 7 December 2026 — vehicle entry camera and exit pose verification
 
-Completed local and server-directed exits now retain the actual rider pose,
-prime the first foot frame without replaying get-out, and transfer the full
-visual root into the checked foot model. The conversion removes the original
-idle ROOT heading once; the old handoff could apply that turn twice.
+Completed player exits retain the original rider pose and full visual root at
+collision-checked feet. Traffic drivers now use the same heading conversion and
+retain their visible pose when the pedestrian AI takes over. The original-data
+gate passes 2,676 checks across four vehicle families, both front seats and
+15/30/60/120 Hz; the physics/seat-release gate passes 452 checks. Normal iPhone
+565 footage shows original Infernus door movement, seated driving and a driver-side
+return on foot. A later automation connection drop required fresh-connection
+recovery; exact isolated save, four preference files and ISO filename were restored.
 
-The strict original-data gate passes 2,572 assertions across both front seats
-of four vehicle families at 15/30/60/120 Hz, with pitch, roll and game-world
-coordinates. Maximum initial world-vertex difference is 0.000442 m; physical feet
-stay fixed. The real-physics exit gate passes 452 checks, including completed
-server releases and forced removals. The optimized iPhone SDK 565 passes; rendered phone acceptance is pending. These measurements do not establish retail animation timing or complete
-entry/exit parity. Remaining audits include approach, all door families, NPC
-handoffs, unusual terrain and multiplayer presentation.
+The owner's 72-second iPhone Definitive Edition recording now provides an actual
+entry, drive, exit and camera reference. The native camera had switched to car
+follow at entry start. It now follows the boarding character until seated, then
+fades the initial view difference while applying current movement and look input.
+The .8-second pullback is capture-guided tuning, not verified PC timing. Tests pass
+320 entry-camera checks for zero-time continuity, cadence, input and collision,
+plus the existing mouse/touch routing checks. The iPhone SDK 566 and rendered
+acceptance are in progress. Exit timing, all door families, terrain and wider
+multiplayer presentation remain open. No 1:1 claim is made.
 
-The installed Definitive Edition comparison copy reached its original world
-after normal menu input. Its existing save/configuration bytes were restored
-after a capture-channel disconnect. No completed retail car sequence is claimed.
+PR #53 remains a development checkpoint. Its first CI run passed the host job;
+the native job exposed missing pose-boundary hooks in the connection-owner test
+carrier. That carrier is updated and passes 195 lifecycle checks locally; both
+complete jobs must pass on the final source before integration.
 
 ## 6 December 2026 — native controller checkpoints 562–563
 
