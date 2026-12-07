@@ -812,3 +812,25 @@ extension NativeSkeletalActor {
         return(SIMD3(world.columns.3.x,world.columns.3.y,plane.z),atan2(direction.x,direction.y))
     }
 }
+
+/// Rebase an actual on-foot pose into the vehicle model before its first
+/// original entry phase. Only the visual root changes coordinate basis; the
+/// caller retains the captured limbs and the original transition clock.
+extension NativeSkeletalActor {
+    func riderEntryCapture(fromFoot pose:Pose,footModel:simd_float4x4,carModel:simd_float4x4,
+                           library:NativeSkeletalAnimationLibrary)->Pose? {
+        guard let index=byBone[0],let basis=sourceFrame(in:pose),
+              pose.localTurns.count==frames.count,pose.localPlaces.count==frames.count else{return nil}
+        let parent=frames[index].parent
+        let prefix=parent>=0 ? basis.inverse*pose.nativeGlobals[parent]:matrix_identity_float4x4
+        let mapping=carModel.inverse*footModel
+        let root=prefix.inverse*mapping*pose.nativeGlobals[index]
+        guard (0..<4).allSatisfy({c in (0..<4).allSatisfy{root[c][$0].isFinite}}) else{return nil}
+        var turns=pose.localTurns,places=pose.localPlaces
+        turns[index]=simd_quatf(root);places[index]=SIMD3(root.columns.3.x,root.columns.3.y,root.columns.3.z)
+        let seed=Pose(palette:pose.palette,hand:pose.hand,pelvis:pose.pelvis,
+            localTurns:turns,localPlaces:places,nativeGlobals:pose.nativeGlobals,
+            rootTurn:simd_quatf(angle:0,axis:SIMD3(0,0,1)),rootHeight:0)
+        return riderPose(frame:.init(base:nil),library:library,figurePosition:.zero,previous:seed,transition:0)
+    }
+}

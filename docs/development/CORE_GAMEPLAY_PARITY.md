@@ -29,8 +29,23 @@ save/preferences/ISO filename were restored; no fresh ISO import was required.
 The owner's actual iPhone Definitive Edition recording is the visual reference.
 The .8-second pullback is capture-guided; exact PC navigation/camera timing,
 broader vehicles/terrain/NPC/multiplayer acceptance and entry-pose turning remain
-open. A private original-resource entry-capture prototype passes 96 coordinate
-cases but is not integrated. No complete gameplay or 1:1 parity is claimed.
+open. Build 571 captures the actual shared on-foot pose before entry clears its
+tasks, then rebases that pose into the car for the first original blend. The
+original-resource renderer gate passes 96 cases (maximum initial world-vertex
+difference 0.000346 m), 12 lifetime rejections and a held-phase suspension case.
+SDK and actual iPhone entry/exit pass with reviewed footage; all recorded
+resources/preferences and exact isolated state were preserved. Remote handoffs
+and broader vehicle coverage remain open. No complete gameplay or 1:1 parity
+is claimed.
+
+Network ambient driver ejections and fallen-rider arrivals retain their frozen
+vehicle model and convert the heading once before normal foot rendering. Their
+full visual root is rebased once at adoption, preserving motor movement after
+that point. The expanded original-resource gate passes 4,209 checks, including
+64 car and 28 actual original astride-fall handoffs at 15/30/60/120 Hz; maximum
+initial world-vertex difference is 0.000442 m. Replaced rigs, invalid/expired
+clocks and discontinuities reject stale captures. This is a poser/ownership
+result; final SDK and actual rendered network-NPC acceptance remain separate.
 
 ### Controller profiles and touch ownership: partial, host and SDK tested
 

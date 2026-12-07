@@ -9,6 +9,9 @@ guard let gpu=MTLCreateSystemDefaultDevice() else{fatalError("Metal GPU access i
 guard let actor=NativeSkeletalActor(data:rig,vertexCount:Int(CommandLine.arguments[4])!,device:gpu) else{fatalError("Original rig rejected")}
 let owner=ExitBlendOwner();owner.skeletalActors["ped"]=actor;owner.skeletalLibrary=clips
 let civilians=CivilianBlendOwner()
+let ambient=AmbientBlendOwner()
+var ambientHandoffs=0,ambientHardCuts=0
+var largestAmbientError:Float=0
 var checks=0,distinctExitPoses=0
 var distinctCivilianCuts=0
 var cabinBeforeControls=0
@@ -112,6 +115,45 @@ for model in ["400","411","420","403"] {
             if cutError>0.1 {distinctCivilianCuts+=1}
             check(difference(civilians.installedCivilianExitPose(walker:walker,actor:actor,blends:idle.blends,library:clips,at:10.25),cut)<0.00001,"Adopted driver retained expired vehicle pose")
             check(civilians.installedCivilianExitBlends.isEmpty,"Civilian handoff retained expired owner")
+            for offset in [Float(0),Float(1.3)] {
+                let ambientHeading=facing+offset
+                var ambientWorld=simd_float4x4(simd_quatf(angle:-ambientHeading,axis:SIMD3(0,0,1)))
+                ambientWorld.columns.3=SIMD4(feet.position,1)
+                let accepted=ambient.ambientRiderFootBlend(actor:actor,pose:endpoint,model:car,
+                    feet:SIMD3<Double>(feet.position),heading:Double(ambientHeading),library:clips,at:10)
+                check(accepted != nil,"Network rider did not retain its original root")
+                let firstAmbient=ambient.ambientRiderFootPose(actor:actor,library:clips,frame:idle,
+                    feet:SIMD3<Double>(feet.position),blend:accepted,at:10)
+                let error=zip(before,actor.positions(pose:firstAmbient)).map{
+                    simd_distance(car*SIMD4($0,1),ambientWorld*SIMD4($1,1))}.max()!
+                largestAmbientError=max(largestAmbientError,error)
+                check(error<0.005,"Network rider-to-foot world pose snapped: \(model)/\(seat)/\(rate)/\(offset), \(error)m")
+                // Repeated posing is observational. Feet subsequently move
+                // under their existing motor; the captured root is fixed in
+                // the adopted foot basis, not re-anchored to the old car.
+                let again=ambient.ambientRiderFootPose(actor:actor,library:clips,frame:idle,
+                    feet:SIMD3<Double>(feet.position),blend:accepted,at:10)
+                check(difference(firstAmbient,again)<0.00001,"Ambient pose query advanced the transition")
+                let movedFeet=SIMD3<Double>(feet.position)+SIMD3(0.1,0,0)
+                let inPlace=ambient.ambientRiderFootPose(actor:actor,library:clips,frame:idle,
+                    feet:SIMD3<Double>(feet.position),blend:accepted,at:10.125)
+                let moving=ambient.ambientRiderFootPose(actor:actor,library:clips,frame:idle,
+                    feet:movedFeet,blend:accepted,at:10.125)
+                check(difference(inPlace,moving)<0.00001,"Visual blend re-anchored against moving physical feet")
+                let raw=actor.originalPose(blends:idle.blends,library:clips,previous:endpoint,transition:0)
+                let oldError=zip(before,actor.positions(pose:raw)).map{
+                    simd_distance(car*SIMD4($0,1),ambientWorld*SIMD4($1,1))}.max()!
+                if oldError>0.1 {ambientHardCuts+=1}
+                for invalid in [9.9,10.25,Double.nan] {
+                    let rejected=ambient.ambientRiderFootPose(actor:actor,library:clips,frame:idle,
+                        feet:SIMD3<Double>(feet.position),blend:accepted,at:invalid)
+                    check(difference(rejected,cut)<0.00001,"Ambient invalid/expired clock retained rider pose")
+                }
+                let teleported=ambient.ambientRiderFootPose(actor:actor,library:clips,frame:idle,
+                    feet:SIMD3<Double>(feet.position)+SIMD3(5,0,0),blend:accepted,at:10.01)
+                check(difference(teleported,cut)<0.00001,"Ambient teleport retained old rider pose")
+                ambientHandoffs+=1
+            }
             if difference(first,cut)>0.01 {distinctExitPoses+=1}
             var remaining=jointDifference(first,cut)
             let idleRoot=actor.transform(bone:0,in:cut)!
@@ -180,3 +222,69 @@ for reason in 0..<9 {
     check(owner.ownFootExitBlend==nil,"Invalid handoff survived case \(reason)")
 }
 print("PASS actual local vehicle-exit handoff: \(checks) assertions, \(distinctExitPoses) player and \(distinctCivilianCuts) traffic endpoints distinguish old hard cuts; largest player world handoff \(largestWorldHandoff)m; 15/30/60/120 Hz, lifecycle and shared-pose integration. No retail/device parity claim.")
+
+check(ambientHandoffs==64 && ambientHardCuts>0,"Original fixtures did not witness a network ROOT interpretation failure")
+let compatibilityPose=actor.riderPose(frame:.init(base:"ped/car_getoutl_lhs",time:0.6),library:clips,figurePosition:.zero)
+let compatibility=ambient.ambientRiderFootBlend(actor:actor,pose:compatibilityPose,model:matrix_identity_float4x4,
+    feet:.zero,heading:0,library:clips,at:10)!
+let sameRig=NativeSkeletalActor(data:rig,vertexCount:Int(CommandLine.arguments[4])!,device:gpu)!
+let sameA=ambient.ambientRiderFootPose(actor:actor,library:clips,frame:idle,feet:.zero,blend:compatibility,at:10)
+let sameB=ambient.ambientRiderFootPose(actor:sameRig,library:clips,frame:idle,feet:.zero,blend:compatibility,at:10)
+check(actor.matchesRig(sameRig) && difference(sameA,sameB)<0.00001,"Compatible original actor upload lost the handoff")
+var alteredRig=rig
+var shiftedRest=Float(bitPattern:u32(200))+0.05
+withUnsafeBytes(of:&shiftedRest){alteredRig.replaceSubrange(200..<204,with:$0)}
+let wrongRig=NativeSkeletalActor(data:alteredRig,vertexCount:Int(CommandLine.arguments[4])!,device:gpu)!
+check(!actor.matchesRig(wrongRig),"Rig-identity rejection fixture remained compatible")
+let wrongPose=ambient.ambientRiderFootPose(actor:wrongRig,library:clips,frame:idle,feet:.zero,blend:compatibility,at:10)
+let wrongCut=wrongRig.originalPose(blends:idle.blends,library:clips)
+check(zip(wrongRig.positions(pose:wrongPose),wrongRig.positions(pose:wrongCut)).allSatisfy{simd_distance($0,$1)<0.00001},"Incompatible actor inherited a rider root")
+for invalid in 0..<4 {
+    var time=10.0,heading=0.0,feet=SIMD3<Double>.zero,model=matrix_identity_float4x4
+    switch invalid {case 0:time = .nan;case 1:heading = .infinity;case 2:feet.x = .nan;default:model.columns.3.x = .nan}
+    check(ambient.ambientRiderFootBlend(actor:actor,pose:compatibilityPose,model:model,feet:feet,
+        heading:heading,library:clips,at:time)==nil,"Invalid ambient source created a root capture")
+}
+print("PASS ambient original handoffs=\(ambientHandoffs) oldRawRootWitnesses=\(ambientHardCuts) largestWorldVertexDifference=\(largestAmbientError)m")
+
+var fallenHandoffs=0
+for model in [481,468,461,522] {
+    let definition=definitions.models[String(model)]!
+    check(definition.astride,"Original fall fixture was not an astride vehicle")
+    for seat in 0..<min(2,definition.seats.count) {
+        for rate in [15,30,60,120] {
+            let descriptor=NativeTrafficOccupants.Seat(id:1,generation:2,model:UInt16(model),index:seat,skin:7,dead:false)
+            let source=NativeTrafficRiderActor(identity:"original-fall",name:"ped",seat:descriptor,
+                actor:actor,definition:definition,library:clips)
+            var modelWorld=simd_float4x4(simd_quatf(angle:0.7,axis:SIMD3(0,0,1)))
+            modelWorld *= simd_float4x4(simd_quatf(angle:0.12,axis:SIMD3(1,0,0)))
+            modelWorld.columns.3=SIMD4(2039,-1606,12,1)
+            _=source.update(interval:.init(start:10,end:10,rejection:nil),model:modelWorld,
+                origin:Float(definition.origin),input:.init())
+            var landed:NativeTrafficRiderActor.Output?
+            for index in 1...(12*rate) {
+                let begin=10+Double(index-1)/Double(rate),end=10+Double(index)/Double(rate)
+                let output=source.update(interval:.init(start:begin,end:end,rejection:nil),model:modelWorld,
+                    origin:Float(definition.origin),input:.init(dead:true))!
+                if output.down,output.feet != nil {landed=output;break}
+            }
+            check(landed != nil,"Original astride fall never exported its feet: \(model)/\(seat)")
+            let actual=landed!,feet=actual.feet!
+            let facing=actor.footHeading(fromRider:feet.heading,library:clips)
+            let captured=ambient.ambientRiderFootBlend(actor:actor,pose:actual.pose,model:actual.model,
+                feet:SIMD3<Double>(feet.position),heading:Double(facing),library:clips,at:10)
+            let shown=ambient.ambientRiderFootPose(actor:actor,library:clips,frame:idle,
+                feet:SIMD3<Double>(feet.position),blend:captured,at:10)
+            var footWorld=simd_float4x4(simd_quatf(angle:-facing,axis:SIMD3(0,0,1)))
+            footWorld.columns.3=SIMD4(feet.position,1)
+            let error=zip(actor.positions(pose:actual.pose),actor.positions(pose:shown)).map{
+                simd_distance(actual.model*SIMD4($0,1),footWorld*SIMD4($1,1))}.max()!
+            largestAmbientError=max(largestAmbientError,error)
+            check(captured != nil && error<0.005,"Actual fallen rider changed world root at NPC adoption: \(model)/\(seat)/\(rate), \(error)m")
+            fallenHandoffs+=1
+        }
+    }
+}
+let expectedFallenHandoffs=[481,468,461,522].reduce(0){$0+4*min(2,definitions.models[String($1)]!.seats.count)}
+check(fallenHandoffs==expectedFallenHandoffs && fallenHandoffs>0,"Original bicycle/motorcycle fall coverage was incomplete")
+print("PASS actual original astride-fall handoffs=\(fallenHandoffs); total checks=\(checks); largest ambient world-vertex difference=\(largestAmbientError)m")
