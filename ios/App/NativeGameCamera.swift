@@ -371,10 +371,24 @@ final class NativeGameCamera {
         let scale = 3.2*sensitivity*(0.3+0.7*hypot(x,y))*(driving ? 1 : footTurning*(footAim || sight != nil ? 0.5 : 1))*delta/0.0022
         lookPixels(x: x*scale,y: y*scale*0.6*(inverted ? -1 : 1),driving: driving)
     }
+    func supportsSightZoom(weapon:Int)->Bool {
+        guard let name=sightForWeapon(weapon),let config=sightProfile(name) else{return false}
+        return config.least<config.most
+    }
+    func canZoomSight(weapon:Int)->Bool {sight != nil && sight==sightForWeapon(weapon) && supportsSightZoom(weapon:weapon)}
     func zoomSight(_ delta: Float) {
-        guard let sight,let config = sightProfile(sight) else { return }
+        guard delta.isFinite,delta != 0,let sight,let config = sightProfile(sight) else { return }
         let factor = abs(delta) > 1 ? 1.084 : pow(1.0255,0.07*50)
         sightTarget[sight] = Self.clamp((sightTarget[sight] ?? config.first)*(delta < 0 ? 1/factor : factor),config.least,config.most)
+    }
+    /// Integrate the existing zoom response in elapsed gameplay time. A held
+    /// button must not zoom faster on a high-refresh display. This retains the
+    /// archived response rate; exact PC-retail timing still needs comparison.
+    func advanceSightZoom(direction:Float,delta:Float) {
+        guard direction.isFinite,delta.isFinite,delta>0,delta<=0.5,
+              direction != 0,let sight,let config=sightProfile(sight) else{return}
+        let exponent=Double(min(1,max(-1,direction)))*Double(delta)*50
+        sightTarget[sight]=Self.clamp((sightTarget[sight] ?? config.first)*pow(1.0255,exponent),config.least,config.most)
     }
 
     /// Main9737's held look-behind is a render-time override after normal

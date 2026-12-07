@@ -4891,7 +4891,16 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         animator.arm(activeFootWeaponProfile)
         return animator.fire(held:true)
     }
-    func zoomCameraSight(_ delta: Float) { gameCamera.zoomSight(delta) }
+    var canZoomCameraSight:Bool {
+        aiming && supportsCameraSightZoom && gameCamera.canZoomSight(weapon:equippedWeapon)
+    }
+    var supportsCameraSightZoom:Bool {acceptsFootMouseLook && canMaintainFootAim && gameCamera.supportsSightZoom(weapon:equippedWeapon)}
+    func zoomCameraSight(_ delta: Float) {
+        guard canZoomCameraSight else{return};gameCamera.zoomSight(delta)
+    }
+    func advanceCameraSightZoom(direction:Float,delta:Float) {
+        guard canZoomCameraSight else{return};gameCamera.advanceSightZoom(direction:direction,delta:delta)
+    }
     var scopedCameraHidesPlayer: Bool { gameCameraFrame?.hidesPlayer ?? false }
     var cameraViewName: String { driving ? gameCamera.vehicleViewName : ["near","middle","far"][gameCamera.footZoom-1] }
     var footCameraView: Int { gameCamera.footZoom }

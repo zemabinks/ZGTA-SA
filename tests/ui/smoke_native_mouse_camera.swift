@@ -22,9 +22,14 @@ final class Window { let windowScene: Scene? = Scene() }
 final class View { let window: Window? = Window() }
 final class Button { var isPressed = false }
 final class GCMouseInput {
+    let scroll=GCDeviceCursor()
     var mouseMovedHandler: ((GCMouseInput, Float, Float) -> Void)?
     let rightButton: Button? = Button()
     func move(_ x: Float, _ y: Float) { mouseMovedHandler?(self,x,y) }
+}
+final class GCDeviceCursor {
+    var valueChangedHandler:((GCDeviceCursor,Float,Float)->Void)?
+    func wheel(_ y:Float) {valueChangedHandler?(self,0,y)}
 }
 final class GCMouse {
     static var preferred: GCMouse?
@@ -39,6 +44,8 @@ final class GCMouse {
 struct Settings { var cameraSensitivity = 1.0; var invertY = false }
 struct Sample { var active = false }
 final class Renderer {
+    var sightZoomEvents:[Float]=[]
+    func zoomCameraSight(_ delta:Float) {sightZoomEvents.append(delta)}
     struct Rider {var cabinEntered:Bool}
     var ownRiderPlayback:Rider?
     var driving = false, isPassenger = false, legacySpectating = false
@@ -52,6 +59,8 @@ final class Renderer {
     // RENDERER
 }
 final class Controller: FakeController {
+    weak var mouseSightScroll:GCDeviceCursor?
+    var canUseSightZoom=false
     weak var availableMouseInput: GCMouseInput?
     var mouseObservers: [NSObjectProtocol] = []
     var mouseLookInput: GCMouseInput?, mouseLookGeneration:UInt=0
@@ -72,7 +81,15 @@ check((GCMouse.reads, GCMouse.enumerations) == baseline, "120 ordinary frames en
 GCMouse.attached=[m];NotificationCenter.default.post(name:.GCMouseDidConnect,object:m);c.updateMouseLook(enabled:true);input.move(10,20)
 check(close(r.cameraPitch, 0.044) && close(r.heading,0.022),"Connected mouse moved but the normal on-foot camera did not look up/right")
 let stale=input.mouseMovedHandler; c.updateMouseLook(enabled:false);input.move(0,10);check(close(r.cameraPitch,0.044),"menu saw mouse motion")
+check(input.scroll.valueChangedHandler==nil,"menu retained owned wheel callback")
 c.updateMouseLook(enabled:true);stale?(input,0,50);check(close(r.cameraPitch,0.044),"stale same-mouse callback survived reacquisition")
+input.scroll.wheel(1);check(r.sightZoomEvents.isEmpty,"ordinary camera consumed scoped zoom")
+c.canUseSightZoom=true;input.scroll.wheel(1);input.scroll.wheel(-1);input.scroll.wheel(0);input.scroll.wheel(.nan)
+check(r.sightZoomEvents == [-2,2],"scope wheel direction or invalid input")
+let staleWheel=input.scroll.valueChangedHandler
+c.updateMouseLook(enabled:false);c.updateMouseLook(enabled:true);staleWheel?(input.scroll,0,1)
+check(r.sightZoomEvents.count==2,"stale wheel callback survived reacquisition")
+c.canUseSightZoom=false
 r.appPreferences.invertY=true;r.appPreferences.cameraSensitivity=2;input.move(0,10);check(close(r.cameraPitch,0),"invert and sensitivity")
 r.appPreferences.invertY=false;r.appPreferences.cameraSensitivity=1
 c.viewIfLoaded!.window!.windowScene!.pointerLockState!.isLocked=false;input.move(0,50);check(close(r.cameraPitch,0),"unlocked HUD hover controls gameplay")

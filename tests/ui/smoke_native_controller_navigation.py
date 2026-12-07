@@ -88,6 +88,9 @@ def main():
              'override func present(_ viewControllerToPresent:']
     if owner_new:markers+=['private func resetControllerMenuInput()','private func pollControllerMenu(']
     if 'private func updateControllerPresentation()' in vc:markers+=['private func updateControllerPresentation()']
+    if 'private func cancelSightZoomTouch()' in vc:
+        markers+=['private var canUseSightZoom:','private func cancelSightZoomTouch()',
+                  'private func updateSightZoomControls()', 'private func advanceSightZoom(']
     drag_method = 'private func usesFootLookDrag(' if 'private func usesFootLookDrag(' in vc else 'private func usesTouchPitchDrag('
     touch_pitch = drag_method in vc
     if touch_pitch:

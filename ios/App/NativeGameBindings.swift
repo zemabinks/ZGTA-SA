@@ -19,6 +19,7 @@ enum NativeGameBindings {
         var passenger = false
         var passengerEntry = false
         var driverDriveBy = false
+        var sightZoom = false
         var driving: Bool { if case .vehicle = mode { return true };return false }
         var controlsVehicle: Bool { driving && !passenger }
         var jumpBlocksMelee: Bool { mode == .foot && melee && guarding && meleeBlock }
@@ -29,7 +30,7 @@ enum NativeGameBindings {
     // dependency is needed to verify the complete mapping on a host machine.
     enum Key: Int, CaseIterable {
         case a=4,c=6,d=7,e=8,f=9,g=10,h=11,j=13,l=15,m=16,q=20,r=21,s=22,t=23,v=25,w=26,x=27
-        case two=31,four=33,enter=40,escape=41,tab=43,space=44,caps=57,insert=73,home=74,delete=76,end=77
+        case z=29,two=31,four=33,enter=40,escape=41,tab=43,space=44,caps=57,insert=73,home=74,pageUp=75,delete=76,end=77,pageDown=78
         case right=79,left=80,down=81,up=82,keypadPlus=87,keypadOne=89,keypadTwo=90,keypadFour=92,keypadSix=94,keypadEight=96,keypadZero=98
         case control=224,shift=225,alt=226,rightControl=228
     }
@@ -40,6 +41,7 @@ enum NativeGameBindings {
         var sprint=false,walk=false,jump=false,attack=false,aim=false,handbrake=false,horn=false,flightBrake=false,hop=false
         var look:String?,nozzle:Float=0,working:Float=0
         var driveByFire = false
+        var zoomIn=false,zoomOut=false
     }
     static func keyAction(_ raw:Int,context c:Context)->Action? {
         guard let k=Key(rawValue:raw) else{return nil}
@@ -71,6 +73,8 @@ enum NativeGameBindings {
         func held(_ keys:Key...)->Bool {keys.contains{raw.contains($0.rawValue)}}
         func axis(_ positive:Bool,_ negative:Bool)->Float {(positive ? 1:0)-(negative ? 1:0)}
         var f=Frame()
+        f.zoomIn = c.sightZoom && held(.x,.pageUp)
+        f.zoomOut = c.sightZoom && held(.z,.pageDown)
         f.sprint = !c.driving && held(.space)
         f.walk = c.mode == .foot && held(.alt)
         f.jump = !c.driving && held(.shift,.rightControl)
@@ -135,6 +139,7 @@ enum NativeGameBindings {
         // cancelled scope must not see a fabricated new press on returning to
         // foot merely because swim/climb temporarily masked the aim action.
         var aimHeld=false
+        var zoomIn=false,zoomOut=false
         var pedals=SIMD2<Float>.zero,rudder:Float=0
     }
     /// Physical bindings end here. The runtime and network encoder consume
@@ -143,8 +148,12 @@ enum NativeGameBindings {
         var f=ControllerFrame()
         let classic=preset == .classic
         f.aimHeld = classic ? pad.rb:pad.lt
-        f.jump = !c.driving && pad.x
-        f.sprint = !c.driving && pad.a
+        f.jump = !c.driving && !c.sightZoom && pad.x
+        f.sprint = !c.driving && !c.sightZoom && pad.a
+        if c.sightZoom {
+            f.zoomIn = pad.x || (classic ? pad.lt:pad.lb)
+            f.zoomOut = pad.a || (classic ? pad.rt:pad.rb)
+        }
         f.aim = !c.driving && c.mode != .climb && c.mode != .swim && c.mode != .parachute && f.aimHeld
         f.attack = !c.driving && c.mode != .climb && c.mode != .swim && (pad.b || (classic ? c.gun && pad.lb:pad.rt))
         f.flightBrake = c.mode == .jetpack && (classic ? pad.rb:pad.lt)
@@ -196,14 +205,14 @@ enum NativeGameBindings {
             if c.hasCoupling,now.right && !old.right {out.append(.unhitch)}
             return out
         }
-        if now.x && !old.x && c.mode != .jetpack && c.mode != .parachute && !c.jumpBlocksMelee {out.append(.jump)}
+        if now.x && !old.x && c.mode != .jetpack && c.mode != .parachute && !c.jumpBlocksMelee && !c.sightZoom {out.append(.jump)}
         if now.b && !old.b && c.mode == .swim {out.append(.dive)}
         if now.b && !old.b && c.mode == .climb {out.append(.enter)}
         if c.mode != .climb && c.mode != .swim && c.mode != .parachute {
             let previous=preset == .classic ? now.lt && !old.lt:now.lb && !old.lb
             let next=preset == .classic ? now.rt && !old.rt:now.rb && !old.rb
-            if previous {out.append(.weaponPrevious)}
-            if next {out.append(.weaponNext)}
+            if previous && !c.sightZoom {out.append(.weaponPrevious)}
+            if next && !c.sightZoom {out.append(.weaponNext)}
             if now.up && !old.up {out.append(.reload)} // Explicit native extension.
             if ((now.leftClick && !old.leftClick) || (now.left && !old.left)) && c.mode != .jetpack {out.append(.crouch)}
         }
@@ -220,6 +229,10 @@ enum NativeGameBindings {
         return (ordered+owned).filter{seen.insert($0).inserted}
     }
     static func legend(_ c:Context,preset:ControllerPreset = .modern)->String {
+        if c.sightZoom {
+            let shoulders=preset == .classic ? "LT/RT":"LB/RB"
+            return "X / PGUP: ZOOM IN · Z / PGDN: ZOOM OUT\n\(shoulders) OR PAD X/A: ZOOM IN / OUT\nRIGHT STICK: AIM · MENU: PAUSE"
+        }
         if preset == .classic {
             if c.driving {
                 if c.passenger {return "RIGHT STICK: LOOK · Y: EXIT · MENU: PAUSE"}

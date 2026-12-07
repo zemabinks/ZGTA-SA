@@ -82,6 +82,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private let crouchButton = NativeIconButton()
     private let runButton = NativeIconButton()
     private let jumpButton = NativeIconButton()
+    private let zoomInButton = NativeIconButton(),zoomOutButton = NativeIconButton()
+    private var touchZoomIn=false,touchZoomOut=false
     private let gasButton = NativeIconButton()
     private let brakeButton = NativeIconButton()
     private let handbrakeButton = NativeIconButton()
@@ -130,6 +132,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private weak var availableMouseInput: GCMouseInput?
     private var mouseObservers: [NSObjectProtocol] = []
     private var mouseLookInput: GCMouseInput?
+    private weak var mouseSightScroll: GCDeviceCursor?
     private var mouseLookGeneration: UInt = 0
     private var inputWasAvailable = false
     // A neutral frame keeps the source that last supplied accepted foot movement.
@@ -196,6 +199,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private func usesFootLookDrag(in mode: NativeGameBindings.Mode) -> Bool {
         mode == .foot && !aiming && canUseMouseLook
     }
+    private var canUseSightZoom:Bool {
+        !gameStopped && acceptsHeldInput && aiming && renderer?.canZoomCameraSight == true
+    }
 
     private var mouseOwnsCameraLook: Bool {
         guard canUseMouseLook, let input = mouseLookInput else { return false }
@@ -226,6 +232,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         mouseLookGeneration &+= 1
         let generation = mouseLookGeneration
         mouseLookInput?.mouseMovedHandler = nil
+        mouseSightScroll?.valueChangedHandler=nil;mouseSightScroll=nil
         mouseLookInput = nil
         // Other screens can own the device, including the system sign-in sheet.
         if let next, next.mouseMovedHandler == nil {
@@ -236,6 +243,16 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 // in that case and only orbit while the secondary button is held.
                 guard self.mouseOwnsCameraLook else { return }
                 self.renderer?.lookMouse(deltaX: dx, deltaY: dy)
+            }
+            if next.scroll.valueChangedHandler == nil {
+                mouseSightScroll=next.scroll
+                next.scroll.valueChangedHandler = { [weak self,weak next] scroll,_,dy in
+                    guard let self,let next,self.mouseLookGeneration==generation,self.mouseSightScroll === scroll,
+                          self.mouseLookInput === next,self.mouseOwnsCameraLook,self.canUseSightZoom,
+                          dy.isFinite,dy != 0 else{return}
+                    // GCDeviceCursor is +Y up, opposite browser wheel deltaY.
+                    self.renderer?.zoomCameraSight(dy>0 ? -2:2)
+                }
             }
         }
         if (mouseLookInput != nil) != wantedLock { setNeedsUpdateOfPrefersPointerLocked() }
@@ -267,6 +284,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     deinit {
         mouseObservers.forEach(NotificationCenter.default.removeObserver)
         mouseLookInput?.mouseMovedHandler = nil
+        mouseSightScroll?.valueChangedHandler=nil
         let token=idleOwner
         DispatchQueue.main.async{NativeGameplayIdleTimer.shared.release(token)}
         if let settingsObserver { NotificationCenter.default.removeObserver(settingsObserver) }
@@ -278,7 +296,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         super.present(viewControllerToPresent, animated: flag, completion: completion)
     }
     override func viewSafeAreaInsetsDidChange() {
-        super.viewSafeAreaInsetsDidChange(); stick.reset(); lookStick.reset()
+        super.viewSafeAreaInsetsDidChange(); stick.reset(); lookStick.reset();cancelSightZoomTouch()
     }
     @objc private func applicationResigned() {
         renderer?.setOfflinePresentationActive(false)
@@ -300,6 +318,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         network.cancelTrafficVehicleRequest(pending.trafficID)
     }
     private func resetControls() {
+        cancelSightZoomTouch()
         vehicleDoorApproach.cancel()
         footMovementFromStick = false
         updateMouseLook(enabled: false)
@@ -377,7 +396,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                      working:driver && renderer?.hasVehicleWorkingControls == true,
                      workingIsTow:driver && renderer?.vehicleWorkingIsTow == true,
                      hasCoupling:driver && renderer?.canUnhitchVehicle == true,passenger:passenger,
-                     passengerEntry:mode == .foot && network.legacy != nil,driverDriveBy:canUseDriverDriveBy)
+                     passengerEntry:mode == .foot && network.legacy != nil,driverDriveBy:canUseDriverDriveBy,sightZoom:canUseSightZoom)
     }
     private func performBinding(_ action:NativeGameBindings.Action) {
         if action == .pause {if canNavigateMenus {openPause()};return}
@@ -1662,6 +1681,16 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         jumpButton.addTarget(self, action: #selector(releaseHandbrake), for: [.touchUpInside,.touchUpOutside,.touchCancel])
         styleControl(jumpButton, icon: "Touch_jump", fallback: "figure.run", accessibility: "Jump")
         gameplayTouchControls.addSubview(jumpButton)
+        for (button,selector,name,symbol) in [
+            (zoomInButton,#selector(pressSightZoomIn),"Hold to zoom in","plus.magnifyingglass"),
+            (zoomOutButton,#selector(pressSightZoomOut),"Hold to zoom out","minus.magnifyingglass")
+        ] {
+            button.translatesAutoresizingMaskIntoConstraints=false;button.isHidden=true
+            styleControl(button,icon:nil,fallback:symbol,accessibility:name)
+            button.addTarget(self,action:selector,for:.touchDown)
+            button.addTarget(self,action:#selector(releaseSightZoom),for:[.touchUpInside,.touchUpOutside,.touchCancel])
+            gameplayTouchControls.addSubview(button)
+        }
         gasButton.setTitle("GAS", for: .normal)
         gasButton.translatesAutoresizingMaskIntoConstraints = false
         styleControl(gasButton, icon: "Touch_gas", fallback: "pedal.accelerator.fill",
@@ -1794,6 +1823,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             jumpButton.topAnchor.constraint(equalTo: look.centerYAnchor, constant: 5),
             jumpButton.widthAnchor.constraint(equalToConstant: 48),
             jumpButton.heightAnchor.constraint(equalTo: jumpButton.widthAnchor)
+            ,zoomInButton.centerXAnchor.constraint(equalTo:runButton.centerXAnchor),
+            zoomInButton.centerYAnchor.constraint(equalTo:runButton.centerYAnchor),
+            zoomInButton.widthAnchor.constraint(equalTo:runButton.widthAnchor),
+            zoomInButton.heightAnchor.constraint(equalTo:runButton.heightAnchor),
+            zoomOutButton.centerXAnchor.constraint(equalTo:jumpButton.centerXAnchor),
+            zoomOutButton.centerYAnchor.constraint(equalTo:jumpButton.centerYAnchor),
+            zoomOutButton.widthAnchor.constraint(equalTo:jumpButton.widthAnchor),
+            zoomOutButton.heightAnchor.constraint(equalTo:jumpButton.heightAnchor)
             ,gasButton.trailingAnchor.constraint(equalTo: runButton.trailingAnchor),
             gasButton.centerYAnchor.constraint(equalTo: runButton.centerYAnchor),
             gasButton.widthAnchor.constraint(equalToConstant: 48),
@@ -2024,6 +2061,35 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         runButton.layer.borderColor = (run ? UIColor(red: 0.365, green: 0.714, blue: 0.898, alpha: 1) :
                                        UIColor.white.withAlphaComponent(0.3)).cgColor
         runButton.layer.borderWidth = run ? 2.5 : 1
+    }
+    @objc private func pressSightZoomIn() {
+        guard canUseSightZoom,!gameplayTouchControls.isHidden,gameplayTouchControls.isUserInteractionEnabled else{return};touchZoomIn=true
+    }
+    @objc private func pressSightZoomOut() {
+        guard canUseSightZoom,!gameplayTouchControls.isHidden,gameplayTouchControls.isUserInteractionEnabled else{return};touchZoomOut=true
+    }
+    @objc private func releaseSightZoom(_ sender:UIButton) {
+        if sender === zoomInButton {touchZoomIn=false}
+        if sender === zoomOutButton {touchZoomOut=false}
+    }
+    private func cancelSightZoomTouch() {
+        touchZoomIn=false;touchZoomOut=false
+        zoomInButton.cancelTracking(with:nil);zoomOutButton.cancelTracking(with:nil)
+    }
+    private func updateSightZoomControls() {
+        let show=canUseSightZoom
+        if zoomInButton.isHidden == show {
+            cancelSightZoomTouch()
+        }
+        zoomInButton.isHidden = !show;zoomOutButton.isHidden = !show
+        runButton.isHidden = currentVehicle != nil || jetpackTouchControls || show
+        jumpButton.isHidden = currentVehicle != nil || jetpackTouchControls || show
+    }
+    private func advanceSightZoom(keyboard:NativeGameBindings.Frame,pad:NativeGameBindings.ControllerFrame,active:Bool,delta:Float) {
+        guard active,canUseSightZoom else{touchZoomIn=false;touchZoomOut=false;return}
+        let into=touchZoomIn || keyboard.zoomIn || pad.zoomIn
+        let out=touchZoomOut || keyboard.zoomOut || pad.zoomOut
+        renderer?.advanceCameraSightZoom(direction:(out ? 1:0)-(into ? 1:0),delta:delta)
     }
     @objc private func jump() {
         guard acceptsHeldInput, renderer?.wearingJetpack != true else { return }
@@ -2762,6 +2828,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         aimButton.isSelected = aiming
         gameHUD.setAiming(aiming, scoped: weapons.selected == 34)
         aimButton.backgroundColor = UIColor.black.withAlphaComponent(aiming ? 0.7 : 0.3)
+        updateSightZoomControls()
     }
     private func reconcileAimOwnership() {
         if aiming && renderer?.canMaintainFootAim != true {setAiming(false)}
@@ -3656,6 +3723,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         var forward = Float(-stick.value.y)
         var sideways = Float(stick.value.x)
         let context=bindingContext
+        updateSightZoomControls()
         let analogLook = usesFootLookDrag(in: context.mode) ? CGPoint.zero : lookStick.value
         var steering = Float(analogLook.x)
         var lookVertical = Float(-analogLook.y)
@@ -3720,8 +3788,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 rightClick:pad.rightThumbstickButton?.isPressed == true,menu:false,options:pad.buttonOptions?.isPressed == true,
                 up:pad.dpad.up.isPressed,down:pad.dpad.down.isPressed,left:pad.dpad.left.isPressed,right:pad.dpad.right.isPressed,
                 lt:pad.leftTrigger.isPressed,rt:pad.rightTrigger.isPressed)
-            padFrame=NativeGameBindings.controller(buttons,triggers:SIMD2(pad.rightTrigger.value,pad.leftTrigger.value),context:context,preset:controllerPreset)
             var padContext=context
+            // A simultaneous target + zoom press already belongs to the
+            // scope, before the next rendered camera frame activates it.
+            let padTarget=controllerPreset == .classic ? buttons.rb:buttons.lt
+            padContext.sightZoom=(aiming || padTarget) && renderer?.supportsCameraSightZoom == true
+            padFrame=NativeGameBindings.controller(buttons,triggers:SIMD2(pad.rightTrigger.value,pad.leftTrigger.value),context:padContext,preset:controllerPreset)
             padContext.guarding=context.melee && (touchMeleeGuard || keyboard.aim || padFrame.aim)
             let actions=NativeGameBindings.padActions(buttons,previous:previousPad,context:padContext,preset:controllerPreset)
             previousPad=buttons
@@ -3800,6 +3872,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             gamepadJumping = false; gamepadAttacking = false;gamepadHop=false
             renderer?.cameraLookDirection=nil
         }
+        advanceSightZoom(keyboard:keyboard,pad:padFrame,active:acceptsInput,delta:delta)
         let driveBySide = acceptsInput && canUseDriverDriveBy ? driverDriveBySide : nil
         if let driveBySide { renderer?.cameraLookDirection = driveBySide.rawValue }
         let driveByFiring = driveBySide != nil && (firePressed || keyboard.driveByFire ||

@@ -41,6 +41,7 @@ and its [virtual-controller identity guidance](https://developer.apple.com/docum
 | Vehicle camera | Q left, E right, Q+E behind; keypad 1 looks behind on foot; V/Home changes perspective |
 | Vehicle secondary controls | Space/Right Ctrl handbrake; H/Caps Lock horn; Insert/4 next radio, R/Delete previous |
 | Native extensions | J jobs, T chat, M map, G animations, R reload on foot, L lights; Tab invokes the available context action |
+| Active sniper scope | X/Page Up zoom in; Z/Page Down zoom out; mouse wheel up/down changes zoom |
 
 The native walking intent uses the existing original walking animation phase;
 it introduces no guessed speed. Walking and sprint inputs remain independent,
@@ -101,6 +102,24 @@ Pause → Options navigation. This is one hardware pair; it does not establish
 Classic gameplay, complete actions or crossplay. The owner confirmed automatic touch restoration after physical disconnection. Host aim-transition regression and corrected SDK 563 pass: contextual
 aim eligibility no longer masks the physical held-target release edge.
 
+The 604 candidate connects the existing sniper zoom camera to gameplay input.
+While a zoomable sight is active, Modern LB/RB or Classic LT/RT zoom in/out;
+Square/Cross (Xbox X/A positions) are alternatives. These face buttons do not
+also jump or sprint, and zoom shoulders do not also switch weapons. A
+simultaneous target-and-zoom press reserves the sight context before its first
+rendered frame. Touch shows only two contextual zoom buttons in the existing
+sprint/jump positions. Auto controller hiding still owns their parent layer.
+Keyboard holds, touch holds and controller holds use admitted elapsed gameplay
+time; opposing zoom inputs cancel. Mouse-wheel events have a separate bounded
+step and follow the existing mouse identity, focus and callback generation.
+Scope loss, reset, menus and controller ownership changes retire touch holds.
+
+PC bindings follow the original manual above; Classic alternatives follow
+[the reconstructed Pad zoom functions](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Pad.cpp).
+The elapsed zoom rate retains the existing archived camera response and has
+focused 15–144 Hz coverage; it is not a measured original-PC zoom timing.
+Actual iPhone and physical-controller zoom acceptance remain pending.
+
 Remaining: broader physical-controller acceptance across supported hardware,
 controller-specific/remapped symbols, full optional-button fallback coverage,
 individual custom bindings, separate aim/scoped tuning, haptics and wider menu
@@ -150,7 +169,7 @@ Core82 adds capability-gated melee guard/block and distinct unsupported alternat
 intent, plus the modal Escape release handoff; see CORE_INPUT_ACTIONS_82.md.
 
 Native aiming remains the existing free-aim implementation. Retail lock-on
-target cycling, scope zoom alternatives and gang/conversation commands are not
-introduced by this bindings change. Crouched and free-aim walking retain the
+target cycling and gang/conversation commands remain outside this checkpoint.
+Crouched and free-aim walking retain the
 same documented movement, jump, weapon and crouch bindings; the camera applies
 its own aimed-view exclusion to behind-view requests.
