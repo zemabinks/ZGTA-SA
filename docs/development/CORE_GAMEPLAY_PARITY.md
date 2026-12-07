@@ -1,5 +1,29 @@
 ## Standalone acceptance and retail comparison
 
+### On-foot touch look: scoped iPhone acceptance
+
+Ordinary foot look accepts direct touches in blank right-side world space behind
+the existing buttons. The small analog pad retains aiming and vehicle orbit.
+Both surfaces share cancellation at pause, controller ownership and rotation
+boundaries; a fresh touch takes ownership from the other surface.
+
+SDK581 and its matching-identity iPhone update pass. Actual original-resource
+iPhone play gives the same 0.5923-radian rotation for equal upper/lower horizontal
+gestures; reversing the lower gesture restores its starting direction. Blank
+left-side touches leave the camera unchanged. Pause cancels a held finger, moving
+that finger after resume has no effect, and a new touch rearms camera input.
+The normal Pause button and movement stick remain usable. After walking to and
+boarding the original Infernus, the vehicle analog pad remains visible and
+operable. A normal left driver exit restores relative foot look: the next gesture
+rotates by 0.59231 radians without moving the feet. Player health stays 100 and
+vehicle health 1000. Exact isolated saves and preferences are restored.
+
+An initial rapid Escape open/close trial did not establish modal readiness and
+its first gesture was ignored; the settled normal-UI lifecycle passes. Physical
+controller hide/rearm, simultaneous multitouch and exact original mobile input
+feel remain separate acceptance work. Existing resources were reused; no fresh
+ISO import or complete gameplay/1:1 claim follows from this input change.
+
 ### Vehicle transitions: scoped original-resource and phone acceptance
 
 Completed player and traffic exits preserve the full visible ROOT and limb pose
