@@ -33,7 +33,10 @@ struct Pad {
     var leftThumbstick = Stick(), rightThumbstick = Stick(), leftTrigger = Axis(), rightTrigger = Axis()
 }
 struct InputPreferences {struct Snapshot {var controllerDeadzone:Double=0.05};var snapshot=Snapshot()}
+final class ControllerIdentity {}
 final class Harness {
+    var carriedMovementController:ControllerIdentity?,activeGameController:ControllerIdentity?
+    var exitControllerCarry=NativeExitControllerCarry()
     var appSettings=InputPreferences()
     var applicationActive = true, legacySelection = false
     var viewIfLoaded: View? = View(), presentedViewController: Int?
@@ -53,6 +56,7 @@ final class Harness {
     }
     func pollController(gate: inout NativeControllerInputGate, pad: Pad, active: Bool = true,
                         acceptsInput: Bool = true, pressed: Bool = false) -> Bool {
+        /* ACTUAL_CARRY */
         /* ACTUAL_CONTROLLER_CALL */
     }
     func deliverRight(pad: Pad, driving: Bool, seed: SIMD2<Float> = .zero) -> SIMD2<Float> {
@@ -80,6 +84,7 @@ func expect(_ value: @autoclosure () -> Bool, _ label: String) {
     checks += 1; precondition(value(), label)
 }
 let old = CommandLine.arguments.last == "old"
+/* CARRY_SUPPORTED */
 let actions: [(String, (Harness) -> Void, Bool)] = [
     ("run", {$0.toggleRun()}, false), ("jump", {$0.jump()}, false),
     ("aim", {$0.toggleAim()}, false), ("gear", {$0.toggleGear()}, true),
@@ -152,6 +157,20 @@ let resumedHeld = gate.accepts(active: h.controllerEligible(active: true, accept
 expect(resumedHeld == old, "held controller does not resume through server block")
 expect(gate.accepts(active: true, axes: [0], pressed: false), "release rearms")
 expect(gate.accepts(active: true, axes: [1], pressed: true), "fresh controller request works")
+if !old && exitCarryAvailable {
+    let c=Harness(),owner=ControllerIdentity()
+    c.carriedMovementController=owner;c.activeGameController=owner;c.exitControllerCarry.begin(admitted:true)
+    var carried=Pad();carried.leftThumbstick.yAxis.value=0.8
+    var neutral=NativeControllerInputGate()
+    expect(c.pollController(gate:&neutral,pad:carried),"admitted exit movement passes its literal carry boundary")
+    c.activeGameController=ControllerIdentity();neutral.reset()
+    expect(!c.pollController(gate:&neutral,pad:carried) && !c.exitControllerCarry.pending,"replacement cannot borrow carried movement")
+    c.activeGameController=owner;c.exitControllerCarry.begin(admitted:true)
+    carried.rightThumbstick.xAxis.value=0.8;neutral.reset()
+    expect(!c.pollController(gate:&neutral,pad:carried),"carried left movement cannot bypass right-stick neutral")
+    c.exitControllerCarry.begin(admitted:true);carried.rightThumbstick.xAxis.value = .nan
+    expect(!c.pollController(gate:&neutral,pad:carried) && !c.exitControllerCarry.pending,"invalid pad cannot retain movement carry")
+}
 var radialLeaks = 0
 let radialOld = old || CommandLine.arguments[1] == "radial-old"
 for right in [false, true] {
