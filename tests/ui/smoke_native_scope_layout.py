@@ -5,7 +5,7 @@
 Portable geometry coverage only. UIKit clipping/pixels require the actual App.
 """
 from pathlib import Path
-import argparse,hashlib,json,os,subprocess,time
+import argparse,hashlib,json,os,re,subprocess,time
 ROOT=Path(__file__).resolve().parents[2]
 def body(source,marker):
  start=source.index('{',source.index(marker));depth=1;end=start+1
@@ -15,13 +15,21 @@ def body(source,marker):
   end+=1
  return source[start+1:end-1]
 def main():
- p=argparse.ArgumentParser(description=__doc__);p.add_argument('--source',type=Path,default=ROOT/'ios/App/NativeGameHUD.swift');p.add_argument('--draw-only',action='store_true');p.add_argument('--prepare-only',action='store_true');args=p.parse_args()
+ p=argparse.ArgumentParser(description=__doc__);p.add_argument('--source',type=Path,default=ROOT/'ios/App/NativeGameHUD.swift');p.add_argument('--controller-source',type=Path,default=ROOT/'ios/App/NativeGameViewController.swift');p.add_argument('--draw-only',action='store_true');p.add_argument('--prepare-only',action='store_true');args=p.parse_args()
  source=args.source.read_text();layout=body(source[source.index('final class NativeGameHUD: UIView'):],'override func layoutSubviews()')
  marker='// The HUD leaves space'if'// The HUD leaves space'in layout else'// The parent HUD excludes'
  layout=layout[layout.index(marker):];draw=body(source[source.index('private final class NativeAimHUDView'):],'override func draw(_ rect: CGRect)')
  scaffold=(ROOT/'tests/ui/smoke_native_scope_layout.swift').read_text();scaffold=scaffold.replace('/* ACTUAL_VIEWPORT_LAYOUT */',layout).replace('/* ACTUAL_SIGHT_DRAW */',draw).replace('/* DRAW_ONLY */','true'if args.draw_only else'false')
+ hud=source[source.index('final class NativeGameHUD: UIView'):]
+ setup=body(hud,'override init(frame: CGRect)')
+ children=re.findall(r'addSubview\((?:aim|radar|stats)\)',setup)
+ assert len(children)==3
+ controller=args.controller_source.read_text()
+ insertion=re.findall(r'view\.(?:addSubview\(gameHUD\)|insertSubview\(gameHUD,\s*belowSubview:\s*gameplayTouchControls\))',controller)
+ assert len(insertion)==1
+ scaffold=scaffold.replace('/* ACTUAL_HUD_CHILDREN */',';'.join(children)).replace('/* ACTUAL_HUD_INSERTION */',insertion[0])
  out=ROOT/'local-only/research/scope-layout-178'/str(time.time_ns());out.mkdir(parents=True);program=out/'main.swift';program.write_text(scaffold)
- frozen={str(path.resolve()):hashlib.sha256(path.read_bytes()).hexdigest()for path in [args.source,Path(__file__),ROOT/'tests/ui/smoke_native_scope_layout.swift']}
+ frozen={str(path.resolve()):hashlib.sha256(path.read_bytes()).hexdigest()for path in [args.source,args.controller_source,Path(__file__),ROOT/'tests/ui/smoke_native_scope_layout.swift']}
  report={'status':'PREPARED_NOT_COMPILED','source':str(args.source.resolve()),'sourceSHA256':frozen,'drawOnly':args.draw_only,'scope':'Actual source branches plus geometry spies, not UIKit/optical/retail acceptance'}
  if not args.prepare_only:
   assert os.getpriority(os.PRIO_PROCESS,0)==15

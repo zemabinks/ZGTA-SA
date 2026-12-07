@@ -445,7 +445,8 @@ final class NativeGameHUD: UIView {
         super.init(frame: frame)
         isUserInteractionEnabled = false; backgroundColor = .clear
         radar.clipsToBounds = false
-        addSubview(radar); addSubview(stats); addSubview(aim)
+        // The scope vignette covers the world, not the informational HUD.
+        addSubview(aim); addSubview(radar); addSubview(stats)
         for item in [weaponIcon, clock, cash, wanted, health, armour, breath, weapon, vehicle, cashChange] {
             stats.addSubview(item)
         }

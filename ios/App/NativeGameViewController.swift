@@ -1619,7 +1619,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         chatFeed.isHidden = true
         view.addSubview(chatFeed)
         gameHUD.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(gameHUD)
+        // Keep the scope mask below gameplay buttons and status/chat labels.
+        view.insertSubview(gameHUD,belowSubview:gameplayTouchControls)
         mapButton.translatesAutoresizingMaskIntoConstraints = false
         mapButton.accessibilityLabel = "Open city map"
         mapButton.addTarget(self, action: #selector(openMap), for: .touchUpInside)

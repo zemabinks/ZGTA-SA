@@ -80,3 +80,27 @@ for size in sizes {
  }
 }
 print("PASS actual scoped viewport/draw geometry: \(checks) checks; five authored screen sizes and dirty regions; UIKit pixels/retail remain separate")
+
+// UIKit's subview ordering contract around the actual source insertion calls.
+// This does not claim to render pixels; the phone supplies that acceptance.
+class StackView {
+ let name:String
+ var children:[StackView]=[]
+ init(_ name:String){self.name=name}
+ func addSubview(_ child:StackView){children.append(child)}
+ func insertSubview(_ child:StackView,belowSubview other:StackView){
+  guard let index=children.firstIndex(where:{$0 === other})else{fatalError("Missing UIKit sibling")}
+  children.insert(child,at:index)
+ }
+}
+final class HUDStack:StackView {
+ let aim=StackView("scope-mask"),radar=StackView("radar"),stats=StackView("stats")
+ init(){super.init("hud");/* ACTUAL_HUD_CHILDREN */}
+}
+let view=StackView("root"),world=StackView("world"),gameplayTouchControls=StackView("controls"),gameHUD=HUDStack()
+view.addSubview(world);view.addSubview(gameplayTouchControls)
+/* ACTUAL_HUD_INSERTION */
+require(gameHUD.children.first === gameHUD.aim,"Scope mask covers informational HUD")
+require(view.children.firstIndex(where:{$0 === gameHUD})! < view.children.firstIndex(where:{$0 === gameplayTouchControls})!,"Scope mask covers touch controls")
+require(view.children.first === world,"HUD displaced the native world")
+print("PASS actual scope/HUD/control layer ordering; \(checks) total geometry/order checks; authored view-order carrier, not UIKit pixel acceptance")

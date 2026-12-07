@@ -118,7 +118,12 @@ PC bindings follow the original manual above; Classic alternatives follow
 [the reconstructed Pad zoom functions](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Pad.cpp).
 The elapsed zoom rate retains the existing archived camera response and has
 focused 15–144 Hz coverage; it is not a measured original-PC zoom timing.
-Actual iPhone and physical-controller zoom acceptance remain pending.
+Actual iPhone touch and Apple HID keyboard zoom pass on build605 with original
+resources and owned open.mp 0.3.7. The scope mask now sits below the HUD and touch
+container; normal pause/resume and settled high-magnification views retain HUD
+and zoom controls. An earlier intermittent radar capture omission remains
+unqualified. These HID inputs are not a physical-controller trial; hardware
+zoom acceptance remains pending while the owner's controller is unavailable.
 
 Remaining: broader physical-controller acceptance across supported hardware,
 controller-specific/remapped symbols, full optional-button fallback coverage,

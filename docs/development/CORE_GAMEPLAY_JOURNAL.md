@@ -1,12 +1,28 @@
-## 604 — sniper zoom inputs, under device verification
+## 605 — usable scope HUD and iPhone zoom acceptance
+
+Actual build604 phone testing found the scope mask covering HUD elements and
+zoom buttons despite working magnification. Build605 puts the vignette below
+informational HUD and the touch-control container. The actual insertion calls
+and five-size viewport regression pass 363 checks; the former order fails.
+SDK605 and the preserving update pass with 562 resource/save entries and four
+preference domains retained. Original-world touch and Apple HID keyboard zoom,
+pause and resume pass on the iPhone against owned open.mp 0.3.7. Settled repeat
+captures and the QuickTime mirror retain radar, stats and both zoom buttons.
+Earlier device captures intermittently omit the radar interior; its cause and
+uninterrupted radar presentation remain unqualified. Exact phone state and
+server configuration are restored. Physical-controller zoom remains deferred
+at the owner's request. This is scoped integration, not measured retail parity.
+
+## 604 — sniper zoom inputs
 
 The existing scope camera had no gameplay input caller. It now receives PC
 zoom keys, mouse wheel, contextual touch holds and Modern/Classic controller
 inputs. Its face/shoulder bindings reserve zoom instead of jumping, sprinting
 or cycling weapons. Elapsed-time integration retains the existing response
 rate across refresh rates; camera authority and lifecycle cleanup use the
-existing owners. Focused camera/input/navigation regressions pass. The initial
-SDK passes; the final guarded build and actual phone acceptance remain pending.
+existing owners. Focused camera/input/navigation regressions and the final
+guarded SDK pass. Actual phone acceptance and the resulting UI fix are recorded
+in checkpoint605 above.
 
 Two inherited input fixtures missed earlier integration changes: the door
 approach's walking exclusion and the real admitted vehicle-exit carry. Both

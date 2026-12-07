@@ -1,6 +1,6 @@
 ## Standalone acceptance and retail comparison
 
-### Sniper zoom inputs: host verification
+### Sniper zoom inputs and HUD: scoped iPhone acceptance
 
 Candidate 604 connects the existing zoomable sight to PC X/Page Up and
 Z/Page Down, mouse-wheel input, contextual touch holds and Modern/Classic
@@ -21,10 +21,28 @@ checks at 15–144 Hz. Literal controller navigation passes 234 checks including
 held zoom cancellation, and the input gate passes 1,034 checks with the actual
 vehicle-exit carry dependency. Existing bindings pass 3,880 checks; mouse
 ownership/wheel routing and its iPhone SDK typecheck also pass. These are
-platform carriers, not physical-controller acceptance. The initial SDK 604
-build passes; the final camera-authority/rotation guards require its pending
-incremental build and actual iPhone zoom acceptance. Direct retail zoom timing
-and broader weapon/crossplay acceptance remain open. See the
+platform carriers, not physical-controller acceptance. Final guarded SDK604 and
+the preserving iPhone update pass. Actual touch and Apple HID keyboard holds
+magnify the original world while retaining fixed player feet and camera direction;
+the owned open.mp 0.3.7 server receives changing scope camera values. This first
+run exposed the vignette covering the HUD and zoom buttons.
+
+Build605 places the scope behind informational HUD elements and the gameplay
+control container. The actual insertion calls and existing viewport/dirty-region
+geometry pass 363 checks; the former source order fails the new regression.
+Optimized SDK605 and its same-identity update preserve 562 recorded resource/save
+entries and four preference domains. Normal iPhone touch and keyboard zoom,
+pause and resume pass. Settled repeat captures and the independent QuickTime
+mirror show radar, weapon/ammo, health, money, clock and both zoom controls at
+high magnification. Some earlier device captures omit the radar interior; the
+cause is unresolved, so uninterrupted radar presentation is not qualified.
+Both runs restore exact prior saves, preferences and the test ISO filename;
+the private owned server and relay close with their configuration restored.
+No Mac asset server or fresh resource import is used.
+
+Physical-controller zoom, direct retail zoom timing and broader weapon/crossplay
+acceptance remain open. The owner cannot pair a controller currently; other work
+continues. See the
 [control references and assignments](../research/ui/CORE_INPUT_BINDINGS.md).
 
 ### Original weather shelter zones: scoped iPhone acceptance

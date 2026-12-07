@@ -140,6 +140,7 @@ jobs:
       - run: python3 tests/vehicles/smoke_native_ground_momentum.py
       - run: python3 tests/ui/smoke_native_mouse_camera.py
       - run: python3 tests/ui/smoke_native_sight_zoom.py
+      - run: nice -n 15 python3 tests/ui/smoke_native_scope_layout.py
       - run: python3 tests/ui/smoke_native_camera_entry.py
       - run: python3 tests/ui/smoke_native_camera_volume.py
       - run: python3 tests/vehicles/smoke_native_door_approach.py
