@@ -1,9 +1,10 @@
 ## Standalone acceptance and retail comparison
 
-### Vehicle transitions: scoped phone sequence passed; occlusion work remains
+### Vehicle transitions: scoped phone sequence passed; approach work remains
 
-Original-track tests pass 3,596 assertions across four vehicle families, both
-front seats and 15/30/60/120 Hz, including 32 cabin/door-close transitions. Player
+Original-track tests pass 3,628 assertions across four vehicle families, both
+front seats and 15/30/60/120 Hz, including 32 cabin/door-close transitions and
+the original door point against the first entry pose. Player
 and traffic exits preserve the full visible root at checked physical feet; the
 largest initial player world-vertex difference is 0.000442 m. Physics/seat-release
 checks pass 452 assertions. SDK 566 and its normal Infernus phone sequence passed;
@@ -15,7 +16,14 @@ is not complete. Follow-up 567 separates foot/boarding collision from seated and
 legacy camera policies, begins framing at the original cabin phase, and preserves
 the first look delta. Entry-camera checks pass 323 assertions; actual collider
 policy, role and mouse/input gates pass. The .8-second pullback is capture-guided,
-not verified PC timing. SDK 567 and the next rendered comparison are pending.
+not verified PC timing. SDK 567 and its retained-resource iPhone sequence passed.
+Reviewed continuous footage no longer shows the camera inside the nearby car;
+normal driver-side exit and positive touch movement/look were observed. It still
+shows an immediate jump to the door at entry. The normal controller now has a
+pre-seat walking task using the original entry-root door position; focused task
+and controller tests pass, while original-resource and device acceptance are
+in progress. Obstructed routes cancel rather than assigning a seat. Complete
+route finding and entry-pose turning remain open.
 Broader door/terrain, NPC, multiplayer and precise retail timing remain open.
 
 ### Controller profiles and touch ownership: partial, host and SDK tested
@@ -30,7 +38,10 @@ Actual-source host regressions and the optimized iPhone SDK passed. A
 same-identity update preserved installed resource/save entries and preferences
 (despite an iOS container-path change). Normal iPhone touch, persisted settings,
 physical PlayStation Auto-hide, BMX movement/dismount and Pause → Options were
-checked on build 562. Hidden touch gestures left position and camera unchanged.
+checked on build 562. The automated hidden-touch negative is provisional because
+its helper omitted the paired media stream required for touch delivery. Positive
+touch delivery is now verified on 567; blocking needs the corrected helper and
+a physical controller before it can count as hardware acceptance.
 The owner confirmed physical-disconnect touch recovery. Broader action/hardware coverage remains open.
 The held-aim transition regression is corrected and the 563 optimized SDK passes;
 its phone update passed and loaded the retained original world. Complete prompts and customization remain open. See

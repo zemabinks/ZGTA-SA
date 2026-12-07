@@ -41,7 +41,7 @@ attack_methods='''
 fight_start=vc.index('        let canFight = acceptsInput')
 fight_end=vc.index('\n        if !canFight',fight_start)
 fight_method='''
-    func fightAllowed(_ acceptsInput:Bool=true)->Bool {
+    func fightAllowed(_ acceptsInput:Bool=true,approachingDoor:Bool=false)->Bool {
 '''+vc[fight_start:fight_end]+'''
         return canFight
     }
@@ -297,6 +297,7 @@ print("PASS: actual extracted modal/presenter key-up lifecycle; total \(checks) 
 let eligibility=Harness();eligibility.renderer?.wearingJetpack=true
 eligibility.renderer?.hasNativeFootMeleeTiming=true
 check(eligibility.fightAllowed(),"actual grounded worn-pack melee capability is not cancelled by gun-only gate")
+check(!eligibility.fightAllowed(approachingDoor:true),"Door walking allowed a new combat task")
 eligibility.renderer?.hasNativeFootMeleeTiming=false
 check(!eligibility.fightAllowed(),"unsupported airborne pack melee stays blocked")
 eligibility.renderer?.hasNativeFootWeaponTiming=true

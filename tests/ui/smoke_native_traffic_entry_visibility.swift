@@ -30,6 +30,10 @@ final class NativeWorldRenderer {
     func predictedVehicle(_ vehicle: RemoteVehicle) -> RemoteVehicle { vehicle }
     func registeredVehicleReadyForEntry(_ vehicle: RemoteVehicle) -> Bool { vehicle.eligible }
     func availablePassengerSeat(vehicle: RemoteVehicle) -> Int? { vehicle.freeSeat }
+    // This visibility gate is already at the door; the walking motor and
+    // original-resource target are covered by the focused approach gates.
+    func vehicleEntryDoorFeet(_ vehicle:RemoteVehicle,seat:Int)->SIMD3<Float>? {position}
+    func cancelWeaponInput(){}
 }
 final class Button {var isHidden=false}
 final class Harness {
@@ -42,6 +46,9 @@ final class Harness {
     struct Approach { var pending: Int? }
     struct Status { var text = "" }
     var acceptsHeldInput=true, currentVehicle:RemoteVehicle?, bindingContext=Bindings(), trafficVehicleEntry=Approach(), status=Status()
+    var vehicleDoorApproach=NativeVehicleDoorApproach()
+    func vehicleModelType(_ car:RemoteVehicle)->String {"car"}
+    func setAiming(_ value:Bool){}
     func enterAsDriver(_ vehicle:RemoteVehicle) { currentVehicle=vehicle }
     // ACTUAL_PASSENGER_REQUEST
     // ACTUAL_TRAFFIC_CANDIDATE

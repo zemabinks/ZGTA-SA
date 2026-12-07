@@ -1,9 +1,10 @@
-## 7 December 2026 — vehicle transitions, camera occlusion acceptance pending
+## 7 December 2026 — vehicle transitions and remaining door approach
 
 Completed player and traffic-driver exits retain the original pose and full
-visual root at collision-checked feet. The original-track gate now passes 3,596
+visual root at collision-checked feet. The original-track gate now passes 3,628
 checks across four vehicle families, both front seats and 15/30/60/120 Hz. It also
-checks 32 original cabin/door-close transitions independently from input authority.
+checks 32 original cabin/door-close transitions independently from input authority
+and verifies the original door approach point against the first entry pose.
 The physics/seat-release gate passes 452 checks. iPhone 566 completed normal menu,
 retained offline world, original Infernus entry, full-health seated driver and
 driver-side exit. All 561 recorded resource/save entries and four preference
@@ -17,7 +18,14 @@ cabin phase while door closing still blocks driving. Current look input survives
 the first display frame. The .8-second pullback remains capture-guided tuning,
 not verified PC timing. Tests pass 323 entry-camera checks, real-physics collision
 policy and role gates, mouse/touch routing, and the 4,229-check walking-camera gate.
-SDK 567 and rendered occlusion acceptance are in progress. Wider door/terrain,
+SDK 567 and its normal iPhone menu/world/entry/exit sequence passed. Reviewed
+continuous footage no longer shows the camera inside the nearby car body; the
+character leaves at the driver's door. Touch movement and the right look region
+were tested with the required paired media session. The same footage still shows
+an immediate move from the approach point to the door when boarding starts.
+A pre-seat walking task is being tested through the normal character motor,
+using the original entry-root door position. Blocked routes cancel; wider path
+finding and entry-pose turning remain separate acceptance work. Wider door/terrain,
 rendered NPC/multiplayer and exact retail timing acceptance remain open.
 
 PR #53 remains a development checkpoint. Earlier native CI attempts exposed
@@ -49,7 +57,10 @@ menus, accepted touch movement and camera input, and persisted the real controll
 settings across a cold restart. With the owner’s physical PlayStation controller,
 touch controls disappeared while the HUD remained; BMX movement and dismounting
 were observed, and the owner confirmed Pause → Options using Options/D-pad/Cross.
-Hidden touch regions rejected movement and camera gestures. The owner confirmed touch restoration after physical controller disconnection. All recorded resource/save entries and four
+The earlier automated hidden-touch check is provisional: its helper lacked the
+media session required to deliver actual touch. The corrected helper has positive
+touch acceptance on 567; physical-controller blocking must be repeated with it.
+The owner confirmed touch restoration after physical controller disconnection. All recorded resource/save entries and four
 preference domains survived the matching-identity update; iOS changed the data
 container path, so preservation is a content/entitlement result.
 

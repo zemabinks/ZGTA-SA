@@ -3750,6 +3750,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     var position: SIMD3<Float> { camera }
+    var cameraHeading:Float { heading }
     private var weaponEventFeet:SIMD3<Float>?
     /// Animation markers can run inside several fixed steps before the display
     /// pose is published. A shot must use that event's current physics feet.
@@ -6342,6 +6343,27 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         guard let definition=riderDefinitions?.models[model],definition.seats.count>1 else{return nil}
         let taken=Set(remotePlayers.filter{$0.ridingVehicleID==vehicle.id}.map(\.ridingSeat))
         return (1..<min(16,definition.seats.count)).first{definition.seats[$0].position != nil && !taken.contains($0)}
+    }
+    /// The original entry-root endpoint locates the door, independently of
+    /// seat acquisition. Keep the player in the normal walking motor until
+    /// it reaches this supported point; moving the car root is not walking.
+    func vehicleEntryDoorFeet(_ vehicle:RemoteVehicle,seat:Int)->SIMD3<Float>? {
+        let model=String(vehicle.code.split(separator:".").first ?? "")
+        guard usesInstalledGameplay,!driving,installedWalkGrounded,!swimming,!wearingJetpack,!isClimbing,
+              let definition=riderDefinitions?.models[model],definition.afloat != true,
+              definition.seats.indices.contains(seat),let library=skeletalLibrary,
+              let configuration=NativeRiderPlayback.configuration(definition,seat:seat),
+              let collision=installedSectionCollision,let character else{return nil}
+        let car=sharedVehicleFrame(id:vehicle.id)?.transform ??
+            (Self.translation(vehicle.position)*Self.rotationZ(-vehicle.heading)*Self.rotationX(vehicle.pitch)*Self.rotationY(vehicle.roll)*Self.translation(SIMD3(0,0,Float(definition.origin))))
+        let from=car.inverse*SIMD4(camera,1)
+        let occupied=installedTrafficDrivers[vehicle.id] != nil || vehicle.trafficDriver != nil
+        let side=seat==0 && !occupied ? (from.x<0 ? -1:1):configuration.seats[seat].side
+        let planner=NativeBoardingAnimation(duration:library.duration(of:),root:library.rootPosition(_:at:))
+        guard let local=planner.beside(configuration,side:side),car.columns.2.z>0.75 else{return nil}
+        let point=car*SIMD4(SIMD3<Float>(local),1)
+        return collision.support(near:SIMD3(point.x,point.y,point.z),above:0.5,below:1,
+            excluding:[character.queries.walker,character.queries.probe])
     }
     private static func sharedDoorOpen(_ part:Int?,damage:String)->Bool {
         guard let part,let state=NativeVehicleDamage.decode(damage),state.open.indices.contains(part)else{return false}

@@ -32,9 +32,17 @@ for model in ["400","411","420","403"] {
     guard let definition=definitions.models[model] else{preconditionFailure("Required original rider definition unavailable")}
     for seat in 0..<min(2,definition.seats.count) {
         for rate in [15,30,60,120] {
+            let configuration=NativeRiderPlayback.configuration(definition,seat:seat)!
+            let planner=NativeBoardingAnimation(duration:clips.duration(of:),root:clips.rootPosition(_:at:))
+            let beside=planner.beside(configuration,side:seat==0 ? -1:1)!
             let boarding=NativeRiderPlayback(definition:definition,seat:seat,library:clips)!
             boarding.enter(side:seat==0 ? -1:1)
             check(!boarding.cabinEntered,"Original door-opening phase already framed a seated rider")
+            let opening=boarding.update(delta:0,input:.init())!
+            let openingPose=actor.riderPose(frame:.init(base:"ped/idle_stance"),library:clips,figurePosition:SIMD3<Float>(opening.sample.anchor))
+            let openingFeet=actor.riderFeet(pose:openingPose,model:matrix_identity_float4x4,origin:Float(definition.origin))!
+            check(simd_distance(SIMD2(openingFeet.position.x,openingFeet.position.y),SIMD2(Float(beside.x),Float(beside.y)))<0.08,
+                "Original door target does not meet the first entry pose: \(model)/\(seat), \(beside), \(openingFeet.position)")
             var earlyCabin=false
             for _ in 0..<(rate*12) {
                 let frame=boarding.update(delta:1/Double(rate),input:.init())!

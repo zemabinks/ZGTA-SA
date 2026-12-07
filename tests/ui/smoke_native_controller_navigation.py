@@ -75,12 +75,13 @@ def main():
         mapping=next(line for line in render.splitlines() if 'input.engineRunning = vehicleEngineRunning' in line)+'\n'+mapping
     air='input.airbornePadControl' if 'var airbornePadControl:' in dynamics else 'input.pad ? SIMD2(input.steer,input.lean) : .zero'
     running='\n'.join(x for x in vc.splitlines() if x.strip().startswith(('let touchRun =','let running = acceptsInput')))
+    held_aim=''
     if 'renderer?.updateJetpackSteering(' in vc:
         held_aim = next(line for line in vc.splitlines() if line.strip().startswith('let heldAim='))
         routing = method(vc, '        if jetpackTouchControls, acceptsInput {')
         aim_update = next(line for line in vc.splitlines() if line.strip().startswith('if let cameraAim=NativeGameBindings.cameraAimUpdate('))
         aim_previous = next(line for line in vc.splitlines() if line.strip() == 'lastGamepadAim=heldAim')
-        running = held_aim + '\n' + aim_update + '\n' + aim_previous + '\n' + routing + '\n' + running
+        running = aim_update + '\n' + aim_previous + '\n' + routing + '\n' + running
     markers=['private var canNavigateMenus:','private var acceptsHeldInput:','private func resetControls()',
              'private func performBinding(','@objc private func jump()',
              'override func present(_ viewControllerToPresent:']
@@ -114,7 +115,7 @@ def main():
     func poll(milliseconds:Double=0) -> PollFrame {
         let active=applicationActive && view.window != nil
         let delta:Float=1.0/60.0,link=Link(timestamp:milliseconds/1000)
-'''+top+'\n'+locals_+'\n'+gate+'\n'+blocked+'\n'+vc[horn_start:horn_end]+'\n'+pedals+'\n'+running+'\n'+engine_owner+'\n'+handbrake+'\n'+pad_owner+'\n'+vc[fight_start:fight_end]+'\n'+wire_pedals+'\n        let step = Double(delta)\n'+move+'''
+'''+top+'\n'+locals_+'\n'+gate+'\n'+held_aim+'\n'+blocked+'\n'+vc[horn_start:horn_end]+'\n'+pedals+'\n'+running+'\n'+engine_owner+'\n'+handbrake+'\n'+pad_owner+'\n'+vc[fight_start:fight_end]+'\n'+wire_pedals+'\n        let step = Double(delta)\n'+move+'''
         return PollFrame(allowed:controllerAllowed,forward:forward,sideways:sideways,running:running,
                          firing:renderer?.weaponTriggerHeld == true,horn:renderer?.vehicleHorn == true,siren:renderer?.vehicleSiren == true)
     }
