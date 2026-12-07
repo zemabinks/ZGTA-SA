@@ -2974,3 +2974,18 @@ grey natively and yellow/orange in the browser, and the browser displays its
 parked and driven bodies simultaneously. The next candidate investigates the
 generic paint/material and ownership-publication boundaries. Live phone control
 has stopped; the current user's server and game remain unchanged.
+
+
+## 601 — standalone Metal texture budgets
+
+The hosted virtual GPU rejected world high-resolution uploads because its heap
+query returned no size for a standalone texture. World, vehicle and pedestrian
+uploads now retain their validated RGBA8 payload floor, including all generated
+mips and array layers, when that query is unavailable. Existing family caps,
+pre-allocation rejection and actual allocation checks remain enforced.
+
+Focused local Metal checks pass: world surfaces 208 checks/84 renders, world
+mips 162/100, vehicle samplers 2,133/1,296 and pedestrian samplers 6,158/7,155.
+Each family rejects an allowance below its logical payload. These are authored
+GPU fixtures; the hosted zero-estimate path still requires complete CI and this
+change does not establish original gameplay parity or handset acceptance.
