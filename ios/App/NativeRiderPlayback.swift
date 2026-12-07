@@ -194,6 +194,9 @@ final class NativeRiderPlayback {
         return (feet, side)
     }
     func sit(){timedCommandAt=nil;crawlingExit=nil;queue=[];phase=nil;state = .inside;capture=nil;transition=1;turn=definition.seats[configuration.seat].turn ?? 0}
+    func entryDoorPart(side:Int = -1,jack:Bool=false)->Int? {
+        planner.entryDoorPart(configuration,side:side,jack:jack)
+    }
     func enter(side:Int = -1,jack:Bool=false,doorOpen:Double=0){
         timedCommandAt=nil;crawlingExit=nil
         let plan=planner.enter(configuration,side:side,jack:jack,doorOpen:doorOpen)

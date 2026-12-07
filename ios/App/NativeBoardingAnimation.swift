@@ -36,6 +36,12 @@ final class NativeBoardingAnimation {
     private let duration:(String)->Double?
     private let root:(String,Double)->SIMD3<Double>
     init(duration:@escaping(String)->Double?,root:@escaping(String,Double)->SIMD3<Double>){self.duration=duration;self.root=root}
+    /// Driver boarding can use the front passenger door before shuffling.
+    /// Query the same selected seat as the phase planner, before reading its state.
+    func entryDoorPart(_ c:Configuration,side:Int = -1,jack:Bool=false)->Int? {
+        guard c.seats.indices.contains(c.seat) else{return nil}
+        return ((jack ? nil:shuffleSeat(c,side)) ?? c.seats[c.seat]).door
+    }
     func enter(_ c:Configuration,side:Int = -1,jack:Bool=false,doorOpen:Double=0)->Plan {
         guard c.seats.indices.contains(c.seat) else{return Plan(phases:[],anchor:.zero)}
         let seat=c.seats[c.seat],shuffle=jack ? nil:shuffleSeat(c,side),chosen=shuffle ?? seat,index=shuffle != nil ? 1:sideIndex(seat,side)

@@ -80,6 +80,9 @@ def carrier(renderer, historical=None):
     completion_driver = block(draw, '                            if !usesInstalledGameplay, frame.state == .stood,')
     completion_passenger = block(draw, '                    if !usesInstalledGameplay, sample.state == .stood,')
     release = block(draw, '                            if let release=frame.releasedDoor,let damage=')
+    installed_entry=block(renderer,'    private func advanceDriverBoarding(')
+    entry_start=installed_entry.index('            ownRiderSide = ')
+    installed_entry=installed_entry[entry_start:installed_entry.index('\n        }\n',entry_start)]
     old_begin=old_clock=''
     if historical is not None:
         old_draw = block(historical, '    private func drawActors(')
@@ -276,10 +279,17 @@ final class RendererCarrier {
 ''' + own_passenger + r'''
         return ownRiderPlayback?.update(interval:interval,input:.init(dead:dead))
     }
-    func ownDriver(_ interval:NativeRiderPoseClock.Interval,at riderTime:Double,age time:Double,definition:NativeRiderDefinitions.Definition,library:NativeSkeletalAnimationLibrary,input:NativeRiderAnimation.Input = .init())->NativeRiderPlayback.Frame? {
-        let sourceSeat=definition.seats[0],car=matrix_identity_float4x4,entryOrigin=SIMD3<Float>(-1,0,0)
+    func ownDriver(_ interval:NativeRiderPoseClock.Interval,at riderTime:Double,age time:Double,definition:NativeRiderDefinitions.Definition,library:NativeSkeletalAnimationLibrary,input:NativeRiderAnimation.Input = .init(),entryOrigin:SIMD3<Float> = SIMD3(-1,0,0))->NativeRiderPlayback.Frame? {
+        let sourceSeat=definition.seats[0],car=matrix_identity_float4x4
 ''' + own_driver + r'''
         return ownRiderPlayback?.update(interval:interval,input:input)
+    }
+    func installedDriverCommand(definition:NativeRiderDefinitions.Definition,library:NativeSkeletalAnimationLibrary,
+                                entryOrigin:SIMD3<Float>,damage:String)->NativeRiderPlayback.Frame? {
+        guard let seat=definition.seats.first,let playback=NativeRiderPlayback(definition:definition,library:library) else{return nil}
+        let car=matrix_identity_float4x4,activeVehicleDamage=damage
+''' + installed_entry + r'''
+        return ownRiderPlayback?.update(delta:0,input:.init())
     }
     func passenger(_ interval:NativeRiderPoseClock.Interval,at riderTime:Double,player:Player,vehicleID:String,model:String="invented",damage:String="",actor:Actor,definition:NativeRiderDefinitions.Definition,library:NativeSkeletalAnimationLibrary)->NativeRiderPlayback.Frame? {
         let shared=Shared(vehicle:Vehicle(damage:damage))

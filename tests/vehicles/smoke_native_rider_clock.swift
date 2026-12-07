@@ -151,6 +151,17 @@ import Darwin
             try near(initial.doorOpen,wanted,"exit opening bound/nonfinite handling")
         }
     }
+    static func entryDoorSelectionChecks()throws {
+        let f=try fixture(authored)
+        for seat in [0,1] {for side in [-1,1] {for jack in [false,true] {
+            let value=NativeRiderPlayback(definition:f.0,seat:seat,library:f.1)!
+            let wanted=seat==0 && side>0 && !jack ? 3:seat+2
+            try check(value.entryDoorPart(side:side,jack:jack)==wanted,"entry door does not follow selected boarding seat")
+            value.enter(side:side,jack:jack)
+            let first=value.update(delta:0,input:.init())!
+            try check(first.doorPart==wanted,"entry door query differs from actual first door phase")
+        }}}
+    }
     static func captureChecks()throws {
         let f=try fixture(["open":0.0625,"getIn":0.125,"closeIn":0.0625,"getOut":0.125,"closeOut":0.0625,"pullOut":0.0625])
         let value=try playback(f);value.enter(side:-1)
@@ -310,7 +321,7 @@ import Darwin
 
     static func main() {
         do {
-            try scheduleChecks(fixture(authored));try captureChecks();try openDoorExitChecks();try boundedDoorOpeningChecks();try interruptionChecks();try seatTurnBoundaryChecks();try emptyChecks();try crawlChecks()
+            try scheduleChecks(fixture(authored));try captureChecks();try openDoorExitChecks();try boundedDoorOpeningChecks();try entryDoorSelectionChecks();try interruptionChecks();try seatTurnBoundaryChecks();try emptyChecks();try crawlChecks()
             try driverPulloutChecks()
             var metadata=false
             if CommandLine.arguments.count>1 {
