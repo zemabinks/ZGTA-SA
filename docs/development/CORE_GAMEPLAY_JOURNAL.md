@@ -1,3 +1,39 @@
+## 576 — restore original on-foot zoom calibration
+
+Installed on-foot zoom now uses the PC 1.0 US offsets also present in the owned
+browser table: clear-space near/middle/far ranges are 1.45/3.5/5.6 m. The former
+middle fallback was 4.5 m. The focused real-motor/camera gate passes 4,277 checks,
+including all three installed-versus-browser zooms at 15/30/60/120 Hz; the entry
+camera/anchor gate still passes 372. SDK 576 and actual iPhone normal camera
+cycling pass with unchanged feet/full health; exact prior isolated state was
+restored. This calibrates zoom distances, not the complete retail camera solver.
+
+## 573–575 — boarding camera framing and owned collision membership
+
+The on-foot camera query now includes the original owned-chassis collision group,
+which differs from parked/ambient vehicles. A real original Infernus ray replay
+keeps the correctly clear centre ray and catches the previously missed lower
+probe. Exterior views start a seeded follow transition at accepted entry; body
+mounted views wait for the cabin. Pre-cabin foot framing retains an outside-door
+anchor bound to the actual vehicle and entry lifetime. Read-only diagnostics are
+restricted to isolated QA installations.
+
+The optimized iPhone SDK and matching-identity update passed. Normal retained-
+resource iPhone play completed passenger-side entry into the driver seat, left-
+driver exit, then driver-side re-entry and exit. Health remained 100 and the car
+root stayed unchanged. Reviewed continuous footage shows the earlier clear follow
+framing and completed doors; it does not establish exact retail camera timing.
+All 561 recorded resource/save entries and four preference domains survived the
+update, and exact isolated state was restored. No new ISO import was required.
+
+Focused gates pass 372 camera-entry/anchor, 457 original physics/exit/ray and
+11,680 camera-policy checks, plus actual camera-role and lifecycle regressions.
+PR #54 passed both complete CI jobs at `a3a075a` and merged as `331647a`, including
+the entry-pose and ambient handoff fixes. Camera source CI remains a separate
+gate. Foot zoom calibration, volume-based camera collision, exit framing,
+remote-human pose handoffs and rendered multiplayer acceptance remain open.
+This is an intermediate checkpoint; 1:1 gameplay is not claimed.
+
 ## 567 — camera collision and original cabin phase
 
 Continuous phone video found a visible occlusion that endpoint/SDK checks could

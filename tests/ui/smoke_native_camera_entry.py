@@ -21,11 +21,21 @@ def main():
     renderer=(ROOT/'ios/App/NativeWorldRenderer.swift').read_text()
     assert 'cameraWasDriving != vehicleFollowCameraActive' in renderer
     assert 'if driving,!vehicleFollowCameraActive {' in renderer
-    assert 'position:ownRiderFeet?.position ?? entryOrigin' in renderer
+    assert 'position:boardingCameraFeet' in renderer
+    for marker in ('    func enter(_ source:', '    @discardableResult func enterPassenger('):
+        method=block(renderer,marker)
+        assert method.index('vehicleExitSerial &+= 1')<method.index('captureBoardingCameraOrigin()')<method.index('loadNearby()')
+    for marker in ('    private func discardOwnedVehicle()', '    func teleport('):
+        assert 'boardingCameraAnchor=nil' in block(renderer,marker)
     assert 'gameCamera.beginVehicle(from:seatPlacedByServer || controllingRCVehicle ? nil:gameCameraFrame)' in renderer
     for marker in ('    func lookInstalledWalk(', '    func lookMouse(', '    func lookCamera('):
         assert 'driving: vehicleFollowCameraActive' in block(renderer,marker)
     source=Path(__file__).with_suffix('.swift').read_text().replace('// ACTUAL_CAMERA_MODE_GATE',block(renderer,'    private var vehicleFollowCameraActive:'))
+    helpers='\n'.join(block(renderer,marker) for marker in ('    private var boardingCameraModel:',
+        '    private func captureBoardingCameraOrigin(', '    private var boardingCameraFeet:',
+        '    private static func translation(', '    private static func rotationX(',
+        '    private static func rotationY(', '    private static func rotationZ('))
+    source=source.replace('// ACTUAL_BOARDING_CAMERA_ANCHOR',helpers)
     with tempfile.TemporaryDirectory(prefix='camera-entry-') as folder:
         work=Path(folder);swift=work/'main.swift';swift.write_text(source)
         files=[ROOT/'ios/App'/(n+'.swift') for n in ('ServerAddress','NativeGameInput','NativeGameCamera')]

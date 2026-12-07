@@ -6,10 +6,14 @@ Completed player and traffic exits preserve the full visible ROOT and limb pose
 at checked feet; the maximum initial exit world-vertex difference is 0.000442 m.
 The original-resource gate passes 3,628 checks across four car families, both front
 seats and 15/30/60/120 Hz, including original door endpoints and cabin transitions.
-Physics/seat-release checks pass 452 assertions. Camera entry, collision policy,
-role/input and walking-camera gates pass. Vehicle framing starts at the cabin
-phase, while original door closing still blocks driving. Initial look input is
-preserved and normal foot cameras include nearby vehicle hulls.
+Physics/seat-release/original camera-ray checks pass 457 assertions. Camera entry/anchor
+checks pass 372 and collision policy 11,680. Exterior entry framing starts at the
+accepted door transition; body-mounted views still wait for the cabin. Original
+door closing still blocks driving. Initial look input is preserved. Native foot
+queries cover both parked/ambient and original owned chassis groups. A retained-
+resource iPhone sequence passed entry from both front sides into the driver seat
+and two driver-side exits, with full health and the stationary car root unchanged.
+Reviewed footage establishes the scoped transition behavior, not retail timing.
 
 Normal installed gameplay walks to the original door point before requesting a
 seat. Stable side selection and latest-door revalidation pass 42 actual controller
@@ -45,7 +49,15 @@ that point. The expanded original-resource gate passes 4,209 checks, including
 64 car and 28 actual original astride-fall handoffs at 15/30/60/120 Hz; maximum
 initial world-vertex difference is 0.000442 m. Replaced rigs, invalid/expired
 clocks and discontinuities reject stale captures. This is a poser/ownership
-result; final SDK and actual rendered network-NPC acceptance remain separate.
+result; SDK passes, while actual rendered network-NPC acceptance remains separate.
+
+Installed on-foot zoom now uses the PC 1.0 US offsets also present in the owned
+browser table: clear-space near/middle/far ranges are 1.45/3.5/5.6 m. The former
+middle fallback was 4.5 m. The focused real-motor/camera gate passes 4,277 checks,
+including all three installed-versus-browser zooms at 15/30/60/120 Hz; the entry
+camera/anchor gate still passes 372. SDK 576 and actual iPhone normal camera
+cycling pass with unchanged feet/full health; exact prior isolated state was
+restored. This calibrates zoom distances, not the complete retail camera solver.
 
 ### Controller profiles and touch ownership: partial, host and SDK tested
 

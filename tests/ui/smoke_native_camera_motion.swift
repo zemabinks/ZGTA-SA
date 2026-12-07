@@ -33,7 +33,10 @@ final class CameraMotionHarness {
 
 @main struct CameraMotionCheck {
     static var checks=0
-    static func check(_ value:Bool,_ reason:String){checks+=1;precondition(value,reason)}
+    static func check(_ value:Bool,_ reason:String){
+        checks+=1
+        if !value {FileHandle.standardError.write(Data(("FAIL camera motion: "+reason+"\n").utf8));exit(1)}
+    }
     static func main() throws {
         let data=try Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[1]))
         var results:[[String:Any]]=[]
@@ -94,6 +97,27 @@ final class CameraMotionHarness {
             fixed.camera=motor.state.feet;fixed.gameCamera.resetFoot(heading:0,pitch:0)
             check(abs(fixed.render(step:0).source.z-fixed.camera.z-0.9)<0.00003,"unavailable movement retained moving-camera stance")
         }
+        // Installed original worlds must use the same three ordinary zooms
+        // as the owner-supplied browser table, not a legacy custom distance.
+        for zoom in 1...3 {
+            for hz in [15,30,60,120] {
+                let installed=NativeGameCamera(persistViews:false)
+                installed.setInstalledWorldProfile(true)
+                let browser=try NativeGameCamera(data:data)
+                for camera in [installed,browser] {
+                    camera.setFootZoom(zoom);camera.resetFoot(heading:0,pitch:0)
+                }
+                let feet=SIMD3<Float>(2046,-1613,12.4)
+                let idle=NativeGameCamera.Foot(position:feet,planarSpeed:0)
+                let expected:Float=[1.45,3.5,5.6][zoom-1]
+                for step in [Float(0),1/Float(hz)] {
+                    let a=installed.followFoot(idle,delta:step)!,b=browser.followFoot(idle,delta:step)!
+                    check(abs((feet.y-a.source.y)-expected)<0.0002,"Installed zoom disagrees with original clear-space range")
+                    check(simd_distance(a.source,b.source)<0.0002 && simd_distance(a.target,b.target)<0.0002,
+                          "Installed on-foot view diverges from owner browser zoom at \(hz)Hz")
+                }
+            }
+        }
         // Nil/invalid hints preserve the archived camera path exactly.
         for invalid:Float? in [nil,-1,.nan,.infinity] {
             let a=try NativeGameCamera(data:data),b=try NativeGameCamera(data:data)
@@ -116,7 +140,7 @@ final class CameraMotionHarness {
                   "Looking behind on foot rotated the gameplay radar")
             installed.resetFoot(heading: 0, pitch: 0)
             let normal = installed.followFoot(idle, delta: 0)!
-            check(installed.hasFootProfile && !installed.isLoaded && abs(normal.source.y - feet.y + 4.5) < 0.001,
+            check(installed.hasFootProfile && !installed.isLoaded && abs(normal.source.y - feet.y + 3.5) < 0.001,
                   "installed foot profile lost the middle camera distance")
             var aim = idle
             aim.aiming = true
@@ -125,7 +149,7 @@ final class CameraMotionHarness {
             for _ in 0..<hz {
                 frame = installed.followFoot(aim, delta: 1 / Float(hz))!
             }
-            check(frame.source.x > feet.x + 0.19 && frame.source.y > normal.source.y + 1,
+            check(frame.source.x > feet.x + 0.19 && abs(frame.source.y - feet.y + 2.6) < 0.002 && frame.source.y > normal.source.y,
                   "installed aim remained centred or too far behind")
             check(frame.aimSource != nil && frame.target.x == frame.source.x && !frame.hidesPlayer,
                   "third-person installed aim lacks its real forward ray")

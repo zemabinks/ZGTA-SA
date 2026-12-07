@@ -3925,6 +3925,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                         renderer.view.accessibilityValue? += String(format:" motor=%@ motorFrame=%.1f motorGain=%.4f",motor.sound,motor.frame,motor.gain)
                     } else { renderer.view.accessibilityValue? += " motor=none" }
                 }
+                if let audit=renderer.isolatedBoardingCamera {renderer.view.accessibilityValue? += " entryCamera=\(audit)"}
                 renderer.view.accessibilityValue? += " shoulderCamera=\(renderer.installedShoulderCamera) audioEvent=\(audio.lastEvent) audioSamples=\(audio.loadedSampleCount)"
                 renderer.view.accessibilityValue? += " roadCamera=\(renderer.installedRoadCameraView ?? "none") swimming=\(renderer.swimming) waterDrawn=\(renderer.installedWaterEncoded) civilians=\(renderer.installedCiviliansEncoded) area=\(renderer.installedGameplayArea)"
                 if let pose = renderer.installedUnderwaterWeights {

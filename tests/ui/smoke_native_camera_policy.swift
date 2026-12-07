@@ -22,6 +22,7 @@ private final class QueryCarrier {
     var installedSectionCollision:InstalledCoverage?
     var collisionRequests=NativeCollisionRequests()
     var activeDetails=Set<String>(),desiredPhysicsCells=Set<String>(),requestedCells=Set<String>()
+    var recordIsolatedDrawing=false,boardingInProgress=false // Explicit QA/mode boundary.
     var passiveCameraTrace:NativePassiveCameraTrace?
     var passiveCameraRay:NativePassiveCameraTrace.Ray?
     init(_ manager:NativeGroundVehicle){groundVehicle=manager}
