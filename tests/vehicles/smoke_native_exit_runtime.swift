@@ -13,6 +13,28 @@ func instance(_ model:String="420",metadata:Bool=true)throws->BikeExitRenderer {
  return app
 }
 // A trailer can have a collision hull without a driver seat.
+for admitted in [false,true] {for notify in [false,true] {
+    let app=try instance("411"),controller=BikeExitController()
+    controller.renderer=app;controller.acceptsHeldInput=admitted
+    controller.heldKeys=Set([26,44,225,224,9,82].map{ExitHID(rawValue:$0)})
+    let owner=GCController();controller.activeGameController=owner;controller.admittedInputController=owner
+    owner.extendedGamepad!.leftThumbstick.yAxis.value=0.7;controller.stick.moving=true
+    controller.voluntaryExit(notify:notify)
+    check(controller.currentVehicle==nil && !app.driving,"Movement handoff did not complete exit")
+    check(controller.heldKeys==Set((admitted ? [26,82]:[]).map{ExitHID(rawValue:$0)}),"Actual exit retained actions or dropped admitted movement keys")
+    check(controller.stick.moving==admitted && controller.stick.preserved==(admitted ? 1:0),"Actual exit did not scope touch preservation to admitted voluntary exit")
+    check(controller.exitControllerCarry.pending==admitted && (controller.carriedMovementController === owner)==admitted,"Actual exit lost admitted controller movement owner")
+    check(controller.network.legacyExitNotifications==(notify ? 1:0),"Movement carry changed legacy exit notification ownership")
+}}
+for cause in ["forced","dead","water","wreck"] {
+    let app=try instance(),controller=BikeExitController();controller.renderer=app
+    controller.heldKeys=[ExitHID(rawValue:26)];controller.stick.moving=true
+    if cause=="dead"{controller.network.health=0;controller.voluntaryExit()}
+    else if cause=="water"{controller.waterExit()}
+    else if cause=="wreck"{controller.wreck()}
+    else{controller.leave(nil)}
+    check(controller.heldKeys.isEmpty && !controller.stick.moving && !controller.exitControllerCarry.pending,"Forced/dead exit retained input: "+cause)
+}
 do {
     let app = try instance("403")
     check(!app.groundVehicle!.enter(model: "610", modelPosition: app.position, heading: 0),

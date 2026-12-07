@@ -123,7 +123,7 @@ final class Renderer {
     var hasLandingGear=false,hasJetNozzle=false,hasVehicleWorkingControls=false,vehicleWorkingIsTow=false,canUnhitchVehicle=false
     var hasNativeFootWeaponTiming=true,hasNativeFootMeleeTiming=false,hasVehicleHorn=true,vehicleKind="car"
     var walkHeld=false,vehicleHop=false,weaponTriggerHeld=false,vehicleHandbrake=false,vehicleHorn=false,vehicleSiren=false
-    var vehicleJetControl:Float=0,vehicleWorkingControl:Float=0
+    var vehicleJetControl:Float=0,vehicleWorkingControl:Float=0,exitFootIntent=false
     var personalFlightDown=false,personalFlightBrake=false,meleeGuardHeld=false,meleeBlockHeld=false
     var cameraLookDirection:String?,jumps=0
     func jump(){jumps+=1};func releaseVehicleCoupling(){}
@@ -151,7 +151,7 @@ final class Harness:UIViewController {
     var canUseDriverDriveBy = false
     var touchDriveBySide: DriveBySide?
     var driverDriveBySide: DriveBySide? { touchDriveBySide }
-    struct MouseInput { let leftButton = ButtonInput() }
+    struct MouseInput { let leftButton = ButtonInput();var rightButton:ButtonInput?=ButtonInput() }
     var availableMouseInput: MouseInput?
     var footMovementFromStick = false, mouseOwnsCameraLook = false
     var sampledKeys=NativeSAMPInput.Frame()
@@ -170,6 +170,8 @@ final class Harness:UIViewController {
     var controllerPreset:NativeGameBindings.ControllerPreset {NativeGameBindings.ControllerPreset(rawValue:appSettings.snapshot.controllerPreset) ?? .modern}
     #endif
     var controllerGate=NativeControllerInputGate(),previousPad=NativeGameBindings.Pad()
+    weak var admittedInputController:GCController?,carriedMovementController:GCController?
+    var exitControllerCarry=NativeExitControllerCarry()
     weak var menuControllerPad:GCExtendedGamepad?;var controllerMenuEdge=NativeReleaseEdge(pressed:true)
     let weaponCycle=NativeWeaponCycleQueue();var inputWasAvailable=false
     var trafficVehicleEntry=NativeTrafficVehicleEntry()
@@ -582,5 +584,51 @@ do {
     GCController.attached=[]
 }
 print("PASS actual Pause controller selection, confirm/back and owner restoration; total \(checks) checks; no physical-controller claim")
+
+for blocked in [false,true] {
+    let (h,p)=setup();let owner=h.activeGameController!
+    p.leftThumbstick.yAxis.value=0.7;p.rightTrigger.isPressed=true;p.buttonX.isPressed=true
+    h.controllerGate.reset();h.carriedMovementController=owner;h.exitControllerCarry.begin(admitted:true)
+    h.network.originalInputBlocked=blocked
+    let carried=h.poll()
+    check(!carried.allowed && carried.forward==(blocked ? 0:0.7),"Exit carries only admitted movement across the neutral gate")
+    check(!carried.firing && !carried.running && h.renderer?.jumps==0,"Held vehicle buttons became foot fire/jump/sprint")
+    if !blocked {
+        p.rightTrigger.isPressed=false;p.buttonX.isPressed=false
+        let neutral=h.poll()
+        check(neutral.allowed && neutral.forward==0.7 && !h.exitControllerCarry.pending,"Other inputs rearm without centering continuing movement")
+        p.buttonX.isPressed=true;_=h.poll()
+        check(h.renderer?.jumps==1,"Fresh jump after rearm was lost")
+    }else{check(!h.exitControllerCarry.pending,"Server freeze retained a movement carry")}
+    GCController.attached=[]
+}
+for change in ["release","owner","modal","nan","rightNan"] {
+    let (h,p)=setup();let owner=h.activeGameController!
+    h.controllerGate.reset();h.carriedMovementController=owner;h.exitControllerCarry.begin(admitted:true)
+    p.leftThumbstick.yAxis.value=0.7;p.rightTrigger.isPressed=true
+    if change=="release"{p.leftThumbstick.yAxis.value=0}
+    if change=="owner"{GCController.attached=[GCController(GCExtendedGamepad())]}
+    if change=="modal"{h.presentedViewController=UIViewController()}
+    if change=="nan"{p.leftThumbstick.yAxis.value = .nan}
+    if change=="rightNan"{p.rightThumbstick.yAxis.value = .nan}
+    let frame=h.poll()
+    check(frame.forward==0 && !h.exitControllerCarry.pending,"Exit carry survived release/owner/modal/nonfinite boundary: "+change)
+    GCController.attached=[]
+}
+do {
+    let (h,p)=setup();h.currentVehicle=Vehicle(id:"car",code:"411")
+    h.heldKeys=[HID(rawValue:26)];h.updateExitMovementIntent()
+    check(h.renderer?.exitFootIntent==true,"Actual intent owner ignored movement key")
+    h.heldKeys=[HID(rawValue:44)];h.updateExitMovementIntent()
+    check(h.renderer?.exitFootIntent==false,"Handbrake/sprint alone skips outside close")
+    h.heldKeys=[];p.leftThumbstick.xAxis.value=0.4;h.updateExitMovementIntent()
+    check(h.renderer?.exitFootIntent==true,"Admitted pad stick did not skip outside close")
+    h.network.originalInputBlocked=true;h.updateExitMovementIntent()
+    check(h.renderer?.exitFootIntent==false,"Blocked actual owner skipped outside close")
+    h.network.originalInputBlocked=false;h.admittedInputController=nil;h.updateExitMovementIntent()
+    check(h.renderer?.exitFootIntent==false,"Unadmitted controller supplied exit intent")
+    GCController.attached=[]
+}
+print("PASS actual exit intent and continuing controller movement; total \(checks) checks; physical pad remains unverified")
 
 #endif

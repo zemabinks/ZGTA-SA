@@ -1083,6 +1083,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
     var vehicleHandbrake = false
     var vehicleHop = false
+    var exitFootIntent = false
     var vehicleControllerInput = (steering: false, pitch: false)
     var vehicleJetControl: Float = 0
     var nativeVehicleTransform: simd_float4x4? { isPassenger ? passengerFrame?.transform:groundVehicle?.active == true ? groundVehicle?.modelTransform : nil }
@@ -6561,7 +6562,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
               lean: Double(groundVehicle?.bikeLean ?? 0), tuck: Double(vehicleLeanInput),
               pedal: groundVehicle?.bicyclePedal, crank: groundVehicle.map { Double($0.bicycleCrank) },
               hop: Double(groundVehicle?.bicycleHop ?? 0), dead: health <= 0,
-              hopClipTime: groundVehicle?.bicycleHopClipTime, hopClipWeight: groundVehicle?.bicycleHopClipWeight)
+              hopClipTime: groundVehicle?.bicycleHopClipTime, hopClipWeight: groundVehicle?.bicycleHopClipWeight,
+              skipOutsideClose: exitFootIntent)
     }
 
     private func startPassengerBoarding(at time: Double, definition: NativeRiderDefinitions.Definition,
@@ -6583,7 +6585,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
               let library = skeletalLibrary else { return }
         startPassengerBoarding(at: riderMonotonicNow(), definition: definition, seat: seat,
                                library: library, damage: passengerFrame?.vehicle.damage ?? "")
-        ownRiderPlayback?.advanceSimulation(delta: delta, input: .init(dead: health <= 0))
+        ownRiderPlayback?.advanceSimulation(delta: delta, input: .init(dead: health <= 0, skipOutsideClose: exitFootIntent))
     }
 
     // Input gating owns the local boarding phase in installed gameplay.
@@ -10771,7 +10773,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                                            library: library, damage: frame.vehicle.damage)
                 }
                 let sampled = usesInstalledGameplay ? ownRiderPlayback?.consumeSimulationPose() :
-                    ownRiderPlayback?.update(interval:riderPoseInterval, input: .init(dead: health <= 0))
+                    ownRiderPlayback?.update(interval:riderPoseInterval, input: .init(dead: health <= 0, skipOutsideClose: exitFootIntent))
                 if let sample = sampled {
                     let pose=localRiderPose(sample, actor:actor, library:library)
                     let model = ownRiderPlayback?.riderModel(frame.transform, frame: sample) ?? frame.transform

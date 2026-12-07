@@ -79,6 +79,7 @@ for row in reference["knockSides"] as! [[String:Any]] {
  }else{check(true,"knock direction")}
 }
 for row in reference["momentumFrames"] as! [[String:Any]] {
+ guard row["rate"] as! Double == 50 else{continue}
  let motor=NativeFootLocomotion(),rate=row["rate"] as! Double;motor.setKnockMomentum(v(row["velocity"]!))
  for expected in row["frames"] as! [[Double]] {
   label="ground knock momentum \(rate)Hz"
@@ -87,4 +88,4 @@ for row in reference["momentumFrames"] as! [[String:Any]] {
  }
  motor.reset(heading:0);check(motor.groundMomentum(delta:1/rate) == .zero,"reset kept knock momentum")
 }
-print("PASS moving support: \(checks) checks, \(ticks) archived controlled ticks plus original knock direction/ground momentum; max error \(maxError); \(boundaryTies) recorded atan2 threshold ties")
+print("PASS moving support: \(checks) checks, \(ticks) archived controlled ticks plus original knock direction/50 Hz ground momentum; other-rate invariance has its own gate; max error \(maxError); \(boundaryTies) recorded atan2 threshold ties")

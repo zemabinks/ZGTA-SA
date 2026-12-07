@@ -368,7 +368,14 @@ final class NativeRiderPlayback {
                     let overflow=max(0,elapsed-duration)
                     serial+=1;capture = .sample(sampled(current,at:duration));transition=0
                     elapsed=overflow;transitionDelta=overflow;remainingPhases-=1
-                    self.phase=queue.isEmpty ? nil:queue.removeFirst()
+                    var nextPhase=queue.isEmpty ? nil:queue.removeFirst()
+                    // PC outside-closing checks movement/target input when
+                    // the task starts. Do not cancel a close already playing,
+                    // or latch an earlier request that was released in time.
+                    while state == .leaving,input.skipOutsideClose,nextPhase?.closes == true {
+                        nextPhase=queue.isEmpty ? nil:queue.removeFirst()
+                    }
+                    self.phase=nextPhase
                     if self.phase==nil {
                         state=state == .entering ? .inside:.stood
                         if let part{released=(part,opening)}

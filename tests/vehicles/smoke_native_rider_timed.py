@@ -233,7 +233,7 @@ final class RendererCarrier {
     // Opaque pre130 carrier for the optional historical control only.
     var pendingVehicleBodyPose:Int?
     var activeHandling:Int?,vehicleKind="car",vehicleHorn=false,vehicleSiren=false,steeringInput:Float=0
-    var vehicleWorkingControl:Float=0,vehicleHop=false,riderDoorHolds:[String:[Int:Double]]=[:]
+    var vehicleWorkingControl:Float=0,vehicleHop=false,exitFootIntent=false,riderDoorHolds:[String:[Int:Double]]=[:]
     var vehicleCoupling:Coupling?=Coupling()
     var riderDefinitions:NativeRiderDefinitions?,activeVehicleModel="invented",passengerSeat:Int?
     var isPassenger:Bool{passengerSeat != nil}
