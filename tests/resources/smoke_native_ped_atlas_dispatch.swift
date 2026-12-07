@@ -3,6 +3,9 @@ import Foundation
 import simd
 // GPU storage and animation sampling are explicit spies. The executed binding
 // decisions, skin parser and per-model resource owner are production source.
+// The parser owns a weak animation-library cache; this dispatch gate does not
+// extract or execute pose sampling. Full animation tests use the real library.
+final class NativeSkeletalAnimationLibrary {}
 struct StorageOptions:OptionSet {let rawValue:Int;static let storageModeShared=StorageOptions(rawValue:1)}
 final class MTLBuffer {let bytes:Data;init(_ bytes:Data){self.bytes=bytes}}
 final class MTLTexture {let width:Int,height:Int;let identity:String;init(_ w:Int,_ h:Int,_ id:String){width=w;height=h;identity=id}}

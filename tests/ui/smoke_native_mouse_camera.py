@@ -41,6 +41,8 @@ def main():
     actor = ''.join(method(vc, x)+'\n' for x in ['override var prefersPointerLocked:', 'private var canUseMouseLook:', 'private var mouseOwnsCameraLook:', 'private func startMouseDiscovery()', 'private func mouseDevicesChanged()', 'private func updateMouseLook(']) if has_mouse else 'override var prefersPointerLocked:Bool {false}; func startMouseDiscovery(){}; func updateMouseLook(enabled:Bool){}'
     has_drag = 'func dragFootLook(' in renderer
     methods = ['var acceptsMouseLook:', 'var acceptsFootMouseLook:', 'func lookMouse(', 'func lookInstalledWalk(', 'func cancelCameraInput()']
+    if 'private var vehicleFollowCameraActive:' in renderer:
+        methods.append('private var vehicleFollowCameraActive:')
     if has_drag: methods.append('func dragFootLook(')
     look = ''.join(method(renderer,x)+'\n' for x in methods) if has_mouse else ''
     template = Path(__file__).with_suffix('.swift').read_text()

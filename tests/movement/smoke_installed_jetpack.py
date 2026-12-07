@@ -25,7 +25,9 @@ paths = ["var canDropJetpack:", "var hasInstalledJetpack:", "struct DroppedJetpa
          "func touchesInstalledPickup("]
 gear = "\n".join(body(renderer, marker) for marker in paths)
 action = body(controller, "private func toggleVehicle()")
-route = action[action.index("if installedWorld == .offline"):action.index("if trafficVehicleEntry.pending")]
+# Keep the two literal flight-gear branches. Unrelated vehicle-approach tasks
+# can precede traffic acquisition without becoming part of this jetpack gate.
+route = body(action,"if installedWorld == .offline, renderer.wearingJetpack")+'\n'+body(action,"if renderer.canDropJetpack")
 options = body(controller, "private func openOptions()")
 visibility = (sources / "NativeOptionsViewController.swift").read_text()
 assert 'menuButton("ENTER CHEAT CODE")' in visibility and 'sheet.addTextField' in visibility

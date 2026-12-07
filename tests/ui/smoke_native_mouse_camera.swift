@@ -39,7 +39,10 @@ final class GCMouse {
 struct Settings { var cameraSensitivity = 1.0; var invertY = false }
 struct Sample { var active = false }
 final class Renderer {
+    struct Rider {var cabinEntered:Bool}
+    var ownRiderPlayback:Rider?
     var driving = false, isPassenger = false, legacySpectating = false
+    var seatPlacedByServer=false,controllingRCVehicle=false,boardingInProgress=false
     var legacyCameraSample: Sample?, appPreferences = Settings()
     let gameCamera = NativeGameCamera(persistViews: false)
     var installedWalkSafeFeet:SIMD3<Float>? = .zero
@@ -216,5 +219,24 @@ for hz in [30,60,120] {
         }
     }
 }
-print("PASS mouse ownership and analog camera at 30/60/120 Hz")
+// Boarding still owns the foot camera while the door/seat animation runs.
+// Look must remain immediate without changing the physical car heading or
+// queuing a delayed vehicle-camera orbit for the moment the rider sits down.
+r.driving=true;r.boardingInProgress=true;r.seatPlacedByServer=false;r.controllingRCVehicle=false
+r.isPassenger=false;r.legacySpectating=false;r.legacyCameraSample=nil
+c.currentVehicle=1;c.viewIfLoaded!.window!.windowScene!.pointerLockState!.isLocked=true
+c.updateMouseLook(enabled:true)
+r.gameCamera.resetFoot(heading:0,pitch:0)
+observed=nil;r.gameCamera.onVehicleObservation={observed=$0}
+let physicalHeading=r.heading
+input.move(10,20)
+check(r.gameCamera.heading>0 && r.gameCamera.pitch>0,"Boarding mouse did not orbit the active foot camera")
+check(r.heading==physicalHeading,"Boarding mouse changed the physical car heading")
+let beforeBoardingTouch=r.gameCamera.heading
+r.lookInstalledWalk(delta:CGPoint(x:6,y:-4))
+check(r.gameCamera.heading>beforeBoardingTouch,"Boarding touch look was deferred until seated")
+_=r.gameCamera.followVehicle(car,delta:0)
+check(observed?.orbitPixels==[0,0],"Boarding look queued a second orbit for the vehicle camera")
+r.boardingInProgress=false;r.driving=false;c.currentVehicle=nil
+print("PASS mouse ownership, boarding camera routing and analog camera at 30/60/120 Hz")
 #endif

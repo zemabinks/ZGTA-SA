@@ -23,14 +23,17 @@ def main():
  carrier=(ROOT/'tests/ui/smoke_native_traffic_entry_visibility.swift').read_text()
  carrier=carrier.replace('// ACTUAL_TRAFFIC_CANDIDATE',candidate).replace('// ACTUAL_REGISTERED_CANDIDATE',registered)
  if 'passengerOnly:' in registered:
-  carrier=carrier.replace('// ACTUAL_PASSENGER_REQUEST',block(text,'private func enterAsPassenger()')+'\n'+block(text,'private func requestRegisteredVehicle('))
+  methods=block(text,'private func enterAsPassenger()')+'\n'+block(text,'private func requestRegisteredVehicle(')
+  if 'private func advanceVehicleDoorApproach(' in text:methods+='\n'+block(text,'private func advanceVehicleDoorApproach(')
+  carrier=carrier.replace('// ACTUAL_PASSENGER_REQUEST',methods)
  carrier=carrier.replace('// ACTUAL_REMOTE_CONTROL_CLASSIFIER',remote_control).replace('// ACTUAL_VISIBILITY',visibility)
  carrier=carrier.replace('VERIFY_MELEE_CONTEXT',str('!special' in visibility).lower())
  carrier=carrier.replace('VERIFY_INSTALLED_FILTER',str(bool(registered)).lower())
  carrier=carrier.replace('VERIFY_REMOTE_CONTROL_FILTER',str('isRemoteControlled' in registered).lower())
  out=ROOT/'local-only/research/traffic-entry-182';out.mkdir(parents=True,exist_ok=True);work=Path(tempfile.mkdtemp(prefix='visibility-',dir=out));swift=work/'verify.swift';swift.write_text(carrier)
- executable=work/'verify';command=['xcrun','swiftc','-parse-as-library','-j','1','-O','-whole-module-optimization','-num-threads','1','-swift-version','5','-module-cache-path',str(work/'modules'),str(swift),'-o',str(executable)]
+ executable=work/'verify';command=['xcrun','swiftc','-parse-as-library','-j','1','-O','-whole-module-optimization','-num-threads','1','-swift-version','5','-module-cache-path',str(work/'modules'),str(ROOT/'ios/App/NativeTrafficVehicleEntry.swift'),str(swift),'-o',str(executable)]
  if 'passengerOnly:' in registered:command[2:2]=['-D','EXPLICIT_PASSENGER_ENTRY']
+ if 'private func advanceVehicleDoorApproach(' in text:command[2:2]=['-D','ORIGINAL_DOOR_APPROACH']
  report=dict(status='PREPARED_NOT_RUN',at=time.time(),source=str(source),sourceSHA256=hashlib.sha256(source.read_bytes()).hexdigest(),carrierSHA256=hashlib.sha256(carrier.encode()).hexdigest(),visibility=visibility,candidate=candidate,command=command,scope='Literal controller predicates with authored renderer/network/button boundaries. No UIKit, actual normal entry, server consent, hardware or retail acceptance.')
  receipt=work/'report.json';receipt.write_text(json.dumps(report,indent=2)+'\n');print(str(receipt),flush=True)
  if a.prepare_only:return

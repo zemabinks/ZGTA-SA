@@ -11,6 +11,7 @@ _ZGTA_ROOT = _zgta_Path(__file__).resolve().parents[2]
 if str(_ZGTA_ROOT) not in _zgta_sys.path: _zgta_sys.path.insert(0, str(_ZGTA_ROOT))
 
 from pathlib import Path
+import argparse
 import hashlib
 import json
 import platform
@@ -21,8 +22,16 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--camera',type=Path,default=ROOT/'local-only/site/game/native/camera.json')
+    args=parser.parse_args()
+    if not args.camera.is_file():parser.error('Required owner camera table is missing: '+str(args.camera))
     renderer = (ROOT / 'ios/App/NativeWorldRenderer.swift').read_text()
-    start = renderer.index('gameCameraFrame=gameCamera.followFoot(')
+    # Boarding now has its own foot-camera call. This fixture exercises the
+    # walking motor's presentation boundary, not the separate rider subject.
+    marker='gameCameraFrame=gameCamera.followFoot(.init(position:footPresentationPosition'
+    assert renderer.count(marker)==1
+    start = renderer.index(marker)
     end = start + len('gameCameraFrame=gameCamera.followFoot(')
     depth = 1
     while depth:
@@ -66,8 +75,13 @@ def main():
                         '-L', str(ROOT / f'local-only/native-physics/macos-{platform.machine()}'),
                         '-lzgtasa_native_physics', '-framework', 'Security', '-framework', 'CoreFoundation',
                         '-o', str(work / 'verify')], check=True)
-        result = subprocess.run([str(work / 'verify'), str(ROOT / 'local-only/site/game/native/camera.json')],
-                                check=True, capture_output=True, text=True)
+        result = subprocess.run([str(work / 'verify'), str(args.camera.resolve())],
+                                capture_output=True, text=True)
+        if result.returncode:
+            (out/'failure.json').write_text(json.dumps(dict(exitCode=result.returncode,
+                stdout=result.stdout,stderr=result.stderr),indent=2)+'\n')
+            print(result.stdout+result.stderr,flush=True)
+            result.check_returncode()
         report = json.loads(result.stdout)
         (out / 'report.json').write_text(json.dumps(report, indent=2) + '\n')
         print(f"PASS camera motor ownership: {report['checks']} checks at15/30/60/120/144Hz and jitter; "

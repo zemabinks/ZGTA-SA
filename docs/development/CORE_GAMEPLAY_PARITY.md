@@ -1,5 +1,37 @@
 ## Standalone acceptance and retail comparison
 
+### Vehicle transitions: scoped original-resource and phone acceptance
+
+Completed player and traffic exits preserve the full visible ROOT and limb pose
+at checked feet; the maximum initial exit world-vertex difference is 0.000442 m.
+The original-resource gate passes 3,628 checks across four car families, both front
+seats and 15/30/60/120 Hz, including original door endpoints and cabin transitions.
+Physics/seat-release checks pass 452 assertions. Camera entry, collision policy,
+role/input and walking-camera gates pass. Vehicle framing starts at the cabin
+phase, while original door closing still blocks driving. Initial look input is
+preserved and normal foot cameras include nearby vehicle hulls.
+
+Normal installed gameplay walks to the original door point before requesting a
+seat. Stable side selection and latest-door revalidation pass 42 actual controller
+boundary checks, including a driver taking the intended seat during the walk.
+The closer-bumper phone failure exposed an obstructed direct path. Build 570 adds
+vehicle-bound routing and separate door staging; 40 authored-bound routes and
+18,666 task checks pass. World obstacles still use the real motor and safe
+cancellation; complete world route finding is not claimed.
+
+SDK 570 and its matching-identity update passed. Actual retained-resource iPhone
+play from the closer bumper now reaches the original Infernus door: 24 on-foot
+samples span 3.89 seconds, maximum sampled displacement 0.374 m, parked car root
+unchanged. Reviewed continuous footage shows entry, cabin pullback and driver-side
+exit. Original BMX boarding/dismount and full health also passed. Exact isolated
+save/preferences/ISO filename were restored; no fresh ISO import was required.
+
+The owner's actual iPhone Definitive Edition recording is the visual reference.
+The .8-second pullback is capture-guided; exact PC navigation/camera timing,
+broader vehicles/terrain/NPC/multiplayer acceptance and entry-pose turning remain
+open. A private original-resource entry-capture prototype passes 96 coordinate
+cases but is not integrated. No complete gameplay or 1:1 parity is claimed.
+
 ### Controller profiles and touch ownership: partial, host and SDK tested
 
 Checkpoint 562 adds persistent Modern/Classic profiles and Auto/Always Show,
@@ -12,10 +44,13 @@ Actual-source host regressions and the optimized iPhone SDK passed. A
 same-identity update preserved installed resource/save entries and preferences
 (despite an iOS container-path change). Normal iPhone touch, persisted settings,
 physical PlayStation Auto-hide, BMX movement/dismount and Pause → Options were
-checked on build 562. Hidden touch gestures left position and camera unchanged.
-Physical disconnect recovery and broader action/hardware coverage remain open.
+checked on build 562. The automated hidden-touch negative is provisional because
+its helper omitted the paired media stream required for touch delivery. Positive
+touch delivery is now verified on 567; blocking needs the corrected helper and
+a physical controller before it can count as hardware acceptance.
+The owner confirmed physical-disconnect touch recovery. Broader action/hardware coverage remains open.
 The held-aim transition regression is corrected and the 563 optimized SDK passes;
-its phone update remains pending. Complete prompts and customization remain open. See
+its phone update passed and loaded the retained original world. Complete prompts and customization remain open. See
 [bindings and limitations](../research/ui/CORE_INPUT_BINDINGS.md).
 
 ### Legacy unoccupied vehicles: scoped native physics acceptance

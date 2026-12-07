@@ -97,6 +97,9 @@ private final class SwimDispatch {
         // TOUCH
     }
     func frame(hz:Int,forward:Float,buttonA:Bool)->(NativeSwimController.State, Double) {
+        // Door walking cannot run while swimming; keep that separate task
+        // inactive in this literal swimming/sprint control carrier.
+        let approachingDoor=false
         let delta=1.0/Double(hz), push=Double(abs(forward)), acceptsInput=acceptsHeldInput
         let pad=Pad(buttonA:Button(isPressed:buttonA))
         var gamepadRunning=false

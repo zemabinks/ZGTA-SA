@@ -95,6 +95,10 @@ final class Renderer {
  struct Rider {enum State {case seated, stood};var state = State.seated}
  var ownRiderPlayback:Rider?=Rider(),ownRiderFeet:(position:SIMD3<Float>,heading:Float)?
  var pendingVehicleExit:(()->Void)?={},ownRiderPrevious:Int?=1,ownRiderCapture:Int?=1
+ var footExitModelReads=0,footExitPrimeCount=0,footExitBlendSources:[Int?]=[]
+ func footExitRiderModel()->simd_float4x4?{precondition(driving);footExitModelReads+=1;return matrix_identity_float4x4}
+ func beginFootExitBlend(allow:Bool,riderModel:simd_float4x4?=nil,pose:Int?=nil){precondition(allow && !driving && riderModel != nil);footExitBlendSources.append(pose)}
+ func primeFootExitAnimation(){precondition(!driving);footExitPrimeCount+=1}
  var ownRiderAnimation:Int?=1,vehicleHorn=true,vehicleSiren=true,vehicleHop=true
  var steeringInput:Float=0.8,vehicleWorkingControl:Float=1
  var isPassenger:Bool{passengerSeat != nil};var passengerWirePosition:SIMD3<Float>{camera}
@@ -334,16 +338,25 @@ check(shutdownCalls==["artwork-cancel","artwork-release","legacy-world-clear","d
 let safe = SIMD3<Float>(8,30,1), side = SIMD3<Float>(13,34,2)
 for passenger in [false,true] {
  for hasClearance in [false,true] {
+  for completed in [false,true] {
   let rider=Renderer()
   rider.installedWalkSafeFeet=safe
   rider.passengerSeat=passenger ? 1:nil
+  if completed {rider.ownRiderPlayback?.state = .stood;rider.ownRiderFeet=(side,0.2)}
+  rider.ownRiderPrevious=37
   if hasClearance {rider.nextExit = .ready(side)}
   var oldExit=false;rider.deferVehicleExit{oldExit=true};let queued=rider.pendingExitPlacement
-  rider.releaseServerVehicle();queued?();rider.releaseServerVehicle()
+  rider.releaseServerVehicle(useStandingPose:completed);queued?();rider.releaseServerVehicle()
   check(rider.camera==(hasClearance ? side:safe),"Server release missed the checked position")
   check(rider.offlineCaptureCancels==1,"Server release retained the offline arrest task")
   check(rider.exitQueries==1 && !rider.driving && !oldExit,"Server release replayed a seat transition")
   check(rider.remoteVehicles.count==2 && rider.groundVehicle!.otherIDs.contains("old-car"),"Server release deleted a streamed vehicle")
+  let carriesPose=completed && hasClearance
+  check(rider.footExitModelReads==(carriesPose ? 1:0),"Recovery release captured an unfinished rider model")
+  check(rider.footExitPrimeCount==(carriesPose ? 1:0),"Server completion primed an unfinished or repeated handoff")
+  check(rider.footExitBlendSources.count==(carriesPose ? 1:0),"Server release lost or repeated its completed pose")
+  if carriesPose {check(rider.footExitBlendSources[0]==37,"Seat discard erased the original pose before foot blending")}
+  }
  }
 }
 let streamed=Renderer()

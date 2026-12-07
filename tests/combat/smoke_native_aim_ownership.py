@@ -37,7 +37,13 @@ def main():
     chute=block(r,'if !personalFlight.on,hasParachute,!state.grounded,personalFlight.dives(')
     takeoff=block(r,'if personalFlight.lifts,footAnimator?.busy != true')
     flight_aim=block(r,'if personalFlight.flying && footWeaponDefinitions[equippedWeapon]?.arm != true') if not old else ''
-    start=r.index('gameCameraFrame=gameCamera.followFoot(');end=start+len('gameCameraFrame=gameCamera.followFoot(');depth=1
+    marker='gameCameraFrame=gameCamera.followFoot(.init(position:footPresentationPosition'
+    if marker in r:start=r.index(marker)
+    else:
+        # Older comparison snapshots have one call and no boarding camera.
+        assert r.count('gameCameraFrame=gameCamera.followFoot(')==1
+        start=r.index('gameCameraFrame=gameCamera.followFoot(')
+    end=start+len('gameCameraFrame=gameCamera.followFoot(');depth=1
     while depth:depth+=(r[end]=='(')-(r[end]==')');end+=1
     call=r[start:end];line=r.rfind('\n',0,start)+1;prefix=r[r.rfind('\n',0,line-1)+1:line]
     if 'let cameraAiming=' in prefix:call=prefix+call

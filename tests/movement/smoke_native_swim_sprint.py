@@ -152,7 +152,8 @@ def installed_controls():
         'MODE': between(world,'enum NativeInstalledPlayerMode {','\n}').strip()+'\n}',
         'POLICY': between(world,'private var installedPlayerMode:','private var usesClassicPlayerMovement:')+line(world,'private var usesClassicPlayerMovement:'),
         'TOUCH': between(view[view.index('@objc private func toggleRun()'):],'guard acceptsHeldInput','runButton.layer.borderColor'),
-        'PAD': line(view,'gamepadRunning = pad.buttonA.'),
+        'PAD': ('let padFrame=NativeGameBindings.controller(.init(a:pad.buttonA.isPressed),triggers:.zero,context:.init(mode:.swim))\n'
+                +line(view,'gamepadRunning = padFrame.sprint')),
         'TOUCH_RUN': line(view,'let touchRun = '),
         'RUNNING': line(view,'let running = acceptsInput'),
         'EDGE': between(world,'if running && !sprintWasHeld','        if manualAnimation'),

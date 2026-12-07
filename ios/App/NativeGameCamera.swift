@@ -137,6 +137,7 @@ final class NativeGameCamera {
     private var nearPlane: Float = 2,farPlane: Float = 60000
     private var currentVerticalFov: Double = 45
     private var lastSource = SIMD3<Double>.zero
+    private var vehicleEntryView:(seed:Frame,base:Frame?,elapsed:Double)?
     private var shakeGain: Double = 0,shakeSince: Double = 0
     private var footDistance: Double = 1.5
     private var footAim = false,oldFootAim = false
@@ -246,6 +247,7 @@ final class NativeGameCamera {
     func cancelLookInput() { carLook = .zero }
     /// A mode/teleport boundary must not reuse an old foot chase/aim anchor.
     func resetFoot(heading: Float, pitch: Float) {
+        vehicleEntryView=nil
         setDirection(heading: heading, pitch: max(-1.4835299, min(.pi / 4, pitch)))
         footNeedsReset = true; chase = false; previousDistance = 0; ledgeClock = 0
         canopyFraming = 0
@@ -273,6 +275,7 @@ final class NativeGameCamera {
     func setVehicleView(_ value: Int) {
         let view = max(1, min(6, value))
         guard view != vehicleView else { return }
+        vehicleEntryView=nil
         if table == nil, usesInstalledWorldProfile, Self.isAirOrWater(carKind),
            vehicleView > 3, view <= 3 {
             // Body-mounted and fly-by views can leave chase history at the old position.
@@ -290,10 +293,18 @@ final class NativeGameCamera {
     func resetVehicle() { carReset = true; resetCockpit() }
     /// Entering a different vehicle is a lifecycle boundary, beyond the public
     /// camera helper's reset flag. Old manual deltas must not affect the new car.
-    func beginVehicle() {
+    func beginVehicle(from view:Frame?=nil) {
+        let currentLook=carLook
         carReset = true; carLookReset = false; manualHold = 0; carLook = .zero
         carYawVelocity = 0; carPitchVelocity = 0; oldElevation = -9999; oldAzimuth = -9999
         resetCockpit()
+        vehicleEntryView=view.flatMap{frame in
+            guard vehicleView<=3,!frame.hidesPlayer,Self.finite(frame.source),Self.finite(frame.target),
+                  frame.verticalFov.isFinite,frame.verticalFov>1,frame.verticalFov<179,
+                  simd_distance(frame.source,frame.target)>0.001 else{return nil}
+            return (frame,nil,0)
+        }
+        if vehicleEntryView != nil {carLook=currentLook}
     }
     private func resetCockpit() { cockpitYaw = 0;cockpitPitch = 0;cockpitHold = 0;cinematicSource = nil }
     /// Browser pointer deltas are CSS pixels; positive y moves the view down.
@@ -470,7 +481,17 @@ final class NativeGameCamera {
                        random: () -> Double = { Double.random(in: 0..<1) }) -> Frame? {
         let observer=onVehicleObservation,orbit=carLook,reset=carReset || carLookReset
         vehicleTraceGeometry=nil
-        guard let frame = processVehicle(input,delta: delta,look: look) else { return nil }
+        guard delta.isFinite,delta>=0 else{return nil}
+        if var entry=vehicleEntryView,entry.base==nil {
+            // Establish the new follow-camera origin without consuming this
+            // frame's look. Otherwise the first input becomes part of the
+            // difference we fade out and disappears at the mode boundary.
+            let queued=carLook;carLook = .zero
+            guard let baseline=processVehicle(input,delta:0,look:look) else{carLook=queued;return nil}
+            entry.base=baseline;vehicleEntryView=entry;carLook=queued
+        }
+        guard let followed = processVehicle(input,delta: delta,look: look) else { return nil }
+        let frame=vehicleEntryFrame(followed,delta:delta)
         var actual=frame
         let amplitude = shakeGain > 0 ? shakeGain*exp(-2.5*(nowMilliseconds-shakeSince)/1000) : 0
         if amplitude > 0.002 {
@@ -497,6 +518,29 @@ final class NativeGameCamera {
         }
         if look == nil || vehicleView == 6 { radarHeading = actual.heading }
         return actual
+    }
+
+    /// Keep a normal player entry continuous after the rider actually reaches
+    /// the cabin. Fade only the initial view difference: current car motion and
+    /// look input still contribute on every frame. The .8s pullback is guided by
+    /// the owner's DE capture; exact PC transition timing remains unverified.
+    private func vehicleEntryFrame(_ live:Frame,delta:Float)->Frame {
+        guard var entry=vehicleEntryView else{return live}
+        guard delta.isFinite,delta>=0,vehicleView<=3,!live.hidesPlayer else{vehicleEntryView=nil;return live}
+        if entry.base==nil {entry.base=live}
+        entry.elapsed+=Double(delta)
+        let age=entry.elapsed
+        guard age<0.8,let base=entry.base else{vehicleEntryView=nil;return live}
+        vehicleEntryView=entry
+        let t=age/0.8,remaining=Float(1-t*t*(3-2*t))
+        let source=live.source+(entry.seed.source-base.source)*remaining
+        let target=live.target+(entry.seed.target-base.target)*remaining
+        let fov=live.verticalFov+(entry.seed.verticalFov-base.verticalFov)*remaining
+        // Recheck the interpolated eye. Two individually safe camera endpoints
+        // do not establish that the space between them is unobstructed.
+        let around=vehicleTraceGeometry?.around ?? Self.double(live.target)
+        return vehicleFrame(source:Self.double(source),target:Self.double(target),around:around,
+            fov:Double(fov),vertical:true)
     }
     private func processVehicle(_ input: Vehicle,delta: Float,look: String? = nil) -> Frame? {
         guard delta.isFinite, delta >= 0, Self.finite(input.position), Self.finite(input.forward), Self.finite(input.right),
@@ -684,7 +728,7 @@ final class NativeGameCamera {
         if installedBodyView { result.up = Self.float(up) }
         return result
     }
-    private func vehicleFrame(source: SIMD3<Double>,target: SIMD3<Double>,around: SIMD3<Double>,fov: Double) -> Frame {
+    private func vehicleFrame(source: SIMD3<Double>,target: SIMD3<Double>,around: SIMD3<Double>,fov: Double,vertical:Bool=false) -> Frame {
         var source = source
         let desired=source
         var requested:Double?,contact:Double?
@@ -701,7 +745,7 @@ final class NativeGameCamera {
         if onVehicleObservation != nil {
             vehicleTraceGeometry = .init(around:around,desired:desired,resolved:source,requestedDistance:requested,hit:contact)
         }
-        return frame(source: source,target: target,fov: Self.verticalFov(fov))
+        return frame(source: source,target: target,fov: vertical ? fov:Self.verticalFov(fov))
     }
     private static func finite(_ value: SIMD3<Float>) -> Bool { value.x.isFinite && value.y.isFinite && value.z.isFinite }
     private static func horizontal(_ value: SIMD3<Double>) -> Double { hypot(value.x,value.y) }

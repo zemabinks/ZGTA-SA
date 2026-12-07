@@ -173,6 +173,10 @@ final class Harness:UIViewController {
     weak var menuControllerPad:GCExtendedGamepad?;var controllerMenuEdge=NativeReleaseEdge(pressed:true)
     let weaponCycle=NativeWeaponCycleQueue();var inputWasAvailable=false
     var trafficVehicleEntry=NativeTrafficVehicleEntry()
+    var vehicleDoorApproach=NativeVehicleDoorApproach()
+    // Door targeting/physics has its own integration gate. This controller
+    // poll uses the idle task boundary so it cannot acquire a fixture seat.
+    func advanceVehicleDoorApproach(delta:Double,allowed:Bool,interrupted:Bool)->SIMD2<Float>? {nil}
     var heldKeys:Set<HID>=[],legacyKeys=0,legacyAxes=SIMD2<Float>.zero,legacySpecialKeys=0,legacyCrouchUntil:Double=0,legacyMeleeAlternateUntil:Double=0
     var touchMeleeGuard=false,run=false,gasPressed=false,brakePressed=false,handbrakePressed=false,flightBrakePressed=false,jetpackTouchControls=false
     var hornPressed=false,bunnyHopPressed=false,nozzleUpPressed=false,nozzleDownPressed=false,firePressed=false,autoReloadWeapon:Int?

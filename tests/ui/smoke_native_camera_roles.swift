@@ -20,10 +20,18 @@ private struct Legacy {
     func metadata(collider:UInt64)->Bool?{nil}
 }
 private final class Carrier {
+    struct Rider {var cabinEntered:Bool}
+    var ownRiderPlayback:Rider?
+    struct InstalledCoverage {
+        var available:Float
+        func residentCoveredDistance(from:SIMD3<Float>,direction:SIMD3<Float>,distance:Float)->Float{min(available,distance)}
+    }
     struct Character {struct Queries {let walker:UInt64,probe:UInt64};let queries:Queries?}
     let groundVehicle:Ground?
     var driving=true,isPassenger=false,isInterior=false,currentVehicleID:String?
+    var seatPlacedByServer=false,controllingRCVehicle=false,boardingInProgress=false
     var character:Character?,legacyCollisionWorld:Legacy?
+    var installedSectionCollision:InstalledCoverage?
     var collisionRequests=NativeCollisionRequests(),activeDetails=Set<String>(),desiredPhysicsCells=Set<String>()
     var passiveCameraTrace:NativePassiveCameraTrace?,passiveCameraRay:NativePassiveCameraTrace.Ray?
     let gameCamera=Trace()
@@ -58,7 +66,18 @@ private final class Carrier {
         try require(renderer.gameCamera.trace!(origin,direction,6)==nil,"Passenger used driver collision mask")
         try require(renderer.passiveCameraRay?.groups==0xffff0001 && renderer.passiveCameraRay?.vehiclePolicyApplied==false,"Passenger used driver predicate policy")
         renderer.driving=false;renderer.isPassenger=false
-        try require(renderer.gameCamera.trace!(origin,direction,6)==nil && renderer.passiveCameraRay?.groups==0xffff0001,"Foot mask changed")
+        try require(renderer.gameCamera.trace!(origin,direction,6) != nil && renderer.passiveCameraRay?.groups==0xffff0081,"Native foot camera ignored vehicle body")
+        try require(renderer.raw(origin,policy:false)==nil && renderer.passiveCameraRay?.groups==0xffff0001,"Legacy foot adapter inherited the normal-view override")
+        renderer.driving=true;renderer.boardingInProgress=true
+        renderer.groundVehicle!.chassisColliders=owner.colliders
+        try require(renderer.gameCamera.trace!(origin,direction,6) != nil,"Boarding camera excluded newly owned chassis")
+        try require(renderer.passiveCameraRay?.excludedOwnCount==0 && renderer.passiveCameraRay?.vehiclePolicyApplied==false,"Boarding camera used seated owner exclusions")
+        renderer.ownRiderPlayback = .init(cabinEntered:true)
+        try require(renderer.gameCamera.trace!(origin,direction,6)==nil,"Cabin camera still collided with occupied chassis during door close")
+        renderer.ownRiderPlayback=nil
+        renderer.boardingInProgress=false
+        try require(renderer.gameCamera.trace!(origin,direction,6)==nil,"Seated driver collided with own chassis")
+        renderer.groundVehicle!.chassisColliders=[]
         // A retained trace closure must consult the current seat/driver role.
         renderer.driving=true
         try require(renderer.gameCamera.trace!(origin,direction,6) != nil,"Passenger-to-driver retained old mask")
@@ -72,5 +91,9 @@ private final class Carrier {
         let wallHit=renderer.gameCamera.trace!(SIMD3(22,17,4),direction,6)
         try require(wallHit.map{abs($0-2.5)<0.0001}==true,"Passenger mask stopped colliding with world geometry")
         try require(owner.colliders.allSatisfy{world.colliderInfo($0) != nil},"Camera roles removed physical traffic contacts")
+        renderer.driving=false;renderer.isPassenger=false
+        renderer.installedSectionCollision = .init(available:1.2)
+        try require(renderer.gameCamera.trace!(origin,direction,6).map{abs($0-1.2)<0.0001}==true,
+            "Native foot camera crossed installed coverage to reach a vehicle")
     }
 }

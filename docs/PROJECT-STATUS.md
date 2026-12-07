@@ -1,3 +1,39 @@
+## 7 December 2026 — native vehicle transition checkpoints
+
+Completed player and traffic-driver exits preserve the original limb pose and
+full visual root at collision-checked feet. Heading conversion no longer applies
+the idle ROOT turn twice. Native foot/boarding cameras include nearby vehicle
+hulls, and vehicle framing starts at the original cabin phase while door closing
+still owns input. The first look input is preserved.
+
+Normal installed gameplay walks toward the original entry-root door point before
+requesting a seat. The approach side stays stable, and the latest seat/door is
+rechecked if another player takes the intended seat. A closer bumper start exposed
+the direct path pressing against the hull. Build 570 routes around the original
+vehicle bounds before approaching the door; the ordinary motor still owns world
+collision and support. This is independent navigation, not verified PC task timing.
+
+SDK 570, its matching-identity update and the actual closer-bumper retry passed
+on iPhone 12 Pro. Twenty-four on-foot samples span 3.89 seconds, with a largest
+sampled step of 0.374 m and the parked Infernus root unchanged. Reviewed continuous
+footage shows the approach, entry, cabin camera transition and driver-side exit.
+Original BMX boarding and dismount also passed, with full health. All recorded
+resources/preferences survived, exact isolated state was restored and owned test
+services stopped. Existing resources were reused without another ISO import.
+
+Original-resource pose tests pass 3,628 checks across four car families, both front
+seats and 15/30/60/120 Hz; the largest initial exit world-vertex difference is
+0.000442 m. Focused gates pass 452 physics/exit, 323 entry-camera, 4,229 walking-camera,
+40 authored-bound routes, 18,666 approach-task and 42 controller-request checks.
+Both complete CI jobs passed for source `2d6acce`; final-head CI is required for
+570 before integration. PR #53 remains a development checkpoint.
+
+The owner's 72-second Definitive Edition recording guides visual comparison. The
+.8-second camera pullback is capture-guided, not verified PC timing. General world
+route finding, broader vehicles/terrain/NPC/multiplayer and exact retail timing
+remain open. A private entry-pose capture prototype passes 96 original-resource
+coordinate cases but is not integrated into gameplay. No 1:1 completion is claimed.
+
 ## 6 December 2026 — native controller checkpoints 562–563
 
 Modern (default) and Classic now share semantic gameplay frames. Options saves
@@ -14,23 +50,26 @@ The 1,050 legacy client/adapter lifecycle regressions and actual independent
 HTTP/WebSocket passive round trip also pass. Checkpoint 561's native CI failure
 was a transport-test compile dependency on the concrete legacy adapter; authority
 now dispatches through the existing connection protocol with a conservative
-unknown-adapter default. Full published CI is a separate gate.
+unknown-adapter default. Both complete CI jobs passed for source `bddaec0`; PR #51 is merged into `main` as `f1aff50`.
 
 On iPhone 12 Pro, build 562 loaded the retained original world through normal
 menus, accepted touch movement and camera input, and persisted the real controller
 settings across a cold restart. With the owner’s physical PlayStation controller,
 touch controls disappeared while the HUD remained; BMX movement and dismounting
 were observed, and the owner confirmed Pause → Options using Options/D-pad/Cross.
-Hidden touch regions rejected movement and camera gestures. Disconnect recovery
-is still awaiting its physical check. All recorded resource/save entries and four
+The earlier automated hidden-touch check is provisional: its helper lacked the
+media session required to deliver actual touch. The corrected helper has positive
+touch acceptance on 567; physical-controller blocking must be repeated with it.
+The owner confirmed touch restoration after physical controller disconnection. All recorded resource/save entries and four
 preference domains survived the matching-identity update; iOS changed the data
 container path, so preservation is a content/entitlement result.
 
 A focused regression caught a canceled aim being treated as a fresh trigger press
 on return from an incompatible movement task. The raw held-target edge now stays
 continuous across those tasks. Aim, foreground, binding and actual-poll tests and
-the corrected 563 optimized device SDK pass; the corrected phone update is a
-separate pending gate. Complete optional-button fallback coverage, other physical
+the corrected 563 optimized device SDK pass. Build 563 was installed in place,
+preserved the latest autosave and resource/preference inventory, and loaded the
+retained original world. Complete optional-button fallback coverage, other physical
 controllers, controller-specific/remapped prompts and individual remapping remain
 open. Vehicle entry/exit pose continuity is the next gameplay audit.
 See the [current bindings](research/ui/CORE_INPUT_BINDINGS.md). This checkpoint

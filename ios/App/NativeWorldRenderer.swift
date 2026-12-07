@@ -475,6 +475,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var driverDriveBySamples: [NativeDriveByAnimation.Sample] = []
     private var ownRiderCapture:NativeSkeletalActor.Pose?
     private var ownRiderPrevious:NativeSkeletalActor.Pose?
+    private var ownFootExitBlend:(actor:ObjectIdentifier,pose:NativeSkeletalActor.Pose,rootPose:(turn:simd_quatf,place:SIMD3<Float>)?,started:Double,serial:UInt64)?
     private var ownRiderSide = -1
     private var pullingTrafficDriver = false
     private var ownRiderFeet:(position:SIMD3<Float>,heading:Float)?
@@ -1153,6 +1154,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var boardingInProgress: Bool {
         ownRiderPlayback.map { $0.state == .entering } ?? (riderMonotonicNow() - entryStarted < 1)
     }
+    private var vehicleFollowCameraActive:Bool {
+        driving && (seatPlacedByServer || controllingRCVehicle || !boardingInProgress || ownRiderPlayback?.cabinEntered == true)
+    }
     var passengerWirePosition:SIMD3<Float>{
         if let feet=ownRiderFeet{return feet.position}
         guard let frame=passengerFrame,let seat=passengerSeat,
@@ -1492,6 +1496,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         didSet { if oldValue !== installedSection { synchronizeLegacyStockSource() } }
     }
     private var installedCivilianPopulation: NativeInstalledCivilianPopulation?
+    private var installedCivilianExitBlends:[UInt64:(actor:ObjectIdentifier,pose:NativeSkeletalActor.Pose,
+        root:(turn:simd_quatf,place:SIMD3<Float>)?,feet:SIMD3<Double>,started:Double)]=[:]
     private var installedPedestrianVehicleContact: NativePedestrianVehicleContact?
     private var installedTrafficPopulation: NativeInstalledTrafficPopulation?
     private var installedWeaponPickups: [NativeInstalledWorldSection.WeaponPickup] = []
@@ -2123,6 +2129,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         sampSkinCatalog = nil
         if installedCivilianPopulation != nil { ambientBodies?.removeAll() }
         installedCivilianPopulation = nil
+        installedCivilianExitBlends.removeAll()
         installedPoliceShots.removeAll()
         installedPedestrianVehicleContact = nil
         installedVehiclePedestrianImpactTrace = ""
@@ -2138,6 +2145,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     func enableInstalledCivilianPopulation() {
+        installedCivilianExitBlends.removeAll()
         installedCivilianPopulation = installedSection?.makeCivilianPopulation()
         installedTrafficPopulation = installedSection?.makeTrafficPopulation()
     }
@@ -2571,8 +2579,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
               installedSection == nil || installedWalkSafeFeet != nil,
               let name = pedModels[String(localSkin)], let actor = skeletalActors[name],
               let library = skeletalLibrary, let frame = footAnimationFrame else { return nil }
-        let pose = actor.originalPose(blends: frame.blends, library: library, aim: frame.aim,
-            hiddenBones: frame.hiddenBones, figurePitch: frame.figurePitch, figureRoll: frame.figureRoll, legBend: frame.legBend)
+        let pose = localFootPose(actor:actor,library:library,frame:frame,at:riderMonotonicNow())
         let transform = Self.translation(footPresentationPosition) * Self.rotationZ(-actorHeading)
         let spheres = shotSpheres(actor: actor, pose: pose, transform: transform)
         guard !spheres.isEmpty, let spine = actor.transform(bone: 3, in: pose) else { return nil }
@@ -3087,7 +3094,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     func lookInstalledWalk(delta: CGPoint) {
         guard installedWalkSafeFeet != nil else { return }
-        gameCamera.lookTouch(x: Float(delta.x), y: Float(delta.y), driving: driving,
+        gameCamera.lookTouch(x: Float(delta.x), y: Float(delta.y), driving: vehicleFollowCameraActive,
                              sensitivity: Float(appPreferences.cameraSensitivity), inverted: appPreferences.invertY)
         if !driving { heading = gameCamera.heading;cameraPitch = gameCamera.pitch }
     }
@@ -3411,7 +3418,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         gameCamera.trace = { [weak self] origin,direction,distance in
             guard let self else{return nil}
-            return self.cameraRay(from:origin,direction:direction,distance:distance,originalVehiclePolicy:self.driving && !self.isPassenger)
+            return self.cameraRay(from:origin,direction:direction,distance:distance,
+                originalVehiclePolicy:self.vehicleFollowCameraActive && !self.isPassenger,
+                nativeFootPolicy:!self.vehicleFollowCameraActive)
         }
         gameCamera.unavailableDistance = { [weak self] origin,direction,distance in
             guard let self,let vehicle=self.groundVehicle else {return 0}
@@ -3741,6 +3750,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     var position: SIMD3<Float> { camera }
+    var cameraHeading:Float { heading }
     private var weaponEventFeet:SIMD3<Float>?
     /// Animation markers can run inside several fixed steps before the display
     /// pose is published. A shot must use that event's current physics feet.
@@ -3749,8 +3759,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         guard weapon==equippedWeapon,health>0,!driving else{return nil}
         var source:NativeWeaponMuzzle.Pose?
         if let name=pedModels[String(localSkin)],let actor=skeletalActors[name],let library=skeletalLibrary,let frame=footAnimationFrame {
-            let pose=actor.originalPose(blends:frame.blends,library:library,aim:frame.aim,hiddenBones:frame.hiddenBones,
-                figurePitch:frame.figurePitch,figureRoll:frame.figureRoll,legBend:frame.legBend)
+            let pose=localFootPose(actor:actor,library:library,frame:frame,at:riderMonotonicNow())
             source = .init(weapon:weapon,feet:shotFeet,actorToWorld:Self.translation(shotFeet)*Self.rotationZ(-actorHeading),
                 rightHand:actor.transform(bone:24,in:pose),leftHand:actor.transform(bone:34,in:pose),visible:frame.handWeaponVisible)
         }
@@ -3777,6 +3786,30 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if !barrelClear{input.coverOrigin=SIMD3<Double>(muzzle.safetyOrigin)}
         return input
     }
+    private func beginInstalledCivilianExitBlend(walker:NativeInstalledCivilianPopulation.Walker,
+        actor:NativeSkeletalActor,pose:NativeSkeletalActor.Pose,model:simd_float4x4,
+        library:NativeSkeletalAnimationLibrary,at time:Double) {
+        guard time.isFinite,walker.health>0,walker.reaction==nil else{return}
+        let root=actor.footRootPose(fromRider:pose,model:model,feet:SIMD3<Float>(walker.feet),
+            heading:Float(walker.heading),library:library)
+        installedCivilianExitBlends[walker.id]=(ObjectIdentifier(actor),pose,root,walker.feet,time)
+    }
+
+    private func installedCivilianExitPose(walker:NativeInstalledCivilianPopulation.Walker,
+        actor:NativeSkeletalActor,blends:[NativeSkeletalBlend],library:NativeSkeletalAnimationLibrary,
+        at time:Double)->NativeSkeletalActor.Pose {
+        var previous:NativeSkeletalActor.Pose?,root:(turn:simd_quatf,place:SIMD3<Float>)?,transition:Float=1
+        if let blend=installedCivilianExitBlends[walker.id] {
+            let age=time-blend.started
+            if blend.actor==ObjectIdentifier(actor),walker.health>0,walker.reaction==nil,
+               age.isFinite,age>=0,age<0.25,simd_distance(walker.feet,blend.feet)<2 {
+                previous=blend.pose;root=blend.root;transition=Float(age/0.25)
+            } else {installedCivilianExitBlends[walker.id]=nil}
+        }
+        return actor.originalPose(blends:blends,library:library,previous:previous,
+            transition:transition,previousRoot:root)
+    }
+
     private func installedCivilianPose(for walker: NativeInstalledCivilianPopulation.Walker,
                                        avatar actor: NativeInstalledWalkAvatar, time: Double)
         -> (walk: String, pose: NativeSkeletalActor.Pose, fleeing: Bool, sampledClip: String?)? {
@@ -3812,7 +3845,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 .init(clip: $0.clip, time: $0.time, weight: $0.weight * (1 - weight), zeroSide: $0.zeroSide)
             } + [.init(clip: reaction.clip, time: min(reaction.elapsed, reaction.duration), weight: weight, zeroSide: true)]
         } ?? look ?? locomotion
-        let pose = actor.gpu.actor.originalPose(blends: blends, library: library)
+        let pose = installedCivilianExitPose(walker:walker,actor:actor.gpu.actor,blends:blends,library:library,at:time)
         let sampled = recordIsolatedDrawing ? blends.max(by: { $0.weight < $1.weight })?.clip : nil
         return (walk, pose, runWeight > 0.5 && walker.reaction == nil, sampled)
     }
@@ -4788,9 +4821,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     func lookMouse(deltaX: Float, deltaY: Float) {
         guard acceptsMouseLook, deltaX.isFinite, deltaY.isFinite else { return }
-        let gain = Float(appPreferences.cameraSensitivity) * (driving ? 1 : gameCamera.footTurning)
+        let gain = Float(appPreferences.cameraSensitivity) * (vehicleFollowCameraActive ? 1 : gameCamera.footTurning)
         // GCMouse is +Y up. The camera's relative pixel owner is +Y down.
-        gameCamera.lookPixels(x: deltaX * gain, y: deltaY * gain * (appPreferences.invertY ? 1 : -1), driving: driving)
+        gameCamera.lookPixels(x: deltaX * gain, y: deltaY * gain * (appPreferences.invertY ? 1 : -1), driving: vehicleFollowCameraActive)
         if !driving { heading = gameCamera.heading;cameraPitch = gameCamera.pitch }
     }
 
@@ -4804,7 +4837,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     func lookCamera(x: Float,y: Float,delta: Float) {
-        gameCamera.lookAnalog(x: x,y: -y,delta: delta,driving: driving,
+        gameCamera.lookAnalog(x: x,y: -y,delta: delta,driving: vehicleFollowCameraActive,
                               sensitivity: Float(appPreferences.cameraSensitivity), inverted: appPreferences.invertY)
         if !driving { heading = gameCamera.heading;cameraPitch = gameCamera.pitch }
     }
@@ -5916,10 +5949,15 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
     }
 
-    private func cameraRay(from origin:SIMD3<Float>,direction:SIMD3<Float>,distance:Float,originalVehiclePolicy:Bool)->Float? {
-        let groups: UInt32 = self.driving && !self.isPassenger ? 0xffff0083 : 0xffff0001
-        var excluded = self.driving ? self.groundVehicle?.chassisColliders ?? [] : Set<UInt64>()
-        if self.isPassenger,let id=self.currentVehicleID{excluded.formUnion(self.groundVehicle?.otherVehicleColliders(id:id) ?? [])}
+    private func cameraRay(from origin:SIMD3<Float>,direction:SIMD3<Float>,distance:Float,originalVehiclePolicy:Bool,
+                           nativeFootPolicy:Bool=false)->Float? {
+        // Physics owns the car before the rider reaches its seat. The camera
+        // still follows that rider, so the newly owned hull must remain solid.
+        // Normal foot views also need vehicle geometry in their query mask.
+        // The explicit legacy adapter keeps its existing policy by default.
+        let groups: UInt32 = nativeFootPolicy ? 0xffff0081 : self.driving && !self.isPassenger ? 0xffff0083 : 0xffff0001
+        var excluded = self.driving && !nativeFootPolicy ? self.groundVehicle?.chassisColliders ?? [] : Set<UInt64>()
+        if self.isPassenger,!nativeFootPolicy,let id=self.currentVehicleID{excluded.formUnion(self.groundVehicle?.otherVehicleColliders(id:id) ?? [])}
         let ownExcludedCount=excluded.count
         let dynamicOthers=originalVehiclePolicy ? self.groundVehicle?.cameraExcludedOtherColliders ?? []:[]
         excluded.formUnion(dynamicOthers)
@@ -6305,6 +6343,39 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         guard let definition=riderDefinitions?.models[model],definition.seats.count>1 else{return nil}
         let taken=Set(remotePlayers.filter{$0.ridingVehicleID==vehicle.id}.map(\.ridingSeat))
         return (1..<min(16,definition.seats.count)).first{definition.seats[$0].position != nil && !taken.contains($0)}
+    }
+    /// The original entry-root endpoint locates the door, independently of
+    /// seat acquisition. Keep the player in the normal walking motor until
+    /// it reaches this supported point; moving the car root is not walking.
+    func vehicleEntryDoor(_ vehicle:RemoteVehicle,seat:Int,side preferredSide:Int? = nil)->NativeVehicleDoorApproach.Door? {
+        let model=String(vehicle.code.split(separator:".").first ?? "")
+        guard usesInstalledGameplay,!driving,installedWalkGrounded,!swimming,!wearingJetpack,!isClimbing,
+              let definition=riderDefinitions?.models[model],definition.afloat != true,
+              definition.seats.indices.contains(seat),let library=skeletalLibrary,
+              let configuration=NativeRiderPlayback.configuration(definition,seat:seat),
+              let collision=installedSectionCollision,let physics=installedSection?.roadCars[model]?.physics,
+              let character else{return nil}
+        let car=sharedVehicleFrame(id:vehicle.id)?.transform ??
+            (Self.translation(vehicle.position)*Self.rotationZ(-vehicle.heading)*Self.rotationX(vehicle.pitch)*Self.rotationY(vehicle.roll)*Self.translation(SIMD3(0,0,Float(definition.origin))))
+        let from=car.inverse*SIMD4(camera,1)
+        let occupied=installedTrafficDrivers[vehicle.id] != nil || vehicle.trafficDriver != nil
+        let side=preferredSide ?? (seat==0 && !occupied ? (from.x<0 ? -1:1):configuration.seats[seat].side)
+        let selectedSide=side==0 ? (from.x<0 ? -1:1):side
+        let planner=NativeBoardingAnimation(duration:library.duration(of:),root:library.rootPosition(_:at:))
+        guard [-1,1].contains(selectedSide),let local=planner.beside(configuration,side:selectedSide),car.columns.2.z>0.75 else{return nil}
+        let point=car*SIMD4(SIMD3<Float>(local),1)
+        guard let feet=collision.support(near:SIMD3(point.x,point.y,point.z),above:0.5,below:1,
+            excluding:[character.queries.walker,character.queries.probe]) else{return nil}
+        let low=SIMD2(physics.bounds.minimum.x,physics.bounds.minimum.y),high=SIMD2(physics.bounds.maximum.x,physics.bounds.maximum.y)
+        let stage=NativeVehicleDoorRoute.staging(door:SIMD2(Float(local.x),Float(local.y)),side:selectedSide,minimum:low,maximum:high)
+        guard let waypoint=NativeVehicleDoorRoute.waypoint(from:SIMD2(from.x,from.y),to:stage,minimum:low,maximum:high) else{return nil}
+        func support(_ local:SIMD2<Float>)->SIMD3<Float>? {
+            let point=car*SIMD4(local.x,local.y,-Float(definition.origin),1)
+            return collision.support(near:SIMD3(point.x,point.y,point.z),above:0.75,below:1.5,
+                excluding:[character.queries.walker,character.queries.probe])
+        }
+        guard let staged=support(stage),let next=support(waypoint) else{return nil}
+        return .init(feet:feet,side:selectedSide,staging:staged,waypoint:next)
     }
     private static func sharedDoorOpen(_ part:Int?,damage:String)->Bool {
         guard let part,let state=NativeVehicleDamage.decode(damage),state.open.indices.contains(part)else{return false}
@@ -6753,6 +6824,46 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         ownRiderPrevious = localRiderPose(frame, actor: actor, library: library)
     }
 
+    /// Only a completed voluntary seat release can seed on-foot animation.
+    /// Keep the root/feet selected by the exit planner; carry the limb pose
+    /// through the existing original poser instead of snapping to idle.
+    private func footExitRiderModel()->simd_float4x4? {
+        guard let car=isPassenger ? passengerFrame?.transform:nativeVehicleTransform else{return nil}
+        guard let playback=ownRiderPlayback,let frame=playback.simulationFrame(in:.stood) else{return car}
+        return playback.riderModel(car,frame:frame)
+    }
+
+    private func beginFootExitBlend(allow:Bool,riderModel:simd_float4x4?=nil,pose:NativeSkeletalActor.Pose?=nil) {
+        ownFootExitBlend=nil
+        guard allow,health>0,let name=pedModels[String(localSkin)],let actor=skeletalActors[name],
+              let pose=pose ?? ownRiderPrevious else{return}
+        let root=riderModel.flatMap{model in skeletalLibrary.flatMap{actor.footRootPose(fromRider:pose,model:model,feet:camera,heading:actorHeading,library:$0)}}
+        ownFootExitBlend=(ObjectIdentifier(actor),pose,root,riderMonotonicNow(),vehicleExitSerial)
+    }
+
+    private func primeFootExitAnimation() {
+        prepareFootAnimation()
+        // A draw can precede the next movement step after the async seat
+        // release. Supply its real foot frame now, without replaying get-out
+        // from the beginning or advancing movement/weapon markers.
+        footAnimationFrame=footAnimator?.update(delta:0,input:.init(position:SIMD3<Double>(camera),heading:Double(actorHeading)))
+    }
+
+    private func localFootPose(actor:NativeSkeletalActor,library:NativeSkeletalAnimationLibrary,
+                               frame:NativeFootAnimation.Frame,at time:Double)->NativeSkeletalActor.Pose {
+        var previous:NativeSkeletalActor.Pose?,root:(turn:simd_quatf,place:SIMD3<Float>)?,transition:Float=1
+        if let blend=ownFootExitBlend {
+            let age=time-blend.started
+            if blend.actor==ObjectIdentifier(actor),blend.serial==vehicleExitSerial,
+               !driving,health>0,!swimming,climb==nil,frame.flight==nil,
+               age.isFinite,age>=0,age<0.25 {
+                previous=blend.pose;root=blend.rootPose;transition=Float(age/0.25)
+            } else {ownFootExitBlend=nil}
+        }
+        return actor.originalPose(blends:frame.blends,library:library,aim:frame.aim,hiddenBones:frame.hiddenBones,
+            previous:previous,transition:transition,previousRoot:root,figurePitch:frame.figurePitch,figureRoll:frame.figureRoll,legBend:frame.legBend)
+    }
+
     private func installedExitFeet(_ frame: NativeRiderPlayback.Frame) -> (position: SIMD3<Float>, heading: Float)? {
         guard let ped = pedModels[String(localSkin)], let actor = skeletalActors[ped],
               let library = skeletalLibrary, let definition = riderDefinitions?.models[activeVehicleModel] else { return nil }
@@ -6764,6 +6875,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             car = nativeVehicleTransform ?? (Self.translation(camera) * Self.rotationZ(-heading) * Self.rotationX(vehiclePitch))
         }
         let pose = localRiderPose(frame, actor: actor, library: library)
+        ownRiderPrevious=pose
         let model = ownRiderPlayback?.riderModel(car, frame: frame) ?? car
         return localRiderFeet(pose, actor: actor, model: model, origin: Float(definition.origin))
     }
@@ -6771,7 +6883,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private func localRiderFeet(_ pose: NativeSkeletalActor.Pose, actor: NativeSkeletalActor,
                                 model: simd_float4x4, origin: Float) -> (position: SIMD3<Float>, heading: Float)? {
         guard let placement = actor.riderFeet(pose: pose, model: model, origin: origin) else { return nil }
-        return (ownRiderPlayback?.crawlLanding ?? placement.position, placement.heading)
+        let facing=skeletalLibrary.map{actor.footHeading(fromRider:placement.heading,library:$0)} ?? placement.heading
+        return (ownRiderPlayback?.crawlLanding ?? placement.position, facing)
     }
 
     private func finishInstalledVehicleExit() -> Bool {
@@ -6814,6 +6927,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let forced=ejection != nil || wrecked || water
         if forced { cancelOfflineVehicleCapture() }
         let exactFeet=ownRiderPlayback?.state == .stood ? ownRiderFeet:nil
+        let blendModel = !forced && exactFeet != nil ? footExitRiderModel():nil
         let wanted:SIMD3<Float>? = forced ? { () -> SIMD3<Float> in
             if let transform=groundVehicle?.modelTransform,
                let beside=ownRiderPlayback?.beside(side:ownRiderExitSide,model:transform){return beside}
@@ -6872,9 +6986,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             else { camera.z = collision?.height(x: camera.x, y: camera.y,near: camera.z - 1.1) ?? camera.z - 1.1 }
             actorHeading = heading
         }
+        beginFootExitBlend(allow:!forced && exactFeet != nil && placedFeet != nil,riderModel:blendModel)
         ownRiderPlayback=nil;ownRiderPrevious=nil;ownRiderCapture=nil;ownRiderFeet=nil
-        pedestrian.perform("car_getout_lhs", duration: 1.0)
         headingContinuity.reset(facing:Double(actorHeading),locomotion:footLocomotion);footAnimationFrame = nil
+        if !forced,exactFeet != nil {primeFootExitAnimation()}
+        if footAnimationFrame==nil {pedestrian.perform("car_getout_lhs", duration: 1.0)}
         footAirTime = 0;footAirFall = 0;footAirFell=false;footJumped = false;footJumpMinimum=0;footLaunchRemaining=nil;footAirVelocity = .zero
         let resumed=gameCamera.resumeFoot(from:gameCameraFrame,fallbackHeading:heading,fallbackPitch:cameraPitch)
         heading=resumed.x;cameraPitch=resumed.y
@@ -6941,7 +7057,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let recovery = installedWalkSafeFeet ?? entryOrigin
         let standing = useStandingPose && ownRiderPlayback?.state == .stood ? ownRiderFeet : nil
         if case .ready(let feet?) = resolveVehicleExit(wanted: standing?.position, requireClearance: true, animatedExit: standing != nil) {
+            let pose = standing != nil ? ownRiderPrevious:nil
+            let model = standing != nil ? footExitRiderModel():nil
             releaseServerSeat(at: feet, facing: standing?.heading)
+            if standing != nil {
+                beginFootExitBlend(allow:true,riderModel:model,pose:pose)
+                primeFootExitAnimation()
+            }
         } else {
             releaseServerSeat(at: recovery)
         }
@@ -7003,6 +7125,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     func teleport(x: Float, y: Float, z: Float, direction: Float? = nil) {
         guard x.isFinite,y.isFinite,z.isFinite,direction?.isFinite != false else{return}
+        ownFootExitBlend=nil
         pendingFootHit=nil
         ownCameraVisibility.reset()
         pendingVehicleSnapshot=nil;entryFlightKit=nil;pendingLegacyVehicleMotion=nil
@@ -7987,6 +8110,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         guard let groundVehicle, let section = installedSectionCollision, let civilians = installedCivilianPopulation,
               let library = skeletalLibrary else { return }
         let now = installedPopulationSeconds
+        installedCivilianExitBlends=installedCivilianExitBlends.filter{
+            let age=now-$0.value.started
+            return age.isFinite && age>=0 && age<0.25
+        }
         let pursuit = installedRoadPursuit
         for (id, driver) in installedTrafficDrivers {
             let delta = min(0.5, max(0, now - (driver.lastUpdate ?? now)))
@@ -8098,7 +8225,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                       let ground = supported(exit) else { continue }
                 feet = ground
             }
-            let heading = landed?.heading ?? car.vehicle.heading + Float(side) * .pi / 2
+            let heading = landed.map{actor.footHeading(fromRider:$0.heading,library:library)}
+                ?? car.vehicle.heading + Float(side) * .pi / 2
             let pedestrianID: UInt64?
             if driver.exitingForPursuit || (!driver.police && driver.gunfireDanger != nil) {
                 let local = car.transform.inverse * SIMD4(feet, 1)
@@ -8114,6 +8242,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     health: driver.health, at: now, ground: ground)
             }
             guard let pedestrianID else { continue }
+            if let walker=civilians.walkers.first(where:{$0.id==pedestrianID}) {
+                beginInstalledCivilianExitBlend(walker:walker,actor:actor,pose:pose,model:riderModel,library:library,at:now)
+            }
             installedTrafficDrivers[id] = nil
             if recordIsolatedDrawing {
                 let receipt = String(format: "%llu,%d,%llu,%.3f,%.3f,%.3f",
@@ -9615,7 +9746,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if !usesInstalledGameplay, installedWalkSafeFeet != nil { onInstalledWalkTick?(delta) }
         if timing.discontinuity {
             cancelCameraInput()
-            if driving {gameCamera.beginVehicle()}
+            if vehicleFollowCameraActive {gameCamera.beginVehicle()}
+            else if driving {gameCamera.resetFoot(heading:gameCamera.heading,pitch:gameCamera.pitch)}
             else {gameCamera.resetFoot(heading:heading,pitch:cameraPitch)}
         }
         atmosphereMilliseconds += Double(delta)*1000
@@ -9623,10 +9755,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let manualBlend = Float(min(1,max(0,(now-weatherChanged)/4)))
         if returningToRegionalWeather && manualBlend >= 1 { returningToRegionalWeather = false }
         let aspect = max(0.1,Float(view.drawableSize.width/max(1,view.drawableSize.height)))
-        if cameraWasDriving != driving {
-            cameraWasDriving = driving
-            if driving {gameCamera.beginVehicle()}
-            else {
+        if cameraWasDriving != vehicleFollowCameraActive {
+            cameraWasDriving = vehicleFollowCameraActive
+            if vehicleFollowCameraActive {gameCamera.beginVehicle(from:seatPlacedByServer || controllingRCVehicle ? nil:gameCameraFrame)}
+            else if !driving {
                 let resumed=gameCamera.resumeFoot(from:gameCameraFrame,fallbackHeading:heading,fallbackPitch:cameraPitch)
                 heading=resumed.x;cameraPitch=resumed.y
             }
@@ -9634,7 +9766,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         // Advance camera lag in bounded slices, consuming queued analog look
         // only once. Render positions are current poses, not retroactive input.
         for step in timing.steps.isEmpty ? [0]:timing.steps {
-            if driving,let input = nativeCameraVehicle() {
+            if driving,!vehicleFollowCameraActive {
+                gameCameraFrame=gameCamera.followFoot(.init(position:ownRiderFeet?.position ?? entryOrigin,
+                    actorHeading:entryFacing,planarSpeed:0),delta:Float(step),look:cameraLookDirection)
+            } else if driving,let input = nativeCameraVehicle() {
                 if passiveCameraTrace != nil{passiveCameraRay=nil}
                 gameCameraFrame = gameCamera.followVehicle(input,delta:Float(step),look:cameraLookDirection,nowMilliseconds:now*1000)
             } else if !driving {
@@ -10609,7 +10744,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                   installedSection == nil || installedWalkSafeFeet != nil,let name = pedModels[String(localSkin)] {
             let original = footAnimationFrame != nil && skeletalActors[name] != nil
             let pose = skeletalActors[name].flatMap { actor in skeletalLibrary.flatMap { library in
-                footAnimationFrame.flatMap { actor.originalPose(blends:$0.blends,library:library,aim:$0.aim,hiddenBones:$0.hiddenBones,figurePitch:$0.figurePitch,figureRoll:$0.figureRoll,legBend:$0.legBend) }
+                footAnimationFrame.map { localFootPose(actor:actor,library:library,frame:$0,at:riderTime) }
             } }
             let handWeapon = climb != nil || footAnimationFrame?.handWeaponVisible == false ? 0:effectiveWireWeapon
             appendPed(name,footPresentationPosition,actorHeading,swimmingPitch,ownClip,ownClipTime,handWeapon,pose:pose,original:original,flight:footAnimationFrame?.flight,identity:"own",ownFoot:true)

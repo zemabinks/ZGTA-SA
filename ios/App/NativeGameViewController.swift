@@ -289,12 +289,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         applicationActive = true;if networkStarted {network.setApplicationActive(true)}; frameClock.reset();renderer?.resetDisplayClock(); resetControls();updateControllerPresentation()
     }
     private var trafficVehicleEntry=NativeTrafficVehicleEntry()
+    private var vehicleDoorApproach=NativeVehicleDoorApproach()
     private func cancelTrafficApproach() {
         guard let pending = trafficVehicleEntry.pending else { return }
         trafficVehicleEntry.cancel()
         network.cancelTrafficVehicleRequest(pending.trafficID)
     }
     private func resetControls() {
+        vehicleDoorApproach.cancel()
         footMovementFromStick = false
         updateMouseLook(enabled: false)
         cancelTrafficApproach()
@@ -3163,6 +3165,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         if renderer.isClimbing {renderer.letGoOfLedge();return}
         if installedWorld == .offline, renderer.wearingJetpack { renderer.dropInstalledJetpack(); return }
         if renderer.canDropJetpack {network.sendChat("/dropjetpack");return}
+        if vehicleDoorApproach.pending != nil{vehicleDoorApproach.cancel();status.text="VEHICLE ENTRY CANCELLED";return}
         if trafficVehicleEntry.pending != nil{cancelTrafficApproach();status.text="VEHICLE ENTRY CANCELLED";return}
         if network.pendingVehicleEntry != nil{network.cancelVehicleEntry();status.text="VEHICLE ENTRY CANCELLED";return}
         if let car = currentVehicle {
@@ -3261,6 +3264,19 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             status.text = "VEHICLE LOCKED"
             return
         }
+        if installedWorld != nil,
+           ["car","bike","bicycle"].contains(vehicleModelType(nearest)) {
+            let occupied=nearest.driverID != nil || network.orderedPlayers.contains{$0.vehicleID==nearest.id}
+            let seat=(passengerOnly || occupied) ? renderer.availablePassengerSeat(vehicle:nearest):0
+            guard let seat,let door=renderer.vehicleEntryDoor(nearest,seat:seat) else {
+                status.text="NO SUPPORTED APPROACH TO THIS DOOR";return
+            }
+            if simd_distance(SIMD2(door.feet.x,door.feet.y),SIMD2(renderer.position.x,renderer.position.y))>0.16 {
+                vehicleDoorApproach.begin(vehicle:nearest.id,seat:seat,passengerOnly:passengerOnly,feet:renderer.position,side:door.side)
+                renderer.cancelWeaponInput();setAiming(false)
+                status.text="APPROACHING VEHICLE";return
+            }
+        }
         if installedWorld == .offline {
             guard renderer.prepareOfflineDriverEntry(nearest) else {
                 status.text = "MOVE BESIDE THE DRIVER'S DOOR"
@@ -3274,6 +3290,25 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             guard let seat=renderer.availablePassengerSeat(vehicle:nearest)else{status.text="NO PASSENGER SEAT AVAILABLE";return}
             _=network.requestEnter(nearest,seat:seat)
         }else{_=network.requestEnter(nearest)}
+    }
+
+    private func advanceVehicleDoorApproach(delta:Double,allowed:Bool,interrupted:Bool)->SIMD2<Float>? {
+        guard let task=vehicleDoorApproach.pending else{return nil}
+        guard let renderer else{vehicleDoorApproach.cancel();return nil}
+        let car=nearestRegisteredVehicleForEntry(using:renderer,matching:task.vehicle)
+        let target=car.flatMap{ $0.legacyLocked == true ? nil:renderer.vehicleEntryDoor($0,seat:task.seat,side:task.side) }
+        switch vehicleDoorApproach.step(delta:delta,feet:renderer.position,target:target,camera:renderer.cameraHeading,
+            allowed:allowed && currentVehicle==nil && network.health>0,interrupted:interrupted) {
+        case .waiting(let movement):return movement
+        case .arrived(let completed):
+            // Reaching a door grants no ownership. The ordinary server
+            // request may still fail or find that another player took it.
+            // Recheck the latest seat and door too. A driver or passenger
+            // can take the previous seat while this walking task is active.
+            requestRegisteredVehicle(car,passengerOnly:completed.passengerOnly)
+            return .zero
+        case .cancelled:status.text="VEHICLE APPROACH CANCELLED";return nil
+        }
     }
 
     private func sendCurrentPosition(moving:Bool,running:Bool,tuck:Double,paused:Bool) {
@@ -3723,6 +3758,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             forward = 0;sideways = 0;steering = 0;lookVertical = 0;lift = 0;cameraLookX = 0;cameraLookY = 0
         }
         if renderer?.originalCoughing == true { forward = 0; sideways = 0; gamepadJumping = false; gamepadAttacking = false }
+        let doorMovement=advanceVehicleDoorApproach(delta:Double(delta),allowed:acceptsInput,
+            interrupted:abs(forward)+abs(sideways)>0.05 || firePressed || gamepadAttacking || gamepadJumping || heldAim)
+        let approachingDoor=doorMovement != nil
+        if let movement=doorMovement {sideways=movement.x;forward=movement.y;footMovementFromStick=true}
         let walking = abs(forward) + abs(sideways) > 0.05
         if jetpackTouchControls, acceptsInput {
             let cameraActive = stick.value != .zero || lookStick.value != .zero || gasPressed || brakePressed || handbrakePressed ||
@@ -3732,8 +3771,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         }
         let touchRun = jetpackTouchControls ? gasPressed : run
         let touchJump = jetpackTouchControls ? brakePressed : handbrakePressed
-        let running = acceptsInput && renderer?.originalCoughing != true && (touchRun || gamepadRunning || keyboard.sprint)
-        renderer?.walkHeld = acceptsInput && currentVehicle == nil && keyboard.walk
+        let running = acceptsInput && !approachingDoor && renderer?.originalCoughing != true && (touchRun || gamepadRunning || keyboard.sprint)
+        renderer?.walkHeld = acceptsInput && currentVehicle == nil && (keyboard.walk || approachingDoor)
         if network.legacy != nil, let vehicle = currentVehicle {
             // Read the current streamed owner, not the value captured at entry.
             renderer?.vehicleEngineRunning = network.vehicles[vehicle.id].map { $0.legacyEngine ?? true } ?? false
@@ -3747,7 +3786,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         renderer?.jumpHeld=acceptsInput && renderer?.originalCoughing != true && (touchJump || gamepadJumping || keyboard.jump)
         renderer?.personalFlightBrake=acceptsInput && ((jetpackTouchControls && handbrakePressed) || padFrame.flightBrake || keyboard.flightBrake)
         vehicleTuck=acceptsInput ? Double(lookVertical):0
-        let canFight = acceptsInput && !weaponCycle.busy && currentVehicle == nil && renderer?.isClimbing != true && renderer?.originalCoughing != true && network.health > 0 && !network.passive &&
+        let canFight = acceptsInput && !approachingDoor && !weaponCycle.busy && currentVehicle == nil && renderer?.isClimbing != true && renderer?.originalCoughing != true && network.health > 0 && !network.passive &&
             renderer?.swimming != true && renderer?.isChuting != true &&
             (renderer?.wearingJetpack != true || renderer?.hasNativeFootWeaponTiming == true || renderer?.hasNativeFootMeleeTiming == true)
         if !canFight { renderer?.cancelWeaponInput();legacyMeleeAlternateUntil=0 }

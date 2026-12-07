@@ -1,3 +1,43 @@
+## 567 — camera collision and original cabin phase
+
+Continuous phone video found a visible occlusion that endpoint/SDK checks could
+not establish. Normal foot and boarding camera queries now include vehicle hulls;
+the newly owned car stays solid until the original get-in phase reaches its cabin.
+Door closing still controls driving/network authority. The first look input is
+preserved when the camera establishes its new follow origin. Original-track checks
+pass 3,596 assertions, including 32 cabin-before-control cases; the camera gate
+passes 323, and real collider role/policy and mouse/input gates pass. SDK 567 and
+rendered occlusion acceptance remain pending. The .8s pullback still needs PC
+reference timing. A source change invalidated one intermediate immutable test;
+the final collision gate was rerun and passed with unchanged source.
+
+## 566 — boarding camera ownership and traffic exit continuity
+
+An owner-operated Definitive Edition capture shows boarding framing continuing
+through door entry before vehicle pullback. The renderer now changes camera mode
+at the seated boundary, routes boarding look to the active foot camera and fades
+only the initial view difference when vehicle tracking begins. Current movement
+and look remain live; interpolated camera eyes are checked against collision and
+missing geometry. Capture-guided .8s tuning still needs PC timing verification.
+The new camera gate passes 320 checks and the existing mouse/touch gate passes.
+Traffic driver adoption now preserves the final rider pose through the same full
+root conversion, with 2,676 original-data and 452 physics/exit checks passing.
+SDK 566 and physical rendered acceptance remain in progress. The first PR #53
+native CI failure was a missing test-carrier boundary, now covered by 195 passing
+local lifecycle checks; complete final-head CI is still required.
+
+## 564–565 — preserve the full vehicle-to-foot pose
+
+A strict world-pose regression exposed a quarter-turn basis error that local
+joint checks alone missed. The handoff now subtracts the idle ROOT heading and
+rebases the full original root into the actual foot model, including slope
+translation. The first foot frame is primed at zero elapsed time, and completed
+server removals retain the same pose. Original-data gates pass 2,572 assertions
+with a 0.000442 m maximum world-vertex difference; real-physics exit gates pass
+452. The optimized iPhone SDK 565 passes; phone acceptance and full retail sequence comparisons are pending.
+PR #51 through the verified controller checkpoint is merged into `main`; the
+vehicle exit work continues on its own development branch.
+
 ## 562–563 — selectable controller profiles and centralized gameplay touch ownership
 
 Modern and Classic now enter the same gameplay action/frame boundary. Persistent
