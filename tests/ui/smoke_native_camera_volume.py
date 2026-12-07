@@ -30,7 +30,8 @@ def main():
     text=frozen[renderer].decode()
     assert 'gameCamera.viewportAspect=aspect' in text
     binding=block(text,'        gameCamera.volumeTrace =')
-    assert 'nativeFootPolicy:true,radius:radius' in binding
+    assert 'originalVehiclePolicy:self.vehicleFollowCameraActive && !self.isPassenger' in binding
+    assert 'nativeFootPolicy:!self.vehicleFollowCameraActive,radius:radius' in binding
     with tempfile.TemporaryDirectory(prefix='camera-volume-',dir=out) as folder:
         work=Path(folder);swift=work/'main.swift';swift.write_text(source);exe=work/'verify'
         command=['xcrun','swiftc','-j1','-whole-module-optimization','-num-threads','1',
