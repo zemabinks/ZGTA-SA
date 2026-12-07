@@ -51,6 +51,14 @@ initial world-vertex difference is 0.000442 m. Replaced rigs, invalid/expired
 clocks and discontinuities reject stale captures. This is a poser/ownership
 result; SDK passes, while actual rendered network-NPC acceptance remains separate.
 
+Installed on-foot zoom now uses the PC 1.0 US offsets also present in the owned
+browser table: clear-space near/middle/far ranges are 1.45/3.5/5.6 m. The former
+middle fallback was 4.5 m. The focused real-motor/camera gate passes 4,277 checks,
+including all three installed-versus-browser zooms at 15/30/60/120 Hz; the entry
+camera/anchor gate still passes 372. SDK 576 and actual iPhone normal camera
+cycling pass with unchanged feet/full health; exact prior isolated state was
+restored. This calibrates zoom distances, not the complete retail camera solver.
+
 ### Controller profiles and touch ownership: partial, host and SDK tested
 
 Checkpoint 562 adds persistent Modern/Classic profiles and Auto/Always Show,

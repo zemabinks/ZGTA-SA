@@ -122,9 +122,10 @@ final class NativeGameCamera {
     private let persistViews: Bool
     private var table: Document?
     private var usesInstalledWorldProfile = false
-    // Maintain the previous 4.5 m middle view for installed worlds. The
-    // ordinary solver adds two metres to its zoom values.
-    private static let installedFootDistances = [1.0, 2.5, 4.0]
+    // PC 1.0 US camera-init zoom offsets, also present in the owner browser
+    // table. The foot solver adds two metres: near 1.45, middle 3.5, far 5.6.
+    // https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Camera.cpp
+    private static let installedFootDistances = [-0.55, 1.5, 3.6]
     private static let installedScope = Sight(first: 70, least: 15, most: 70)
     private static let installedAimFov = [30: 50.0, 31: 50.0, 33: 35.0]
     // PC 1.0 US follow settings. Zoom offsets are in metres relative to the hull.

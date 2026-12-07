@@ -20,9 +20,17 @@ Focused gates pass 372 camera-entry/anchor, 457 original physics/exit/ray and
 11,680 camera-policy checks, plus actual camera-role and lifecycle regressions.
 PR #54 passed both complete CI jobs at `a3a075a` and merged as `331647a`, including
 the entry-pose and ambient handoff fixes. Camera source CI remains a separate
-gate. Foot zoom calibration, volume-based camera collision, exit framing,
+gate. Volume-based camera collision, exit framing,
 remote-human pose handoffs and rendered multiplayer acceptance remain open.
 This is an intermediate checkpoint; 1:1 gameplay is not claimed.
+
+Installed on-foot zoom now uses the PC 1.0 US offsets also present in the owned
+browser table: clear-space near/middle/far ranges are 1.45/3.5/5.6 m. The former
+middle fallback was 4.5 m. The focused real-motor/camera gate passes 4,277 checks,
+including all three installed-versus-browser zooms at 15/30/60/120 Hz; the entry
+camera/anchor gate still passes 372. SDK 576 and actual iPhone normal camera
+cycling pass with unchanged feet/full health; exact prior isolated state was
+restored. This calibrates zoom distances, not the complete retail camera solver.
 
 ## 7 December 2026 — native vehicle transition checkpoints
 
