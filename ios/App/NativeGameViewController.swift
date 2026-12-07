@@ -3254,7 +3254,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         requestRegisteredVehicle(nearestRegisteredVehicleForEntry(using: renderer, passengerOnly: true), passengerOnly: true)
     }
 
-    private func requestRegisteredVehicle(_ candidate: RemoteVehicle?, passengerOnly: Bool = false, reachedDoor:Bool = false) {
+    private func requestRegisteredVehicle(_ candidate: RemoteVehicle?, passengerOnly: Bool = false) {
         guard acceptsHeldInput, currentVehicle == nil, let renderer else { return }
         guard let nearest = candidate else {
             status.text = passengerOnly ? "NO AVAILABLE PASSENGER SEAT WITHIN 8 M" : "NO AVAILABLE VEHICLE WITHIN 8 M"
@@ -3264,15 +3264,15 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             status.text = "VEHICLE LOCKED"
             return
         }
-        if installedWorld != nil,!reachedDoor,
+        if installedWorld != nil,
            ["car","bike","bicycle"].contains(vehicleModelType(nearest)) {
             let occupied=nearest.driverID != nil || network.orderedPlayers.contains{$0.vehicleID==nearest.id}
             let seat=(passengerOnly || occupied) ? renderer.availablePassengerSeat(vehicle:nearest):0
-            guard let seat,let feet=renderer.vehicleEntryDoorFeet(nearest,seat:seat) else {
+            guard let seat,let door=renderer.vehicleEntryDoor(nearest,seat:seat) else {
                 status.text="NO SUPPORTED APPROACH TO THIS DOOR";return
             }
-            if simd_distance(SIMD2(feet.x,feet.y),SIMD2(renderer.position.x,renderer.position.y))>0.16 {
-                vehicleDoorApproach.begin(vehicle:nearest.id,seat:seat,passengerOnly:passengerOnly,feet:renderer.position)
+            if simd_distance(SIMD2(door.feet.x,door.feet.y),SIMD2(renderer.position.x,renderer.position.y))>0.16 {
+                vehicleDoorApproach.begin(vehicle:nearest.id,seat:seat,passengerOnly:passengerOnly,feet:renderer.position,side:door.side)
                 renderer.cancelWeaponInput();setAiming(false)
                 status.text="APPROACHING VEHICLE";return
             }
@@ -3296,14 +3296,16 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         guard let task=vehicleDoorApproach.pending else{return nil}
         guard let renderer else{vehicleDoorApproach.cancel();return nil}
         let car=nearestRegisteredVehicleForEntry(using:renderer,matching:task.vehicle)
-        let target=car.flatMap{ $0.legacyLocked == true ? nil:renderer.vehicleEntryDoorFeet($0,seat:task.seat) }
+        let target=car.flatMap{ $0.legacyLocked == true ? nil:renderer.vehicleEntryDoor($0,seat:task.seat,side:task.side)?.feet }
         switch vehicleDoorApproach.step(delta:delta,feet:renderer.position,target:target,camera:renderer.cameraHeading,
             allowed:allowed && currentVehicle==nil && network.health>0,interrupted:interrupted) {
         case .waiting(let movement):return movement
         case .arrived(let completed):
             // Reaching a door grants no ownership. The ordinary server
             // request may still fail or find that another player took it.
-            requestRegisteredVehicle(car,passengerOnly:completed.passengerOnly,reachedDoor:true)
+            // Recheck the latest seat and door too. A driver or passenger
+            // can take the previous seat while this walking task is active.
+            requestRegisteredVehicle(car,passengerOnly:completed.passengerOnly)
             return .zero
         case .cancelled:status.text="VEHICLE APPROACH CANCELLED";return nil
         }

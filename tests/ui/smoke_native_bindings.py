@@ -308,7 +308,7 @@ eligibility.renderer?.swimming=false;eligibility.renderer?.isClimbing=true;check
 eligibility.renderer?.isClimbing=false;check(!eligibility.fightAllowed(false),"overlay/background combat stays blocked")
 print("PASS: actual extracted native combat-context capability gate; total \(checks) checks")
 '''
-required=['NativeGameBindings.keyAction(Int(code.rawValue),context:context)','NativeGameBindings.keyboard(Set(heldKeys.map','NativeGameBindings.padActions(buttons,previous:previousPad,context:padContext,preset:controllerPreset)','NativeGameBindings.padLook(buttons,context:context,preset:controllerPreset)','gamepadJumping = padFrame.jump','gamepadAttacking = gamepadAttacking || padFrame.attack','self.weaponCycle.disconnected()','renderer?.walkHeld = acceptsInput && currentVehicle == nil && keyboard.walk','panel.escapeHandoff=escapeState','pauseEscapeHandoff?.release()']
+required=['NativeGameBindings.keyAction(Int(code.rawValue),context:context)','NativeGameBindings.keyboard(Set(heldKeys.map','NativeGameBindings.padActions(buttons,previous:previousPad,context:padContext,preset:controllerPreset)','NativeGameBindings.padLook(buttons,context:context,preset:controllerPreset)','gamepadJumping = padFrame.jump','gamepadAttacking = gamepadAttacking || padFrame.attack','self.weaponCycle.disconnected()','renderer?.walkHeld = acceptsInput && currentVehicle == nil && (keyboard.walk || approachingDoor)','panel.escapeHandoff=escapeState','pauseEscapeHandoff?.release()']
 assert all(x in vc for x in required),'VC adapter no longer routes the tested bindings'
 assert 'case .keyboardF: openGameplay()' not in vc and 'gamepadJumping = pad.buttonB' not in vc
 radio=inputs['ios/App/NativeVehicleRadio.swift'].decode()

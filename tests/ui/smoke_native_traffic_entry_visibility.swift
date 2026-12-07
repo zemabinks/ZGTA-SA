@@ -32,7 +32,11 @@ final class NativeWorldRenderer {
     func availablePassengerSeat(vehicle: RemoteVehicle) -> Int? { vehicle.freeSeat }
     // This visibility gate is already at the door; the walking motor and
     // original-resource target are covered by the focused approach gates.
-    func vehicleEntryDoorFeet(_ vehicle:RemoteVehicle,seat:Int)->SIMD3<Float>? {position}
+    var cameraHeading:Float=0,doorSide = -1,doorTargets:[Int:SIMD3<Float>]=[:],requestedSides:[Int?]=[]
+    func vehicleEntryDoor(_ vehicle:RemoteVehicle,seat:Int,side:Int? = nil)->NativeVehicleDoorApproach.Door? {
+        requestedSides.append(side)
+        return .init(feet:doorTargets[seat] ?? position,side:side ?? doorSide)
+    }
     func cancelWeaponInput(){}
 }
 final class Button {var isHidden=false}
@@ -81,6 +85,28 @@ final class Harness {
         h.network.orderedVehicles[0].legacyLocked=false; h.network.pendingVehicleEntry=1
         h.enterAsPassenger(); check(h.network.requests == [1,0],"Duplicate entry while waiting")
         h.network.pendingVehicleEntry=nil
+        #if ORIGINAL_DOOR_APPROACH
+        let race=Harness();race.installedWorld = .multiplayer
+        race.network.orderedVehicles=[.init(position:.zero)]
+        race.renderer!.doorTargets=[0:SIMD3(2,0,0),1:SIMD3(0,2,0)]
+        race.requestRegisteredVehicle(race.network.orderedVehicles[0])
+        check(race.network.requests.isEmpty && race.vehicleDoorApproach.pending?.seat==0,"Approach acquired the driver seat before walking")
+        race.renderer!.doorSide=1
+        let moving=race.advanceVehicleDoorApproach(delta:0.1,allowed:true,interrupted:false)
+        check(moving != nil && race.renderer!.requestedSides.last! == -1,"Approach changed sides while crossing the vehicle centre line")
+        race.renderer!.position=SIMD3(2,0,0)
+        race.network.orderedVehicles[0].driverID="other-player"
+        _=race.advanceVehicleDoorApproach(delta:0.1,allowed:true,interrupted:false)
+        check(race.network.requests.isEmpty && race.vehicleDoorApproach.pending?.seat==1,"Changed driver ownership skipped walking to the passenger door")
+        race.renderer!.position=SIMD3(0,2,0)
+        _=race.advanceVehicleDoorApproach(delta:0.1,allowed:true,interrupted:false)
+        check(race.network.requests==[1] && race.vehicleDoorApproach.pending==nil,"Revalidated passenger door did not use the normal server request")
+        let cancelled=Harness();cancelled.installedWorld = .multiplayer
+        cancelled.network.orderedVehicles=[.init(position:.zero)];cancelled.renderer!.doorTargets=[0:SIMD3(2,0,0)]
+        cancelled.requestRegisteredVehicle(cancelled.network.orderedVehicles[0])
+        _=cancelled.advanceVehicleDoorApproach(delta:0.1,allowed:true,interrupted:true)
+        check(cancelled.network.requests.isEmpty && cancelled.vehicleDoorApproach.pending==nil,"Player interruption still requested the seat")
+        #endif
         #endif
         h.network.orderedVehicles=[];h.network.canRequestTrafficVehicle=true
         h.renderer!.presentedAmbientTraffic=[frame(17,SIMD3(2,0,0))];h.update()

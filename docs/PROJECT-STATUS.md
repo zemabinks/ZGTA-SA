@@ -23,9 +23,14 @@ continuous footage no longer shows the camera inside the nearby car body; the
 character leaves at the driver's door. Touch movement and the right look region
 were tested with the required paired media session. The same footage still shows
 an immediate move from the approach point to the door when boarding starts.
-A pre-seat walking task is being tested through the normal character motor,
-using the original entry-root door position. Blocked routes cancel; wider path
-finding and entry-pose turning remain separate acceptance work. Wider door/terrain,
+Build 568's optimized SDK and normal iPhone walking/entry/exit sequence passed:
+30 on-foot samples span 4.97 seconds before the seat transition, with a largest
+sampled foot displacement of 0.335 m. Continuous footage shows walking to the
+original entry-root door position and driver-side exit. The car was nudged about
+0.18 m during approach; complete obstacle routing and entry-pose turning remain
+open. The follow-up fixes the chosen approach side and rechecks the latest door
+when another player takes a seat. Its actual controller-request gate passes 42
+checks; SDK 569 and hardware acceptance remain pending. Wider door/terrain,
 rendered NPC/multiplayer and exact retail timing acceptance remain open.
 
 PR #53 remains a development checkpoint. Earlier native CI attempts exposed

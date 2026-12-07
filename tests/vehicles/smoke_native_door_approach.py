@@ -23,7 +23,9 @@ with tempfile.TemporaryDirectory(prefix='door-approach-') as temporary:
 controller=(ROOT/'ios/App/NativeGameViewController.swift').read_text()
 assert controller.index('vehicleDoorApproach.begin(')<controller.index('if installedWorld == .offline {',controller.index('private func requestRegisteredVehicle('))
 assert 'case .arrived(let completed):' in controller
-assert 'requestRegisteredVehicle(car,passengerOnly:completed.passengerOnly,reachedDoor:true)' in controller
+assert 'requestRegisteredVehicle(car,passengerOnly:completed.passengerOnly)' in controller
+assert 'reachedDoor:' not in controller
+assert 'side:task.side' in controller
 assert 'renderer?.walkHeld = acceptsInput && currentVehicle == nil && (keyboard.walk || approachingDoor)' in controller
 assert 'vehicleDoorApproach.cancel()' in controller[controller.index('private func resetControls()'):controller.index('private func resetControls()')+100]
 print('PASS normal-controller request and lifecycle wiring; real motor, original resources and device rendering are separate gates')

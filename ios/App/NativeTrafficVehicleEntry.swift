@@ -29,17 +29,18 @@ struct NativeTrafficVehicleEntry {
 /// ordinary character motor supplies motion, ground support and collisions;
 /// reaching an obstructed door must never teleport the player into a seat.
 struct NativeVehicleDoorApproach {
+    struct Door {let feet:SIMD3<Float>,side:Int}
     struct Pending {
-        let vehicle:String,seat:Int,passengerOnly:Bool
+        let vehicle:String,seat:Int,passengerOnly:Bool,side:Int
         var elapsed:Double=0,stalled:Double=0
         var observed:SIMD3<Float>
     }
     enum Result {case waiting(SIMD2<Float>),arrived(Pending),cancelled}
     private(set) var pending:Pending?
-    mutating func begin(vehicle:String,seat:Int,passengerOnly:Bool,feet:SIMD3<Float>) {
+    mutating func begin(vehicle:String,seat:Int,passengerOnly:Bool,feet:SIMD3<Float>,side:Int = -1) {
         guard !vehicle.isEmpty,vehicle.utf8.count<=256,(0..<16).contains(seat),
-              (0..<3).allSatisfy({feet[$0].isFinite}) else{cancel();return}
-        pending=Pending(vehicle:vehicle,seat:seat,passengerOnly:passengerOnly,observed:feet)
+              [-1,1].contains(side),(0..<3).allSatisfy({feet[$0].isFinite}) else{cancel();return}
+        pending=Pending(vehicle:vehicle,seat:seat,passengerOnly:passengerOnly,side:side,observed:feet)
     }
     mutating func cancel(){pending=nil}
     mutating func step(delta:Double,feet:SIMD3<Float>,target:SIMD3<Float>?,camera:Float,

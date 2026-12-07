@@ -21,9 +21,15 @@ Reviewed continuous footage no longer shows the camera inside the nearby car;
 normal driver-side exit and positive touch movement/look were observed. It still
 shows an immediate jump to the door at entry. The normal controller now has a
 pre-seat walking task using the original entry-root door position; focused task
-and controller tests pass, while original-resource and device acceptance are
-in progress. Obstructed routes cancel rather than assigning a seat. Complete
-route finding and entry-pose turning remain open.
+and controller tests pass. SDK 568 and the actual normal-menu iPhone sequence
+also pass: 30 on-foot samples span 4.97 seconds, with a maximum sampled step of
+0.335 m, before original Infernus entry and driver-side exit. Continuous footage
+confirms the approach; it also shows a small vehicle nudge, so complete obstacle
+routing remains open. Test resources and preferences were restored afterward.
+The next source checkpoint keeps the approach side stable and rechecks the
+current seat's door before a request; 42 literal controller-boundary checks pass,
+including a driver taking the intended seat during the walk. Its SDK 569/device
+acceptance, complete route finding and entry-pose turning remain open.
 Broader door/terrain, NPC, multiplayer and precise retail timing remain open.
 
 ### Controller profiles and touch ownership: partial, host and SDK tested
