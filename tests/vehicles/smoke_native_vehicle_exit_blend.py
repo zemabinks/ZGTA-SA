@@ -84,9 +84,14 @@ final class CivilianBlendOwner {
     assert 'blend:releasedTrafficBlends[destination] ?? arrival?.blend' in draw
     assert 'model:landed.transform,feet:drawPosition,heading:drawHeading' in draw
     carrier+='\nfinal class AmbientBlendOwner {\n'+block(renderer,'    private struct AmbientFootBlend {')+'\n'+block(renderer,'    private func ambientRiderFootBlend(')+'\n'+block(renderer,'    private func ambientRiderFootPose(')+'\n}\n'
+    assert draw.count('remoteRiderFootHandoff.observe(')==2
+    assert 'pose=remoteRiderFootHandoff.pose(id:player.id,name:name,actor:actor,library:library,' in draw
+    assert 'frame:frame,feet:footPosition,heading:player.heading,' in draw
+    assert draw.index('remoteRiderFootHandoff.retain(')<draw.index('remoteRiderPrevious=remoteRiderPrevious.filter')
+    assert 'remoteRiderFootHandoff.reset()' in block(renderer,'    private func clearMultiplayerPresentation()')
     names = ['NativeSkeletalActor', 'NativeActorAnimation', 'NativeGunAnimation', 'NativeSwimAnimation',
              'NativeFlightAnimation', 'NativeFootAnimation', 'NativeRiderAnimation', 'NativeBoardingAnimation', 'NativeRiderPlayback',
-             'NativeTrafficOccupants','NativeTrafficRiderFall','NativeTrafficRiderActor']
+             'NativeTrafficOccupants','NativeTrafficRiderFall','NativeTrafficRiderActor','NativeRemoteRiderFootHandoff']
     with tempfile.TemporaryDirectory(prefix='vehicle-exit-blend-') as temporary:
         work = Path(temporary)
         source = work / 'main.swift'

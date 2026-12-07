@@ -8,6 +8,13 @@ private final class UIApplication {
     var applicationState:State = .active
 }
 private final class AuthoredView {var window:Bool?=true}
+// The pose owner has its own original-resource/rendered acceptance. This
+// clock carrier observes only its actual reset/retention dispatch boundary.
+private final class RemoteFootOwner {
+    var resets=0,retains=0,ids=Set<String>()
+    func reset(){resets+=1;ids=[]}
+    func retain(_ ids:Set<String>,at:Double){retains+=1;self.ids=ids}
+}
 private final class Carrier {
     var now:Double=1
     private var lastRiderDraw:Double=0
@@ -18,6 +25,12 @@ private final class Carrier {
         clips:["sit":"authored/sit","pedal":"authored/pedal"],seats:[],origin:0,bike:nil,afloat:nil,group:nil)
     private var ownRiderAnimation:NativeRiderAnimation?=NativeRiderAnimation(duration:{_ in 2})
     private let input=NativeRiderAnimation.Input(speed:10,pedal:1)
+    private struct RemotePlayer {let id:String}
+    private let remotePlayers=[RemotePlayer(id:"authored-a"),RemotePlayer(id:"authored-b")]
+    private let remoteRiderFootHandoff=RemoteFootOwner()
+    var remoteState:(resets:Int,retains:Int,ids:Set<String>){
+        (remoteRiderFootHandoff.resets,remoteRiderFootHandoff.retains,remoteRiderFootHandoff.ids)
+    }
     init(){riderMonotonicNow = {[unowned self]in self.now}}
     func sample(_ time:Double,active:Bool=true,visible:Bool=true)->(Double,NativeRiderAnimation.Frame?) {
         now=time;UIApplication.shared.applicationState=active ? .active:.inactive;view.window=visible ? true:nil
@@ -118,6 +131,11 @@ private func circular(_ a:Double,_ b:Double,_ label:String)throws{
             for delta in [0.125,0.2,0.35,0.5]{try schedule([delta,0.03,0.04])}
             try schedule([0.2,0.125,0.03,0.1,0.005,0.24,0.3])
             try pauseAndInvalid()
+            let retained=Carrier();_=retained.sample(1);_=retained.sample(1.2,active:false)
+            try check(retained.remoteState.resets==1,"inactive frame did not reset the remote pose boundary")
+            try check(retained.remoteState.retains==2 && retained.remoteState.ids==Set(["authored-a","authored-b"]),"remote retention lost its actual player identities")
+            _=retained.sample(1.3)
+            try check(retained.remoteState.resets==1 && retained.remoteState.retains==3,"foreground priming duplicated remote reset or skipped retention")
             print("{\"status\":\"PASS\",\"checks\":\(checks),\"scope\":\"authored time/UI/packet/clip-duration boundaries and actual native consumers\"}")
         }catch{
             let message=(error as? Failure)?.message ?? String(describing:error)

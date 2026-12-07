@@ -10,7 +10,9 @@ guard let actor=NativeSkeletalActor(data:rig,vertexCount:Int(CommandLine.argumen
 let owner=ExitBlendOwner();owner.skeletalActors["ped"]=actor;owner.skeletalLibrary=clips
 let civilians=CivilianBlendOwner()
 let ambient=AmbientBlendOwner()
-var ambientHandoffs=0,ambientHardCuts=0
+var ambientHandoffs=0,ambientHardCuts=0,remoteHandoffs=0,remoteOldCuts=0
+var largestRemoteError:Float=0
+let remoteHandoff=NativeRemoteRiderFootHandoff()
 var largestAmbientError:Float=0
 var checks=0,distinctExitPoses=0
 var distinctCivilianCuts=0
@@ -152,6 +154,33 @@ for model in ["400","411","420","403"] {
                 let teleported=ambient.ambientRiderFootPose(actor:actor,library:clips,frame:idle,
                     feet:SIMD3<Double>(feet.position)+SIMD3(5,0,0),blend:accepted,at:10.01)
                 check(difference(teleported,cut)<0.00001,"Ambient teleport retained old rider pose")
+                // The normal network foot heading already belongs to the
+                // sender. Preserve the final vehicle pose in that exact basis,
+                // including a deliberately different authoritative heading.
+                let peer="original-exit-peer"
+                remoteHandoff.observe(id:peer,name:"ped",actor:actor,pose:endpoint,model:car,
+                    feet:feet.position,normalExit:true,alive:true,at:10)
+                let firstRemote=remoteHandoff.pose(id:peer,name:"ped",actor:actor,library:clips,
+                    frame:idle,feet:feet.position,heading:ambientHeading,allow:true,at:10.01)
+                let remoteError=zip(before,actor.positions(pose:firstRemote)).map{
+                    simd_distance(car*SIMD4($0,1),ambientWorld*SIMD4($1,1))}.max()!
+                largestRemoteError=max(largestRemoteError,remoteError)
+                check(remoteError<0.005,"Remote human exit changed original world pose or reapplied heading conversion")
+                let repeatedRemote=remoteHandoff.pose(id:peer,name:"ped",actor:actor,library:clips,
+                    frame:idle,feet:feet.position,heading:ambientHeading,allow:true,at:10.01)
+                check(difference(firstRemote,repeatedRemote)<0.00001,"Remote pose query advanced the exit blend")
+                let stationary=remoteHandoff.pose(id:peer,name:"ped",actor:actor,library:clips,
+                    frame:idle,feet:feet.position,heading:ambientHeading,allow:true,at:10.135)
+                let movingRemote=remoteHandoff.pose(id:peer,name:"ped",actor:actor,library:clips,
+                    frame:idle,feet:feet.position+SIMD3(0.1,0,0),heading:ambientHeading,allow:true,at:10.135)
+                check(difference(stationary,movingRemote)<0.00001,"Remote handoff pulled current authoritative movement back to the car")
+                let completedRemote=remoteHandoff.pose(id:peer,name:"ped",actor:actor,library:clips,
+                    frame:idle,feet:feet.position,heading:ambientHeading,allow:true,at:10.27)
+                check(difference(completedRemote,cut)<0.00001,"Remote human retained an expired vehicle pose")
+                let oldRemoteError=zip(before,actor.positions(pose:cut)).map{
+                    simd_distance(car*SIMD4($0,1),ambientWorld*SIMD4($1,1))}.max()!
+                if oldRemoteError>0.1 {remoteOldCuts+=1}
+                remoteHandoffs+=1
                 ambientHandoffs+=1
             }
             if difference(first,cut)>0.01 {distinctExitPoses+=1}
@@ -288,3 +317,40 @@ for model in [481,468,461,522] {
 let expectedFallenHandoffs=[481,468,461,522].reduce(0){$0+4*min(2,definitions.models[String($1)]!.seats.count)}
 check(fallenHandoffs==expectedFallenHandoffs && fallenHandoffs>0,"Original bicycle/motorcycle fall coverage was incomplete")
 print("PASS actual original astride-fall handoffs=\(fallenHandoffs); total checks=\(checks); largest ambient world-vertex difference=\(largestAmbientError)m")
+
+// Discontinuity and lifecycle rejections use actual original poses/rigs. No
+// invalid source may leave a pending capture for the next player frame.
+for reason in 0..<18 {
+    let handoff=NativeRemoteRiderFootHandoff(),peer="lifetime-peer"
+    var model=matrix_identity_float4x4,at=10.01,feet=SIMD3<Float>.zero,target=actor,name="ped",allow=true
+    if reason==14 {model.columns.0.x = .nan}
+    if reason==15 {model.columns.0 = .zero}
+    if reason==16 {model.columns.3.w=2}
+    handoff.observe(id:peer,name:"ped",actor:actor,pose:compatibilityPose,model:model,feet:.zero,
+        normalExit:reason != 0,alive:reason != 1,at:10)
+    switch reason {
+    case 2:at=10.5
+    case 3:at=9.9
+    case 4:at = .nan
+    case 5:feet=SIMD3(3,0,0)
+    case 6:name="new-skin"
+    case 7:target=wrongRig
+    case 8:allow=false
+    case 9:handoff.reset()
+    case 10:handoff.retain([],at:10.01)
+    case 11:handoff.remove(peer)
+    case 12:handoff.observe(id:peer,name:"ped",actor:actor,pose:compatibilityPose,model:model,feet:.zero,
+        normalExit:false,alive:true,at:10.005)
+    case 13:handoff.retain([peer],at:9)
+    case 17:
+        _=handoff.pose(id:peer,name:"ped",actor:actor,library:clips,frame:idle,feet:.zero,heading:0,allow:true,at:10)
+        at=10.25
+    default:break
+    }
+    let shown=handoff.pose(id:peer,name:name,actor:target,library:clips,frame:idle,feet:feet,heading:0,allow:allow,at:at)
+    let expected=target.originalPose(blends:idle.blends,library:clips)
+    check(zip(target.positions(pose:shown),target.positions(pose:expected)).allSatisfy{simd_distance($0,$1)<0.00001},
+        "Invalid remote exit capture survived lifecycle case \(reason)")
+}
+check(remoteHandoffs==64 && remoteOldCuts>0,"Original remote-human cases did not witness the discarded-pose failure")
+print("PASS remote human original exit handoffs=\(remoteHandoffs); old hard cuts=\(remoteOldCuts); max world-vertex difference=\(largestRemoteError)m; lifetime rejections18; total checks=\(checks). Live rendered network acceptance remains separate.")

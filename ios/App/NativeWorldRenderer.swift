@@ -490,6 +490,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var remoteRiderActions:[String:Int]=[:]
     private var remoteRiderCapture:[String:NativeSkeletalActor.Pose]=[:]
     private var remoteRiderPrevious:[String:NativeSkeletalActor.Pose]=[:]
+    private let remoteRiderFootHandoff=NativeRemoteRiderFootHandoff()
 
     private var remoteRiderAnimations: [String: NativeRiderAnimation] = [:]
     private var remoteDriveByAnimations:[String:(ObjectIdentifier,NativeDriveByAnimation)]=[:]
@@ -4669,6 +4670,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         weaponFlashes.clear()
         localShotVehicles.removeAll();localShotPeople.removeAll();localShotVehicleSource=nil
         renderClock.reset();riderPoseClock.reset(at:riderMonotonicNow())
+        remoteRiderFootHandoff.reset()
         for (_,cached) in remoteFootAnimations { cached.1.resetDisplayClock() }
         resetRemoteFootPresentation()
     }
@@ -7185,7 +7187,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         vehicleRigStates.removeAll();vehicleRigTimes.removeAll();vehicleRigSpins.removeAll()
         vehicleThermalStates.removeAll();vehicleThermalHot.removeAll()
         remoteRiderPlayback.removeAll();remoteRiderActions.removeAll()
-        remoteRiderCapture.removeAll();remoteRiderPrevious.removeAll();remoteRiderAnimations.removeAll()
+        remoteRiderCapture.removeAll();remoteRiderPrevious.removeAll();remoteRiderFootHandoff.reset();remoteRiderAnimations.removeAll()
         remoteDriveByAnimations.removeAll()
         remoteFootAnimations.removeAll();remoteBikeAnimations.removeAll()
         remoteBikeSamples.removeAll();remoteBikeFrames.removeAll()
@@ -8411,7 +8413,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     if self.pedModels["0"]=="null"{self.pedModels.removeValue(forKey:"0")}
                     self.skeletalActors.removeValue(forKey:"null")
                     self.ownRiderCapture=nil;self.ownRiderPrevious=nil
-                    self.remoteRiderCapture.removeAll();self.remoteRiderPrevious.removeAll()
+                    self.remoteRiderCapture.removeAll();self.remoteRiderPrevious.removeAll();self.remoteRiderFootHandoff.reset()
                 }
                 owner.onReady={[weak self,weak owner] ready in
                     guard let self,let owner,self.fixedCJ === owner,owner.isReady,
@@ -8425,7 +8427,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     // All maps become visible together, after the final GPU/
                     // source fence. `null` preserves the real PLAYER1 gait.
                     self.pedModels["0"]="null";self.skeletalActors["null"]=ready.gpu.uploaded.actor
-                    self.ownRiderCapture=nil;self.ownRiderPrevious=nil;self.remoteRiderCapture.removeAll();self.remoteRiderPrevious.removeAll()
+                    self.ownRiderCapture=nil;self.ownRiderPrevious=nil;self.remoteRiderCapture.removeAll();self.remoteRiderPrevious.removeAll();self.remoteRiderFootHandoff.reset()
                     self.resumeActorSelection()
                     if self.localSkin==0{self.footAnimationModel="";self.prepareFootAnimation()}
                     self.onStatus?("FIXED NORMAL CJ READY — VEST / DENIM PROFILE")
@@ -9238,7 +9240,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     self.stockPedDrawn.remove(value.model.id)
                     if value.sourceIdentity != self.stockPedSourceIdentity() {
                         self.ownRiderCapture=nil;self.ownRiderPrevious=nil
-                        self.remoteRiderCapture.removeAll();self.remoteRiderPrevious.removeAll()
+                        self.remoteRiderCapture.removeAll();self.remoteRiderPrevious.removeAll();self.remoteRiderFootHandoff.reset()
                     }
                 }
                 owner.onReady={[weak self,weak owner] value in
@@ -9680,7 +9682,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         resources=uploaded.resources
                         self.legacyPedModels[name]=uploaded;self.pedModels[String(model.customID)]=name;self.skeletalActors[name]=uploaded.actor
                         if let style=self.sampSkinCatalog?.model(forLegacy:Int(model.baseID)){self.legacyPedStyles[name]=style}
-                        self.ownRiderCapture=nil;self.ownRiderPrevious=nil;self.remoteRiderCapture.removeAll();self.remoteRiderPrevious.removeAll()
+                        self.ownRiderCapture=nil;self.ownRiderPrevious=nil;self.remoteRiderCapture.removeAll();self.remoteRiderPrevious.removeAll();self.remoteRiderFootHandoff.reset()
                         if self.pendingLegacySkin==Int(model.customID){self.resumeActorSelection()}
                     }
                     self.legacyModelDefinitions[model.customID]=model;self.legacyModelCosts[model.customID]=bytes
@@ -10686,6 +10688,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let riderPoseInterval=riderPoseClock.interval(at:riderTime,
             active:UIApplication.shared.applicationState == .active && view.window != nil)
         let riderDelta=riderPoseInterval.presentationDelta
+        if !riderPoseInterval.canPrime {remoteRiderFootHandoff.reset()}
+        remoteRiderFootHandoff.retain(Set(remotePlayers.map(\.id)),at:riderTime)
         let riderIDs = Set(remotePlayers.filter { Self.remoteAppearanceIsDriver(code:$0.code,ridingVehicleID:$0.ridingVehicleID) || $0.ridingVehicleID != nil }.map(\.id))
         remoteRiderAnimations = remoteRiderAnimations.filter { riderIDs.contains($0.key) }
         let passengerIDs=Set(remotePlayers.filter{$0.ridingVehicleID != nil}.map(\.id))
@@ -10935,6 +10939,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         if let part=frame.doorPart{riderDoorHolds[vehicleID,default:[:]][part]=frame.doorOpen}
                     }else{pose=actor.riderPose(frame:combatPose(animator.update(interval:riderPoseInterval,configuration:definition.configuration(seat:player.ridingSeat),input:input),inside:false),library:library,figurePosition:seat)}
                 }else{pose=actor.riderPose(frame:combatPose(animator.update(interval:riderPoseInterval,configuration:definition.configuration(seat:player.ridingSeat),input:input),inside:false),library:library,figurePosition:seat,figureTurn:Float(definition.seats[player.ridingSeat].turn ?? 0))}
+                remoteRiderFootHandoff.observe(id:player.id,name:ped,actor:actor,pose:pose,model:shared.transform,
+                    feet:actor.riderFeet(pose:pose,model:shared.transform,origin:Float(definition.origin))?.position,
+                    normalExit:riderPoseInterval.canPrime && [2,4].contains(player.action&63) &&
+                        playback.map{$0.state == .leaving || $0.state == .stood} == true,
+                    alive:player.life>0 && !player.paused,at:riderTime)
                 appendPed(ped,shared.vehicle.position,shared.vehicle.heading,0,"",0,heldDriveByWeapon,pose:pose,transform:shared.transform,original:true,
                     identity:player.id,remoteSeat:player.ridingSeat,
                     shotSeat:player.life>0 ? ("vehicle:\(vehicleID)",player.id):nil)
@@ -10989,9 +10998,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     flight=frame.flight
                     canopySamples=frame.canopySamples
                     if !animator.hasUnsupportedFlight {
-                        pose=actor.originalPose(blends:frame.blends,library:library,aim:frame.aim,hiddenBones:frame.hiddenBones,figurePitch:frame.figurePitch,figureRoll:frame.figureRoll,legBend:frame.legBend)
+                        pose=remoteRiderFootHandoff.pose(id:player.id,name:name,actor:actor,library:library,
+                            frame:frame,feet:footPosition,heading:player.heading,
+                            allow:player.life>0 && player.down==0 && !player.paused && !player.airborne &&
+                                player.supportVehicleID==nil && player.legacyFootSupport==nil,at:riderTime)
                         original=true
-                    }
+                    } else {remoteRiderFootHandoff.remove(player.id)}
                     if !wasHeadless,animator.animator.lostHead,let pose,let head=actor.transform(bone:5,in:pose) {
                         let world=Self.translation(footPosition)*Self.rotationZ(-player.heading)*head.columns.3
                         ordinaryShotEffects.particles=particleEffects
@@ -11057,6 +11069,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             let car = player.vehicleID.flatMap{sharedVehicleFrame(id:$0)?.transform} ?? Self.translation(player.position) * Self.rotationZ(-player.heading) *
                 Self.rotationX(player.pitch) * Self.rotationY(player.roll) *
                 Self.translation(SIMD3(0,0,vehicleModelOrigin(player.code)))
+            remoteRiderFootHandoff.observe(id:player.id,name:ped,actor:actor,pose:pose,model:car,
+                feet:actor.riderFeet(pose:pose,model:car,origin:Float(source.origin))?.position,
+                normalExit:riderPoseInterval.canPrime && [2,4].contains(player.action&63) &&
+                    playback.map{$0.state == .leaving || $0.state == .stood} == true,
+                alive:player.life>0 && !player.paused,at:riderTime)
             appendPed(ped,player.position,player.heading,0,"",0,0,pose:pose,transform:car,original:true,
                     identity:player.id,remoteSeat:0,
                 shotSeat:player.life>0 ? (player.vehicleID.map{"vehicle:\($0)"} ?? "player:\(player.id)",player.id):nil)

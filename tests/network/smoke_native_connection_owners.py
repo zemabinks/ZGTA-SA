@@ -118,6 +118,8 @@ final class Renderer {
  var vehicleRigStates=["old":1],vehicleRigTimes=["old":1],vehicleRigSpins=["old":1]
  var vehicleThermalStates=["old":1],vehicleThermalHot=["old":1]
  var remoteRiderPlayback=["old":1],remoteRiderActions=["old":1],remoteRiderCapture=["old":1],remoteRiderPrevious=["old":1],remoteRiderAnimations=["old":1]
+ final class RiderHandoff {var resets=0;func reset(){resets+=1}}
+ let remoteRiderFootHandoff=RiderHandoff()
  var remoteDriveByAnimations=["old":1]
  var remoteFootAnimations=["old":1],remoteBikeAnimations=["old":1],remoteBikeSamples=["old":1],remoteBikeFrames=["old":1]
  var flightCanopyPoses=["own":1],flightCanopyLanded=["own":1],flightAudioVoices=[1]
@@ -295,7 +297,7 @@ let world=game.renderer!
 check(world.legacyNetworkCamera==nil,"lost connection retained the last render-camera sample")
 check(world.vehicleRigStates.isEmpty && world.vehicleRigTimes.isEmpty && world.vehicleRigSpins.isEmpty,"old vehicle presentation survives new peer")
 check(world.vehicleThermalStates.isEmpty && world.vehicleThermalHot.isEmpty,"old thermal phase/hot owner survives new peer")
-check(world.remoteRiderPlayback.isEmpty && world.remoteRiderActions.isEmpty && world.remoteRiderCapture.isEmpty && world.remoteRiderPrevious.isEmpty && world.remoteRiderAnimations.isEmpty,"same-id rider reused an old session task/pose")
+check(world.remoteRiderPlayback.isEmpty && world.remoteRiderActions.isEmpty && world.remoteRiderCapture.isEmpty && world.remoteRiderPrevious.isEmpty && world.remoteRiderAnimations.isEmpty && world.remoteRiderFootHandoff.resets>0,"same-id rider reused an old session task/pose")
 check(world.remoteDriveByAnimations.isEmpty,"new connection retained an old passenger combat pose owner")
 check(world.passengerSeat==nil && world.passengerFrame==nil && world.passengerAccumulator==0,"new peer retains old passenger authority/frame/timing")
 check(world.remoteFootAnimations.isEmpty && world.remoteBikeAnimations.isEmpty && world.remoteBikeSamples.isEmpty && world.remoteBikeFrames.isEmpty,"same-id remote ped reused old animation samples")

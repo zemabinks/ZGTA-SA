@@ -132,6 +132,7 @@
 		63AD7024021B067746114BE7 /* NativeVehicleSupportScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C625F976BE62852F37692C1 /* NativeVehicleSupportScene.swift */; };
 		63B8DC58C04051DFD74F5FC5 /* NativeRiderAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A51A3852C5A902D4BEE8AFE7 /* NativeRiderAnimation.swift */; };
 		649B45BB75F314F2D469772A /* VehicleShaders.metal in Sources */ = {isa = PBXBuildFile; fileRef = 2C985293576D69F3E274C63E /* VehicleShaders.metal */; };
+		64A25B22A282E95FF4AC62BB /* NativeRemoteRiderFootHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32F39E5D326717B011DBC76B /* NativeRemoteRiderFootHandoff.swift */; };
 		6539704B80776C292A532C26 /* NativeGameFilesViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D814DFE5896243282CE57780 /* NativeGameFilesViewController.swift */; };
 		67281AE616BD7DD8A5DCACCA /* SwiftRapierWorld.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A5F440C2D502D65DBB92549 /* SwiftRapierWorld.swift */; };
 		6897348A9C09CE4C90346A6D /* NativeRenderWareCollision.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31AC14CE95B647949BA39489 /* NativeRenderWareCollision.swift */; };
@@ -378,6 +379,7 @@
 		3000AA2B9D3194B1A46C0319 /* NativeTrafficRiderRetention.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeTrafficRiderRetention.swift; sourceTree = "<group>"; };
 		3066AE84F790EA9B9CBA1DD1 /* NativeHumanShots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeHumanShots.swift; sourceTree = "<group>"; };
 		31AC14CE95B647949BA39489 /* NativeRenderWareCollision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeRenderWareCollision.swift; sourceTree = "<group>"; };
+		32F39E5D326717B011DBC76B /* NativeRemoteRiderFootHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeRemoteRiderFootHandoff.swift; sourceTree = "<group>"; };
 		336E6387430A35C17FEBB014 /* NativeSimpleShadows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSimpleShadows.swift; sourceTree = "<group>"; };
 		3370EFEF42EC80C853081EF9 /* NativeSkeletalActor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSkeletalActor.swift; sourceTree = "<group>"; };
 		338571889398ADEF045CA1CA /* NativeTrafficRiderActor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeTrafficRiderActor.swift; sourceTree = "<group>"; };
@@ -814,6 +816,7 @@
 				5CB0877EE9A8F308BEB3BBCA /* NativeRemoteFootMotion.swift */,
 				7A121E15094256F1D5F30AFD /* NativeRemoteGunAudio.swift */,
 				1BF84EEC926D9870EC20D6FB /* NativeRemoteMeleeContext.swift */,
+				32F39E5D326717B011DBC76B /* NativeRemoteRiderFootHandoff.swift */,
 				448985FE3A747FC2FA95E5FE /* NativeRemoteSuspension.swift */,
 				31AC14CE95B647949BA39489 /* NativeRenderWareCollision.swift */,
 				E50732CAC0459F1094ED1A0F /* NativeRenderWareCollisionWorld.swift */,
@@ -1251,6 +1254,7 @@
 				160E7EE7B47938AA722EA1CA /* NativeRemoteFootMotion.swift in Sources */,
 				F4F434EF0B8DC1277B77E198 /* NativeRemoteGunAudio.swift in Sources */,
 				D039497D742CA7F0D2F08DE6 /* NativeRemoteMeleeContext.swift in Sources */,
+				64A25B22A282E95FF4AC62BB /* NativeRemoteRiderFootHandoff.swift in Sources */,
 				B33FB4C873FDD190E86D78CE /* NativeRemoteSuspension.swift in Sources */,
 				6897348A9C09CE4C90346A6D /* NativeRenderWareCollision.swift in Sources */,
 				D745C8603A349B1A1BF11798 /* NativeRenderWareCollisionWorld.swift in Sources */,

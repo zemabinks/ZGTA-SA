@@ -1,3 +1,34 @@
+## 577 — remote human vehicle-to-foot presentation owner
+
+Remote driver and passenger rendering now retain the last observed normal exit
+pose before rider caches are filtered out. A dedicated presentation owner rebases
+the full visual root once at the authoritative on-foot position and heading, then
+blends into the current foot animation. It never writes network movement or
+converts an already-authoritative human heading again. Identity/rig changes,
+expiry, discontinuities, death/ineligible motion and connection resets discard
+stale captures.
+
+The original-resource gate passes 4,484 checks, including 64 remote front-seat
+handoffs at 15/30/60/120 Hz and 18 rejection cases. Maximum initial world-vertex
+difference is 0.000442 m; 43 cases distinguish the former hard cut. All 195 actual
+connection-owner regressions pass. Optimized SDK 577 and its same-identity iPhone
+update pass, preserving the recorded original files and preferences.
+
+One actual rendered browser client and one actual rendered iPhone 12 Pro shared
+the independent test server. Normal browser entry used the right door for the
+driver seat, drove 5.665 m, then exited on the left; server observations recorded
+action 3 → 0 → 2 → foot and health 100. Reviewed private continuous iPhone footage
+shows the remote original character, entry, moving Infernus and completed exit.
+The phone endpoint served authenticated game APIs only, with zero original-asset
+requests; retained local resources were used. Exact isolated state was restored,
+the task browser group closed and all test services stopped.
+
+This is scoped LAN driver acceptance. Live passenger handoffs, latency/jitter,
+other vehicles, retail timing and numeric hardware vertex readback remain open.
+The apparent clock mismatch in earlier images was capture-time skew; the adjacent
+browser/native video clocks agree. No complete gameplay or 1:1 parity is claimed.
+PR #55 passed both complete CI jobs at `32d2f14` and merged as `bfaf3dc`.
+
 ## 576 — restore original on-foot zoom calibration
 
 Installed on-foot zoom now uses the PC 1.0 US offsets also present in the owned
