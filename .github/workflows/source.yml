@@ -84,7 +84,8 @@ jobs:
       - run: node tests/browser/smoke_browser_entry_epochs.js
       - run: node tests/browser/smoke_browser_task_policy_http.js
   native-foundation:
-    runs-on: macos-latest
+    # The arm64 hosted pool failed to acquire a runner twice.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
