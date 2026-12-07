@@ -1,5 +1,32 @@
 ## Standalone acceptance and retail comparison
 
+### Automatic door approach pace
+
+Automatic entry now uses the normal foot motor with a running target-point blend,
+easing near the door instead of forcing the entire approach into walking. Held
+sprint remains available; intermediate bumper-route corners retain their running
+pace to avoid stalling before the corner. Manual movement, input cancellation,
+collision queries and server seat consent keep their existing ownership.
+
+The production task, actual locomotion owner and literal controller pace binding
+pass 24,756 focused checks across 15–144 Hz. Entry camera, camera roles and SA-MP
+input regressions pass. A predecessor-controller substitution fails the far-target
+pace check. The PC reference is the independently studied
+[entry task](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Tasks/TaskTypes/TaskComplexEnterCar.cpp#L690)
+and [point movement blend](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Entity/Ped/PlayerPed.cpp#L830);
+the separate user-supplied DE comparison copy also visibly runs to its initial BMX.
+
+SDK587 passes. The preserving iPhone update retains 561 recorded resource/save
+entries and four preference domains. Normal touch play in the retained original
+world observes run, walk and idle transitions over a sampled 3.805-metre approach,
+boards the original Infernus and exits on its left driver side. Player health stays
+100 and vehicle health 1000. Manual stick input cancels a subsequent nearest-vehicle
+approach and leaves the player on foot for the three-second observation. No Mac
+asset service or fresh ISO import is used. Physical PlayStation tests are deferred
+at the user's request. Exact retail speed, acceleration and animation timing,
+other entry classes and multiplayer acceptance of this pace change remain open.
+The first phone attempt selected the nearby BMX and did not qualify as car acceptance.
+
 ### Camera direction at zero and near-zero clearance
 
 A fully compressed camera could silently drop held foot look-behind or make an
