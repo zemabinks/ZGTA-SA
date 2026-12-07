@@ -1,5 +1,40 @@
 ## Standalone acceptance and retail comparison
 
+### Burning-vehicle exit closing
+
+Local driver and passenger exits now skip an unstarted outside door close when
+the existing vehicle damage owner reports fire. Passenger observations prefer
+the physical fire state, including an explicit false for a submerged vehicle;
+shared health is only a fallback when that state is unavailable. An unattached
+passenger cannot borrow damage from a previously driven car. Extinguished fire
+does not latch a skip, and a close already playing continues.
+
+The actual planner/playback and literal renderer owners pass 1,850 combined checks,
+including both passenger clock paths. Reinstating the three previous input
+bindings reproduces the burning-driver failure. Fixtures are independently
+authored; they qualify the decision and ownership, not retail timing. Direct
+burning-vehicle handset acceptance, the original raw engine-status exception,
+force-shut locks and complete exit parity remain open. No engine-status byte is
+inferred from a superficially similar health value.
+
+Local passenger simulation and draw paths also forward their terminal door event
+to the existing shared-body release method. Its offline damage-ownership guard
+remains intact. Authored entry, normal exit and skipped-close cases verify one
+release with the correct passenger door and hinge angle, plus rejection of
+network-owned, missing and rigless bodies and invalid parts. The predecessor
+reproduces the missing release. Normal offline player passenger entry and the
+final appearance of a network-owned passenger door still need qualification;
+this handoff does not establish those gameplay flows.
+
+Optimized SDK594 and its same-identity iPhone update pass, preserving 561
+resource/save entries and four preference domains. Normal original Infernus
+play completes right-side driver entry, then left-side exit. Held touch carries
+4.648 m onto foot with zero measured drift after release and settling; health
+stays 100 and vehicle health 1000. Cold reopen restores the same sampled position
+with the test ISO unavailable and no Mac asset server. Exact prior test state
+and the ISO filename are restored, and the regular app is reopened. These are
+regressions of normal play, not direct burning-car or offline passenger acceptance.
+
 ### Grounded knock momentum across frame rates
 
 External knock travel now advances an internal 50 Hz decay/cutoff phase across
@@ -42,8 +77,16 @@ held keyboard key. Both stop with zero measured drift after release and settling
 health stays 100 and vehicle health 1000. Exact isolated state is restored and
 the regular app reopened. No fresh ISO import or Mac asset service is used.
 
-Physical controller acceptance, matched retail timing, force-shut lock behavior,
-vehicle-fire/engine-damage closing exceptions and new rendered crossplay tests
+Build 591 also passes a scoped rendered iPhone/browser check on the independent
+LAN server. Both original character models appear, the browser passenger follows
+a 6.87 m shared drive, and the native driver exits left and continues 10.92 m on
+foot while the browser remains a passenger. No native asset requests occur.
+Exact test state is restored and the single owned browser/server are closed.
+Complete seated meshes remain partly obscured. An optional final camera capture
+failed due to a test-call argument error and does not qualify that extra view.
+
+Physical controller acceptance, matched retail timing, force-shut locks, the raw
+engine-status closing exception and stock SA-MP/open.mp/original-service acceptance
 remain open. These checks do not establish full exit or gameplay parity.
 
 ### Automatic door approach pace

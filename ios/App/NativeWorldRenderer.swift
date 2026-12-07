@@ -6557,13 +6557,27 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         loadNearby()
     }
 
+    /// The PC player outside-close task also skips closing an already burning
+    /// vehicle. Reuse the damage owner used by thermal presentation. A physical
+    /// false observation (for example drowning) overrides shared health inference.
+    private var localExitSkipsOutsideClose: Bool {
+        if exitFootIntent { return true }
+        if isPassenger {
+            guard let vehicle = passengerFrame?.vehicle else { return false }
+            let physical = groundVehicle?.otherVehicle(vehicle.id)
+            let health = physical?.health ?? vehicle.health
+            return physical?.burning ?? (health > 0 && health < 250)
+        }
+        return groundVehicle?.damageController?.state.burning ?? false
+    }
+
     private var driverRiderInput: NativeRiderAnimation.Input {
         .init(speed: Double(drivingSpeed), steer: -(groundVehicle?.output?.steering ?? Double(steeringInput)*0.61),
               lean: Double(groundVehicle?.bikeLean ?? 0), tuck: Double(vehicleLeanInput),
               pedal: groundVehicle?.bicyclePedal, crank: groundVehicle.map { Double($0.bicycleCrank) },
               hop: Double(groundVehicle?.bicycleHop ?? 0), dead: health <= 0,
               hopClipTime: groundVehicle?.bicycleHopClipTime, hopClipWeight: groundVehicle?.bicycleHopClipWeight,
-              skipOutsideClose: exitFootIntent)
+              skipOutsideClose: localExitSkipsOutsideClose)
     }
 
     private func startPassengerBoarding(at time: Double, definition: NativeRiderDefinitions.Definition,
@@ -6585,7 +6599,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
               let library = skeletalLibrary else { return }
         startPassengerBoarding(at: riderMonotonicNow(), definition: definition, seat: seat,
                                library: library, damage: passengerFrame?.vehicle.damage ?? "")
-        ownRiderPlayback?.advanceSimulation(delta: delta, input: .init(dead: health <= 0, skipOutsideClose: exitFootIntent))
+        if let release = ownRiderPlayback?.advanceSimulation(delta: delta, input: .init(dead: health <= 0, skipOutsideClose: localExitSkipsOutsideClose)), let id = currentVehicleID {
+            groundVehicle?.others.releaseDoor(id, part: release.0, amount: release.1)
+        }
     }
 
     // Input gating owns the local boarding phase in installed gameplay.
@@ -10773,8 +10789,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                                            library: library, damage: frame.vehicle.damage)
                 }
                 let sampled = usesInstalledGameplay ? ownRiderPlayback?.consumeSimulationPose() :
-                    ownRiderPlayback?.update(interval:riderPoseInterval, input: .init(dead: health <= 0, skipOutsideClose: exitFootIntent))
+                    ownRiderPlayback?.update(interval:riderPoseInterval, input: .init(dead: health <= 0, skipOutsideClose: localExitSkipsOutsideClose))
                 if let sample = sampled {
+                    if let release=sample.releasedDoor,let id=currentVehicleID {
+                        groundVehicle?.others.releaseDoor(id,part:release.0,amount:release.1)
+                    }
                     let pose=localRiderPose(sample, actor:actor, library:library)
                     let model = ownRiderPlayback?.riderModel(frame.transform, frame: sample) ?? frame.transform
                     ownRiderPrevious=pose;ownRiderFeet=localRiderFeet(pose,actor:actor,model:model,origin:Float(definition.origin))
