@@ -25,7 +25,7 @@ struct NativeTrafficVehicleEntry {
     }
 }
 
-/// A local walking task, before any seat request or vehicle ownership. The
+/// A local approach task, before any seat request or vehicle ownership. The
 /// ordinary character motor supplies motion, ground support and collisions;
 /// reaching an obstructed door must never teleport the player into a seat.
 struct NativeVehicleDoorApproach {
@@ -74,7 +74,16 @@ struct NativeVehicleDoorApproach {
         pending=task
         let direction=travel/length
         let forward=SIMD2(sin(camera),cos(camera)),right=SIMD2(cos(camera),-sin(camera))
-        return .waiting(SIMD2(simd_dot(direction,right),simd_dot(direction,forward)))
+        // PC point tasks request up to blend 2, falling to 1 at half a metre.
+        // Intermediate route corners retain the RUN state's 1.8 blend: easing
+        // to an exact corner can stall asymptotically before clearing a bumper.
+        var blend=min(2,2*length)
+        if !task.atDoorStage,let stage=target.staging,
+           simd_distance(SIMD2(next.x,next.y),SIMD2(stage.x,stage.y))>0.0001 {blend=1.8}
+        // Convert to the normal locomotion owner's 128/60 stick scale. That
+        // owner and the character motor still supply all actual travel.
+        let push=blend*(60.0/128)
+        return .waiting(SIMD2(simd_dot(direction,right),simd_dot(direction,forward))*push)
     }
 }
 

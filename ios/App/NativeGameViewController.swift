@@ -3800,8 +3800,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         }
         let touchRun = jetpackTouchControls ? gasPressed : run
         let touchJump = jetpackTouchControls ? brakePressed : handbrakePressed
-        let running = acceptsInput && !approachingDoor && renderer?.originalCoughing != true && (touchRun || gamepadRunning || keyboard.sprint)
-        renderer?.walkHeld = acceptsInput && currentVehicle == nil && (keyboard.walk || approachingDoor)
+        let running = acceptsInput && renderer?.originalCoughing != true && (touchRun || gamepadRunning || keyboard.sprint)
+        renderer?.walkHeld = acceptsInput && currentVehicle == nil && keyboard.walk && !approachingDoor
         if network.legacy != nil, let vehicle = currentVehicle {
             // Read the current streamed owner, not the value captured at entry.
             renderer?.vehicleEngineRunning = network.vehicles[vehicle.id].map { $0.legacyEngine ?? true } ?? false
