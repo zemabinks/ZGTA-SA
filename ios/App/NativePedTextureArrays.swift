@@ -27,7 +27,12 @@ final class NativePedTextureArrays {
             let descriptor=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:atlas.pixelFormat,width:group.width,height:group.height,mipmapped:false)
             descriptor.textureType = .type2DArray;descriptor.arrayLength=group.copies.count
             descriptor.storageMode = .private;descriptor.usage = .shaderRead
-            let size=device.heapTextureSizeAndAlign(descriptor:descriptor).size
+            guard group.width<=limit/4,group.height<=limit/(group.width*4) else{throw Failure.budget}
+            let layerBytes=group.width*group.height*4
+            guard group.copies.count<=limit/layerBytes else{throw Failure.budget}
+            let reported=device.heapTextureSizeAndAlign(descriptor:descriptor).size
+            guard reported>=0 else{throw Failure.budget}
+            let size=max(reported,layerBytes*group.copies.count)
             guard size>0,size<=limit-estimated else{throw Failure.budget}
             estimated+=size;estimates.append(size);descriptors.append(descriptor)
             for copy in group.copies {
