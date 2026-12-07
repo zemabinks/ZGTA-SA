@@ -59,6 +59,33 @@ camera/anchor gate still passes 372. SDK 576 and actual iPhone normal camera
 cycling pass with unchanged feet/full health; exact prior isolated state was
 restored. This calibrates zoom distances, not the complete retail camera solver.
 
+### Native on-foot camera clearance: scoped original-world acceptance
+
+Native on-foot follow, shoulder aim and temporary look-behind now check a sphere
+that encloses the actual projection's near-plane corners after the existing
+centre-line solve. The query preserves collision groups and owned-probe/object
+exclusions. Grid coverage includes neighbouring cells touched by the volume;
+installed circular/footprint coverage and live collision admission are inset
+conservatively. Swept-ball travel already includes its radius, so the ray's
+clearance is not subtracted again. Clear-space camera calibration is preserved.
+
+Focused gates pass 9,057 projection/camera/coverage checks, 12,793 actual native
+physics/query checks, 4,277 real-motor/camera checks, 372 entry-camera checks and
+457 original-resource exit checks. Mouse/touch routing and camera-role gates
+also pass. Optimized SDK579 and its matching-identity iPhone update pass. Actual
+retained original-world play includes touch walking/rotation, original Infernus entry,
+a sampled 7.567 m drive, braking, left driver-side exit and Pause/resume; player health100
+and vehicle health1000 are retained. The app closes and reopens into the original
+world with its source ISO hidden and no Mac game/asset server. Exact prior save,
+preferences and test ISO filename are restored afterward.
+
+This fixed-radius projection safety envelope is not the original shrinking-cone
+solver. Its exact retail parameters/response, conservative coverage seams,
+first-person/vehicle/scripted-camera volume behavior and broader hardware/frame
+performance remain open. Standing captures near60 FPS are individual observations,
+not performance qualification or1:1 gameplay acceptance. Display-clock resets now
+also retire recent remote exit captures; literal hitch/timed lifecycle gates pass.
+
 ### Remote human exits: scoped original-resource and rendered LAN acceptance
 
 Remote driver and passenger rendering now retain the last observed normal exit

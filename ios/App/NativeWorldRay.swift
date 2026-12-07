@@ -11,11 +11,43 @@ enum NativeWorldRay {
     struct Hit {let distance:Float;let normal:SIMD3<Float>}
     enum Result {case clear,hit(Hit),unavailable(Float)}
 
-    static func coverage(from start:SIMD3<Float>,to end:SIMD3<Float>,interior:Bool,
+    static func coverage(from start:SIMD3<Float>,to end:SIMD3<Float>,interior:Bool,radius:Float=0,
                          loaded:(String)->Bool)->Coverage? {
-        guard finite(start),finite(end) else{return nil}
+        guard finite(start),finite(end),radius.isFinite,radius>=0 else{return nil}
         let a=SIMD3<Double>(start),delta=SIMD3<Double>(end)-a,distance=simd_length(delta)
         guard distance.isFinite else{return nil}
+        if radius>0 {
+            // A clear centre ray cannot certify a camera volume that overlaps
+            // an unloaded neighbour. Expanded cell boxes conservatively cover
+            // the swept ball, including grid corners and vertical casts.
+            let r=Double(radius)
+            func interval(low:SIMD2<Double>,high:SIMD2<Double>)->(Double,Double)? {
+                var first=0.0,last=1.0
+                for axis in 0..<2 {
+                    if delta[axis]==0 {
+                        if a[axis]<low[axis] || a[axis]>high[axis]{return nil}
+                    }else{
+                        let u=(low[axis]-a[axis])/delta[axis],v=(high[axis]-a[axis])/delta[axis]
+                        first=max(first,min(u,v));last=min(last,max(u,v))
+                    }
+                }
+                return first<=last ? (first,last):nil
+            }
+            var result=Coverage()
+            if r>=3000 || (0..<2).contains(where:{a[$0]<(-3000+r) || a[$0]>(3000-r)}) {
+                result.firstUnavailable=0
+            }else if let inside=interval(low:SIMD2(repeating:-3000+r),high:SIMD2(repeating:3000-r)),inside.1<1 {
+                result.firstUnavailable=Float(inside.1*distance)
+            }
+            for y in 0..<16 {for x in 0..<16 {
+                let low=SIMD2(Double(x)*375-3000-r,Double(y)*375-3000-r)
+                if let range=interval(low:low,high:low+SIMD2(repeating:375+2*r)) {
+                    let name="\(interior ? "i":"c")\(y*16+x)";result.cells.insert(name)
+                    if !loaded(name){result.firstUnavailable=min(result.firstUnavailable ?? .infinity,Float(range.0*distance))}
+                }
+            }}
+            return result
+        }
         var cuts:[Double]=[0,1]
         for axis in 0..<2 where delta[axis] != 0 {
             for edge in 0...16 {
@@ -46,13 +78,13 @@ enum NativeWorldRay {
     }
 
     static func query(from start:SIMD3<Float>,direction:SIMD3<Float>,distance:Float,
-                      interior:Bool,loaded:(String)->Bool,
+                      interior:Bool,radius:Float=0,loaded:(String)->Bool,
                       trace:(SIMD3<Float>,SIMD3<Float>,Float)->Hit?)->Result {
         guard finite(start),finite(direction),distance.isFinite,distance>0 else{return .unavailable(0)}
         let magnitude=simd_length(direction)
         guard magnitude.isFinite,magnitude>0.0001 else{return .unavailable(0)}
         let unit=direction/magnitude
-        guard let coverage=coverage(from:start,to:start+unit*distance,interior:interior,loaded:loaded) else{return .unavailable(0)}
+        guard let coverage=coverage(from:start,to:start+unit*distance,interior:interior,radius:radius,loaded:loaded) else{return .unavailable(0)}
         let limit=min(distance,coverage.firstUnavailable ?? distance)
         if limit>0,let hit=trace(start,unit,limit) {
             guard hit.distance.isFinite,hit.distance>=0,hit.distance<=limit,finite(hit.normal) else{return .unavailable(0)}

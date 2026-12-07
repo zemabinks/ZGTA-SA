@@ -153,6 +153,10 @@ final class NativeGameCamera {
     private var request: NativeResourceTask?
     private var requestToken = UUID()
     var trace: ((SIMD3<Float>,SIMD3<Float>,Float) -> Float?)?
+    /// Optional native safety envelope after the archived centre-line solve.
+    /// Return swept-ball centre travel, not surface distance or padded reach.
+    var volumeTrace: ((SIMD3<Float>,SIMD3<Float>,Float,Float) -> Float?)?
+    var viewportAspect: Float = 4/3
     /// Streaming boundaries are not solid surfaces. They may be closer than
     /// the original solid-wall minimum and must never be crossed by that clamp.
     var unavailableDistance: ((SIMD3<Float>,SIMD3<Float>,Float) -> Float?)?
@@ -388,6 +392,7 @@ final class NativeGameCamera {
         // remains a boundary and may shorten that minimum, as in normal follow.
         let reach=availableReach(focus,direction,max(0.6,(contact ?? distance)-0.3),padding:0.3)
         var source=focus+direction*reach;source.z=lastSource.z
+        source=clearCameraVolume(from:focus,to:source,verticalFov:normal.verticalFov)
         let displaySource=Self.float(source),displayTarget=Self.float(focus)
         // An unavailable boundary can reduce reach below the archived .6m
         // minimum. At equal view/focus heights Float conversion may then make
@@ -485,15 +490,37 @@ final class NativeGameCamera {
             if footAim {
                 let aimHit = collision(aimPoint,back,aimedDistance+0.25)
                 let actual = aimHit.map{max(0.4,$0-0.25)} ?? aimedDistance
-                footAimSource = aimPoint+back*availableReach(aimPoint,back,actual,padding:0.25)
+                footAimSource = clearCameraVolume(from:aimPoint,to:aimPoint+back*availableReach(aimPoint,back,actual,padding:0.25),verticalFov:Float(fov))
             }
             focus += (aimPoint-focus)*aimShare
             reach = follow+(aimedDistance-follow)*aimShare
         }
         let hit = collision(focus,back,reach+0.25)
         let actual = availableReach(focus,back,hit.map {max(0.4,$0-0.25)} ?? reach,padding:0.25)
-        let source = focus+back*actual
+        let source = clearCameraVolume(from:focus,to:focus+back*actual,verticalFov:Float(fov))
         return frame(source: source,target: source+forward*10,fov: fov,hidesPlayer: false,aimSource: footAimSource)
+    }
+
+    /// Circumscribe the actual near-plane corners about the eye. This is a
+    /// native projection safety bound, not an asserted retail cone parameter.
+    static func volumeRadius(verticalFov:Float,aspect:Float,near:Float=0.15)->Float? {
+        guard verticalFov.isFinite,verticalFov>0,verticalFov<180,
+              aspect.isFinite,aspect>0,near.isFinite,near>0 else{return nil}
+        let height=tan(Double(verticalFov)*Double.pi/360)*Double(near)
+        let radius=sqrt(Double(near)*Double(near)+height*height*(1+Double(aspect)*Double(aspect)))
+        guard radius.isFinite,radius<=Double(Float.greatestFiniteMagnitude) else{return nil}
+        return Float(radius)
+    }
+    private func clearCameraVolume(from origin:SIMD3<Double>,to source:SIMD3<Double>,verticalFov:Float)->SIMD3<Double> {
+        guard let volumeTrace,let radius=Self.volumeRadius(verticalFov:verticalFov,aspect:viewportAspect)else{return source}
+        let offset=source-origin,distance=simd_length(offset)
+        guard distance.isFinite,distance>0.0001 else{return source}
+        let direction=offset/distance
+        guard let hit=volumeTrace(Self.float(origin),Self.float(direction),Float(distance),radius),
+              hit.isFinite,hit>=0,Double(hit)<=distance else{return source}
+        // The shape query already includes radius. Reusing the centre-ray
+        // .25m padding here would subtract the same clearance twice.
+        return origin+direction*max(0,Double(hit)-0.005)
     }
 
     /// Exact blast/collision camera shake envelope from the vehicle wrapper.

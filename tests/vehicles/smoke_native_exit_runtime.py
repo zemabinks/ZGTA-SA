@@ -46,7 +46,8 @@ def main():
  var legacyCollisionWorld:LegacyCameraCollision?
  var geometryReady=true,missingCells=Set<String>(),requestedCells=Set<String>()
  var riderDoorHolds:[String:[Int:Double]]=[:]
- func worldRay(from start:SIMD3<Float>,direction:SIMD3<Float>,distance:Float,groups:UInt32,excluding:Set<UInt64>=[],onHit:((SwiftRapierWorld.Hit)->Void)?=nil)->NativeWorldRay.Result {
+ func worldRay(from start:SIMD3<Float>,direction:SIMD3<Float>,distance:Float,groups:UInt32,excluding:Set<UInt64>=[],radius:Float=0,onHit:((SwiftRapierWorld.Hit)->Void)?=nil)->NativeWorldRay.Result {
+  precondition(radius==0,"This placement-only carrier does not emulate camera shape casts")
   if let coverage=NativeWorldRay.coverage(from:start,to:start+direction*distance,interior:false,loaded:{_ in true}){requestedCells.formUnion(coverage.cells)}
   let world=groundVehicle!.world
   return NativeWorldRay.query(from:start,direction:direction,distance:distance,interior:false,loaded:{self.geometryReady && !self.missingCells.contains($0)}) {p,way,d in

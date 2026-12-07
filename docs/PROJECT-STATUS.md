@@ -1,3 +1,5 @@
+Native camera clearance and offline hardware verification advanced through SDK579. The original-world iPhone run includes touch movement/camera, an original411 short drive and driver-side exit, Pause/resume and process reopen without the source ISO or a Mac asset server. Original files/preferences and exact test state are preserved. The projection safety sweep is conservative; exact retail cone response and full gameplay parity remain open. See [the scoped acceptance](development/CORE_GAMEPLAY_PARITY.md).
+
 ## 7 December 2026 — remote player exit continuity checkpoint 577
 
 Remote driver and passenger rendering now retain the last observed normal exit
