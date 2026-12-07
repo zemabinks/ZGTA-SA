@@ -13,7 +13,7 @@ import time
 
 ROOT=Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
-from tests.vehicles.smoke_native_parked_phase import SOLVER_NAMES as VEHICLE_NAMES
+from tests.vehicles.smoke_native_parked_phase import NAMES as VEHICLE_NAMES
 from tests.resources.smoke_native_actor_selection import extract
 
 def main():
@@ -35,7 +35,8 @@ def main():
         assert not args.expected_physics_sha256
         library=ROOT/('local-only/native-physics/macos-'+platform.machine())/'libzgtasa_native_physics.a'
         subprocess.run(['python3',str(ROOT/'native-physics/source_stamp.py'),'check',str(library.parent)],check=True)
-    paths=[ROOT/'ios/App'/(name+'.swift') for name in names]+[ROOT/'ios/App/NativeWorldRenderer.swift',Path(__file__),Path(__file__).with_suffix('.swift'),library,ROOT/'native-physics/include/ZGTARapier.h',ROOT/'native-physics/src/lib.rs']
+    extra=[ROOT/'ios/App/NativeOriginalPathQuery.swift',ROOT/'native-installer/swift/NativeOriginalZoneInitialization.swift']
+    paths=[ROOT/'ios/App'/(name+'.swift') for name in names]+extra+[ROOT/'ios/App/NativeWorldRenderer.swift',Path(__file__),Path(__file__).with_suffix('.swift'),library,ROOT/'native-physics/include/ZGTARapier.h',ROOT/'native-physics/src/lib.rs']
     if args.historical_motor:paths.append(args.historical_motor.resolve())
     captured={p:p.read_bytes() for p in paths}
     renderer=captured[ROOT/'ios/App/NativeWorldRenderer.swift'].decode()
@@ -53,6 +54,8 @@ def main():
                 modified=text.replace(marker,marker+observer,1);assert modified.replace(observer,'')==text
                 source=modified.encode();interface_only=True
             target=work/(name+'.swift');target.write_bytes(source);sources.append(str(target))
+        for path in extra:
+            target=work/path.name;target.write_bytes(captured[path]);sources.append(str(target))
         gate=work/'Gate.swift';gate.write_text(harness)
         command=['xcrun','swiftc','-parse-as-library','-j','1','-whole-module-optimization','-num-threads','1','-Onone',
                  '-module-cache-path',str(out/'modules'),'-I',str(ROOT/'native-physics/include'),*sources,str(gate),

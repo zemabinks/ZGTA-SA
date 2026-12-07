@@ -35,6 +35,32 @@ with the test ISO unavailable and no Mac asset server. Exact prior test state
 and the ISO filename are restored, and the regular app is reopened. These are
 regressions of normal play, not direct burning-car or offline passenger acceptance.
 
+### Legacy server weather ownership
+
+Live weather RPC152 now reaches the existing environment adapter for both
+0.3.7 and 0.3.DL. The renderer gives supported original weather IDs 0–22 their
+own immediate session override, independent of local regional/manual preferences
+and the offline weather clock. Only an admitted connection reset clears this
+owner; a stale reset cannot. The legacy pause menu omits local weather toggling.
+The original-site and independent destinations retain their separate paths.
+
+Focused gates pass 197 literal weather/controller-owner checks, 1,378 actual
+protocol/authority checks and 328 actual Rapier/renderer reset checks. SDK599 and
+the preserving iPhone update pass. Normal 0.3.DL UI joins the owned server,
+spawns original skin 7, and enters/exits the original Infernus. Its 126 samples
+observe clear → rainy → clear targets, responding original wind and model light,
+a fixed visible 12:00 clock, and retained parked contact lighting. Reviewed
+handset images show the scene response and absence of the local weather toggle.
+
+All 561 recorded file metadata entries and four preference hashes survive the
+update, and exact isolated state is restored. The OS container URL changes during
+upgrade, as described in [Apple's update guidance](https://developer.apple.com/library/archive/technotes/tn2285/);
+preservation compares contents/metadata through the current container. Owned
+endpoints are closed and prior server configuration restored. This single-native
+scenario does not establish a second rendered peer, full storm/particle fidelity,
+unsupported weather IDs or original retail timing. No reimport or Mac asset
+server is used.
+
 ### Original COL and timecycle vehicle lighting
 
 Original four-wheel contact bytes now remain attached to the car and bike

@@ -823,8 +823,9 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         }
         network.onEnvironment = { [weak self] weather, shift, hold in
             guard let self else{return}
-            if self.network.usesOriginalWorldProtocol{self.renderer?.setWeatherOverride(weather)}
-            else if let weather{if self.network.legacy != nil{self.renderer?.setWeatherOverride(weather)}else{self.renderer?.setWeather(weather)}}
+            if self.network.legacy != nil{self.renderer?.setLegacyWeather(weather)}
+            else if self.network.usesOriginalWorldProtocol{self.renderer?.setWeatherOverride(weather)}
+            else if let weather{self.renderer?.setWeather(weather)}
             if let shift { self.renderer?.dayShift = shift }
             self.renderer?.dayHold = hold
         }
@@ -1911,8 +1912,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             if self?.renderer?.weatherAuto == true { return "REGIONAL AUTO" }
             return self?.installedWorld == .offline ? "GAME CLOCK" : "SERVER"
         }
-        panel.onWeather = { [weak self] in
-            self?.appSettings.update { $0.regionalWeather.toggle() }
+        if network.legacy == nil {
+            panel.onWeather = { [weak self] in
+                self?.appSettings.update { $0.regionalWeather.toggle() }
+            }
         }
         panel.onLeave = { [weak self] in
             guard let self else { return }

@@ -701,6 +701,9 @@ final class NativeSAMPClient {
             guard hour < 24 else { throw NativeSAMPProtocol.Error.invalid }
             onEnvironment?(hour,0,nil,nil)
         case 30:onEnvironment?(nil,nil,nil,try r.integer(1) != 0)
+        case 152:
+            guard rpc.bits == 8 else { throw NativeSAMPProtocol.Error.invalid }
+            onEnvironment?(nil,nil,Int(try r.integer(1)),nil)
         case 156:
             interior=UInt8(try r.integer(1));onInterior?(interior)
             var reply=NativeSAMPProtocol.Writer();reply.integer(UInt32(interior),size:1);_=sendRPC(118,reply)

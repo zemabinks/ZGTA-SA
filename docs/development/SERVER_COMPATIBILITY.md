@@ -1,5 +1,15 @@
 # Existing SA-MP, open.mp and original browser servers
 
+### Scoped live environment acceptance
+
+The native adapter now handles world-time RPC94 and live-weather RPC152 for
+both legacy profiles. Actual iPhone598/0.3.7 day/night and iPhone599/0.3.DL
+clear/rain/clear cases pass on the owned open.mp server with retained original
+resources. Weather uses a session owner rather than local preferences. See
+[the evidence and limits](CORE_GAMEPLAY_PARITY.md#legacy-server-weather-ownership):
+these one-native-client scenarios do not qualify arbitrary external servers,
+a second rendered peer or complete original gameplay.
+
 ### Native unoccupied motion and coupled ownership
 
 Build 561 sends actual native parked-body physics through packet 209 only when

@@ -74,7 +74,8 @@ for version:NativeSAMPProtocol.Version in [.v037,.dl] {
  let clockAdapter=NativeSAMPWorldConnection(client:clockClient)
  let clockNetwork=NativeMultiplayerClient(server:ServerAddress("http://127.0.0.1:1")!,automaticRecoveryTimer:false,legacy:clockAdapter)
  var clockEvents=[(Double?,Double?)]()
- clockNetwork.onEnvironment={_,shift,hold in clockEvents.append((shift,hold))}
+ var weatherEvents=[Int?]()
+ clockNetwork.onEnvironment={weather,shift,hold in clockEvents.append((shift,hold));weatherEvents.append(weather)}
  clockClient.disconnect()
  for hour:UInt32 in [23,12,0,23] {
   var message=NativeSAMPProtocol.Writer();message.integer(hour,size:1)
@@ -87,6 +88,19 @@ for version:NativeSAMPProtocol.Version in [.v037,.dl] {
   do {try clockClient.receive(NativeSAMPProtocol.rpc(94,{var w=NativeSAMPProtocol.Writer();w.bytes(hex(bytes),bits:bits);return w}()));check(false,"Malformed world-time update accepted")}
   catch NativeSAMPProtocol.Error.invalid {}
   check(clockEvents.count==count,"Malformed world-time update mutated the live clock")
+ }
+ for weather:UInt32 in [0,8,16,22,255] {
+  var message=NativeSAMPProtocol.Writer();message.integer(weather,size:1)
+  let count=clockEvents.count
+  try clockClient.receive(NativeSAMPProtocol.rpc(152,message))
+  check(clockEvents.count==count+1 && weatherEvents.last! == Int(weather),"Actual legacy weather byte did not reach NMP")
+  check(clockEvents.last?.1==23*60_000,"Weather update changed the authoritative clock")
+ }
+ let weatherCount=clockEvents.count
+ for (bytes,bits) in [("",0),("08",7),("0800",16)] {
+  do {try clockClient.receive(NativeSAMPProtocol.rpc(152,{var w=NativeSAMPProtocol.Writer();w.bytes(hex(bytes),bits:bits);return w}()));check(false,"Malformed weather update accepted")}
+  catch NativeSAMPProtocol.Error.invalid {}
+  check(clockEvents.count==weatherCount,"Malformed weather update mutated environment state")
  }
 }
 let client=NativeSAMPClient(address:"127.0.0.1:1",nickname:"Local_QA",version:.v037,installationID:"A")

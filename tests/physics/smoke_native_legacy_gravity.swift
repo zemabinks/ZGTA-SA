@@ -18,6 +18,7 @@ private struct FollowCameraBoundary {
 private final class RendererOwner {
     let groundVehicle:NativeGroundVehicle?=NativeGroundVehicle()
     var legacyGravity:Float?,legacyCameraSample:NativeSAMPGameCamera.Sample?,gameCameraFrame:CameraFrame?
+    var legacyWeatherOverride:Int?
     var pendingLegacyVehicleMotion:(id:String,linear:SIMD3<Float>?,angular:SIMD3<Float>?)?
     var legacyGameCamera=NativeSAMPGameCamera(),gameCamera=FollowCameraBoundary()
     var actorHeading:Float=0,cameraPitch:Float=0,legacyCameraSubject:NativeSAMPGameCamera.Subject?
@@ -183,7 +184,10 @@ private func renderer()throws {
     try check(world.legacyGravity==0.004 && owner.gameCamera.resets==resets,"Duplicate/stale gravity changed force or camera")
     event(1,2,.gravity(.nan));try check(world.legacyGravity==0.004,"Malformed force changed world")
     event(1,3,.gravity(0));try check(world.legacyGravity==0,"Zero force lost")
+    owner.legacyWeatherOverride=8
+    event(0,0,.reset);try check(owner.legacyWeatherOverride==8,"Stale reset cleared the active server weather")
     event(2,0,.reset);try check(world.legacyGravity==nil && owner.legacyGravity==nil,"Retired connection leaked force")
+    try check(owner.legacyWeatherOverride==nil,"Retired connection leaked server weather")
     event(1,999,.gravity(-0.008));try check(world.legacyGravity==nil,"Old callback restored retired force")
 }
 @main private struct GravityGate {
