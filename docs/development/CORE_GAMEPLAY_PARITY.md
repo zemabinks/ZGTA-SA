@@ -27,6 +27,44 @@ at the user's request. Exact retail speed, acceleration and animation timing,
 other entry classes and multiplayer acceptance of this pace change remain open.
 The first phone attempt selected the nearby BMX and did not qualify as car acceptance.
 
+### Preserve the door state across boarding and exit
+
+Exit playback now begins with the existing opening fraction instead of forcing
+the door closed at its first sample. Local driver exits read the physical hinge
+angle; shared occupants use the binary opening state available in their protocol.
+The initial opening remains separate from the decision to close afterward.
+Remote driver/passenger entry also forwards its existing opening state. The door
+query follows the actual boarding seat selected by the planner. A driver entering
+through the right passenger door reads that door, then uses the occupied driver
+door for the subsequent normal exit.
+
+The PC [get-out task](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Tasks/TaskTypes/TaskSimpleCarGetOut.cpp#L141)
+uses [door availability](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/CarEnterExit.cpp#L85)
+to avoid opening a fully open door again. Preserving a partial local hinge angle
+is a native continuity rule; exact retail partial-door response is not qualified.
+
+The actual CLP1 reader/planner/playback passes 4,841 focused checks, including
+15–144 Hz schedules and invalid opening values. Omitting the forwarded state
+fails the first open-door sample. Extracted production owner commands pass 1,660
+checks, including both remote roles, local passenger/driver exits and both hinge
+signs at several opening fractions. The 8,096 default archived boarding/exit plans
+still match over 165,739 anchor/door/lowering comparisons. Tracks in the authored
+clock fixtures are synthetic; original archive resources are used only locally.
+Final optimized SDK589 passes. Its matching-identity iPhone update preserves all
+561 recorded resource/save entries and four preference domains. The retained
+original world passes normal touch Infernus boarding and left driver exit with
+player health 100 and vehicle health 1000. A separate keyboard jump shows original
+jump-glide and landing clips, airborne height change and unchanged sampled actor
+heading. Exact isolated state is restored after that run. Build 589 also passes normal
+touch entry through the original Infernus's passenger door, completed driver
+seating, and a left driver exit. Recorded actions are 3, 0 and 2, and the landing
+is 1.588 m toward the driver's side. The current predecessor fails the new
+right-door state witness before the correction. Exact isolated state is restored.
+The seated rear view obscures most of the body. These observations do not qualify
+all seated mesh details or live pre-opened-door behavior. Hardware
+pre-opened-door playback, missing doors, forced legacy door controls and exact
+retail timing remain separate acceptance requirements.
+
 ### Camera direction at zero and near-zero clearance
 
 A fully compressed camera could silently drop held foot look-behind or make an

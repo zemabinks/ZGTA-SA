@@ -36,6 +36,12 @@ final class NativeBoardingAnimation {
     private let duration:(String)->Double?
     private let root:(String,Double)->SIMD3<Double>
     init(duration:@escaping(String)->Double?,root:@escaping(String,Double)->SIMD3<Double>){self.duration=duration;self.root=root}
+    /// Driver boarding can use the front passenger door before shuffling.
+    /// Query the same selected seat as the phase planner, before reading its state.
+    func entryDoorPart(_ c:Configuration,side:Int = -1,jack:Bool=false)->Int? {
+        guard c.seats.indices.contains(c.seat) else{return nil}
+        return ((jack ? nil:shuffleSeat(c,side)) ?? c.seats[c.seat]).door
+    }
     func enter(_ c:Configuration,side:Int = -1,jack:Bool=false,doorOpen:Double=0)->Plan {
         guard c.seats.indices.contains(c.seat) else{return Plan(phases:[],anchor:.zero)}
         let seat=c.seats[c.seat],shuffle=jack ? nil:shuffleSeat(c,side),chosen=shuffle ?? seat,index=shuffle != nil ? 1:sideIndex(seat,side)
@@ -62,14 +68,15 @@ final class NativeBoardingAnimation {
     }
     /// The original upright door exit path. The separately selected rollover
     /// crawl uses the world bounds and ground query, not this door planner.
-    func leave(_ c:Configuration,side:Int = -1,leaveOpen:Bool=false)->Plan {
+    /// Existing physical opening is independent of closing the door afterward.
+    func leave(_ c:Configuration,side:Int = -1,leaveOpen:Bool=false,doorOpen:Double=0)->Plan {
         guard c.seats.indices.contains(c.seat) else{return Plan(phases:[],anchor:.zero)}
         let seat=c.seats[c.seat],index=sideIndex(seat,side),lift=1-c.origin
         guard let exit=clip(c,"getOut",index),!c.afloat else{return Plan(phases:[],anchor:seat.at)}
         let start=(seat.via ?? seat.at)-root(exit,0),length=duration(exit) ?? 0,lower=min(length,abs(c.getOutTime)>0 ? abs(c.getOutTime):0.5)
         var stood=start;stood.z=lift
         func doorRange(_ from:Double,_ to:Double,_ values:[Double])->SIMD4<Double>{SIMD4(from,to,values.first ?? 0,values.count>1 ? values[1]:0)}
-        var phases=[Phase(clip:exit,anchor:start,lower:SIMD4(start.z,lift,length-lower,length),door:seat.opens ? doorRange(0,1,c.doorOpenIn):nil)]
+        var phases=[Phase(clip:exit,anchor:start,lower:SIMD4(start.z,lift,length-lower,length),door:seat.opens ? doorRange(doorOpen.isFinite ? min(1,max(0,doorOpen)):0,1,c.doorOpenIn):nil)]
         if let close=clip(c,"closeOut",index),seat.opens,c.special&1==0,!leaveOpen {
             phases.append(.init(clip:close,anchor:stood,door:doorRange(1,0,c.doorCloseOut),closes:true))
         }

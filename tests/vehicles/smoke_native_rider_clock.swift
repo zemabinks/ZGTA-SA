@@ -107,6 +107,61 @@ import Darwin
             }
         }
     }
+    /// Initial opening state and the decision to close afterward are separate.
+    /// A fully open physical/server door must never snap closed on exit start.
+    static func openDoorExitChecks()throws {
+        let f=try fixture(authored)
+        for seat in [0,1] { for alreadyOpen in [false,true] { for leaveOpen in [false,true] {
+            for rate in [15.0,30,60,120,144] {
+                guard let value=NativeRiderPlayback(definition:f.0,seat:seat,library:f.1) else {
+                    throw Failure(message:"open-door seat configuration")
+                }
+                value.sit(at:0)
+                value.leave(at:0,side:seat==0 ? -1:1,leaveOpen:leaveOpen,doorOpen:alreadyOpen ? 1:0)
+                let initial=value.update(interval:.init(start:0,end:0,rejection:nil),input:.init())!
+                try check(initial.state == .leaving,"open door skipped player exit")
+                try check(initial.doorPart == seat+2,"open exit changed occupied door")
+                try near(initial.doorOpen,alreadyOpen ? 1:0,"already-open exit snapped door closed")
+                var age=0.0,last=initial
+                let getOut=f.2["getOut"]!
+                while age<getOut-1e-10 {
+                    let next=min(getOut-1e-10,age+1/rate)
+                    last=value.update(interval:.init(start:age,end:next,rejection:nil),input:.init())!
+                    try check(last.state == .leaving,"door state prematurely released occupant")
+                    if alreadyOpen {try near(last.doorOpen,1,"open exit reanimated closed door")}
+                    else {try check(last.doorOpen>=initial.doorOpen && last.doorOpen<=1,"closed exit opening range")}
+                    age=next
+                }
+                let total=getOut+(leaveOpen ? 0:f.2["closeOut"]!)+0.01
+                while age<total {
+                    let next=min(total,age+1/rate)
+                    last=value.update(interval:.init(start:age,end:next,rejection:nil),input:.init())!
+                    age=next
+                }
+                try check(last.state == .stood && !value.inside,"open exit never returned to foot")
+                try near(last.doorOpen,leaveOpen ? 1:0,"leave-open policy confused with initial opening")
+            }
+        } } }
+    }
+    static func boundedDoorOpeningChecks()throws {
+        let f=try fixture(authored)
+        for (opening,wanted) in [(0.25,0.25),(-0.2,0),(1.2,1),(Double.nan,0),(Double.infinity,0)] {
+            let value=try playback(f);value.sit();value.leave(leaveOpen:true,doorOpen:opening)
+            let initial=value.update(delta:0,input:.init())!
+            try near(initial.doorOpen,wanted,"exit opening bound/nonfinite handling")
+        }
+    }
+    static func entryDoorSelectionChecks()throws {
+        let f=try fixture(authored)
+        for seat in [0,1] {for side in [-1,1] {for jack in [false,true] {
+            let value=NativeRiderPlayback(definition:f.0,seat:seat,library:f.1)!
+            let wanted=seat==0 && side>0 && !jack ? 3:seat+2
+            try check(value.entryDoorPart(side:side,jack:jack)==wanted,"entry door does not follow selected boarding seat")
+            value.enter(side:side,jack:jack)
+            let first=value.update(delta:0,input:.init())!
+            try check(first.doorPart==wanted,"entry door query differs from actual first door phase")
+        }}}
+    }
     static func captureChecks()throws {
         let f=try fixture(["open":0.0625,"getIn":0.125,"closeIn":0.0625,"getOut":0.125,"closeOut":0.0625,"pullOut":0.0625])
         let value=try playback(f);value.enter(side:-1)
@@ -266,7 +321,7 @@ import Darwin
 
     static func main() {
         do {
-            try scheduleChecks(fixture(authored));try captureChecks();try interruptionChecks();try seatTurnBoundaryChecks();try emptyChecks();try crawlChecks()
+            try scheduleChecks(fixture(authored));try captureChecks();try openDoorExitChecks();try boundedDoorOpeningChecks();try entryDoorSelectionChecks();try interruptionChecks();try seatTurnBoundaryChecks();try emptyChecks();try crawlChecks()
             try driverPulloutChecks()
             var metadata=false
             if CommandLine.arguments.count>1 {

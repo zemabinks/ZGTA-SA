@@ -650,6 +650,73 @@ import Darwin
             try near(draw(103.2)!.sample.pose.time,0,"dead input does not age a new command")
         }
     }
+    static func openDoorCommandChecks()throws {
+        let f=try F.fixture(F.authored)
+        for driver in [false,true] { for action in [1,3,2] {
+            let carrier=RendererCarrier(),actor=Actor()
+            var player=Player();player.ridingSeat=driver ? 0:1;player.action=action
+            let part=driver && action != 3 ? 2:3
+            player.vehicleDamage=String(1 << part)
+            carrier.now=10;let interval=carrier.successfulDraw()
+            let frame=driver ? carrier.driver(interval.2,at:interval.0,player:player,actor:actor,source:f.0,library:f.1) :
+                carrier.passenger(interval.2,at:interval.0,player:player,vehicleID:"car",damage:player.vehicleDamage,actor:actor,definition:f.0,library:f.1)
+            guard let frame else{throw Failure(message:"open door command missing playback")}
+            try check(frame.state == (action==2 ? .leaving:.entering),"open door bypassed rider command")
+            try check(frame.doorPart==part,"remote open door changed seat side")
+            try near(frame.doorOpen,1,"literal remote command lost existing open door")
+            try check(frame.sample.pose.base == (action==2 ? "invented/getout":"invented/getin"),"remote open entry replayed door-opening phase")
+        } }
+        for seat in [0,1] {
+            let carrier=RendererCarrier()
+            carrier.passengerSeat=seat==0 ? nil:seat
+            carrier.riderDefinitions = .init(models:["invented":f.0])
+            carrier.ownRiderPlayback=NativeRiderPlayback(definition:f.0,seat:seat,library:f.1)
+            carrier.ownRiderPlayback!.sit(at:0)
+            carrier.groundVehicle!.damageController!.state.openParts.insert(seat+2)
+            carrier.groundVehicle!.damageController!.state.doors[seat+2].angle=1
+            carrier.passengerFrame=Shared(vehicle:Vehicle(damage:String(1 << (seat+2))))
+            try check(carrier.beginVehicleExit(onReady:{}),"local open-door exit not accepted")
+            let frame=carrier.ownRiderPlayback!.update(interval:interval(0,0),input:.init())!
+            try check(frame.state == .leaving && frame.doorPart==seat+2,"local open-door exit changed occupant")
+            try near(frame.doorOpen,1,"literal local exit lost existing open door")
+        }
+    }
+    static func ownedRightDoorCommandChecks()throws {
+        let f=try F.fixture(F.authored)
+        for installed in [false,true] {
+            let carrier=RendererCarrier()
+            carrier.riderDefinitions = .init(models:["invented":f.0])
+            carrier.groundVehicle!.damageController!.state.openParts.insert(3)
+            carrier.groundVehicle!.damageController!.state.doors[3].angle=1
+            let start=SIMD3<Float>(2,0,0)
+            let frame=installed ? carrier.installedDriverCommand(definition:f.0,library:f.1,entryOrigin:start,damage:"8") :
+                carrier.ownDriver(interval(0,0),at:0,age:0,definition:f.0,library:f.1,entryOrigin:start)
+            guard let frame else{throw Failure(message:"owned right entry missing frame")}
+            try check(frame.state == .entering && frame.doorPart==3,"owned driver did not select the right entry door")
+            try near(frame.doorOpen,1,"owned right entry read the left door state")
+            let seated=try F.advance(carrier.ownRiderPlayback!,to:4,schedule:[1/60.0])
+            try check(seated.state == .inside,"right entry failed to finish its shuffle")
+            carrier.now=4
+            try check(carrier.beginVehicleExit(onReady:{}),"right-entry driver could not request exit")
+            let leaving=carrier.ownRiderPlayback!.update(interval:interval(4,4),input:.init())!
+            try check(leaving.state == .leaving && leaving.doorPart==2,"driver exit reused the passenger entry door")
+            try near(leaving.doorOpen,0,"driver exit reused the right entry opening")
+        }
+    }
+    static func localDoorAngleChecks()throws {
+        let f=try F.fixture(F.authored)
+        for limit in [-1.4,1.4] {for fraction in [0.0,0.2,0.6,1.0] {
+            let carrier=RendererCarrier()
+            carrier.riderDefinitions = .init(models:["invented":f.0])
+            carrier.ownRiderPlayback=try F.playback(f);carrier.ownRiderPlayback!.sit(at:0)
+            let state=carrier.groundVehicle!.damageController!.state
+            state.doors[2].open=limit;state.doors[2].angle=limit*fraction
+            if fraction>0 {state.openParts.insert(2)}
+            try check(carrier.beginVehicleExit(onReady:{}),"partial-door exit not accepted")
+            let frame=carrier.ownRiderPlayback!.update(interval:interval(0,0),input:.init())!
+            try near(frame.doorOpen,fraction,"literal local exit discarded physical hinge angle")
+        }}
+    }
     static func remoteExitPlacementChecks() throws {
         let fixture = try F.fixture(["getOut": 0.03, "closeOut": 0.03])
         for seat in [0, 1] {
@@ -762,7 +829,7 @@ import Darwin
     static func main() {
         do {
             try clockChecks();try exactSingleCallChecks();try wrapperChecks();try rejectedChecks()
-            try rateChecks();try rendererOwnershipChecks();try blockedDoorOwnershipChecks();try groundedCrawlOwnershipChecks();try remoteChecks();try remoteExitPlacementChecks();try queuedExitOwnershipChecks()
+            try rateChecks();try rendererOwnershipChecks();try blockedDoorOwnershipChecks();try groundedCrawlOwnershipChecks();try remoteChecks();try openDoorCommandChecks();try ownedRightDoorCommandChecks();try localDoorAngleChecks();try remoteExitPlacementChecks();try queuedExitOwnershipChecks()
             let result:[String:Any]=["status":"PASS","checks":checks,"fixtureChecks":F.checks,
                 "authoredRateWitnesses":negativeWitnesses,
                 "literalHistoricalWitnesses":historicalExecuted ? negativeWitnesses:[],"actualPlaybackAndCLP1":true,

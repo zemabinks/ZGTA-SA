@@ -194,6 +194,9 @@ final class NativeRiderPlayback {
         return (feet, side)
     }
     func sit(){timedCommandAt=nil;crawlingExit=nil;queue=[];phase=nil;state = .inside;capture=nil;transition=1;turn=definition.seats[configuration.seat].turn ?? 0}
+    func entryDoorPart(side:Int = -1,jack:Bool=false)->Int? {
+        planner.entryDoorPart(configuration,side:side,jack:jack)
+    }
     func enter(side:Int = -1,jack:Bool=false,doorOpen:Double=0){
         timedCommandAt=nil;crawlingExit=nil
         let plan=planner.enter(configuration,side:side,jack:jack,doorOpen:doorOpen)
@@ -202,9 +205,9 @@ final class NativeRiderPlayback {
         capture = .sample(.init(pose:.init(base:"ped/idle_stance"),anchor:anchor))
         seated=NativeRiderAnimation(duration:duration)
     }
-    func leave(side:Int = -1,leaveOpen:Bool=false){
+    func leave(side:Int = -1,leaveOpen:Bool=false,doorOpen:Double=0){
         timedCommandAt=nil;crawlingExit=nil
-        let plan=planner.leave(configuration,side:side,leaveOpen:leaveOpen)
+        let plan=planner.leave(configuration,side:side,leaveOpen:leaveOpen,doorOpen:doorOpen)
         anchor=plan.anchor;queue=plan.phases;phase=queue.isEmpty ? nil:queue.removeFirst();elapsed=0
         state=phase==nil ? .stood:.leaving;transition=0;serial+=1;capture = .current
     }
@@ -281,8 +284,8 @@ final class NativeRiderPlayback {
     func enter(at time:Double,side:Int = -1,jack:Bool=false,doorOpen:Double=0){
         enter(side:side,jack:jack,doorOpen:doorOpen);timedCommandAt=time
     }
-    func leave(at time:Double,side:Int = -1,leaveOpen:Bool=false){
-        leave(side:side,leaveOpen:leaveOpen);timedCommandAt=time
+    func leave(at time:Double,side:Int = -1,leaveOpen:Bool=false,doorOpen:Double=0){
+        leave(side:side,leaveOpen:leaveOpen,doorOpen:doorOpen);timedCommandAt=time
     }
     func update(interval:NativeRiderPoseClock.Interval,input:NativeRiderAnimation.Input)->Frame? {
         // An untimed caller switching to this adapter starts here, never at an
