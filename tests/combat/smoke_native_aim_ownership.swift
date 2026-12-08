@@ -4,7 +4,7 @@ import simd
 // No asset/HTTP/Metal/physics fixture: only the pure task controllers and real
 // camera run. UI, source admission and unused CLP/ledge geometry are explicit spies.
 final class UIColor { static let black=UIColor();func withAlphaComponent(_ alpha:Double)->UIColor{self} }
-final class Button {var backgroundColor:UIColor?;var isSelected=false;var accessibilityLabel:String?}
+final class Button {var backgroundColor:UIColor?;var isSelected=false,isHidden=false;var accessibilityLabel:String?;var trackingCancellations=0;func cancelTracking(with event:Any?){trackingCancellations+=1}}
 final class HUD {
     var aiming=false,scoped=false,changes=0
     func setAiming(_ value:Bool,scoped:Bool){aiming=value;self.scoped=value && scoped;changes+=1}
@@ -26,6 +26,9 @@ final class Queries {
 }
 final class Renderer {
     var isPassenger = false
+    // Scripted camera authority is an explicit test input, not a constant zoom result.
+    struct CameraAuthority {var active:Bool}
+    var legacySpectating=false,legacyCameraSample:CameraAuthority?
     struct Definition {var aims:Bool;var arm:Bool}
     let gameCamera:NativeGameCamera
     let personalFlight=NativePersonalFlightController(),swimController=NativeSwimController()
@@ -98,6 +101,7 @@ final class Owner {
     var renderer:Renderer?
     var aiming=false,usingPistol=true,usingMelee=false,currentVehicle:Int?,touchMeleeGuard=false,lastGamepadAim=false
     var acceptsHeldInput=true
+    var gameStopped=false,touchZoomIn=false,touchZoomOut=false
     enum DriveBySide {case left}
     let canUseDriverDriveBy = false
     let driveBySide: DriveBySide? = nil
@@ -107,7 +111,7 @@ final class Owner {
     var heldKeys=Set<RawKey>()
     let network=Network()
     var weapons=Weapon()
-    let gameHUD=HUD(),aimButton=Button(),jumpButton=Button()
+    let gameHUD=HUD(),aimButton=Button(),jumpButton=Button(),runButton=Button(),zoomInButton=Button(),zoomOutButton=Button()
     func styleControl(_ button: Button, icon: String?, fallback: String, accessibility: String) {
         button.accessibilityLabel = accessibility
     }
@@ -287,3 +291,24 @@ do {
     g.poll(held:false);check(!g.aiming,"Physical release did not clear hardware aim")
 }
 print("PASS aim ownership: \(checks) actual-source task/input/camera checks at15/30/60/120Hz; authored metadata and UI/CLP/geometry spies, no hardware")
+
+// The zoom UI and its lifecycle cancellation use the production methods too.
+do {
+    let r=try Renderer(),g=Owner(r)
+    g.toggleAim();_=r.render(step:1.0/60);g.updateSightZoomControls()
+    check(g.canUseSightZoom && !g.zoomInButton.isHidden && g.runButton.isHidden,"Eligible scoped view did not expose actual zoom controls")
+    for block in ["stopped","input","spectator","scripted","passenger"] {
+        g.touchZoomIn=true;g.touchZoomOut=true
+        if block=="stopped" {g.gameStopped=true}
+        if block=="input" {g.acceptsHeldInput=false}
+        if block=="spectator" {r.legacySpectating=true}
+        if block=="scripted" {r.legacyCameraSample = .init(active:true)}
+        if block=="passenger" {r.isPassenger=true}
+        g.updateSightZoomControls()
+        check(!g.canUseSightZoom && g.zoomInButton.isHidden && !g.touchZoomIn && !g.touchZoomOut,"Zoom ownership failed to cancel: \(block)")
+        g.gameStopped=false;g.acceptsHeldInput=true;r.legacySpectating=false;r.legacyCameraSample=nil;r.isPassenger=false
+        g.updateSightZoomControls()
+        check(g.canUseSightZoom && !g.zoomOutButton.isHidden,"Zoom did not restore after owner release")
+    }
+}
+print("PASS aim/zoom ownership integration: \(checks) checks")
