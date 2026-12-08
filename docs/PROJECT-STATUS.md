@@ -1,3 +1,42 @@
+Build 629 corrects original-world car entry to the measured original-PC
+750 ms eye and 600 ms target phases. Entry/exit now blend physical subject focus
+separately from the far render look point. Focused camera and clearance checks,
+the optimized SDK and normal touch entry/exit on iPhone 12 Pro pass. The complete
+45-second trace has zero drops, and test state is restored. Full original camera
+pitch/history and broader gameplay parity remain open; see the
+[journal](development/CORE_GAMEPLAY_JOURNAL.md).
+
+Build627 removes the forced90-degree car-camera turn during normal entry and
+exit on iPhone12Pro. Original-world car follow retains the incoming view direction;
+explicit resets and server seating keep their policy. The complete bounded camera
+trace and normal touch/server-admission checks pass. Exact original framing,
+entry timing and broader scenarios remain open; see the [journal](development/CORE_GAMEPLAY_JOURNAL.md).
+
+Actual original-PC SA-MP0.3.7/native iPhone0.3.DL crossplay now passes scoped
+owned-server driver aiming, normal passenger boarding,69.707m passenger travel
+and passenger-side exit. Matched initial on-foot weapon selection agrees.
+All original resources remain local. Full animation/gameplay and public-server
+parity remain incomplete; see [scope](development/CORE_GAMEPLAY_PARITY.md).
+
+Build620 removes measured iPhone gunshot audio stalls: setup falls from about
+204ms to0.05ms per driver shot, and matching1.8-second holds now fire23/24 rounds
+rather than9. Original-resource driver poses, empty-clip reload, release,
+on-foot touch fire, normal exit and exact test restoration pass. The SDK and
+actual PCM/volume regressions pass; source CI is required on the final head.
+Owned0.3.7 and0.3.DL received-driver aiming/release rendering pass scoped against
+the owned server; test relay slot exhaustion/expiry are reproduced. No1:1 retail
+or full crossplay claim is made. See [evidence and limits](development/CORE_GAMEPLAY_PARITY.md).
+
+Build618 passes scoped physical driver-animation acceptance: the original
+Infernus uses its low-car PED driver clips, aim-only spends no ammo and release
+stops firing. The preserving update and exact test restoration pass. Live firing
+cadence remains slow; passive stage timing is being built to locate its cost.
+Remote driver-pose receipt/rendering is under physical testing. The supplied PC
+replacement executable now reaches original on-foot gameplay in the isolated
+HDD CrossOver reference bottle, with the installed original executable preserved.
+No1:1 timing or full combat/crossplay completion is claimed. PR74 and PR75 passed
+complete same-head CI and merged. See [evidence and limits](development/CORE_GAMEPLAY_PARITY.md).
+
 Build617 respects the server’s player-animation policy for local and network
 players while preserving original ambient pedestrian gaits. On iPhone12Pro,
 original skin99 retains its skating clips with the policy off on owned0.3.7,

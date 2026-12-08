@@ -14,7 +14,7 @@ def main():
     paths=[ROOT/'ios/App'/name for name in ['NativeRiderAnimation.swift','NativeRiderPlayback.swift','NativeWorldRenderer.swift','NativeMultiplayerClient.swift']]
     fixture=Path(__file__).with_suffix('.swift');paths.append(fixture)
     source='import Foundation\nimport simd\n'+paths[0].read_text()+'\n'
-    source+=block(paths[1].read_text(),'struct NativeRiderPoseClock {')+'\n'+block(paths[1].read_text(),'final class NativeDriveByAnimation {')+'\n'
+    source+=block(paths[1].read_text(),'struct NativeRiderPoseClock {')+'\n'+block(paths[1].read_text(),'final class NativeDriveByAnimation {')+'\n'+block(paths[1].read_text(),'final class NativeDriverDriveByAnimation {')+'\n'
     source+=block(paths[3].read_text(),'struct RemotePlayer {')+'\n'
     if args.clips:
         assert 0<args.clips.stat().st_size<=8*1048576
@@ -24,6 +24,7 @@ def main():
     else:source+='final class TestLibrary {func duration(of clip:String)->Double? {0.9};func contains(_ clip:String)->Bool {duration(of:clip) != nil}}\ntypealias NativeSkeletalAnimationLibrary=TestLibrary\nlet testLibrary=TestLibrary()\n'
     builder=ROOT/'ios/App/NativeInstalledCarRider.swift';paths.append(builder);source+='\n'+builder.read_text()+'\n'
     helper=block(paths[2].read_text(),'    private func remotePassengerCombatFrame(')
+    helper+='\n'+block(paths[2].read_text(),'    private func remoteDriverCombatFrame(')
     source+=fixture.read_text().replace('// ACTUAL_RENDERER_HELPER',helper)
     frozen={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in paths}
     out=ROOT/'local-only/research/driveby-presentation'/str(time.time_ns());out.mkdir(parents=True)

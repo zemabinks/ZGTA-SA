@@ -180,9 +180,11 @@ final class NativeOriginalWorldArsenal {
         }
         selectedSlot = target
     }
-    func spend(after delay: Double = 0) {
+    func spend(after delay: Double = 0, animationTimed:Bool=false) {
         guard var item = selected, let definition = selectedDefinition, definition.usesAmmo, item.clip > 0 else { return }
-        item.clip -= 1; item.until = time + (item.clip <= 0 ? definition.reload : definition.wait)
+        // An explicitly timed driver task owns its shot interval. Keep the
+        // empty-clip/reload boundary; ordinary foot/browser calls retain wait.
+        item.clip -= 1; item.until = time + (item.clip <= 0 ? definition.reload : animationTimed ? 0:definition.wait)
         item.again = time + max(0,delay.isFinite ? delay : 0); globalAgain = max(globalAgain,item.again)
         if item.clip <= 0, item.reserve <= 0 { slots[selectedSlot] = nil; selectedSlot = 0 }
         else { slots[selectedSlot] = item }

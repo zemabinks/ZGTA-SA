@@ -19,7 +19,7 @@ provenance does not independently establish a pristine US executable identity.
 | Vehicle handling catalog |212 model mappings,5,723/5,724 fields match; one decimal rounding difference | Same checked raw handling inputs |
 | Pedestrian heading/style/type |276 rows,828 fields match | Same checked pedestrian style inputs |
 | Tyre adhesion | Rubber-versus-ground values match | Same checked tyre surface inputs |
-| Original PC executable gameplay | The installed retail executable opened in CrossOver with the supplied ISO mounted as an optical drive. It stopped at the disc prompt before gameplay. | Direct PC gameplay timings still need a running retail session. |
+| Original PC executable gameplay | The protected installed executable stops at the disc check. The owner-supplied HOODLUM replacement reaches the original menu, opening cutscene and CJ on foot in the existing external CrossOver test bottle. The protected executable is preserved separately. | A runnable classic-PC reference; no pristine executable identity, native parity or calibrated timing is established. |
 | Supplied iOS Definitive Edition1.86 IPA | Menu resources inspected statically | Menu asset/layout evidence; an iPhoneOS binary cannot run in Simulator |
 | User-installed DE1.86.44544238 on iPhone12Pro/iOS27.2 | Actual menu, opening CJ scene/HUD, joystick/release, orbit/pitch and bicycle entry captured through paired screen/HID services | A bounded edition-specific runtime baseline; no completed native side-by-side parity or engine-FPS measurement |
 
@@ -142,9 +142,19 @@ SecuROM-wrapped executable are preserved. Its prior optical-drive attempt still
 ends at the disc check. CodeWeavers currently states that the
 [disc DRM is unsupported](https://www.codeweavers.com/compatibility/crossover/grand-theft-auto-san-andreas).
 This identifies the current launch blocker, not impossibility of running other
-authorized distributions. The owner reports another working PC installation;
-its location and version have been requested. No replacement executable has
-been installed to bypass that check.
+authorized distributions. The owner subsequently supplied another folder; it
+contains an ISO with the same full SHA-256 as the preserved source. A fresh
+read-only mount and normal original-executable launch on8December again display
+“No disc inserted. Please insert the CD/DVD.” The exact owned window was
+captured, the test closed and the image unmounted. No executable was replaced.
+The owner then identified the supplied HOODLUM directory. Its replacement
+executable is tested in the existing external reference bottle only, after
+hash-preserving the original installed executable. Normal Win32 menu input and
+New Game reach the opening world and CJ on foot beside the alley bicycle, with
+the original HUD. This removes the runtime-reference blocker for this setup.
+Temporary intro-file renames are tracked separately. The modified executable is
+an explicitly identified reference variant, not a pristine retail certification;
+input-duration, frame-limiter and gameplay comparison acceptance remains open.
 
 For checkpoint608, the
 [pinned reconstructed camera initialization](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Camera.cpp)

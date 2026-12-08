@@ -16,10 +16,14 @@ final class Owner {
     var installedSection:SectionBoundary?=SectionBoundary()
     var footWeaponDefinitions=[28:WeaponBoundary()]
     var remoteDriveByAnimations=[String:(ObjectIdentifier,NativeDriveByAnimation)]()
+    var remoteDriverDriveByAnimations=[String:(ObjectIdentifier,NativeDriverDriveByAnimation)]()
     var view=ViewBoundary()
     // ACTUAL_RENDERER_HELPER
     func sample(_ player:RemotePlayer,_ definition:NativeRiderDefinitions.Definition,_ at:Double,inside:Bool=true)->NativeDriveByAnimation.Frame {
         remotePassengerCombatFrame(player,definition:definition,model:"411",heading:0,identity:"vehicle:1:seat:1",inside:inside,at:at)
+    }
+    func driver(_ player:RemotePlayer,_ definition:NativeRiderDefinitions.Definition,_ at:Double,inside:Bool=true)->NativeDriveByAnimation.Frame {
+        remoteDriverCombatFrame(player,definition:definition,model:"411",identity:"vehicle:1:driver",inside:inside,at:at)
     }
 }
 var checks=0
@@ -83,4 +87,33 @@ if let builtQuad {
     _ = owner.sample(player,builtQuad,3)
     check(owner.sample(player,builtQuad,3.25).samples.last?.clip=="quad_dbz/pass_driveby_rhs","Actual quad passenger lost its original centerline drive-by pose")
 }else{preconditionFailure("Original quad rider resources missing")}
-print("PASS \(checks) literal renderer passenger pose, resource, role, camera and shot-authority controls")
+let driverDefinition=NativeInstalledCarRider.definition(seats:Array(originalSeats.prefix(2)),doors:Array(originalSeats.prefix(2)),origin:0,modelFlags:4,library:testLibrary,modelName:"infernus",animationGroup:1)!
+func driverPlayer(weapon:Int=28)->RemotePlayer {
+    var row=RemotePlayer(id:"22",name:"Driver",position:.zero,code:"411.1.1.0",heading:0,pitch:0,roll:0,
+        speed:0,steer:0,skin:7,animation:"",animationStarted:0,weapon:weapon,vehicleID:"1")
+    row.legacyVehicleKeys=256;row.legacyDriverEpoch=1;return row
+}
+var driver=driverPlayer()
+check(owner.driver(driver,driverDefinition,4).samples.isEmpty,"A new remote driver consumed historical time")
+var driverFrame=NativeDriveByAnimation.Frame()
+for n in 1...4 {driverFrame=owner.driver(driver,driverDefinition,4+Double(n)*0.25)}
+check(driverFrame.samples.last?.clip=="ped/drivebyl_l" && driverFrame.samples.last?.weight==1,"Remote low-car driver did not use its original PED left pose")
+driver.legacyVehicleKeys=64|4
+for n in 1...4 {driverFrame=owner.driver(driver,driverDefinition,5+Double(n)*0.25)}
+check(driverFrame.samples.last?.clip=="ped/drivebyl_r" && driverFrame.shots==0,"Remote driver used a passenger clip or manufactured authoritative bullets")
+driver.legacyVehicleKeys=0
+check(owner.driver(driver,driverDefinition,6.2).samples.isEmpty,"Released in-car look keys retained driver aim")
+for keys:UInt16 in [4,512,256|64,512|256] {
+    driver.legacyVehicleKeys=keys
+    check(owner.driver(driver,driverDefinition,6.4).samples.isEmpty,"Fire-only, rear or ambiguous look acquired a side pose")
+}
+driver.legacyVehicleKeys=256;driver.legacyDriverEpoch=2
+check(owner.driver(driver,driverDefinition,6.5).samples.isEmpty,"Replacement driver epoch inherited old aim")
+check(owner.driver(driver,driverDefinition,6.7,inside:false).samples.isEmpty,"Boarding/exit acquired remote driver aim")
+driver.life=0
+check(owner.driver(driver,driverDefinition,6.8).samples.isEmpty,"Dead remote driver retained a weapon pose")
+driver.life=100
+check(owner.driver(driverPlayer(weapon:24),driverDefinition,6.9).samples.isEmpty,"Unsupported driver weapon acquired SMG pose")
+driver.ridingVehicleID="1"
+check(owner.driver(driver,driverDefinition,7).samples.isEmpty && owner.remoteDriverDriveByAnimations.isEmpty,"Passenger identity inherited driver aim ownership")
+print("PASS \(checks) literal renderer driver/passenger pose, resource, role, camera and shot-authority controls")

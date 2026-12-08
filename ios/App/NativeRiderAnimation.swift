@@ -16,6 +16,14 @@ enum NativeDriveByResources {
     static func permitsDriverWeapon(_ weapon: Int) -> Bool {
         [28, 29, 32].contains(weapon)
     }
+    /// Driver associations belong to PED, separate from passenger DRIVEBYS.
+    static func driverClip(low:Bool,side:Side)->String {
+        "ped/driveby" + (low ? "l":"") + (side == .left ? "_l":"_r")
+    }
+    static func driverSide(keys:UInt16)->Side? {
+        guard keys&512==0 else{return nil}
+        switch keys&(64|256) {case 256:return .left;case 64:return .right;default:return nil}
+    }
     static let clips:[String:[String]] = [
         "drivebys":["gang_drivebylhs","gang_drivebytop_lhs","gang_drivebylhs_fwd","gang_drivebylhs_bwd",
                     "gang_drivebyrhs","gang_drivebytop_rhs","gang_drivebyrhs_fwd","gang_drivebyrhs_bwd"],

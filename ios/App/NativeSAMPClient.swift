@@ -55,6 +55,8 @@ final class NativeSAMPClient {
         var fightingStyle:UInt8=4
         var driverSteering: NativeSAMPProtocol.SteeringSample?
         var driverSignals = 0
+        var driverKeys:UInt16=0
+        var driverEpoch:UInt64=0
         var forwardSpeed: Float = 0
         var footSupport: NativeSAMPProtocol.FootSupport?
         var footAxes = SIMD2<Int16>.zero
@@ -105,6 +107,7 @@ final class NativeSAMPClient {
     private var timer:DispatchSourceTimer?
     private var vehicleSirenEpoch: UInt64 = 0
     private var passengerEpoch:UInt64=0
+    private var driverEpoch:UInt64=0
     private var joined=false
     private var spawnRequested=false
     private var reportedWeaponSlots: [Int: NativeSAMPProtocol.WeaponSlot] = [:]
@@ -925,6 +928,7 @@ final class NativeSAMPClient {
         if player.weapon != weapon || player.occupancy != .onFoot { player.aimWeapon = nil }
         if player.occupancy != .onFoot { player.cameraFront = nil; player.lookPitch = 0;player.cameraMode=0;player.cameraWeaponState=0 }
         player.passengerDriveBy=false;player.passengerCuffed=false;player.passengerKeys=0;player.passengerAxes = .zero
+        player.driverKeys=0
         let extras = try NativeSAMPProtocol.footExtras(from: &r)
         player.footAnimation = extras.animation
         player.footSupport = extras.support
@@ -951,6 +955,8 @@ final class NativeSAMPClient {
         let thrust: UInt32 = try r.bit() ? r.integer(4) : 0
         let attached = try r.bit() ? UInt16(try r.integer(2)) : nil
         _ = setTrailer(attached, for: vehicleID)
+        if player.vehicle != vehicleID {driverEpoch &+= 1;player.driverEpoch=driverEpoch}
+        player.driverKeys=UInt16(keys)
         let angles=NativeSAMPProtocol.nativeAngles(q),heading=angles.heading
         player.position=point;player.heading=heading;player.pitch=angles.pitch;player.roll=angles.roll;player.velocity=velocity*50;player.weapon=weapon
         // A vehicle's local +Y is forward in the stock GTA coordinate system.
@@ -985,6 +991,7 @@ final class NativeSAMPClient {
             player.cameraFront=nil;player.lookPitch=0;player.cameraMode=0;player.cameraWeaponState=0
         }
         player.passengerDriveBy=frame.driveBy;player.passengerCuffed=frame.cuffed
+        player.driverKeys=0
         player.passengerKeys=frame.keys;player.passengerAxes=frame.axes
         player.footSupport = nil
         player.position = frame.position

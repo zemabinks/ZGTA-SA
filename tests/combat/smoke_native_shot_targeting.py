@@ -13,7 +13,9 @@ ROOT=Path(__file__).resolve().parents[2]
 
 def main():
  vc=(ROOT/'ios/App/NativeGameViewController.swift').read_text()
- methods='\n'.join(function(vc,marker) for marker in ['private struct CapturedWeaponShot {','private func currentShotRay(','private func emitWeaponShot('])
+ timing_state=next(line for line in vc.splitlines() if line.strip().startswith('private var isolatedShotCosts:'))
+ methods=function(vc,'private struct ShotCost {')+'\n'+timing_state+'\n'
+ methods+='\n'.join(function(vc,marker) for marker in ['private func measuringShot<','private struct CapturedWeaponShot {','private func currentShotRay(','private func emitWeaponShot('])
  renderer=(ROOT/'ios/App/NativeWorldRenderer.swift').read_text()
  admission=(function(renderer,'var nonPassiveRemotePlayers:')+'\n'+function(renderer,'var livingRemotePlayers:')).replace('[RemotePlayer]','[FixturePlayer]')
  source=(ROOT/'tests/combat/smoke_native_shot_targeting.swift').read_text().replace('// ACTUAL_EMISSION_METHODS',methods).replace('// ACTUAL_PASSIVE_ADMISSION',admission)

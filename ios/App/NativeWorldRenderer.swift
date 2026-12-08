@@ -471,7 +471,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var riderDefinitions: NativeRiderDefinitions?
     private var ownRiderAnimation: NativeRiderAnimation?
     private var ownRiderPlayback:NativeRiderPlayback?
-    private var driverDriveByAnimation: (library: ObjectIdentifier, animation: NativeDriveByAnimation)?
+    private var driverDriveByAnimation: (library: ObjectIdentifier, animation: NativeDriverDriveByAnimation)?
     private var driverDriveByTime = 0.0
     private var driverDriveBySamples: [NativeDriveByAnimation.Sample] = []
     private var ownRiderCapture:NativeSkeletalActor.Pose?
@@ -494,6 +494,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     private var remoteRiderAnimations: [String: NativeRiderAnimation] = [:]
     private var remoteDriveByAnimations:[String:(ObjectIdentifier,NativeDriveByAnimation)]=[:]
+    private var remoteDriverDriveByAnimations:[String:(ObjectIdentifier,NativeDriverDriveByAnimation)]=[:]
     private var remoteFootAnimations: [String:(String,NativeRemoteFootAnimation)] = [:]
     private var remoteBikeAnimations: [String:NativeRemoteBikeAnimation] = [:]
     private var remoteBikeSamples: [String:(NativeRemoteBikeAnimation.Sample,NativeRemoteBikeAnimation.Sample?)] = [:]
@@ -697,8 +698,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var passiveCameraTrace:NativePassiveCameraTrace?
     private var passiveCameraTraceClosing=false
     private var passiveCameraRay:NativePassiveCameraTrace.Ray?
-    /// Explicit diagnostic seam; no launch flag, settings migration, upload or
-    /// gameplay input is attached to it. Files stay in this app's own cache.
+    /// Explicit diagnostic seam; no settings migration, upload or gameplay
+    /// input is attached to it. Files stay in this app's own bounded cache.
     @discardableResult func beginPassiveCameraTrace(maximumRecords:Int=1800,maximumBytes:Int=2*1024*1024)->Bool {
         guard Thread.isMainThread,passiveCameraTrace==nil,!passiveCameraTraceClosing,
               let cache=FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask).first else{return false}
@@ -6931,10 +6932,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
               NativeDriveByResources.permitsLeanOut(kind: vehicleKind, animationGroup: definition.originalVehicleAnimationGroup, seat: 0),
               let library = skeletalLibrary else { return false }
         return [NativeDriveByResources.Side.left, .right].allSatisfy { side in
-            guard let clip = NativeDriveByResources.clip(family: .car, seatSide: seat.side, vehicleHeading: 0,
-                                                          cameraFront: side.forward(vehicleHeading: 0)),
+            guard let clip = definition.clips[side == .left ? "driverDriveByLeft":"driverDriveByRight"],
                   let duration = library.duration(of: clip) else { return false }
-            return duration.isFinite && duration > NativeDriveByAnimation.loopEnd
+            return duration.isFinite && duration > 0
         }
     }
 
@@ -6955,25 +6955,25 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
               let library = skeletalLibrary, let playback = ownRiderPlayback,
               let frame = playback.simulationFrame(in: .inside), !frame.transitioning,
               let model = nativeVehicleTransform, let vehicle = currentVehicleID,
-              let seat = riderDefinitions?.models[activeVehicleModel]?.seats.first else {
+              let definition = riderDefinitions?.models[activeVehicleModel] else {
             cancelDriverDriveBy()
             return
         }
         guard side != nil || driverDriveByAnimation != nil else { return }
         let libraryID = ObjectIdentifier(library)
         if driverDriveByAnimation?.library != libraryID {
-            driverDriveByAnimation = (libraryID, NativeDriveByAnimation(duration: library.duration(of:)))
+            driverDriveByAnimation = (libraryID, NativeDriverDriveByAnimation(duration: library.duration(of:)))
         }
         let forward = side?.forward(vehicleHeading: Double(heading))
-        let clip = forward.flatMap {
-            NativeDriveByResources.clip(family: .car, seatSide: seat.side, vehicleHeading: Double(heading), cameraFront: $0)
+        let clip = side.flatMap {
+            definition.clips[$0 == .left ? "driverDriveByLeft":"driverDriveByRight"]
         }
         driverDriveByTime += delta
         let result = driverDriveByAnimation?.animation.update(at: driverDriveByTime, presentationActive: true,
-            identity: "\(vehicleExitSerial):\(weapon.id)", clip: clip, allowed: true, aiming: clip != nil, firing: firing, ready: ready) {
-            guard firing, let clip, let forward,
+            identity: "\(vehicleExitSerial):\(weapon.id)", clip: clip, allowed: true, aiming: clip != nil, firing: firing, ready: ready) { clip, time in
+            guard firing, let forward,
                   let name = pedModels[String(localSkin)], let actor = skeletalActors[name],
-                  let input = captureDriverShot(weapon: weapon, clip: clip, frame: frame, actor: actor, library: library,
+                  let input = captureDriverShot(weapon: weapon, clip: clip, time: time, frame: frame, actor: actor, library: library,
                                                 model: model, vehicle: vehicle, forward: forward),
                   let muzzle = input.muzzle,
                   let ray = NativeShotTargeting.Ray(origin: SIMD3<Float>(muzzle), direction: SIMD3<Float>(forward),
@@ -6984,10 +6984,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if side == nil, driverDriveBySamples.isEmpty { cancelDriverDriveBy() }
     }
 
-    private func captureDriverShot(weapon: NativeWeaponState.Weapon, clip: String, frame: NativeRiderPlayback.Frame,
+    private func captureDriverShot(weapon: NativeWeaponState.Weapon, clip: String, time: Double, frame: NativeRiderPlayback.Frame,
                                    actor: NativeSkeletalActor, library: NativeSkeletalAnimationLibrary,
                                    model: simd_float4x4, vehicle: String, forward: SIMD3<Double>) -> NativeLocalShots.Input? {
-        let marker = NativeDriveByAnimation.Sample(clip: clip, time: NativeDriveByAnimation.fireTime, weight: 1)
+        let marker = NativeDriveByAnimation.Sample(clip: clip, time: time, weight: 1)
         let pose = localRiderPose(frame, actor: actor, library: library, driveBy: [marker])
         let root = SIMD3(model.columns.3.x, model.columns.3.y, model.columns.3.z)
         let source = NativeWeaponMuzzle.Pose(weapon: weapon.id, feet: root, actorToWorld: model,
@@ -7282,6 +7282,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         remoteRiderPlayback.removeAll();remoteRiderActions.removeAll()
         remoteRiderCapture.removeAll();remoteRiderPrevious.removeAll();remoteRiderFootHandoff.reset();remoteRiderAnimations.removeAll()
         remoteDriveByAnimations.removeAll()
+        remoteDriverDriveByAnimations.removeAll()
         remoteFootAnimations.removeAll();remoteBikeAnimations.removeAll()
         remoteBikeSamples.removeAll();remoteBikeFrames.removeAll()
         flightCanopyPoses.removeAll();flightCanopyLanded.removeAll();flightAudioVoices.removeAll()
@@ -10589,6 +10590,31 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
     }
 
+    /// Driver look keys come from in-car sync, not passenger Aim/BulletSync.
+    /// This owner supplies presentation only; hit replay remains separate.
+    private func remoteDriverCombatFrame(_ player:RemotePlayer,definition:NativeRiderDefinitions.Definition,
+                                         model:String,identity:String,inside:Bool,at time:Double)->NativeDriveByAnimation.Frame {
+        guard let library=skeletalLibrary,player.ridingVehicleID==nil,player.vehicleID != nil,
+              !player.code.hasPrefix("s"),!definition.astride,
+              installedSection?.roadCars[model]?.physics?.configuration.kind=="car" else {
+            remoteDriverDriveByAnimations[player.id]=nil;return .init()
+        }
+        let owner:NativeDriverDriveByAnimation
+        if let cached=remoteDriverDriveByAnimations[player.id],cached.0==ObjectIdentifier(library){owner=cached.1}
+        else{
+            owner=NativeDriverDriveByAnimation(duration:library.duration(of:))
+            remoteDriverDriveByAnimations[player.id]=(ObjectIdentifier(library),owner)
+        }
+        let side=NativeDriveByResources.driverSide(keys:player.legacyVehicleKeys)
+        let clip=side.flatMap{definition.clips[$0 == .left ? "driverDriveByLeft":"driverDriveByRight"]}
+        let allowed=inside && player.life>0 && !player.paused &&
+            NativeDriveByResources.permitsDriverWeapon(player.weapon) &&
+            NativeDriveByResources.permitsLeanOut(kind:"car",animationGroup:definition.originalVehicleAnimationGroup,seat:0)
+        return owner.update(at:time,presentationActive:UIApplication.shared.applicationState == .active && view.window != nil,
+            identity:identity+":\(player.legacyDriverEpoch):\(player.weapon)",clip:clip,allowed:allowed,
+            aiming:clip != nil,firing:false,ready:false,emitShot:{_,_ in false})
+    }
+
     /// Wire appearance determines rendering role. Optional registry IDs remain
     /// optional: local/free-play driver rows have a vehicle code without one.
     private func remotePassengerCombatFrame(_ player:RemotePlayer,definition:NativeRiderDefinitions.Definition,
@@ -10804,6 +10830,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         remoteRiderAnimations = remoteRiderAnimations.filter { riderIDs.contains($0.key) }
         let passengerIDs=Set(remotePlayers.filter{$0.ridingVehicleID != nil}.map(\.id))
         remoteDriveByAnimations=remoteDriveByAnimations.filter{passengerIDs.contains($0.key)}
+        remoteDriverDriveByAnimations=remoteDriverDriveByAnimations.filter{riderIDs.contains($0.key) && !passengerIDs.contains($0.key)}
         remoteRiderPlayback=remoteRiderPlayback.filter{riderIDs.contains($0.key)}
         remoteRiderActions=remoteRiderActions.filter{riderIDs.contains($0.key)}
         remoteRiderCapture=remoteRiderCapture.filter{riderIDs.contains($0.key)}
@@ -11154,6 +11181,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
             var pose:NativeSkeletalActor.Pose
             let playbackKey="\(player.vehicleID ?? ""):\(model):0:\(ObjectIdentifier(actor))"
+            var heldDriverWeapon=0
             let playback:NativeRiderPlayback?
             if let cached=remoteRiderPlayback[player.id],cached.0==playbackKey{playback=cached.1}
             else {
@@ -11181,7 +11209,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         case .sample(let value):remoteRiderCapture[player.id]=actor.riderPose(frame:value.pose,library:library,figurePosition:SIMD3<Float>(value.anchor))
                         }
                     }
-                    pose=actor.riderPose(frame:frame.sample.pose,library:library,figurePosition:SIMD3<Float>(frame.sample.anchor),figureTurn:Float(frame.turn),previous:frame.transitioning ? remoteRiderCapture[player.id]:nil,transition:frame.transition)
+                    var sample=frame.sample.pose
+                    let extra=remoteDriverCombatFrame(player,definition:source,model:model,identity:playbackKey,
+                        inside:frame.state == .inside && !frame.transitioning,at:riderTime)
+                    for part in extra.samples {sample.mixes.append(.init(clip:part.clip,time:part.time,weight:part.weight))}
+                    if let part=extra.samples.last(where:{$0.weight>0.5}){driveByPoseClips[player.id]=part.clip}
+                    if !extra.samples.isEmpty{heldDriverWeapon=player.weapon}
+                    pose=actor.riderPose(frame:sample,library:library,figurePosition:SIMD3<Float>(frame.sample.anchor),figureTurn:Float(frame.turn),previous:frame.transitioning ? remoteRiderCapture[player.id]:nil,transition:frame.transition)
                     remoteRiderPrevious[player.id]=pose
                     if let part=frame.doorPart,let vehicle=player.vehicleID {riderDoorHolds[vehicle,default:[:]][part]=frame.doorOpen}
                 } else {pose=actor.riderPose(frame:animator.update(interval:riderPoseInterval,configuration:source.configuration(),input:input),library:library,figurePosition:place)}
@@ -11194,8 +11228,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 normalExit:riderPoseInterval.canPrime && [2,4].contains(player.action&63) &&
                     playback.map{$0.state == .leaving || $0.state == .stood} == true,
                 alive:player.life>0 && !player.paused,at:riderTime)
-            appendPed(ped,player.position,player.heading,0,"",0,0,pose:pose,transform:car,original:true,
-                    identity:player.id,remoteSeat:0,
+            appendPed(ped,player.position,player.heading,0,"",0,heldDriverWeapon,pose:pose,transform:car,original:true,
+                    identity:player.id,weaponSkill:installedPlayerFirearm(heldDriverWeapon,levels:player.weaponSkills)?.skill,remoteSeat:0,
                 shotSeat:player.life>0 ? (player.vehicleID.map{"vehicle:\($0)"} ?? "player:\(player.id)",player.id):nil)
         }
         for event in remoteGunAudio.advance(delta:min(0.1,riderDelta)){onRemoteGunAudio?(event)}

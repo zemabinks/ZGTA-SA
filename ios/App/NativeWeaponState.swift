@@ -332,13 +332,24 @@ final class NativeWeaponState {
         lastShot = clock(); return true
     }
 
-    private func consumeRound(weapon: Int, ticket: NativeShotTicket?) -> Bool {
+    /// The driver association's elapsed weapon clock owns cadence. Applying
+    /// the on-foot wait again drops valid shots, especially in slow displays.
+    /// Server-acknowledged and browser inventories keep their own policies.
+    @discardableResult func consumeDriverAnimationShot(weapon:Int)->Bool {
+        tick()
+        guard policy == .installedOffline || policy == .legacySAMP,
+              [28,29,32].contains(weapon),selected==weapon,current.id==weapon,canFire,
+              consumeRound(weapon:weapon,ticket:nil,driverTimed:true) else{return false}
+        lastShot=clock();return true
+    }
+
+    private func consumeRound(weapon: Int, ticket: NativeShotTicket?,driverTimed:Bool=false) -> Bool {
         if usesClientOwnedInventory {
             guard let arsenal=originalArsenal, synchronized, arsenal.selectedID==weapon, arsenal.ready else { return false }
             if current.isMelee { return true }
             guard current.isGun, (arsenal.ammo?.clip ?? 0)>0 else { return false }
             let rearmFromReserve = usesOriginalStreamFuel || (policy == .installedOffline && arsenal.definition(for: weapon)?.isHandThrown == true)
-            arsenal.spend()
+            arsenal.spend(animationTimed:driverTimed)
             if rearmFromReserve, arsenal.dry, arsenal.beginDeferredReload() {
                 let now = clock()
                 if now.isFinite { reloadUntil = now + arsenal.cooldownRemaining }

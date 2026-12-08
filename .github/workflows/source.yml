@@ -124,12 +124,15 @@ jobs:
       - run: python3 tests/rendering/smoke_native_legacy_weather.py
       - run: python3 tests/vehicles/smoke_native_driveby_selection.py
       - run: python3 tests/vehicles/smoke_native_driveby_clock.py
+      - run: python3 tests/vehicles/smoke_native_driver_driveby.py
       - run: python3 tests/vehicles/smoke_native_driveby_presentation.py
       - run: python3 tests/vehicles/smoke_native_passenger_controls.py
       - run: python3 tests/vehicles/smoke_native_siren.py
       - run: python3 tests/audio/smoke_native_traffic_audio.py
       - run: python3 tests/audio/smoke_native_vehicle_alarm.py
       - run: python3 tests/audio/smoke_native_swimmer_audio.py
+      - run: python3 tests/audio/smoke_native_shot_attack.py
+      - run: python3 tests/audio/smoke_native_audio_settings.py
       - name: Test original vehicle text decoding
         run: |
           swiftc -whole-module-optimization -j 1 native-installer/swift/NativeOriginalVehicleHandling.swift tests/resources/smoke_native_original_vehicle_labels.swift -o "$RUNNER_TEMP/vehicle-labels"
@@ -146,6 +149,7 @@ jobs:
       - run: python3 tests/ui/smoke_native_scope_layout.py
       - run: python3 tests/ui/smoke_native_camera_entry.py
       - run: python3 tests/ui/smoke_native_camera_exit.py
+      - run: python3 tests/ui/smoke_native_camera_capture.py
       - run: python3 tests/ui/smoke_native_player_gait.py
       - run: python3 tests/ui/smoke_native_camera_volume.py
       - run: python3 tests/vehicles/smoke_native_door_approach.py

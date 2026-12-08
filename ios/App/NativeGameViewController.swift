@@ -22,8 +22,33 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var installation: NativeISOExtraction.Cancellation?
     private var installedWorldReady = false
     private let recordIsolatedGameplay = ProcessInfo.processInfo.arguments.contains("--isolated-original-disc-test")
+    // Explicit isolated QA only. Records the actual rendered camera; no input,
+    // camera correction or settings migration is attached to this capture.
+    private let recordOriginalCamera = ProcessInfo.processInfo.arguments.contains("--record-original-camera")
+    private var originalCameraTraceBegan: TimeInterval?
+    private var didRecordOriginalCamera = false
     private var airborneFrames = 0
     private var isolatedSimulationSteps = 0
+    private struct ShotCost {
+        var count = 0
+        var total = 0.0
+        var maximum = 0.0
+    }
+    private var isolatedShotCosts: [String: ShotCost] = [:]
+    /// Passive timing only in the existing isolated QA session. Do not change
+    /// shot admission, simulation debt or weapon cadence to hide a slow path.
+    private func measuringShot<T>(_ phase: String, _ work: () -> T) -> T {
+        guard recordIsolatedGameplay else { return work() }
+        let began = ProcessInfo.processInfo.systemUptime
+        let result = work()
+        let elapsed = ProcessInfo.processInfo.systemUptime - began
+        var cost = isolatedShotCosts[phase] ?? ShotCost()
+        cost.count += 1
+        cost.total += elapsed
+        cost.maximum = max(cost.maximum, elapsed)
+        isolatedShotCosts[phase] = cost
+        return result
+    }
     private var isolatedPlacementCount = 0
     private var isolatedUnarmedStrikes = 0
     private var lastOfflineSave: TimeInterval = 0
@@ -1624,11 +1649,29 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         radio.stop()
     }
 
+    private func updateOriginalCameraTrace(renderer: NativeWorldRenderer, now: TimeInterval) {
+        guard recordIsolatedGameplay, recordOriginalCamera else { return }
+        if !didRecordOriginalCamera, sessionPlayable {
+            didRecordOriginalCamera = true
+            if renderer.beginPassiveCameraTrace(maximumRecords: 7200, maximumBytes: 8 * 1024 * 1024) {
+                originalCameraTraceBegan = now
+            }
+        }
+        if let began = originalCameraTraceBegan, now - began >= 45 { finishOriginalCameraTrace() }
+    }
+
+    private func finishOriginalCameraTrace() {
+        guard originalCameraTraceBegan != nil else { return }
+        originalCameraTraceBegan = nil
+        renderer?.endPassiveCameraTrace { _ in }
+    }
+
     private func stopGame() {
         guard !gameStopped else { return }
         installation?.cancel()
         installation = nil
         saveOfflinePosition()
+        finishOriginalCameraTrace()
         renderer?.endInstalledGameplay()
         gameStopped=true;NativeGameplayIdleTimer.shared.release(idleOwner)
         hostedScenery?.cancel()
@@ -3268,11 +3311,13 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             audio.reload(weapon: weapon.id)
             updateWeaponHUD()
         }
-        renderer.advanceDriverDriveBy(delta: delta, side: side, firing: firing, weapon: weapon, ready: weapons.canFire) { input, ray in
-            NativeWeaponShotDelivery.deliver(weapon: weapon.id, left: false, inventory: weapons,
-                readiness: { _ in }, emission: { [self] weapon, left in
-                    emitWeaponShot(weapon: weapon, left: left, ticket: nil, ray: .init(ray: ray, ordinary: input))
-                })
+        measuringShot("driver") {
+            renderer.advanceDriverDriveBy(delta: delta, side: side, firing: firing, weapon: weapon, ready: weapons.canFire) { input, ray in
+                guard measuringShot("inventory", { weapons.consumeDriverAnimationShot(weapon:weapon.id) }) else{return false}
+                updateWeaponHUD()
+                emitWeaponShot(weapon:weapon.id,left:false,ticket:nil,ray:.init(ray:ray,ordinary:input))
+                return true
+            }
         }
     }
     private func currentShotRay(weapon:Int,left:Bool)->CapturedWeaponShot? {
@@ -3297,7 +3342,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let ray=captured.ray
         renderer.recordWeaponShot(weapon:weapon,origin:ray.origin,direction:ray.direction)
         if installedWorld == .offline, definition.fireKind == "INSTANT_HIT" {
-            renderer.alertInstalledCivilians(from: ray.origin)
+            measuringShot("alert") { renderer.alertInstalledCivilians(from: ray.origin) }
         }
         if definition.fireKind == "PROJECTILE" {
             if installedWorld == .offline {
@@ -3310,11 +3355,15 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             return
         }
         if let input=captured.ordinary {
-            guard let frame=renderer.resolveLocalShot(input)else{return}
-            renderer.presentLocalShot(frame,input:input,left:left,beforePellets:{[audio]in
-                if weapon == 38 { audio.acceptedMinigunShot() } else { audio.shot(weapon:weapon) }
-            })
-            if installedWorld == .offline { renderer.applyInstalledShots(frame, input: input) }
+            guard let frame=measuringShot("resolve", { renderer.resolveLocalShot(input) })else{return}
+            measuringShot("effects") {
+                renderer.presentLocalShot(frame,input:input,left:left,beforePellets:{[audio]in
+                    self.measuringShot("audio") {
+                        if weapon == 38 { audio.acceptedMinigunShot() } else { audio.shot(weapon:weapon) }
+                    }
+                })
+            }
+            if installedWorld == .offline { measuringShot("damage") { renderer.applyInstalledShots(frame, input: input) } }
             else { network.sendOrdinaryShotBatch(weapon:weapon,claims:frame.claims,ticket:ticket) }
             return
         }
@@ -4164,6 +4213,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         if link.timestamp - lastHUD > 0.1, let renderer {
             lastHUD = link.timestamp
             updateWorldLoading(renderer: renderer)
+            updateOriginalCameraTrace(renderer: renderer, now: ProcessInfo.processInfo.systemUptime)
             if installedWorld == .offline, sessionPlayable { refreshInstalledParking(renderer) }
             if installedWorldReady, recordIsolatedGameplay {
                 let p = renderer.driving ? renderer.vehicleWirePosition : renderer.position
@@ -4185,6 +4235,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 renderer.view.accessibilityValue? += " serverScenery=\(renderer.submittedHostedScenery.sorted().joined(separator: ","))"
                 renderer.view.accessibilityValue? += " gpu=\(renderer.installedGameplayFrameCompleted) actor=\(renderer.installedAvatarEncoded) models=\(resident.models) placements=\(resident.placements) bodies=\(resident.bodies) seatedDriver=\(renderer.installedSeatedDriverEncoded) seatedPassenger=\(renderer.installedSeatedPassengerEncoded) remoteActors=\(renderer.installedRemoteAvatarsEncoded) cars=\(renderer.installedRoadVehiclesEncoded) shadows=\(renderer.installedGroundShadowTriangles) animatedShadow=\(renderer.installedAnimatedShadowEncoded) held=\(renderer.installedHeldWeaponsEncoded.sorted().map(String.init).joined(separator: ",")) playable=\(sessionPlayable)"
                 renderer.view.accessibilityValue? += " transportReady=\(network.isReady) admitted=\(installedServerPlaced) serverPlacements=\(isolatedPlacementCount) steps=\(isolatedSimulationSteps) baselines=\(network.connectionBaselineStatus)"
+                let costs = isolatedShotCosts.keys.sorted().compactMap { phase -> String? in
+                    guard let cost = isolatedShotCosts[phase] else { return nil }
+                    return String(format: "%@/%d/%.3f/%.3f", phase, cost.count, cost.total * 1000, cost.maximum * 1000)
+                }
+                renderer.view.accessibilityValue? += " shotCosts=\(costs.joined(separator: ","))"
                 if let failure = (network.legacy as? NativeSAMPWorldConnection)?.client.lastFailure {
                     renderer.view.accessibilityValue? += " legacyFailure64=\(Data(failure.utf8.prefix(2048)).base64EncodedString())"
                 }

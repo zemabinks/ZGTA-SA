@@ -1,3 +1,116 @@
+## Original car-camera handoffs: scoped 629 acceptance
+
+Stationary original-PC entries establish 750 ms eye and 600 ms target phases.
+The native original-world car transition now follows those separate phases;
+foot/vehicle handoffs also distinguish physical subject focus from the far
+render look point. Focused actual-camera and clearance checks pass, including
+a negative witness against the earlier camera. The optimized SDK and physical
+iPhone 12 Pro normal touch entry/exit pass on owned open.mp 0.3.7. The complete
+45-second camera trace has 3,286 records and zero drops; private video is reviewed.
+Resources and preferences survive the update, test state is restored, and the
+server/relay close. Full original pitch/history and broader scenarios remain open.
+See the [journal](CORE_GAMEPLAY_JOURNAL.md).
+
+## Original car-camera direction: scoped627 acceptance
+
+Original-world car entry now retains the incoming view direction. Physical
+same-scenario626/627 tests remove the forced90-degree turn and retain normal
+touch entry, exit and server admission. A bounded45-second trace is complete
+with zero drops; original-PC and native footage remain private. Exact trajectory,
+pitch and entry-transport timing are still incomplete. See the [journal](CORE_GAMEPLAY_JOURNAL.md).
+
+## Actual PC/native crossplay: scoped622–625 acceptance
+
+An actual rendered original PC/SA-MP0.3.7 driver and physical native0.3.DL client
+join the same owned open.mp server. Both driver aiming directions and neutral
+release render on the phone. Player-initiated passenger boarding,69.707m following
+the PC-driven car, stopping and normal passenger-side exit pass with original
+installed resources. Exact test state is restored and owned services close.
+PC passenger body visibility, continuous transition parity, online native firing
+and arbitrary public-server compatibility are not established by this check.
+Matched on-foot class spawning also agrees on unarmed selection; the native
+class weapon is retained and ordinary cycling equips it. Temporary diagnostics
+are removed after this comparison. Original binaries, assets and captures stay local.
+
+## Gunshot audio stalls: scoped iPhone620 acceptance
+
+Allocating multiple AVAudioPlayers for each shot blocked the gameplay thread.
+Passive physical measurements isolate about204ms per shot in audio setup, with
+hit resolution below1ms. Local gunshot layers now reuse the existing native PCM
+graph and finite cached samples. Original layer IDs, rates, gains and stereo
+placement are retained; immediate attacks and a bounded24-voice local lifetime
+avoid a new fade-in or looping tail. Existing engine/spatial defaults remain
+unchanged. Actual PCM attack, overlap, panning, retirement and live-volume gates
+pass, as does the optimized device SDK.
+
+With original installed resources and default sound enabled on iPhone12Pro,
+audio setup averages0.05ms for69 driver shots, with0.468ms maximum. The same
+1.8-second left/right holds spend23/24 rounds, versus9 before the fix. Continued
+fire empties the clip, reloads from reserve and resumes. Release spends no extra
+rounds. Normal exit, eight on-foot shots through the actual touch Fire button,
+GPU rendering and exact prior save/preferences restoration pass. The update
+preserves569 recorded resource/save files and four preference domains.
+
+These are synchronous setup costs, not audible/input latency measurements or
+matched classic-PC cadence/mix acceptance. Broader gameplay remains incomplete.
+An original rendered driver/held SMG is also observed on owned0.3.7 from an actual
+native protocol peer, with both directions and release/disconnect ownership.
+That sender is programmatic, not a rendered PC client. A fresh physical0.3.DL
+session also joins and renders both original driver aiming directions; neutral
+keys clear the held SMG while preserving the live driver. Exact phone state and
+server configuration are restored. The final DL disconnect capture was premature
+and is excluded from removal acceptance. QA relay slot exhaustion and bounded
+idle-expiry recovery are both reproduced; its relation to the earlier unlogged
+phone timeout remains a hypothesis. Full source CI is required on the next head;
+the old head exposed missing timing dependencies in two literal test carriers,
+which are corrected with their actual production helper and unchanged assertions.
+
+## Original car-driver shooting: checkpoint618
+
+The existing offline driver path was using passenger DRIVEBYS clips and their
+firing loop. Original car drivers instead use the short PED driveby_l/r or
+low-car drivebyl_l/r associations. The native rider builder now selects those
+from the original chassis low flag without replacing passenger roles or
+requiring reconversion of the installed complete PED library.
+
+A separate driver task completes and holds that aiming pose, blends in/out at
+the source-guided rates, and owns the70ms elapsed weapon interval. Shot capture
+samples the actual completed driver association, rather than a passenger firing
+marker. Explicit driver inventory consumption avoids applying the ordinary
+on-foot wait a second time. Empty clip, reload, selection and destination
+ownership gates remain enforced; normal foot/browser inventory waits retain
+their previous behavior.
+
+The actual driver task, rider builder and inventory pass focused authored and
+original-PED tests at15–144Hz, including slow frames, suspension, replacement,
+release, rejected emissions and last-round/reload boundaries. All four actual
+original driver clips are0.2seconds. Passenger clock/presentation regressions
+pass. The optimized618r2 SDK and in-place phone update pass, preserving569
+recorded resource/save files and four preference domains with the same signing
+identity and entitlements. On the iPhone12Pro, the original Infernus now uses
+PED drivebyl_l/r on the respective sides, spends no ammo while only aiming and
+stops spending after input release. Normal exit and exact prior save/preferences
+restoration pass. Actual live firing throughput remains below the isolated
+clock prediction, with foreground stalls. This is not accepted cadence parity.
+A supported muted-effects control retains playback setup work and cannot isolate
+that cost. Passive QA-only stage timing is being built to identify the slow path.
+The superseded first SDK and negative cadence evidence remain preserved.
+
+The legacy receiver also retains in-car look/fire keys and a driver lifetime
+through the actual client/adapter. The renderer selects original driver poses
+from those keys without requiring passenger AimSync, adding a held SMG only
+while the eligible driver pose is active. Foot/passenger transitions and reset
+retire that owner; pose sampling cannot emit bullets or damage. Actual decoder
+lifecycle and literal renderer-helper regressions pass. Hardware remote-driver
+rendering remains unverified.
+
+Online local driver/passenger fire, driver hit replay, window interaction,
+physical-controller use, matched classic-PC timings and rendered-PC crossplay
+remain open. This source checkpoint does not establish full driver combat or
+original1:1parity. Source guidance is the reconstructed
+[CVehicle driver task](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Entity/Vehicle/Vehicle.cpp#L5723-L5821)
+and [documented animation identities](https://open.mp/docs/scripting/resources/animations).
+
 ## Server-controlled player gaits: scoped iPhone617 acceptance
 
 The second InitGame bit was discarded, so servers requesting player animations
@@ -76,8 +189,9 @@ against world collision, near-plane volume and missing streamed coverage.
 
 The independently implemented transition uses the reconstructed SA initialization
 values (exterior 1350ms, bike 800ms, target 600ms). Its cosine offset envelope and
-moving-input transport still need direct classic-PC comparison. These timing
-inputs are source-level evidence, not an executed retail measurement.
+moving-input transport still need full direct classic-PC comparison. Capture626
+now observes a1350ms source and600ms target transition in the owned PC reference;
+this confirms the initialization values, not the complete native response.
 
 The actual camera gate passes 3,845 checks at 15–144Hz, including a former
 10.4678m cut witness, first-input responsiveness, elapsed phase and lifecycle
@@ -94,8 +208,8 @@ physical passenger/controller cases, the steep helicopter exit pitch and exact
 retail response remain open. The legacy world does not expose player-health
 telemetry in this capture; no precise health result is inferred. Review movies
 use nominal30fps, with RTP timestamps retained separately; they do not measure
-engine frame rate or input latency. Classic-PC reference setup awaits the path
-and version of the owner's other working installation.
+engine frame rate or input latency. The owner-local PC reference now runs;
+626–627 extends comparison as described above, without full trajectory parity.
 
 ### Separate aim and scope sensitivity: scoped iPhone acceptance
 

@@ -1,3 +1,68 @@
+## 628–629 — original entry phases and subject focus
+
+Two owner-local original-PC stationary entries establish separate cosine
+phases: the eye completes in 750 ms with a 10% initial hold; the target completes
+in 600 ms. Original-world cars now use these phases instead of a single 800 ms
+smoothstep. Other vehicle entry profiles retain their existing timing.
+
+Foot rendering keeps a far look point for precision beside walls. It now
+carries subject-focus depth separately, so entry and exit blend the real focus
+rather than that arbitrary projection point. Normal aiming retains its ray;
+handoffs keep current input, final-eye clearance and compressed-eye safeguards.
+The earlier phase-only camera fails the independent 600 ms exit-focus check.
+The corrected camera passes 778 entry, 4,073 exit/helicopter and 333,373 volume
+checks, including render-depth invariance and zero streamed coverage.
+
+The optimized iPhone build and normal touch entry/exit pass on iPhone 12 Pro
+against the owned open.mp 0.3.7 destination. The complete 45-second rendered
+camera trace has 3,286 records and zero drops. Recorded rays face the subject
+after the target phase while the eye is still moving; continuous private video
+shows the door, entry and exit. The same-signer update preserves 569 resource/save
+metadata entries and four preference hashes. Exact prior test state is restored,
+and the owned server and relay close. No Mac asset server or fresh ISO import
+is used. Full original pitch/history, moving-input transport, emergency and
+passenger scenarios remain open. The read-only PC observer's Go syscall pointer lifetime was corrected and
+validated separately; an observer fault was not a game crash. Original files,
+memory samples and video remain private. The HUD polling extraction fixture
+now declares its inert passive-capture boundary and passes its focused check.
+
+## 626–627 — original car-camera reset direction
+
+A read-only owner-PC camera capture confirms normal stationary car entry keeps
+its incoming view direction. The native reset instead forced the view behind
+the car, supplying that unwanted turn to the later exit. Original-world cars
+now initialize their orbit from the incoming rendered view; explicit resets,
+forced server placement and other vehicle families retain their existing policy.
+
+The actual camera passes432 entry and3,943 exit checks. Physical iPhone12Pro
+normal touch boarding/exit passes on owned open.mp0.3.7. The former90-degree
+turn is gone; the complete45-second Metal camera trace has3,280 records and
+zero drops. Reviewed private video includes entry, door movement and exit.
+Same-signer updates preserve569 resource/save metadata entries and four
+preference hashes; prior test saves, preferences and camera cache are restored.
+Exact PC trajectory/pitch and the native800ms versus observed PC750ms entry
+transport remain open, along with moving, emergency and passenger scenarios.
+The reload-audio extraction fixture now includes populated local PCM shot
+ownership and checks cleanup;75 lifecycle checks pass. No assets are published.
+
+## 622–625 — rendered original PC/native crossplay
+
+The owner-local PC reference now launches and joins the owned open.mp server
+with the actual Windows SA-MP0.3.7 client. The physical native0.3.DL client
+renders its driver aiming left/right and returning to neutral. Normal native
+passenger approach/boarding, following the PC driver for69.707m, stopping and
+right-side exit pass. Exact phone state and server configuration are restored;
+the PC test overlays are removed after hash verification. Original files and
+recordings remain private. The overhead PC view does not establish passenger
+body-animation parity, and online native firing/hit replay remains separate.
+
+A temporary isolated624 diagnostic confirms the class grant28/300 is retained
+and normal E selection equips it. A matched original PC on-foot spawn briefly
+reports28 and then settles unarmed, agreeing with native behavior. No speculative
+weapon-selection change is made; the temporary product instrumentation is removed.
+The lifecycle fixture now verifies new-connection driver-pose cleanup and retains
+unrelated driver poses on a single vehicle despawn;213 extracted-owner checks pass.
+
 ## 616 — plane rudder reaches both legacy server profiles
 
 An actual-poll regression reproduced missing plane yaw flags while local rudder
@@ -3228,3 +3293,58 @@ neutral release; reviewed phone footage shows both original-resource results.
 Exact test state is restored and owned services close. This does not establish
 retail gait timing, full skin/remote-render coverage or the API’s weapon-pose
 implications. PR73 passed both complete jobs and merged; PR74 remains under CI.
+
+
+## 8 December 2026 — original car-driver shooting618
+
+The drive-by audit found the offline driver using passenger clips and timing.
+The independently implemented driver task now selects original standard/low
+PED associations, holds completed aim and owns a separate70ms shot clock.
+Actual inventory composition exposed a second on-foot cooldown; driver-specific
+consumption removes that duplicate clock while retaining reload, empty ammo,
+selection and ownership gates. Authored and actual original-PED host cases pass,
+and passenger behavior retains its separate clock/presentation regressions.
+
+The final618r2 optimized SDK and preserving phone update pass. Actual original
+Infernus driver poses use PED drivebyl_l/r; aim-only and released input spend no
+ammunition. Normal exit and exact save/preferences restoration pass. Live shot
+throughput is slower than the isolated clock model and foreground stalls remain
+unresolved. Passive isolated stage timing is added for diagnosis; no simulation
+suspension guard is weakened. Incoming driver keys/lifetimes and renderer helpers
+pass host checks; a separate physical remote-driver session is in progress.
+Online local driver/passenger fire remains incomplete. PR74 and PR75 have now
+passed both complete jobs on their pinned heads and merged.
+
+The owner's subsequent supplied HOODLUM executable is tested only in the existing
+external PC reference bottle, with the original installed executable hash-verified
+and preserved. It passes the no-disc barrier, reaches the actual original main
+menu and New Game, then ordinary input reaches CJ on foot with the original HUD
+at the alley bicycle. This is an executable classic-PC comparison reference,
+not a pristine executable certification or measured gameplay parity. Temporary
+intro-media names and bytes are restored after normal game closure.
+
+## 8 December 2026 — remove per-shot audio setup stalls620
+
+Actual phone stage timing isolates AVAudioPlayer setup at about204ms per shot.
+Finite cached local gunshot voices now use the existing PCM graph, retaining
+the source layers/rates/gains/pans with immediate attacks, finite retirement and
+bounded ownership. Actual mixer and volume regressions and the optimized SDK
+pass. The preserving same-signing update retains569 recorded files/four domains.
+On the original Infernus, audio setup averages0.05ms across69 shots; matching
+1.8-second inputs spend23/24 rounds rather than9. Empty-clip reload/resumption,
+release, normal exit and eight on-foot touch shots pass. Exact prior state is
+restored. No gameplay clock guard or on-foot weapon cadence is relaxed. Audible
+retail mix, matched PC timing and full gameplay/crossplay remain open.
+
+The0.3.7 physical observer renders original driver poses and held SMG from an
+actual native protocol peer, then clears them on release/disconnect. Physical
+DL timed out, despite a separate hostDL peer joining. A bounded actual-server
+query test reproduces the QA relay retaining eight closed-client slots and
+silently dropping the ninth; the original failed run lacks admission logs, so
+that cause is not asserted retrospectively. Idle-client retirement restores new-query admission without raising the cap.
+The fresh physicalDL session joins and renders both original driver aim directions;
+neutral keys clear the held SMG on the still-live driver. Phone state and server
+configuration are restored. Its premature final disconnect sample is excluded.
+The old source CI found timing-helper omissions in two literal harnesses; actual
+helper extraction fixes both, with unchanged targeting/ownership assertions.
+Focused regressions pass; final-head complete CI is still required.
