@@ -1,3 +1,21 @@
+## 622–625 — rendered original PC/native crossplay
+
+The owner-local PC reference now launches and joins the owned open.mp server
+with the actual Windows SA-MP0.3.7 client. The physical native0.3.DL client
+renders its driver aiming left/right and returning to neutral. Normal native
+passenger approach/boarding, following the PC driver for69.707m, stopping and
+right-side exit pass. Exact phone state and server configuration are restored;
+the PC test overlays are removed after hash verification. Original files and
+recordings remain private. The overhead PC view does not establish passenger
+body-animation parity, and online native firing/hit replay remains separate.
+
+A temporary isolated624 diagnostic confirms the class grant28/300 is retained
+and normal E selection equips it. A matched original PC on-foot spawn briefly
+reports28 and then settles unarmed, agreeing with native behavior. No speculative
+weapon-selection change is made; the temporary product instrumentation is removed.
+The lifecycle fixture now verifies new-connection driver-pose cleanup and retains
+unrelated driver poses on a single vehicle despawn;213 extracted-owner checks pass.
+
 ## 616 — plane rudder reaches both legacy server profiles
 
 An actual-poll regression reproduced missing plane yaw flags while local rudder

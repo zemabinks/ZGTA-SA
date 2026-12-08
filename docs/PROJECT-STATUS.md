@@ -1,3 +1,9 @@
+Actual original-PC SA-MP0.3.7/native iPhone0.3.DL crossplay now passes scoped
+owned-server driver aiming, normal passenger boarding,69.707m passenger travel
+and passenger-side exit. Matched initial on-foot weapon selection agrees.
+All original resources remain local. Full animation/gameplay and public-server
+parity remain incomplete; see [scope](development/CORE_GAMEPLAY_PARITY.md).
+
 Build620 removes measured iPhone gunshot audio stalls: setup falls from about
 204ms to0.05ms per driver shot, and matching1.8-second holds now fire23/24 rounds
 rather than9. Original-resource driver poses, empty-clip reload, release,

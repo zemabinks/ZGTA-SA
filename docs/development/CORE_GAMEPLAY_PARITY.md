@@ -1,3 +1,16 @@
+## Actual PC/native crossplay: scoped622–625 acceptance
+
+An actual rendered original PC/SA-MP0.3.7 driver and physical native0.3.DL client
+join the same owned open.mp server. Both driver aiming directions and neutral
+release render on the phone. Player-initiated passenger boarding,69.707m following
+the PC-driven car, stopping and normal passenger-side exit pass with original
+installed resources. Exact test state is restored and owned services close.
+PC passenger body visibility, continuous transition parity, online native firing
+and arbitrary public-server compatibility are not established by this check.
+Matched on-foot class spawning also agrees on unarmed selection; the native
+class weapon is retained and ordinary cycling equips it. Temporary diagnostics
+are removed after this comparison. Original binaries, assets and captures stay local.
+
 ## Gunshot audio stalls: scoped iPhone620 acceptance
 
 Allocating multiple AVAudioPlayers for each shot blocked the gameplay thread.
