@@ -14,10 +14,12 @@ final class NativeSprintController {
         var costTapped: Double = 0.5
         var gain: Double = 0.3
         var hook = true
-        static func forMode(_ mode: Mode) -> Profile {
+        static func forMode(_ mode: Mode, originalPlayer: Bool = false) -> Profile {
             var profile = Profile()
             switch mode {
-            case .foot: break
+            // A normal held original-player sprint stays at its base rate.
+            // Do not turn a long hold into the browser's repeated-tap boost.
+            case .foot: if originalPlayer { profile.hook = false }
             case .bike: profile.costHeld = 0; profile.costTapped = 0.4; profile.gain = 1; profile.hook = false
             case .water: profile.costTapped = 0.3
             case .underwater: profile.costHeld = 0; profile.costTapped = 0; profile.gain = 1

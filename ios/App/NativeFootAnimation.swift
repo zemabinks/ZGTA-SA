@@ -17,6 +17,9 @@ struct NativeSkeletalBlend {
 }
 
 struct NativeFootAnimationStyle {
+    // Original player observations qualify normal gait rate and sprint entry;
+    // this does not assert complete start/stop or stat-dependent timing parity.
+    var originalPlayerTiming = false
     var walk = "ped/walk_player"
     var run = "ped/run_player"
     var sprint = "ped/sprint_civi"
@@ -25,6 +28,12 @@ struct NativeFootAnimationStyle {
     static func radiansPerSecond(headingChange: Double) -> Double { headingChange * (50 * Double.pi / 180) }
     var turn = NativeFootAnimationStyle.radiansPerSecond(headingChange: 9)
     var skates: SIMD2<Double>?
+
+    func usingOriginalPlayerTiming(_ enabled: Bool) -> Self {
+        var result = self
+        result.originalPlayerTiming = enabled
+        return result
+    }
 
     /// Server player-animation policy affects player gaits, not ped statistics
     /// or the original styles of independently simulated ambient characters.
@@ -579,7 +588,11 @@ final class NativeFootAnimation {
         let dt = max(0, delta.isFinite ? delta : 0)
         let ratio = death == nil ? min(2, max(0, input.ratio)) : 0
         func fade(_ value: Double, _ on: Bool, _ rise: Double, _ fall: Double) -> Double { min(1, max(0, value + (on ? rise : -fall) * dt)) }
-        sprint = fade(sprint, input.sprint && ratio > 0.5 && input.strafe == nil, 5, 5)
+        // The original player reaches full run before the sprint association
+        // blends in at2/s. The browser's early5/s transition is separate.
+        let sprintReady = style.originalPlayerTiming ? ratio >= 2 : ratio > 0.5
+        sprint = fade(sprint, input.sprint && sprintReady && input.strafe == nil,
+                      style.originalPlayerTiming ? 2 : 5, 5)
         strafe = input.strafe == nil ? fade(strafe, false, 0, 8) : strafe + (1 - strafe) * min(1, 8 * dt)
         let direction = input.crouch || death != nil ? nil : input.strafe
         let magnitude = direction.map { abs($0.x) + abs($0.y) } ?? 0
@@ -668,7 +681,8 @@ final class NativeFootAnimation {
             gaitAssociationWeights[index - 1] = Float(weights[index])
             // R6 compares prepared clip identity: armed styles can share the
             // very same run/sprint clip, so index-based multipliers are wrong.
-            let multiplier: Double = clips[index] == style.sprint ? input.pace : clips[index] == style.run ? 1.12 : 1
+            let runRate: Double = style.originalPlayerTiming ? 1 : 1.12
+            let multiplier: Double = clips[index] == style.sprint ? input.pace : clips[index] == style.run ? runRate : 1
             rate += weights[index] * multiplier / duration(clips[index]); movingWeight += weights[index]
         }
         let before = phase
