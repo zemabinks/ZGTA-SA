@@ -28,7 +28,10 @@ def main():
  source=args.source.read_text();layout=body(source[source.index('final class NativeGameHUD: UIView'):],'override func layoutSubviews()')
  marker='// The HUD leaves space'if'// The HUD leaves space'in layout else'// The parent HUD excludes'
  layout=layout[layout.index(marker):];draw=body(source[source.index('private final class NativeAimHUDView'):],'override func draw(_ rect: CGRect)')
- scaffold=(ROOT/'tests/ui/smoke_native_scope_layout.swift').read_text();scaffold=scaffold.replace('/* ACTUAL_VIEWPORT_LAYOUT */',layout).replace('/* ACTUAL_SIGHT_DRAW */',draw).replace('/* DRAW_ONLY */','true'if args.draw_only else'false')
+ shots=ROOT/'ios/App/NativeLocalShots.swift'
+ projection='enum NativeAimProjection {'+body(shots.read_text(),'enum NativeAimProjection')+'}'
+ weapon=body(source[source.index('final class NativeGameHUD: UIView'):],'func updateWeapon(id:')
+ scaffold=(ROOT/'tests/ui/smoke_native_scope_layout.swift').read_text();scaffold=scaffold.replace('/* ACTUAL_WEAPON_UPDATE */',weapon).replace('/* ACTUAL_AIM_PROJECTION */',projection).replace('/* ACTUAL_VIEWPORT_LAYOUT */',layout).replace('/* ACTUAL_SIGHT_DRAW */',draw).replace('/* DRAW_ONLY */','true'if args.draw_only else'false')
  hud=source[source.index('final class NativeGameHUD: UIView'):]
  setup=body(hud,'override init(frame: CGRect)')
  children=re.findall(r'addSubview\((?:aim|radar|stats)\)',setup)
@@ -38,7 +41,7 @@ def main():
  assert len(insertion)==1
  scaffold=scaffold.replace('/* ACTUAL_HUD_CHILDREN */',';'.join(children)).replace('/* ACTUAL_HUD_INSERTION */',insertion[0])
  out=ROOT/'local-only/research/scope-layout-178'/str(time.time_ns());out.mkdir(parents=True);program=out/'main.swift';program.write_text(scaffold)
- frozen={str(path.resolve()):hashlib.sha256(path.read_bytes()).hexdigest()for path in [args.source,args.controller_source,Path(__file__),ROOT/'tests/ui/smoke_native_scope_layout.swift']}
+ frozen={str(path.resolve()):hashlib.sha256(path.read_bytes()).hexdigest()for path in [args.source,args.controller_source,shots,Path(__file__),ROOT/'tests/ui/smoke_native_scope_layout.swift']}
  report={'status':'PREPARED_NOT_COMPILED','source':str(args.source.resolve()),'sourceSHA256':frozen,'drawOnly':args.draw_only,'scope':'Actual source branches plus geometry spies, not UIKit/optical/retail acceptance'}
  if not args.prepare_only:
   report['processPriority']=lower_priority()

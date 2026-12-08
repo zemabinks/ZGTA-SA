@@ -532,6 +532,8 @@ final class NativeGameHUD: UIView {
         updateWeapon(id: pistol ? 22 : 0, name: pistol ? "COLT .45" : "FISTS", magazine: magazine, reserve: reserve)
     }
     func updateWeapon(id: Int, name: String, magazine: Int, reserve: Int) {
+        aim.weapon = id
+        aim.setNeedsDisplay()
         weapon.isHidden = id < 22
         weapon.text = id < 22 ? nil : "\(reserve)-\(magazine)"
         weapon.accessibilityLabel = id < 22 ? name : "\(name), \(magazine) loaded, \(reserve) reserve"
@@ -591,6 +593,7 @@ final class NativeGameHUD: UIView {
 
 private final class NativeAimHUDView: UIView {
     var scoped = false
+    var weapon = 0
     var aimPoint: CGPoint?
     private var observer: NSObjectProtocol?
     override init(frame: CGRect) {
@@ -604,7 +607,10 @@ private final class NativeAimHUDView: UIView {
         // UIKit can invalidate a small dirty rectangle. It clips the drawing;
         // it does not change the viewport, aperture or crosshair geometry.
         let viewport = bounds
-        let centre = aimPoint ?? CGPoint(x: viewport.midX, y: viewport.midY)
+        let point = NativeAimProjection.screenPoint(scoped: scoped, weapon: weapon)
+        let projected = CGPoint(x: viewport.minX + viewport.width * CGFloat(point.x),
+                                y: viewport.minY + viewport.height * CGFloat(point.y))
+        let centre = scoped ? (aimPoint ?? projected) : projected
         guard let context = UIGraphicsGetCurrentContext() else { return }
         if scoped {
             let radius = min(viewport.width, viewport.height) * 0.47

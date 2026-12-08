@@ -1,3 +1,29 @@
+## 642–645 — actual foot combat and reticle alignment
+
+On owned open.mp, unchanged physical build 640 (0.3.DL) and the actual PC
+0.3.7 R5 client spawn with the original pistol and normally aim/fire. The PC
+produces six player-hit packets and matching 8.25 damage callbacks; native wire
+health falls from 100 to 50. Native firing spends four rounds but misses even
+when its visible centre dot covers the target. No post-shot server health
+mutation or forced hit is used. Sparse PC frames and the continuous phone
+stream support this scoped comparison, not full animation or weapon parity.
+
+The production ray already uses the original unscoped screen point (0.53, 0.40),
+but the HUD drew at (0.50, 0.50). Drawing and shot geometry now share that
+projection without changing the existing ballistic bias. Weapon selection
+publishes the sight profile; sniper scope, projectiles, streams and utility
+weapons retain their existing centred presentation. Actual-ray reprojection
+checks cover several FOVs/aspect ratios, and actual HUD branches cover five
+screen sizes, dirty regions and weapon changes. The preceding HUD fails the
+new alignment witness; corrected focused suites pass 903 HUD and 773 local-shot
+checks. SDK and physical acceptance of build 645 remain pending.
+
+Each owned-client comparison restores exact phone test state, temporary PC
+client files/registry and server configuration. Original resources are reused
+without an ISO import or Mac asset server; binaries, assets and captures stay
+private. Differing leg damage reports still require pose/timing investigation;
+the existing left/right bone mapping is not changed by inference.
+
 ## 639–640 — reciprocal roles and connection refusal reporting
 
 Unchanged iPhone build 635 and the actual PC 0.3.7 R5 client normally board,
@@ -28,7 +54,15 @@ retains reply/cookie bounds, and recognizes reliable full/failed refusals before
 admission. Actual UDP regression fixtures reproduce the prior failures; the
 complete Go transport/bridge race suite passes after correction, including the
 ban reaching the native poll event and rejecting subsequent gameplay output.
-Apple archive/SDK and physical acceptance for this transport change are pending.
+Host/device archives and the optimized iOS SDK pass. The same-identity build 640
+update preserves 569 resource/save metadata entries and four preference domains.
+Normal physical 0.3.7 joining, spawn, touch driver entry, 136.841 m of travel
+including braking, neutral stop and touch exit pass with Metal rendering active.
+An actual owned-server guard ban also reaches the repaired host transport;
+physical refusal-screen acceptance remains unverified. Exact phone/test state
+and owned services are restored. PR #78 merged after both complete CI jobs
+passed on its final head, dc7cdd8. PR #77 likewise merged after both complete
+jobs passed on its final head, 1cb06aa.
 
 ## 636–637 — native driver and rendered PC passenger
 

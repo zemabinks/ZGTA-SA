@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Foundation
 import CoreGraphics
+/* ACTUAL_AIM_PROJECTION */
 var checks=0
-func require(_ value:@autoclosure()->Bool,_ message:String){checks+=1;if !value(){fatalError(message)}}
+func require(_ value:@autoclosure()->Bool,_ message:String){checks+=1;if !value(){print("FAIL:",message);exit(42)}}
 final class RecordedContext {
  func saveGState(){};func restoreGState(){};func translateBy(x:CGFloat,y:CGFloat){};func scaleBy(x:CGFloat,y:CGFloat){}
 }
@@ -32,13 +33,20 @@ final class Sight {
  var frame=CGRect.zero
  var bounds:CGRect{CGRect(origin:.zero,size:frame.size)}
  var aimPoint:CGPoint?,scoped=false
+ var weapon=0,redraws=0
+ func setNeedsDisplay(){redraws+=1}
  func draw(_ rect:CGRect){
 /* ACTUAL_SIGHT_DRAW */
  }
 }
+final class RecordedLabel {var isHidden=false;var text:String?;var accessibilityLabel:String?}
 final class HUD {
  var bounds=CGRect.zero,offset=CGPoint.zero,window:Window?
  let aim=Sight()
+ let weapon=RecordedLabel()
+ func updateWeapon(id:Int,name:String,magazine:Int,reserve:Int){
+/* ACTUAL_WEAPON_UPDATE */
+ }
  func convert(_ rect:CGRect,from:Window)->CGRect{CGRect(x:rect.minX-offset.x,y:rect.minY-offset.y,width:rect.width,height:rect.height)}
  func convert(_ point:CGPoint,from:Window)->CGPoint{CGPoint(x:point.x-offset.x,y:point.y-offset.y)}
  func layout(){
@@ -58,6 +66,8 @@ for size in sizes {
    require(abs(view.minX+centre.x-window.bounds.midX)<0.001 && abs(view.minY+centre.y-window.bounds.midY)<0.001,"Sight centre uses the wrong view coordinates")
   }else{hud.aim.frame=window.bounds;hud.aim.aimPoint=CGPoint(x:size.width/2,y:size.height/2)}
   let viewport=hud.aim.bounds
+  hud.updateWeapon(id:22,name:"Pistol",magazine:17,reserve:83)
+  require(hud.aim.weapon==22 && hud.aim.redraws==1,"Weapon selection did not publish the sight profile")
   let dirty=[viewport,CGRect(x:4,y:3,width:8,height:12),CGRect(x:size.width/3,y:size.height/4,width:19,height:22)]
   var reference:CGRect?
   for area in dirty {
@@ -71,6 +81,20 @@ for size in sizes {
    if let reference{require(reference==hole,"Dirty rectangle changed scope aperture size")}else{reference=hole}
    hud.aim.scoped=false;UIBezierPath.fills=[];hud.aim.draw(area)
    require(!UIBezierPath.fills.contains{$0.rectangle != nil},"Ordinary aim blacked out the game window")
+   let dot=UIBezierPath.fills.last!.oval!
+   require(abs(dot.midX-viewport.width*0.53)<0.001 && abs(dot.midY-viewport.height*0.4)<0.001,
+           "Ordinary crosshair disagrees with the original off-centre shot ray")
+  }
+  for id in [0,16,18,22,25,31,33,34,35,36,37,38,39,41,42,43] {
+   hud.updateWeapon(id:id,name:"Selected",magazine:1,reserve:1)
+   hud.aim.scoped = id==34
+   UIBezierPath.fills=[];hud.aim.draw(viewport)
+   let dot=UIBezierPath.fills.last!.oval!
+   let offset=[22,25,31,33,38].contains(id)
+   require(hud.aim.weapon==id,"Sight retained the preceding weapon")
+   require(abs(dot.midX-viewport.width*(offset ? 0.53:0.5))<0.001 &&
+           abs(dot.midY-viewport.height*(offset ? 0.4:0.5))<0.001,
+           "Scoped/projectile/stream sight inherited an unrelated shot bias")
   }
   if !drawOnly {
    hud.window=nil;hud.layout()

@@ -28,6 +28,28 @@ import simd
                   camera:SIMD3(0,-3,1.6),forward:SIMD3(0,1,0),up:SIMD3(0,0,1),verticalFov:55,aspect:2,
                   muzzle:SIMD3(0,0,1.6),hipOrigin:SIMD3(0,0,1.6),scoped:scope,hip:hip,milliseconds:500)
         }
+        // Project the actual cold shot back into window coordinates. This
+        // checks the solver/HUD contract independently of either draw code
+        // or a duplicated direction-bias implementation.
+        for aspect in [0.462, 4.0/3, 16.0/9, 2.175] {
+            for fov in [25.0, 55.0, 80.0] {
+                for scoped in [false, true] {
+                    let shot=S.Input(weapon:scoped ? 34:22,range:35,pellets:1,accuracy:1,damage:8.25,
+                        feet:.zero,heading:0,crouched:false,camera:SIMD3(0,-3,1.6),
+                        forward:SIMD3(0,1,0),up:SIMD3(0,0,1),verticalFov:fov,aspect:aspect,
+                        muzzle:nil,hipOrigin:nil,scoped:scoped,hip:false,milliseconds:0)
+                    let ray=S(random:{0.5}).fire(shot,people:[],world:{_ in .clear})!.pellets[0].ray
+                    let tangent=tan(fov * .pi/360)
+                    let projected=SIMD2(0.5+ray.direction.x/(2*ray.direction.y*aspect*tangent),
+                                        0.5-ray.direction.z/(2*ray.direction.y*tangent))
+                    let sight=NativeAimProjection.screenPoint(scoped:scoped)
+                    near(projected.x,sight.x,"Actual ray horizontal HUD projection")
+                    near(projected.y,sight.y,"Actual ray vertical HUD projection")
+                    near(sight.x,scoped ? 0.5:0.53,"Original horizontal sight point")
+                    near(sight.y,scoped ? 0.5:0.4,"Original vertical sight point")
+                }
+            }
+        }
         let person=S.Person(id:"p7",feet:SIMD3(0,8,0),heading:0,crouched:false)
         let gun=S(random:{0.5})
         do {

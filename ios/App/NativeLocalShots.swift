@@ -2,11 +2,22 @@
 import Foundation
 import simd
 
+/// Normalized window coordinates shared by drawing and the camera ray.
+/// Ordinary third-person aim uses the PC offset; scoped sights stay centred.
+enum NativeAimProjection {
+    static let offsetWeapons = Set(22...34).union([38])
+    static let unscopedBias = SIMD2<Double>(0.06, 0.2)
+    static func screenPoint(scoped: Bool, weapon: Int = 22) -> SIMD2<Double> {
+        scoped || !offsetWeapons.contains(weapon) ? SIMD2(0.5, 0.5) :
+            SIMD2(0.5 + unscopedBias.x/2, 0.5 - unscopedBias.y/2)
+    }
+}
+
 /// Event-time bullet geometry. Results describe claims and presentation only;
 /// neither resolving a pellet nor grouping its target can change health/ammo.
 final class NativeLocalShots {
     typealias V = SIMD3<Double>
-    static let weapons=Set(22...34).union([38])
+    static let weapons=NativeAimProjection.offsetWeapons
     static func scopedRange(camera:V,feet:V)->Double? {
         guard finite(camera),finite(feet)else{return nil}
         let range=800+simd_distance(camera,feet)
@@ -325,7 +336,8 @@ final class NativeLocalShots {
         var origin=input.camera,direction=cameraDirection
         if !input.scoped && !input.hip {
             let tangent=tan(input.verticalFov * .pi/360)
-            guard let biased=Self.unit(direction+up*(0.2*tangent)+right*(input.aspect*0.06*tangent))else{return nil}
+            let bias=NativeAimProjection.unscopedBias
+            guard let biased=Self.unit(direction+up*(bias.y*tangent)+right*(input.aspect*bias.x*tangent))else{return nil}
             direction=biased
         }
         var range=input.weapon==34 && input.scoped ? Self.scopedRange(camera:origin,feet:input.feet) ?? 0:input.range+simd_distance(origin,input.feet)
