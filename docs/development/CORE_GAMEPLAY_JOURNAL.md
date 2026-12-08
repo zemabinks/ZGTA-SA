@@ -3149,3 +3149,28 @@ mips 162/100, vehicle samplers 2,133/1,296 and pedestrian samplers 6,158/7,155.
 Each family rejects an allowance below its logical payload. These are authored
 GPU fixtures; the hosted zero-estimate path still requires complete CI and this
 change does not establish original gameplay parity or handset acceptance.
+
+
+## 8 December 2026 — aircraft touch rudder and helicopter protocol inputs
+
+Added separate driver-only touch rudders through the existing canonical input
+axis and touch-control owner. Cancellation, life/context checks and controller
+hiding cover the complete button lifetime. Focused actual-handler/binding checks
+pass; real polling checks preserve keyboard/controller precedence and mixed
+roll/yaw input. A native iPhone Maverick flight exposed missing outgoing yaw
+flags despite physical rotation reaching the owned server.
+
+The independent protocol encoder now identifies the helicopter-driver context
+and sends the original shoulder flags separately from roll/pitch. Real wire
+serialization and literal polling regressions pass across touch, keyboard and
+Modern/Classic presets, including release and server-disabled input. The final
+optimized iPhone build 612 preserves the existing app identity and recorded
+resources/preferences. Both owned open.mp 0.3.7 and 0.3.DL sessions observe 256 on left hold,
+64 on right hold, neutral release and opposite vehicle yaw with full health.
+No Mac asset service or repeated original-world import is required.
+
+This is scoped implementation/physical acceptance, not original retail flight
+parity, physical-controller acceptance or complete aircraft interoperability.
+Plane control encoding remains separate. The actual helicopter exit reproduces
+an excessively steep foot view after descent and needs further camera work.
+Original resources, private captures, device metadata and server logs stay local.

@@ -1,3 +1,12 @@
+Build 612 adds driver-only aircraft touch rudders and corrects outgoing helicopter
+yaw input flags. The original Maverick completed normal touch boarding, takeoff,
+both yaw directions, landing and exit on iPhone 12 Pro with installed local
+resources. Both owned open.mp 0.3.7 and 0.3.DL sessions received left/right flags 256/64,
+neutral release and opposite physical yaw while retaining full vehicle health.
+Focused wire, actual polling and touch-handler regressions pass. Broader aircraft,
+physical-controller flight, retail comparison and the reproduced steep helicopter
+exit camera remain open. See [evidence and limits](development/CORE_GAMEPLAY_PARITY.md).
+
 Build 610 passes scoped iPhone saved-source recovery, targeted local conversion
 and offline cold reopening. The original 4.23 GB image selected through Files in 609
 survives the preserving update in the same generation. Captured metadata-only

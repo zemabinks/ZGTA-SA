@@ -4065,6 +4065,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         renderer?.weaponTriggerHeld = canFight && (firePressed || gamepadAttacking)
         var legacyInput=NativeSAMPInput.State()
         legacyInput.enabled=acceptsInput;legacyInput.driving=currentVehicle != nil
+        legacyInput.helicopter=context.controlsVehicle && helicopter
         legacyInput.sideways=sideways;legacyInput.forward=forward;legacyInput.steering=steering;legacyInput.pitch=lookVertical
         let pedal=helicopter ? lift:forward
         if let roadPedals {
