@@ -1,5 +1,38 @@
 ## Standalone acceptance and retail comparison
 
+### Vehicle exit camera: rendered state continuity
+
+Build608 retains the rendered eye, target, up vector and FOV across a completed
+vehicle exit. Previously only the view angles survived, so the first pedestrian
+frame rebuilt its eye around a different subject. Normal legacy seat release
+now seeds the camera after its foot reset; that reset previously discarded the
+handoff a second time. Forced world replacement retains immediate reset policy.
+Live movement and look remain responsive, and the transported eye is checked
+against world collision, near-plane volume and missing streamed coverage.
+
+The independently implemented transition uses the reconstructed SA initialization
+values (exterior 1350ms, bike 800ms, target 600ms). Its cosine offset envelope and
+moving-input transport still need direct classic-PC comparison. These timing
+inputs are source-level evidence, not an executed retail measurement.
+
+The actual camera gate passes 3,845 checks at 15–144Hz, including a former
+10.4678m cut witness, first-input responsiveness, elapsed phase and lifecycle
+cancellation. Existing entry, input, connection-owner and real Rapier exit gates
+pass. Optimized SDK608 and its preserving iPhone12Pro update retain 562 recorded
+resource/save entries and four preference domains with the same entitlements.
+Normal touch approach, boarding, exit and settled foot gameplay pass with the
+original Infernus on owned open.mp0.3.7, using installed resources and no asset
+server. Reviewed continuous private footage shows the gradual camera handoff.
+Exact saved state and server configuration are restored; owned services close.
+
+This acceptance covers that stationary driver scenario. Moving/emergency exits,
+physical passenger/controller cases, the steep helicopter exit pitch and exact
+retail response remain open. The legacy world does not expose player-health
+telemetry in this capture; no precise health result is inferred. Review movies
+use nominal30fps, with RTP timestamps retained separately; they do not measure
+engine frame rate or input latency. Classic-PC reference setup awaits the path
+and version of the owner's other working installation.
+
 ### Separate aim and scope sensitivity: scoped iPhone acceptance
 
 Build 606 adds persistent aim and scope multipliers in Options. Both default to

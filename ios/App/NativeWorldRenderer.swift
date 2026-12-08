@@ -7107,6 +7107,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let water=water || groundVehicle?.lostInWater == true
         let forced=ejection != nil || wrecked || water
         if forced { cancelOfflineVehicleCapture() }
+        let exitCameraBike=vehicleKind=="bike" || vehicleKind=="bicycle"
         let exactFeet=ownRiderPlayback?.state == .stood ? ownRiderFeet:nil
         let blendModel = !forced && exactFeet != nil ? footExitRiderModel():nil
         let wanted:SIMD3<Float>? = forced ? { () -> SIMD3<Float> in
@@ -7173,7 +7174,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if !forced,exactFeet != nil {primeFootExitAnimation()}
         if footAnimationFrame==nil {pedestrian.perform("car_getout_lhs", duration: 1.0)}
         footAirTime = 0;footAirFall = 0;footAirFell=false;footJumped = false;footJumpMinimum=0;footLaunchRemaining=nil;footAirVelocity = .zero
-        let resumed=gameCamera.resumeFoot(from:gameCameraFrame,fallbackHeading:heading,fallbackPitch:cameraPitch)
+        let resumed=gameCamera.resumeFoot(from:gameCameraFrame,fallbackHeading:heading,fallbackPitch:cameraPitch,transition:!forced && exactFeet != nil,bike:exitCameraBike)
         heading=resumed.x;cameraPitch=resumed.y
         cameraWasDriving=false
         if let forcedFeet {
@@ -7241,7 +7242,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if case .ready(let feet?) = resolveVehicleExit(wanted: standing?.position, requireClearance: true, animatedExit: standing != nil) {
             let pose = standing != nil ? ownRiderPrevious:nil
             let model = standing != nil ? footExitRiderModel():nil
-            releaseServerSeat(at: feet, facing: standing?.heading)
+            releaseServerSeat(at: feet, facing: standing?.heading, transition:standing != nil)
             if standing != nil {
                 beginFootExitBlend(allow:true,riderModel:model,pose:pose)
                 primeFootExitAnimation()
@@ -7251,12 +7252,16 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
     }
 
-    private func releaseServerSeat(at feet: SIMD3<Float>, facing: Float? = nil) {
+    private func releaseServerSeat(at feet: SIMD3<Float>, facing: Float? = nil, transition:Bool=false) {
+        let previousView=gameCameraFrame,exitCameraBike=vehicleKind=="bike" || vehicleKind=="bicycle"
         discardOwnedVehicle()
         actorHeading = facing ?? heading
-        let resumed=gameCamera.resumeFoot(from:gameCameraFrame,fallbackHeading:heading,fallbackPitch:cameraPitch)
-        heading=resumed.x;cameraPitch=resumed.y;cameraWasDriving=false
+        // Teleport clears obsolete foot anchors; seed the mode handoff AFTER
+        // that reset, otherwise the server seat release destroys it again.
         teleport(x:feet.x,y:feet.y,z:feet.z)
+        let resumed=gameCamera.resumeFoot(from:previousView,fallbackHeading:heading,fallbackPitch:cameraPitch,
+            transition:transition,bike:exitCameraBike)
+        heading=resumed.x;cameraPitch=resumed.y;cameraWasDriving=false
     }
 
     private func clearMultiplayerPresentation() {

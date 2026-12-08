@@ -1,3 +1,26 @@
+## 608 — vehicle-to-foot camera continuity
+
+Completed exits now carry the actual rendered camera into the foot mode,
+including source/target/up/FOV instead of only angles. The legacy server-seat
+path captures the view before ownership disposal and seeds it after teleport
+clears old foot anchors. Live input and foot translation continue during the
+transition, with renewed centre-ray, volume and streaming-boundary checks.
+SA reconstructed initialization supplies the timing values; the independent
+interpolation envelope remains a retail-comparison requirement.
+
+Actual camera/input/entry/connection and real Rapier exit regressions pass.
+SDK608 and the preserving iPhone update pass. Normal touch Infernus approach,
+boarding, exit and a settled on-foot view pass on the owned0.3.7 server with
+installed original resources. Continuous private footage and sampled admission
+state support this scoped result. Test saves, preferences and ISO filename are
+restored and owned services close. No exact player-health, engine-FPS or complete
+retail-parity result is claimed. Other vehicle/seat/forced cases remain open.
+
+The PR68/69 full suite exposed an older aim-owner carrier missing the new zoom
+admission and UI cancellation dependencies. It now extracts the real predicates
+and cancellation methods and tests actual blocked-owner transitions; its focused
+4,865 checks pass. Both repaired published heads still require full CI.
+
 ## 606 — independent aim and scope preferences
 
 Options now persists separate aiming and scope multipliers with unchanged 1×

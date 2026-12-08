@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import Foundation
+import simd
+var checks=0
+func require(_ value:Bool,_ reason:String){checks+=1;precondition(value,reason)}
+func near(_ a:SIMD3<Float>,_ b:SIMD3<Float>,_ tolerance:Float=0.0001)->Bool{simd_distance(a,b)<tolerance}
+func camera()->NativeGameCamera {
+    let c=NativeGameCamera(persistViews:false);c.setInstalledWorldProfile(true);return c
+}
+let feet=SIMD3<Float>(1710,-2495,12.57)
+let foot=NativeGameCamera.Foot(position:feet,planarSpeed:0)
+var cuts:[Float]=[]
+for kind in ["car","bike","boat","plane","heli"] {for hz in [15,30,60,120,144] {
+    let c=camera(),raw=camera()
+    let vehicle=NativeGameCamera.Vehicle(kind:kind,position:feet+SIMD3(2,0,1.1),forward:SIMD3(0,1,0),right:SIMD3(1,0,0),up:SIMD3(0,0,1),
+        bounds:.init(maxX:1,minY:-2.2,maxZ:1.6))
+    let seed=c.followVehicle(vehicle,delta:0)!
+    let direction=c.resumeFoot(from:seed,fallbackHeading:0,fallbackPitch:0,transition:true,bike:kind=="bike")
+    raw.resetFoot(heading:direction.x,pitch:direction.y)
+    let old=raw.followFoot(foot,delta:0)!
+    cuts.append(simd_distance(seed.source,old.source))
+    let first=c.followFoot(foot,delta:0)!
+    require(near(first.source,seed.source) && near(first.target,seed.target),"First foot frame discarded rendered vehicle view: \(kind)")
+    require(abs(first.verticalFov-seed.verticalFov)<0.0001,"Exit FOV cut")
+    let paused=c.followFoot(foot,delta:0)!
+    require(near(paused.source,first.source),"Zero elapsed time advanced exit")
+    let duration:Float=kind=="bike" ? 0.8:1.35
+    var previous=first,largest:Float=0
+    for _ in 0..<hz*2 {
+        let frame=c.followFoot(foot,delta:1/Float(hz))!
+        largest=max(largest,simd_distance(frame.source,previous.source));previous=frame
+        require([frame.source.x,frame.source.y,frame.source.z,frame.heading,frame.pitch,frame.verticalFov].allSatisfy(\.isFinite),"Invalid transition")
+    }
+    let settled=c.followFoot(foot,delta:0)!,ordinary=raw.followFoot(foot,delta:2)!
+    require(near(settled.source,ordinary.source) && near(settled.target,ordinary.target),"Exit retained an expired offset after \(duration)s")
+    require(largest<max(0.5,cuts.last!*0.35),"Exit still moved the whole camera in one frame")
+}}
+require(cuts.max()!>2,"Negative witness did not reproduce old positional cut")
+let vehicle=NativeGameCamera.Vehicle(position:feet+SIMD3(2,0,1.1),forward:SIMD3(0,1,0),right:SIMD3(1,0,0),bounds:.init(maxX:1,minY:-2.2,maxZ:1.6))
+func seed(_ c:NativeGameCamera)->NativeGameCamera.Frame {
+    let frame=c.followVehicle(vehicle,delta:0)!
+    _=c.resumeFoot(from:frame,fallbackHeading:0,fallbackPitch:0,transition:true)
+    return frame
+}
+// Sample the same elapsed instant across display rates. A phase advanced
+// after rendering would silently lag by one whole display tick.
+var cadence:[NativeGameCamera.Frame]=[]
+for hz in [15,30,60,120,144] {
+    let c=camera();_=seed(c);_=c.followFoot(foot,delta:0)
+    var frame=c.followFoot(foot,delta:0)!
+    for _ in 0..<(hz*2/3) {frame=c.followFoot(foot,delta:1/Float(hz))!}
+    cadence.append(frame)
+}
+for frame in cadence {
+    require(near(frame.source,cadence[0].source,0.001),"Exit eye phase depends on display rate")
+    require(near(frame.target,cadence[0].target,0.001),"Exit target phase depends on display rate")
+    require(abs(frame.verticalFov-cadence[0].verticalFov)<0.0001,"Exit FOV phase depends on display rate")
+}
+// Manual input on the FIRST foot draw remains live, rather than becoming part
+// of an initial difference which the transition then cancels.
+for source in ["touch","analog","mouse"] {
+    let c=camera(),neutral=camera();let start=seed(c);_=seed(neutral)
+    if source=="touch" {c.lookTouch(x:30,y:9)}
+    else if source=="analog" {c.lookAnalog(x:0.5,y:0.15,delta:1/30)}
+    else {c.lookPixels(x:50,y:15)}
+    let frame=c.followFoot(foot,delta:0)!,still=neutral.followFoot(foot,delta:0)!
+    require(simd_distance(frame.source,still.source)>0.01,"First \(source) input swallowed by exit seed")
+    require(abs(NativeGameCamera.shortestAngle(frame.heading-start.heading))>0.001,"First \(source) look did not change display direction")
+}
+// Actual movement continues during the handoff; the transition only transports
+// the view difference, not a recorded pose which can pin the player or camera.
+do {
+    let a=camera(),b=camera();_=seed(a);_=seed(b)
+    _=a.followFoot(foot,delta:0);_=b.followFoot(foot,delta:0)
+    let offset=SIMD3<Float>(0.25,0.12,0)
+    let moved=a.followFoot(.init(position:feet+offset,planarSpeed:2),delta:0)!,still=b.followFoot(foot,delta:0)!
+    require(near(moved.source-still.source,offset,0.0005),"Foot translation froze during exit")
+}
+// Every new lifecycle drops the old vehicle seed. A valid wall/streaming query
+// may shorten the intended eye immediately; continuity cannot bypass collision.
+for boundary in ["reset","vehicle","scope","lookBehind"] {
+    let c=camera(),reference=camera();_=seed(c)
+    if boundary=="reset" {
+        c.resetFoot(heading:1,pitch:-0.2);reference.resetFoot(heading:1,pitch:-0.2)
+        require(near(c.followFoot(foot,delta:0)!.source,reference.followFoot(foot,delta:0)!.source),"Teleport reused exit history")
+    } else if boundary=="vehicle" {
+        c.beginVehicle();reference.beginVehicle()
+        require(near(c.followVehicle(vehicle,delta:0)!.source,reference.followVehicle(vehicle,delta:0)!.source),"Re-entry reused exit history")
+    } else if boundary=="scope" {
+        let frame=c.followFoot(.init(position:feet,weapon:34,aiming:true,sight:"scope",planarSpeed:0),delta:0)!
+        require(frame.hidesPlayer,"Exit transition delayed scope authority")
+    } else {
+        let frame=c.followFoot(foot,delta:0,look:"behind")!
+        require(frame.source.x.isFinite,"Reverse look lost camera authority")
+    }
+}
+do {
+    let c=camera();_=seed(c)
+    c.volumeTrace={_,_,_,_ in 0.2}
+    let actual=c.followFoot(foot,delta:0)!
+    require(simd_distance(actual.source,feet+SIMD3(0,0,1.6))<0.201,"Mode handoff bypassed volume collision")
+    c.volumeTrace=nil;c.trace={_,_,_ in 0.4}
+    let wall=c.followFoot(foot,delta:0)!
+    require(simd_distance(wall.source,feet+SIMD3(0,0,1.6))<0.151,"Mode handoff bypassed centre-ray world collision")
+    c.trace=nil;c.unavailableDistance={_,_,_ in 0.1}
+    let unavailable=c.followFoot(foot,delta:0)!
+    require(simd_distance(unavailable.source,feet+SIMD3(0,0,1.6))<0.101,"Mode handoff crossed streamed coverage")
+}
+print("PASS native camera exit: \(checks) checks; actual camera with authored geometry, 15–144Hz; largest former cut \(cuts.max()!)m; rendered/device/retail acceptance separate")

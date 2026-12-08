@@ -45,7 +45,7 @@ final class Body {
 }
 final class Flight {var worn=true;func wear(_ value:Bool){worn=value}}
 struct Vehicle {let id:String}
-final class Camera {var shakeCancels=0;func cancelShake(){shakeCancels+=1};func resumeFoot(from:Int?,fallbackHeading:Float,fallbackPitch:Float)->SIMD2<Float>{SIMD2(fallbackHeading,fallbackPitch)}}
+final class Camera {var resumes:[(Int?,Bool,Bool)]=[];var shakeCancels=0;func cancelShake(){shakeCancels+=1};func resumeFoot(from:Int?,fallbackHeading:Float,fallbackPitch:Float,transition:Bool=false,bike:Bool=false)->SIMD2<Float>{resumes.append((from,transition,bike));return SIMD2(fallbackHeading,fallbackPitch)}}
 final class Effects {var clears=0;func clear(){clears+=1}}
 final class RemoteGunOwner {var clears=0;func clear()->[Int]{clears+=1;return []}}
 final class DamageOwner {var resets=0;func reset(){resets+=1}}
@@ -356,6 +356,8 @@ for passenger in [false,true] {
   check(rider.exitQueries==1 && !rider.driving && !oldExit,"Server release replayed a seat transition")
   check(rider.remoteVehicles.count==2 && rider.groundVehicle!.otherIDs.contains("old-car"),"Server release deleted a streamed vehicle")
   let carriesPose=completed && hasClearance
+  check(rider.gameCamera.resumes.count==1 && rider.gameCamera.resumes[0].0==1,"Server release lost its last rendered camera before reset")
+  check(rider.gameCamera.resumes[0].1==carriesPose,"Forced or unfinished release acquired an animated camera transition")
   check(rider.footExitModelReads==(carriesPose ? 1:0),"Recovery release captured an unfinished rider model")
   check(rider.footExitPrimeCount==(carriesPose ? 1:0),"Server completion primed an unfinished or repeated handoff")
   check(rider.footExitBlendSources.count==(carriesPose ? 1:0),"Server release lost or repeated its completed pose")
