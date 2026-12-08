@@ -161,6 +161,39 @@ func run() throws {
         try near(e.update(delta:startLength,input:sprintRequest).sprintShare,0,
                  "Replacement movement task inherited completed sprint preparation")
     }
+    var fullSprint=moving;fullSprint.ratio=2;fullSprint.sprint=true
+    var runRequest=fullSprint;runRequest.sprint=false
+    for schedule in schedules {
+        let e=engine(); _ = e.update(delta:0.5,input:fullSprint)
+        var elapsed=0.0,index=0
+        while elapsed < 0.65-1e-10 {
+            let dt=min(schedule[index%schedule.count],0.65-elapsed)
+            let frame=e.update(delta:dt,input:runRequest)
+            elapsed += dt;index += 1
+            try near(frame.sprintShare,1-elapsed,"Original forward-held sprint release did not fade at1/s")
+            try near(frame.blends.first{$0.clip=="ped/run_player"}?.weight ?? 0,elapsed,
+                     "Original run contribution did not replace the retiring sprint proportionally")
+        }
+        try near(e.update(delta:0.1,input:fullSprint).sprintShare,0.55,
+                 "Resuming sprint lost the live association or changed its2/s entry rate")
+    }
+    for replacement in 0..<6 {
+        let e=engine(); _ = e.update(delta:0.5,input:fullSprint)
+        var next=runRequest
+        switch replacement {
+        case 0:next.originalMovementRequested=false;next.ratio=0
+        case 1:next.originalMovementRequested=nil
+        case 2:next.gun = .init(pitch:0,yaw:0)
+        case 3:next.air="jump"
+        case 4:next.poise=true
+        default:next.crouch=true
+        }
+        try near(e.update(delta:0.2,input:next).sprintShare,0,
+                 "Ordinary original sprint-to-run timing leaked into a different task")
+    }
+    let browserRelease=engine(original:false); _ = browserRelease.update(delta:0.5,input:fullSprint)
+    try near(browserRelease.update(delta:0.1,input:runRequest).sprintShare,0.5,
+             "Original sprint-to-run timing changed the hosted browser")
     let short = engine(); _ = short.update(delta:0.01,input:idle)
     _ = short.update(delta:0.1,input:moving)
     let released = short.update(delta:0.05,input:idle)

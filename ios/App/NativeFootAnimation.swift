@@ -624,8 +624,14 @@ final class NativeFootAnimation {
                 sprintReady = wasRunning
             }
         } else { originalRunPreparation = originalGroundOwner ? max(0,ratio - 1) : 0 }
+        // Releasing sprint while ordinary forward movement continues removes
+        // the original sprint association at1/s and restores run proportionally.
+        // Whole-body tasks and the separately owned skid retain their policy.
+        let originalSprintToRun = originalGroundOwner && originalWalkStartStyle &&
+            input.originalMovementRequested == true && action == nil && input.gun == nil &&
+            !input.guarding && !input.block && !input.poise && input.land == nil
         sprint = fade(sprint, input.sprint && sprintReady && input.strafe == nil,
-                      style.originalPlayerTiming ? 2 : 5, 5)
+                      style.originalPlayerTiming ? 2 : 5, originalSprintToRun ? 1 : 5)
         strafe = input.strafe == nil ? fade(strafe, false, 0, 8) : strafe + (1 - strafe) * min(1, 8 * dt)
         let direction = input.crouch || death != nil ? nil : input.strafe
         let magnitude = direction.map { abs($0.x) + abs($0.y) } ?? 0
