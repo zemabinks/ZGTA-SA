@@ -55,6 +55,21 @@ import simd
         check(output.0.prefix(8).allSatisfy{$0==0.5} && output.0.suffix(8).allSatisfy{$0==0},"Shot attack was delayed or sample repeated")
         check(short.activeVoiceCount==0,"Finished shot retained an active mixer voice")
         short.stopAll(immediate:true)
+        for pan in [-1.0,-0.6,0,0.6,1] {
+            let local=mixer();check(local.register(wave(frames:128),name:"local",loopStart:-1),"Local shot PCM")
+            let shot=NativeVehicleAudioDynamics.Layer(name:"body",sound:"local",rate:1,gain:0.7)
+            for id in ["local:1","local:2"] {
+                check(local.play(shot,id:id,pan:pan,immediateGain:true,equalPowerPan:true),"Overlapping finite local shots")
+            }
+            let rendered=render(local,64),angle=(pan+1)*Double.pi/4
+            let expectedLeft=Float(0.7*cos(angle)),expectedRight=Float(0.7*sin(angle))
+            check(rendered.0.allSatisfy{abs($0-expectedLeft)<1e-6} && rendered.1.allSatisfy{abs($0-expectedRight)<1e-6},"Local mono panning or independent immediate attacks changed")
+            local.outputGain=0.25
+            let quiet=render(local,80)
+            check(quiet.0.prefix(64).allSatisfy{abs($0-expectedLeft*0.25)<1e-6} && quiet.1.prefix(64).allSatisfy{abs($0-expectedRight*0.25)<1e-6},"Local preference gain applied more than once")
+            check(quiet.0.suffix(16).allSatisfy{$0==0} && quiet.1.suffix(16).allSatisfy{$0==0} && local.activeVoiceCount==0,"Local one-shots looped or retained finished voices")
+            local.stopAll(immediate:true)
+        }
         let held=mixer();check(held.register(wave(frames:8),name:"finite-held",loopStart:-1),"Finite held PCM")
         let heldPlan=NativeVehicleAudioDynamics.Plan(layers:[.init(name:"body",sound:"finite-held",rate:1,gain:1)])
         held.apply(heldPlan,prefix:"remote-gun",spatialPosition:SIMD3(0,0,-14),

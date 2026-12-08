@@ -1,3 +1,36 @@
+## Gunshot audio stalls: scoped iPhone620 acceptance
+
+Allocating multiple AVAudioPlayers for each shot blocked the gameplay thread.
+Passive physical measurements isolate about204ms per shot in audio setup, with
+hit resolution below1ms. Local gunshot layers now reuse the existing native PCM
+graph and finite cached samples. Original layer IDs, rates, gains and stereo
+placement are retained; immediate attacks and a bounded24-voice local lifetime
+avoid a new fade-in or looping tail. Existing engine/spatial defaults remain
+unchanged. Actual PCM attack, overlap, panning, retirement and live-volume gates
+pass, as does the optimized device SDK.
+
+With original installed resources and default sound enabled on iPhone12Pro,
+audio setup averages0.05ms for69 driver shots, with0.468ms maximum. The same
+1.8-second left/right holds spend23/24 rounds, versus9 before the fix. Continued
+fire empties the clip, reloads from reserve and resumes. Release spends no extra
+rounds. Normal exit, eight on-foot shots through the actual touch Fire button,
+GPU rendering and exact prior save/preferences restoration pass. The update
+preserves569 recorded resource/save files and four preference domains.
+
+These are synchronous setup costs, not audible/input latency measurements or
+matched classic-PC cadence/mix acceptance. Broader gameplay remains incomplete.
+An original rendered driver/held SMG is also observed on owned0.3.7 from an actual
+native protocol peer, with both directions and release/disconnect ownership.
+That sender is programmatic, not a rendered PC client. A fresh physical0.3.DL
+session also joins and renders both original driver aiming directions; neutral
+keys clear the held SMG while preserving the live driver. Exact phone state and
+server configuration are restored. The final DL disconnect capture was premature
+and is excluded from removal acceptance. QA relay slot exhaustion and bounded
+idle-expiry recovery are both reproduced; its relation to the earlier unlogged
+phone timeout remains a hypothesis. Full source CI is required on the next head;
+the old head exposed missing timing dependencies in two literal test carriers,
+which are corrected with their actual production helper and unchanged assertions.
+
 ## Original car-driver shooting: checkpoint618
 
 The existing offline driver path was using passenger DRIVEBYS clips and their

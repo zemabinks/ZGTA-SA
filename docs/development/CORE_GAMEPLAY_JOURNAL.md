@@ -3257,3 +3257,29 @@ menu and New Game, then ordinary input reaches CJ on foot with the original HUD
 at the alley bicycle. This is an executable classic-PC comparison reference,
 not a pristine executable certification or measured gameplay parity. Temporary
 intro-media names and bytes are restored after normal game closure.
+
+## 8 December 2026 — remove per-shot audio setup stalls620
+
+Actual phone stage timing isolates AVAudioPlayer setup at about204ms per shot.
+Finite cached local gunshot voices now use the existing PCM graph, retaining
+the source layers/rates/gains/pans with immediate attacks, finite retirement and
+bounded ownership. Actual mixer and volume regressions and the optimized SDK
+pass. The preserving same-signing update retains569 recorded files/four domains.
+On the original Infernus, audio setup averages0.05ms across69 shots; matching
+1.8-second inputs spend23/24 rounds rather than9. Empty-clip reload/resumption,
+release, normal exit and eight on-foot touch shots pass. Exact prior state is
+restored. No gameplay clock guard or on-foot weapon cadence is relaxed. Audible
+retail mix, matched PC timing and full gameplay/crossplay remain open.
+
+The0.3.7 physical observer renders original driver poses and held SMG from an
+actual native protocol peer, then clears them on release/disconnect. Physical
+DL timed out, despite a separate hostDL peer joining. A bounded actual-server
+query test reproduces the QA relay retaining eight closed-client slots and
+silently dropping the ninth; the original failed run lacks admission logs, so
+that cause is not asserted retrospectively. Idle-client retirement restores new-query admission without raising the cap.
+The fresh physicalDL session joins and renders both original driver aim directions;
+neutral keys clear the held SMG on the still-live driver. Phone state and server
+configuration are restored. Its premature final disconnect sample is excluded.
+The old source CI found timing-helper omissions in two literal harnesses; actual
+helper extraction fixes both, with unchanged targeting/ownership assertions.
+Focused regressions pass; final-head complete CI is still required.

@@ -25,6 +25,7 @@ final class NativeVehicleLoopAudio {
         var pan: Double
         var azimuth: Double?
         var spatialGroup: String?
+        var panMatrix: SIMD4<Double>?
         var panSweep:(curve:NativeAudioPanSweep,began:UInt64)?
         var tau = 0.03
         var stopFrames: Int?
@@ -98,7 +99,8 @@ final class NativeVehicleLoopAudio {
     }
     @discardableResult func play(_ layer: NativeVehicleAudioDynamics.Layer, id: String,
                                  forceLoop: Bool = false, pan: Double = 0, spatialAzimuth: Double? = nil,
-                                 spatialGroup: String? = nil,immediateGain:Bool=false,panSweep:NativeAudioPanSweep?=nil) -> Bool {
+                                 spatialGroup: String? = nil,immediateGain:Bool=false,panSweep:NativeAudioPanSweep?=nil,
+                                 equalPowerPan:Bool=false) -> Bool {
         guard layer.rate.isFinite, layer.rate > 0, layer.gain.isFinite, layer.gain >= 0 else { return false }
         if let panSweep {guard panSweep.values.count>=2,panSweep.values.allSatisfy({$0.isFinite}),panSweep.seconds.isFinite,panSweep.seconds>0 else{return false}}
         lock.lock(); defer { lock.unlock() }
@@ -118,6 +120,9 @@ final class NativeVehicleLoopAudio {
             voices[key]?.spatialGroup = spatialGroup
             voices[key]?.panSweep=panSweep.map{($0,renderedFrames)}
             current[id] = key
+        }
+        if let key = current[id], let voice = voices[key] {
+            voice.panMatrix = equalPowerPan ? NativeAudioPanSweep.matrix(pan:voice.pan,mono:sample.mono) : nil
         }
         return true
     }
@@ -253,6 +258,9 @@ final class NativeVehicleLoopAudio {
                     let matrix = sample.mono ? moving.frames[i].mono:moving.frames[i].stereo
                     let original = l; l = l*matrix.x+r*matrix.y; r = original*matrix.z+r*matrix.w
                 } else if let spatial { let original = l; l = l*spatial.x+r*spatial.y; r = original*spatial.z+r*spatial.w }
+                else if let matrix=voice.panMatrix {
+                    let original=l;l=l*matrix.x+r*matrix.y;r=original*matrix.z+r*matrix.w
+                }
                 else if let sweep=voice.panSweep {
                     let age=Double(renderedFrames+UInt64(i)-sweep.began)/outputRate
                     let matrix=NativeAudioPanSweep.matrix(pan:sweep.curve.value(at:age),mono:sample.mono)

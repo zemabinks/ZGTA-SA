@@ -1,3 +1,12 @@
+Build620 removes measured iPhone gunshot audio stalls: setup falls from about
+204ms to0.05ms per driver shot, and matching1.8-second holds now fire23/24 rounds
+rather than9. Original-resource driver poses, empty-clip reload, release,
+on-foot touch fire, normal exit and exact test restoration pass. The SDK and
+actual PCM/volume regressions pass; source CI is required on the final head.
+Owned0.3.7 and0.3.DL received-driver aiming/release rendering pass scoped against
+the owned server; test relay slot exhaustion/expiry are reproduced. No1:1 retail
+or full crossplay claim is made. See [evidence and limits](development/CORE_GAMEPLAY_PARITY.md).
+
 Build618 passes scoped physical driver-animation acceptance: the original
 Infernus uses its low-car PED driver clips, aim-only spends no ammo and release
 stops firing. The preserving update and exact test restoration pass. Live firing

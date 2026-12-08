@@ -74,6 +74,7 @@ final class FixtureNetwork {
     }
 }
 final class ShotEmissionHarness {
+    let recordIsolatedGameplay = true
     enum InstalledWorld { case offline }
     var installedWorld: InstalledWorld?
     var renderer:FixtureRenderer?=FixtureRenderer()

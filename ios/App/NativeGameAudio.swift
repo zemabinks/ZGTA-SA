@@ -90,6 +90,8 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
     private var loops=Set<String>()
     private var oneShots: [ObjectIdentifier: AVAudioPlayer] = [:]
     private var oneShotLevels:[ObjectIdentifier:NativeAudioEnvelope]=[:]
+    private var localShotSerial: UInt64 = 0
+    private var localShotVoices: [String] = []
     private var spatialShotSerial:UInt64=0
     private var spatialShotGroups:[String]=[]
     private var spatialShotLayers:[String:Set<String>]=[:]
@@ -329,7 +331,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         weather.stop();rateAudio.stop();vehicleLoops.stopAll(immediate:true)
         remoteEngines.removeAll()
         vehicleAlarmController.reset();soundingVehicleAlarms.removeAll()
-        spatialShotGroups=[];spatialShotLayers=[:]
+        spatialShotGroups=[];spatialShotLayers=[:];localShotVoices.removeAll()
         swimMixer = NativeContactAudio.SwimMixer()
         _ = contactAudio?.quiet();flightPackIdle.removeAll()
         loops.removeAll()
@@ -352,7 +354,7 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         weather.stop();rateAudio.stop();vehicleLoops.stopAll(immediate:true)
         remoteEngines.removeAll()
         vehicleAlarmController.reset();soundingVehicleAlarms.removeAll()
-        spatialShotGroups=[];spatialShotLayers=[:]
+        spatialShotGroups=[];spatialShotLayers=[:];localShotVoices.removeAll()
         swimMixer = NativeContactAudio.SwimMixer()
         _ = contactAudio?.quiet();flightPackIdle.removeAll()
         loops.removeAll()
@@ -597,14 +599,35 @@ final class NativeGameAudio: NSObject, AVAudioPlayerDelegate {
         guard let row = weapons[String(id)], row.count >= 8 else { return }
         let pitch = row[5].floatValue
         let level = pow(10, row[6].floatValue / 20)
-        once("143_\(row[0].intValue)", rate: pitch, gain: 0.45 * level)
-        once("143_\(row[1].intValue)", rate: pitch, gain: 0.8 * level)
+        localWeaponOnce("143_\(row[0].intValue)", rate: pitch, gain: 0.45 * level)
+        localWeaponOnce("143_\(row[1].intValue)", rate: pitch, gain: 0.8 * level)
         let spread = pitch * Float.random(in: 0.98...1.02)
-        once("143_\(row[2].intValue)", rate: spread, gain: 0.75 * level, pan: -0.6)
-        once("143_\(row[3].intValue)", rate: spread, gain: 0.75 * level, pan: 0.6)
+        localWeaponOnce("143_\(row[2].intValue)", rate: spread, gain: 0.75 * level, pan: -0.6)
+        localWeaponOnce("143_\(row[3].intValue)", rate: spread, gain: 0.75 * level, pan: 0.6)
         if row[4].intValue >= 0 {
-            once("143_\(row[4].intValue)", rate: row[7].floatValue * (Bool.random() ? 1 : 1.18921),
+            localWeaponOnce("143_\(row[4].intValue)", rate: row[7].floatValue * (Bool.random() ? 1 : 1.18921),
                  gain: 0.3 * level)
+        }
+    }
+
+    /// Reuse the running PCM graph. Creating several AVAudioPlayers for every
+    /// bullet stalled the iPhone's gameplay thread for about200ms per shot.
+    /// Finite sample registrations stay separate from engine/weapon loops.
+    private func localWeaponOnce(_ name:String,rate:Float,gain:Float,pan:Float=0) {
+        guard !suspended,volume>0,settingsGain>0,rate.isFinite,rate>0,gain.isFinite,gain>0 else{return}
+        let requested=ProcessInfo.processInfo.systemUptime
+        fetch(name){[weak self]bytes in
+            guard let self,!self.suspended,self.volume>0,self.settingsGain>0,
+                  ProcessInfo.processInfo.systemUptime-requested<0.5,let bytes,
+                  let sample=self.registerShotSample(bytes,name:name)else{return}
+            self.localShotSerial &+= 1
+            let id="local-shot:\(self.localShotSerial)"
+            let layer=NativeVehicleAudioDynamics.Layer(name:id,sound:sample,rate:Double(rate),gain:Double(gain*self.volume))
+            guard self.vehicleLoops.play(layer,id:id,pan:Double(pan),immediateGain:true,equalPowerPan:true)else{return}
+            self.localShotVoices.append(id)
+            if self.localShotVoices.count>24 {self.vehicleLoops.stop(self.localShotVoices.removeFirst(),fade:0)}
+            self.vehicleLoops.start()
+            self.lastEvent=name
         }
     }
 

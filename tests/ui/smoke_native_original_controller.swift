@@ -92,6 +92,7 @@ final class NativeWorldRenderer {
 }
 final class Status {var text=""}
 final class Game:HarnessBase {
+ let recordIsolatedGameplay = true
  enum InstalledWorld {case offline,multiplayer}
  enum DriveBySide {case left}
  let installedWorld:InstalledWorld?
