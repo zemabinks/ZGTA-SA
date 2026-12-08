@@ -102,6 +102,40 @@ func run() throws {
         try require(a.hook == b.hook && a.gain == b.gain && a.costHeld == b.costHeld && a.costTapped == b.costTapped,
                     "Foot policy changed another activity's sprint profile")
     }
+    let original = selectedProfile(original: true)
+    let hosted = selectedProfile(original: false)
+    for schedule in schedules {
+        let counter = NativeSprintController()
+        _ = counter.control(original,ticks:0.5,tapped:true,held:true,staminaLeft:150,take:{ _ in true })
+        var elapsed = 0.0, index = 0
+        while elapsed < 0.4 - 1e-10 {
+            let dt = min(schedule[index % schedule.count],0.4-elapsed)
+            elapsed += dt;index += 1
+            let pace = counter.control(original,ticks:50*dt,tapped:false,held:false,staminaLeft:150,take:{ _ in true })
+            let expected = max(0,4-10*elapsed)
+            try near(counter.counter,expected,"Original short sprint tap retained the browser reservation")
+            if expected > 1e-8 { try near(pace,1,"Original released tap ended before its counter") }
+        }
+        // A stored floating-point counter can retain a sub-ulp remainder at
+        // the mathematical endpoint; it must expire on the next positive tick.
+        try near(counter.control(original,ticks:0.001,tapped:false,held:false,staminaLeft:150,take:{ _ in true }),0,
+                 "Original released tap did not expire after its counter")
+    }
+    let browser = NativeSprintController()
+    _ = browser.control(hosted,ticks:0.5,tapped:true,held:true,staminaLeft:150,take:{ _ in true })
+    _ = browser.control(hosted,ticks:1,tapped:false,held:false,staminaLeft:150,take:{ _ in true })
+    try near(browser.counter,4,"Original change removed the browser tap reservation")
+    let transfer = NativeSprintController()
+    _ = transfer.control(hosted,ticks:0.5,tapped:true,held:true,staminaLeft:150,take:{ _ in true })
+    _ = transfer.control(original,ticks:1,tapped:false,held:false,staminaLeft:150,take:{ _ in true })
+    try near(transfer.counter,3.8,"Original owner inherited an obsolete browser tap reservation")
+    let held = NativeSprintController()
+    _ = held.control(original,ticks:1,tapped:true,held:true,staminaLeft:150,take:{ _ in true })
+    _ = held.control(original,ticks:50,tapped:false,held:true,staminaLeft:150,take:{ _ in true })
+    for index in 1...5 {
+        _ = held.control(original,ticks:1,tapped:false,held:false,staminaLeft:150,take:{ _ in true })
+        try near(held.counter,max(0,1-Double(index)*0.2),"Original held-sprint release lost its genuine counter continuation")
+    }
 }
 do {
     try run()

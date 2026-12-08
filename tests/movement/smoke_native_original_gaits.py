@@ -17,6 +17,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--negative-foot-source', type=Path)
     parser.add_argument('--negative-renderer-source', type=Path)
+    parser.add_argument('--negative-sprint-source', type=Path)
     args = parser.parse_args()
     os.setpriority(os.PRIO_PROCESS, 0, max(15, os.getpriority(os.PRIO_PROCESS, 0)))
     out = ROOT / 'local-only/research/original-gaits-649' / str(time.time_ns())
@@ -25,13 +26,13 @@ def main():
              'NativeFlightAnimation','NativeSprintController','NativeFootAnimation','NativeWorldRenderer']
     paths = [ROOT / 'ios/App' / (name + '.swift') for name in names]
     paths += [Path(__file__), Path(__file__).with_suffix('.swift')]
-    paths += [p for p in (args.negative_foot_source, args.negative_renderer_source) if p]
+    paths += [p for p in (args.negative_foot_source, args.negative_renderer_source, args.negative_sprint_source) if p]
     saved = {str(p.resolve()): p.read_bytes() for p in paths}
     actor = paths[0].read_text()
     source = actor[:actor.index('struct NativeSkinVertex')].replace('import Metal', '')
     source += '\nfinal class NativeSkeletalActor {\n' + actor[actor.index('    struct OriginalAim {'):actor.index('    struct Pose {')] + '}\n'
     for path in paths[1:5]:
-        source += '\n' + path.read_text()
+        source += '\n' + (args.negative_sprint_source if path == paths[4] and args.negative_sprint_source else path).read_text()
     foot = paths[5].read_text()
     if args.negative_foot_source:
         old = args.negative_foot_source.read_text()
@@ -45,6 +46,7 @@ def main():
     generated = out / 'main.swift'; generated.write_text(source)
     report = {'status': 'RUNNING', 'scope': 'Actual CLP decoder, animation and sprint control; authored tracks and literal production profile selection. No GPU, socket or original-game acceptance.',
               'negativeFootInterfaceOnly': bool(args.negative_foot_source), 'negativeRenderer': bool(args.negative_renderer_source),
+              'negativeSprint': bool(args.negative_sprint_source),
               'hashes': {p: hashlib.sha256(data).hexdigest() for p, data in saved.items()}}
     with (out / 'compile.log').open('x') as log:
         result = subprocess.run(['xcrun','swiftc','-j','1','-whole-module-optimization','-num-threads','1','-Onone',

@@ -1,3 +1,15 @@
+## Sprint release and tap input: scoped 667–679 findings
+
+Build 668 physically verifies the gradual sprint-to-run handoff alongside the
+original PC client on owned open.mp. The original process retains -1/+1 blend
+rates; both players render, all test state restores and source CI passes.
+Original short taps also decay without the browser's two-tick reservation.
+The independently written source correction passes 1,177 actual-owner gait/input
+checks, and the previous controller fails the new runtime witness. Hardware
+acceptance of this newer input change is pending. Stamina/stat curves, matched
+input timing and full pose parity remain open. See the
+[journal](CORE_GAMEPLAY_JOURNAL.md).
+
 ## Original start, coast and sprint preparation: scoped 658–665 observations
 
 Original-player ordinary movement now owns WALK_START at full weight before

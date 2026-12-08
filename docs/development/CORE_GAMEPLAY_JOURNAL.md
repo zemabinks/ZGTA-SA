@@ -1,3 +1,25 @@
+## 8 December 2026 — Original sprint handoff acceptance and short-tap correction
+
+The corrected build 668 completes normal sprint, continued-forward run and
+neutral release on the physical iPhone alongside actual original PC SA-MP
+0.3.7 R5 on owned open.mp. A 45-second read-only original-process observation
+records 2,109 stable samples; all 52 selected PC frames are reviewed and include
+the rendered named native peer. Native footage shows a gradual handoff with
+zero RTP sequence gaps. All phone, reference and server test state restores.
+PR82/83 merge only after both whole CI jobs pass on their exact final heads.
+The original PC reference now uses a verified smaller framed window.
+
+A bounded static examination of the qualified original sprint routine shows
+that short taps do not reserve two subsequent ticks from decay. Only the original
+ground profile now drops that browser reservation, including one inherited on
+profile transfer. Genuine counter continuation after held sprint remains.
+Actual production profile/counter/gait checks pass 1,177 assertions across fixed
+and jittered schedules; the previous controller compiles and fails at runtime
+on the first short-tap witness. The newer correction still needs device
+acceptance. Static analysis is not runtime proof; stamina/stat curves, precise
+input latency, matched frame rates and complete gameplay/pose parity remain open.
+Original binaries, resources and recordings remain local.
+
 ## 658–665 — original start, coast and run preparation
 
 The original-PC reference shows full-weight WALK_START before walk/run clocks,
