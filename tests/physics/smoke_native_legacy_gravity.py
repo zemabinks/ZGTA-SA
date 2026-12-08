@@ -40,7 +40,7 @@ def main():
     if args.historical_motor:paths.append(args.historical_motor.resolve())
     captured={p:p.read_bytes() for p in paths}
     renderer=captured[ROOT/'ios/App/NativeWorldRenderer.swift'].decode()
-    harness=captured[Path(__file__).with_suffix('.swift')].decode().replace('// ACTUAL_RECEIVE_LEGACY_GAMEPLAY',extract(renderer,'    func receiveLegacyGameplay('))
+    harness=captured[Path(__file__).with_suffix('.swift')].decode().replace('// ACTUAL_RECEIVE_LEGACY_GAMEPLAY',extract(renderer,'    func receiveLegacyGameplay(')).replace('// ACTUAL_PLAYER_ANIMATIONS_POLICY',extract(renderer,'    private func setLegacyPlayerPedAnimations(').replace('private ',''))
     harness=harness.replace('// ACTUAL_FALLBACK_BRANCH',extract(renderer,'else if !driving && (verticalSpeed != 0 || (legacyGravity ?? 0)<0)'))
     results=[]
     for label,motor in [('current',None)]+([('historical',args.historical_motor.resolve())] if args.historical_motor else []):

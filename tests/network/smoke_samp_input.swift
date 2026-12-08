@@ -80,6 +80,17 @@ jet.trainSpeed = -2.5
 let train = try NativeSAMPProtocol.car(jet)
 check(Array(train.suffix(4)) == [0,0,32,192], "Train speed retains its own union encoding")
 check(NativeSAMPProtocol.flightKit(model: 537, gearRaised: true, thrust: 5000, previous: nil) == nil, "Train treated as an aircraft")
+// The second unaligned InitGame bit is distinct from its adjacent options.
+for enabled in [false,true] {for neighbors in [false,true] {
+ var w=NativeSAMPProtocol.Writer()
+ w.bit(neighbors);w.bit(enabled);w.bit(neighbors);w.bit(neighbors);w.float(200);w.bit(neighbors);w.float(70)
+ w.bit(neighbors);w.bit(neighbors);w.bit(neighbors);w.integer(3,size:4);w.integer(42,size:2);w.bit(neighbors);w.integer(1,size:4)
+ w.integer(12,size:1);w.integer(10,size:1);w.float(0.008)
+ var r=try NativeSAMPProtocol.Reader(w.data,bits:w.bits)
+ let value=try NativeSAMPProtocol.introduction(&r)
+ check(value.usePlayerPedAnimations==enabled && value.manualVehicleEngineAndLights==neighbors,"InitGame player gait bit or manual-engine bit was shifted")
+ check(value.id==42 && value.classes==3 && value.hour==12 && value.weather==10 && value.gravity==0.008,"Player gait parsing shifted subsequent InitGame fields")
+}}
 var fullReader=try NativeSAMPProtocol.Reader(intro.data,bits:intro.bits)
 let full=try NativeSAMPProtocol.introduction(&fullReader)
 check(full.id==42 && full.classes==3 && full.footMilliseconds==45 && full.carMilliseconds==75 && full.weaponMilliseconds==60,"Unaligned server-negotiated sync intervals")

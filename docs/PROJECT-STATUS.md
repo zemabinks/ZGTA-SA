@@ -1,3 +1,14 @@
+Build617 respects the server’s player-animation policy for local and network
+players while preserving original ambient pedestrian gaits. On iPhone12Pro,
+original skin99 retains its skating clips with the policy off on owned0.3.7,
+and uses the original player walk with it on on owned0.3.DL. The server receives
+the walk modifier; release stops movement. Exact test state is restored, and
+focused protocol, lifecycle, animation-cache and physics regressions pass.
+Broader skin/remote-render, weapon-pose and classic-PC timing acceptance remain
+open. PR73 passed both complete CI jobs on its final head and merged; PR74 and
+this checkpoint still require complete same-head CI. See
+[evidence and limits](development/CORE_GAMEPLAY_PARITY.md).
+
 Build616 passes scoped iPhone plane-rudder input on owned0.3.7 and0.3.DL.
 Actual server callbacks receive both directions and neutral release while bank
 and pitch stay separate. Normal touch entry/exit and the preserving update pass;

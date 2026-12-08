@@ -749,6 +749,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var weatherTo = 10
     private var weatherChanged: Double = 0
     private var legacyWeatherOverride: Int?
+    private var legacyPlayerPedAnimations: Bool?
     private var manualWeatherSelection = 10
     private var returningToRegionalWeather = false
     private var automaticWeather = UserDefaults.standard.bool(forKey: "world.weather.auto") {
@@ -5642,11 +5643,22 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         return avatar.source.locomotion.animationStyle(turningRate: installedSection?.pedestrianTurningRate(model: base))
     }
 
+    private func playerFootStyle(for model:String,library:NativeSkeletalAnimationLibrary)->NativeFootAnimationStyle? {
+        footStyle(for:model,library:library)?.usingPlayerAnimations(legacyPlayerPedAnimations == true)
+    }
+
+    private func setLegacyPlayerPedAnimations(_ enabled:Bool?) {
+        guard legacyPlayerPedAnimations != enabled else{return}
+        legacyPlayerPedAnimations=enabled
+        footAnimator=nil;footAnimationModel="";footAnimationFrame=nil
+        remoteFootAnimations.removeAll()
+    }
+
     private func prepareFootAnimation() {
         guard let library = skeletalLibrary else { return }
         let model = pedModels[String(localSkin)] ?? "bmori"
         guard footAnimator == nil || footAnimationModel != model,
-              let style = footStyle(for: model, library: library) else { return }
+              let style = playerFootStyle(for: model, library: library) else { return }
         if let animator = footAnimator {
             animator.setModelStyle(style); footAnimationModel = model
             return
@@ -9156,7 +9168,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         do {
             guard try legacyGameCamera.apply(event,at:now,seed:seed) else{return}
             switch event.command {
-            case .reset:legacyGravity=nil;pendingLegacyVehicleMotion=nil;_ = groundVehicle?.world.setLegacyGravity(nil);legacyWeatherOverride=nil
+            case .reset:legacyGravity=nil;pendingLegacyVehicleMotion=nil;_ = groundVehicle?.world.setLegacyGravity(nil);legacyWeatherOverride=nil;setLegacyPlayerPedAnimations(nil)
+            case .playerPedAnimations(let enabled):setLegacyPlayerPedAnimations(enabled)
             case .gravity(let value):
                 if groundVehicle?.world.setLegacyGravity(value) != false{legacyGravity=value}
                 else{onStatus?("SERVER GRAVITY COULD NOT BE APPLIED")}
@@ -11062,7 +11075,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 var canopySamples:[NativeFlightAnimation.Canopy?] = []
                 var handWeapon=player.weapon
                 let skill = installedPlayerFirearm(player.weapon, levels: player.weaponSkills)?.skill
-                if let actor=skeletalActors[name],let library=skeletalLibrary,let style=footStyle(for:name,library:library) {
+                if let actor=skeletalActors[name],let library=skeletalLibrary,let style=playerFootStyle(for:name,library:library) {
                     let animator:NativeRemoteFootAnimation
                     if let cached=remoteFootAnimations[player.id],cached.0==name {animator=cached.1}
                     else {

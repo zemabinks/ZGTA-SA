@@ -656,6 +656,8 @@ final class NativeSAMPClient {
             // Initial gravity precedes outward class/state notifications.
             // Any outward callback may retire the connection reentrantly.
             gravity=intro.gravity;publishGameplay(.gravity(intro.gravity))
+            guard gameplayGeneration==epoch else{return}
+            publishGameplay(.playerPedAnimations(intro.usePlayerPedAnimations))
             guard gameplayGeneration==epoch else{return};onLocalIdentity?(intro.id)
             guard gameplayGeneration==epoch else{return};onLocalWeaponSkills?(localWeaponSkills)
             guard gameplayGeneration==epoch else{return};onLocalFightingStyle?(localFightingStyle)
