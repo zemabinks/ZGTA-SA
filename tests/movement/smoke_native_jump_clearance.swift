@@ -66,7 +66,53 @@
    precondition(task.climb != nil,"A valid ledge lost precedence to overhead launch clearance")
    rows.append(["hz":hz,"kind":"accepted-climb-precedence","accepted":true])
   }
-  let report:[String:Any]=["status":differences>0 ? "ACTUAL_NATIVE_PRELAUNCH_DIFFERENCES":"PASS","cases":rows,"differences":differences,"scope":"Actual byte-preserved native Renderer jump and foot/climb methods, actual CLP decoder/animation and real native Rapier controller. Roofs are authored. Pinned community source establishes the prelaunch requirement; this does not execute the original PC binary or resolve its unreversed CPed collision virtuals."]
+  var custodyChecks=0
+  var originalStartJumpChecks=0
+  if !legacy {
+   for hz in [30,60,120] {
+    let moving=try ClimbRuntimeHarness(root:root,top:0.1,depth:2)
+    moving.usesClassicPlayerMovement=true;moving.footLaunchRemaining=nil
+    moving.equippedWeapon=0;moving.footWeaponDefinitions=[:];moving.footAnimator!.arm(nil)
+    moving.footAnimator!.setModelStyle(NativeFootAnimationStyle().usingOriginalPlayerTiming(true))
+    moving.character!.reset(feet:SIMD3(50,0,0),active:true,grounded:true)
+    for _ in 0..<hz {_ = moving.frame(1/Double(hz))}
+    precondition(moving.character!.state.grounded,"Original start fixture must first settle on its actual floor")
+    _ = moving.frame(1/Double(hz))
+    for _ in 0..<max(1,hz/20) {_ = moving.frame(1/Double(hz),forward:1)}
+    let startDuration=moving.skeletalLibrary!.duration(of:"ped/walk_start") ?? -1
+    let shownBlends=moving.footAnimationFrame!.blends.map{($0.clip,$0.weight)}
+    precondition(moving.footAnimationFrame!.blends.contains{$0.clip=="ped/walk_start" && $0.weight>0.5},
+                 "Actual original-mode fixture must enter WALK_START before jumping: hz=\(hz), grounded=\(moving.character!.state.grounded), original=\(moving.footAnimator!.style.originalPlayerTiming), walk=\(moving.footAnimator!.style.walk), hasStart=\(startDuration), blends=\(shownBlends)")
+    moving.jump();precondition(moving.footLaunchRemaining != nil,"Original jump was rejected during WALK_START")
+    var launches=0,peak=Float.zero
+    for _ in 0..<hz {
+     moving.observedRequestedJump=0
+     let state=moving.frame(1/Double(hz),forward:1)
+     if moving.observedRequestedJump>0 {launches += 1}
+     peak=max(peak,state.feet.z)
+     if !state.grounded {precondition(!moving.footAnimationFrame!.blends.contains{$0.clip=="ped/walk_start" && $0.weight>0},
+                                     "Original start pose leaked into the actual airborne owner")}
+    }
+    precondition(launches==1 && peak>0.3,"Original start-to-jump must launch once and physically rise")
+    originalStartJumpChecks += 1
+   }
+   let task=try ClimbRuntimeHarness(root:root,top:0.1,depth:2)
+   task.usesClassicPlayerMovement=true;task.footLaunchRemaining=nil
+   task.character!.reset(feet:SIMD3(50,0,0),active:true,grounded:true)
+   task.offlineArrestIsActive=true
+   precondition(task.footAnimator!.knock(),"Actual CLP knockdown must start")
+   for _ in 0..<240 {_ = task.frame(1.0/60)}
+   precondition(task.footAnimator!.awaitingKnockRecovery && task.footAnimator!.knockedDown,
+                "Extracted foot owner ignored active custody and started recovery")
+   custodyChecks += 1
+   task.offlineArrestIsActive=false
+   _ = task.frame(1.0/60)
+   precondition(!task.footAnimator!.awaitingKnockRecovery && task.footAnimationFrame!.blends.contains{
+       ["ped/getup","ped/getup_front"].contains($0.clip) && $0.weight>0
+   },"Releasing custody did not restore actual standing recovery")
+   custodyChecks += 1
+  }
+  let report:[String:Any]=["status":differences>0 ? "ACTUAL_NATIVE_PRELAUNCH_DIFFERENCES":"PASS","cases":rows,"differences":differences,"custodyRecoveryChecks":custodyChecks,"originalStartJumpChecks":originalStartJumpChecks,"scope":"Actual byte-preserved native Renderer jump and foot/climb methods, actual CLP decoder/animation and real native Rapier controller. Roofs are authored. Current custody checks supply the upstream restraint result explicitly; police simulation is outside this motor gate. Pinned community source establishes the prelaunch requirement; this does not execute the original PC binary or resolve its unreversed CPed collision virtuals."]
   try JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]).write(to:reportURL)
   print("Native prelaunch witness:",rows.count,"actual cases;",differences,"differences")
   precondition(legacy ? differences==12: differences==0,"Unexpected launch admission result")

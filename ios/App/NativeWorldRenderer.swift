@@ -5708,6 +5708,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         control.walking = walkHeld
         control.guardStance=meleeFrame.guarding
         control.originalFightingMovement=usesClassicPlayerMovement
+        control.originalPlayerMovement = usesClassicPlayerMovement
         control.aiming = effectiveAim;control.crouching = crouching;control.gunUp = animator.gunUp
         control.armAim = definition?.arm ?? false;control.hipFire = effectiveAim && !aiming
         control.movingAim = definition?.flags?["moveAim"] ?? true
