@@ -1,3 +1,35 @@
+## 639–640 — reciprocal roles and connection refusal reporting
+
+Unchanged iPhone build 635 and the actual PC 0.3.7 R5 client normally board,
+drive, stop and exit on owned open.mp. In the same session, the former PC
+passenger becomes driver and the former native driver normally boards seat 1.
+The phone follows the PC-driven car for 211.569 m, stops and exits on the
+passenger side; both server states return to foot. Original characters and the
+shared vehicle render on both clients. Reviewed native stream capture has zero
+RTP sequence gaps; 2,082 read-only PC observations and 35 timestamped selected
+window frames support the scoped result. Phone state, PC overlays/registry and
+server configuration are restored. No ISO import or Mac asset server is used.
+This verifies stopped reciprocal roles, not continuous moving-owner handoff or
+matched handling. PC throttle and brake use separate Wine invocations; playback
+is synthetic 30 fps and the RTP clock rate is unverified. Neither gives engine
+FPS or input latency. Sparse PC frames do not establish full animation parity.
+
+The preceding automated run failed before gameplay. The two-slot upstream saw
+both routes as loopback, triggering its same-address connection guard when the
+native client joined 18 seconds after the PC. The successful run spaces the
+normal connections beyond 30 seconds; protections and client addresses remain
+unchanged. This condition is documented in the
+[open.mp RakNet source](https://github.com/openmultiplayer/RakNet/blob/b4d5d68169f235ea9ac69181ad5b57f7140dcfbb/Source/RakPeer.cpp).
+
+That investigation exposed a separate production transport gap: an explicit
+offline ban was ignored and surfaced as a generic dial timeout. The native
+transport now preserves one-byte and router-padded offline refusal reasons,
+retains reply/cookie bounds, and recognizes reliable full/failed refusals before
+admission. Actual UDP regression fixtures reproduce the prior failures; the
+complete Go transport/bridge race suite passes after correction, including the
+ban reaching the native poll event and rejecting subsequent gameplay output.
+Apple archive/SDK and physical acceptance for this transport change are pending.
+
 ## 636–637 — native driver and rendered PC passenger
 
 Using unchanged physical build 635 and the installed original resources, the

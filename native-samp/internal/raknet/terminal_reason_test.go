@@ -126,12 +126,22 @@ func TestHandshakeFailureReachesReadAndWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	full, err := EncodeDatagram(nil, []Frame{{Reliability: Reliable, Payload: []byte{packetNoFreeConnections}, PayloadBits: 8}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed, err := EncodeDatagram(nil, []Frame{{Reliability: Reliable, Payload: []byte{packetConnectionAttemptFailed}, PayloadBits: 8}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name     string
 		response []byte
 		want     error
 	}{
 		{"password rejected", rejection, ErrInvalidPassword},
+		{"full before admission", full, ErrServerFull},
+		{"attempt rejected", failed, ErrAttemptFailed},
 		{"incomplete response", []byte{0xff}, ErrHandshake},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

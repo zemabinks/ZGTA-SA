@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"errors"
+	"net"
 	"sync"
 	"testing"
 	"time"
@@ -201,6 +202,42 @@ func TestBridgeTimeoutAndRemoteClose(t *testing.T) {
 				t.Fatal("terminal send accepted")
 			}
 		})
+	}
+}
+
+func TestBridgeCarriesActualOfflineBan(t *testing.T) {
+	server, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	server.SetDeadline(time.Now().Add(3 * time.Second))
+	replied := make(chan error, 1)
+	go func() {
+		var request [128]byte
+		_, peer, err := server.ReadFromUDP(request[:])
+		if err == nil {
+			// The original server's router-padded offline ban packet.
+			_, err = server.WriteToUDP([]byte{36, 0}, peer)
+		}
+		replied <- err
+	}()
+	m := newBridgeManager(func(ctx context.Context, address, password string) (transportConn, error) {
+		return raknet.Dial(ctx, address, password)
+	})
+	id := m.open(server.LocalAddr().String(), "", 2000)
+	defer m.close(id)
+	if reason := string(waitEvent(t, m, id, 3)); reason != raknet.ErrBanned.Error() {
+		t.Fatalf("Native poll replaced the actual offline ban: %q", reason)
+	}
+	if err := <-replied; err != nil {
+		t.Fatal(err)
+	}
+	if m.send(id, []byte{1}, 6, 0) != errHandle {
+		t.Fatal("Rejected connection accepted gameplay output")
+	}
+	if kind, _, _ := m.poll(id, maxEventBytes); kind != 0 {
+		t.Fatalf("Terminal connection produced an extra event: %d", kind)
 	}
 }
 func TestBridgeQueueBounds(t *testing.T) {
