@@ -64,6 +64,8 @@ final class NativeOptionsViewController: NativeDEPanelViewController {
                selected: { $0.touchControlsAlwaysVisible ? 1:0 }, change: { [weak self] index in self?.settings.update { $0.touchControlsAlwaysVisible = index == 1 } })
         slider("CONTROLLER STICK DEADZONE", key: \.controllerDeadzone, range: 0...0.4, step: 0.01, format: Self.percent)
         slider("CAMERA SENSITIVITY", key: \.cameraSensitivity, range: 0.25...3, step: 0.05) { String(format: "%.2f×", $0) }
+        slider("AIM SENSITIVITY", key: \.aimSensitivity, range: 0.25...3, step: 0.05) { String(format: "%.2f×", $0) }
+        slider("SCOPE SENSITIVITY", key: \.scopedSensitivity, range: 0.25...3, step: 0.05) { String(format: "%.2f×", $0) }
         toggle("INVERT CAMERA Y", key: \.invertY)
         choice("ON-FOOT CAMERA", titles: ["NEAR", "MIDDLE", "FAR"],
                selected: { $0.footView - 1 }, change: { [weak self] index in self?.settings.update { $0.footView = index + 1 } })

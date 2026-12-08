@@ -32,7 +32,7 @@ def extract(source, marker):
 
 render_methods='\n'.join(extract(renderer,marker) for marker in [
     'func applySettings(', 'func updateSettingsViewport()', 'func lookCamera(', 'func cycleCameraView()',
-    'var footCameraView:', 'var vehicleCameraView:', 'func gameplayRadarSpan('])
+    'var footCameraView:', 'var vehicleCameraView:', 'func gameplayRadarSpan(', 'private var vehicleFollowCameraActive:'])
 vc_methods='\n'.join(extract(vc,marker) for marker in ['private func applyAppSettings()', 'private func cycleCameraPreference()'])
 onfoot_start=renderer.index('            gameCamera.lookAnalog(x: turn,')
 onfoot_end=renderer.index('\n            heading =',onfoot_start)
@@ -47,7 +47,7 @@ assert 'panel.onMap' in extract(vc,'@objc private func openPause()')
 assert 'panel.onOptions' in extract(vc,'@objc private func openPause()')
 assert 'NativeOptionsViewController(settings: appSettings)' in extract(vc,'@objc private func openOptions()')
 assert '.overFullScreen' in extract(vc,'@objc private func openOptions()')
-for field in ['renderScale','cameraSensitivity','radarSpan','masterVolume','effectsVolume','radioVolume',
+for field in ['renderScale','cameraSensitivity','aimSensitivity','scopedSensitivity','radarSpan','masterVolume','effectsVolume','radioVolume',
               'invertY','radarVisible','radarCircular','radarWorldMarkers','regionalWeather','reduceMenuMotion']:
     assert 'key: \\.'+field in options, 'missing real option key path: '+field
 for field in ['frameRate','footView','vehicleView']:
@@ -66,6 +66,8 @@ final class TestView {var window:TestWindow?=TestWindow();var bounds=CGRect(x:0,
 final class TestCamera {
     var footZoom=2,vehicleView=2;var heading:Float=0,pitch:Float=0
     var lastLook:(Float,Bool,Bool)?
+    var sensitivity=(aim:Float(1),scoped:Float(1))
+    func setLookSensitivity(aim:Float,scoped:Float){sensitivity=(aim,scoped)}
     func setFootZoom(_ value:Int){footZoom=value}
     func setVehicleView(_ value:Int){vehicleView=value}
     func cycleFootZoom(){footZoom=footZoom%3+1}
@@ -78,6 +80,8 @@ final class RendererSettingsHarness {
     struct TestGround {var active=true; var speedMagnitude:Float=30}
     var groundVehicle:TestGround?=TestGround()
     var legacySpectating=false,controllingRCVehicle=false,isPassenger=false
+    struct Rider {var cabinEntered:Bool}
+    var ownRiderPlayback:Rider?,seatPlacedByServer=false,boardingInProgress=false
     var activeVehicleModel="411",vehicleKind="car",fallbackRadarSpeed:Float=45
     var vehicleWirePosition=SIMD3<Float>(0,0,120),passengerVelocity=SIMD3<Float>(-9,12,0)
     var heading:Float=0,cameraPitch:Float=0
@@ -121,6 +125,7 @@ func verifyNativeSettingsOwnerIntegration() {
     vc.view.window=TestWindow(screen:TestScreen(scale:3,maximumFramesPerSecond:120))
     store.update {
         $0.frameRate=120;$0.renderScale=0.5;$0.cameraSensitivity=2.25;$0.invertY=true
+        $0.aimSensitivity=0.5;$0.scopedSensitivity=1.5
         $0.footView=3;$0.vehicleView=6;$0.regionalWeather=true
         $0.radarVisible=false;$0.radarCircular=false;$0.radarSpan=900;$0.radarWorldMarkers=false
         $0.masterVolume=0
@@ -130,6 +135,7 @@ func verifyNativeSettingsOwnerIntegration() {
     settingsCheck(vc.displayLink!.preferredFrameRateRange.maximum==120 && renderer.view.preferredFramesPerSecond==120,"live coordinated120 cap")
     settingsCheck(vc.displayLink!.preferredFrameRateRange.minimum==30 && vc.displayLink!.preferredFrameRateRange.preferred==120,"adaptive range has requested preference")
     settingsCheck(renderer.gameCamera.footZoom==3 && renderer.gameCamera.vehicleView==6,"both view setters applied")
+    settingsCheck(renderer.gameCamera.sensitivity.aim==0.5 && renderer.gameCamera.sensitivity.scoped==1.5,"live settings reach actual camera preference setter")
     settingsCheck(renderer.weatherAuto,"weather model applied")
     settingsCheck(vc.gameHUD.radar.isHidden && vc.mapButton.isHidden,"hidden radar has no invisible map hitbox")
     settingsCheck(!vc.gameHUD.radar.circular && !vc.gameHUD.radar.showWorldMarkers && vc.gameHUD.radar.span==900,"radar options applied")
@@ -154,6 +160,7 @@ func verifyNativeSettingsOwnerIntegration() {
     store.reset()
     settingsCheck(renderer.view.drawableSize==CGSize(width:2532,height:1170),"reset changes live drawable")
     settingsCheck(renderer.gameCamera.footZoom==2 && renderer.gameCamera.vehicleView==2 && !renderer.weatherAuto,"reset camera/weather")
+    settingsCheck(renderer.gameCamera.sensitivity.aim==1 && renderer.gameCamera.sensitivity.scoped==1,"reset aiming gains on running camera")
     settingsCheck(!vc.gameHUD.radar.isHidden && !vc.mapButton.isHidden && vc.gameHUD.radar.circular && vc.gameHUD.radar.span==360,"reset live radar")
     renderer.driving=true
     settingsClose(Double(renderer.gameplayRadarSpan(onFoot:360)),530,"physical driver speed")
@@ -189,7 +196,7 @@ with tempfile.TemporaryDirectory(prefix='zgtasa-settings-') as tmp_name:
     for path in ['ios/App/NativeAppSettings.swift','ios/App/NativeGameCamera.swift','ios/App/NativeRadarTileGrid.swift','ios/App/ServerAddress.swift','tests/ui/smoke_native_settings.swift']:
         target=tmp/Path(path).name;target.write_bytes(inputs[path]);sources.append(str(target))
     generated=tmp/'SettingsOwnerIntegration.swift';generated.write_text(harness);sources.append(str(generated))
-    command=['xcrun','swiftc','-O','-module-cache-path',str(OUT/'module-cache'),*sources,'-o',str(tmp/'verify')]
+    command=['xcrun','swiftc','-whole-module-optimization','-j','1','-num-threads','1','-Onone','-module-cache-path',str(OUT/'module-cache'),*sources,'-o',str(tmp/'verify')]
     subprocess.run(command,check=True)
     result=subprocess.run([str(tmp/'verify')],capture_output=True,text=True,check=True)
     print(result.stdout.strip())

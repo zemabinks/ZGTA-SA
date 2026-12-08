@@ -4912,6 +4912,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         appPreferences = snapshot.validated()
         gameCamera.setFootZoom(appPreferences.footView)
         gameCamera.setVehicleView(appPreferences.vehicleView)
+        gameCamera.setLookSensitivity(aim: Float(appPreferences.aimSensitivity), scoped: Float(appPreferences.scopedSensitivity))
         if weatherAuto != appPreferences.regionalWeather { weatherAuto = appPreferences.regionalWeather }
         view.preferredFramesPerSecond = appPreferences.effectiveFrameRate(maximum: maximumFPS)
         updateSettingsViewport()
@@ -4931,7 +4932,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     func lookMouse(deltaX: Float, deltaY: Float) {
         guard acceptsMouseLook, deltaX.isFinite, deltaY.isFinite else { return }
-        let gain = Float(appPreferences.cameraSensitivity) * (vehicleFollowCameraActive ? 1 : gameCamera.footTurning)
+        let gain = Float(appPreferences.cameraSensitivity) * (vehicleFollowCameraActive ? 1 : gameCamera.footTurning * gameCamera.footLookSensitivity)
         // GCMouse is +Y up. The camera's relative pixel owner is +Y down.
         gameCamera.lookPixels(x: deltaX * gain, y: deltaY * gain * (appPreferences.invertY ? 1 : -1), driving: vehicleFollowCameraActive)
         if !driving { heading = gameCamera.heading;cameraPitch = gameCamera.pitch }

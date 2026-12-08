@@ -1,3 +1,22 @@
+## 606 — independent aim and scope preferences
+
+Options now persists separate aiming and scope multipliers with unchanged 1×
+defaults. Actual camera context selects the input gain across touch, controller
+and mouse; vehicle look and simulation remain unchanged. Settings/live owners,
+15–144 Hz camera input, mouse/SDK, scope and camera-role regressions pass. The
+settings fixture includes its real boarding-camera dependency and has an explicit
+CI step. SDK606 and the preserving iPhone update pass. Matched normal aiming-pad
+gestures at scope 0.55× produce 0.55023 of default yaw and pitch without moving
+the player; reopening retains the value. The ordinary-aim slider independently
+saves 0.75×. Exact test state and server configuration are restored. Physical pad,
+ordinary-gun handset response and retail fidelity remain open.
+
+PRs 65–67 passed both complete jobs on their published heads and merged with
+history preserved. PR68's first 605 run found an exact-priority assumption in
+the new scope runner. The repair preserves inherited lower process priority,
+records actual values and retains all 363 assertions; the full inherited-priority-19 run
+passes locally. Complete CI on the repaired published head remains required.
+
 ## 605 — usable scope HUD and iPhone zoom acceptance
 
 Actual build604 phone testing found the scope mask covering HUD elements and

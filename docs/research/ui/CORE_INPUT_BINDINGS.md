@@ -125,9 +125,17 @@ and zoom controls. An earlier intermittent radar capture omission remains
 unqualified. These HID inputs are not a physical-controller trial; hardware
 zoom acceptance remains pending while the owner's controller is unavailable.
 
+Build 606 adds Options multipliers for ordinary aim and scope look. They apply to
+the camera's actual aim context across native touch/controller/mouse paths,
+preserve the existing FOV response and default to 1×. Actual iPhone scope-pad
+gestures at 0.55× produce 0.55023 of default yaw/pitch with unchanged feet; app
+reopening retains the setting. The separate aim slider saves 0.75× without
+changing scope or global sensitivity. Host camera/mouse and persistence coverage
+remain distinct from physical-controller and ordinary-gun handset acceptance.
+
 Remaining: broader physical-controller acceptance across supported hardware,
 controller-specific/remapped symbols, full optional-button fallback coverage,
-individual custom bindings, separate aim/scoped tuning, haptics and wider menu
+individual custom bindings, separate horizontal/vertical tuning, haptics and wider menu
 and multiplayer gameplay acceptance. Modern gamepads generally lack DualShock 2
 pressure-sensitive face buttons; Classic uses digital face pedals. No complete
 controller, custom-remapping or retail-fidelity claim is made.

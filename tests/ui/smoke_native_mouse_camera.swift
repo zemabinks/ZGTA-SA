@@ -180,6 +180,26 @@ c.updateMouseLook(enabled:false);c.currentVehicle=nil;r.driving=false;r.isPassen
 r.gameCamera.onVehicleObservation=nil
 print("PASS driver/passenger mouse routing, axis/invert/sensitivity, ownership, single consumption and 30/60/120 Hz displacement")
 
+// Exercise the extracted real mouse owner with the camera's active aim context.
+for scoped in [false,true] {
+    var displacement:[SIMD2<Float>]=[]
+    for gain:Float in [1,0.5] {
+        r.gameCamera.resetFoot(heading:0,pitch:0)
+        r.gameCamera.setLookSensitivity(aim:scoped ? 2:gain,scoped:scoped ? gain:2)
+        let weapon=scoped ? 34:22
+        let aimed=NativeGameCamera.Foot(position:.zero,weapon:weapon,aiming:true,sight:r.gameCamera.sightForWeapon(weapon))
+        for _ in 0..<90 {_=r.gameCamera.followFoot(aimed,delta:1/60)}
+        r.gameCamera.setDirection(heading:0,pitch:0)
+        r.lookMouse(deltaX:8,deltaY:4)
+        displacement.append(SIMD2(r.gameCamera.heading,r.gameCamera.pitch))
+    }
+    check(abs(displacement[1].x-displacement[0].x*0.5)<0.00001 &&
+          abs(displacement[1].y-displacement[0].y*0.5)<0.00001,"Actual mouse handler ignored context-specific aim sensitivity")
+}
+r.gameCamera.setLookSensitivity(aim:1,scoped:1)
+r.gameCamera.resetFoot(heading:0,pitch:0)
+print("PASS real mouse aim/scope preferences retain independent contextual gains")
+
 var stick = NativeVirtualStickState()
 #if RELATIVE_FOOT_LOOK
 for height: CGFloat in [320, 390, 430] {
