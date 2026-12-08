@@ -49,6 +49,28 @@ private func rejects(_ message:String,_ body:()throws->Void)throws {
         let relocated=NativeOriginalSourceStore(root:moved,availableBytes:{_ in 256*1024*1024})
         let relocatedSource=try relocated.active()!
         try check(relocatedSource.url.path.hasPrefix(moved.path) && relocatedSource.sourceID==original.sourceID,"Absolute old container path survived migration")
+        // A sealed source can acquire new ctime during publication. It is not
+        // admitted on metadata alone: recovery hashes the entire owned file.
+        try fm.setAttributes([.posixPermissions:0o600],ofItemAtPath:relocatedSource.url.path)
+        try fm.setAttributes([.posixPermissions:0o400],ofItemAtPath:relocatedSource.url.path)
+        let metadataRecovered=try relocated.active()!
+        try check(metadataRecovered.url==relocatedSource.url && metadataRecovered.fileStamp != relocatedSource.fileStamp,"Changed sealed metadata was not digest-verified and refreshed")
+        try check(fm.fileExists(atPath:metadataRecovered.url.deletingLastPathComponent().appendingPathComponent("metadata-recovery.json").path),"Metadata recovery has no before/after evidence")
+        try relocated.activate(relocatedSource)
+        // A data-container copy may preserve bytes but replace the inode. The
+        // same generation must recover by hash, without selecting another ISO.
+        let replacement=metadataRecovered.url.deletingLastPathComponent().appendingPathComponent("relocated-payload.iso")
+        try fm.copyItem(at:metadataRecovered.url,to:replacement)
+        guard Darwin.rename(replacement.path,metadataRecovered.url.path)==0 else{throw Gate.failed("Cannot simulate data-container payload relocation")}
+        let inodeRecovered=try relocated.active()!
+        try check(inodeRecovered.fileStamp.inode != metadataRecovered.fileStamp.inode && inodeRecovered.sourceID==original.sourceID,"Copied-container source did not recover its verified identity")
+        let selectedAgain=parent.appendingPathComponent("external-original-unavailable.iso")
+        let originalMode=try NativeISOSourceFileStamp.read(at:selectedAgain).file.mode&0o777
+        try fm.setAttributes([.posixPermissions:0o600],ofItemAtPath:selectedAgain.path)
+        try fm.setAttributes([.posixPermissions:originalMode],ofItemAtPath:selectedAgain.path)
+        var verifiedSelection=0
+        let selectionRecovered=try relocated.retain(selectedAgain,progress:{if $0.resuming{verifiedSelection+=1}})
+        try check(selectionRecovered.reused && selectionRecovered.url==inodeRecovered.url && verifiedSelection>0,"Selected-image metadata changes forced another source copy instead of verified reuse")
         let second=parent.appendingPathComponent("second.iso"),secondBytes=Data(repeating:71,count:2*1_048_576+99)
         try secondBytes.write(to:second)
         var cancel=false
@@ -105,6 +127,19 @@ private func rejects(_ message:String,_ body:()throws->Void)throws {
         let noSpace=NativeOriginalSourceStore(root:moved,availableBytes:{_ in 0})
         try rejects("Insufficient space accepted") {_=try noSpace.retain(third)}
         try check(try noSpace.active()?.sourceID==original.sourceID,"Space failure replaced original source")
+        // Exercise the real volume-capacity path too. The injected quota cases
+        // above must not hide a missing/zero platform capacity-hint regression.
+        let actualVolume=NativeOriginalSourceStore(root:parent.appendingPathComponent("real-volume-capacity"))
+        let small=try actualVolume.retain(third)
+        try check(small.bytes==128 && (try Data(contentsOf:small.url))==Data(repeating:13,count:128),"Actual available-block capacity path rejected a small valid copy")
+        try fm.setAttributes([.posixPermissions:0o600],ofItemAtPath:small.url.path)
+        let bad=try FileHandle(forWritingTo:small.url);try bad.write(contentsOf:Data([99]));try bad.close()
+        try fm.setAttributes([.posixPermissions:0o400],ofItemAtPath:small.url.path)
+        var badDigestRejected=false
+        do {_=try actualVolume.retained(sourceID:small.sourceID)}
+        catch NativeOriginalSourceStore.Failure.checksum {badDigestRejected=true}
+        try check(badDigestRejected,"Sealed changed bytes were not rejected by the full metadata-repair digest check")
+        try check(try Data(contentsOf:third)==Data(repeating:13,count:128),"Metadata failure changed the selected original")
         // The metadata fence detects changed retained data before returning a
         // URL. A repair publishes a new generation and preserves the old one.
         try fm.setAttributes([.posixPermissions:0o600],ofItemAtPath:relocatedSource.url.path)

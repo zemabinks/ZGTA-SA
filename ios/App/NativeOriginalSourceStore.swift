@@ -34,6 +34,10 @@ final class NativeOriginalSourceStore {
         let originalStamp:NativeRawResourceFileStamp
     }
     private struct Pending:Codable {let schema:Int,name:String;let originalStamp:NativeRawResourceFileStamp}
+    private struct MetadataRecovery:Codable {
+        let schema:Int,sourceID:String
+        let previous:NativeRawResourceFileStamp,current:NativeRawResourceFileStamp
+    }
     let root:URL
     private let mutex=NSLock()
     private let availableBytes:((URL)throws->Int64)?
@@ -117,13 +121,38 @@ final class NativeOriginalSourceStore {
               value.bytes==value.fileStamp.size,value.bytes==value.originalStamp.size,value.fileStamp.mode&0o777==0o400,value.name.utf8.count<=1024 else{throw Failure.invalid("Invalid original-source receipt.")}
         return value
     }
+    private static func sameSealedPayload(_ a:NativeRawResourceFileStamp,_ b:NativeRawResourceFileStamp)->Bool {
+        a.device==b.device && a.inode==b.inode && a.mode==b.mode && a.owner==b.owner && a.links==b.links &&
+        a.size==b.size && a.modifiedSeconds==b.modifiedSeconds && a.modifiedNanoseconds==b.modifiedNanoseconds
+    }
     private func source(_ generation:String,_ receipt:Receipt,reused:Bool)throws->Retained {
         guard UUID(uuidString:generation) != nil else{throw Failure.invalid("Invalid original-source generation.")}
         let parent=try NativeRawResourceFileIO.openDirectory(root:root,components:["generations",generation]);defer{Darwin.close(parent)}
         let fd=openat(parent,"original.iso",O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC)
         guard fd>=0 else{throw io()};defer{Darwin.close(fd)}
-        guard try NativeRawResourceFileStamp.read(fd)==receipt.fileStamp else{throw Failure.changed}
-        return Retained(sourceID:receipt.sourceID,bytes:receipt.bytes,name:receipt.name,fileStamp:receipt.fileStamp,
+        let observed=try NativeRawResourceFileStamp.read(fd)
+        if observed != receipt.fileStamp {
+            // Publication/container operations can change file metadata. Never
+            // trust that assumption: verify every byte against the recorded
+            // digest before repairing a same-size, owned, sealed generation.
+            // No-follow/one-link ownership checks already ran above. Wrong
+            // size/mode and changed payloads cannot be admitted by this repair.
+            guard observed.size==receipt.bytes,observed.mode&0o777==0o400 else{throw Failure.changed}
+            var hash=SHA256(),remaining=observed.size
+            while remaining>0 {
+                let count=Int(min(Int64(Self.chunk),remaining))
+                hash.update(data:try readExactly(fd,count:count));remaining-=Int64(count)
+            }
+            guard try NativeRawResourceFileStamp.read(fd)==observed else{throw Failure.changed}
+            let digest=hash.finalize().map{String(format:"%02x",$0)}.joined()
+            guard digest==receipt.sourceID else{throw Failure.checksum}
+            try metadata(MetadataRecovery(schema:1,sourceID:digest,previous:receipt.fileStamp,current:observed),
+                directory:["generations",generation],name:"metadata-recovery.json")
+            let refreshed=Receipt(schema:1,sourceID:digest,name:receipt.name,bytes:receipt.bytes,
+                fileStamp:observed,originalStamp:receipt.originalStamp)
+            try metadata(refreshed,directory:["generations",generation],name:"receipt.json")
+        }
+        return Retained(sourceID:receipt.sourceID,bytes:receipt.bytes,name:receipt.name,fileStamp:observed,
             url:root.appendingPathComponent("generations").appendingPathComponent(generation).appendingPathComponent("original.iso"),reused:reused)
     }
     /// A process may stop after publishing a sealed generation but before the
@@ -145,7 +174,8 @@ final class NativeOriginalSourceStore {
             try metadata(catalogue,directory:[],name:"catalogue.json")
         }
     }
-    /// A bounded metadata check only: ordinary app updates never scan the ISO.
+    /// Matching receipt metadata is a bounded check. Changed sealed metadata
+    /// needs full digest verification, without recopying/reselecting the ISO.
     func active()throws->Retained? {try lookup(sourceID:nil)}
     /// A world carrying its source digest must resolve that exact image; never
     /// substitute whichever different image was selected most recently.
@@ -167,7 +197,7 @@ final class NativeOriginalSourceStore {
             var catalogue=try self.catalogue()
             guard let generation=catalogue.sources[retained.sourceID] else{throw Failure.changed}
             let current=try source(generation,self.receipt(generation,sourceID:retained.sourceID),reused:true)
-            guard current.fileStamp==retained.fileStamp else{throw Failure.changed}
+            guard current.url==retained.url,current.bytes==retained.bytes else{throw Failure.changed}
             catalogue.active=retained.sourceID;try metadata(catalogue,directory:[],name:"catalogue.json")
         }
     }
@@ -190,13 +220,34 @@ final class NativeOriginalSourceStore {
             guard before.size>0,before.size<=64*1024*1024*1024 else{throw Failure.invalid("The original ISO has an unsupported size.")}
             var catalogue=try self.catalogue()
             try recoverPublished(&catalogue)
+            var selectedDigest:String?
             // File identity is only a shortcut to an already hashed immutable
             // generation. A different or changed source must be read again.
             for (id,generation) in catalogue.sources {
-                if let saved=try? self.receipt(generation,sourceID:id),(before.version?.generation ?? 0) != 0,
+                guard let saved=try? self.receipt(generation,sourceID:id) else{continue}
+                if (before.version?.generation ?? 0) != 0,
                    saved.originalStamp==before.file || saved.fileStamp==before.file,
                    let existing=try? source(generation,saved,reused:true){return existing}
+                // A failed prior publication may already own the complete
+                // image. If the selected file only acquired new metadata,
+                // prove its content identity before reusing that generation.
+                if Self.sameSealedPayload(saved.originalStamp,before.file) {
+                    if selectedDigest==nil {
+                        guard lseek(inputFD,0,SEEK_SET)==0 else{throw io()}
+                        var hash=SHA256(),read:Int64=0
+                        while read<before.size {
+                            try check();let count=Int(min(Int64(Self.chunk),before.size-read))
+                            hash.update(data:try readExactly(inputFD,count:count));read+=Int64(count)
+                            progress(.init(completed:read,total:before.size,resuming:true))
+                        }
+                        guard try before.hasSameContents(as:NativeISOSourceFileStamp.read(inputFD)) else{throw Failure.changed}
+                        selectedDigest=hash.finalize().map{String(format:"%02x",$0)}.joined()
+                        guard lseek(inputFD,0,SEEK_SET)==0 else{throw io()}
+                    }
+                    if selectedDigest==id,let existing=try? source(generation,saved,reused:true){return existing}
+                }
             }
+            try check()
             let staging=root.appendingPathComponent("staging")
             let candidates=try FileManager.default.contentsOfDirectory(atPath:staging.path)
             guard candidates.count<=32 else{throw Failure.invalid("Too many interrupted source preparations; existing sources are preserved.")}
@@ -279,9 +330,16 @@ final class NativeOriginalSourceStore {
             try check()
             let generations=try NativeRawResourceFileIO.openDirectory(root:root,components:["generations"]);defer{Darwin.close(generations)}
             guard renameat(stagingFD,id,generations,id)==0 else{throw io()}
+            // Record the published identity, not its pre-rename metadata. Keep
+            // the staged receipt for interruption recovery across this boundary.
+            let published=try NativeRawResourceFileStamp.read(output)
+            guard Self.sameSealedPayload(stamp,published) else{throw Failure.changed}
+            let finalReceipt=Receipt(schema:1,sourceID:digest,name:input.lastPathComponent,bytes:copied,
+                fileStamp:published,originalStamp:before.file)
+            try metadata(finalReceipt,directory:["generations",id],name:"receipt.json")
             catalogue.sources[digest]=id
             try metadata(catalogue,directory:[],name:"catalogue.json")
-            return try source(id,receipt,reused:false)
+            return try source(id,finalReceipt,reused:false)
         }
     }
     private func readExactly(_ fd:Int32,count:Int)throws->Data {
