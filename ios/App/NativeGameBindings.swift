@@ -43,6 +43,12 @@ enum NativeGameBindings {
         var driveByFire = false
         var zoomIn=false,zoomOut=false
     }
+    /// Use the same signed yaw axis as keyboard and controller input. These
+    /// controls never steer a road vehicle or a passenger's occupied aircraft.
+    static func touchAircraftRudder(left:Bool,right:Bool,context:Context)->Float {
+        guard context.controlsVehicle,context.aircraft else{return 0}
+        return (right ? 1:0)-(left ? 1:0)
+    }
     static func keyAction(_ raw:Int,context c:Context)->Action? {
         guard let k=Key(rawValue:raw) else{return nil}
         switch k {

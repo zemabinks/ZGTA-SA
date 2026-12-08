@@ -116,6 +116,7 @@ jobs:
       - run: python3 tests/resources/smoke_native_cull_zones.py
       - run: python3 tests/resources/smoke_native_original_source.py
       - run: python3 tests/vehicles/smoke_native_original_aircraft.py
+      - run: python3 tests/ui/smoke_native_touch_aircraft.py
       - run: python3 tests/rendering/smoke_native_original_wind.py
       - run: python3 tests/rendering/smoke_native_vehicle_scorched.py
       - run: python3 tests/rendering/smoke_native_contact_lighting.py

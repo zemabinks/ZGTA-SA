@@ -148,6 +148,8 @@ struct PollFrame {let allowed:Bool,forward:Float,sideways:Float,running:Bool,fir
 final class Harness:UIViewController {
     var touchZoomIn=false,touchZoomOut=false
     let zoomInButton=Button(),zoomOutButton=Button(),jumpButton=Button()
+    let rudderLeftButton=Button(),rudderRightButton=Button()
+    var rudderLeftPressed=false,rudderRightPressed=false
     var gameStopped = false
     enum InstalledWorld {case offline, multiplayer}
     struct OfflineDeathRecovery { var arrestPending = false }
@@ -509,11 +511,19 @@ do {
     control.gestureRecognizers=[gesture];h.gameplayTouchControls.subviews=[control]
     h.run=true;h.firePressed=true;h.gasPressed=true;h.aiming=true;h.stick.value=CGPoint(x:1,y:0)
     h.touchZoomIn=true;h.touchZoomOut=true
+    #if TOUCH_AIRCRAFT
+    h.rudderLeftPressed=true;h.rudderRightPressed=true
+    h.gameplayTouchControls.subviews += [h.rudderLeftButton,h.rudderRightButton]
+    #endif
     let pad=GCExtendedGamepad(),device=GCController(pad)
     GCController.attached=[device];h.updateControllerPresentation()
     check(h.gameplayTouchControls.isHidden && !h.gameplayTouchControls.isUserInteractionEnabled && h.gameplayTouchControls.accessibilityElementsHidden,"Auto hides, disables and removes accessibility of whole gameplay touch layer")
     check(!h.run && !h.firePressed && !h.gasPressed && !h.aiming && h.stick.value == .zero,"Connecting releases held touchscreen movement/fire/throttle/aim")
     check(!h.touchZoomIn && !h.touchZoomOut,"Connecting releases held scope zoom")
+    #if TOUCH_AIRCRAFT
+    check(!h.rudderLeftPressed && !h.rudderRightPressed,"Connecting leaves no hidden touch yaw")
+    check(h.rudderLeftButton.cancellations>0 && h.rudderRightButton.cancellations>0,"Connecting did not cancel rudder tracking")
+    #endif
     check(control.cancellations==1 && gesture.isEnabled,"Cancels tracked controls without losing configured gesture state")
     check(h.gameplayTouchControls.hitTest(.zero,with:nil)==nil,"Hidden touch regions cannot hit-test")
     control.isHidden=false;h.updateControllerPresentation()
@@ -534,6 +544,48 @@ do {
     GCController.attached=[]
 }
 print("PASS actual controller registry/touch presentation ownership; total \(checks) checks; authored platform spies, no physical-controller claim")
+
+#if TOUCH_AIRCRAFT
+do {
+    let (h,p)=setup();GCController.attached=[];_=h.poll()
+    h.currentVehicle=Vehicle(id:"touch-aircraft",code:"520")
+    h.context=NativeGameBindings.Context(mode:.vehicle("plane"))
+    h.renderer?.driving=true;h.renderer?.vehicleKind="plane"
+    h.stick.value=CGPoint(x:0.6,y:-0.4)
+    h.rudderLeftPressed=true
+    check(h.poll().sideways == -1 && h.renderer?.vehicleInput.yaw == -1,"Actual game poll/physics mapping lost touch rudder without a keyboard or controller")
+    h.rudderRightPressed=true
+    check(h.poll().sideways==0,"Actual poll failed to neutralize opposed yaw holds")
+    h.rudderRightPressed=false;h.heldKeys=[HID(rawValue:NativeGameBindings.Key.d.rawValue)]
+    check(h.poll().sideways==1,"Active keyboard yaw did not take priority")
+    h.heldKeys=[]
+    check(h.poll().sideways == -1,"Neutral keyboard erased remaining touch yaw")
+    h.network.originalInputBlocked=true
+    check(h.poll().sideways==0 && !h.rudderLeftPressed && !h.rudderRightPressed,"Server freeze retained touch yaw")
+    h.network.originalInputBlocked=false
+    check(h.poll().sideways==0,"Unfreeze resumed an abandoned rudder hold")
+    h.rudderRightPressed=true
+    h.present(UIViewController(),animated:false)
+    check(!h.rudderRightPressed && h.poll().sideways==0,"Modal presentation retained yaw")
+    p.neutral();GCController.attached=[]
+}
+do {
+    let (h,p)=setup()
+    h.appSettings.snapshot.touchControlsAlwaysVisible=true;_=h.poll()
+    h.currentVehicle=Vehicle(id:"mixed-aircraft",code:"520")
+    h.context=NativeGameBindings.Context(mode:.vehicle("plane"))
+    h.renderer?.driving=true;h.renderer?.vehicleKind="plane"
+    h.rudderLeftPressed=true;p.leftThumbstick.xAxis.value=0.6
+    check(h.poll().sideways == -1 && (h.renderer?.vehicleInput.steer ?? 0)>0,"Independent pad roll erased touch yaw in Always Show mode")
+    p.rightShoulder.isPressed=true
+    check(h.poll().sideways==1,"Active physical rudder did not take priority")
+    p.rightShoulder.isPressed=false
+    check(h.poll().sideways == -1,"Neutral physical rudder erased mixed touch yaw")
+    h.context.mode = .vehicle("car");h.renderer?.vehicleKind="car"
+    check(h.poll().sideways==0,"Held aircraft yaw leaked into a road vehicle")
+    p.neutral();GCController.attached=[]
+}
+#endif
 
 do {
     let (h,p)=setup()
