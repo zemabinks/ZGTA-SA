@@ -8,13 +8,14 @@ enum NativeISOExtraction {
 }
 
 private enum ActorFailure: Error { case source, receipt }
-enum NativeRawResourceStore { struct IdentifiedISO {} }
+enum NativeRawResourceStore { struct IdentifiedISO:Equatable {let digest:String} }
 final class NativeResourceStore {
     var generation = 7
     var invalidSource = false
     var invalidReceipt = false
     var usesPaging = false
     var resumedAvatar: Data?
+    var verifiedSource:NativeRawResourceStore.IdentifiedISO?
 }
 enum NativeISORegionInstallation { struct Region { var walkingAvatarReceipt: Data? = nil } }
 enum NativeISOAvatarInstallation {
@@ -36,11 +37,13 @@ enum NativeISOGeographicSection {
                         preparingAvatar: (Int) throws -> Data?, pagingGeometry: Bool, completeExterior: Bool,
                         loadingArtwork: ((LoadingArtwork) -> Void)?,
                         onIdentifiedISO: ((NativeRawResourceStore.IdentifiedISO) -> Void)?,
+                        verifiedISO:NativeRawResourceStore.IdentifiedISO?,
                         progress: (String) -> Void) throws -> NativeISORegionInstallation.Region {
+        store.verifiedSource=verifiedISO
         if completeExterior, let receipt = store.resumedAvatar {
             _ = try NativeISOAvatarInstallation.restore(receipt)
             store.generation += 1
-            onIdentifiedISO?(.init())
+            onIdentifiedISO?(.init(digest:"resumed-source"))
             return .init(walkingAvatarReceipt: receipt)
         }
         _ = try preparingAvatar(1)
@@ -59,7 +62,7 @@ enum NativeISOGeographicSection {
         func install(playable: Bool, paged: Bool = false, completeExterior: Bool = false) throws -> Result<NativeISOAvatarInstallation.Avatar, Error> {
             try NativeISOWalkingWorldInstallation.install(from: url, store: store, cancellation: token,
                 requirePlayableAvatar: playable, pagingGeometry: paged, completeExterior: completeExterior,
-                onIdentifiedISO: { _ in forwardedIdentities += 1 }).avatar
+                onIdentifiedISO: { _ in forwardedIdentities += 1 },verifiedISO:.init(digest:"retained-source")).avatar
         }
         for sourceFailure in [true, false] {
             store.invalidSource = sourceFailure
@@ -89,6 +92,7 @@ enum NativeISOGeographicSection {
         _ = try install(playable: true, paged: true, completeExterior: true).get()
         precondition(store.generation == 10)
         precondition(forwardedIdentities == 1)
+        precondition(store.verifiedSource?.digest=="retained-source")
         print("PASS the resumed world returns its verified local character without converting the source archive again")
         print("PASS original-source and converted-character failures preserve the installed gameplay generation, cancelled diagnostics and gameplay retain it, and playable replacement commits")
     }

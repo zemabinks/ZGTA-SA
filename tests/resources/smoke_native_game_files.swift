@@ -55,10 +55,14 @@ private final class FixtureService:NativeGameFilesService {
             case .installed: writer = NativeResourceStore(profile: isolated).root
             case .raw: writer = NativeRawResourceStore(profile: isolated, contents: .gameFiles).root
             case .radio: writer = NativeRawResourceStore(profile: isolated, contents: .vehicleRadio).root
-            case .samp: writer = isolated.root(.samp)
+            case .originalSources:
+                let source=NativeOriginalSourceStore(root:isolated.root(.originalSources))
+                _=try source.retain(sentinel)
+                writer=source.root
+            case .samp,.personalMods: writer = isolated.root(family)
             }
             check(writer.standardizedFileURL.resolvingSymlinksInPath() == qa.standardizedFileURL.resolvingSymlinksInPath(), "Writer opened wrong Game Files profile")
-            if family != .samp {
+            if family != .samp && family != .personalMods {
                 check(FileManager.default.fileExists(atPath: qa.appendingPathComponent("staging").path), "QA writer has no staging directory")
             }
             let prior = try Data(contentsOf: sentinel)

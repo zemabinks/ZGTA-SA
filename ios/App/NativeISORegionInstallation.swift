@@ -275,6 +275,7 @@ enum NativeISORegionInstallation {
     }
 
     struct Region {
+        var originalSourceID: String? = nil
         let placementPath: String
         private(set) var models: [Int: NativeRenderWareModel.Plan]
         var modelPages: [Int: NativeISOModelInstallation.ModelPage] = [:]

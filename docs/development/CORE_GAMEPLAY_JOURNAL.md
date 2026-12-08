@@ -1,3 +1,62 @@
+## 610 — iPhone saved-source repair, local conversion and cold reopen
+
+The physical phone exposed an invalid assumption: sealed source metadata may
+change even when its bytes remain identical. Only ctime differed in the captured
+repair. The store now records post-publication metadata and requires a full
+SHA-256 match with before/after descriptor fences before refreshing a same-size,
+owned, one-link, read-only generation. Wrong mode/size/payload still fails.
+Original-input write-generation checks are unchanged. Metadata-only selected
+source changes can reuse verified content rather than create another copy.
+
+The optimized SDK and preserving iPhone update pass, keeping 568 recorded files
+and four preference domains. The exact 4.23 GB generation selected through Files
+in 609 survives the 610 update; native verification repairs it without reimport.
+Normal Game Files weather update and automatic missing-CULL migration both use
+that saved image while the selected Documents ISO path is unavailable. The
+103,413-byte output contains 1,180 zones and exactly matches the accepted original
+tables. Original textured native gameplay renders afterward. A second cold app
+launch returns grounded at the same feet with gpu/playable=true and unchanged
+source receipts/generation. The Mac asset server is unused. Exact prior save,
+all four preferences, weather sidecar and ISO filename are restored and rechecked
+after reopening the regular app. Original data/private evidence stay local.
+
+The final storage gate passes36 real-file checks, including changed metadata and
+inode recovery, changed-payload rejection, actual volume capacity and verified
+source reuse. Actual binding/transaction regressions and owned-ISO host reuse
+also pass. This is scoped saved-source/targeted-update acceptance, not a fresh
+full-world610 import, complete migration system, sustained-FPS, retail-fidelity
+or multiplayer-completeness result. Full same-head CI is required on publication.
+PR68–70 passed both complete jobs on their final heads and merged with history.
+
+## 609 — durable original-source integration in development
+
+The normal ISO flow now retains a sealed, streamed SHA-256-verified source image
+in a separate persistent profile. Existing worlds have a SAVE ORIGINAL SOURCE
+action that loads their current installation rather than reconverting it. Earlier
+worlds receive a separate header-bound association; newer receipts carry the exact
+source digest. Targeted character/sound/weather updates resolve that source, and
+missing wind/CULL weather data can update locally on launch. Current resources do
+not trigger a full ISO scan or world conversion.
+
+The real-file storage gate passes copying, prefix-verified recovery, interrupted
+publication recovery, duplicate removal, damage repair and container relocation.
+Actual extracted world-binding methods reject wrong/malformed source identities
+and changed world associations without rewriting the world. The gameplay
+transaction forwards the verified source identity. The Game Files/profile gate
+passes with actual filesystem capacity checks. These authored fixtures do not
+establish owned-ISO, SDK, iPhone, rendered gameplay or complete migration acceptance;
+the final SDK and iPhone checks are still running or pending at this source checkpoint.
+The optional owned-ISO gate now passes using the actual4.23GB original image:
+its retained SHA matches the verified owner receipt, a cold store reopens, and
+original gta.dat extracted from that copy matches the accepted PC installation.
+The owner source remains unchanged. This host result uses no asset server. Original
+resources and private evidence remain local. Broader migration coverage remains
+open, together with the gameplay, PC-retail and crossplay checklist.
+
+PR68 and PR69 passed both complete host/native jobs on their respective final
+published heads and merged with history preserved. PR70 remains a separate
+camera checkpoint under complete CI.
+
 ## 608 — vehicle-to-foot camera continuity
 
 Completed exits now carry the actual rendered camera into the foot mode,

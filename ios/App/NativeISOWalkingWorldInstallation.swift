@@ -8,6 +8,7 @@ enum NativeISOWalkingWorldInstallation {
                         requirePlayableAvatar: Bool = false, pagingGeometry: Bool = false, completeExterior: Bool = false,
                         loadingArtwork: ((NativeISOGeographicSection.LoadingArtwork) -> Void)? = nil,
                         onIdentifiedISO: ((NativeRawResourceStore.IdentifiedISO) -> Void)? = nil,
+                        verifiedISO:NativeRawResourceStore.IdentifiedISO?=nil,
                         progress: @escaping (String) -> Void = { _ in }) throws -> (region: NativeISORegionInstallation.Region, avatar: Result<NativeISOAvatarInstallation.Avatar, Error>) {
         var prepared: Result<NativeISOAvatarInstallation.Avatar, Error>?
         let region = try NativeISOGeographicSection.install(from: iso, store: store, cancellation: cancellation, preparingAvatar: { archive in
@@ -26,7 +27,7 @@ enum NativeISOWalkingWorldInstallation {
                 return nil
             }
         }, pagingGeometry: pagingGeometry, completeExterior: completeExterior, loadingArtwork: loadingArtwork,
-           onIdentifiedISO: onIdentifiedISO, progress: progress)
+           onIdentifiedISO: onIdentifiedISO, verifiedISO:verifiedISO, progress: progress)
         if let prepared { return (region, prepared) }
         guard completeExterior, let receipt = region.walkingAvatarReceipt else {
             throw NativeISOExtraction.Failure.invalid("The original walking avatar was not processed.")

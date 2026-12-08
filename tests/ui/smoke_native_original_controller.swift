@@ -96,6 +96,7 @@ final class Game:HarnessBase {
  enum DriveBySide {case left}
  let installedWorld:InstalledWorld?
  let selectDiscOnOpen:Bool,updateCharactersFromDisc:Bool,updateEngineSoundsFromDisc:Bool,updateWeatherFromDisc:Bool
+ let saveOriginalSourceFromDisc:Bool
  let finishStagedUpdate:Bool,finishStagedRoomUpdate:Bool
  let server:ServerAddress,appSettings:NativeAppSettings,network:NativeMultiplayerClient,gameplay:NativeGameplayClient,radio:NativeVehicleRadio,audio:NativeGameAudio
  let hostedScenery:NativeServerScenery.Loader?
@@ -121,6 +122,14 @@ check(offline.selectDiscOnOpen && offline.updateEngineSoundsFromDisc && offline.
       "Offline sound refresh must open Files without adding a hosted asset route")
 let update=Game(server:assets,installedWorld:.offline,finishStagedUpdate:true)
 let weatherUpdate=Game(server:assets,installedWorld:.offline,updateWeatherFromDisc:true)
+let sourceCompletion=Game(server:assets,installedWorld:.offline,saveOriginalSourceFromDisc:true)
+check(sourceCompletion.selectDiscOnOpen && sourceCompletion.saveOriginalSourceFromDisc &&
+ !sourceCompletion.updateCharactersFromDisc && !sourceCompletion.updateEngineSoundsFromDisc && !sourceCompletion.updateWeatherFromDisc,
+ "Original-source completion selects its source without requesting unrelated conversions")
+for destination in [Game.InstalledWorld.multiplayer,nil] {
+ let source=Game(server:assets,installedWorld:destination,saveOriginalSourceFromDisc:true)
+ check(!source.saveOriginalSourceFromDisc && !source.selectDiscOnOpen,"Offline source preparation leaked into another destination")
+}
 check(weatherUpdate.selectDiscOnOpen && weatherUpdate.updateWeatherFromDisc && !weatherUpdate.updateCharactersFromDisc,
       "An original weather update must open Files without requesting a character update")
 let hostedWeather=Game(server:assets,networkServer:world,installedWorld:.multiplayer,updateWeatherFromDisc:true)

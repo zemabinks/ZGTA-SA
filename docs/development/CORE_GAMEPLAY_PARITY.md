@@ -1,5 +1,33 @@
 ## Standalone acceptance and retail comparison
 
+### Durable original source: scoped iPhone610 acceptance
+
+The native Files flow retains one sealed SHA-256-verified original ISO in a
+separate persistent profile. Existing worlds can save their source without
+rebuilding geometry. New world receipts carry its digest; older worlds use a
+verified-header sidecar association. Updates resolve the exact bound image.
+
+Actual iPhone609 copied the original 4.23 GB image through Files but rejected its
+later metadata. Build 610 repairs changed sealed metadata only after a complete
+digest check and stable descriptor fence. The captured difference is ctime;
+bytes match the recorded owner image. Wrong size/mode/payload, symlinks and stale
+generations remain rejected. The same saved generation survives the in-place
+update, requiring no new ISO copy or selection.
+
+With the selected Documents path unavailable, normal weather update and a
+normal Play Offline launch with missing CULL data regenerate the original
+103,413-byte/1,180-zone table from the retained image. It exactly matches the
+accepted original data. Native original textures/world render with gpu and
+playable=true. A cold relaunch returns the same grounded feet and unchanged
+source snapshot. The Mac asset server is not used. Prior saves, four preferences,
+weather sidecar and ISO filename are restored and rechecked after regular reopen.
+
+Optimized SDK610, preserving update,36 real-file storage checks, actual source
+binding/installation transaction checks and real owned-ISO host reuse pass.
+Broader conversion/migration coverage, a fresh full-world610 acceptance, complete
+core gameplay, direct PC-retail comparison, crossplay and sustained performance
+remain open. New full CI must pass on the published repair head before merging.
+
 ### Vehicle exit camera: rendered state continuity
 
 Build608 retains the rendered eye, target, up vector and FOV across a completed

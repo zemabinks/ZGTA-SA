@@ -46,6 +46,19 @@ Installed mode reads static assets locally and **does not silently fall back to 
 3. Keep the source available while conversion runs. The installer extracts and prepares native models, textures, collision, animations and supported world/audio resources into app-owned storage.
 4. Choose **PLAY** when offered, then use **PLAY OFFLINE** in the original-disc section on later launches.
 
+The installer also keeps one complete verified source image locally for future
+resource updates. This needs approximately the ISO's size in additional device
+storage. If you already have an earlier installation, use **SAVE ORIGINAL SOURCE**
+once in Game Files. A saved-source status appears when its world association and
+file checks pass. Compatible targeted updates reuse it without reopening Files
+or reconverting the world; missing original wind/CULL weather data can update
+automatically during normal offline loading. Keep a separate backup of your ISO.
+
+Build 610 verifies saved-source recovery across an iPhone update, original weather
+conversion and cold offline reopening with the selected source URL unavailable.
+Fresh full-world import on that final build remains a separate acceptance task.
+Changed source metadata requires content verification; it is not silently trusted.
+
 Offline play reads the retained installation without a Mac resource server.
 Multiplayer still requires its selected gameplay server. The original ISO is
 kept unchanged; normal app updates can retain installed resources and saves.
@@ -69,8 +82,9 @@ not activate a playable installation; use the dedicated installer above.
 The [older raw-extraction report](research/resources/CORE_NATIVE_RAW_ISO_108.md)
 records that earlier boundary.
 
-A native ZIP Mod Manager is separate planned functionality. Prepared folders
-and raw extraction do not currently provide general PC mod installation; see
+The separate native ZIP Mod Library supports selected compatible resource
+replacements; it does not run arbitrary Windows plugins. Prepared folders and
+raw extraction are separate workflows; see
 [mod compatibility](development/MOD_COMPATIBILITY.md).
 
 ## Keep your data safe
