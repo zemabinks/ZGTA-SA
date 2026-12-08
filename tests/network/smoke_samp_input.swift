@@ -28,24 +28,26 @@ for (look,mask)in [("left",UInt16(256)),("right",UInt16(64)),("behind",UInt16(51
  check(NativeSAMPInput.encode(state).keys==mask,"Vehicle look encoding")
 }
 check(NativeSAMPInput.specialKey(heldHID:[28])==1 && NativeSAMPInput.specialKey(heldHID:[17])==2 && NativeSAMPInput.specialKey(heldHID:[11])==3,"Y/N/H additional keys")
-// Original helicopter yaw is independent of the roll and pitch wire axes.
-// Check the real encoder and packet bytes, including release and cancellation.
-for yaw:Float in [-1,-0.5,-0.05,0,0.05,0.5,1,.infinity,.nan] {
- var heli=NativeSAMPInput.State();heli.driving=true;heli.helicopter=true
- heli.sideways=yaw;heli.steering=0.25;heli.pitch = -0.5
- let frame=NativeSAMPInput.encode(heli)
+// Plane and helicopter rudder do not replace the bank and pitch wire axes.
+// Exercise actual serialization, invalid values, release and lifecycle guards.
+for plane in [false,true] {for yaw:Float in [-1,-0.5,-0.05,0,0.05,0.5,1,.infinity,.nan] {
+ var aircraft=NativeSAMPInput.State();aircraft.driving=true
+ aircraft.helicopter = !plane;aircraft.plane=plane
+ aircraft.sideways=yaw;aircraft.steering=0.25;aircraft.pitch = -0.5
+ let frame=NativeSAMPInput.encode(aircraft)
  let expected:UInt16 = yaw.isFinite ? (yaw < -0.05 ? 256:yaw > 0.05 ? 64:0):0
- check(frame.keys==expected && frame.leftRight==32 && frame.upDown==64,"Helicopter yaw must not steal roll/pitch axes")
+ check(frame.keys==expected && frame.leftRight==32 && frame.upDown==64,"Aircraft yaw must not steal roll/pitch axes")
  var wire=NativeSAMPProtocol.Car(id:1,position:.zero,quaternion:SIMD4(1,0,0,0))
  wire.keys=frame.keys;wire.lr=frame.leftRight;wire.ud=frame.upDown
  let bytes=try NativeSAMPProtocol.car(wire)
- check(Array(bytes[3..<9])==[32,0,64,0,UInt8(expected&255),UInt8(expected>>8)],"Helicopter keymask changed during driver serialization")
- heli.enabled=false;check(NativeSAMPInput.encode(heli) == .init(),"Canceled helicopter retained a rudder bit")
- heli.enabled=true;heli.driving=false;heli.steering=0;heli.pitch=0;heli.forward=0
- check(NativeSAMPInput.encode(heli).keys==0,"Helicopter metadata leaked yaw bits on foot")
- heli.driving=true;heli.helicopter=false
- check(NativeSAMPInput.encode(heli).keys==0,"Aircraft yaw leaked into road/plane key flags")
-}
+ check(Array(bytes[3..<9])==[32,0,64,0,UInt8(expected&255),UInt8(expected>>8)],"Aircraft keymask changed during driver serialization")
+ aircraft.enabled=false;check(NativeSAMPInput.encode(aircraft) == .init(),"Canceled aircraft retained a rudder bit")
+ aircraft.enabled=true;aircraft.driving=false;aircraft.steering=0;aircraft.pitch=0;aircraft.forward=0
+ check(NativeSAMPInput.encode(aircraft).keys==0,"Aircraft metadata leaked yaw bits on foot")
+ aircraft.driving=true;aircraft.helicopter=false;aircraft.plane=false
+ check(NativeSAMPInput.encode(aircraft).keys==0,"Aircraft yaw leaked into unclassified road controls")
+}}
+
 for weapon in 0...46 { for special in UInt8(0)...3 {
  var foot=NativeSAMPProtocol.Foot(position:SIMD3(1,2,3),heading:0)
  foot.weapon=UInt8(weapon);foot.specialKeys=special;foot.lr = -128;foot.ud=64;foot.keys=0x7fff

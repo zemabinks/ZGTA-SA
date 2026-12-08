@@ -1,3 +1,12 @@
+Build616 passes scoped iPhone plane-rudder input on owned0.3.7 and0.3.DL.
+Actual server callbacks receive both directions and neutral release while bank
+and pitch stay separate. Normal touch entry/exit and the preserving update pass;
+exact test state is restored. The preceding build614 Dodo short hop now includes
+verified touchdown, stopping and exit on0.3.DL. Matched classic-PC comparison,
+full circuits, physical-pad flight and wider crossplay remain open. The camera
+and plane checkpoints require complete CI on their final heads. See
+[evidence and limits](development/CORE_GAMEPLAY_PARITY.md).
+
 Build614 passes scoped iPhone helicopter landing/exit-camera acceptance: normal
 touch flight and exit return to the player’s prior on-foot pitch, with a reviewed
 continuous rendered handoff. Existing resources and exact prior test state are
