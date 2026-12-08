@@ -1,3 +1,31 @@
+## 628–629 — original entry phases and subject focus
+
+Two owner-local original-PC stationary entries establish separate cosine
+phases: the eye completes in 750 ms with a 10% initial hold; the target completes
+in 600 ms. Original-world cars now use these phases instead of a single 800 ms
+smoothstep. Other vehicle entry profiles retain their existing timing.
+
+Foot rendering keeps a far look point for precision beside walls. It now
+carries subject-focus depth separately, so entry and exit blend the real focus
+rather than that arbitrary projection point. Normal aiming retains its ray;
+handoffs keep current input, final-eye clearance and compressed-eye safeguards.
+The earlier phase-only camera fails the independent 600 ms exit-focus check.
+The corrected camera passes 778 entry, 4,073 exit/helicopter and 333,373 volume
+checks, including render-depth invariance and zero streamed coverage.
+
+The optimized iPhone build and normal touch entry/exit pass on iPhone 12 Pro
+against the owned open.mp 0.3.7 destination. The complete 45-second rendered
+camera trace has 3,286 records and zero drops. Recorded rays face the subject
+after the target phase while the eye is still moving; continuous private video
+shows the door, entry and exit. The same-signer update preserves 569 resource/save
+metadata entries and four preference hashes. Exact prior test state is restored,
+and the owned server and relay close. No Mac asset server or fresh ISO import
+is used. Full original pitch/history, moving-input transport, emergency and
+passenger scenarios remain open. The read-only PC observer's Go syscall pointer lifetime was corrected and
+validated separately; an observer fault was not a game crash. Original files,
+memory samples and video remain private. The HUD polling extraction fixture
+now declares its inert passive-capture boundary and passes its focused check.
+
 ## 626–627 — original car-camera reset direction
 
 A read-only owner-PC camera capture confirms normal stationary car entry keeps

@@ -43,6 +43,10 @@ final class NativeGameCamera {
         // Logical look preference, separate from automatic aircraft framing.
         // Carry it with the rendered frame through seat/teleport resets.
         var preferredFootPitch: Float? = nil
+        // The render look point may be deliberately far along the view ray
+        // to retain precision beside walls. Handoffs need the subject focus,
+        // whose depth must not inherit that arbitrary projection distance.
+        var focusDistance: Double? = nil
     }
     struct Foot {
         var position: SIMD3<Float>
@@ -500,7 +504,7 @@ final class NativeGameCamera {
         let right=SIMD3<Float>(cos(exit.heading),-sin(exit.heading),0)
         let rotation=yaw*simd_quatf(angle:pitch-exit.pitch,axis:right)
         let intended=live.source+rotation.act(exit.seed.source-base.source)*sourceShare
-        let target=live.target+rotation.act(exit.seed.target-base.target)*targetShare
+        let target=Self.focusPoint(live)+Self.double(rotation.act(Self.float(Self.focusPoint(exit.seed)-Self.focusPoint(base))))*Double(targetShare)
         let fov=live.verticalFov+(exit.seed.verticalFov-base.verticalFov)*sourceShare
         let focus=Self.double(input.position)+SIMD3(0,0,1.6)
         // Changing ownership also changes the collision exclusion set. Keep
@@ -515,8 +519,9 @@ final class NativeGameCamera {
             bounded=focus+direction*reach
         }
         let source=clearCameraVolume(from:focus,to:bounded,verticalFov:fov)
-        guard Self.finite(target),simd_distance(source,Self.double(target))>0.001 else{footExitView=nil;return live}
-        var result=frame(source:source,target:Self.double(target),fov:Double(fov),aimSource:live.aimSource.map(Self.double))
+        guard target.x.isFinite,target.y.isFinite,target.z.isFinite,simd_distance(source,target)>0.001 else{footExitView=nil;return live}
+        var result=frame(source:source,target:target,fov:Double(fov),aimSource:live.aimSource.map(Self.double))
+        if usesInstalledWorldProfile {result=Self.renderDepth(result,from:exit.seed,focus:target)}
         let up=live.up+(exit.seed.up-base.up)*sourceShare
         if Self.finite(up),simd_length_squared(up)>0.0001 {result.up=simd_normalize(up)}
         return result
@@ -615,7 +620,11 @@ final class NativeGameCamera {
         // Aim release can offset this focus from the reverse-view pivot.
         // Detect compression against the actual query origin, not that pivot.
         footReverseReference=(focus+back*reach,Self.horizontal(source-focus)<=0.05)
-        return frame(source: source,target: source+forward*10,fov: fov,hidesPlayer: false,aimSource: footAimSource)
+        var result=frame(source: source,target: source+forward*10,fov: fov,hidesPlayer: false,aimSource: footAimSource)
+        if usesInstalledWorldProfile,!Self.hasCompressedEyeOffset(source,around:focus) {
+            result.focusDistance=simd_distance(source,focus)
+        }
+        return result
     }
 
     /// Circumscribe the actual near-plane corners about the eye. This is a
@@ -665,17 +674,18 @@ final class NativeGameCamera {
             entry.base=baseline;vehicleEntryView=entry;carLook=queued
         }
         guard let followed = processVehicle(input,delta: delta,look: look) else { return nil }
-        let frame=vehicleEntryFrame(followed,delta:delta)
+        let frame=vehicleEntryFrame(followed,delta:delta,originalCar:usesInstalledWorldProfile && input.kind=="car")
         var actual=frame
         let amplitude = shakeGain > 0 ? shakeGain*exp(-2.5*(nowMilliseconds-shakeSince)/1000) : 0
         if amplitude > 0.002 {
             let x = random()-0.5,z = random()-0.5,y = -(random()-0.5)
             let source = Self.double(frame.source)+SIMD3(x,y,z)*amplitude
             lastSource = source
-            let direction = Self.normalized(Self.double(frame.target)-source)
-            actual = Frame(source: Self.float(source),target: frame.target,verticalFov: frame.verticalFov,
+            let target=Self.focusPoint(frame),direction = Self.normalized(target-source)
+            actual = Frame(source: Self.float(source),target:Self.float(target),verticalFov: frame.verticalFov,
                 heading: Float(atan2(direction.x,direction.y)),pitch: Float(asin(Self.clamp(direction.z,-1,1))),
                 hidesPlayer: frame.hidesPlayer,aimSource: frame.aimSource,up: frame.up)
+            if frame.focusDistance != nil {actual=Self.renderDepth(actual,from:frame,focus:target)}
         } else {shakeGain = 0}
         // Clear the eye that will actually be rendered, after both the entry
         // interpolation and camera shake. Neither intermediate endpoints nor
@@ -683,12 +693,14 @@ final class NativeGameCamera {
         if vehicleView<=3,let geometry=vehicleTraceGeometry {
             let source=Self.float(clearCameraVolume(from:geometry.around,to:Self.double(actual.source),verticalFov:actual.verticalFov))
             if source != actual.source {
+                let focus=Self.focusPoint(actual),hadFocus=actual.focusDistance != nil,prior=actual
                 let target=Self.hasCompressedEyeOffset(Self.double(source),around:geometry.around)
-                    ? source+Self.float(Self.normalized(Self.double(actual.target)-Self.double(actual.source)))*10:actual.target
+                    ? source+Self.float(Self.normalized(Self.double(actual.target)-Self.double(actual.source)))*10:Self.float(focus)
                 let direction=Self.normalized(Self.double(target)-Self.double(source))
                 actual=Frame(source:source,target:target,verticalFov:actual.verticalFov,
                     heading:Float(atan2(direction.x,direction.y)),pitch:Float(asin(Self.clamp(direction.z,-1,1))),
                     hidesPlayer:actual.hidesPlayer,aimSource:actual.aimSource,up:actual.up)
+                if hadFocus {actual=Self.renderDepth(actual,from:prior,focus:Self.double(target))}
                 lastSource=Self.double(source)
             }
         }
@@ -714,27 +726,41 @@ final class NativeGameCamera {
         return actual
     }
 
-    /// Keep a normal exterior player entry continuous from its accepted door
-    /// transition. Fade only the initial view difference: current car motion and
-    /// look input still contribute on every frame. The .8s pullback is guided by
-    /// the owner's DE capture; exact PC transition timing remains unverified.
-    private func vehicleEntryFrame(_ live:Frame,delta:Float)->Frame {
+    /// Keep entry continuous from the accepted door view. Original-PC car
+    /// captures establish independent cosine phases: source750ms with a10%
+    /// hold, target600ms. Carry current motion/look without fading new input;
+    /// exact moving-input transport and other vehicle classes remain separate.
+    private func vehicleEntryFrame(_ live:Frame,delta:Float,originalCar:Bool=false)->Frame {
         guard var entry=vehicleEntryView else{return live}
         guard delta.isFinite,delta>=0,vehicleView<=3,!live.hidesPlayer else{vehicleEntryView=nil;return live}
         if entry.base==nil {entry.base=live}
         entry.elapsed+=Double(delta)
-        let age=entry.elapsed
-        guard age<0.8,let base=entry.base else{vehicleEntryView=nil;return live}
+        let age=entry.elapsed,duration=originalCar ? 0.75:0.8
+        guard age<duration,let base=entry.base else{vehicleEntryView=nil;return live}
         vehicleEntryView=entry
-        let t=age/0.8,remaining=Float(1-t*t*(3-2*t))
-        let source=live.source+(entry.seed.source-base.source)*remaining
-        let target=live.target+(entry.seed.target-base.target)*remaining
-        let fov=live.verticalFov+(entry.seed.verticalFov-base.verticalFov)*remaining
+        let sourceRemaining,targetRemaining:Float
+        if originalCar {
+            func remaining(_ span:Double,hold:Double=0)->Float {
+                let t=Self.clamp((age/span-hold)/(1-hold),0,1)
+                return Float(0.5+0.5*cos(.pi*t))
+            }
+            sourceRemaining=remaining(0.75,hold:0.1)
+            targetRemaining=remaining(0.6)
+        } else {
+            let t=age/0.8,remaining=Float(1-t*t*(3-2*t))
+            sourceRemaining=remaining;targetRemaining=remaining
+        }
+        let source=live.source+(entry.seed.source-base.source)*sourceRemaining
+        let target=originalCar
+            ? Self.focusPoint(live)+(Self.focusPoint(entry.seed)-Self.focusPoint(base))*Double(targetRemaining)
+            : Self.double(live.target+(entry.seed.target-base.target)*targetRemaining)
+        let fov=live.verticalFov+(entry.seed.verticalFov-base.verticalFov)*sourceRemaining
         // Recheck the interpolated eye. Two individually safe camera endpoints
         // do not establish that the space between them is unobstructed.
         let around=vehicleTraceGeometry?.around ?? Self.double(live.target)
-        return vehicleFrame(source:Self.double(source),target:Self.double(target),around:around,
+        let result=vehicleFrame(source:Self.double(source),target:target,around:around,
             fov:Double(fov),vertical:true)
+        return originalCar ? Self.renderDepth(result,from:entry.seed,focus:target):result
     }
     private func processVehicle(_ input: Vehicle,delta: Float,look: String? = nil) -> Frame? {
         guard delta.isFinite, delta >= 0, Self.finite(input.position), Self.finite(input.forward), Self.finite(input.right),
@@ -962,6 +988,25 @@ final class NativeGameCamera {
     private static func hasCompressedEyeOffset(_ source:SIMD3<Double>,around:SIMD3<Double>)->Bool {
         let p=Self.float(around),resolution=max(p.x.ulp,max(p.y.ulp,p.z.ulp))
         return simd_distance(source,around)<=max(0.00001,Double(resolution)*4)
+    }
+    private static func viewDirection(_ frame:Frame)->SIMD3<Double> {
+        let h=Double(frame.heading),p=Double(frame.pitch)
+        return SIMD3(sin(h)*cos(p),cos(h)*cos(p),sin(p))
+    }
+    private static func focusPoint(_ frame:Frame)->SIMD3<Double> {
+        guard let distance=frame.focusDistance,distance.isFinite,distance>0.001 else{return double(frame.target)}
+        return double(frame.source)+viewDirection(frame)*distance
+    }
+    /// Keep a well-separated render point on the resulting ray. This changes
+    /// neither the collision-resolved eye nor the calculated field of view.
+    private static func renderDepth(_ frame:Frame,from seed:Frame,focus:SIMD3<Double>)->Frame {
+        let source=double(frame.source),depth=simd_distance(double(seed.source),double(seed.target))
+        guard depth.isFinite,depth>0.001 else{return frame}
+        let distance=simd_distance(source,focus)
+        return Frame(source:frame.source,target:float(source+viewDirection(frame)*depth),
+            verticalFov:frame.verticalFov,heading:frame.heading,pitch:frame.pitch,
+            hidesPlayer:frame.hidesPlayer,aimSource:frame.aimSource,up:frame.up,
+            preferredFootPitch:frame.preferredFootPitch,focusDistance:distance.isFinite && distance>0.001 ? distance:nil)
     }
     private static func finite(_ value: SIMD3<Float>) -> Bool { value.x.isFinite && value.y.isFinite && value.z.isFinite }
     private static func horizontal(_ value: SIMD3<Double>) -> Double { hypot(value.x,value.y) }

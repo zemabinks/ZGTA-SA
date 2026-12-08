@@ -1,3 +1,16 @@
+## Original car-camera handoffs: scoped 629 acceptance
+
+Stationary original-PC entries establish 750 ms eye and 600 ms target phases.
+The native original-world car transition now follows those separate phases;
+foot/vehicle handoffs also distinguish physical subject focus from the far
+render look point. Focused actual-camera and clearance checks pass, including
+a negative witness against the earlier camera. The optimized SDK and physical
+iPhone 12 Pro normal touch entry/exit pass on owned open.mp 0.3.7. The complete
+45-second camera trace has 3,286 records and zero drops; private video is reviewed.
+Resources and preferences survive the update, test state is restored, and the
+server/relay close. Full original pitch/history and broader scenarios remain open.
+See the [journal](CORE_GAMEPLAY_JOURNAL.md).
+
 ## Original car-camera direction: scoped627 acceptance
 
 Original-world car entry now retains the incoming view direction. Physical

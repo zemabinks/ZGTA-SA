@@ -1,3 +1,11 @@
+Build 629 corrects original-world car entry to the measured original-PC
+750 ms eye and 600 ms target phases. Entry/exit now blend physical subject focus
+separately from the far render look point. Focused camera and clearance checks,
+the optimized SDK and normal touch entry/exit on iPhone 12 Pro pass. The complete
+45-second trace has zero drops, and test state is restored. Full original camera
+pitch/history and broader gameplay parity remain open; see the
+[journal](development/CORE_GAMEPLAY_JOURNAL.md).
+
 Build627 removes the forced90-degree car-camera turn during normal entry and
 exit on iPhone12Pro. Original-world car follow retains the incoming view direction;
 explicit resets and server seating keep their policy. The complete bounded camera

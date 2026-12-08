@@ -37,6 +37,40 @@ for kind in ["car","bike","boat","plane","heli"] {for hz in [15,30,60,120,144] {
 }}
 require(cuts.max()!>2,"Negative witness did not reproduce old positional cut")
 let vehicle=NativeGameCamera.Vehicle(position:feet+SIMD3(2,0,1.1),forward:SIMD3(0,1,0),right:SIMD3(1,0,0),bounds:.init(maxX:1,minY:-2.2,maxZ:1.6))
+// After the independently measured 600ms target phase, the visible ray must
+// face the foot subject, even while the 1350ms eye phase is still running.
+for hz in [15,30,60,120,144] {
+    let c=camera(),raw=camera(),start=c.followVehicle(vehicle,delta:0)!
+    let direction=c.resumeFoot(from:start,fallbackHeading:0,fallbackPitch:0,transition:true)
+    raw.resetFoot(heading:direction.x,pitch:direction.y)
+    let normal=raw.followFoot(foot,delta:0)!
+    _=c.followFoot(foot,delta:0)
+    var elapsed=0.0,frame=normal
+    while elapsed<0.6-0.00000001 {
+        let step=min(1/Double(hz),0.6-elapsed)
+        frame=c.followFoot(foot,delta:Float(step))!;elapsed+=step
+    }
+    let visible=simd_normalize(frame.target-frame.source)
+    let subjectRay=simd_normalize(feet+SIMD3(0,0,1.6)-frame.source)
+    require(simd_dot(visible,subjectRay)>0.999999,"Exit blended an arbitrary far look point instead of the subject focus")
+    require(simd_distance(frame.source,normal.source)>0.5,"Fixture did not separate the target and eye phase endpoints")
+}
+// Handoffs can happen during another handoff. Its declared focus depth must
+// survive rather than adopting the previous mode's arbitrary render depth.
+do {
+    let a=camera(),b=camera();let start=a.followVehicle(vehicle,delta:0)!
+    var physical=start;physical.focusDistance=Double(simd_distance(start.source,start.target))
+    let far=NativeGameCamera.Frame(source:start.source,target:start.source+(start.target-start.source)*4,
+        verticalFov:start.verticalFov,heading:start.heading,pitch:start.pitch,hidesPlayer:false,aimSource:nil,
+        focusDistance:physical.focusDistance)
+    _=a.resumeFoot(from:physical,fallbackHeading:0,fallbackPitch:0,transition:true)
+    _=b.resumeFoot(from:far,fallbackHeading:0,fallbackPitch:0,transition:true)
+    for _ in 0..<120 {
+        let x=a.followFoot(foot,delta:1/120)!,y=b.followFoot(foot,delta:1/120)!
+        require(near(x.source,y.source) && abs(x.heading-y.heading)<0.00001 && abs(x.pitch-y.pitch)<0.00001,
+            "Prior mode's render look depth changed the visible exit")
+    }
+}
 func seed(_ c:NativeGameCamera)->NativeGameCamera.Frame {
     let frame=c.followVehicle(vehicle,delta:0)!
     _=c.resumeFoot(from:frame,fallbackHeading:0,fallbackPitch:0,transition:true)

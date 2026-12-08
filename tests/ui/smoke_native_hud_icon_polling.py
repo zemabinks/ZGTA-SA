@@ -31,6 +31,9 @@ private final class Controller{
  var installedWorld: World?, lastOfflineSave = 0.0
  let sessionPlayable = false
  func updateWorldLoading(renderer:Renderer) {}
+ // Passive camera capture has its own lifecycle test. Keep that unrelated
+ // diagnostic boundary inert while exercising the literal visible HUD tick.
+ func updateOriginalCameraTrace(renderer:Renderer,now:Double) {}
  func refreshInstalledParking(_ renderer:Renderer) {}
  func saveOfflinePosition() { fatalError("This development-server HUD probe must never save an offline game") }
  var lastHUD=0.0

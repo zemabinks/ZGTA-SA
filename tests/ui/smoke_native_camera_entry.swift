@@ -18,6 +18,11 @@ final class Mode {
 var checks=0
 func check(_ value:Bool,_ message:String){precondition(value,message);checks+=1}
 func near(_ a:SIMD3<Float>,_ b:SIMD3<Float>,_ tolerance:Float=0.00005)->Bool{simd_distance(a,b)<tolerance}
+// Reconstruct from the actual render ray, independently of camera angles.
+func visibleFocus(_ frame:NativeGameCamera.Frame)->SIMD3<Float> {
+    guard let depth=frame.focusDistance else{return frame.target}
+    return frame.source+simd_normalize(frame.target-frame.source)*Float(depth)
+}
 func camera()->NativeGameCamera {
     let c=NativeGameCamera(persistViews:false);c.setInstalledWorldProfile(true)
     c.resetFoot(heading:1.6,pitch:-0.1);return c
@@ -80,7 +85,7 @@ for hz in [15,30,60,120] {
     let liveMoved=liveA.followVehicle(car,delta:1/Float(hz))!,liveStill=liveB.followVehicle(car,delta:1/Float(hz))!
     check(simd_distance(moved.source,still.source)>0.01,"Entry swallowed current look input")
     check(near(moved.source-still.source,liveMoved.source-liveStill.source),"Entry attenuated live look displacement")
-    check(near(moved.target-still.target,liveMoved.target-liveStill.target),"Entry delayed live target movement")
+    check(near(visibleFocus(moved)-visibleFocus(still),visibleFocus(liveMoved)-visibleFocus(liveStill)),"Entry delayed live target movement")
     // A new teleport/session reset has no optional seed and cannot inherit an
     // old player's pending camera offset.
     a.beginVehicle();liveA.beginVehicle()
@@ -101,6 +106,63 @@ do {
     let first=c.followVehicle(car,delta:0)!
     check(near(first.source-seed.source,after.source-before.source),"Mode boundary swallowed the current frame's look")
     check(simd_distance(first.source,seed.source)>0.01,"First-frame look was hidden by entry offset initialization")
+}
+// Remaining shares measured in two owned original-PC car transitions.
+// Independent source/target phases must not collapse into one native curve.
+let originalCarEntryShares:[(time:Double,source:Float,target:Float)] = [
+    (0.075,1,0.96194),(0.153,0.9674,0.8479),(0.248,0.8465,0.6345),
+    (0.355,0.6322,0.3581),(0.573,0.1603,0.0051),(0.6,0.11698,0),(0.75,0,0)
+]
+func remainingShare(_ value:SIMD3<Float>,_ live:SIMD3<Float>,_ seed:SIMD3<Float>)->Float {
+    let difference=seed-live
+    precondition(simd_length_squared(difference)>0.001)
+    return simd_dot(value-live,difference)/simd_length_squared(difference)
+}
+for hz in [15,30,60,120] {
+    let c=camera(),terminal=camera();let seed=c.followFoot(subject,delta:0)!
+    terminal.beginVehicle(from:seed)
+    for _ in 0..<120 { _=terminal.followVehicle(car,delta:1/120) }
+    let live=terminal.followVehicle(car,delta:0)!
+    c.beginVehicle(from:seed);var current=c.followVehicle(car,delta:0)!,elapsed=0.0
+    for observed in originalCarEntryShares {
+        while elapsed<observed.time-0.00000001 {
+            let step=min(1/Double(hz),observed.time-elapsed)
+            current=c.followVehicle(car,delta:Float(step))!;elapsed+=step
+        }
+        check(abs(remainingShare(current.source,live.source,seed.source)-observed.source)<0.0003,"Source phase differs from original-PC car entry")
+        check(abs(remainingShare(visibleFocus(current),visibleFocus(live),visibleFocus(seed))-observed.target)<0.0003,"Target phase differs from original-PC car entry")
+        if observed.time==0.6 {check(near(visibleFocus(current),visibleFocus(live)),"Target did not finish its separate600ms transition")}
+        if observed.time==0.75 {check(near(current.source,live.source),"Source did not finish its750ms transition")}
+    }
+}
+// A projection point ten metres away is not the subject pivot. Changing only
+// its arbitrary depth must leave the visible entry trajectory unchanged.
+for pitch:Float in [-1.2,-0.15,0.6] {
+    let c=camera(),other=camera();c.resetFoot(heading:0.7,pitch:pitch)
+    let seed=c.followFoot(subject,delta:0)!
+    check(seed.focusDistance != nil,"Installed foot view lost its physical focus")
+    check(near(visibleFocus(seed),subject.position+SIMD3(0,0,1.6)),"Foot focus does not follow the subject")
+    check(abs(simd_distance(seed.target,seed.source)-10)<0.0001,"Normal render look depth changed")
+    let alternate=NativeGameCamera.Frame(source:seed.source,target:seed.source+(seed.target-seed.source)*3,
+        verticalFov:seed.verticalFov,heading:seed.heading,pitch:seed.pitch,hidesPlayer:false,aimSource:seed.aimSource,
+        focusDistance:seed.focusDistance)
+    c.beginVehicle(from:seed);other.beginVehicle(from:alternate)
+    for _ in 0..<90 {
+        let a=c.followVehicle(car,delta:1/120)!,b=other.followVehicle(car,delta:1/120)!
+        check(near(a.source,b.source) && abs(a.heading-b.heading)<0.00001 && abs(a.pitch-b.pitch)<0.00001,
+            "Arbitrary render look depth changed physical entry framing")
+    }
+}
+// Zero streamed coverage still uses the far ray to preserve view precision;
+// it must not manufacture a zero-depth focus or a nonfinite transition.
+do {
+    let c=camera();c.unavailableDistance={_,_,_ in 0}
+    let frame=c.followFoot(subject,delta:0)!
+    check(frame.focusDistance==nil,"Compressed eye acquired a degenerate physical focus")
+    check(simd_distance(frame.target,frame.source)>9.9,"Compression collapsed the render view ray")
+    c.beginVehicle(from:frame)
+    let entered=c.followVehicle(car,delta:1/60)!
+    check(entered.heading.isFinite && entered.pitch.isFinite,"Compressed handoff became nonfinite")
 }
 // Use common absolute sample times, not integer-frame approximations.
 var checkpoints=[[SIMD3<Float>]]()
