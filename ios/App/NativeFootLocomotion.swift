@@ -13,6 +13,7 @@ final class NativeFootLocomotion {
         var crouching = false
         var guardStance = false
         var originalFightingMovement = false
+        var originalPlayerMovement = false
         var gunUp = false
         var armAim = false
         var movingAim = true
@@ -85,6 +86,9 @@ final class NativeFootLocomotion {
     func update(delta dt: Double,input: Input) -> Frame {
         let wasWholeBodyAim = wholeBodyAim
         wholeBodyAim = input.gunUp && !input.armAim && !input.crouching
+        let originalOrdinary = input.originalPlayerMovement && !wholeBodyAim && !input.air &&
+            !input.crouching && !input.guardStance && !input.poise && !input.throwing && !input.aiming &&
+            !input.busy && !input.stunned && !input.rolling && !input.swinging
         let hasInput = simd_length(input.stick) > 0
         if wasWholeBodyAim && !wholeBodyAim { requestedRatio = hasInput ? 1 : 0; smoothedRatio = requestedRatio }
         let crouchedAim = input.crouching && input.aiming
@@ -98,10 +102,13 @@ final class NativeFootLocomotion {
         var wanted = wantedHeading
         if !wholeBodyAim {
             if input.stunned { requestedRatio = max(0,requestedRatio - 7 * dt) }
-            else if target <= 0 { remainder = max(0,max(remainder,requestedRatio) - 1.75 * dt); requestedRatio = 0 }
+            else if target <= 0 {
+                remainder = originalOrdinary ? 0 : max(0,max(remainder,requestedRatio) - 1.75 * dt)
+                requestedRatio = 0
+            }
             else {
                 wanted = wrap(input.cameraHeading + atan2(input.stick.x,input.stick.y))
-                if requestedRatio <= 0 { requestedRatio = min(target,max(0.4,remainder)) }
+                if requestedRatio <= 0 && !originalOrdinary { requestedRatio = min(target,max(0.4,remainder)) }
                 remainder = 0; requestedRatio += min(3.5 * dt,max(-3.5 * dt,target-requestedRatio))
             }
         }
@@ -132,7 +139,8 @@ final class NativeFootLocomotion {
                 heading = wrap(heading + min(input.turningRate * dt,max(-input.turningRate * dt,wrap(wanted-heading))))
             }
         }
-        smoothedRatio += min(6 * dt,max(-6 * dt,requestedRatio-smoothedRatio))
+        if originalOrdinary { smoothedRatio = requestedRatio }
+        else { smoothedRatio += min(6 * dt,max(-6 * dt,requestedRatio-smoothedRatio)) }
         let strafe = originalGuard ? fightStrafe : wholeBodyAim ? easedStrafe : normal
         return Frame(ratio:smoothedRatio,strafe:input.aiming && !freeArm || input.guardStance ? strafe : nil,heading:heading,pushing:push > 0)
     }

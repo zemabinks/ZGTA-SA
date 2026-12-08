@@ -1,3 +1,18 @@
+## Original start, coast and sprint preparation: scoped 658–665 observations
+
+Original-player ordinary movement now owns WALK_START at full weight before
+advancing gait clocks, uses the observed 3.5/s request ramp, and releases to
+proportional 4/s walk/run coasting. Held sprint prepares RUN at 4/s before its
+2/s sprint blend. Special tasks retire these owners; hosted-browser policy
+remains separate. Actual-owner, historical negative, remote-clock and real
+physics jump regressions pass, as do the optimized SDK and preserving physical
+build 663 update. Native 0.3.DL and actual PC 0.3.7 R5 complete normal short
+sprint cancellation, ordinary run and full sprint/skid on owned open.mp.
+Original resources are reused locally and exact test state restores. These
+are scoped observations; unmatched frame timing/statistics, analog/stat/tap
+behavior and complete pose trajectories prevent a 1:1 claim. See the
+[journal](CORE_GAMEPLAY_JOURNAL.md).
+
 ## Original sprint stop: scoped 654–657 acceptance
 
 Original-player sprint release now acquires RUN_STOP/R from movement intent,

@@ -177,6 +177,7 @@ final class NativeFootAnimation {
         // same animation clip do not acquire that completion side effect.
         var gaitRestart: GaitRestart?
         var originalSprintStop = false
+        var originalWalkStart = false
     }
     private struct Script {
         var clip: String
@@ -219,6 +220,10 @@ final class NativeFootAnimation {
     private var fell = false
     private var stoppedRatio: Double = 0
     private var stoppedTime: Double = 0
+    private var previousOriginalMovementRequested: Bool?
+    private var originalCoastWeights = SIMD3<Double>.zero
+    private var originalCoastShare: Double = 0
+    private var originalRunPreparation: Double = 0
     private var action: Action?
     private var script: Script?
     private var flinching: Flinch?
@@ -280,7 +285,7 @@ final class NativeFootAnimation {
         "jump":"jump_glide", "glide":"fall_glide", "fall":"fall_fall", "climbJump":"climb_jump",
         "launch":"jump_launch", "launchR":"jump_launch_r", "getUp":"getup", "getUpFront":"getup_front",
         "land":"jump_land", "fallLand":"fall_land", "collapse":"fall_collapse", "fallFront":"fall_front",
-        "stop":"run_stop", "stopR":"run_stopr", "crouch":"weapon_crouch", "crouchFwd":"guncrouchfwd", "crouchBwd":"guncrouchbwd",
+        "stop":"run_stop", "stopR":"run_stopr", "walkStart":"walk_start", "crouch":"weapon_crouch", "crouchFwd":"guncrouchfwd", "crouchBwd":"guncrouchbwd",
         "rollL":"crouch_roll_l", "rollR":"crouch_roll_r", "rollOutL":"car_rollout_lhs", "rollOutR":"car_rollout_rhs",
         "gunStand":"gun_stand", "strafeFwd":"gunmove_fwd", "strafeBwd":"gunmove_bwd", "strafeL":"gunmove_l", "strafeR":"gunmove_r",
         "flinch":"shot_partial", "flinchB":"shot_partial_b", "flinchL":"shot_leftp", "flinchR":"shot_rightp",
@@ -464,6 +469,9 @@ final class NativeFootAnimation {
         cancelInput();action=nil;script=nil;flinching=nil
         airWeights = .zero;airTimes = .zero;airTime=0;fell=false
         stoppedRatio=0;stoppedTime=0;lastTravel = .zero
+        previousOriginalMovementRequested=nil
+        originalCoastWeights = .zero; originalCoastShare = 0
+        originalRunPreparation = 0
         sprint=0;strafe=0;crouch=0;crouchVelocity=0;crouchMoving=0;crouchPhase=0;crouchClip=nil
         straight=1;directionWeights = .zero;directionTargets = .zero;strafePhase=0
         gunCycle.drop();gunState = .aim;gunTime = .infinity;gunFired=false;leftFired=false;gunLeft=false;gunSpare=0;gunStream=0
@@ -590,11 +598,32 @@ final class NativeFootAnimation {
         reportedGuard = input.guarding && death == nil
         reportedBlock = input.block && reportedGuard
         let dt = max(0, delta.isFinite ? delta : 0)
-        let ratio = death == nil ? min(2, max(0, input.ratio)) : 0
+        var ratio = death == nil ? min(2, max(0, input.ratio)) : 0
         func fade(_ value: Double, _ on: Bool, _ rise: Double, _ fall: Double) -> Double { min(1, max(0, value + (on ? rise : -fall) * dt)) }
+        let originalGroundOwner = style.originalPlayerTiming && input.originalMovementRequested != nil &&
+            input.air == nil && input.strafe == nil && death == nil && !input.crouch &&
+            !input.swimming && input.swim == nil && input.fly == nil && script == nil
+        let originalWalkStartStyle = style.walk == "ped/walk_player" && style.run == "ped/run_player"
         // The original player reaches full run before the sprint association
         // blends in at2/s. The browser's early5/s transition is separate.
-        let sprintReady = style.originalPlayerTiming ? ratio >= 2 : ratio > 0.5
+        var sprintReady = style.originalPlayerTiming ? ratio >= 2 : ratio > 0.5
+        if originalGroundOwner && originalWalkStartStyle && input.originalMovementRequested == true && input.sprint &&
+            input.gun == nil && !input.guarding && !input.block && !input.poise && input.land == nil &&
+            (action == nil || action?.originalWalkStart == true) {
+            let starting = action?.originalWalkStart == true || (previousOriginalMovementRequested == false &&
+                action == nil && gaitAssociationWeights.sum() < 0.001 && named("walkStart") != nil)
+            if starting {
+                originalRunPreparation = 0; sprintReady = false
+            } else {
+                // Stock player preparation is an association transition, not
+                // the ordinary3.5/s input ramp. Preserve already moving peers.
+                if previousOriginalMovementRequested == nil { originalRunPreparation = max(0,ratio - 1) }
+                let wasRunning = originalRunPreparation >= 1 - 1e-10
+                originalRunPreparation = min(1, originalRunPreparation + 4 * dt)
+                ratio = 1 + originalRunPreparation
+                sprintReady = wasRunning
+            }
+        } else { originalRunPreparation = originalGroundOwner ? max(0,ratio - 1) : 0 }
         sprint = fade(sprint, input.sprint && sprintReady && input.strafe == nil,
                       style.originalPlayerTiming ? 2 : 5, 5)
         strafe = input.strafe == nil ? fade(strafe, false, 0, 8) : strafe + (1 - strafe) * min(1, 8 * dt)
@@ -671,50 +700,92 @@ final class NativeFootAnimation {
             }
             airTime = 0; fell = false
         }
-        let originalStopOwner = style.originalPlayerTiming && input.originalMovementRequested != nil &&
-            input.air == nil && input.strafe == nil && death == nil && !input.crouch &&
-            !input.swimming && input.swim == nil && input.fly == nil && script == nil
-        if style.originalPlayerTiming && !originalStopOwner {
-            stoppedRatio = 0
-            if action?.originalSprintStop == true { action = nil }
+        let previousMovementRequested = previousOriginalMovementRequested
+        previousOriginalMovementRequested = originalGroundOwner ? input.originalMovementRequested : nil
+        if action?.originalWalkStart == true && !originalWalkStartStyle { action = nil }
+        if !originalGroundOwner {
+            if style.originalPlayerTiming { stoppedRatio = 0 }
+            originalCoastWeights = .zero; originalCoastShare = 0
+            if action?.originalSprintStop == true || action?.originalWalkStart == true { action = nil }
         }
-        if ratio >= 1.5 && sprint > 0.5 && (!style.originalPlayerTiming || (originalStopOwner && input.originalMovementRequested == true)) {
+        if originalGroundOwner && input.originalMovementRequested == true {
+            originalCoastWeights = .zero; originalCoastShare = 0
+        } else if originalGroundOwner && previousMovementRequested == true && action == nil {
+            // Original neutral input zeros the request immediately while the
+            // existing walk/run association blends to idle at4/s.
+            originalCoastWeights = SIMD3<Double>(gaitAssociationWeights)
+            originalCoastShare = 1
+        }
+        if originalGroundOwner && previousMovementRequested == false && input.originalMovementRequested == true &&
+            action == nil && gaitAssociationWeights.sum() < 0.001 &&
+            originalWalkStartStyle && start("walkStart") > 0 {
+            // The observed original player group starts at full weight and
+            // holds walk/run clocks until this actual resource completes.
+            action?.originalWalkStart = true; action?.weight = 1; phase = 0
+        }
+        if ratio >= 1.5 && sprint > 0.5 && (!style.originalPlayerTiming || (originalGroundOwner && input.originalMovementRequested == true)) {
             stoppedRatio = ratio; stoppedTime = 0
         } else { stoppedTime += dt }
-        let released = style.originalPlayerTiming ? originalStopOwner && input.originalMovementRequested == false : ratio < 0.25
+        let released = style.originalPlayerTiming ? originalGroundOwner && input.originalMovementRequested == false : ratio < 0.25
         if input.air == nil && input.strafe == nil && death == nil && crouch < 0.5 && stoppedRatio >= 1.5 && stoppedTime < 0.4 && released && action == nil {
-            if start(phase < 0.5 ? "stop" : "stopR") > 0 && originalStopOwner {
+            if start(phase < 0.5 ? "stop" : "stopR") > 0 && originalGroundOwner {
                 // The original RUN_STOP association replaces sprint at full
                 // weight on input release, before the gait ratio settles.
                 action?.originalSprintStop = true; action?.weight = 1
             }
             stoppedRatio = 0
         }
+        if action?.originalSprintStop == true || action?.originalWalkStart == true {
+            originalCoastWeights = .zero; originalCoastShare = 0
+        }
         let nonSprint = 1 - sprint, nonStrafe = 1 - strafe
-        let idleWeight = nonStrafe * nonSprint * max(0, 1 - ratio) + strafe * (directionWeight > 0 ? straight : 1)
-        let weights = [idleWeight, nonStrafe * nonSprint * (ratio <= 1 ? ratio : 2 - ratio), nonStrafe * nonSprint * max(0, ratio - 1), nonStrafe * sprint]
+        var idleWeight = nonStrafe * nonSprint * max(0, 1 - ratio) + strafe * (directionWeight > 0 ? straight : 1)
+        var weights = [idleWeight, nonStrafe * nonSprint * (ratio <= 1 ? ratio : 2 - ratio), nonStrafe * nonSprint * max(0, ratio - 1), nonStrafe * sprint]
+        if originalGroundOwner && input.originalMovementRequested == false {
+            idleWeight = 1; weights = [1,0,0,0]
+        }
+        if let current = action, current.originalWalkStart && (!current.ending || input.originalMovementRequested == false) {
+            idleWeight = input.originalMovementRequested == false ? 1 : 0
+            weights = [idleWeight,0,0,0]
+        }
+        var clockWeights = weights, travelWeights = weights, gaitDelta = dt
+        if originalGroundOwner && input.originalMovementRequested == false && action == nil && originalCoastShare > 0 {
+            let previous = originalCoastShare
+            gaitDelta = min(dt, previous / 4)
+            originalCoastShare = max(0, previous - 4 * gaitDelta)
+            for index in 1..<4 {
+                let base = originalCoastWeights[index - 1]
+                weights[index] = base * originalCoastShare
+                clockWeights[index] = base
+                travelWeights[index] = base * (previous + originalCoastShare) / 2
+            }
+            // Integrate the fade only through its actual active interval;
+            // a long display slice must not invent a full extra stride.
+            idleWeight = max(0,1 - weights[1] - weights[2] - weights[3])
+            weights[0] = idleWeight
+        }
         let clips = [style.idle, style.walk, style.run, style.sprint]
         var rate: Double = 0, cycleTime: Double = 0, movingWeight: Double = 0
         gaitAssociationWeights = .zero
-        for index in 1..<4 where weights[index] > 0 && duration(clips[index]) > 0 {
+        for index in 1..<4 where clockWeights[index] > 0 && duration(clips[index]) > 0 {
             gaitAssociationWeights[index - 1] = Float(weights[index])
             // R6 compares prepared clip identity: armed styles can share the
             // very same run/sprint clip, so index-based multipliers are wrong.
             let runRate: Double = style.originalPlayerTiming ? 1 : 1.12
             let multiplier: Double = clips[index] == style.sprint ? input.pace : clips[index] == style.run ? runRate : 1
-            rate += weights[index] * multiplier / duration(clips[index]); movingWeight += weights[index]
-            cycleTime += weights[index] * (multiplier > 0 ? duration(clips[index]) / multiplier : .infinity)
+            rate += clockWeights[index] * multiplier / duration(clips[index]); movingWeight += clockWeights[index]
+            cycleTime += clockWeights[index] * (multiplier > 0 ? duration(clips[index]) / multiplier : .infinity)
         }
         let before = phase
         if movingWeight > 0 {
             // Original synchronized associations share a weighted cycle
             // duration. Averaging inverse durations speeds mixed gaits up.
             let cycles = style.originalPlayerTiming ? movingWeight / cycleTime : rate / movingWeight
-            phase += cycles * dt
+            phase += cycles * gaitDelta
         }
         let wrapped = phase >= 1
         phase = phase.truncatingRemainder(dividingBy: 1); idleTime += dt
-        let stepping = death == nil && !input.swimming && input.swim == nil && input.air == nil && crouch < 0.5 && movingWeight > 0.5 && !(action.map { $0.weight > 0.5 } ?? false)
+        let stepping = death == nil && !input.swimming && input.swim == nil && input.air == nil && crouch < 0.5 && (weights[1] + weights[2] + weights[3]) > 0.5 && !(action.map { $0.weight > 0.5 } ?? false)
         if stepping, let skates = style.skates {
             let running = sprint > 0.5 || ratio > 1, clip = running ? style.run : style.walk
             if wrapped { step(running ? "skateL" : "skateWalkL") }
@@ -737,10 +808,10 @@ final class NativeFootAnimation {
         for (clip,weight) in idleClips {
             if let clip, duration(clip) > 0 { add(clip, idleTime.truncatingRemainder(dividingBy: duration(clip)), weight) }
         }
-        for index in 1..<4 where weights[index] > 0.0001 && duration(clips[index]) > 0 {
+        for index in 1..<4 where (weights[index] > 0.0001 || travelWeights[index] > 0.0001) && duration(clips[index]) > 0 {
             let clip = clips[index], length = duration(clip)
             add(clip, index == 0 ? idleTime.truncatingRemainder(dividingBy: length) : phase * length, weights[index])
-            if index != 0 { travel += displacement(clip, before * length, phase * length, wrapped) * weights[index] }
+            if index != 0 { travel += displacement(clip, before * length, phase * length, wrapped) * travelWeights[index] }
         }
         let strafeKinds = input.guarding && named("guardFwd") != nil ? ["guardFwd","guardBwd","guardL","guardR"] : ["strafeFwd","strafeBwd","strafeL","strafeR"]
         var strafeDuration: Double = 0, strafeWeight: Double = 0
@@ -793,7 +864,12 @@ final class NativeFootAnimation {
             let previous = current.time, length = duration(current.clip)
             current.time = min(length, current.time + dt * current.speed)
             let rolling = ["rollL","rollR"].contains(current.kind)
-            if current.originalSprintStop {
+            if current.originalWalkStart {
+                // Releasing a short start blends it to idle at the observed
+                // 4/s and retains its bounded final pose until removal.
+                if input.originalMovementRequested == false { current.ending = true }
+                current.weight = fade(current.weight, !current.ending, 0, 4)
+            } else if current.originalSprintStop {
                 // Hold the complete original skid, including its root motion,
                 // then auto-remove at8/s. Resuming input retires it without
                 // resetting the continuing gait clock.
@@ -812,12 +888,13 @@ final class NativeFootAnimation {
             add(current.clip, current.time, current.weight, replace: true, zeroSide: rolling)
             travel += displacement(current.clip, previous, current.time, false, side: rolling) * current.weight
             let completed = current.ending && current.weight <= 0
+            let finishedStart = current.originalWalkStart && !current.ending && current.time >= length
             // Complete this step's root displacement before changing the
             // gait clock. Resetting between its before/after samples would
             // fabricate backwards travel or an entire extra cycle.
             if (current.gaitRestart == .atClipEnd && previous < length && current.time == length) ||
-               (current.gaitRestart == .afterBlend && completed) { phase = 0 }
-            action = completed ? nil : current
+               (current.gaitRestart == .afterBlend && completed) || finishedStart { phase = 0 }
+            action = completed || finishedStart ? nil : current
         }
         if gunState != .fire { gunSpare = 0 }
         let previousGunTime = gunTime

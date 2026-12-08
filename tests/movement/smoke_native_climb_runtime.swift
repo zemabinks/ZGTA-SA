@@ -18,6 +18,9 @@ final class ClimbRuntimeHarness {
     var pendingClimbRelease:SIMD3<Double>?
     lazy var climbQueries=character.map{NativeRapierClimbQueries(world:$0.world,excluded:[$0.queries.walker,$0.queries.probe])}
     var health=100,driving=false,crouching=false,manualAnimation=false,aiming=false
+    // Explicit upstream custody-owner input for the extracted motor methods.
+    // Police simulation is outside this fixture; jump clearance tests both values.
+    var offlineArrestIsActive=false
     var originalCoughing=false
     var onLocalDamage:((Double,Int)->Void)?
     var onLocalHealth:((Int)->Void)?

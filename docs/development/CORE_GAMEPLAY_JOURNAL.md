@@ -1,3 +1,44 @@
+## 658–665 — original start, coast and run preparation
+
+The original-PC reference shows full-weight WALK_START before walk/run clocks,
+an ordinary 3.5/s movement request ramp, and proportional 4/s gait removal on
+neutral input. The original-player path now owns those transitions separately
+from browser smoothing. It completes the start's actual root track before
+resetting the gait phase, preserves live phase on quick resume, and retires
+ownership on replacement tasks. A subsequent read-only comparison identifies
+the separate sprint preparation: RUN blends at 4/s before SPRINT enters at
+2/s. The native owner now distinguishes this from the ordinary request ramp.
+
+The actual decoder/animation/input regression passes 764 checks, including
+15–120 Hz and jittered schedules. Historical controller, profile, coast and
+sprint-preparation versions fail at runtime. Sprint-stop, original gait and
+remote-clock regressions pass. Real Rapier jump coverage retains its 39 cases
+with zero differences and adds three actual WALK_START-to-jump transitions.
+Its extracted harness now explicitly supplies the existing upstream custody
+input and checks both held and released recovery; it does not simulate police.
+The optimized SDK and same-identity build 663 update preserve 569 recorded
+resource/save entries and four preference domains without another ISO import.
+
+Physical native 0.3.DL and actual PC 0.3.7 R5 share owned open.mp. Both normal
+short sprints cancel before sprint; full sprints show start, run preparation,
+sprint and stopping. The PC association trace confirms 4/s and 2/s transitions; selected PC frames
+also show the native named peer.
+The continuous phone stream and 51 selected PC frames remain private; the latter
+cover all six normal input trials. Its wall-clock guard expires during final
+idle observation, after every action, so it is not a full-window-duration pass.
+The failed preceding setup is a premature PC-join assertion, before gameplay;
+the harness now waits for the real join. All phone, PC overlay/registry and
+server state restores, and owned services close. Capture conversion discards
+leading dependent HEVC frames until a complete random-access frame; raw RTP
+is retained. Nominal playback time is not engine FPS or input-latency proof.
+
+Three-second inputs plus release produce native/PC totals of 16.045/16.224 m
+running and 26.387/24.079 m sprinting. Statistics, input ticks and PC/native
+frame timing are not matched. These remain observations, not speed calibration. Analog/stat/tap behavior,
+complete skeletal trajectories and wider gameplay parity remain open. PR81
+merges only after both whole CI jobs pass on exact final head aa316d4; this
+follow-up requires its own final-head checks before integration.
+
 ## 654–657 — original sprint-stop ownership and physical comparison
 
 The normal-input transition comparison exposes a delayed native sprint stop:

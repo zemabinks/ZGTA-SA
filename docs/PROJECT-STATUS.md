@@ -1,12 +1,12 @@
-Build 654 corrects late original-player sprint-stop acquisition and separates
-remote movement intent from stopping velocity. Focused regressions, the optimized
-SDK and preserving iPhone update pass. Normal left/right skid releases are
-observed with native 0.3.DL and actual PC 0.3.7 R5 on owned open.mp; private capture
-and exact restoration pass. Build 651 also narrows excess original run/sprint
-travel in scoped trials. PR80 passes both complete CI jobs on its final head
-and merges. The newer sprint-stop source requires its own final-head CI.
-Missing walk-start, ordinary release blending and wider original-game parity
-remain active work; see the [journal](development/CORE_GAMEPLAY_JOURNAL.md).
+Build 663 restores original WALK_START, proportional 4/s walk/run coasting,
+ordinary 3.5/s input preparation, and the separate 4/s run association before
+2/s sprint entry. Fixed/jittered actual-owner regressions, historical negative
+witnesses, the optimized SDK and preserving iPhone update pass. Normal short
+sprint cancellation, ordinary run and full sprint/skid are observed with native
+0.3.DL and actual PC 0.3.7 R5 on owned open.mp. Test state restores completely.
+PR81 is merged after both complete CI jobs pass on its final head. Complete
+stat/tap behavior, matched timing, pose trajectories and broader fidelity remain
+unfinished; see the [journal](development/CORE_GAMEPLAY_JOURNAL.md).
 
 Build 635 preserves held keyboard glances through normal driver entry and keeps
 original-world car side glances at the ordinary solved eye height. The first
