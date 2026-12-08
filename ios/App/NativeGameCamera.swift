@@ -667,10 +667,10 @@ final class NativeGameCamera {
         guard delta.isFinite,delta>=0 else{return nil}
         if var entry=vehicleEntryView,entry.base==nil {
             // Establish the new follow-camera origin without consuming this
-            // frame's look. Otherwise the first input becomes part of the
-            // difference we fade out and disappears at the mode boundary.
+            // frame's pointer delta or discrete glance. Otherwise current
+            // input becomes part of the offset and disappears at the boundary.
             let queued=carLook;carLook = .zero
-            guard let baseline=processVehicle(input,delta:0,look:look) else{carLook=queued;return nil}
+            guard let baseline=processVehicle(input,delta:0,look:nil) else{carLook=queued;return nil}
             entry.base=baseline;vehicleEntryView=entry;carLook=queued
         }
         guard let followed = processVehicle(input,delta: delta,look: look) else { return nil }
@@ -906,7 +906,10 @@ final class NativeGameCamera {
             let direction = atan2(forward.y,forward.x)+side*Double.pi/2
             let edge = side > 0 ? input.bounds.min.map { Double($0.x) } ?? -maxX : input.bounds.max.map { Double($0.x) } ?? maxX
             let roof = position.z+edge*right.z+maxZ*(up?.z ?? 1)
-            finalSource = SIMD3(position.x+extendedDistance*cos(direction),position.y+extendedDistance*sin(direction),min(source.z,max(roof,center.z)+0.1))
+            // Original car glances retain the ordinary solved eye height.
+            // Clamping to the roof lowered the eye and made it look upward.
+            let glanceZ = usesInstalledWorldProfile && kind == "car" ? source.z : min(source.z,max(roof,center.z)+0.1)
+            finalSource = SIMD3(position.x+extendedDistance*cos(direction),position.y+extendedDistance*sin(direction),glanceZ)
             target = position+SIMD3(0,0,1.1);around = position
         } else if look == "behind" {
             finalSource = center+forward*extendedDistance;finalSource.z = center.z+extendedDistance*(forward.z+0.2);target = position

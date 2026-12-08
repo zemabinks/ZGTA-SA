@@ -169,6 +169,7 @@ print("PASS: \(checks) actual reload/once lifecycle and sample-admission checks;
 '''
 
 GVC_STUB = r'''
+struct UIKeyboardHIDUsage:Hashable {let rawValue:Int}
 struct Vehicle {let id:String;var code="400"}
 final class Label {var text:String?}
 enum State {case normal}
@@ -221,6 +222,7 @@ final class OwnedWeapons {
 final class NativeSAMPClient {}
 final class NativeSAMPWorldConnection { let client = NativeSAMPClient() }
 final class Peer {
+ var health=100
  var serverPlacedLegacyPassenger=false,serverPlacingLegacyDriver=false
  var legacy:AnyObject?
  var vehicles=["car":Vehicle(id:"car")],usesClientOwnedWeapons=false,positionAcknowledgements=false
@@ -274,6 +276,7 @@ final class Controller {
  let originalEffects=Effects()
  var previousAudioPosition:Float?,originalExitToken:Int?,lastNetwork=0,lastGameplay=0
  var acceptsHeldInput=true,usingPistol=true,magazine=4,reserve=30,inputResets=0
+ var heldKeys:Set<UIKeyboardHIDUsage>=[]
  enum DriveBySide {case left}
  let canUseDriverDriveBy = false
  func toggleTouchDriveBy(_ side: DriveBySide) {preconditionFailure("Driver aim uses a separate input gate")}
@@ -287,7 +290,7 @@ final class Controller {
  func vehicleModelName(_ vehicle:Vehicle)->String{"Fixture"}
  // This inert input-only adapter cannot cancel reload ownership. The gate
  // separately asserts the complete actual resetControls has no such call.
- func resetControls(){inputResets+=1}
+ func resetControls(){inputResets+=1;heldKeys.removeAll()}
  func setDrivingControls(_ driving:Bool){resetControls()}
  func connectObservers(){
 '''
@@ -309,8 +312,12 @@ for world in [InstalledWorld.offline,.multiplayer] {
         "only offline death resets and checkpoints fractional damage")
  }
 }
-for accepted in [false,true]{let c=controller();_=c.trafficVehicleEntry.request(17,at:100);begin(c);c.network.onEnter?("car",accepted);drain()
+for accepted in [false,true]{let c=controller();_=c.trafficVehicleEntry.request(17,at:100)
+ c.heldKeys=Set([20,26].map{UIKeyboardHIDUsage(rawValue:$0)})
+ begin(c);c.network.onEnter?("car",accepted);drain()
  check(Sink.played.count==(accepted ? 1:2),"driver denial/acceptance owner boundary")
+ check(Set(c.heldKeys.map{$0.rawValue})==(accepted ? Set([20]):Set([20,26])),
+       "accepted entry must preserve only its held glance while retiring the foot reload")
  check(accepted ? c.trafficVehicleEntry.pending==nil:c.trafficVehicleEntry.pending?.trafficID==17,"accepted/denied entry materialization lifetime")}
 for admitted in [false,true]{let c=controller();c.renderer!.passengerOK=admitted;begin(c)
  c.network.onPassengerEnter?("car",1,true);drain()
@@ -417,7 +424,8 @@ def main():
     inputs = {name: (ROOT / name).read_bytes() for name in [
         'ios/App/NativeGameAudio.swift', 'ios/App/NativeAudioEnvelope.swift',
         'ios/App/NativeTrafficVehicleEntry.swift', 'ios/App/NativeVehicleHornController.swift',
-        'ios/App/NativeGameViewController.swift', 'tests/audio/smoke_native_reload_audio.py']}
+        'ios/App/NativeGameViewController.swift', 'ios/App/NativeGameBindings.swift',
+        'tests/audio/smoke_native_reload_audio.py']}
     source = inputs['ios/App/NativeGameAudio.swift'].decode()
     vc = inputs['ios/App/NativeGameViewController.swift'].decode()
     assert 'audio.cancelReload()' not in declaration(vc, '    private func resetControls()')
@@ -443,7 +451,8 @@ def main():
             binary = work / 'verify'
             build = subprocess.run(['xcrun', 'swiftc', '-j', '1', '-whole-module-optimization', '-Onone',
                 '-num-threads', '1', '-module-cache-path', str(Path(folder) / 'modules'),
-                str(ROOT/'ios/App/NativeTrafficVehicleEntry.swift'),str(ROOT/'ios/App/NativeVehicleHornController.swift'),str(entry), '-o', str(binary)], text=True, capture_output=True, timeout=900)
+                str(ROOT/'ios/App/NativeTrafficVehicleEntry.swift'),str(ROOT/'ios/App/NativeVehicleHornController.swift'),
+                str(ROOT/'ios/App/NativeGameBindings.swift'),str(entry), '-o', str(binary)], text=True, capture_output=True, timeout=900)
             (OUT / (mode + '-build.log')).write_text(build.stdout + build.stderr)
             if build.returncode:
                 print(build.stdout + build.stderr, end='')

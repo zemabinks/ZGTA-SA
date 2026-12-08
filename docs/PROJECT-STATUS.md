@@ -1,3 +1,13 @@
+Build 635 preserves held keyboard glances through normal driver entry and keeps
+original-world car side glances at the ordinary solved eye height. The first
+vehicle-camera glance is no longer absorbed by its transition baseline. Focused
+regressions, the optimized SDK and normal touch entry/glance/release/exit on iPhone
+12 Pro pass. A bounded original-PC comparison confirms this stationary car's
+relative glance height and pitch within 1 mm and 0.0001 radians. Resources and
+preferences are preserved, test state restored and owned services closed. Full
+original pitch/history and controller/passenger handoffs remain open; see the
+[journal](development/CORE_GAMEPLAY_JOURNAL.md).
+
 Build 629 corrects original-world car entry to the measured original-PC
 750 ms eye and 600 ms target phases. Entry/exit now blend physical subject focus
 separately from the far render look point. Focused camera and clearance checks,

@@ -51,6 +51,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     }
     private var isolatedPlacementCount = 0
     private var isolatedUnarmedStrikes = 0
+    // Isolated QA observes event delivery separately from input admission.
+    // Counts and the last HID usage are diagnostic metadata, never text.
+    private var isolatedKeyboardBegan = 0
+    private var isolatedKeyboardEnded = 0
+    private var isolatedLastKeyboardUsage = -1
     private var lastOfflineSave: TimeInterval = 0
     private var lastWrittenPosition: NativeInstalledWalkResume?
     private var offlineSaveState: OfflineSaveState = .disabled
@@ -383,6 +388,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         audio.stream(weapon: 0, active: false)
     }
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if recordIsolatedGameplay {
+            isolatedKeyboardBegan += presses.count
+            isolatedLastKeyboardUsage = presses.compactMap { $0.key?.keyCode.rawValue }.map { Int($0) }.max() ?? -1
+        }
         let unhandled=Set(presses.filter{$0.key == nil})
         defer {if !unhandled.isEmpty {super.pressesBegan(unhandled,with:event)}}
         guard applicationActive, presentedViewController == nil else { return }
@@ -484,6 +493,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         }
     }
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if recordIsolatedGameplay {isolatedKeyboardEnded += presses.count}
         for press in presses {
             if let code=press.key?.keyCode {
                 heldKeys.remove(code)
@@ -3481,6 +3491,12 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     }
 
     private func enterAsDriver(_ vehicle: RemoteVehicle, serverPlacement: Bool = false) {
+        // A held glance remains physical input through the ordinary door
+        // approach. Keep only camera keys across the contextual control reset;
+        // movement/actions and forced or blocked handoffs still reset normally.
+        let entryGlance = !serverPlacement && currentVehicle == nil && acceptsHeldInput && network.health > 0
+            ? heldKeys.filter { [NativeGameBindings.Key.q.rawValue, NativeGameBindings.Key.e.rawValue].contains(Int($0.rawValue)) }
+            : []
         saveOfflinePosition()
         cancelTrafficApproach()
         currentVehicle = vehicle
@@ -3494,6 +3510,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 "\(kind == "bicycle" ? "RIDING" : "DRIVING") \(modelName.uppercased())"
         gameHUD.updateVehicle(name: modelName, speed: 0)
         setDrivingControls(true)
+        heldKeys.formUnion(entryGlance)
         if kind == "bicycle" { radio.stop() }
         else { radio.enter(model:Int(vehicle.code.split(separator:".").first ?? "") ?? 0) }
         updateRadioControl()
@@ -4235,6 +4252,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 renderer.view.accessibilityValue? += " serverScenery=\(renderer.submittedHostedScenery.sorted().joined(separator: ","))"
                 renderer.view.accessibilityValue? += " gpu=\(renderer.installedGameplayFrameCompleted) actor=\(renderer.installedAvatarEncoded) models=\(resident.models) placements=\(resident.placements) bodies=\(resident.bodies) seatedDriver=\(renderer.installedSeatedDriverEncoded) seatedPassenger=\(renderer.installedSeatedPassengerEncoded) remoteActors=\(renderer.installedRemoteAvatarsEncoded) cars=\(renderer.installedRoadVehiclesEncoded) shadows=\(renderer.installedGroundShadowTriangles) animatedShadow=\(renderer.installedAnimatedShadowEncoded) held=\(renderer.installedHeldWeaponsEncoded.sorted().map(String.init).joined(separator: ",")) playable=\(sessionPlayable)"
                 renderer.view.accessibilityValue? += " transportReady=\(network.isReady) admitted=\(installedServerPlaced) serverPlacements=\(isolatedPlacementCount) steps=\(isolatedSimulationSteps) baselines=\(network.connectionBaselineStatus)"
+                let keyUsages = heldKeys.map { String($0.rawValue) }.sorted().joined(separator: ",")
+                renderer.view.accessibilityValue? += " keyDowns=\(isolatedKeyboardBegan) keyUps=\(isolatedKeyboardEnded) keyLast=\(isolatedLastKeyboardUsage) keyHeld=\(keyUsages.isEmpty ? "none":keyUsages) keyResponder=\(isFirstResponder) keyDriving=\(context.driving) keyLook=\(keyboard.look ?? "none") keyAccepted=\(acceptsInput) keyBlocked=\(network.originalInputBlocked)"
                 let costs = isolatedShotCosts.keys.sorted().compactMap { phase -> String? in
                     guard let cost = isolatedShotCosts[phase] else { return nil }
                     return String(format: "%@/%d/%.3f/%.3f", phase, cost.count, cost.total * 1000, cost.maximum * 1000)

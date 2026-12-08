@@ -65,6 +65,8 @@ final class Network {var isReady=true,originalInputBlocked=false}
 final class Actor {var originalCoughing=false}
 final class Game:Responder {
     let network=Network()
+    var recordIsolatedGameplay=false
+    var isolatedKeyboardBegan=0,isolatedKeyboardEnded=0,isolatedLastKeyboardUsage = -1
     var sessionPlayable: Bool { network.isReady } // Network-only game in this responder test.
     var renderer:Actor?=Actor()
     var applicationActive=true,presentedViewController:Int?,heldKeys:Set<UIKeyboardHIDUsage>=[]
@@ -220,6 +222,15 @@ for boundary in ["offline","inactive","modal","server-freeze","cough"] {
     check(g.forwardedBegan==[nonkey] && s.forwardedBegan==[nonkey] && h.closes==0,"Early guard swallowed nonkeyboard event: \(boundary)")
 }
 NativeMenuKeyState.reset()
+let audited=Game();audited.recordIsolatedGameplay=true;audited.bindingContext.mode = .vehicle("car")
+let glance:Set<UIPress>=[UIPress(20)]
+audited.pressesBegan(glance,with:nil)
+check(audited.isolatedKeyboardBegan==1 && audited.isolatedLastKeyboardUsage==20 && audited.heldKeys.contains(UIKeyboardHIDUsage(rawValue:20)),"QA observation changed admitted key ownership")
+check(NativeGameBindings.keyboard(Set(audited.heldKeys.map{$0.rawValue}),context:audited.bindingContext).look=="left","Observed Q did not retain ordinary look mapping")
+audited.pressesEnded(glance,with:nil)
+check(audited.isolatedKeyboardEnded==1 && audited.heldKeys.isEmpty,"QA observation changed key release")
+audited.applicationActive=false;audited.pressesBegan(glance,with:nil)
+check(audited.isolatedKeyboardBegan==2 && audited.heldKeys.isEmpty && audited.events.isEmpty,"QA observation bypassed inactive-input admission")
 print("PASS native menu keys: \(count) actual extracted responder/lifecycle checks")
 '''
 with tempfile.TemporaryDirectory(prefix='zgtasa-menu-keys-') as temp:

@@ -1,3 +1,94 @@
+## 636–637 — native driver and rendered PC passenger
+
+Using unchanged physical build 635 and the installed original resources, the
+native 0.3.DL client normally enters the driver seat and the stock PC 0.3.7 R5
+client normally boards seat 1 on the owned open.mp server. Both clients render
+the occupied original Infernus. A timed four-second native throttle, handbrake-only
+stop, neutral release and normal driver/passenger exits pass. The native position
+travels 137.643 m including braking; both server player states return to on foot.
+Read-only PC observations and timestamped selected-window frames corroborate
+shared motion and the native driver's exit. The continuous native stream has
+zero RTP sequence gaps. The PC frames are a sparse sequence, not full-rate video;
+neither recording establishes engine FPS, input latency or original handling parity.
+
+The preceding attempt establishes shared motion but does not pass its stop check:
+holding reverse and handbrake carries reverse intent through zero. Its evidence
+is retained separately. The successful follow-up uses handbrake without reverse.
+A later role-swap request near fixture expiry is excluded from acceptance.
+Reciprocal same-session role swap and moving ownership handoff remain open.
+Exact phone save/preferences/camera cache and source-ISO filename are restored;
+the regular app reopens, owned server/relay close, and hash-verified temporary PC
+client files and registry values are removed. No ISO import or Mac asset server
+is used. Original resources and captures remain private.
+
+PR #77's full native CI exposed an older reload-audio extraction fixture missing
+the new entry method's keyboard state, health and binding dependencies. The
+fixture now compiles the actual binding source and models the input reset; it
+also verifies that an accepted entry retains only the camera glance while
+cancelling the pending foot reload. All 77 focused lifecycle checks pass.
+Complete CI on the revised head remains required before integration.
+
+## 631–635 — held glance and original car side-view height
+
+A discrete left/right/rear glance on the first vehicle-camera frame was included
+in the baseline offset, cancelling the current input. Baseline evaluation now
+excludes both pointer movement and discrete glance; 27 new invariants bring the
+actual camera-entry regression to 805 checks. The unchanged earlier camera fails
+the new first-glance witness. Existing volume coverage remains green.
+
+Physical build 631 did not establish glance acceptance. Isolated build 632
+observed actual UIKit Q delivery and held ownership during the normal door
+approach, then its removal by the driver-entry control reset before key-up.
+Normal local driver entry now retains only admitted Q/E through that reset.
+Movement/actions, forced placement, blocked input, death and existing-seat
+handoffs retain their resets. The actual entry-method regression passes 480
+checks across six vehicle types; the former method fails the same regression.
+The responder/lifecycle regression passes 67 checks. Passive QA fields distinguish
+key delivery, held ownership and mapped look; regular gameplay does not record
+these fields.
+
+Optimized SDK633 and its matching-signer in-place iPhone 12 Pro update pass,
+preserving 569 resource/save metadata entries and four preference domains.
+Normal touch menus join owned open.mp 0.3.7 using the existing original installation;
+normal touch approach and entry retain Q in the actual poll through a fully
+seated driver. The rendered view shows the left glance; key-up restores ordinary
+vehicle view and normal touch exit returns to an admitted on-foot player.
+The complete 45-second trace contains 3,369 payload records, 678 camera observations,
+327 left-glance observations and zero drops. Private continuous video is reviewed
+with zero RTP sequence gaps; nominal playback is not engine FPS or latency evidence.
+Exact test save/preferences/camera cache and source-ISO filename are restored;
+the regular app reopens and the owned server/relay close with prior configuration.
+No Mac asset server or fresh ISO import is needed.
+
+A subsequent bounded original-PC comparison captures ordinary Q/F input and
+1,389 stable read-only camera observations. A held left glance keeps the ordinary
+eye height; release returns behind the car. Native build 633 instead clamps the glance
+eye to the roof, lowering it about 0.399 m and tilting its view upward. Installed
+original-world cars now retain the solved eye height; other profiles and the
+final collision/streaming solve retain their behavior. The former camera fails
+the new invariant. Regression coverage passes 1,271 entry, 4,073 exit and 333,373 volume checks.
+
+SDK 635 and its preserving phone update pass. Normal owned-server touch entry,
+held Q, release and exit pass again. The complete trace has 3,368 payload records,
+676 camera observations, 323 left-glance observations and zero drops. In this
+stationary original Infernus, eye height relative to the vehicle and glance pitch
+agree with the original reference within 1 mm and 0.0001 rad. The earlier native build 633
+recording fails the same relative-height comparison. Private continuous video is
+reviewed with zero RTP gaps; exact test state is restored, the regular app reopens
+and owned services close. No fresh ISO import or Mac asset server is needed.
+The original executable remains unchanged; 20 hash-verified temporary client files
+and the two temporary registry values are removed after the reference closes.
+
+This verifies this native input path and stationary left-glance geometry, not
+full original-PC entry/exit trajectory. The original reference's incoming foot
+pitch differs, native/PC vehicle ground positions differ, and moving/tilted cars,
+right-side retail capture and controller/passenger handoffs remain separate.
+
+Original follow-ped/car shared history and pitch, moving entry, passenger and
+physical-controller transitions remain open. The next original-history analysis
+must reuse the private bounded disassembly and observer evidence rather than
+repeat a full binary import. Original binaries, disassembly and captures remain private.
+
 ## 628–629 — original entry phases and subject focus
 
 Two owner-local original-PC stationary entries establish separate cosine

@@ -1,3 +1,19 @@
+## Driver-entry camera input and height: scoped 635 acceptance
+
+The first discrete vehicle glance is no longer absorbed by the camera-entry
+baseline. Normal local driver entry retains admitted held Q/E through its reset;
+other keys and forced/blocked/dead handoffs still reset. Installed original-world
+car side glances now retain the ordinary solved eye height, correcting the roof
+clamp observed against the original PC reference. Entry/exit/volume regressions,
+negative witnesses and optimized SDK pass. iPhone 12 Pro verifies normal touch
+approach, entry, held Q, release and exit on owned open.mp 0.3.7 with local resources.
+The complete trace has 3,368 payload records and zero drops; private video is
+reviewed. Stationary Infernus relative glance height/pitch agree with the reference
+within 1 mm and 0.0001 rad. Resources/preferences and exact test state are preserved;
+owned services close. Full entry/exit trajectory, shared pitch/history, moving or
+tilted vehicles, right-side retail capture and controller/passenger handoffs
+remain incomplete. See the [journal](CORE_GAMEPLAY_JOURNAL.md).
+
 ## Original car-camera handoffs: scoped 629 acceptance
 
 Stationary original-PC entries establish 750 ms eye and 600 ms target phases.
