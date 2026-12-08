@@ -224,7 +224,7 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
                 self.hasRetainedSource=source != nil
                 let worldExists=FileManager.default.fileExists(atPath:root.appendingPathComponent(NativeISORegionInstallation.receiptName).path)
                 self.saveSourceButton.isHidden = !worldExists || self.hasRetainedSource
-                self.originalSourceDetail.text=source.map{"ORIGINAL SOURCE SAVED · \(self.bytes($0.bytes))\nFuture resource updates use this local image. No computer or ISO reselection is needed."}
+                self.originalSourceDetail.text=source.map{"ORIGINAL SOURCE SAVED · \(ByteCountFormatter.string(fromByteCount:$0.bytes,countStyle:.file))\nFuture resource updates use this local image. No computer or ISO reselection is needed."}
                     ?? "Save your original ISO once for future local resource updates. This keeps one complete source image on this device without rebuilding your installed world."
             }
         }
