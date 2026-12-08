@@ -154,10 +154,12 @@ func offlineHandshake(ctx context.Context, udp *net.UDPConn, port uint16) error 
 			return e
 		}
 		n, e := udp.Read(buffer)
-		if e == nil && n >= 2 {
+		if e == nil && n > 0 {
 			switch buffer[0] {
 			case packetOpenConnectionReply:
-				return nil
+				if n >= 2 {
+					return nil
+				}
 			case packetOpenConnectionCookie:
 				if n != offlinePacketSize {
 					return ErrHandshake
@@ -165,10 +167,12 @@ func offlineHandshake(ctx context.Context, udp *net.UDPConn, port uint16) error 
 				cookie := binary.LittleEndian.Uint16(buffer[1:]) ^ connectionCookieXOR
 				binary.LittleEndian.PutUint16(request[1:], cookie)
 				continue
-			case packetConnectionAttemptFailed:
-				return ErrAttemptFailed
-			case packetNoFreeConnections:
-				return ErrServerFull
+			case packetConnectionAttemptFailed, packetNoFreeConnections, packetConnectionBanned:
+				// These offline replies may include one router-padding byte.
+				// Preserve the server's rejection before a transport is admitted.
+				if n <= 2 {
+					return connectionRejection(buffer[0])
+				}
 			}
 		}
 		select {
@@ -379,7 +383,7 @@ func (c *Conn) run(password string) {
 							case packetConnectionLost:
 								c.setTerminalError(ErrConnectionLost)
 								return
-							case packetFailedEncryption, packetConnectionBanned, packetInvalidPassword:
+							case packetConnectionAttemptFailed, packetNoFreeConnections, packetFailedEncryption, packetConnectionBanned, packetInvalidPassword:
 								reason := connectionRejection(payload[0])
 								c.setTerminalError(reason)
 								return
@@ -548,6 +552,10 @@ func (c *Conn) resendPending(pending map[uint16]*pendingFrame, now time.Time) {
 
 func connectionRejection(id uint8) error {
 	switch id {
+	case packetConnectionAttemptFailed:
+		return ErrAttemptFailed
+	case packetNoFreeConnections:
+		return ErrServerFull
 	case packetFailedEncryption:
 		return ErrEncryption
 	case packetConnectionBanned:

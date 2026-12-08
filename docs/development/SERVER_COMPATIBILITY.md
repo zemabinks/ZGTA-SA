@@ -1,5 +1,16 @@
 # Existing SA-MP, open.mp and original browser servers
 
+### Stopped reciprocal PC/native roles
+
+Physical native build 635 using 0.3.DL and an actual stock PC 0.3.7 R5 client
+normally board, drive, stop and exit an original Infernus on owned open.mp.
+In the same session they swap driver/passenger roles; the native passenger
+follows the PC-driven car for 211.569 m and both exit normally. Reviewed native
+capture, sparse selected PC-window frames and server/PC observations support
+this scope. Existing local resources and exact test state are preserved.
+Continuous moving-owner handoff, full animation/handling parity and arbitrary
+public-server compatibility remain open. See the [journal](CORE_GAMEPLAY_JOURNAL.md).
+
 ### Scoped live environment acceptance
 
 The native adapter now handles world-time RPC94 and live-weather RPC152 for
