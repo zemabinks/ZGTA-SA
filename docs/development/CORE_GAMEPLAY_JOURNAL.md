@@ -1,3 +1,41 @@
+## 631–633 — held glance survives normal driver entry
+
+A discrete left/right/rear glance on the first vehicle-camera frame was included
+in the baseline offset, cancelling the current input. Baseline evaluation now
+excludes both pointer movement and discrete glance; 27 new invariants bring the
+actual camera-entry regression to 805 checks. The unchanged earlier camera fails
+the new first-glance witness. Existing volume coverage remains green.
+
+Physical build 631 did not establish glance acceptance. Isolated build 632
+observed actual UIKit Q delivery and held ownership during the normal door
+approach, then its removal by the driver-entry control reset before key-up.
+Normal local driver entry now retains only admitted Q/E through that reset.
+Movement/actions, forced placement, blocked input, death and existing-seat
+handoffs retain their resets. The actual entry-method regression passes 480
+checks across six vehicle types; the former method fails the same regression.
+The responder/lifecycle regression passes 67 checks. Passive QA fields distinguish
+key delivery, held ownership and mapped look; regular gameplay does not record
+these fields.
+
+Optimized SDK633 and its matching-signer in-place iPhone 12 Pro update pass,
+preserving 569 resource/save metadata entries and four preference domains.
+Normal touch menus join owned open.mp 0.3.7 using the existing original installation;
+normal touch approach and entry retain Q in the actual poll through a fully
+seated driver. The rendered view shows the left glance; key-up restores ordinary
+vehicle view and normal touch exit returns to an admitted on-foot player.
+The complete 45-second trace contains 3,369 payload records, 678 camera observations,
+327 left-glance observations and zero drops. Private continuous video is reviewed
+with zero RTP sequence gaps; nominal playback is not engine FPS or latency evidence.
+Exact test save/preferences/camera cache and source-ISO filename are restored;
+the regular app reopens and the owned server/relay close with prior configuration.
+No Mac asset server or fresh ISO import is needed.
+
+This verifies this native input path, not original-PC glance/release trajectory.
+Original follow-ped/car shared history and pitch, moving entry, passenger and
+physical-controller transitions remain open. The next original-history analysis
+must reuse the private bounded disassembly and observer evidence rather than
+repeat a full binary import. Original binaries, disassembly and captures remain private.
+
 ## 628–629 — original entry phases and subject focus
 
 Two owner-local original-PC stationary entries establish separate cosine

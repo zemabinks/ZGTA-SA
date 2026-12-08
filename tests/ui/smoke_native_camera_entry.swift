@@ -107,6 +107,23 @@ do {
     check(near(first.source-seed.source,after.source-before.source),"Mode boundary swallowed the current frame's look")
     check(simd_distance(first.source,seed.source)>0.01,"First-frame look was hidden by entry offset initialization")
 }
+// Discrete glances are current input too. Their first visible displacement
+// must not become part of the baseline offset that entry then cancels.
+for angle:Float in [-1.2,0,2.4] {for look in ["left","right","behind"] {
+    let c=camera(),normal=camera(),glance=camera()
+    c.resetFoot(heading:angle,pitch:-0.15)
+    let seed=c.followFoot(subject,delta:0)!
+    for owner in [normal,glance] {
+        owner.beginVehicle(from:seed)
+        for _ in 0..<120 {_=owner.followVehicle(car,delta:1/120)}
+    }
+    let a=normal.followVehicle(car,delta:0)!,b=glance.followVehicle(car,delta:0,look:look)!
+    check(simd_distance(a.source,b.source)>1,"Glance fixture has no visible displacement")
+    c.beginVehicle(from:seed)
+    let first=c.followVehicle(car,delta:0,look:look)!
+    check(near(first.source-seed.source,b.source-a.source),"Mode entry swallowed the first held \(look) glance")
+    check(near(visibleFocus(first)-visibleFocus(seed),visibleFocus(b)-visibleFocus(a)),"Mode entry swallowed the current \(look) focus change")
+}}
 // Remaining shares measured in two owned original-PC car transitions.
 // Independent source/target phases must not collapse into one native curve.
 let originalCarEntryShares:[(time:Double,source:Float,target:Float)] = [

@@ -1,3 +1,12 @@
+Build 633 preserves held keyboard glances through normal driver entry. The
+camera also stops absorbing the first discrete glance into its transition
+baseline. Focused source regressions and the optimized iPhone SDK pass; iPhone
+12 Pro verifies normal touch approach/entry, a rendered held-Q glance, release
+and exit on owned open.mp 0.3.7. Its complete camera trace has zero drops.
+Resources and preferences are preserved and exact test state restored. Full
+original pitch/history and controller/passenger handoffs remain open; see the
+[journal](development/CORE_GAMEPLAY_JOURNAL.md).
+
 Build 629 corrects original-world car entry to the measured original-PC
 750 ms eye and 600 ms target phases. Entry/exit now blend physical subject focus
 separately from the far render look point. Focused camera and clearance checks,

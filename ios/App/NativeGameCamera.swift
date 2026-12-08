@@ -667,10 +667,10 @@ final class NativeGameCamera {
         guard delta.isFinite,delta>=0 else{return nil}
         if var entry=vehicleEntryView,entry.base==nil {
             // Establish the new follow-camera origin without consuming this
-            // frame's look. Otherwise the first input becomes part of the
-            // difference we fade out and disappears at the mode boundary.
+            // frame's pointer delta or discrete glance. Otherwise current
+            // input becomes part of the offset and disappears at the boundary.
             let queued=carLook;carLook = .zero
-            guard let baseline=processVehicle(input,delta:0,look:look) else{carLook=queued;return nil}
+            guard let baseline=processVehicle(input,delta:0,look:nil) else{carLook=queued;return nil}
             entry.base=baseline;vehicleEntryView=entry;carLook=queued
         }
         guard let followed = processVehicle(input,delta: delta,look: look) else { return nil }

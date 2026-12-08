@@ -1,3 +1,17 @@
+## Driver-entry camera input: scoped 633 acceptance
+
+The first discrete vehicle glance is no longer absorbed by the camera-entry
+baseline. Normal local driver entry also retains admitted held Q/E through its
+control reset; other keys and forced/blocked/dead handoffs still reset. Actual
+camera and driver-entry regressions, negative witnesses and the optimized SDK
+pass. iPhone 12 Pro verifies a normal touch approach, rendered held-Q glance,
+release and exit on owned open.mp 0.3.7 with installed original resources.
+The complete trace has 3,369 payload records and zero drops; private video is
+reviewed. Resources/preferences and exact test state are preserved, and owned
+services close. Original-PC glance/release trajectory, pitch/history and
+controller/passenger transitions remain separate, incomplete acceptance.
+See the [journal](CORE_GAMEPLAY_JOURNAL.md).
+
 ## Original car-camera handoffs: scoped 629 acceptance
 
 Stationary original-PC entries establish 750 ms eye and 600 ms target phases.
