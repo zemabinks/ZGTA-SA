@@ -134,3 +134,23 @@ Definitive Edition is useful for its own presentation and gameplay behavior;
 edition-specific differences must not silently replace the classic San Andreas
 target. The classic PC executable and classic mobile runtime remain unverified.
 All footage, contact sheets, device identifiers and test logs stay local-only.
+
+## Current classic-PC setup and exit-camera evidence
+
+The existing external CrossOver reference bottle and installed original
+SecuROM-wrapped executable are preserved. Its prior optical-drive attempt still
+ends at the disc check. CodeWeavers currently states that the
+[disc DRM is unsupported](https://www.codeweavers.com/compatibility/crossover/grand-theft-auto-san-andreas).
+This identifies the current launch blocker, not impossibility of running other
+authorized distributions. The owner reports another working PC installation;
+its location and version have been requested. No replacement executable has
+been installed to bypass that check.
+
+For checkpoint608, the
+[pinned reconstructed camera initialization](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Camera.cpp)
+retains source, target, up and FOV and supplies separate exit/target durations.
+Its main camera Process remains unreversed in that reference. The native offset
+transport is independently implemented; neither its curve nor exact timing is
+qualified as classic-PC runtime parity. The owner's existing DE car recording
+remains a supplementary edition-specific reference. Actual native Infernus
+entry/exit footage and settled foot presentation are recorded separately.

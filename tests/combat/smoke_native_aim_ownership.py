@@ -29,7 +29,11 @@ def main():
     renderer_methods=method(r,'var supportsFootWeaponAim:')
     if not old:renderer_methods+='\n'+method(r,'var canMaintainFootAim:')+'\n'+method(r,'private func cancelFootAimForTask()')
     renderer_methods+='\n'+method(r,'private func beginClimb(')
+    if 'var canZoomCameraSight:' in r:
+        renderer_methods+='\n'+'\n'.join(method(r,m) for m in ['var canZoomCameraSight:','var supportsCameraSightZoom:','var acceptsMouseLook:','var acceptsFootMouseLook:'])
     gvc_methods='\n'.join(method(vc,m) for m in ['private var bindingContext:','private func setAiming(','@objc private func toggleAim()'])
+    if 'private var canUseSightZoom:' in vc:
+        gvc_methods+='\n'+'\n'.join(method(vc,m) for m in ['private var canUseSightZoom:','private func updateSightZoomControls()','private func cancelSightZoomTouch()'])
     if 'private var bindingMode:' in vc:
         gvc_methods += '\n' + method(vc,'private var bindingMode:')
     if 'private func reconcileAimOwnership()' in vc:gvc_methods+='\n'+method(vc,'private func reconcileAimOwnership()')

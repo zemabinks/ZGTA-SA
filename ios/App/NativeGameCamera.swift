@@ -172,6 +172,11 @@ final class NativeGameCamera {
     /// It is never a placement or a collision result, and is cleared per call.
     private var footReverseReference:(eye:SIMD3<Double>,compressed:Bool)?
     private var vehicleEntryView:(seed:Frame,base:Frame?,elapsed:Double)?
+    private struct FootExitView {
+        let seed:Frame,heading:Float,pitch:Float,bike:Bool
+        var base:Frame?,elapsed:Double=0
+    }
+    private var footExitView:FootExitView?
     private var shakeGain: Double = 0,shakeSince: Double = 0
     private var footDistance: Double = 1.5
     private var footAim = false,oldFootAim = false
@@ -289,7 +294,7 @@ final class NativeGameCamera {
     func cancelLookInput() { carLook = .zero }
     /// A mode/teleport boundary must not reuse an old foot chase/aim anchor.
     func resetFoot(heading: Float, pitch: Float) {
-        vehicleEntryView=nil
+        vehicleEntryView=nil;footExitView=nil
         setDirection(heading: heading, pitch: max(-1.4835299, min(.pi / 4, pitch)))
         footNeedsReset = true; chase = false; previousDistance = 0; ledgeClock = 0
         canopyFraming = 0
@@ -300,11 +305,16 @@ final class NativeGameCamera {
     }
     /// Keep the direction currently on screen on vehicle exit. Angles differing
     /// by a whole turn represent the same view; choose the nearest equivalent.
-    @discardableResult func resumeFoot(from frame: Frame?, fallbackHeading: Float, fallbackPitch: Float) -> SIMD2<Float> {
+    @discardableResult func resumeFoot(from frame: Frame?, fallbackHeading: Float, fallbackPitch: Float, transition:Bool=false, bike:Bool=false) -> SIMD2<Float> {
         let reference = fallbackHeading.isFinite ? fallbackHeading : 0
         let wanted = frame?.heading ?? reference
         let target = wanted.isFinite ? reference + Self.shortestAngle(wanted - reference) : reference
         resetFoot(heading: target, pitch: frame?.pitch ?? fallbackPitch)
+        if transition,let frame,Self.finite(frame.source),Self.finite(frame.target),Self.finite(frame.up),
+           frame.verticalFov.isFinite,frame.verticalFov>1,frame.verticalFov<179,
+           simd_distance(frame.source,frame.target)>0.001 {
+            footExitView = .init(seed:frame,heading:heading,pitch:pitch,bike:bike)
+        }
         return SIMD2(heading, pitch)
     }
     static func shortestAngle(_ angle: Float) -> Float {
@@ -336,6 +346,7 @@ final class NativeGameCamera {
     /// Entering a different vehicle is a lifecycle boundary, beyond the public
     /// camera helper's reset flag. Old manual deltas must not affect the new car.
     func beginVehicle(from view:Frame?=nil) {
+        footExitView=nil
         let currentLook=carLook
         carReset = true; carLookReset = false; manualHold = 0; carLook = .zero
         carYawVelocity = 0; carPitchVelocity = 0; oldElevation = -9999; oldAzimuth = -9999
@@ -404,7 +415,19 @@ final class NativeGameCamera {
     /// advancing normally; never feed the returned reverse heading into them.
     func followFoot(_ input: Foot,delta: Float,look: String? = nil) -> Frame? {
         footReverseReference=nil
-        guard let normal=processFoot(input,delta:delta) else{return nil}
+        guard delta.isFinite,delta>=0,Self.finite(input.position) else{return nil}
+        if input.aiming || look != nil {footExitView=nil}
+        if var exit=footExitView,exit.base==nil {
+            // Establish the new mode without absorbing the first post-exit
+            // look input into the offset that is going to be retired.
+            let direction=SIMD2(heading,pitch)
+            setDirection(heading:exit.heading,pitch:exit.pitch)
+            exit.base=processFoot(input,delta:0)
+            setDirection(heading:direction.x,pitch:direction.y)
+            footExitView=exit
+        }
+        guard let followed=processFoot(input,delta:delta) else{return nil}
+        let normal=footExitFrame(followed,input:input,delta:delta)
         radarHeading = normal.heading
         guard look == "behind",!input.aiming else{return normal}
         let focus=Self.double(input.position)+SIMD3(0,0,1.4)
@@ -446,6 +469,49 @@ final class NativeGameCamera {
         return Frame(source:displaySource,target:displayTarget,verticalFov:normal.verticalFov,
             heading:Float(atan2(facing.x,facing.y)),pitch:Float(asin(Self.clamp(facing.z,-1,1))),
             hidesPlayer:normal.hidesPlayer,aimSource:normal.aimSource)
+    }
+
+    /// SA's reconstructed StartTransition preserves source/target/up/FOV,
+    /// with a 1350ms exterior exit (800ms from bikes) and a separate 600ms
+    /// target transition. This independently implemented offset transport
+    /// keeps live foot movement/look responsive. Its cosine envelope is a
+    /// compatibility approximation, pending direct classic-PC measurements.
+    private func footExitFrame(_ live:Frame,input:Foot,delta:Float)->Frame {
+        guard var exit=footExitView,let base=exit.base else{return live}
+        let duration=exit.bike ? 0.8:1.35,hold=exit.bike ? 0.02:0.25
+        exit.elapsed+=Double(delta)
+        let age=exit.elapsed
+        guard age<duration else{footExitView=nil;return live}
+        footExitView=exit
+        func remaining(_ time:Double,_ delay:Double,_ span:Double)->Float {
+            let t=Self.clamp((time/span-delay)/(1-delay),0,1)
+            return Float(0.5+0.5*cos(.pi*t))
+        }
+        let sourceShare=remaining(age,hold,duration),targetShare=remaining(age,0,0.6)
+        let yaw=simd_quatf(angle:-(heading-exit.heading),axis:SIMD3(0,0,1))
+        let right=SIMD3<Float>(cos(exit.heading),-sin(exit.heading),0)
+        let rotation=yaw*simd_quatf(angle:pitch-exit.pitch,axis:right)
+        let intended=live.source+rotation.act(exit.seed.source-base.source)*sourceShare
+        let target=live.target+rotation.act(exit.seed.target-base.target)*targetShare
+        let fov=live.verticalFov+(exit.seed.verticalFov-base.verticalFov)*sourceShare
+        let focus=Self.double(input.position)+SIMD3(0,0,1.6)
+        // Changing ownership also changes the collision exclusion set. Keep
+        // collision/streaming safety even if the departing hull blocks the eye.
+        var bounded=Self.double(intended)
+        let offset=bounded-focus,distance=simd_length(offset)
+        if distance>0.0001 {
+            let direction=offset/distance
+            let hit=collision(focus,direction,distance+0.25)
+            let contact=hit.flatMap{$0.isFinite && $0>=0 && $0<=distance+0.25 ? $0:nil}
+            let reach=availableReach(focus,direction,contact.map{min(distance,max(0,$0-0.25))} ?? distance,padding:0.25)
+            bounded=focus+direction*reach
+        }
+        let source=clearCameraVolume(from:focus,to:bounded,verticalFov:fov)
+        guard Self.finite(target),simd_distance(source,Self.double(target))>0.001 else{footExitView=nil;return live}
+        var result=frame(source:source,target:Self.double(target),fov:Double(fov),aimSource:live.aimSource.map(Self.double))
+        let up=live.up+(exit.seed.up-base.up)*sourceShare
+        if Self.finite(up),simd_length_squared(up)>0.0001 {result.up=simd_normalize(up)}
+        return result
     }
 
     private func processFoot(_ input: Foot,delta: Float) -> Frame? {
