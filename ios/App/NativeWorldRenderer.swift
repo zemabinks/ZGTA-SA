@@ -5646,6 +5646,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
 
     private func playerFootStyle(for model:String,library:NativeSkeletalAnimationLibrary)->NativeFootAnimationStyle? {
         footStyle(for:model,library:library)?.usingPlayerAnimations(legacyPlayerPedAnimations == true)
+            .usingOriginalPlayerTiming(usesClassicPlayerMovement)
     }
 
     private func setLegacyPlayerPedAnimations(_ enabled:Bool?) {
@@ -5762,7 +5763,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let wholeBodyAim = animator.gunUp && !(definition?.arm ?? false) && !crouching
         if !airborne && health>0 {
             let restricted = wholeBodyAim || crouching || definition?.flags?["heavy"] == true || !animator.sprints
-            footSprintPace = restricted ? 0 : sprintController.control(.forMode(.foot),ticks:50*delta,tapped:pendingSprintTap,held:running,
+            footSprintPace = restricted ? 0 : sprintController.control(.forMode(.foot,originalPlayer:usesClassicPlayerMovement),ticks:50*delta,tapped:pendingSprintTap,held:running,
                 staminaLeft:stamina.left,take:{ [self] in stamina.take($0) })
         } else if health<=0 {footSprintPace=0}
         if health>0 && footSprintPace < 1 {stamina.restForLocomotion(ticks:50*delta,ratio:locomotion.ratio)}

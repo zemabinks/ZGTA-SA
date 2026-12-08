@@ -1,4 +1,45 @@
-## 642–645 — actual foot combat and reticle alignment
+## 647–651 — original player gait rates, synchronization and sprint entry
+
+An initial movement route reaches a native obstruction near the grass edge;
+its walking and sprint distances are excluded from speed acceptance. A separate
+clear runway reuses the previously tested Dodo area. Normal three-second inputs
+plus release produce native/PC totals of 4.659058/4.658569 m walking,
+18.219971/15.825074 m running and 37.405029/24.771240 m sprinting. These are one
+trial's total distances, including transitions; they are not steady speeds or
+frame-matched retail parity. Both clients use the same skin, pistol and surface.
+
+A bounded, read-only observer records the actual PC animation associations using
+the public [association ABI](https://github.com/DK22Pac/plugin-sdk/blob/master/plugin_sa/game_sa/CAnimBlendAssociation.h)
+and [clump plugin interface](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Plugins/RpAnimBlendPlugin/RpAnimBlend.cpp).
+The sampled walk/run/sprint rates are 1.0; sprint enters after full run and blends
+at 2/s. No game memory is written. Phone test state, temporary PC files/registry
+and owned services are restored. Resources are reused without a new ISO import.
+
+The original synchronization rule weights cycle durations, rather than averaging
+their inverse rates. The primary clump update implementation and the recorded
+PC association timesteps corroborate this distinction. Original-player mixed
+gaits now use that duration-based clock; hosted-browser timing remains separate.
+Two authored clips with the same metres-per-second velocity but different cycle
+lengths expose the prior transition speedup without relying on a duplicated
+implementation or proprietary tracks.
+
+Original-player timing now removes the browser's 1.12 run boost, waits for full
+run before blending sprint at 2/s, and prevents a normal held foot sprint from
+acquiring the browser's repeated-tap boost. Player styles carry this policy to
+local and remote animators; ambient and hosted-browser styles retain their
+existing behavior. Bike and water profiles are unchanged. The new actual-owner
+regression passes 936 checks across fixed and jittered schedules. Historical
+animation and profile-selection controls fail at runtime; player-style/cache
+and landing regressions pass. The intermediate SDK 649 passes and is preserved
+without installation. Its previous mixed-gait math fails the new runtime
+witness; the corrected focused suite passes. Incremental SDK and physical build
+651 acceptance are pending, reusing the completed SDK cache and original assets.
+
+Full walk-start/run-stop transitions, stat-dependent and tapped sprint behavior,
+matched animation trajectories and the reference's slow-frame behavior still
+need investigation. No complete movement or 1:1 claim follows from these changes.
+
+## 642–646 — actual foot combat and reticle alignment
 
 On owned open.mp, unchanged physical build 640 (0.3.DL) and the actual PC
 0.3.7 R5 client spawn with the original pistol and normally aim/fire. The PC
@@ -16,7 +57,12 @@ weapons retain their existing centred presentation. Actual-ray reprojection
 checks cover several FOVs/aspect ratios, and actual HUD branches cover five
 screen sizes, dirty regions and weapon changes. The preceding HUD fails the
 new alignment witness; corrected focused suites pass 903 HUD and 773 local-shot
-checks. SDK and physical acceptance of build 645 remain pending.
+checks. The optimized SDK and preserving physical build 645 update pass.
+Normal reticle-aligned native fire produces four player hits with matching 8.25
+callbacks and PC health 100 → 67. Five incoming PC hits produce native wire
+health 100 → 58. Both characters and selected firing/response frames render;
+the continuous phone stream has zero RTP sequence gaps. All owned test state is
+restored. This qualifies the pistol/reticle correction, not complete combat.
 
 Each owned-client comparison restores exact phone test state, temporary PC
 client files/registry and server configuration. Original resources are reused
