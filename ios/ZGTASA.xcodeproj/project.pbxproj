@@ -90,6 +90,7 @@
 		3DF56650D1DDEC0560887D66 /* NativePersonalFlightController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53186CE890365391FC7540E7 /* NativePersonalFlightController.swift */; };
 		40A131C3A179A514FBDD00F9 /* NativeMeleeInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = D541C509F19659B9537F9A85 /* NativeMeleeInput.swift */; };
 		4461A5595D9753B3D2DD9953 /* NativeRawResourceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC57F4DA09940C8635800478 /* NativeRawResourceStore.swift */; };
+		E4E1610FB248653581CF2A8D /* NativeOriginalSourceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDCB059D6F1B95FF24D59A10 /* NativeOriginalSourceStore.swift */; };
 		459CE633298742BFE95A137E /* NativeWorldRay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C997172E8F7041ABEB93A87 /* NativeWorldRay.swift */; };
 		45D5E817F7127A7B5D5D2634 /* NativeSAMPAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6D4E8BB95AA2A97A77FA207 /* NativeSAMPAddress.swift */; };
 		466FF56BA6F588F0BDC63575 /* NativeLocalHitReaction.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38CD9A85767EC0BEF5EB4DEA /* NativeLocalHitReaction.swift */; };
@@ -569,6 +570,7 @@
 		C9E2F0F67E854149E69C092B /* NativeSAMPArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSAMPArtwork.swift; sourceTree = "<group>"; };
 		CB20BE9496B4863AC86ABF67 /* NativeFlightAssets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeFlightAssets.swift; sourceTree = "<group>"; };
 		CC57F4DA09940C8635800478 /* NativeRawResourceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeRawResourceStore.swift; sourceTree = "<group>"; };
+		EDCB059D6F1B95FF24D59A10 /* NativeOriginalSourceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeOriginalSourceStore.swift; sourceTree = "<group>"; };
 		CC606B72C1B6DFE73059E82B /* NativeVehicleLightingContacts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeVehicleLightingContacts.swift; sourceTree = "<group>"; };
 		CC6F345EEDA029A15D8CA3D0 /* NativeISOVehicleInstallation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeISOVehicleInstallation.swift; sourceTree = "<group>"; };
 		CD3B254232A2948E5E9B7B1C /* NativeAppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeAppSettings.swift; sourceTree = "<group>"; };
@@ -814,6 +816,7 @@
 				B3E50DA4B9256B0F78126AF8 /* NativeRateAudio.swift */,
 				8D608CD40152E09CA615B2CD /* NativeRawResourceLease.swift */,
 				CC57F4DA09940C8635800478 /* NativeRawResourceStore.swift */,
+				EDCB059D6F1B95FF24D59A10 /* NativeOriginalSourceStore.swift */,
 				426DBCAFCD69B30D0BB99ED4 /* NativeRegionalWeather.swift */,
 				29EB71C0D443CDF945B17999 /* NativeRemoteBikeAnimation.swift */,
 				A7E7E13224CBBD1BD7177C79 /* NativeRemoteFootAnimation.swift */,
@@ -1254,6 +1257,7 @@
 				77724F3CE72B99E350D699DF /* NativeRawResourceLease.swift in Sources */,
 				FE3490CBED7FE80B8B3F7F80 /* NativeRawResourceSelection.swift in Sources */,
 				4461A5595D9753B3D2DD9953 /* NativeRawResourceStore.swift in Sources */,
+				E4E1610FB248653581CF2A8D /* NativeOriginalSourceStore.swift in Sources */,
 				B9B2B17A8626B6CC38E3B050 /* NativeRegionalWeather.swift in Sources */,
 				B1E81D7524D8265BE8CE84EE /* NativeRemoteBikeAnimation.swift in Sources */,
 				BF4E3599F51A612170DDECAB /* NativeRemoteFootAnimation.swift in Sources */,

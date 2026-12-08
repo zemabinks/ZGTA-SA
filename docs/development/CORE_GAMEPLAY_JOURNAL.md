@@ -1,3 +1,32 @@
+## 609 — durable original-source integration in development
+
+The normal ISO flow now retains a sealed, streamed SHA-256-verified source image
+in a separate persistent profile. Existing worlds have a SAVE ORIGINAL SOURCE
+action that loads their current installation rather than reconverting it. Earlier
+worlds receive a separate header-bound association; newer receipts carry the exact
+source digest. Targeted character/sound/weather updates resolve that source, and
+missing wind/CULL weather data can update locally on launch. Current resources do
+not trigger a full ISO scan or world conversion.
+
+The real-file storage gate passes copying, prefix-verified recovery, interrupted
+publication recovery, duplicate removal, damage repair and container relocation.
+Actual extracted world-binding methods reject wrong/malformed source identities
+and changed world associations without rewriting the world. The gameplay
+transaction forwards the verified source identity. The Game Files/profile gate
+passes with actual filesystem capacity checks. These authored fixtures do not
+establish owned-ISO, SDK, iPhone, rendered gameplay or complete migration acceptance;
+the final SDK and iPhone checks are still running or pending at this source checkpoint.
+The optional owned-ISO gate now passes using the actual4.23GB original image:
+its retained SHA matches the verified owner receipt, a cold store reopens, and
+original gta.dat extracted from that copy matches the accepted PC installation.
+The owner source remains unchanged. This host result uses no asset server. Original
+resources and private evidence remain local. Broader migration coverage remains
+open, together with the gameplay, PC-retail and crossplay checklist.
+
+PR68 and PR69 passed both complete host/native jobs on their respective final
+published heads and merged with history preserved. PR70 remains a separate
+camera checkpoint under complete CI.
+
 ## 608 — vehicle-to-foot camera continuity
 
 Completed exits now carry the actual rendered camera into the foot mode,

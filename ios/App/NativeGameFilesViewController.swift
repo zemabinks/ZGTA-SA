@@ -20,6 +20,9 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
     private var updateEngineSoundsButton: UIButton!
     private var updateCharactersButton: UIButton!
     private var updateWeatherButton: UIButton!
+    private var saveSourceButton:UIButton!
+    private let originalSourceDetail=UILabel()
+    private var hasRetainedSource=false
     private var sampRetailTexturesButton: UIButton!
     private var active=false,originInitialized=false,pickerKind:PickerKind?
     private enum PickerKind: String {case preparedFolder,iso,extractISO,radioISO,sampFolder,sampRetailISO}
@@ -80,6 +83,12 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
         updateWeatherButton.accessibilityIdentifier = "gamefiles.updateOriginalWeather"
         updateWeatherButton.isHidden = true
         sourceButtons.append(updateWeatherButton)
+        saveSourceButton=menuButton("SAVE ORIGINAL SOURCE") { [weak self] in self?.openInstalledGame(saveSource:true) }
+        saveSourceButton.accessibilityIdentifier="gamefiles.saveOriginalSource"
+        saveSourceButton.isHidden=true
+        sourceButtons.append(saveSourceButton)
+        configure(originalSourceDetail)
+        originalSourceDetail.accessibilityIdentifier="gamefiles.originalSourceStatus"
         let model=menuButton("MODEL DIAGNOSTICS"){[weak self] in
             guard let self,self.active,!self.coordinator.state.busy,self.presentedViewController==nil else{return}
             let screen=NativeISOModelViewController()
@@ -110,7 +119,7 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
         finishRadioButton.isHidden = true
         sourceButtons += [radio, finishRadioButton]
         column.addArrangedSubview(panel("INSTALL FROM ORIGINAL ISO", [
-            playDiscButton, finishUpdateButton, finishRoomUpdateButton, installDiscButton, updateCharactersButton, updateEngineSoundsButton, updateWeatherButton,
+            playDiscButton, finishUpdateButton, finishRoomUpdateButton, installDiscButton, saveSourceButton, originalSourceDetail, updateCharactersButton, updateEngineSoundsButton, updateWeatherButton,
             note("Choose your original San Andreas PC disc image in Files. The playable installation stays on this iPhone."), finishRadioButton, radio
         ]))
         let samp = menuButton("IMPORT SA-MP ADD-ON") { [weak self] in self?.choose(.sampFolder) }
@@ -199,12 +208,24 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
             let sounds = NativeISOGeographicSection.hasOlderInstalledEngineSounds(in: root)
             let rooms = NativeISOGeographicSection.hasStagedRoomUpdates(in: root)
             let weather = NativeISOGeographicSection.hasOlderInstalledWeather(in:root)
+            let source:NativeOriginalSourceStore.Retained? = {
+                let store=NativeOriginalSourceStore(root:NativeResourceProfile.current.root(.originalSources))
+                if let id=try? NativeISOGeographicSection.installedOriginalSourceID(in:root) {
+                    return try? store.retained(sourceID:id)
+                }
+                return nil
+            }()
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.active else { return }
                 self.updateCharactersButton.isHidden = !available
                 self.updateEngineSoundsButton.isHidden = !sounds
                 self.updateWeatherButton.isHidden = !weather
                 self.finishRoomUpdateButton.isHidden = !rooms
+                self.hasRetainedSource=source != nil
+                let worldExists=FileManager.default.fileExists(atPath:root.appendingPathComponent(NativeISORegionInstallation.receiptName).path)
+                self.saveSourceButton.isHidden = !worldExists || self.hasRetainedSource
+                self.originalSourceDetail.text=source.map{"ORIGINAL SOURCE SAVED · \(self.bytes($0.bytes))\nFuture resource updates use this local image. No computer or ISO reselection is needed."}
+                    ?? "Save your original ISO once for future local resource updates. This keeps one complete source image on this device without rebuilding your installed world."
             }
         }
         if observer==nil {observer=coordinator.observe{[weak self] state in self?.render(state)}}
@@ -241,6 +262,7 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
         installDiscButton.setTitle(pending == .needsOriginalDisc ? "RESUME WITH ORIGINAL ISO" : "IMPORT ORIGINAL ISO", for: .normal)
         playDiscButton.setTitle(resumableWorld ? "RESUME INSTALLATION" : "PLAY OFFLINE", for: .normal)
         playDiscButton.isHidden = !installedWorld && !resumableWorld
+        saveSourceButton.isHidden = !installedWorld || hasRetainedSource
         finishUpdateButton.isHidden = !installedWorld || pending != .readyToPublish
         finishRadioButton.isHidden = !coordinator.canFinishVehicleRadio
         for button in sourceButtons {button.isEnabled = !state.busy}
@@ -276,12 +298,12 @@ final class NativeGameFilesViewController:NativeDEPanelViewController,UIDocument
         inspection.text=state.inspection?.detail;inspection.isHidden=state.inspection==nil
     }
     private func openInstalledGame(selectDisc: Bool = false, updateCharacters: Bool = false,
-                                   updateSounds: Bool = false, updateWeather: Bool = false, finishUpdate: Bool = false, finishRooms: Bool = false) {
+                                   updateSounds: Bool = false, updateWeather: Bool = false, finishUpdate: Bool = false, finishRooms: Bool = false,saveSource:Bool=false) {
         guard active, !coordinator.state.busy, presentedViewController == nil else { return }
         let game = NativeGameViewController(server: .installedResources, installedWorld: .offline,
                                             selectDiscOnOpen: selectDisc, updateCharactersFromDisc: updateCharacters,
                                             updateEngineSoundsFromDisc: updateSounds, updateWeatherFromDisc:updateWeather, finishStagedUpdate: finishUpdate,
-                                            finishStagedRoomUpdate: finishRooms)
+                                            finishStagedRoomUpdate: finishRooms,saveOriginalSourceFromDisc:saveSource)
         game.modalPresentationStyle = .fullScreen
         present(game, animated: !menuMotionReduced)
     }

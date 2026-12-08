@@ -455,6 +455,7 @@ enum NativeISOGeographicSection {
         }
     }
     private struct Manifest: Codable {
+        var originalSourceID: String? = nil
         let schema: Int
         let placementPath: String
         let cell: Section.Cell
@@ -563,9 +564,12 @@ enum NativeISOGeographicSection {
             return .init(stamp: file, sha256: sha256)
         }
 
-        init(stamp: Section.Stamp, identify: @escaping () throws -> String) {
+        init(stamp: Section.Stamp, verifiedISO:NativeRawResourceStore.IdentifiedISO?=nil, identify: @escaping () throws -> String) {
             self.stamp = stamp
             self.identify = identify
+            if let verifiedISO,verifiedISO.stamp==stamp.file,NativeResourceManifest.validDigest(verifiedISO.sha256) {
+                sha256=verifiedISO.sha256
+            }
         }
 
         func contentHash() throws -> String {
@@ -1210,11 +1214,12 @@ enum NativeISOGeographicSection {
                         preparingAvatar: ((NativeISOArchiveModel) throws -> Data?)?, pagingGeometry: Bool = false,
                         completeExterior: Bool = false, loadingArtwork: ((LoadingArtwork) -> Void)? = nil,
                         onIdentifiedISO: ((NativeRawResourceStore.IdentifiedISO) -> Void)? = nil,
+                        verifiedISO:NativeRawResourceStore.IdentifiedISO?=nil,
                         progress: @escaping (String) -> Void) throws -> Section.Region {
         try check(cancellation)
         let access = iso.startAccessingSecurityScopedResource(); defer { if access { iso.stopAccessingSecurityScopedResource() } }
         let stamp = try Section.sourceStamp(iso)
-        let input = ResumeInput(stamp: stamp) {
+        let input = ResumeInput(stamp: stamp,verifiedISO:verifiedISO) {
             progress("Identifying the original ISO for recovery…")
             return try identifyResumeISO(iso, stamp: stamp, cancellation: cancellation)
         }
@@ -1441,6 +1446,7 @@ enum NativeISOGeographicSection {
                 var manifest = Manifest(schema: 4, placementPath: path, cell: area, models: staged.accepted, placements: placements,
                                         omissions: omissions, avatarBytes: avatar?.count ?? 0, avatarSHA256: avatar.map(Section.digest),
                                         waterData: index == 0 ? world.waterData : nil, timecycleData: index == 0 ? world.timecycleData : nil)
+                manifest.originalSourceID = try input.contentHash()
                 if index > 0 { manifest.sharedModels = Dictionary(uniqueKeysWithValues: sharedIDs.map { ($0, reusable[$0]!.sourceID) }) }
                 manifest.parkedGenerators = catalog.cars.filter {
                     groups.accepts($0.source.sourcePath, in: area, expanding: expanding) && contains(position: $0.car.position, cell: area)
@@ -2323,6 +2329,45 @@ enum NativeISOGeographicSection {
             return value
         } catch {return nil}
     }
+    private struct OriginalSourceBinding:Codable {let schema:Int,sourceID:String,primaryHeaderSHA256:String}
+    private static let originalSourceBindingName="original-source-binding-v1.json"
+    /// Read the bounded primary header, never the world payload. Earlier
+    /// installations receive a separate header-bound association after explicit
+    /// source completion; selecting another ISO cannot retarget this world.
+    static func installedOriginalSourceID(in root:URL)throws->String? {
+        struct Header:Decodable {let schema:Int;let originalSourceID:String?}
+        let file=try openCell(root.appendingPathComponent(Section.receiptName));defer{try? file.close()}
+        let stamp=try NativeRawResourceFileStamp.read(file.fileDescriptor)
+        let header=try primaryIndex(file,length:stamp.size)
+        let value=try JSONDecoder().decode(Header.self,from:header)
+        guard value.schema==4 else{throw fail("Unsupported installed world metadata.")}
+        if let id=value.originalSourceID {
+            guard NativeResourceManifest.validDigest(id) else{throw fail("Invalid original source identity in the installed world.")}
+            return id
+        }
+        guard let saved=try? openCell(root.appendingPathComponent(originalSourceBindingName)) else{return nil}
+        defer{try? saved.close()}
+        let bytes=try NativeRawResourceFileStamp.read(saved.fileDescriptor).size
+        guard (1...2048).contains(bytes) else{throw fail("Invalid saved original-source association.")}
+        let binding=try JSONDecoder().decode(OriginalSourceBinding.self,from:Section.exact(Int(bytes),from:saved))
+        guard binding.schema==1,NativeResourceManifest.validDigest(binding.sourceID),
+              NativeResourceManifest.validDigest(binding.primaryHeaderSHA256) else{throw fail("Invalid saved original-source association.")}
+        return binding.primaryHeaderSHA256==Section.digest(header) ? binding.sourceID:nil
+    }
+    static func bindInstalledOriginalSource(_ sourceID:String,in root:URL)throws {
+        guard NativeResourceManifest.validDigest(sourceID) else{throw fail("Invalid original-source identity.")}
+        if let expected=try installedOriginalSourceID(in:root) {
+            guard expected==sourceID else{throw fail("This installed world uses a different original image.")}
+            return
+        }
+        let file=try openCell(root.appendingPathComponent(Section.receiptName));defer{try? file.close()}
+        let stamp=try NativeRawResourceFileStamp.read(file.fileDescriptor)
+        let header=try primaryIndex(file,length:stamp.size)
+        let binding=OriginalSourceBinding(schema:1,sourceID:sourceID,primaryHeaderSHA256:Section.digest(header))
+        guard try installedReceiptStamp(at:root.appendingPathComponent(Section.receiptName))==stamp else{throw fail("The installed world changed while saving its source.")}
+        try JSONEncoder().encode(binding).write(to:root.appendingPathComponent(originalSourceBindingName),options:.atomic)
+    }
+
     private static func installedCullZones(in root:URL)throws->[NativeWorldPlacement.CullZone]? {
         struct Header:Decodable {let schema:Int;let cullZones:[NativeWorldPlacement.CullZone]?}
         let file=try openCell(root.appendingPathComponent(Section.receiptName))
@@ -3941,6 +3986,10 @@ enum NativeISOGeographicSection {
                                      walkingAvatarReceipt: avatar, sources: sources, cell: value.cell, skipped: omissions,
                                      textureDictionaryIDs: dictionaryIDs, water: water, environment: environment, roadPaths: roadPaths, tagModelIDs: tagModelIDs, visibilityHours: visibilityHours, lodBySource: lodAssets, modelSourceIDs: modelSourceIDs, geometryIDs: geometryIDs,
                                      adjacentReceiptID: value.adjacentReceiptID, additionalReceiptIDs: extra, parkedGenerators: generators, originalHUD: originalHUD, hudIssue:value.hudIssue, installedFootSFX: footSounds, footSoundIssue: value.footSoundIssue, installedVehicleSFX: vehicleSounds, vehicleSoundIssue: value.vehicleSoundIssue, installedVehicles: vehicles.resident, vehiclePages: vehicles.pages, weaponAssets: weapons, radarTiles: radar, stagedDictionaries: keepOwners ? owners : [:])
+        if let sourceID=value.originalSourceID {
+            guard NativeResourceManifest.validDigest(sourceID) else{throw fail("Invalid original source identity in the installed world.")}
+            section.originalSourceID=sourceID
+        }
         section.originalParticles = originalParticles
         section.particleIssue = value.particleIssue
         section.modelPages = modelPages

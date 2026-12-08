@@ -9,6 +9,7 @@ struct NativeResourceProfile {
     enum Directory: String, CaseIterable {
         case installed = "Resources-v1"
         case raw = "RawResources-v1"
+        case originalSources = "OriginalSources-v1"
         case radio = "RadioResources-v1"
         case samp = "SAMPAddOn-v1"
         case personalMods = "PersonalModelMods-v1"

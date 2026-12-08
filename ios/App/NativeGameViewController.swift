@@ -13,6 +13,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private let updateEngineSoundsFromDisc: Bool
     private let updateCharactersFromDisc: Bool
     private let updateWeatherFromDisc: Bool
+    private let saveOriginalSourceFromDisc:Bool
     private var didOpenDiscPicker = false
     private var waitingForInstalledPlay = false
     private let worldLoading = NativeWorldLoadingView()
@@ -270,7 +271,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             else if selectDiscOnOpen {
                 if !didOpenDiscPicker {
                     didOpenDiscPicker = true
-                    presentOriginalDiscPicker()
+                    if (updateCharactersFromDisc || updateEngineSoundsFromDisc || updateWeatherFromDisc),
+                       (try? retainedOriginalSourceForInstalledWorld()) != nil {
+                        loadInstalledWorld(from:nil)
+                    } else {presentOriginalDiscPicker()}
                 }
             }
             else { loadInstalledWorld(from: nil) }
@@ -471,13 +475,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
          flavor: NativeMultiplayerClient.Flavor = .selfHost, legacy:NativeLegacyWorldConnection?=nil,
          installedWorld: InstalledWorld? = nil, selectDiscOnOpen: Bool = false, updateCharactersFromDisc: Bool = false,
          updateEngineSoundsFromDisc: Bool = false, updateWeatherFromDisc: Bool = false, finishStagedUpdate: Bool = false,
-         finishStagedRoomUpdate: Bool = false) {
+         finishStagedRoomUpdate: Bool = false,saveOriginalSourceFromDisc:Bool=false) {
         self.installedWorld = installedWorld
         self.finishStagedUpdate = finishStagedUpdate && installedWorld == .offline
         self.finishStagedRoomUpdate = finishStagedRoomUpdate && installedWorld == .offline
         self.updateEngineSoundsFromDisc = updateEngineSoundsFromDisc && installedWorld == .offline
         self.updateWeatherFromDisc = updateWeatherFromDisc && installedWorld == .offline
-        self.selectDiscOnOpen = (selectDiscOnOpen || updateCharactersFromDisc || updateEngineSoundsFromDisc || updateWeatherFromDisc) && installedWorld == .offline
+        self.saveOriginalSourceFromDisc=saveOriginalSourceFromDisc && installedWorld == .offline
+        self.selectDiscOnOpen = (selectDiscOnOpen || updateCharactersFromDisc || updateEngineSoundsFromDisc || updateWeatherFromDisc || saveOriginalSourceFromDisc) && installedWorld == .offline
         self.updateCharactersFromDisc = updateCharactersFromDisc && installedWorld == .offline
         self.server = server
         self.appSettings = settings
@@ -911,6 +916,15 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         gameplay.refresh()
     }
 
+    private static let originalSourceStore=NativeOriginalSourceStore(root:NativeResourceProfile.current.root(.originalSources))
+
+    private func retainedOriginalSourceForInstalledWorld()throws->NativeOriginalSourceStore.Retained? {
+        if let sourceID=try NativeISOGeographicSection.installedOriginalSourceID(in:NativeResourceStore.shared.root) {
+            return try Self.originalSourceStore.retained(sourceID:sourceID)
+        }
+        return nil
+    }
+
     private func loadInstalledWorld(from url: URL?) {
         guard !gameStopped, installation == nil, !installedWorldReady, let renderer,
               let device = renderer.view.device else { return }
@@ -920,7 +934,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let updateSounds = updateEngineSoundsFromDisc
         let updateCharacters = updateCharactersFromDisc
         let updateWeather = updateWeatherFromDisc
-        let installsFullWorld = !updateCharacters && !updateSounds && !updateWeather
+        let installsFullWorld = !updateCharacters && !updateSounds && !updateWeather && !saveOriginalSourceFromDisc
         let finishingRooms = url == nil && finishStagedRoomUpdate
         let finishingUpdate = url == nil && (finishStagedUpdate || finishingRooms)
         installation = operation
@@ -940,6 +954,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             }
             showInstalledArtwork()
             var identifiedISO: NativeRawResourceStore.IdentifiedISO?
+            var retainedOriginal:NativeOriginalSourceStore.Retained?
+            var sourceISOURL=url
             let result = Result { () throws -> (NativeInstalledWorldSection, NativeInstalledWalkAvatar, String?) in
                 var region: NativeISORegionInstallation.Region
                 let actor: NativeISOAvatarInstallation.Avatar
@@ -951,15 +967,45 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                         self.worldLoading.report(text)
                     }
                 }
-                if let url, installsFullWorld {
+                if let url {
+                    retainedOriginal=try NativeISOExtraction.withCoordinatedRead(of:url) { coordinated in
+                        let source=coordinated.resolvingSymlinksInPath()
+                        let reader=try NativeISOExtraction(source:source,cancellation:operation)
+                        let names=Set(try reader.gameResources().map{$0.path.lowercased()})
+                        guard names.contains("models/gta3.img"),names.contains("anim/ped.ifp"),names.contains("data/gta.dat") else {
+                            throw NativeISOExtraction.Failure.invalid("This image does not contain the supported original PC game resources.")
+                        }
+                        var lastReport:Double=0
+                        return try Self.originalSourceStore.retain(source,check:{try operation.check()},progress:{ value in
+                            let now=ProcessInfo.processInfo.systemUptime
+                            if now-lastReport>=0.15 || value.completed==value.total {
+                                lastReport=now
+                                let percent=Int(Double(value.completed)*100/Double(max(1,value.total)))
+                                progress("Saving the original source for future updates… \(percent)%")
+                            }
+                        })
+                    }
+                } else if !installsFullWorld {
+                    retainedOriginal=try self?.retainedOriginalSourceForInstalledWorld()
+                    guard retainedOriginal != nil else{throw NativeISOExtraction.Failure.invalid("This older installation needs its original ISO once to save the source for future local updates. Existing game files are preserved.")}
+                }
+                if let retainedOriginal {
+                    if !installsFullWorld,let expected=try NativeISOGeographicSection.installedOriginalSourceID(in:store.root),
+                       expected != retainedOriginal.sourceID {
+                        throw NativeISOExtraction.Failure.invalid("This update needs the same original image used by the installed world. Existing game files are preserved.")
+                    }
+                    sourceISOURL=retainedOriginal.url
+                    identifiedISO = .init(stamp:retainedOriginal.fileStamp,sha256:retainedOriginal.sourceID)
+                }
+                if let url=sourceISOURL, installsFullWorld {
                     let installed = try NativeISOWalkingWorldInstallation.install(from: url, store: store, cancellation: operation,
                         requirePlayableAvatar: true, pagingGeometry: true, completeExterior: true,
-                        loadingArtwork: showArtwork, onIdentifiedISO: { identifiedISO = $0 }, progress: progress)
+                        loadingArtwork: showArtwork, onIdentifiedISO: { identifiedISO = $0 }, verifiedISO:identifiedISO, progress: progress)
                     showInstalledArtwork()
                     region = installed.region
                     actor = try installed.avatar.get()
                 } else {
-                    if let url, updateCharacters {
+                    if let url=sourceISOURL, updateCharacters {
                         try NativeISOGeographicSection.updateInstalledPedestrians(from: url, store: store,
                             cancellation: operation, progress: progress)
                         try NativeISOGeographicSection.updateInstalledCombat(from: url, store: store,
@@ -991,13 +1037,35 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     region = installed
                     actor = try NativeISOAvatarInstallation.restore(receipt)
                 }
-                if let url,updateWeather {
+                if let url=sourceISOURL,updateWeather {
                     guard let base=region.originalWeather else {throw NativeISOExtraction.Failure.invalid("Install the original world weather before updating it.")}
                     region.originalWeather=try NativeISOGeographicSection.updateInstalledWeather(from:url,base:base,in:store.root,cancellation:operation,progress:progress)
                 } else {
                     region.originalWeather=NativeISOGeographicSection.updatedWeather(for:region.originalWeather,in:store.root) ?? region.originalWeather
                 }
                 region.cullZones=NativeISOGeographicSection.updatedCullZones(for:region.cullZones,weather:region.originalWeather,in:store.root)
+                // Code-only launches with current weather do no source work.
+                // An older typed weather pack can be upgraded from the durable
+                // local image without a picker, world rebuild or Mac server.
+                if url==nil,!updateWeather,let weather=region.originalWeather,
+                   !weather.hasWindDirection || region.cullZones==nil {
+                    do {
+                        let local:NativeOriginalSourceStore.Retained?
+                        if let id=try NativeISOGeographicSection.installedOriginalSourceID(in:store.root) {
+                            local=try Self.originalSourceStore.retained(sourceID:id)
+                        } else {local=nil}
+                        if let local {
+                            progress("Updating original weather from saved game files…")
+                            let upgraded=try NativeISOGeographicSection.updateInstalledWeather(from:local.url,base:weather,
+                                in:store.root,cancellation:operation,progress:progress)
+                            region.originalWeather=upgraded
+                            region.cullZones=NativeISOGeographicSection.updatedCullZones(for:region.cullZones,weather:upgraded,in:store.root)
+                        }
+                    } catch NativeISOExtraction.Failure.cancelled {throw NativeISOExtraction.Failure.cancelled}
+                    catch {
+                        warning=[warning,"The saved weather source needs repair. Your existing world is still available."].compactMap{$0}.joined(separator:"\n")
+                    }
+                }
                 guard !operation.isCancelled else { throw NativeISOExtraction.Failure.cancelled }
                 typealias Installation = NativeISORegionInstallation
                 var interiors: [String: Installation.Region] = [:]
@@ -1018,7 +1086,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                     }
                 }
                 let sounds: NativeOriginalVehicleSFX.Library?
-                if let url, updateSounds {
+                if let url=sourceISOURL, updateSounds {
                     guard let base = region.installedVehicleSFX else { throw NativeISOExtraction.Failure.invalid("Install the original vehicle sounds before updating them.") }
                     sounds = try NativeISOGeographicSection.updateInstalledEngineSounds(from:url,base:base,in:store.root,cancellation:operation,progress:progress)
                 } else {
@@ -1042,9 +1110,13 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 let animations = try personalResources.animationLibrary(over: actor.library, cancellation: operation)
                 let avatar = try NativeInstalledWalkAvatar(source: actor.withAnimationLibrary(animations), device: device,
                                                           personalResources: personalResources, cancellation: operation)
+                if let retainedOriginal {
+                    try NativeISOGeographicSection.bindInstalledOriginalSource(retainedOriginal.sourceID,in:store.root)
+                    try Self.originalSourceStore.activate(retainedOriginal)
+                }
                 return (section, avatar, warning)
             }
-            DispatchQueue.main.async { [weak self, identifiedISO] in
+            DispatchQueue.main.async { [weak self, identifiedISO, sourceISOURL] in
                 guard let self, self.installation === operation, !self.gameStopped else { return }
                 let finish = { [weak self] (radioWarning: String?) in
                     guard let self, self.installation === operation, !self.gameStopped,
@@ -1155,7 +1227,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                         self.showInstallationIssue(Self.originalWorldErrorMessage(error), canImport: true)
                     }
                 }
-                guard let url, installsFullWorld, case .success = result, !operation.isCancelled else { finish(nil); return }
+                guard let url=sourceISOURL, installsFullWorld, case .success = result, !operation.isCancelled else { finish(nil); return }
                 let accessing = url.startAccessingSecurityScopedResource()
                 let title = "Installing original vehicle radio"
                 self.worldLoading.report(title + "…")

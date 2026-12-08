@@ -1,3 +1,12 @@
+The609 original-source foundation work is in development: one durable verified ISO,
+a source-completion action for existing worlds, exact world/source association,
+and local targeted resource updates. Storage, profile and extracted binding
+regressions pass. Actual owned-ISO host retention, reopen and matching original gta.dat extraction
+also pass with the owner image unchanged. The final SDK and actual iPhone
+Files/offline acceptance remain pending at this draft checkpoint. This is not a
+completed installer, migration or gameplay-parity claim. PR68 and PR69 passed both
+complete jobs on their final heads and merged into main; PR70 CI remains separate.
+
 Build608 passes its optimized SDK, preserving iPhone update and scoped stationary Infernus touch entry/exit camera acceptance on owned open.mp0.3.7. The handoff retains the rendered view across foot-mode and legacy seat resets; reviewed private footage includes the settled on-foot result. Exact test state is restored and owned services close. Classic-PC timing/curve comparison, broader vehicle/seat cases and the steep helicopter pitch remain open. The owner reports another working PC installation; its path/version are pending. Full CI remains required on the published checkpoint. Retained original-source upgrades remain the next foundation gap. See [the scoped evidence and limits](development/CORE_GAMEPLAY_PARITY.md).
 
 Build606 passes its optimized SDK, preserving iPhone update and scoped touch-sensitivity/persistence acceptance with original resources on owned open.mp0.3.7. Separate aim/scope preferences retain unchanged defaults. Build605 also verifies touch/keyboard zoom and correct HUD/control layering; an intermittent earlier radar capture omission remains unqualified. Lighting/time, live weather and original ISO weather-zone PRs #65–67 passed both complete jobs and merged into main. PR68 retains scope integration with its test-priority repair under full CI. Complete gameplay, retail, physical-controller and wider crossplay acceptance remain open. See [the scoped evidence and limits](development/CORE_GAMEPLAY_PARITY.md).
