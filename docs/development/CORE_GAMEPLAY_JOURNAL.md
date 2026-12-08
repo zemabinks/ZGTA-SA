@@ -1,14 +1,56 @@
-## 603 — original weather shelter zones, under verification
+## 605 — usable scope HUD and iPhone zoom acceptance
+
+Actual build604 phone testing found the scope mask covering HUD elements and
+zoom buttons despite working magnification. Build605 puts the vignette below
+informational HUD and the touch-control container. The actual insertion calls
+and five-size viewport regression pass 363 checks; the former order fails.
+SDK605 and the preserving update pass with 562 resource/save entries and four
+preference domains retained. Original-world touch and Apple HID keyboard zoom,
+pause and resume pass on the iPhone against owned open.mp 0.3.7. Settled repeat
+captures and the QuickTime mirror retain radar, stats and both zoom buttons.
+Earlier device captures intermittently omit the radar interior; its cause and
+uninterrupted radar presentation remain unqualified. Exact phone state and
+server configuration are restored. Physical-controller zoom remains deferred
+at the owner's request. This is scoped integration, not measured retail parity.
+
+## 604 — sniper zoom inputs
+
+The existing scope camera had no gameplay input caller. It now receives PC
+zoom keys, mouse wheel, contextual touch holds and Modern/Classic controller
+inputs. Its face/shoulder bindings reserve zoom instead of jumping, sprinting
+or cycling weapons. Elapsed-time integration retains the existing response
+rate across refresh rates; camera authority and lifecycle cleanup use the
+existing owners. Focused camera/input/navigation regressions and the final
+guarded SDK pass. Actual phone acceptance and the resulting UI fix are recorded
+in checkpoint605 above.
+
+Two inherited input fixtures missed earlier integration changes: the door
+approach's walking exclusion and the real admitted vehicle-exit carry. Both
+fixtures now execute with current dependencies and retain their prior guards.
+The carry fixture adds replacement, right-stick and invalid-input cases.
+Those repairs were also published to PRs 65–67 without changing their gameplay
+code. Per-branch CI grouping replaces superseded runs while retaining every
+test. Complete same-head checks remain required before integration.
+
+## 603 — original weather shelter zones and iPhone installation
 
 Configured original CULL records now have a bounded native decoder and targeted
-ISO extraction path. Real-disc checks resolve1,180 ordinary attributes/1,110
+ISO extraction path. Real-disc checks resolve 1,180 ordinary attributes/1,110
 no-rain zones. Installed-region metadata, the render-section accessor and an
 atomic incremental weather update carry this optional table without replacing
 existing world packs. Camera/player/occupied-root selection, rain visibility,
 rain-audio fading and retained exterior wind have focused coverage. The wind
 clock and global rain strength continue while sheltered. Existing audio and
-particle reference comparisons pass; the iPhone SDK and rendered on-device
-update remain pending. See the parity matrix for evidence limits.
+particle reference comparisons pass. Optimized SDK603, a preserving iPhone
+update, Files-selected actual ISO extraction and an offline cold reopen with
+the ISO unavailable pass. The installed sidecar retains all 1,180 zones.
+On owned open.mp 0.3.7, 226 rendered/admitted foot samples and four reviewed
+captures qualify outside/inside rain suppression at an original airport hangar.
+These phase changes used server repositioning; a subsequent touch waypoint
+attempt stopped short, so normal boundary crossing remains unqualified. Exact
+phone state and test-server configuration were restored. Device acoustic
+output, broader shelter cases and retail comparison remain open. See the
+parity matrix for evidence limits.
 
 Build602 separately passed scoped original-resource offline iPhone play and
 cold reopen with the ISO unavailable. The later Dodo599 run extends taxi evidence

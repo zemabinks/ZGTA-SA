@@ -1,6 +1,51 @@
 ## Standalone acceptance and retail comparison
 
-### Original weather shelter zones: integration under verification
+### Sniper zoom inputs and HUD: scoped iPhone acceptance
+
+Candidate 604 connects the existing zoomable sight to PC X/Page Up and
+Z/Page Down, mouse-wheel input, contextual touch holds and Modern/Classic
+controller bindings. Touch zoom replaces the two sprint/jump positions while
+the sight is active. Scope face buttons cannot also jump/sprint, and its
+shoulders cannot also switch weapons. Simultaneous target-and-zoom input
+reserves the sight context before the first scoped render.
+
+Held zoom uses admitted elapsed gameplay time and retains the archived camera
+response rate. Opposing directions cancel; invalid deltas and inactive,
+scripted, spectator or occupied cameras reject requests. Reset, safe-area
+changes, focus loss and controller ownership retire held touch input. Mouse
+callbacks retain identity/generation checks and do not replace another owner's
+scroll callback.
+
+The actual camera, bindings and literal VC/renderer owners pass 95 authored
+checks at 15–144 Hz. Literal controller navigation passes 234 checks including
+held zoom cancellation, and the input gate passes 1,034 checks with the actual
+vehicle-exit carry dependency. Existing bindings pass 3,880 checks; mouse
+ownership/wheel routing and its iPhone SDK typecheck also pass. These are
+platform carriers, not physical-controller acceptance. Final guarded SDK604 and
+the preserving iPhone update pass. Actual touch and Apple HID keyboard holds
+magnify the original world while retaining fixed player feet and camera direction;
+the owned open.mp 0.3.7 server receives changing scope camera values. This first
+run exposed the vignette covering the HUD and zoom buttons.
+
+Build605 places the scope behind informational HUD elements and the gameplay
+control container. The actual insertion calls and existing viewport/dirty-region
+geometry pass 363 checks; the former source order fails the new regression.
+Optimized SDK605 and its same-identity update preserve 562 recorded resource/save
+entries and four preference domains. Normal iPhone touch and keyboard zoom,
+pause and resume pass. Settled repeat captures and the independent QuickTime
+mirror show radar, weapon/ammo, health, money, clock and both zoom controls at
+high magnification. Some earlier device captures omit the radar interior; the
+cause is unresolved, so uninterrupted radar presentation is not qualified.
+Both runs restore exact prior saves, preferences and the test ISO filename;
+the private owned server and relay close with their configuration restored.
+No Mac asset server or fresh resource import is used.
+
+Physical-controller zoom, direct retail zoom timing and broader weapon/crossplay
+acceptance remain open. The owner cannot pair a controller currently; other work
+continues. See the
+[control references and assignments](../research/ui/CORE_INPUT_BINDINGS.md).
+
+### Original weather shelter zones: scoped iPhone acceptance
 
 The current native candidate reads configured CULL tables directly from the
 owner's original ISO. It preserves quantized horizontal axes, open vertical
@@ -18,10 +63,30 @@ camera or player shelter suppresses rain effects and thunder; rain audio fades
 without silencing exterior wind. Global rain strength and wind continue, so
 leaving shelter resumes the retained rain strength.
 
-Actual ISO extraction and source/owner tests pass. The iPhone SDK and normal
-Files update/rendered shelter acceptance are still pending for this candidate.
+Actual ISO extraction and source/owner tests pass. Optimized SDK603 and the
+same-identity iPhone update pass, preserving 561 resource/save entries and four
+preference domains. On iPhone 12 Pro, Game → Game Files → Update Original
+Weather accepted the existing original ISO through Files and installed a
+103,413-byte sidecar with all 1,180 zones / 1,110 no-rain zones. A cold reopen
+rendered the original character and world with the test ISO unavailable and no
+Mac asset server.
+
+On the owned open.mp 0.3.7 server, 226 actual native samples retained grounded,
+rendered, admitted gameplay and constant weather 8. Four reviewed captures show
+rain outside an original airport hangar, absent inside, restored outside and
+absent again inside. The phase changes used server repositioning. A later
+normal touch walk travelled 12.795 m inside the hangar, but the next bounded
+waypoint timed out 0.512 m short; player-initiated boundary crossing remains
+unqualified and no cause is inferred from that attempt. Acoustic output was not
+recorded. Both phone sessions restored the exact prior save, preferences and
+test ISO filename; the owned server and relay closed with their configuration
+restored. The final particle regression passes 963 archived frames, 40 captures
+and 55,684 comparisons with 237,481 matching random calls.
+
 Only no-rain behavior is activated here; other CULL flags, tunnel/mirror effects,
-complete weather fidelity and direct retail comparison remain open.
+all vehicle/camera shelter cases, complete weather fidelity and direct retail
+comparison remain open. Host CI passed on 1fb11fb; complete same-head checks after the fixture
+repairs remain pending.
 
 Build602 separately passed its preserving iPhone update, retained-original-world
 touch walking, a right-side camera drag and cold reopen with the test ISO
@@ -2894,7 +2959,7 @@ streaming pauses retain it. An average partial-tick actor velocity is no longer
 used as the removed surface's velocity.
 
 Actual native checks pass:26point-query cases,39flight/swim registered-contact
-cases and30static/moving airborne walking/sliding cases at15–144Hz. The prior
+cases and30static/moving airborne walking/sliding cases at 15–144 Hz. The prior
 registered path reproduced10stored-impulse differences; an expanded removal
 probe exposed two additional snapshot errors, now corrected. Static flight28,
 static swim20, water retirement, task handoffs and95support/gravity/fall contexts
@@ -2932,7 +2997,7 @@ Ordinary airborne horizontal momentum now consumes the motor's collision normals
 instead of retaining blocked speed behind a wall. Normal vertical motion stays
 with the collision motor. Five natural no-jump walking departures reproduced
 about5.6m/s of hidden release speed; current release speed is zero. Ten current
-straight/sliding cases pass at15–144Hz, preserving movement along the wall.
+straight/sliding cases pass at 15–144 Hz, preserving movement along the wall.
 The95support/gravity/fall contexts and140obstacle-jump cases also pass.
 
 The diagonal fixture initially missed an intermediate contact when observing
@@ -2950,7 +3015,7 @@ speed into a wall or ceiling while preserving movement along the surface.
 Grounded landing keeps its existing impact-speed owner. Contact survives a
 resource-streaming pause until the next physical tick.
 
-The prior owners reproduce15latent-momentum cases at15–144Hz. All28current
+The prior owners reproduce15latent-momentum cases at 15–144 Hz. All28current
 collision, sliding and pause cases pass: wall release speed is zero, ceiling
 release starts with0.133m/s fresh thrust rather than the reproduced10m/s buildup,
 and wall-sliding travel is retained. The65force/momentum contexts, default
@@ -2965,7 +3030,7 @@ Closed parachute freefall and jetpack ambient force now use active world gravity
 Jetpack thrust keeps its independent tuning, and canopy sink targets retain their
 existing ownership. Jetpack activation also inherits committed horizontal motion
 and current vertical speed. The prior owners reproduce45differences across65
-actual native contexts; all65current cases pass at15–144Hz. Default browser-flight
+actual native contexts; all65current cases pass at 15–144 Hz. Default browser-flight
 replay and actual native task-handoff regressions pass.
 
 The incremental215Simulator build and normal three-cycle touch-flight case pass.
@@ -2981,7 +3046,7 @@ No full current regression, physical-device, retail or1:1claim.
 Walking off a moving support now transfers its resolved momentum once into
 the ordinary airborne owner. Separate carry no longer bypasses air drag.
 Fifteen reproduced differences are corrected in twenty natural-departure
-cases; the combined support/gravity/fall suite passes all95contexts at15–144Hz.
+cases; the combined support/gravity/fall suite passes all95contexts at 15–144 Hz.
 
 Actual falling now uses the existing multiplayer animation field. Five actual
 local/remote cases and35controls pass, including landing retirement and retained
@@ -3053,7 +3118,7 @@ not driving-physics, exact contact or full normal-app acceptance.
 
 Obstacle jumps now publish their animation through the existing multiplayer
 field. The native receiver uses its airborne animation lane and clears it on
-landing or task changes. Five actual local/remote cases pass at15–144Hz;
+landing or task changes. Five actual local/remote cases pass at 15–144 Hz;
 ordinary jump, script and timing controls also pass.
 
 Far world meshes now honor the original cell groups, so ready detailed buildings

@@ -59,7 +59,7 @@ struct HID:Hashable {let rawValue:Int}
 final class TouchStick {var value=CGPoint.zero;func reset(){value = .zero}}
 final class UIColor {static var white:UIColor {UIColor()};var cgColor:Int {0};func withAlphaComponent(_ a:Double)->UIColor {self}}
 final class Layer {var borderWidth:Double=0,borderColor:Int=0}
-final class Button {let layer=Layer()}
+final class Button:UIControl {let layer=Layer()}
 final class Text {var text=""}
 final class Weapons {var selected=22}
 struct Vehicle {
@@ -92,6 +92,9 @@ enum NativeVehicleDynamics {
     }
 }
 final class Renderer {
+    var supportsCameraSightZoom=false,canZoomCameraSight=false
+    var sightZoomRequests:[Float]=[]
+    func advanceCameraSightZoom(direction:Float,delta:Float){sightZoomRequests.append(direction)}
     var acceptsMouseLook = true, driving = false
     var sampledPitch: Float = 0
     var sampledTurn: Float = 0
@@ -143,6 +146,8 @@ final class Radio {func previous(){}}
 struct Link {let timestamp:Double}
 struct PollFrame {let allowed:Bool,forward:Float,sideways:Float,running:Bool,firing:Bool,horn:Bool,siren:Bool}
 final class Harness:UIViewController {
+    var touchZoomIn=false,touchZoomOut=false
+    let zoomInButton=Button(),zoomOutButton=Button(),jumpButton=Button()
     var gameStopped = false
     enum InstalledWorld {case offline, multiplayer}
     struct OfflineDeathRecovery { var arrestPending = false }
@@ -503,10 +508,12 @@ do {
     let control=UIControl(),gesture=UIGestureRecognizer()
     control.gestureRecognizers=[gesture];h.gameplayTouchControls.subviews=[control]
     h.run=true;h.firePressed=true;h.gasPressed=true;h.aiming=true;h.stick.value=CGPoint(x:1,y:0)
+    h.touchZoomIn=true;h.touchZoomOut=true
     let pad=GCExtendedGamepad(),device=GCController(pad)
     GCController.attached=[device];h.updateControllerPresentation()
     check(h.gameplayTouchControls.isHidden && !h.gameplayTouchControls.isUserInteractionEnabled && h.gameplayTouchControls.accessibilityElementsHidden,"Auto hides, disables and removes accessibility of whole gameplay touch layer")
     check(!h.run && !h.firePressed && !h.gasPressed && !h.aiming && h.stick.value == .zero,"Connecting releases held touchscreen movement/fire/throttle/aim")
+    check(!h.touchZoomIn && !h.touchZoomOut,"Connecting releases held scope zoom")
     check(control.cancellations==1 && gesture.isEnabled,"Cancels tracked controls without losing configured gesture state")
     check(h.gameplayTouchControls.hitTest(.zero,with:nil)==nil,"Hidden touch regions cannot hit-test")
     control.isHidden=false;h.updateControllerPresentation()
