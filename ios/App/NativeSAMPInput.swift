@@ -6,7 +6,7 @@ import Foundation
 /// vehicle.hpp wire bitfields. Analog axes are signed128, not keymask bits.
 enum NativeSAMPInput {
     struct State {
-        var enabled = true, driving = false
+        var enabled = true, driving = false, helicopter = false
         var sideways: Float = 0, forward: Float = 0, steering: Float = 0, pitch: Float = 0
         var throttle: Float = 0, brake: Float = 0
         var crouch = false, fire = false, sprint = false, enterExit = false, jump = false
@@ -38,7 +38,13 @@ enum NativeSAMPInput {
         set(128, state.driving ? state.handbrake:state.aim)
         set(512, state.look == "behind")
         if state.driving {
-            set(64, state.look == "right"); set(256, state.look == "left")
+            // Original helicopter yaw consumes the left/right shoulder (look)
+            // buttons, independently of roll on the steering axis. Keep the
+            // transmitted controls consistent with the locally simulated yaw.
+            // Plane and road controls keep their existing separate mapping.
+            let rudder=state.sideways.isFinite ? state.sideways:0
+            set(64, state.helicopter ? rudder > 0.05:state.look == "right")
+            set(256, state.helicopter ? rudder < -0.05:state.look == "left")
         } else { set(1024, state.walk) }
         set(2048, state.turretVertical.isFinite && state.turretVertical > 0.05)
         set(4096, state.turretVertical.isFinite && state.turretVertical < -0.05)

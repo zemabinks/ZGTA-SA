@@ -87,6 +87,8 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var touchZoomIn=false,touchZoomOut=false
     private let gasButton = NativeIconButton()
     private let brakeButton = NativeIconButton()
+    private let rudderLeftButton=NativeIconButton(),rudderRightButton=NativeIconButton()
+    private var rudderLeftPressed=false,rudderRightPressed=false
     private let handbrakeButton = NativeIconButton()
     private let ammoLabel = UILabel()
     private let vitals = UILabel()
@@ -300,7 +302,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         super.present(viewControllerToPresent, animated: flag, completion: completion)
     }
     override func viewSafeAreaInsetsDidChange() {
-        super.viewSafeAreaInsetsDidChange(); stick.reset(); lookStick.reset();cancelSightZoomTouch()
+        super.viewSafeAreaInsetsDidChange(); stick.reset(); lookStick.reset();cancelSightZoomTouch();cancelTouchRudder()
     }
     @objc private func applicationResigned() {
         renderer?.setOfflinePresentationActive(false)
@@ -337,6 +339,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         run = false; gasPressed = false; brakePressed = false; handbrakePressed = false
         autoReloadWeapon=nil
         hornPressed = false; bunnyHopPressed=false; nozzleUpPressed = false; nozzleDownPressed = false; firePressed = false
+        cancelTouchRudder()
         touchDriveBySide = nil
         renderer?.cancelDriverDriveBy()
         lastVehicleButton = false; lastJobsButton = false; lastGearButton = false; lastLightsButton = false
@@ -1782,6 +1785,17 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                               for: [.touchUpInside, .touchUpOutside, .touchCancel])
         brakeButton.isHidden = true
         gameplayTouchControls.addSubview(brakeButton)
+        for (button,press,release,name,symbol,id) in [
+            (rudderLeftButton,#selector(pressRudderLeft),#selector(releaseRudderLeft),"Hold aircraft rudder left","arrow.uturn.left","gameplay.rudderLeft"),
+            (rudderRightButton,#selector(pressRudderRight),#selector(releaseRudderRight),"Hold aircraft rudder right","arrow.uturn.right","gameplay.rudderRight")
+        ] {
+            button.translatesAutoresizingMaskIntoConstraints=false;button.isHidden=true
+            button.accessibilityIdentifier=id
+            styleControl(button,icon:nil,fallback:symbol,accessibility:name)
+            button.addTarget(self,action:press,for:.touchDown)
+            button.addTarget(self,action:release,for:[.touchUpInside,.touchUpOutside,.touchCancel])
+            gameplayTouchControls.addSubview(button)
+        }
         handbrakeButton.translatesAutoresizingMaskIntoConstraints = false
         styleControl(handbrakeButton, icon: nil, fallback: "p.circle.fill",
                      accessibility: "Hold handbrake")
@@ -1936,6 +1950,14 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             handbrakeButton.centerYAnchor.constraint(equalTo: brakeButton.centerYAnchor),
             handbrakeButton.widthAnchor.constraint(equalToConstant: 44),
             handbrakeButton.heightAnchor.constraint(equalTo: handbrakeButton.widthAnchor)
+            ,rudderRightButton.centerXAnchor.constraint(equalTo:handbrakeButton.centerXAnchor),
+            rudderRightButton.centerYAnchor.constraint(equalTo:brakeButton.centerYAnchor),
+            rudderRightButton.widthAnchor.constraint(equalToConstant:44),
+            rudderRightButton.heightAnchor.constraint(equalTo:rudderRightButton.widthAnchor),
+            rudderLeftButton.trailingAnchor.constraint(equalTo:rudderRightButton.leadingAnchor,constant:-8),
+            rudderLeftButton.centerYAnchor.constraint(equalTo:rudderRightButton.centerYAnchor),
+            rudderLeftButton.widthAnchor.constraint(equalTo:rudderRightButton.widthAnchor),
+            rudderLeftButton.heightAnchor.constraint(equalTo:rudderRightButton.heightAnchor)
             ,vehicleButton.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -14),
             vehicleButton.bottomAnchor.constraint(equalTo: look.topAnchor, constant: 46),
             vehicleButton.heightAnchor.constraint(equalToConstant: 48),
@@ -2362,12 +2384,17 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         let driving=currentVehicle != nil && renderer?.isPassenger != true,working=driving && renderer?.hasVehicleWorkingControls == true
         let nozzle=driving && !working && renderer?.hasJetNozzle == true
         let tow=working && renderer?.vehicleWorkingIsTow == true
-        let mode="\(currentVehicle?.id ?? "foot"):\(working ? (tow ? "tow":"working") : nozzle ? "nozzle":"normal")"
+        let aircraft=driving && (renderer?.vehicleKind=="plane" || renderer?.vehicleKind=="helicopter")
+        let mode="\(currentVehicle?.id ?? "foot"):\(working ? (tow ? "tow":"working") : nozzle ? "nozzle":"normal"):\(aircraft)"
         if mode != auxiliaryMode {
             auxiliaryMode=mode;nozzleUpPressed=false;nozzleDownPressed=false
+            cancelTouchRudder()
             renderer?.vehicleWorkingControl=0;renderer?.vehicleJetControl=0
         }
         let dead=network.health<=0
+        rudderLeftButton.isHidden = !aircraft || dead
+        rudderRightButton.isHidden = !aircraft || dead
+        if (!aircraft || dead) && (rudderLeftPressed || rudderRightPressed) {cancelTouchRudder()}
         weaponButton.accessibilityTraits = .button
         reloadButton.accessibilityTraits = .button
         if renderer?.isPassenger==true {
@@ -2887,6 +2914,20 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     @objc private func pressNozzleDown() { if acceptsHeldInput && currentVehicle != nil && (renderer?.hasJetNozzle == true || renderer?.hasVehicleWorkingControls == true) { nozzleDownPressed = true } }
     @objc private func releaseNozzleUp() { nozzleUpPressed = false }
     @objc private func releaseNozzleDown() { nozzleDownPressed = false }
+    @objc private func pressRudderLeft() {
+        guard acceptsHeldInput,network.health>0,bindingContext.controlsVehicle,bindingContext.aircraft else{return}
+        rudderLeftPressed=true
+    }
+    @objc private func pressRudderRight() {
+        guard acceptsHeldInput,network.health>0,bindingContext.controlsVehicle,bindingContext.aircraft else{return}
+        rudderRightPressed=true
+    }
+    @objc private func releaseRudderLeft() {rudderLeftPressed=false}
+    @objc private func releaseRudderRight() {rudderRightPressed=false}
+    private func cancelTouchRudder() {
+        rudderLeftPressed=false;rudderRightPressed=false
+        rudderLeftButton.cancelTracking(with:nil);rudderRightButton.cancelTracking(with:nil)
+    }
     @objc private func toggleCrouch() {
         guard acceptsHeldInput else { return }
         if currentVehicle != nil {if renderer?.canUnhitchVehicle == true {renderer?.releaseVehicleCoupling()}else{toggleGear()};return}
@@ -3818,7 +3859,10 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
                 footMovementFromStick = false
             }
         }
-        if context.aircraft {sideways=keyboard.sideways}
+        if context.aircraft {
+            sideways=keyboard.sideways != 0 ? keyboard.sideways:NativeGameBindings.touchAircraftRudder(
+                left:rudderLeftPressed,right:rudderRightPressed,context:context)
+        }
         if keyboard.steeringKeys {steering=keyboard.steering}
         if keyboard.pitchKeys {lookVertical=keyboard.pitch}
         if context.nozzle,!context.working,keyboard.nozzle != 0 {jets=keyboard.nozzle}
@@ -3982,6 +4026,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
             }
         }
         if !acceptsInput {
+            if rudderLeftPressed || rudderRightPressed {cancelTouchRudder()}
             forward = 0;sideways = 0;steering = 0;lookVertical = 0;lift = 0;cameraLookX = 0;cameraLookY = 0
         }
         if renderer?.originalCoughing == true { forward = 0; sideways = 0; gamepadJumping = false; gamepadAttacking = false }
@@ -4020,6 +4065,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         renderer?.weaponTriggerHeld = canFight && (firePressed || gamepadAttacking)
         var legacyInput=NativeSAMPInput.State()
         legacyInput.enabled=acceptsInput;legacyInput.driving=currentVehicle != nil
+        legacyInput.helicopter=context.controlsVehicle && helicopter
         legacyInput.sideways=sideways;legacyInput.forward=forward;legacyInput.steering=steering;legacyInput.pitch=lookVertical
         let pedal=helicopter ? lift:forward
         if let roadPedals {

@@ -5313,3 +5313,40 @@ vehicle collision shape, and unavailable geometry. The landing still needs
 standing clearance from all vehicles. Two isolated iPhone drives did not
 produce a rollover, so the complete on-device exit and retail comparison
 remain open.
+
+
+### Aircraft touch controls and helicopter input flags: partial parity
+
+Aircraft drivers now have separate left/right rudder holds, independent of
+pitch and bank. The buttons share the gameplay touch layer and cancel tracked
+input on pause, safe-area changes, server freezing, death, controller hiding
+and vehicle/context changes. Keyboard and active controller yaw retain their
+existing priority; passengers and road vehicles cannot use these rudders.
+
+The original textured Maverick was boarded through the normal native menus
+and touch controls on iPhone 12 Pro build 611, connected to an owned open.mp
+0.3.7 destination using installed local resources. Touch thrust produced
+flight; each rudder changed the aircraft's yaw in the opposite direction.
+The server received its rotation, health remained 1000, and a normal landing
+and on-foot exit completed. Exact prior test save/preferences were restored
+and the owned relay/server stopped.
+
+That test also exposed an outgoing input discrepancy: helicopter rudder
+changed physical rotation while the transmitted control flags stayed neutral.
+The encoder now maps driver helicopter yaw to original left/right shoulder
+flags, keeping roll/pitch axes separate. Other vehicle mappings are unchanged.
+The reference is the reconstructed original flying-control input contract and
+[open.mp's documented key flags](https://open.mp/docs/scripting/resources/keys),
+not an executed retail comparison. Focused wire and actual polling regressions
+cover release, disabled input, touchscreen, keyboard and both controller
+presets. Final build 612 passed both owned 0.3.7 and 0.3.DL server checks: both touch holds
+produce flags 256/64, opposite yaw and neutral flags after release, with roll
+and pitch wire axes unchanged and vehicle health 1000. Physical angular
+momentum remains after release; the input check does not force the aircraft
+to stop rotating instantly.
+
+Remaining: verify plane-specific network controls, passenger and wider aircraft
+crossplay, controlled circuits and landings, and physical-controller flight.
+The helicopter exit still reproduces an excessive foot camera pitch of about
+-1.22170 radians after the descent; that issue is recorded, not fixed here.
+Complete original aircraft or camera parity is not established.

@@ -97,6 +97,8 @@ def main():
         markers.extend(['private var canUseMouseLook:', drag_method])
     if 'private func cancelTrafficApproach()' in vc:
         markers.append('private func cancelTrafficApproach()')
+    touch_aircraft='private func cancelTouchRudder()' in vc
+    if touch_aircraft:markers.append('private func cancelTouchRudder()')
     methods='\n'.join(method(vc,m) for m in markers)
     session=method(vc,'private var sessionPlayable:') if 'private var sessionPlayable:' in vc else 'var sessionPlayable:Bool { network.isReady }'
     methods=methods+'\n'+session
@@ -157,6 +159,7 @@ def main():
     if 'private func updateControllerPresentation()' in vc: command.extend(['-D','CONTROLLER_PROFILES'])
     if touch_pitch: command.extend(['-D','RELATIVE_FOOT_PITCH'])
     if 'private func usesFootLookDrag(' in vc: command.extend(['-D','RELATIVE_FOOT_LOOK'])
+    if touch_aircraft:command.extend(['-D','TOUCH_AIRCRAFT'])
     manifest={'prepared':True,'compiled':False,'executed':False,'sourceRoot':str(root),'historical':a.expect_historical_drop,
               'sourceHashes':{n:hashlib.sha256(v.encode()).hexdigest() for n,v in inputs.items()},
               'testHashes':{n:hashlib.sha256((ROOT/n).read_bytes()).hexdigest() for n in ['tests/ui/smoke_native_controller_navigation.py','tests/ui/smoke_native_controller_navigation.swift']},
