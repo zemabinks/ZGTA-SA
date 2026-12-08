@@ -137,6 +137,8 @@ struct RemotePlayer {
     var weaponSkills: [UInt16] = []
     var legacyFightingStyle:UInt8=4
     var legacyMeleeKeys:UInt16?
+    /// Neutral stick is intent, even while the original skid still moves.
+    var legacyFootMovementRequested:Bool?
     var legacyStream: (receivedAt: Double, firing: Bool)?
     var legacyDriveBy = false
     var legacyCuffed = false

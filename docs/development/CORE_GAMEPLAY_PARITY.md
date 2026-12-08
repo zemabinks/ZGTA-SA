@@ -1,15 +1,31 @@
-## Original player gait timing: focused 649–651 correction
+## Original sprint stop: scoped 654–657 acceptance
 
-A clear-runway PC/native comparison reproduces excess native run/sprint travel;
-walking nearly agrees in that single trial. Actual PC association observations
-establish normal rate 1.0 and sprint entry at 2/s after full run. Original-player
-styles now select those rates, synchronize mixed clips by their weighted cycle
-durations, and separate a held sprint from the browser's tap boost. A prior
-mixed-gait speedup fails the authored equal-velocity regression. Hosted-browser
-and ambient timing retain their existing policy. Focused
-actual-owner, negative-control, style/cache and landing checks pass; SDK and
-physical acceptance are pending. Full start/stop, stat/tap behavior and matched
-retail trajectories remain open. See the [journal](CORE_GAMEPLAY_JOURNAL.md).
+Original-player sprint release now acquires RUN_STOP/R from movement intent,
+before smoothed speed reaches idle. Its original root track completes before
+8/s removal; resumed movement and replacement tasks retire the correct owner.
+Stock neutral axes reach remote animation independently of velocity. Focused
+actual-owner and negative regressions, the optimized SDK and preserving physical
+build 654 update pass. Two normal iPhone releases select the left/right skids
+in the first sampled neutral frame; dense visual review and the original PC
+association observations support the correction. Actual native 0.3.DL and PC
+0.3.7 R5 render together on owned open.mp. Test state restores completely.
+Walk-start, ordinary release, stat/tap, matched FPS and complete pose/trajectory
+parity remain open. See the [journal](CORE_GAMEPLAY_JOURNAL.md).
+
+## Original player gait timing: scoped 649–653 comparison
+
+Original-player styles use the observed normal rate 1.0, sprint entry at 2/s
+after full run, and duration-based mixed-clip synchronization. A held original
+sprint remains separate from the browser's tap boost. Actual-owner and negative
+regressions, the optimized SDK and preserving physical build 651 update pass.
+The repeated runway trial reduces native excess complete-action travel from
+about 15% to 3.9% running and 51% to 5.6% sprinting. Walking differs by about
+2.3% in this repeat. These are three-second inputs plus release, not steady
+speeds or frame-matched original-game parity. Native 0.3.DL and actual PC
+0.3.7 R5 render together on owned open.mp; original resources remain local.
+The subsequent transition capture exposes late native sprint-stop acquisition.
+Full start/stop, stat/tap behavior and matched trajectories remain open.
+See the [journal](CORE_GAMEPLAY_JOURNAL.md).
 
 ## Foot reticle projection: scoped 645–646 acceptance
 

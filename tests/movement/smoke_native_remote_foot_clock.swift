@@ -17,7 +17,7 @@ func string(_ s:String,_ data:inout Data){var n=UInt16(s.utf8.count).littleEndia
 func fixture()throws->NativeSkeletalAnimationLibrary {
     var names=["ped/idle_stance","ped/walk_player","ped/run_player","ped/sprint_civi",
         "ped/jump_launch","ped/jump_glide","ped/fall_glide","ped/fall_fall","ped/fall_land","ped/jump_land",
-        "ped/climb_jump","ped/climb_idle","ped/climb_pull","ped/climb_stand","ped/climb_jump_b",
+        "ped/run_stop","ped/run_stopr","ped/climb_jump","ped/climb_idle","ped/climb_pull","ped/climb_stand","ped/climb_jump_b",
         "ped/climb_stand_finish","ped/climb_jump2fall","ped/swim_tread","ped/ko_shot_front",
         "ped/idle_armed","ped/handsup","invented/fire","invented/reload",
         "parachute/para_open_o","parachute/para_float_o","parachute/para_land_o"]
@@ -230,6 +230,27 @@ func checkStreamPresentation(_ library: NativeSkeletalAnimationLibrary,
 do {
     let library=try fixture()
     #if LEGACY_AIR_ANIMATION
+    // Stock neutral axes can arrive while original stopping root motion still
+    // reports sprint velocity. Render the release, not another sprint cycle.
+    for replacement in 0..<5 {
+        let peer=engine(library,NativeFootAnimationStyle().usingOriginalPlayerTiming(true))
+        var state=NativeRemoteFootAnimation.Snapshot(velocity:SIMD3(0,7,0),movement:3,originalMovementRequested:true)
+        for i in 0..<90 {_ = peer.update(delta:1.0/60,nowMilliseconds:Double(i)*1000/60,snapshot:state)}
+        state.originalMovementRequested=false
+        let release=peer.update(delta:1.0/60,nowMilliseconds:1500,snapshot:state)
+        try check(release.blends.contains{$0.clip.hasPrefix("ped/run_stop") && $0.weight==1},
+                  "Remote neutral axes were replaced by nonzero velocity")
+        switch replacement {
+        case 0:state.originalMovementRequested=nil
+        case 1:state.airborne=true
+        case 2:state.riding=true
+        case 3:state.paused=true
+        default:state.life=0
+        }
+        let retired=peer.update(delta:1.0/60,nowMilliseconds:1517,snapshot:state)
+        try check(!retired.blends.contains{$0.clip.hasPrefix("ped/run_stop") && $0.weight>0},
+                  "Remote skid survived task replacement")
+    }
     try checkStockAirPoses(library)
     for (offset, name) in ["tread","breast","crawl","dive_under","under","glide","jumpout"].enumerated() {
         let owner = engine(library)

@@ -319,6 +319,9 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                     row.airborne = true
                     row.legacyAirClip = air.clip
                 }
+                if vehicleID == nil, !p.serverReportedDeath, p.health > 0, p.action == 0, swim == nil, !row.airborne {
+                    row.legacyFootMovementRequested = p.footAxes != .zero
+                }
                 if driving {
                     let siren = vehicle?.parameters.siren ?? (p.driverSignals & 2 != 0)
                     row.horn = (p.driverSignals & 1) | (siren ? 2 : 0)

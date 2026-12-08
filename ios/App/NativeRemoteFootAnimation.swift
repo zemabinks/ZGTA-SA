@@ -35,6 +35,7 @@ final class NativeRemoteFootAnimation {
         var heading: Double = 0
         var velocity = SIMD3<Double>.zero
         var movement: Double = 0
+        var originalMovementRequested: Bool?
         var airborne = false
         var crouching = false
         var weapon = 0
@@ -299,6 +300,8 @@ final class NativeRemoteFootAnimation {
         let aiming = state.aim != nil && state.weapon != 0
         let velocity = state.paused ? .zero : state.velocity
         var input = NativeFootAnimation.Input()
+        input.originalMovementRequested = !state.airborne && !state.riding && state.life > 0 && !state.paused && action == 0
+            ? state.originalMovementRequested : nil
         input.ratio = min(2,state.movement);input.sprint = state.movement >= 3
         if input.sprint && animator.sprintSpeed > 0 {
             input.pace = min(1.3,max(1,hypot(velocity.x,velocity.y)/animator.sprintSpeed))

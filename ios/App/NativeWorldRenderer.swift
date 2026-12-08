@@ -5769,6 +5769,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if health>0 && footSprintPace < 1 {stamina.restForLocomotion(ticks:50*delta,ratio:locomotion.ratio)}
         pendingSprintTap = false
         var animation = NativeFootAnimation.Input()
+        animation.originalMovementRequested = usesClassicPlayerMovement && !airborne ? locomotion.pushing : nil
         animation.alignKnockRecoveryToPose = usesClassicPlayerMovement
         if usesClassicPlayerMovement, animator.awaitingKnockRecovery {
             animation.canStartKnockRecovery = !airborne && character?.hasStandingClearance(feet: state.feet) != false
@@ -11127,7 +11128,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                             walking:Self.remoteAppearanceIsFoot(code:$0.code,ridingVehicleID:$0.ridingVehicleID),
                             down:$0.down != 0,life:Double($0.life))})
                     let state=NativeRemoteFootAnimation.Snapshot(position:SIMD3<Double>(footPosition),heading:Double(player.heading),
-                        velocity:SIMD3<Double>(player.velocity),movement:Double(player.movementRatio),airborne:player.airborne,crouching:player.crouching,
+                        velocity:SIMD3<Double>(player.velocity),movement:Double(player.movementRatio),originalMovementRequested:player.legacyFootMovementRequested,airborne:player.airborne,crouching:player.crouching,
                         weapon:player.weapon,weaponAnimation:skill.flatMap { installedWeaponAnimations[player.weapon]?[$0] },aim:player.aim.map(Double.init),aimYaw:Double(player.legacyAimYaw ?? 0),action:player.action,shots:player.shotCount,latestShots:latestStreamShots[player.id],life:Double(player.life),
                         armour:Double(player.armour),down:player.down,paused:player.paused,pitch:Double(player.pitch),
                         usesOriginalSwimPitch:usesClassicPlayerMovement,roll:Double(player.roll),script:player.scriptAnimation,legacyAirClip:player.legacyAirClip,legacyStream:player.legacyStream,

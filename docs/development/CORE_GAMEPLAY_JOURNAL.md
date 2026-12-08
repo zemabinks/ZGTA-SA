@@ -1,3 +1,44 @@
+## 654–657 — original sprint-stop ownership and physical comparison
+
+The normal-input transition comparison exposes a delayed native sprint stop:
+smoothed movement passes through walk/idle before acquiring the skid. The
+original PC instead acquires RUN_STOP/R at full weight on release, completes
+its root track, then removes the association at 8/s. The native original-player
+path now consumes ordinary movement intent separately from gait speed and
+network velocity. Resuming input fades the skid without resetting gait phase;
+air, crouch, death and replacement tasks retire its ownership. Hosted-browser
+timing remains separate. Stock neutral axes also reach the remote animator
+while stopping velocity is still nonzero.
+
+Actual decoder/animation regressions cover different left/right clip durations,
+fixed and jittered schedules, root travel, resume and task replacement. The
+preceding implementation fails at runtime. Original gait, remote animation and
+actual SA-MP decoder lifecycle gates pass. The optimized SDK and existing-signer
+physical build 654 update pass, preserving 569 recorded resource/save entries
+and four preference domains without a new ISO import.
+
+Physical native 0.3.DL and actual PC 0.3.7 R5 join owned open.mp. Both native
+release trials show RUN_STOP/R in the first sampled neutral-input frame; dense
+visual samples show both skids returning to idle. The original read-only observer
+confirms full-weight stopping and terminal -8/s removal. The reviewed native
+stream has zero RTP sequence gaps; 3,492 original-process samples and 45 selected
+PC window frames are retained privately. PC frames also show the native peer.
+Exact phone, PC overlay/registry and server state restore, and owned services close.
+
+The first capture attempt fails before movement at its Mac window preflight;
+the next attempt exposes a resolution-dependent PC Spawn click. Both restore
+their state. Separating authorized Mac window capture from REA process recording
+and using the documented normal Shift spawn command resolves those checks.
+The final PC window is 3840x2400. FPS, statistics, input timing and complete pose
+trajectories are not matched; an extra PC axis transition also limits the first
+sprint distance comparison. Complete-action distances are not steady-speed
+calibration. Nominal MP4 playback is visual review, not engine-FPS or latency proof.
+
+The new bounded PC movement-ratio observation identifies the next discrepancy:
+WALK_START owns the initial movement pose before walk/run. Native walk-start,
+ordinary release blending, input acceleration, stat/tap sprint and broader
+movement still need correction. This is scoped handoff acceptance, not 1:1 parity.
+
 ## 647–651 — original player gait rates, synchronization and sprint entry
 
 An initial movement route reaches a native obstruction near the grass edge;
@@ -33,7 +74,24 @@ animation and profile-selection controls fail at runtime; player-style/cache
 and landing regressions pass. The intermediate SDK 649 passes and is preserved
 without installation. Its previous mixed-gait math fails the new runtime
 witness; the corrected focused suite passes. Incremental SDK and physical build
-651 acceptance are pending, reusing the completed SDK cache and original assets.
+651 pass. The same-signature update preserves the recorded resources, saves and
+four preference domains; the normal iOS container-path change is handled.
+
+The repeated clear-runway comparison uses actual physical native 0.3.DL and PC
+0.3.7 R5 clients with local original resources. Three-second inputs plus release
+produce native/PC totals of 4.707398/4.816528 m walking, 16.395752/15.783204 m
+running and 27.134888/25.707886 m sprinting. Running's excess falls from about
+15% to 3.9%, and sprinting's from about 51% to 5.6% in these separate trials.
+These are complete-action distances, not calibrated steady speeds or matched
+FPS measurements. The earlier walking near-match is not repeatable exact parity.
+The continuous phone capture and selected PC frames are reviewed; both clients
+remain rendered, admitted and healthy. All temporary state and services restore.
+
+A subsequent normal-input transition capture identifies a remaining underlying
+handoff defect: native neutral input passes through walk/idle before its sprint
+stop starts. The original starts RUN_STOP at full weight on release, holds the
+complete clip, then removes it at 8/s. Ordinary PC running also has genuine
+short stopping motion; forcing instantaneous physical rest would be inaccurate.
 
 Full walk-start/run-stop transitions, stat-dependent and tapped sprint behavior,
 matched animation trajectories and the reference's slow-frame behavior still
