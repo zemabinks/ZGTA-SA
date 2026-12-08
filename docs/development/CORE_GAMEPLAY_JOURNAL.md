@@ -1,3 +1,33 @@
+## 636–637 — native driver and rendered PC passenger
+
+Using unchanged physical build 635 and the installed original resources, the
+native 0.3.DL client normally enters the driver seat and the stock PC 0.3.7 R5
+client normally boards seat 1 on the owned open.mp server. Both clients render
+the occupied original Infernus. A timed four-second native throttle, handbrake-only
+stop, neutral release and normal driver/passenger exits pass. The native position
+travels 137.643 m including braking; both server player states return to on foot.
+Read-only PC observations and timestamped selected-window frames corroborate
+shared motion and the native driver's exit. The continuous native stream has
+zero RTP sequence gaps. The PC frames are a sparse sequence, not full-rate video;
+neither recording establishes engine FPS, input latency or original handling parity.
+
+The preceding attempt establishes shared motion but does not pass its stop check:
+holding reverse and handbrake carries reverse intent through zero. Its evidence
+is retained separately. The successful follow-up uses handbrake without reverse.
+A later role-swap request near fixture expiry is excluded from acceptance.
+Reciprocal same-session role swap and moving ownership handoff remain open.
+Exact phone save/preferences/camera cache and source-ISO filename are restored;
+the regular app reopens, owned server/relay close, and hash-verified temporary PC
+client files and registry values are removed. No ISO import or Mac asset server
+is used. Original resources and captures remain private.
+
+PR #77's full native CI exposed an older reload-audio extraction fixture missing
+the new entry method's keyboard state, health and binding dependencies. The
+fixture now compiles the actual binding source and models the input reset; it
+also verifies that an accepted entry retains only the camera glance while
+cancelling the pending foot reload. All 77 focused lifecycle checks pass.
+Complete CI on the revised head remains required before integration.
+
 ## 631–635 — held glance and original car side-view height
 
 A discrete left/right/rear glance on the first vehicle-camera frame was included
