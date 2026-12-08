@@ -1,11 +1,15 @@
-The609 original-source foundation work is in development: one durable verified ISO,
-a source-completion action for existing worlds, exact world/source association,
-and local targeted resource updates. Storage, profile and extracted binding
-regressions pass. Actual owned-ISO host retention, reopen and matching original gta.dat extraction
-also pass with the owner image unchanged. The final SDK and actual iPhone
-Files/offline acceptance remain pending at this draft checkpoint. This is not a
-completed installer, migration or gameplay-parity claim. PR68 and PR69 passed both
-complete jobs on their final heads and merged into main; PR70 CI remains separate.
+Build 610 passes scoped iPhone saved-source recovery, targeted local conversion
+and offline cold reopening. The original 4.23 GB image selected through Files in 609
+survives the preserving update in the same generation. Captured metadata-only
+change is repaired after a full native digest check. With the selected ISO path
+unavailable, manual and automatic weather/CULL updates regenerate all 1,180 zones
+with exactly matching original data; original textured gameplay renders and
+reopens with unchanged source receipts. Exact test save, four preferences,
+weather sidecar and source filename are restored. Storage/binding/transaction
+and actual owned-ISO host regressions pass. PR68–70 passed both complete jobs on
+their final heads and merged. Full same-head CI on this source repair, fresh
+full-world import and broader gameplay/retail/crossplay acceptance remain open.
+See [evidence and limits](development/CORE_GAMEPLAY_PARITY.md).
 
 Build608 passes its optimized SDK, preserving iPhone update and scoped stationary Infernus touch entry/exit camera acceptance on owned open.mp0.3.7. The handoff retains the rendered view across foot-mode and legacy seat resets; reviewed private footage includes the settled on-foot result. Exact test state is restored and owned services close. Classic-PC timing/curve comparison, broader vehicle/seat cases and the steep helicopter pitch remain open. The owner reports another working PC installation; its path/version are pending. Full CI remains required on the published checkpoint. Retained original-source upgrades remain the next foundation gap. See [the scoped evidence and limits](development/CORE_GAMEPLAY_PARITY.md).
 

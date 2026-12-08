@@ -1,6 +1,6 @@
 # ZGTA:SA
 
-> **Development checkpoint — 7 December 2026:** Voluntary-exit input and frame-rate consistency fixes are integrated through [PR #63](https://github.com/zemabinks/ZGTA-SA/pull/63), with both full CI jobs passing. Build 591 verifies scoped original-world iPhone jetpack transitions and rendered native-driver/browser-passenger travel and exit on our independent LAN server. Further fire and passenger-door handoff corrections pass 1,850 focused checks; SDK594 and a preserving iPhone update pass normal original-world entry/exit, held-touch movement and offline cold reopen. Full gameplay fidelity and broader crossplay remain open. See the [gameplay matrix](docs/development/CORE_GAMEPLAY_PARITY.md).
+> **Development checkpoint — 8 December 2026:** Build 610 verifies original-source recovery across a preserving iPhone update, local targeted conversion and native offline cold reopening with the selected ISO path unavailable. The same 4.23 GB saved generation is reused; missing original weather/CULL data regenerates correctly without a Mac asset server. PR68–70 passed both complete CI jobs and merged. The saved-source repair remains under draft review/full CI. A fresh complete-world import on610, gameplay 1:1 fidelity and broader crossplay remain open. See the [gameplay matrix](docs/development/CORE_GAMEPLAY_PARITY.md).
 
 **An experimental GTA: San Andreas free-roam and multiplayer project for iPhone and iPad, built with Swift and Apple's Metal graphics API.**
 
