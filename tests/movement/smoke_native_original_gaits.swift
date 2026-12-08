@@ -22,15 +22,16 @@ func text(_ value: String, _ data: inout Data) {
     withUnsafeBytes(of: &n) { data.append(contentsOf: $0) }
     data.append(contentsOf: value.utf8)
 }
-func authoredLibrary() throws -> NativeSkeletalAnimationLibrary {
+func authoredLibrary(runLength: Float = 1) throws -> NativeSkeletalAnimationLibrary {
     let clips: [(String, Float)] = [("idle_stance",0),("walk_player",2),("run_player",4),("sprint_civi",7)]
     var data = Data()
     [UInt32(0x31504c43),4,0,1].forEach { word($0, &data) }
     for (name, distance) in clips {
-        text("ped/" + name, &data); scalar(1, &data)
+        let length: Float = name == "run_player" ? runLength : 1
+        text("ped/" + name, &data); scalar(length, &data)
         [UInt32(1),0,2,1].forEach { word($0, &data) }
         for at: Float in [0,1] {
-            [at,0,0,0,1,0,at * distance,0].forEach { scalar($0, &data) }
+            [at * length,0,0,0,1,0,at * distance,0].forEach { scalar($0, &data) }
         }
     }
     guard let library = NativeSkeletalAnimationLibrary(data: data) else { throw GaitFailure.failed("Actual CLP decoder rejected the authored tracks") }
@@ -66,6 +67,11 @@ func run() throws {
             var shared = style; shared.sprint = shared.run
             try near(total(engine(shared), ratio: 2, pace: 1.17, schedule: schedule), 9.36,
                      "Shared armed run/sprint identity lost its explicit pace")
+            let mixed = NativeFootAnimation(library: try authoredLibrary(runLength: 2), style: style, random: { 0.5 })
+            // Both authored clips travel2m/s. Their original blend must keep
+            // that common velocity, even with different cycle lengths.
+            try near(total(mixed, ratio: 1.5, schedule: schedule), original ? 4 : 4.68,
+                     "Mixed original clips changed a common metres-per-second velocity")
         }
         let engine = NativeFootAnimation(library: library, style: style, random: { 0.5 })
         var input = NativeFootAnimation.Input(); input.ratio = 1.5; input.sprint = true

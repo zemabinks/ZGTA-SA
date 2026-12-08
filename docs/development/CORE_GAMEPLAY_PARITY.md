@@ -1,10 +1,12 @@
-## Original player gait rates: focused 649 correction
+## Original player gait timing: focused 649–651 correction
 
 A clear-runway PC/native comparison reproduces excess native run/sprint travel;
 walking nearly agrees in that single trial. Actual PC association observations
 establish normal rate 1.0 and sprint entry at 2/s after full run. Original-player
-styles now select those rates and separate a held sprint from the browser's tap
-boost. Hosted-browser and ambient timing retain their existing policy. Focused
+styles now select those rates, synchronize mixed clips by their weighted cycle
+durations, and separate a held sprint from the browser's tap boost. A prior
+mixed-gait speedup fails the authored equal-velocity regression. Hosted-browser
+and ambient timing retain their existing policy. Focused
 actual-owner, negative-control, style/cache and landing checks pass; SDK and
 physical acceptance are pending. Full start/stop, stat/tap behavior and matched
 retail trajectories remain open. See the [journal](CORE_GAMEPLAY_JOURNAL.md).

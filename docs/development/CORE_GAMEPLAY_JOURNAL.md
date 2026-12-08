@@ -1,4 +1,4 @@
-## 647–649 — original player gait rates and sprint entry
+## 647–651 — original player gait rates, synchronization and sprint entry
 
 An initial movement route reaches a native obstruction near the grass edge;
 its walking and sprint distances are excluded from speed acceptance. A separate
@@ -15,14 +15,25 @@ The sampled walk/run/sprint rates are 1.0; sprint enters after full run and blen
 at 2/s. No game memory is written. Phone test state, temporary PC files/registry
 and owned services are restored. Resources are reused without a new ISO import.
 
+The original synchronization rule weights cycle durations, rather than averaging
+their inverse rates. The primary clump update implementation and the recorded
+PC association timesteps corroborate this distinction. Original-player mixed
+gaits now use that duration-based clock; hosted-browser timing remains separate.
+Two authored clips with the same metres-per-second velocity but different cycle
+lengths expose the prior transition speedup without relying on a duplicated
+implementation or proprietary tracks.
+
 Original-player timing now removes the browser's 1.12 run boost, waits for full
 run before blending sprint at 2/s, and prevents a normal held foot sprint from
 acquiring the browser's repeated-tap boost. Player styles carry this policy to
 local and remote animators; ambient and hosted-browser styles retain their
 existing behavior. Bike and water profiles are unchanged. The new actual-owner
-regression passes 926 checks across fixed and jittered schedules. Historical
+regression passes 936 checks across fixed and jittered schedules. Historical
 animation and profile-selection controls fail at runtime; player-style/cache
-and landing regressions pass. SDK and physical build 649 acceptance are pending.
+and landing regressions pass. The intermediate SDK 649 passes and is preserved
+without installation. Its previous mixed-gait math fails the new runtime
+witness; the corrected focused suite passes. Incremental SDK and physical build
+651 acceptance are pending, reusing the completed SDK cache and original assets.
 
 Full walk-start/run-stop transitions, stat-dependent and tapped sprint behavior,
 matched animation trajectories and the reference's slow-frame behavior still

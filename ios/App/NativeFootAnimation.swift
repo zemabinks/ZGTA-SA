@@ -675,7 +675,7 @@ final class NativeFootAnimation {
         let idleWeight = nonStrafe * nonSprint * max(0, 1 - ratio) + strafe * (directionWeight > 0 ? straight : 1)
         let weights = [idleWeight, nonStrafe * nonSprint * (ratio <= 1 ? ratio : 2 - ratio), nonStrafe * nonSprint * max(0, ratio - 1), nonStrafe * sprint]
         let clips = [style.idle, style.walk, style.run, style.sprint]
-        var rate: Double = 0, movingWeight: Double = 0
+        var rate: Double = 0, cycleTime: Double = 0, movingWeight: Double = 0
         gaitAssociationWeights = .zero
         for index in 1..<4 where weights[index] > 0 && duration(clips[index]) > 0 {
             gaitAssociationWeights[index - 1] = Float(weights[index])
@@ -684,9 +684,15 @@ final class NativeFootAnimation {
             let runRate: Double = style.originalPlayerTiming ? 1 : 1.12
             let multiplier: Double = clips[index] == style.sprint ? input.pace : clips[index] == style.run ? runRate : 1
             rate += weights[index] * multiplier / duration(clips[index]); movingWeight += weights[index]
+            cycleTime += weights[index] * (multiplier > 0 ? duration(clips[index]) / multiplier : .infinity)
         }
         let before = phase
-        if movingWeight > 0 { phase += rate / movingWeight * dt }
+        if movingWeight > 0 {
+            // Original synchronized associations share a weighted cycle
+            // duration. Averaging inverse durations speeds mixed gaits up.
+            let cycles = style.originalPlayerTiming ? movingWeight / cycleTime : rate / movingWeight
+            phase += cycles * dt
+        }
         let wrapped = phase >= 1
         phase = phase.truncatingRemainder(dividingBy: 1); idleTime += dt
         let stepping = death == nil && !input.swimming && input.swim == nil && input.air == nil && crouch < 0.5 && movingWeight > 0.5 && !(action.map { $0.weight > 0.5 } ?? false)
