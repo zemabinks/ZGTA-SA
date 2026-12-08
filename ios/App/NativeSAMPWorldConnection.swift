@@ -333,11 +333,12 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 row.legacyStream = (p.receivedAt, p.holdingStreamFire)
                 row.legacyDriveBy=passengerSeat != nil && p.passengerDriveBy
                 row.legacyCuffed=passengerSeat != nil && p.passengerCuffed
-                row.legacyVehicleKeys=passengerSeat != nil ? p.passengerKeys:0
+                row.legacyVehicleKeys=driving ? p.driverKeys:passengerSeat != nil ? p.passengerKeys:0
                 row.legacyCameraFront=passengerSeat != nil ? p.cameraFront:nil
                 row.legacyCameraMode=passengerSeat != nil ? p.cameraMode:0
                 row.legacyVehicleWeaponReady=passengerSeat != nil && (p.cameraWeaponState==1 || p.cameraWeaponState==2)
                 row.legacyPassengerEpoch=passengerSeat != nil ? p.passengerEpoch:0
+                row.legacyDriverEpoch=driving ? p.driverEpoch:0
                 if swim == nil { row.aim = row.legacyDriveBy ? p.lookPitch : p.aimPitch }
                 row.legacyAimYaw = p.aimYaw
                 row.shotCount = p.shotCount

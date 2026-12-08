@@ -124,6 +124,7 @@ jobs:
       - run: python3 tests/rendering/smoke_native_legacy_weather.py
       - run: python3 tests/vehicles/smoke_native_driveby_selection.py
       - run: python3 tests/vehicles/smoke_native_driveby_clock.py
+      - run: python3 tests/vehicles/smoke_native_driver_driveby.py
       - run: python3 tests/vehicles/smoke_native_driveby_presentation.py
       - run: python3 tests/vehicles/smoke_native_passenger_controls.py
       - run: python3 tests/vehicles/smoke_native_siren.py

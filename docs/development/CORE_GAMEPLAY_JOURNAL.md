@@ -3228,3 +3228,32 @@ neutral release; reviewed phone footage shows both original-resource results.
 Exact test state is restored and owned services close. This does not establish
 retail gait timing, full skin/remote-render coverage or the API’s weapon-pose
 implications. PR73 passed both complete jobs and merged; PR74 remains under CI.
+
+
+## 8 December 2026 — original car-driver shooting618
+
+The drive-by audit found the offline driver using passenger clips and timing.
+The independently implemented driver task now selects original standard/low
+PED associations, holds completed aim and owns a separate70ms shot clock.
+Actual inventory composition exposed a second on-foot cooldown; driver-specific
+consumption removes that duplicate clock while retaining reload, empty ammo,
+selection and ownership gates. Authored and actual original-PED host cases pass,
+and passenger behavior retains its separate clock/presentation regressions.
+
+The final618r2 optimized SDK and preserving phone update pass. Actual original
+Infernus driver poses use PED drivebyl_l/r; aim-only and released input spend no
+ammunition. Normal exit and exact save/preferences restoration pass. Live shot
+throughput is slower than the isolated clock model and foreground stalls remain
+unresolved. Passive isolated stage timing is added for diagnosis; no simulation
+suspension guard is weakened. Incoming driver keys/lifetimes and renderer helpers
+pass host checks; a separate physical remote-driver session is in progress.
+Online local driver/passenger fire remains incomplete. PR74 and PR75 have now
+passed both complete jobs on their pinned heads and merged.
+
+The owner's subsequent supplied HOODLUM executable is tested only in the existing
+external PC reference bottle, with the original installed executable hash-verified
+and preserved. It passes the no-disc barrier, reaches the actual original main
+menu and New Game, then ordinary input reaches CJ on foot with the original HUD
+at the alley bicycle. This is an executable classic-PC comparison reference,
+not a pristine executable certification or measured gameplay parity. Temporary
+intro-media names and bytes are restored after normal game closure.

@@ -41,7 +41,63 @@ struct NativeRiderPoseClock {
     }
 }
 
-/// Shared original drive-by association clock. A caller must explicitly
+/// Driver aiming finishes its short PED association, then holds that pose.
+/// Its weapon timer is independent of the passenger association's fire loop.
+/// Source-level reference: CVehicle::DoDriveByShootings, 0x741FD0.
+final class NativeDriverDriveByAnimation {
+    static let shotInterval=0.07
+    private let duration:(String)->Double?
+    private var clock=NativeRiderPoseClock()
+    private var owner:String?,clip:String?,prior:NativeDriveByAnimation.Sample?
+    private var time=0.0,weight=0.0,untilShot=0.0
+    init(duration:@escaping(String)->Double?){self.duration=duration}
+    func reset(){clock.reset();owner=nil;clip=nil;prior=nil;time=0;weight=0;untilShot=0}
+    private func frame(shots:Int=0)->NativeDriveByAnimation.Frame {
+        var result=NativeDriveByAnimation.Frame(shots:shots)
+        if let prior,prior.weight>0 {result.samples.append(prior)}
+        if let clip,weight>0 {result.samples.append(.init(clip:clip,time:time,weight:weight))}
+        return result
+    }
+    func update(at now:Double,presentationActive:Bool,identity:String,clip wanted:String?,
+                allowed:Bool,aiming:Bool,firing:Bool,ready:Bool,
+                emitShot:(String,Double)->Bool)->NativeDriveByAnimation.Frame {
+        guard now.isFinite,!identity.isEmpty,identity.utf8.count<=256,allowed else{reset();return .init()}
+        if owner != identity {reset();owner=identity}
+        let interval=clock.interval(at:now,active:presentationActive)
+        let dt=interval.presentationDelta
+        guard presentationActive else{return frame()}
+        guard aiming else{
+            prior=nil;untilShot=0
+            weight=max(0,weight-8*dt)
+            if weight==0 {clip=nil;time=0}
+            return frame()
+        }
+        guard let wanted,let length=duration(wanted),length.isFinite,length>0 else{reset();return .init()}
+        if clip != wanted {
+            prior=clip.flatMap{weight>0 ? .init(clip:$0,time:time,weight:weight):nil}
+            clip=wanted;time=0;weight=0;untilShot=0
+        }
+        let remaining=max(max(0,length-time),max(0,(1-weight)/16))
+        time=min(length,time+dt);weight=min(1,weight+16*dt)
+        if let old=prior {prior=old.weight>8*dt ? .init(clip:old.clip,time:old.time,weight:old.weight-8*dt):nil}
+        // A rejected/suspended interval can hold a pose, but cannot spend ammo
+        // or accumulate shots to replay when input becomes ready again.
+        guard interval.canPrime,dt>0,firing,ready,time>=length,weight>=1 else{
+            untilShot=max(0,untilShot-dt);return frame()
+        }
+        var elapsed=max(0,dt-remaining),shots=0
+        while elapsed+1e-10>=untilShot {
+            elapsed=max(0,elapsed-untilShot)
+            untilShot=Self.shotInterval
+            guard emitShot(wanted,length) else {return frame(shots:shots)}
+            shots+=1
+        }
+        untilShot=max(0,untilShot-elapsed)
+        return frame(shots:shots)
+    }
+}
+
+/// Shared original passenger drive-by association clock. A caller must explicitly
 /// accept each shot; remote presentation cannot grant damage or ammunition.
 final class NativeDriveByAnimation {
     static let loopStart=Double(Float(0.2667)),loopEnd=Double(Float(0.4333)),fireTime=Double(Float(0.3))

@@ -145,6 +145,7 @@ struct RemotePlayer {
     var legacyCameraMode:UInt8=0
     var legacyVehicleWeaponReady=false
     var legacyPassengerEpoch:UInt64=0
+    var legacyDriverEpoch:UInt64=0
     /// Present only for legacy sync, whose camera direction arrives separately from movement.
     var legacyAimYaw: Float?
     /// Stock in-car sync sends the driver's stick position, not a measured wheel angle.

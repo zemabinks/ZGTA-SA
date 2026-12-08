@@ -1,3 +1,49 @@
+## Original car-driver shooting: checkpoint618
+
+The existing offline driver path was using passenger DRIVEBYS clips and their
+firing loop. Original car drivers instead use the short PED driveby_l/r or
+low-car drivebyl_l/r associations. The native rider builder now selects those
+from the original chassis low flag without replacing passenger roles or
+requiring reconversion of the installed complete PED library.
+
+A separate driver task completes and holds that aiming pose, blends in/out at
+the source-guided rates, and owns the70ms elapsed weapon interval. Shot capture
+samples the actual completed driver association, rather than a passenger firing
+marker. Explicit driver inventory consumption avoids applying the ordinary
+on-foot wait a second time. Empty clip, reload, selection and destination
+ownership gates remain enforced; normal foot/browser inventory waits retain
+their previous behavior.
+
+The actual driver task, rider builder and inventory pass focused authored and
+original-PED tests at15–144Hz, including slow frames, suspension, replacement,
+release, rejected emissions and last-round/reload boundaries. All four actual
+original driver clips are0.2seconds. Passenger clock/presentation regressions
+pass. The optimized618r2 SDK and in-place phone update pass, preserving569
+recorded resource/save files and four preference domains with the same signing
+identity and entitlements. On the iPhone12Pro, the original Infernus now uses
+PED drivebyl_l/r on the respective sides, spends no ammo while only aiming and
+stops spending after input release. Normal exit and exact prior save/preferences
+restoration pass. Actual live firing throughput remains below the isolated
+clock prediction, with foreground stalls. This is not accepted cadence parity.
+A supported muted-effects control retains playback setup work and cannot isolate
+that cost. Passive QA-only stage timing is being built to identify the slow path.
+The superseded first SDK and negative cadence evidence remain preserved.
+
+The legacy receiver also retains in-car look/fire keys and a driver lifetime
+through the actual client/adapter. The renderer selects original driver poses
+from those keys without requiring passenger AimSync, adding a held SMG only
+while the eligible driver pose is active. Foot/passenger transitions and reset
+retire that owner; pose sampling cannot emit bullets or damage. Actual decoder
+lifecycle and literal renderer-helper regressions pass. Hardware remote-driver
+rendering remains unverified.
+
+Online local driver/passenger fire, driver hit replay, window interaction,
+physical-controller use, matched classic-PC timings and rendered-PC crossplay
+remain open. This source checkpoint does not establish full driver combat or
+original1:1parity. Source guidance is the reconstructed
+[CVehicle driver task](https://github.com/gta-reversed/gta-reversed/blob/master/source/game_sa/Entity/Vehicle/Vehicle.cpp#L5723-L5821)
+and [documented animation identities](https://open.mp/docs/scripting/resources/animations).
+
 ## Server-controlled player gaits: scoped iPhone617 acceptance
 
 The second InitGame bit was discarded, so servers requesting player animations

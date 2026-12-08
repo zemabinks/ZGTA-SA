@@ -1,3 +1,13 @@
+Build618 passes scoped physical driver-animation acceptance: the original
+Infernus uses its low-car PED driver clips, aim-only spends no ammo and release
+stops firing. The preserving update and exact test restoration pass. Live firing
+cadence remains slow; passive stage timing is being built to locate its cost.
+Remote driver-pose receipt/rendering is under physical testing. The supplied PC
+replacement executable now reaches original on-foot gameplay in the isolated
+HDD CrossOver reference bottle, with the installed original executable preserved.
+No1:1 timing or full combat/crossplay completion is claimed. PR74 and PR75 passed
+complete same-head CI and merged. See [evidence and limits](development/CORE_GAMEPLAY_PARITY.md).
+
 Build617 respects the server’s player-animation policy for local and network
 players while preserving original ambient pedestrian gaits. On iPhone12Pro,
 original skin99 retains its skating clips with the policy off on owned0.3.7,

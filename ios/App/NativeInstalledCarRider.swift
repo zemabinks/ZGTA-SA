@@ -195,6 +195,14 @@ enum NativeInstalledCarRider {
             clips["slowLeft"] = "ped/drive_l_slow"
             clips["slowRight"] = "ped/drive_r_slow"
         }
+        if !afloat && !aircraftCabin && special & 4 == 0 {
+            for side in [NativeDriveByResources.Side.left,.right] {
+                let clip=NativeDriveByResources.driverClip(low:low,side:side)
+                if let length=library.duration(of:clip),length.isFinite,length>0 {
+                    clips[side == .left ? "driverDriveByLeft":"driverDriveByRight"]=clip
+                }
+            }
+        }
         let roles = [open, getIn, pull, closeIn, getOut, closeOut, [shuffle], Array(clips.values)]
         guard roles.joined().allSatisfy({ (library.duration(of: $0) ?? 0) > 0 }) else { return nil }
         // Normalized hand/door phases and the low-car entry/exit time offsets

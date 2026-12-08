@@ -278,8 +278,21 @@ do {
         check(abs(visible.first?.speed ?? 1) < 0.002 && visible.first?.legacySteering?.target == 1, "A sideways slide became forward motion")
         try client.receive(remoteCar(17,carPoint,steering:-32768,keys:2,siren:true))
         check(visible.first?.legacySteering?.target == -1, "Out-of-range steering reached the rider")
+        let driverEpoch=visible.first!.legacyDriverEpoch
+        check(driverEpoch>0,"Actual driver sync did not establish a presentation lifetime")
+        for held:UInt16 in [256,64,256|4,64|4,0] {
+            try client.receive(remoteCar(17,carPoint,keys:held))
+            check(visible.first?.legacyVehicleKeys==held && client.players[17]?.driverKeys==held,
+                  "Driver side/fire keys were discarded between wire and native presentation")
+            check(visible.first?.legacyDriverEpoch==driverEpoch && visible.first?.legacyDriveBy==false,
+                  "Repeated driver sync reset aim lifetime or became passenger BulletSync")
+        }
         try client.receive(remoteFoot(17,carPoint,keys:2))
         check(visible.first?.horn == 0 && visible.first?.legacySteering?.target == nil, "Driver controls leaked into on-foot presentation")
+        check(visible.first?.legacyVehicleKeys==0 && visible.first?.legacyDriverEpoch==0 && client.players[17]?.driverKeys==0,
+              "Driver key/epoch ownership leaked into foot mode")
+        try client.receive(remoteCar(17,carPoint,keys:256))
+        check(visible.first!.legacyDriverEpoch>driverEpoch,"Re-entering the same car retained the previous driver aim lifetime")
         try client.receive(remoteFoot(17,SIMD3(10,20,31)))
         let expectedSkills: [UInt16] = [0,100,200,300,400,500,600,700,800,900,999]
         check(visible.first?.weaponSkills == expectedSkills, "Streamed player lost its server skills on the way to presentation")
