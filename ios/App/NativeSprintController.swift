@@ -14,12 +14,17 @@ final class NativeSprintController {
         var costTapped: Double = 0.5
         var gain: Double = 0.3
         var hook = true
+        var tapGraceTicks: Double = 2
         static func forMode(_ mode: Mode, originalPlayer: Bool = false) -> Profile {
             var profile = Profile()
             switch mode {
             // A normal held original-player sprint stays at its base rate.
             // Do not turn a long hold into the browser's repeated-tap boost.
-            case .foot: if originalPlayer { profile.hook = false }
+            case .foot:
+                if originalPlayer {
+                    profile.hook = false
+                    profile.tapGraceTicks = 0
+                }
             case .bike: profile.costHeld = 0; profile.costTapped = 0.4; profile.gain = 1; profile.hook = false
             case .water: profile.costTapped = 0.3
             case .underwater: profile.costHeld = 0; profile.costTapped = 0; profile.gain = 1
@@ -34,13 +39,17 @@ final class NativeSprintController {
     func control(_ profile: Profile,ticks: Double,tapped: Bool,held: Bool,
                  staminaLeft: Double,take: (Double) -> Bool) -> Double {
         let available = counter > 0 || staminaLeft > 0
-        let elapsed = max(0,ticks-remaining)
-        remaining = max(0,remaining-ticks)
+        // The original ground counter decays on the next control update.
+        // Its browser counterpart reserves two ticks after a tap. Retire that
+        // reserve when a different profile takes ownership of this counter.
+        let grace = min(remaining,profile.tapGraceTicks)
+        let elapsed = max(0,ticks-grace)
+        remaining = max(0,grace-ticks)
         let previousHeld = heldFor
         heldFor = tapped ? 0 : held ? (heldFor >= 0 ? heldFor+ticks : 0) : -1
         let hooked = profile.hook && heldFor > 10
         if tapped && available {
-            counter = min(profile.most,counter+profile.press);remaining = max(0,2-ticks)
+            counter = min(profile.most,counter+profile.press);remaining = max(0,profile.tapGraceTicks-ticks)
         } else if held && available {
             counter = hooked ? min(profile.most,max(1,counter)+ticks) : max(1,counter-elapsed*profile.held)
         } else {
