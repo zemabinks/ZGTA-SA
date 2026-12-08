@@ -1,3 +1,12 @@
+Build614 passes scoped iPhone helicopter landing/exit-camera acceptance: normal
+touch flight and exit return to the player’s prior on-foot pitch, with a reviewed
+continuous rendered handoff. Existing resources and exact prior test state are
+preserved. Automatic flight-camera tracking, matched classic-PC comparison and
+broader gameplay/crossplay remain open. PR71’s saved-source repair and PR72’s
+aircraft controls passed both complete CI jobs on their final heads and merged.
+The camera checkpoint still needs complete same-head CI. See
+[evidence and limits](development/CORE_GAMEPLAY_PARITY.md).
+
 Build 612 adds driver-only aircraft touch rudders and corrects outgoing helicopter
 yaw input flags. The original Maverick completed normal touch boarding, takeoff,
 both yaw directions, landing and exit on iPhone 12 Pro with installed local

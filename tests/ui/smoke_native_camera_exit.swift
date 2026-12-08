@@ -107,3 +107,58 @@ do {
     require(simd_distance(unavailable.source,feet+SIMD3(0,0,1.6))<0.101,"Mode handoff crossed streamed coverage")
 }
 print("PASS native camera exit: \(checks) checks; actual camera with authored geometry, 15–144Hz; largest former cut \(cuts.max()!)m; rendered/device/retail acceptance separate")
+
+
+// Automatic helicopter chase elevation is not the player's foot look choice.
+// Exercise the real camera across a complete authored ascent/descent at each
+// display rate, including the rendered seed and a seat-release-style reset.
+for hz in [15,30,60,120,144] {for remembered:Float in [-0.15,-0.5,0.2] {
+    let c=camera();c.resetFoot(heading:0,pitch:remembered);c.beginVehicle()
+    var last:NativeGameCamera.Frame?
+    for tick in 0...hz*55 {
+        let t=Double(tick)/Double(hz)
+        let z=t<4 ? 13.65+9*t:t<44 ? max(13.65,49.65-(t-4)*0.9):13.65
+        last=c.followVehicle(.init(kind:"heli",position:SIMD3(1716,-2495,Float(z)),forward:SIMD3(0,1,0),right:SIMD3(1,0,0),up:SIMD3(0,0,1),
+            moveSpeed:SIMD3(0,0,Float(t<4 ? 9.0/50:t<44 ? -0.9/50:0)),wheels:0,bounds:.init(maxX:1,minY:-3,maxZ:1.6)),delta:1/Float(hz))
+    }
+    let frame=last!
+    require(frame.pitch < -1,"Descent witness no longer exercises steep automatic framing")
+    require(frame.preferredFootPitch==remembered,"Automatic vertical follow rewrote the foot look preference")
+    // Legacy seat release clears the camera before consuming the prior draw.
+    c.resetFoot(heading:2,pitch:0.4)
+    let resumed=c.resumeFoot(from:frame,fallbackHeading:0,fallbackPitch:0.4,transition:true)
+    require(abs(resumed.y-remembered)<0.00001,"Normal helicopter exit inherited automatic downward pitch")
+    let initial=c.followFoot(foot,delta:0)!
+    require(near(initial.source,frame.source) && near(initial.target,frame.target),"Pitch correction cut the first rendered exit view")
+    for _ in 0..<hz*2 {_=c.followFoot(foot,delta:1/Float(hz))}
+    require(abs(c.followFoot(foot,delta:0)!.pitch-remembered)<0.0001,"Foot look remained at the descent angle after transition")
+    _=c.resumeFoot(from:frame,fallbackHeading:0,fallbackPitch:0,transition:false)
+    require(abs(c.pitch-frame.pitch)<0.0001,"Emergency/script reset unexpectedly used normal-exit metadata")
+}}
+do {
+    let c=camera();c.resetFoot(heading:0,pitch:-0.15);c.beginVehicle()
+    let heli=NativeGameCamera.Vehicle(kind:"heli",position:feet+SIMD3(0,0,20),forward:SIMD3(0,1,0),right:SIMD3(1,0,0),up:SIMD3(0,0,1),wheels:0,bounds:.init(maxX:1,minY:-3,maxZ:1.6),eye:SIMD3(0,0,1.2))
+    _=c.followVehicle(heli,delta:0)
+    c.lookPixels(x:0,y:18,driving:true)
+    let chosen=c.followVehicle(heli,delta:1/60)!
+    require(chosen.preferredFootPitch != nil && abs(chosen.preferredFootPitch!+0.15)>0.001,"Explicit vertical look was discarded")
+    let wanted=chosen.preferredFootPitch!
+    c.shake(at:heli.position,strength:1,nowMilliseconds:0)
+    let shaken=c.followVehicle(heli,delta:1/60,nowMilliseconds:1,random:{0.9})!
+    require(shaken.preferredFootPitch==wanted,"Final camera shake replaced logical exit pitch")
+    for _ in 0..<240 {_=c.followVehicle(heli,delta:1/60)}
+    let settled=c.followVehicle(heli,delta:0)!
+    require(settled.preferredFootPitch==wanted,"Automatic camera updates replaced the manual preference")
+    _=c.resumeFoot(from:settled,fallbackHeading:0,fallbackPitch:0,transition:true)
+    require(abs(c.pitch-wanted)<0.0001,"Normal exit erased explicit helicopter look")
+    c.resetFoot(heading:0,pitch:0.25);c.beginVehicle()
+    require(c.followVehicle(heli,delta:0)!.preferredFootPitch==0.25,"Another vehicle lifetime inherited stale look metadata")
+    var invalid=chosen;invalid.preferredFootPitch = .nan
+    _=c.resumeFoot(from:invalid,fallbackHeading:0,fallbackPitch:0,transition:true)
+    require(c.pitch.isFinite && abs(c.pitch-invalid.pitch)<0.0001,"Invalid optional preference poisoned the existing view")
+    c.beginVehicle();c.setVehicleView(4)
+    require(c.followVehicle(heli,delta:0)!.preferredFootPitch==nil,"Cockpit camera was silently assigned chase-only exit metadata")
+    c.setVehicleView(1);c.beginVehicle()
+    require(c.followVehicle(vehicle,delta:0)!.preferredFootPitch==nil,"Helicopter metadata leaked into an ordinary car")
+}
+print("PASS helicopter normal-exit pitch ownership and existing camera gates: \(checks) checks; authored geometry, no retail/hardware parity claim")

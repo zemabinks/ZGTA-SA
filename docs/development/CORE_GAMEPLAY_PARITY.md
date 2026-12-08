@@ -5350,3 +5350,37 @@ crossplay, controlled circuits and landings, and physical-controller flight.
 The helicopter exit still reproduces an excessive foot camera pitch of about
 -1.22170 radians after the descent; that issue is recorded, not fixed here.
 Complete original aircraft or camera parity is not established.
+
+
+### Helicopter exit pitch: scoped iPhone614 acceptance
+
+A complete authored ascent/descent through the actual native camera reproduces
+an automatic follow angle near -1.2217 radians at 15–144 Hz. That angle was
+subsequently copied into the permanent on-foot look preference. Original-world
+helicopter chase frames now retain the preceding foot preference, updating it
+only for explicit vertical look. A normal completed exit transports that value
+with the last rendered frame, preserving it through legacy seat/teleport resets.
+The existing visible transition still starts at the accepted rendered view.
+Emergency/script releases, other vehicles, cockpit views and archived profiles
+retain their existing behavior. Focused exit, entry and clearance checks pass
+(3,943/372/333,373 checks); the optimized iPhone SDK and preserving update pass.
+The recorded 569 resource/save entries and four preference domains survive.
+
+On iPhone12 Pro with installed original resources, normal touch controls join
+owned open.mp0.3.7, board the original Maverick, ascend over25m, release thrust,
+land and exit. Before and after foot pitch is -0.15 radians. Reviewed continuous
+private footage shows the existing rendered handoff progressively return from
+the overhead aircraft view to the ordinary foot view. No Mac asset server or ISO
+reimport is used. Exact test save/preferences/ISO filename are restored and read
+back; the regular app reopens and owned server/relay close with prior config.
+The first undecodable clip is excluded; the corrected capture retains its codec
+headers/keyframe and original RTP timestamps. Nominal playback is not engineFPS
+or input-latency evidence. Complete same-head CI is required before merge.
+
+The owner-supplied DE comparison copy completed actual Hunter flight and later
+returned to a near-horizontal on-foot view. This is supplementary observation,
+not a matched classic-PC calibration. An arrested attempt and a ground cycle
+which selected a nearby Blista Compact are explicitly excluded from Hunter
+acceptance. The original-game comparison still needs equivalent model/location,
+input conditions and continuous qualified exit footage. Active flight-camera
+tracking and full original camera parity remain open.

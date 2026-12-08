@@ -1,3 +1,20 @@
+## 614 — helicopter exit keeps the player’s look preference
+
+Automatic descent framing previously became the permanent on-foot angle.
+Original-world helicopter chase frames now carry the preceding foot preference
+or explicit vertical look through seat resets. The normal visible handoff keeps
+its rendered starting view. Forced releases and other view/vehicle profiles
+retain their prior policy. Focused exit, entry and volume regressions and the
+optimized SDK pass. On iPhone12 Pro, normal touch boarding, takeoff, descent,
+landing and exit with the original Maverick on owned open.mp0.3.7 return to the
+prior -0.15-radian foot pitch. Reviewed continuous footage shows the progressive
+handoff. The same-signing update preserves the recorded resources/preferences;
+exact test state is restored and owned services close. No asset server, new ISO
+import, physical controller or matched classic-PC comparison is involved.
+Active flight-camera tracking remains open. PR71 and PR72 passed both complete
+jobs on their final heads and merged with history preserved. This614 checkpoint
+requires its own complete same-head CI before integration.
+
 ## 610 — iPhone saved-source repair, local conversion and cold reopen
 
 The physical phone exposed an invalid assumption: sealed source metadata may
