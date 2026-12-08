@@ -40,6 +40,9 @@ final class NativeGameCamera {
         let hidesPlayer: Bool
         let aimSource: SIMD3<Float>?
         var up = SIMD3<Float>(0, 0, 1)
+        // Logical look preference, separate from automatic aircraft framing.
+        // Carry it with the rendered frame through seat/teleport resets.
+        var preferredFootPitch: Float? = nil
     }
     struct Foot {
         var position: SIMD3<Float>
@@ -202,6 +205,7 @@ final class NativeGameCamera {
     private var carReset = true,carLookReset = false
     private var carFarSource = SIMD3<Double>.zero,carOldSource = SIMD3<Double>.zero
     private var carLook = SIMD2<Double>.zero
+    private var vehicleFootPitch: Float?
     private var cockpitYaw: Double = 0,cockpitPitch: Double = 0,cockpitHold: Double = 0
     private var cinematicSource: SIMD3<Double>?
     private var cinematicSide = 0
@@ -295,6 +299,7 @@ final class NativeGameCamera {
     /// A mode/teleport boundary must not reuse an old foot chase/aim anchor.
     func resetFoot(heading: Float, pitch: Float) {
         vehicleEntryView=nil;footExitView=nil
+        vehicleFootPitch=nil
         setDirection(heading: heading, pitch: max(-1.4835299, min(.pi / 4, pitch)))
         footNeedsReset = true; chase = false; previousDistance = 0; ledgeClock = 0
         canopyFraming = 0
@@ -309,7 +314,9 @@ final class NativeGameCamera {
         let reference = fallbackHeading.isFinite ? fallbackHeading : 0
         let wanted = frame?.heading ?? reference
         let target = wanted.isFinite ? reference + Self.shortestAngle(wanted - reference) : reference
-        resetFoot(heading: target, pitch: frame?.pitch ?? fallbackPitch)
+        let preferred=frame?.preferredFootPitch
+        let exitPitch=transition && preferred?.isFinite == true ? preferred:nil
+        resetFoot(heading: target, pitch: exitPitch ?? frame?.pitch ?? fallbackPitch)
         if transition,let frame,Self.finite(frame.source),Self.finite(frame.target),Self.finite(frame.up),
            frame.verticalFov.isFinite,frame.verticalFov>1,frame.verticalFov<179,
            simd_distance(frame.source,frame.target)>0.001 {
@@ -347,6 +354,7 @@ final class NativeGameCamera {
     /// camera helper's reset flag. Old manual deltas must not affect the new car.
     func beginVehicle(from view:Frame?=nil) {
         footExitView=nil
+        vehicleFootPitch=pitch
         let currentLook=carLook
         carReset = true; carLookReset = false; manualHold = 0; carLook = .zero
         carYawVelocity = 0; carPitchVelocity = 0; oldElevation = -9999; oldAzimuth = -9999
@@ -697,6 +705,11 @@ final class NativeGameCamera {
                 actualEye:array(actual.source),target:array(actual.target),requestedDistance:geometry.requestedDistance.map(Float.init),
                 collisionDistance:geometry.hit.map(Float.init),verticalFov:actual.verticalFov))
         }
+        if usesInstalledWorldProfile,input.kind=="heli",vehicleView<=3 {
+            // A descent can tilt the follow camera without a look request.
+            // That automatic angle must not become the permanent foot view.
+            actual.preferredFootPitch=vehicleFootPitch ?? pitch
+        }
         if look == nil || vehicleView == 6 { radarHeading = actual.heading }
         return actual
     }
@@ -839,6 +852,9 @@ final class NativeGameCamera {
         else { adjustedElevation = step*carPitchVelocity+desiredElevation;carElevation += elevationStep }
         if carElevation > maxElevation { carElevation = maxElevation;carPitchVelocity = 0 }
         else if carElevation < -p[14] { carElevation = -p[14];carPitchVelocity = 0 }
+        if usesInstalledWorldProfile,kind=="heli",vehicleView<=3,manual.y != 0 {
+            vehicleFootPitch=Float(carElevation)
+        }
         if abs(oldElevation-carElevation) < 0.0001 { carElevation = oldElevation };oldElevation = carElevation
         if abs(oldAzimuth-carAzimuth) < 0.0001 { carAzimuth = oldAzimuth };oldAzimuth = carAzimuth
         let source = center-Self.carWay(carElevation,carAzimuth)*distance
