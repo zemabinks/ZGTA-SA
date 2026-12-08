@@ -5384,3 +5384,52 @@ which selected a nearby Blista Compact are explicitly excluded from Hunter
 acceptance. The original-game comparison still needs equivalent model/location,
 input conditions and continuous qualified exit footage. Active flight-camera
 tracking and full original camera parity remain open.
+
+
+### Dodo takeoff, touchdown and stop: scoped iPhone615 acceptance
+
+The existing native build614 and original model593 complete a short straight
+runway takeoff and landing on owned open.mp0.3.DL. Normal touch menus select the
+protocol, spawn and board; ordinary keyboard throttle for8 seconds followed by
+braking produces an8.1m rise and351m travel. Releasing at the first low-speed
+ground return avoids the earlier test's prolonged reverse input. After neutral
+settling the native speed is0 and the server receives zero velocity and released
+keys, with health1000 throughout. Normal touch exit returns to a grounded player.
+Reviewed continuous private footage includes takeoff, touchdown, stopping and
+exit. Installed local resources are reused with no asset server or ISO reimport.
+Exact prior phone state is restored, the ordinary app reopens and owned services
+close with prior configuration. This is a short-hop/stop acceptance, not a full
+flight circuit, physical-controller test, matched retail comparison or second
+rendered PC-client result. Plane rudder input is a separate subsequent change.
+
+
+### Plane rudder input: native wire correction
+
+The actual input poll reproduced a plane-only gap: touch, keyboard and both
+controller presets passed rudder to local physics while the outgoing key flags
+stayed neutral. The driver-plane context now joins the helicopter shoulder
+mapping. Roll/pitch analog channels, input cancellation and road/foot behavior
+retain their existing ownership. This changes encoded intent, not flight forces.
+
+The reference is the [pinned author’s plane input analysis](https://github.com/sonochiwa/sa-high-fps-fixes/blob/7c3d8652e8275a8dd0782b56a4108d7c40e82b1c/tests/aircraft_scenarios.cpp#L10-L29)
+and [open.mp’s key contract](https://open.mp/docs/scripting/resources/keys).
+The owner’s protected file-backed plane routine did not supply an independently
+decoded caller. No game executable is modified or decrypted. This source-level
+mapping does not establish exact retail flight or controller behavior.
+
+The unchanged former input path fails the new literal-poll check. The correction
+passes1,004 actual wire checks and311 actual poll/navigation checks, including
+touch, keyboard, Modern/Classic, both directions, release, invalid input and
+server freezing. The optimized iPhone SDK and preserving build616 update pass,
+retaining569 recorded resource/save files and four preference domains.
+Normal native menus and touch controls board the original Dodo and exercise
+left/right rudder while stationary in separate owned open.mp0.3.7 and0.3.DL
+sessions on iPhone12 Pro. Actual server callbacks receive256/64, neutral release,
+zero bank/pitch axes and health1000. Both normal exits return to the original
+rendered world; exact prior save/preferences/ISO filename are restored and read
+back, and the ordinary app reopens. Owned server/relay close with prior config.
+This hardware check isolates input mapping; it does not establish airborne yaw
+or handling. The earlier Dodo hop uses the previous614 runtime and remains a
+separate scoped result. Full same-head CI is required before integration.
+Plane airborne yaw, full circuits, physical-pad flight, special-model caller
+behavior and a second rendered PC peer remain open.

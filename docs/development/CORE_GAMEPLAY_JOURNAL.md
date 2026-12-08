@@ -1,3 +1,24 @@
+## 616 — plane rudder reaches both legacy server profiles
+
+An actual-poll regression reproduced missing plane yaw flags while local rudder
+still operated. The driver-plane context now shares the aircraft shoulder key
+mapping, keeping roll/pitch separate. The pinned published caller analysis and
+open.mp key contract support the mapping; the protected owner executable does
+not independently expose that routine. No original executable is modified.
+The focused wire and literal poll regressions, optimized SDK and preserving
+update pass. iPhone12 Pro normal touch entry, stationary left/right rudder and
+exit pass on owned0.3.7 and0.3.DL: server callbacks receive256/64, neutral releases,
+zero bank/pitch and health1000. Exact prior test state is restored and owned
+services close. A premature Spawn and failed OCR menu check are excluded; the
+passive native accessibility wait resolves test readiness. Full same-head CI,
+airborne rudder, physical-controller and matched retail/PC-client acceptance
+remain separate requirements.
+
+The preceding615 check uses build614: an original Dodo short hop, touchdown,
+neutral stop and exit pass on0.3.DL with reviewed continuous private footage.
+The server records full health and zero velocity/keys after stopping. This
+extends the former hop acceptance without claiming a complete flight circuit.
+
 ## 614 — helicopter exit keeps the player’s look preference
 
 Automatic descent framing previously became the permanent on-foot angle.

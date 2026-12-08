@@ -546,12 +546,12 @@ do {
 print("PASS actual controller registry/touch presentation ownership; total \(checks) checks; authored platform spies, no physical-controller claim")
 
 #if TOUCH_AIRCRAFT
-for source in ["touch","keyboard","modern","classic"] {for right in [false,true] {
+for kind in ["helicopter","plane"] {for source in ["touch","keyboard","modern","classic"] {for right in [false,true] {
     let (h,p)=setup()
     if source=="touch" || source=="keyboard" {GCController.attached=[];_=h.poll()}
-    h.currentVehicle=Vehicle(id:"helicopter-yaw",code:"487")
-    h.context=NativeGameBindings.Context(mode:.vehicle("helicopter"))
-    h.renderer?.driving=true;h.renderer?.vehicleKind="helicopter"
+    h.currentVehicle=Vehicle(id:"aircraft-yaw",code:kind=="plane" ? "593":"487")
+    h.context=NativeGameBindings.Context(mode:.vehicle(kind))
+    h.renderer?.driving=true;h.renderer?.vehicleKind=kind
     if source=="touch" {h.rudderLeftPressed = !right;h.rudderRightPressed=right}
     else if source=="keyboard" {h.heldKeys=[HID(rawValue:(right ? NativeGameBindings.Key.d:NativeGameBindings.Key.a).rawValue)]}
     else if source=="modern" {p.leftShoulder.isPressed = !right;p.rightShoulder.isPressed=right}
@@ -561,14 +561,15 @@ for source in ["touch","keyboard","modern","classic"] {for right in [false,true]
         p.leftTrigger.isPressed = !right;p.rightTrigger.isPressed=right
     }
     let frame=h.poll()
-    check(frame.sideways==(right ? 1:-1) && h.renderer?.vehicleInput.yaw==(right ? 1:-1),"Actual helicopter yaw lost its device-independent physics path: "+source)
-    check(h.sampledKeys.keys & 320 == (right ? 64:256),"Actual helicopter control did not reach original shoulder key flags: "+source)
+    check(frame.sideways==(right ? 1:-1) && h.renderer?.vehicleInput.yaw==(right ? 1:-1),"Actual aircraft yaw lost its device-independent physics path: "+source)
+    check(h.sampledKeys.keys & 320 == (right ? 64:256),"Actual aircraft control did not reach original shoulder key flags: "+source)
     h.rudderLeftPressed=false;h.rudderRightPressed=false;h.heldKeys=[];p.neutral();_=h.poll()
-    check(h.sampledKeys.keys & 320 == 0,"Released helicopter rudder bit persisted: "+source)
+    check(h.sampledKeys.keys & 320 == 0,"Released aircraft rudder bit persisted: "+source)
     h.network.originalInputBlocked=true;p.leftShoulder.isPressed=true;_=h.poll()
-    check(h.sampledKeys == .init(),"Server-disabled helicopter transmitted held controls")
+    check(h.sampledKeys == .init(),"Server-disabled aircraft transmitted held controls")
     GCController.attached=[]
-}}
+}}}
+
 do {
     let (h,p)=setup();GCController.attached=[];_=h.poll()
     h.currentVehicle=Vehicle(id:"touch-aircraft",code:"520")

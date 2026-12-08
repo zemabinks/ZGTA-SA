@@ -4066,6 +4066,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         var legacyInput=NativeSAMPInput.State()
         legacyInput.enabled=acceptsInput;legacyInput.driving=currentVehicle != nil
         legacyInput.helicopter=context.controlsVehicle && helicopter
+        legacyInput.plane=context.controlsVehicle && context.mode == .vehicle("plane")
         legacyInput.sideways=sideways;legacyInput.forward=forward;legacyInput.steering=steering;legacyInput.pitch=lookVertical
         let pedal=helicopter ? lift:forward
         if let roadPedals {
