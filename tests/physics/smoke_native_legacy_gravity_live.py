@@ -33,7 +33,7 @@ def main():
     sha=lambda raw:hashlib.sha256(raw).hexdigest()
     renderer=captured[ROOT/'ios/App/NativeWorldRenderer.swift'].decode()
     helper=captured[ROOT/'tests/physics/smoke_native_legacy_gravity.swift'].decode().split('@main private struct GravityGate {')[0]
-    helper=helper.replace('// ACTUAL_RECEIVE_LEGACY_GAMEPLAY',extract(renderer,'    func receiveLegacyGameplay('))
+    helper=helper.replace('// ACTUAL_RECEIVE_LEGACY_GAMEPLAY',extract(renderer,'    func receiveLegacyGameplay(')).replace('// ACTUAL_PLAYER_ANIMATIONS_POLICY',extract(renderer,'    private func setLegacyPlayerPedAnimations(').replace('private ',''))
     helper=helper.replace('// ACTUAL_FALLBACK_BRANCH',extract(renderer,'else if !driving && (verticalSpeed != 0 || (legacyGravity ?? 0)<0)'))
     (work/'Gate.swift').write_text(helper+'\n'+captured[Path(__file__).with_suffix('.swift')].decode())
     actor=captured[ROOT/'ios/App/NativeActorAnimation.swift'].decode()

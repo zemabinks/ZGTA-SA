@@ -26,6 +26,16 @@ struct NativeFootAnimationStyle {
     var turn = NativeFootAnimationStyle.radiansPerSecond(headingChange: 9)
     var skates: SIMD2<Double>?
 
+    /// Server player-animation policy affects player gaits, not ped statistics
+    /// or the original styles of independently simulated ambient characters.
+    func usingPlayerAnimations(_ enabled:Bool) -> Self {
+        guard enabled else{return self}
+        let player=Self()
+        var result=self
+        result.setMovementClips(walk:player.walk,run:player.run,sprint:player.sprint,idle:player.idle,block:nil)
+        return result
+    }
+
     mutating func setMovementClips(walk: String, run: String, sprint: String, idle: String, block: String?) {
         self.walk = walk
         self.run = run

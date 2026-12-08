@@ -18,7 +18,10 @@ private struct FollowCameraBoundary {
 private final class RendererOwner {
     let groundVehicle:NativeGroundVehicle?=NativeGroundVehicle()
     var legacyGravity:Float?,legacyCameraSample:NativeSAMPGameCamera.Sample?,gameCameraFrame:CameraFrame?
-    var legacyWeatherOverride:Int?
+    var legacyWeatherOverride:Int?,legacyPlayerPedAnimations:Bool?
+    // Animation caches are identity tokens here; force integration stays real.
+    var footAnimator:Int?,footAnimationFrame:Int?,footAnimationModel=""
+    var remoteFootAnimations:[String:Int]=[:]
     var pendingLegacyVehicleMotion:(id:String,linear:SIMD3<Float>?,angular:SIMD3<Float>?)?
     var legacyGameCamera=NativeSAMPGameCamera(),gameCamera=FollowCameraBoundary()
     var actorHeading:Float=0,cameraPitch:Float=0,legacyCameraSubject:NativeSAMPGameCamera.Subject?
@@ -29,6 +32,7 @@ private final class RendererOwner {
     func receiveLegacyVehiclePosition(_ id:UInt16,root:SIMD3<Float>){}
     func receiveLegacyVehicleHeading(_ id:UInt16,heading:Float){}
     func receiveLegacyVehicleVelocity(_ value:SIMD3<Float>,angular:Bool){}
+    // ACTUAL_PLAYER_ANIMATIONS_POLICY
     // ACTUAL_RECEIVE_LEGACY_GAMEPLAY
 }
 private final class FloorQueryBoundary {
@@ -189,6 +193,14 @@ private func renderer()throws {
     event(2,0,.reset);try check(world.legacyGravity==nil && owner.legacyGravity==nil,"Retired connection leaked force")
     try check(owner.legacyWeatherOverride==nil,"Retired connection leaked server weather")
     event(1,999,.gravity(-0.008));try check(world.legacyGravity==nil,"Old callback restored retired force")
+    owner.footAnimator=1;owner.footAnimationFrame=2;owner.footAnimationModel="skin";owner.remoteFootAnimations=["peer":3]
+    event(2,1,.playerPedAnimations(true))
+    try check(owner.legacyPlayerPedAnimations==true && owner.footAnimator==nil && owner.footAnimationFrame==nil && owner.footAnimationModel.isEmpty && owner.remoteFootAnimations.isEmpty,"Accepted gait policy retained obsolete player animation caches")
+    owner.footAnimator=4;owner.remoteFootAnimations=["peer":5]
+    event(2,1,.playerPedAnimations(false));event(1,999,.playerPedAnimations(false));event(2,2,.playerPedAnimations(true))
+    try check(owner.legacyPlayerPedAnimations==true && owner.footAnimator==4 && owner.remoteFootAnimations["peer"]==5,"Duplicate, retired or unchanged policy discarded live animation caches")
+    event(3,0,.reset)
+    try check(owner.legacyPlayerPedAnimations==nil && owner.footAnimator==nil && owner.remoteFootAnimations.isEmpty,"Session reset retained a former server gait policy")
 }
 @main private struct GravityGate {
     static func main(){do{try rawWorld();try motorClocks();try vehicles();try vehicleClocks();try renderer();try fallback();print("PASS \(checks) actual native gravity/world/motor/driver/parked/renderer checks; authored geometry, no retail claim")}catch{print("FAIL \(checks) \(error)");exit(2)}}

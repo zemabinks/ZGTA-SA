@@ -67,6 +67,17 @@ for command:C in [.vehiclePosition(0,.zero),.vehiclePosition(1,SIMD3(.nan,0,0)),
 check(authority.apply(event(6,1,.vehiclePosition(1,SIMD3(1,2,3)))) && !authority.inputBlocked,"Vehicle relocation changed input ownership")
 check(!authority.apply(event(5,999,.vehicleHeading(1,0))) && authority.sequence==1,"Retired vehicle command crossed sessions")
 
+// Player gait policy shares connection sequence ownership without altering input.
+do {
+ var a=NativeSAMPGameplayCommands.Authority()
+ check(a.apply(event(20,0,.reset)) && a.usePlayerPedAnimations==nil,"Fresh session invented a gait policy")
+ check(a.apply(event(20,1,.playerPedAnimations(true))) && a.usePlayerPedAnimations==true && !a.inputBlocked,"Player gait policy was dropped or froze input")
+ check(!a.apply(event(19,99,.playerPedAnimations(false))) && a.usePlayerPedAnimations==true,"Old gait policy crossed sessions")
+ check(!a.apply(event(20,1,.playerPedAnimations(false))) && a.usePlayerPedAnimations==true,"Duplicate gait policy overwrote current state")
+ check(a.apply(event(20,2,.playerPedAnimations(false))) && a.usePlayerPedAnimations==false,"Explicit skin gait was not retained")
+ check(a.apply(event(21,0,.reset)) && a.usePlayerPedAnimations==nil,"Gait policy leaked into a replacement session")
+}
+
 // Actual Client→adapter→NMP callback and generation admission. No socket is
 // opened in this decoder test; the live owned-server gate is separate.
 for version:NativeSAMPProtocol.Version in [.v037,.dl] {
@@ -127,23 +138,23 @@ adapter.onEvent?(["t":"sampGameplay","event":event(generation,9999,.controllable
 check(!network.serverInputBlocked,"Delayed prior-session freeze crossed reset")
 // Minimal authored InitGame bits reach the real Client/adapter/NMP before
 // class/state/environment callbacks. This decoder fixture opens no socket.
-func introduction(_ gravity:Float)->NativeSAMPProtocol.Writer {
+func introduction(_ gravity:Float,playerAnimations:Bool=false)->NativeSAMPProtocol.Writer {
  var w=NativeSAMPProtocol.Writer()
- for _ in 0..<4{w.bit(false)};w.float(0);w.bit(false);w.float(0)
+ w.bit(false);w.bit(playerAnimations);w.bit(false);w.bit(false);w.float(0);w.bit(false);w.float(0)
  for _ in 0..<3{w.bit(false)};w.integer(2,size:4);w.integer(7,size:2);w.bit(false);w.integer(0,size:4)
  w.integer(12,size:1);w.integer(10,size:1);w.float(gravity);return w
 }
-for version in [NativeSAMPProtocol.Version.v037,.dl] {
+for version in [NativeSAMPProtocol.Version.v037,.dl] {for playerAnimations in [false,true] {
  let c=NativeSAMPClient(address:"127.0.0.1:1",nickname:"Gravity_QA",version:version,installationID:"A")
  let a=NativeSAMPWorldConnection(client:c)
  let n=NativeMultiplayerClient(server:ServerAddress("http://127.0.0.1:1")!,automaticRecoveryTimer:false,legacy:a)
- var log=[String](),last:NativeSAMPGameplayCommands.Event?
- n.onLegacyEvent={if let e=$0["event"]as?NativeSAMPGameplayCommands.Event{last=e;log.append("command")}}
- c.disconnect();log=[]
- c.onPlayers={_ in check(c.gravity==0.016 && last?.command == .gravity(0.016),"Initial gravity arrived after a physical/class callback");log.append("players")}
+ var log=[String](),last:NativeSAMPGameplayCommands.Event?,initialGravity=false
+ n.onLegacyEvent={if let e=$0["event"]as?NativeSAMPGameplayCommands.Event{last=e;if e.command == .gravity(0.016){initialGravity=true};log.append("command")}}
+ c.disconnect();log=[];initialGravity=false
+ c.onPlayers={_ in check(c.gravity==0.016 && initialGravity && last?.command == .playerPedAnimations(playerAnimations),"Initial gravity arrived after a physical/class callback");log.append("players")}
  c.onVehicles={_ in check(c.gravity==0.016,"Initial vehicle snapshot preceded gravity");log.append("vehicles")}
  c.onEnvironment={_,_,_,_ in check(c.gravity==0.016,"Initial environment preceded gravity");log.append("environment")}
- try c.receive(NativeSAMPProtocol.rpc(139,introduction(0.016)))
+ try c.receive(NativeSAMPProtocol.rpc(139,introduction(0.016,playerAnimations:playerAnimations)))
  check(log.first=="command" && log.contains("environment") && c.gravity==0.016,"Actual InitGame dropped/reordered gravity")
  c.onPlayers=nil;c.onVehicles=nil;c.onEnvironment=nil
  var afterRetirement=0
@@ -152,7 +163,11 @@ for version in [NativeSAMPProtocol.Version.v037,.dl] {
  let oldEpoch=c.gameplayGeneration
  try c.receive(NativeSAMPProtocol.rpc(139,introduction(0.004)))
  check(c.gameplayGeneration>oldEpoch && c.gravity==nil && c.localID==nil && afterRetirement==0,"Retired initial-gravity callback resumed stale InitGame work")
-}
+ n.onLegacyEvent={if let e=$0["event"]as?NativeSAMPGameplayCommands.Event,case .playerPedAnimations=e.command{c.disconnect()}}
+ let policyEpoch=c.gameplayGeneration
+ try c.receive(NativeSAMPProtocol.rpc(139,introduction(0.004,playerAnimations:playerAnimations)))
+ check(c.gameplayGeneration>policyEpoch && c.gravity==nil && c.localID==nil && afterRetirement==0,"Retired player-animation callback resumed stale InitGame work")
+}}
 for version in [NativeSAMPProtocol.Version.v037,.dl] {
  let c=NativeSAMPClient(address:"127.0.0.1:1",nickname:"Pose_QA",version:version,installationID:"A")
  let a=NativeSAMPWorldConnection(client:c,vehicleCoordinates:try NativeSAMPVehicleCoordinates(installedOrigins:[411:0.625]),

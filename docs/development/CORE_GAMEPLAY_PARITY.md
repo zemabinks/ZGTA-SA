@@ -1,3 +1,39 @@
+## Server-controlled player gaits: scoped iPhone617 acceptance
+
+The second InitGame bit was discarded, so servers requesting player animations
+still received the selected skin’s original pedestrian gait. The decoder now
+retains that policy, and the connection publishes it through the existing
+ordered, generation-scoped authority before player/class notifications. Reset
+removes it. Local and network-player style resolution uses the original player
+walk/run/sprint/idle clips when enabled; original ambient NPC styles and turning
+statistics remain unchanged. Actual policy changes invalidate derived foot
+animation caches, preserving positions, input and seated presentations.
+
+Focused gates pass for both supported legacy profiles and policies, including
+unaligned decoding, actual client/adapter callbacks, reentrant disconnects,
+stale/reset events and actual style/cache owners. The optimized iPhone617 SDK
+and same-signing update preserve569 recorded resource/save files and four
+preference domains. No original-resource reconversion is needed.
+
+Normal native joining and ordinary W+Alt HID movement use original skater skin99
+at the same installed-world location. With policy off on owned0.3.7, captured
+clips are skate_idle/skate_run; with it on on owned0.3.DL they are
+idle_stance/walk_player. Actual server callbacks receive only the walk modifier
+while held, then neutral input; health stays100 and post-release drift is zero.
+Reviewed continuous private phone footage retains the original body/textures
+and shows the different locomotion. Exact saved state/preferences/ISO filename
+are restored and both owned servers/relays close.
+
+These are two scoped physical sessions, not all four policy/profile pairings.
+Remote-player GPU/ambient dual-render comparison, other skins, weapon-holding
+implications of UsePlayerPedAnims, physical-controller input, matched classic-PC
+timing and a rendered PC peer remain open. No original movement-speed or1:1
+parity claim is made. Full CI is still required on the published source head.
+
+Primary references: [UsePlayerPedAnims](https://open.mp/docs/scripting/functions/UsePlayerPedAnims)
+and the [open.mp PlayerInit writer](https://github.com/openmultiplayer/open.mp/blob/master/Shared/NetCode/core.hpp).
+Original ped-group metadata was checked locally; no original data is published.
+
 ## Standalone acceptance and retail comparison
 
 ### Durable original source: scoped iPhone610 acceptance

@@ -11,6 +11,8 @@ enum NativeSAMPGameplayCommands {
         case reset
         case controllable(Bool)
         case gravity(Float)
+        /// InitGame's server-wide player gait policy; not a new network RPC.
+        case playerPedAnimations(Bool)
         case vehiclePosition(UInt16,SIMD3<Float>)
         /// Native clockwise heading in radians; wire operand is degrees.
         case vehicleHeading(UInt16,Float)
@@ -34,11 +36,12 @@ enum NativeSAMPGameplayCommands {
         private(set) var generation:UInt64?,sequence:UInt64=0
         private(set) var controllable=true,spectating=false
         private(set) var gravity:Float?
+        private(set) var usePlayerPedAnimations:Bool?
         var inputBlocked:Bool{!controllable || spectating}
         @discardableResult mutating func apply(_ event:Event)->Bool {
             if event.command == .reset {
                 guard generation==nil || event.generation>generation!,event.sequence==0 else{return false}
-                generation=event.generation;sequence=0;controllable=true;spectating=false;gravity=nil;return true
+                generation=event.generation;sequence=0;controllable=true;spectating=false;gravity=nil;usePlayerPedAnimations=nil;return true
             }
             guard generation==event.generation,event.sequence>sequence else{return false}
             if case .gravity(let value)=event.command,!NativeSAMPGameplayCommands.validGravity(value){return false}
@@ -47,6 +50,7 @@ enum NativeSAMPGameplayCommands {
             switch event.command {case .controllable(let value):controllable=value
             case .spectating(let value):spectating=value
             case .gravity(let value):gravity=value
+            case .playerPedAnimations(let value):usePlayerPedAnimations=value
             default:break}
             return true
         }

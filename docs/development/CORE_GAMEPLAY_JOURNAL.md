@@ -3212,3 +3212,19 @@ parity, physical-controller acceptance or complete aircraft interoperability.
 Plane control encoding remains separate. The actual helicopter exit reproduces
 an excessively steep foot view after descent and needs further camera work.
 Original resources, private captures, device metadata and server logs stay local.
+
+
+## 8 December 2026 — server player-animation policy617
+
+InitGame now retains the documented player-gait policy and publishes it through
+ordered connection authority. Local/network players can use original player
+clips without changing ambient pedestrian styles; changed policy/reset clears
+derived foot caches. Focused wire, real client/adapter, style/cache and physics
+regressions pass, as do the optimized SDK and preserving iPhone617 update.
+
+Original skater99 uses skating with policy off on owned0.3.7 and original player
+walking with it on on owned0.3.DL. Actual server callbacks receive walk1024 and
+neutral release; reviewed phone footage shows both original-resource results.
+Exact test state is restored and owned services close. This does not establish
+retail gait timing, full skin/remote-render coverage or the API’s weapon-pose
+implications. PR73 passed both complete jobs and merged; PR74 remains under CI.

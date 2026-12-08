@@ -139,7 +139,7 @@ struct NativeSAMPGameCamera {
         let now=try advance(timestamp);sequence=event.sequence;commandDiagnostics.removeAll()
         let blocked=spectating && spectator.map{$0.mode != .fixed} == true
         switch event.command {
-        case .reset,.controllable,.gravity,.vehiclePosition,.vehicleHeading,.vehicleVelocity:break
+        case .reset,.controllable,.gravity,.playerPedAnimations,.vehiclePosition,.vehicleHeading,.vehicleVelocity:break
         case .cameraBehind:releaseView()
         case .spectating(let value):
             if value {try takeView(at:now,seed:seed)}else{
