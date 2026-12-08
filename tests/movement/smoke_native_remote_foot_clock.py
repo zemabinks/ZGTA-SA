@@ -42,6 +42,7 @@ def main():
     for name in ['NativeMelee','NativeMeleeInput']: common += '\n'+(ROOT/'ios/App'/(name+'.swift')).read_text()
     common += '\n'+(ROOT/'ios/App/NativeWeaponAttachment.swift').read_text()
     renderer = paths[7].read_text()
+    assert 'originalMovementRequested:player.legacyFootMovementRequested' in renderer
     assert 'animator.update(delta:riderDelta,nowMilliseconds:riderTime*1000,snapshot:state)' not in renderer
     assert 'cached.1.resetDisplayClock()' in renderer
     assert 'sampledRemoteFootIDs.insert(player.id)' in renderer

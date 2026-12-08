@@ -888,6 +888,18 @@ for version in [NativeSAMPProtocol.Version.v037,.dl] {
     check(people.first?.legacyFightingStyle==15 && client.localFightingStyle==16,"Remote style changed local player")
     try client.receive(remoteFoot(17,.zero,keys:144))
     check(people.first?.legacyMeleeKeys==144 && people.first?.legacyFightingStyle==15,"Aim+secondary keys or style were lost")
+    try client.receive(remoteFoot(17,.zero,velocity:SIMD3(0,7,0),axes:SIMD2(0,-128)))
+    check(people.first?.legacyFootMovementRequested==true,"Stock movement axes did not reach the foot owner")
+    try client.receive(remoteFoot(17,.zero,velocity:SIMD3(0,7,0)))
+    check(people.first?.legacyFootMovementRequested==false && (people.first?.movementRatio ?? 0)>0,
+          "Neutral input was inferred from stopping velocity")
+    for action:UInt32 in [1,2] {
+        try client.receive(remoteFoot(17,.zero,action:action,velocity:SIMD3(0,7,0)))
+        check(people.first?.legacyFootMovementRequested==nil,"Special task retained the ordinary foot input owner")
+    }
+    try client.receive(remoteFoot(17,.zero,animation:NativeSAMPProtocol.AirAnimation.jump.rawValue,velocity:SIMD3(0,7,0)))
+    check(people.first?.legacyFootMovementRequested==nil,"Airborne peer fabricated a grounded sprint release")
+    try client.receive(remoteFoot(17,.zero,keys:144))
     var streamAim = NativeSAMPCombatSync.Aim(cameraMode: 53, front: SIMD3(0,1,0), position: .zero,
                                              aimZ: 0.1, zoom: 28, weaponState: 2, aspectRatio: 77)
     for weapon: UInt32 in [37, 41, 42] {

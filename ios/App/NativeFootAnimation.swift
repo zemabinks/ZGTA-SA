@@ -111,6 +111,9 @@ final class NativeFootAnimation {
     }
     struct Input {
         var ratio: Double = 0
+        /// Ordinary original-player input, separate from smoothed gait speed
+        /// and network velocity. Nil means another task owns movement.
+        var originalMovementRequested: Bool?
         var sprint = false
         var pace: Double = 1
         var air: String?
@@ -173,6 +176,7 @@ final class NativeFootAnimation {
         // Ordinary landing owns a gait restart; unrelated actions using the
         // same animation clip do not acquire that completion side effect.
         var gaitRestart: GaitRestart?
+        var originalSprintStop = false
     }
     private struct Script {
         var clip: String
@@ -667,9 +671,24 @@ final class NativeFootAnimation {
             }
             airTime = 0; fell = false
         }
-        if ratio >= 1.5 && sprint > 0.5 { stoppedRatio = ratio; stoppedTime = 0 } else { stoppedTime += dt }
-        if input.air == nil && input.strafe == nil && death == nil && crouch < 0.5 && stoppedRatio >= 1.5 && stoppedTime < 0.4 && ratio < 0.25 && action == nil {
-            _ = start(phase < 0.5 ? "stop" : "stopR"); stoppedRatio = 0
+        let originalStopOwner = style.originalPlayerTiming && input.originalMovementRequested != nil &&
+            input.air == nil && input.strafe == nil && death == nil && !input.crouch &&
+            !input.swimming && input.swim == nil && input.fly == nil && script == nil
+        if style.originalPlayerTiming && !originalStopOwner {
+            stoppedRatio = 0
+            if action?.originalSprintStop == true { action = nil }
+        }
+        if ratio >= 1.5 && sprint > 0.5 && (!style.originalPlayerTiming || (originalStopOwner && input.originalMovementRequested == true)) {
+            stoppedRatio = ratio; stoppedTime = 0
+        } else { stoppedTime += dt }
+        let released = style.originalPlayerTiming ? originalStopOwner && input.originalMovementRequested == false : ratio < 0.25
+        if input.air == nil && input.strafe == nil && death == nil && crouch < 0.5 && stoppedRatio >= 1.5 && stoppedTime < 0.4 && released && action == nil {
+            if start(phase < 0.5 ? "stop" : "stopR") > 0 && originalStopOwner {
+                // The original RUN_STOP association replaces sprint at full
+                // weight on input release, before the gait ratio settles.
+                action?.originalSprintStop = true; action?.weight = 1
+            }
+            stoppedRatio = 0
         }
         let nonSprint = 1 - sprint, nonStrafe = 1 - strafe
         let idleWeight = nonStrafe * nonSprint * max(0, 1 - ratio) + strafe * (directionWeight > 0 ? straight : 1)
@@ -774,13 +793,19 @@ final class NativeFootAnimation {
             let previous = current.time, length = duration(current.clip)
             current.time = min(length, current.time + dt * current.speed)
             let rolling = ["rollL","rollR"].contains(current.kind)
-            if ["stop","stopR"].contains(current.kind) && ratio > 0.3 { current.ending = true }
-            if current.gaitRestart == .atClipEnd {
+            if current.originalSprintStop {
+                // Hold the complete original skid, including its root motion,
+                // then auto-remove at8/s. Resuming input retires it without
+                // resetting the continuing gait clock.
+                if previous >= length || input.originalMovementRequested == true { current.ending = true }
+                current.weight = fade(current.weight, !current.ending, 0, 8)
+            } else if current.gaitRestart == .atClipEnd {
                 // Original land associations finish before auto-removal.
                 // JUMP_LAND's task callback overrides the normal fade rate.
                 if previous >= length { current.ending = true }
                 current.weight = fade(current.weight, !current.ending, 100, current.kind == "land" ? 100 : 4)
             } else {
+                if ["stop","stopR"].contains(current.kind) && ratio > 0.3 { current.ending = true }
                 if current.down == nil && current.time >= length - 0.15 { current.ending = true }
                 current.weight = fade(current.weight, !current.ending, 8, 5)
             }

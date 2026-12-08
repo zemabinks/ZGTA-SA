@@ -1,6 +1,6 @@
 # ZGTA:SA
 
-> **Development checkpoint — 8 December 2026:** Build616 verifies plane-rudder input and release on iPhone with owned0.3.7 and0.3.DL servers. Build614 corrects the helicopter exit’s persistent steep foot-camera angle; a separate original Dodo check includes takeoff, touchdown, stopping and exit. Existing resources and saved test state are preserved. The retained-ISO repair and aircraft-control checkpoints passed complete CI and merged in PR71–72. New camera/plane changes still require complete CI. Fresh full installation, original-game1:1 fidelity and broader crossplay remain open. See the [gameplay matrix](docs/development/CORE_GAMEPLAY_PARITY.md).
+> **Development checkpoint — 8 December 2026:** Build 654 corrects delayed original-player sprint stopping; normal left/right releases are checked on iPhone alongside an actual PC 0.3.7 R5 client on owned open.mp. Build 651 also improves original gait timing. Installed resources, saves and preferences survive the updates. PR80 passes both complete final-head CI jobs and merges; the newer sprint-stop source still needs its own complete CI. Walk-start, broader original-game fidelity and crossplay remain unfinished. See the [gameplay matrix](docs/development/CORE_GAMEPLAY_PARITY.md).
 
 **An experimental GTA: San Andreas free-roam and multiplayer project for iPhone and iPad, built with Swift and Apple's Metal graphics API.**
 

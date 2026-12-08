@@ -103,6 +103,13 @@ runtime. Evaluate an actual fix mod against its own source, behavior and license
 when one is identified; installing this dependency pack alone supplies none of
 those fixes.
 
+The separately reviewed [III.VC.SA.WindowedMode](https://github.com/ThirteenAG/III.VC.SA.WindowedMode#readme)
+supports classic PC San Andreas 1.0 US through an ASI loader. Its window sizing
+and focus controls may help the CrossOver development reference. Version 3.0.8
+is evaluated as a testing option; it is not installed in the current comparison
+and is not native iOS functionality. Any later comparison profile must record
+its display/focus changes separately and preserve the original baseline.
+
 ## Required integration design
 
 Keep the ISO-derived installation as the immutable base. Store personal mods,
