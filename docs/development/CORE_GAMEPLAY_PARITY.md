@@ -1,3 +1,15 @@
+## Foot reticle projection: focused 645 correction
+
+Actual PC/native foot combat exposed a mismatch between the native centre dot
+and its existing unscoped bullet ray. The HUD now shares the ray's (0.53, 0.40)
+screen point; scoped and non-ballistic weapon profiles retain their centre.
+The preceding HUD fails the alignment witness. Corrected actual-HUD geometry
+and actual local-shot regressions pass across the tested viewports, weapon
+changes and FOVs. Physical build 645 acceptance is pending. The unchanged
+earlier phone receives real PC hits, but its outbound reticle-aligned hits did
+not pass; this remains a scoped correction rather than full combat parity.
+See the [journal](CORE_GAMEPLAY_JOURNAL.md).
+
 ## Driver-entry camera input and height: scoped 635 acceptance
 
 The first discrete vehicle glance is no longer absorbed by the camera-entry
