@@ -82,6 +82,27 @@ keeping the saved order. Multiplayer uses its own resource pipeline.
 | Native Mod Library | Files-selected ZIP import, progress, persistent storage, model preview, transactional replacement, removal, and an offline profile with priority and safe mode. | Per-server profiles and server-authorized manual archives. |
 | Windows plugins and scripts | No general ASI/DLL/CLEO execution support. | Investigate safe, useful native equivalents or restricted interfaces; do not execute incompatible Windows payloads on iOS. |
 
+## SA-MP Essentials review
+
+The [SA-MP Essentials README](https://github.com/ins1x/samp-essentials#readme)
+describes a Windows dependency bundle, explicitly excluding fix mods. Reviewing
+this pack does not establish support for its loaders or prove visual/gameplay
+parity. No pack binaries are bundled with ZGTA:SA or installed into the PC
+comparison reference.
+
+| Pack component | Native implementation and boundary |
+| --- | --- |
+| ModLoader | The native Mod Library supplies the compatible resource replacements listed above. It does not interpret ModLoader plugins or implement every load-order rule. |
+| ASI loader, CLEO/CLEO+, MoonLoader, SAMPFUNCS and Lua extensions | Windows process hooks and script APIs are not implemented. Supported resource files in an archive do not make its scripts functional. Useful script-driven behavior needs a defined native interface and separate compatibility work. |
+| DirectX 9 and Windows C/C++ runtimes | The renderer uses Metal and the application uses iOS libraries. These Windows DLLs are not iOS rendering fixes. |
+| BASS and audio extensions | The existing native audio pipeline supplies game sounds and radio for supported resources. BASS plugin/API compatibility is not provided. |
+| curl, TLS, JSON and compression helpers | Native networking, parsing and bounded archive readers cover the app's implemented resource paths. They do not expose the pack's Lua/FFI interfaces. |
+
+Prioritize observable rendering, streaming and gameplay defects in the native
+runtime. Evaluate an actual fix mod against its own source, behavior and license
+when one is identified; installing this dependency pack alone supplies none of
+those fixes.
+
 ## Required integration design
 
 Keep the ISO-derived installation as the immutable base. Store personal mods,

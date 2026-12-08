@@ -22,6 +22,11 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
     private var installation: NativeISOExtraction.Cancellation?
     private var installedWorldReady = false
     private let recordIsolatedGameplay = ProcessInfo.processInfo.arguments.contains("--isolated-original-disc-test")
+    // Explicit isolated QA only. Records the actual rendered camera; no input,
+    // camera correction or settings migration is attached to this capture.
+    private let recordOriginalCamera = ProcessInfo.processInfo.arguments.contains("--record-original-camera")
+    private var originalCameraTraceBegan: TimeInterval?
+    private var didRecordOriginalCamera = false
     private var airborneFrames = 0
     private var isolatedSimulationSteps = 0
     private struct ShotCost {
@@ -1644,11 +1649,29 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         radio.stop()
     }
 
+    private func updateOriginalCameraTrace(renderer: NativeWorldRenderer, now: TimeInterval) {
+        guard recordIsolatedGameplay, recordOriginalCamera else { return }
+        if !didRecordOriginalCamera, sessionPlayable {
+            didRecordOriginalCamera = true
+            if renderer.beginPassiveCameraTrace(maximumRecords: 7200, maximumBytes: 8 * 1024 * 1024) {
+                originalCameraTraceBegan = now
+            }
+        }
+        if let began = originalCameraTraceBegan, now - began >= 45 { finishOriginalCameraTrace() }
+    }
+
+    private func finishOriginalCameraTrace() {
+        guard originalCameraTraceBegan != nil else { return }
+        originalCameraTraceBegan = nil
+        renderer?.endPassiveCameraTrace { _ in }
+    }
+
     private func stopGame() {
         guard !gameStopped else { return }
         installation?.cancel()
         installation = nil
         saveOfflinePosition()
+        finishOriginalCameraTrace()
         renderer?.endInstalledGameplay()
         gameStopped=true;NativeGameplayIdleTimer.shared.release(idleOwner)
         hostedScenery?.cancel()
@@ -4190,6 +4213,7 @@ final class NativeGameViewController: UIViewController, UIDocumentPickerDelegate
         if link.timestamp - lastHUD > 0.1, let renderer {
             lastHUD = link.timestamp
             updateWorldLoading(renderer: renderer)
+            updateOriginalCameraTrace(renderer: renderer, now: ProcessInfo.processInfo.systemUptime)
             if installedWorld == .offline, sessionPlayable { refreshInstalledParking(renderer) }
             if installedWorldReady, recordIsolatedGameplay {
                 let p = renderer.driving ? renderer.vehicleWirePosition : renderer.position

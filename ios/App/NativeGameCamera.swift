@@ -792,7 +792,17 @@ final class NativeGameCamera {
             carFov = Self.clamp(carFov,70,100)
         }
         if carReset || carLookReset {
-            carReset = false;carLookReset = false;carElevation = 0;carAzimuth = Self.azimuth(forward)-Double.pi/2
+            // Normal entry into a stationary original-world car keeps the
+            // incoming view's azimuth. Resetting behind the vehicle here caused
+            // a forced turn during entry and supplied the wrong seed on exit.
+            // Explicit resets and server placements still start behind it.
+            var initialWay = forward
+            if usesInstalledWorldProfile,kind == "car",carReset,!carLookReset,
+               let entry = vehicleEntryView,entry.base == nil {
+                let incoming = Self.double(entry.seed.target)-Self.double(entry.seed.source)
+                if Self.horizontal(incoming)>0.001 { initialWay = incoming }
+            }
+            carReset = false;carLookReset = false;carElevation = 0;carAzimuth = Self.azimuth(initialWay)-Double.pi/2
             carYawVelocity = 0;carPitchVelocity = 0
             let way = Self.carWay(carElevation,carAzimuth)
             carFarSource = center-way*farDistance;carOldSource = center-way*distance;carElevation = -slope

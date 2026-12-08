@@ -179,6 +179,7 @@ final class Game:Parent {
  var installedWorld:InstalledWorld?,installedServerPlaced=false,networkStarted=true
  var recordIsolatedGameplay=false,isolatedPlacementCount=0
  var installation:Installation?,saved=0,issue:String?
+ func finishOriginalCameraTrace(){}
  func saveOfflinePosition(){if installedWorld == .offline {saved+=1}}
  func showInstallationIssue(_ text:String,canImport:Bool){issue=text}
  let idleOwner=UUID();var gameStopped=false

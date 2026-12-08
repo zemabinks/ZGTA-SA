@@ -1,3 +1,9 @@
+Build627 removes the forced90-degree car-camera turn during normal entry and
+exit on iPhone12Pro. Original-world car follow retains the incoming view direction;
+explicit resets and server seating keep their policy. The complete bounded camera
+trace and normal touch/server-admission checks pass. Exact original framing,
+entry timing and broader scenarios remain open; see the [journal](development/CORE_GAMEPLAY_JOURNAL.md).
+
 Actual original-PC SA-MP0.3.7/native iPhone0.3.DL crossplay now passes scoped
 owned-server driver aiming, normal passenger boarding,69.707m passenger travel
 and passenger-side exit. Matched initial on-foot weapon selection agrees.

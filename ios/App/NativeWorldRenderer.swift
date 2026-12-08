@@ -698,8 +698,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var passiveCameraTrace:NativePassiveCameraTrace?
     private var passiveCameraTraceClosing=false
     private var passiveCameraRay:NativePassiveCameraTrace.Ray?
-    /// Explicit diagnostic seam; no launch flag, settings migration, upload or
-    /// gameplay input is attached to it. Files stay in this app's own cache.
+    /// Explicit diagnostic seam; no settings migration, upload or gameplay
+    /// input is attached to it. Files stay in this app's own bounded cache.
     @discardableResult func beginPassiveCameraTrace(maximumRecords:Int=1800,maximumBytes:Int=2*1024*1024)->Bool {
         guard Thread.isMainThread,passiveCameraTrace==nil,!passiveCameraTraceClosing,
               let cache=FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask).first else{return false}

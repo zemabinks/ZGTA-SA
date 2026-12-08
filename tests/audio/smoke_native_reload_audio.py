@@ -85,6 +85,7 @@ final class Audio {
  var oneShots:[ObjectIdentifier:AVAudioPlayer]=[:]
  var oneShotLevels:[ObjectIdentifier:NativeAudioEnvelope]=[:]
  var spatialShotGroups=["old-shot"],spatialShotLayers:[String:Set<String>]=["old-shot":["body"]]
+ var localShotVoices=["old-local-shot"]
  let rateAudio=Graph(),weather=Graph(),vehicleLoops=Graph()
  var contactAudio:Graph?=Graph(),remoteEngines:[String:Int]=[:],flightPackIdle:[String:Double]=[:]
  let vehicleAlarmController=NativeVehicleAlarmController()
@@ -141,7 +142,7 @@ for stopKind in [0,1]{
  check(audio.vehicleAlarmController.update(active:["old-alarm"],milliseconds:600)["old-alarm"]==true,"alarm fixture did not enter sounding phase")
  audio.soundingVehicleAlarms.insert("alarm:old-alarm")
  if stopKind==0{audio.suspend()}else{audio.stop()}
- check(audio.spatialShotGroups.isEmpty && audio.spatialShotLayers.isEmpty,"stop/suspend retained old positioned shot owners")
+ check(audio.spatialShotGroups.isEmpty && audio.spatialShotLayers.isEmpty && audio.localShotVoices.isEmpty,"stop/suspend retained old positioned or local shot owners")
  check(audio.soundingVehicleAlarms.isEmpty && audio.vehicleAlarmController.update(active:["old-alarm"],milliseconds:600)["old-alarm"]==false,"stop/suspend retained the old alarm owner or horn phase")
  audio.resume();DispatchQueue.main.drain();audio.releaseSamples()
  check(Sink.played.isEmpty,"stop/suspend then resume revived old reload")

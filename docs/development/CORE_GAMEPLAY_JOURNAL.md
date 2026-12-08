@@ -1,3 +1,22 @@
+## 626–627 — original car-camera reset direction
+
+A read-only owner-PC camera capture confirms normal stationary car entry keeps
+its incoming view direction. The native reset instead forced the view behind
+the car, supplying that unwanted turn to the later exit. Original-world cars
+now initialize their orbit from the incoming rendered view; explicit resets,
+forced server placement and other vehicle families retain their existing policy.
+
+The actual camera passes432 entry and3,943 exit checks. Physical iPhone12Pro
+normal touch boarding/exit passes on owned open.mp0.3.7. The former90-degree
+turn is gone; the complete45-second Metal camera trace has3,280 records and
+zero drops. Reviewed private video includes entry, door movement and exit.
+Same-signer updates preserve569 resource/save metadata entries and four
+preference hashes; prior test saves, preferences and camera cache are restored.
+Exact PC trajectory/pitch and the native800ms versus observed PC750ms entry
+transport remain open, along with moving, emergency and passenger scenarios.
+The reload-audio extraction fixture now includes populated local PCM shot
+ownership and checks cleanup;75 lifecycle checks pass. No assets are published.
+
 ## 622–625 — rendered original PC/native crossplay
 
 The owner-local PC reference now launches and joins the owned open.mp server

@@ -149,6 +149,7 @@ jobs:
       - run: python3 tests/ui/smoke_native_scope_layout.py
       - run: python3 tests/ui/smoke_native_camera_entry.py
       - run: python3 tests/ui/smoke_native_camera_exit.py
+      - run: python3 tests/ui/smoke_native_camera_capture.py
       - run: python3 tests/ui/smoke_native_player_gait.py
       - run: python3 tests/ui/smoke_native_camera_volume.py
       - run: python3 tests/vehicles/smoke_native_door_approach.py

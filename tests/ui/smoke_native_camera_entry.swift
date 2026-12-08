@@ -45,7 +45,11 @@ var quarterSources=[SIMD3<Float>]()
 for hz in [15,30,60,120] {
     let c=camera(),baseline=camera()
     let seed=c.followFoot(subject,delta:0)!
-    baseline.beginVehicle();let cut=baseline.followVehicle(car,delta:0)!
+    let reset=camera();reset.beginVehicle();let cut=reset.followVehicle(car,delta:0)!
+    // The stationary terminal camera must retain the incoming orbit. Warm an
+    // independent owner beyond entry before comparing the expired transport.
+    baseline.beginVehicle(from:seed)
+    for _ in 0..<hz { _=baseline.followVehicle(car,delta:1/Float(hz)) }
     firstCut=max(firstCut,simd_distance(cut.source,seed.source))
     c.beginVehicle(from:seed)
     let first=c.followVehicle(car,delta:0)!
@@ -67,7 +71,10 @@ for hz in [15,30,60,120] {
     // fading initial difference must not swallow a new mouse/controller delta.
     let a=camera(),b=camera(),liveA=camera(),liveB=camera()
     for owner in [a,b] {owner.beginVehicle(from:seed);_=owner.followVehicle(car,delta:0)}
-    for owner in [liveA,liveB] {owner.beginVehicle();_=owner.followVehicle(car,delta:0)}
+    for owner in [liveA,liveB] {
+        owner.beginVehicle(from:seed)
+        for _ in 0..<120 { _=owner.followVehicle(car,delta:1/120) }
+    }
     a.lookPixels(x:50,y:-20,driving:true);liveA.lookPixels(x:50,y:-20,driving:true)
     let moved=a.followVehicle(car,delta:1/Float(hz))!,still=b.followVehicle(car,delta:1/Float(hz))!
     let liveMoved=liveA.followVehicle(car,delta:1/Float(hz))!,liveStill=liveB.followVehicle(car,delta:1/Float(hz))!
@@ -85,7 +92,9 @@ check(firstCut>2,"Fixture failed to witness old immediate entry cut")
 do {
     let c=camera(),baseline=camera()
     let seed=c.followFoot(subject,delta:0)!
-    baseline.beginVehicle();let before=baseline.followVehicle(car,delta:0)!
+    baseline.beginVehicle(from:seed)
+    for _ in 0..<120 { _=baseline.followVehicle(car,delta:1/120) }
+    let before=baseline.followVehicle(car,delta:0)!
     baseline.lookPixels(x:50,y:-20,driving:true)
     let after=baseline.followVehicle(car,delta:0)!
     c.lookPixels(x:50,y:-20,driving:true);c.beginVehicle(from:seed)
@@ -128,6 +137,25 @@ for invalid in [Float.nan,0,180] {
         verticalFov:invalid,heading:0,pitch:0,hidesPlayer:false,aimSource:nil)
     c.beginVehicle(from:bad);normal.beginVehicle()
     check(near(c.followVehicle(car,delta:0)!.source,normal.followVehicle(car,delta:0)!.source),"Invalid seed reached entry renderer")
+}
+// Observed original-PC rule: normal stationary car entry keeps the incoming
+// azimuth instead of forcing the view behind the car. An explicit reset and
+// unrelated vehicle families retain their existing behind-vehicle behavior.
+for angle:Float in [-2.8,-1.2,0,0.8,2.4] {
+    for hz in [15,30,60,120] {
+        let c=camera();c.resetFoot(heading:angle,pitch:-0.15)
+        let seed=c.followFoot(subject,delta:0)!
+        c.beginVehicle(from:seed)
+        var settled:NativeGameCamera.Frame?
+        for _ in 0..<(hz*2) {settled=c.followVehicle(car,delta:1/Float(hz))}
+        check(abs(NativeGameCamera.shortestAngle(settled!.heading-angle))<0.002,"Stationary entry forced the view behind the car")
+        c.resetVehicle();let reset=c.followVehicle(car,delta:0)!
+        check(abs(NativeGameCamera.shortestAngle(reset.heading))<0.002,"Explicit reset retained the entry orbit")
+        var bike=car;bike.kind="bike"
+        let other=camera();other.beginVehicle(from:seed)
+        for _ in 0..<(hz*2) {settled=other.followVehicle(bike,delta:1/Float(hz))}
+        check(abs(NativeGameCamera.shortestAngle(settled!.heading))<0.002,"Car entry rule changed the unverified bike behavior")
+    }
 }
 print("PASS vehicle entry camera: \(checks) checks; old first-eye cut \(firstCut)m, mode gate, exact zero-time continuity, 15/30/60/120Hz, live input, collision, streaming, invalid seed and lifecycle. No exact retail-timing claim.")
 

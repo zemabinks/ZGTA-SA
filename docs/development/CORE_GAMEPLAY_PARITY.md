@@ -1,3 +1,11 @@
+## Original car-camera direction: scoped627 acceptance
+
+Original-world car entry now retains the incoming view direction. Physical
+same-scenario626/627 tests remove the forced90-degree turn and retain normal
+touch entry, exit and server admission. A bounded45-second trace is complete
+with zero drops; original-PC and native footage remain private. Exact trajectory,
+pitch and entry-transport timing are still incomplete. See the [journal](CORE_GAMEPLAY_JOURNAL.md).
+
 ## Actual PC/native crossplay: scoped622–625 acceptance
 
 An actual rendered original PC/SA-MP0.3.7 driver and physical native0.3.DL client
@@ -168,8 +176,9 @@ against world collision, near-plane volume and missing streamed coverage.
 
 The independently implemented transition uses the reconstructed SA initialization
 values (exterior 1350ms, bike 800ms, target 600ms). Its cosine offset envelope and
-moving-input transport still need direct classic-PC comparison. These timing
-inputs are source-level evidence, not an executed retail measurement.
+moving-input transport still need full direct classic-PC comparison. Capture626
+now observes a1350ms source and600ms target transition in the owned PC reference;
+this confirms the initialization values, not the complete native response.
 
 The actual camera gate passes 3,845 checks at 15–144Hz, including a former
 10.4678m cut witness, first-input responsiveness, elapsed phase and lifecycle
@@ -186,8 +195,8 @@ physical passenger/controller cases, the steep helicopter exit pitch and exact
 retail response remain open. The legacy world does not expose player-health
 telemetry in this capture; no precise health result is inferred. Review movies
 use nominal30fps, with RTP timestamps retained separately; they do not measure
-engine frame rate or input latency. Classic-PC reference setup awaits the path
-and version of the owner's other working installation.
+engine frame rate or input latency. The owner-local PC reference now runs;
+626–627 extends comparison as described above, without full trajectory parity.
 
 ### Separate aim and scope sensitivity: scoped iPhone acceptance
 
