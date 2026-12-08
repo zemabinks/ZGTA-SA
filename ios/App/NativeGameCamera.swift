@@ -906,7 +906,10 @@ final class NativeGameCamera {
             let direction = atan2(forward.y,forward.x)+side*Double.pi/2
             let edge = side > 0 ? input.bounds.min.map { Double($0.x) } ?? -maxX : input.bounds.max.map { Double($0.x) } ?? maxX
             let roof = position.z+edge*right.z+maxZ*(up?.z ?? 1)
-            finalSource = SIMD3(position.x+extendedDistance*cos(direction),position.y+extendedDistance*sin(direction),min(source.z,max(roof,center.z)+0.1))
+            // Original car glances retain the ordinary solved eye height.
+            // Clamping to the roof lowered the eye and made it look upward.
+            let glanceZ = usesInstalledWorldProfile && kind == "car" ? source.z : min(source.z,max(roof,center.z)+0.1)
+            finalSource = SIMD3(position.x+extendedDistance*cos(direction),position.y+extendedDistance*sin(direction),glanceZ)
             target = position+SIMD3(0,0,1.1);around = position
         } else if look == "behind" {
             finalSource = center+forward*extendedDistance;finalSource.z = center.z+extendedDistance*(forward.z+0.2);target = position

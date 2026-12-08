@@ -1,9 +1,10 @@
-Build 633 preserves held keyboard glances through normal driver entry. The
-camera also stops absorbing the first discrete glance into its transition
-baseline. Focused source regressions and the optimized iPhone SDK pass; iPhone
-12 Pro verifies normal touch approach/entry, a rendered held-Q glance, release
-and exit on owned open.mp 0.3.7. Its complete camera trace has zero drops.
-Resources and preferences are preserved and exact test state restored. Full
+Build 635 preserves held keyboard glances through normal driver entry and keeps
+original-world car side glances at the ordinary solved eye height. The first
+vehicle-camera glance is no longer absorbed by its transition baseline. Focused
+regressions, the optimized SDK and normal touch entry/glance/release/exit on iPhone
+12 Pro pass. A bounded original-PC comparison confirms this stationary car's
+relative glance height and pitch within 1 mm and 0.0001 radians. Resources and
+preferences are preserved, test state restored and owned services closed. Full
 original pitch/history and controller/passenger handoffs remain open; see the
 [journal](development/CORE_GAMEPLAY_JOURNAL.md).
 

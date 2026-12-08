@@ -1,4 +1,4 @@
-## 631–633 — held glance survives normal driver entry
+## 631–635 — held glance and original car side-view height
 
 A discrete left/right/rear glance on the first vehicle-camera frame was included
 in the baseline offset, cancelling the current input. Baseline evaluation now
@@ -30,7 +30,30 @@ Exact test save/preferences/camera cache and source-ISO filename are restored;
 the regular app reopens and the owned server/relay close with prior configuration.
 No Mac asset server or fresh ISO import is needed.
 
-This verifies this native input path, not original-PC glance/release trajectory.
+A subsequent bounded original-PC comparison captures ordinary Q/F input and
+1,389 stable read-only camera observations. A held left glance keeps the ordinary
+eye height; release returns behind the car. Native build 633 instead clamps the glance
+eye to the roof, lowering it about 0.399 m and tilting its view upward. Installed
+original-world cars now retain the solved eye height; other profiles and the
+final collision/streaming solve retain their behavior. The former camera fails
+the new invariant. Regression coverage passes 1,271 entry, 4,073 exit and 333,373 volume checks.
+
+SDK 635 and its preserving phone update pass. Normal owned-server touch entry,
+held Q, release and exit pass again. The complete trace has 3,368 payload records,
+676 camera observations, 323 left-glance observations and zero drops. In this
+stationary original Infernus, eye height relative to the vehicle and glance pitch
+agree with the original reference within 1 mm and 0.0001 rad. The earlier native build 633
+recording fails the same relative-height comparison. Private continuous video is
+reviewed with zero RTP gaps; exact test state is restored, the regular app reopens
+and owned services close. No fresh ISO import or Mac asset server is needed.
+The original executable remains unchanged; 20 hash-verified temporary client files
+and the two temporary registry values are removed after the reference closes.
+
+This verifies this native input path and stationary left-glance geometry, not
+full original-PC entry/exit trajectory. The original reference's incoming foot
+pitch differs, native/PC vehicle ground positions differ, and moving/tilted cars,
+right-side retail capture and controller/passenger handoffs remain separate.
+
 Original follow-ped/car shared history and pitch, moving entry, passenger and
 physical-controller transitions remain open. The next original-history analysis
 must reuse the private bounded disassembly and observer evidence rather than

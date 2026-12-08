@@ -124,6 +124,23 @@ for angle:Float in [-1.2,0,2.4] {for look in ["left","right","behind"] {
     check(near(first.source-seed.source,b.source-a.source),"Mode entry swallowed the first held \(look) glance")
     check(near(visibleFocus(first)-visibleFocus(seed),visibleFocus(b)-visibleFocus(a)),"Mode entry swallowed the current \(look) focus change")
 }}
+// The original car's side glance moves around the hull without lowering the
+// ordinary solved eye to the roof. A level, unobstructed authored hull isolates
+// this from the separate final-eye collision/streaming solve.
+for hz in [15,30,60,120] {for look in ["left","right"] {
+    let c=camera(),normal=camera()
+    c.beginVehicle();normal.beginVehicle()
+    for _ in 0..<hz {_=c.followVehicle(car,delta:1/Float(hz));_=normal.followVehicle(car,delta:1/Float(hz))}
+    let before=normal.followVehicle(car,delta:0)!
+    check(before.source.z>car.position.z+car.bounds.maxZ+0.1,"Glance-height fixture does not witness the former roof clamp")
+    for _ in 0..<hz {
+        let frame=c.followVehicle(car,delta:1/Float(hz),look:look)!
+        let ordinary=normal.followVehicle(car,delta:1/Float(hz))!
+        check(abs(frame.source.z-ordinary.source.z)<0.00005,"Original car side glance lowered the solved eye")
+    }
+    let released=c.followVehicle(car,delta:1/Float(hz))!
+    check(abs(released.source.z-normal.followVehicle(car,delta:1/Float(hz))!.source.z)<0.00005,"Glance release changed the level car eye height")
+}}
 // Remaining shares measured in two owned original-PC car transitions.
 // Independent source/target phases must not collapse into one native curve.
 let originalCarEntryShares:[(time:Double,source:Float,target:Float)] = [
