@@ -21,6 +21,8 @@ struct NativeRWUniforms {
     float nightShare;
     float alphaMaximum;
     float4 ambientColor;
+    float4 extraDirections[6];
+    float4 extraColors[6];
 };
 struct NativeRWOut {
     float4 position [[position]];
@@ -86,7 +88,15 @@ static float4 nativeRWScene(NativeRWOut in, texture2d<float> image, sampler imag
     const float l2 = dot(u.lightDirectionAmbient.xyz, u.lightDirectionAmbient.xyz);
     const float diffuse = l2 > 1e-12f
         ? max(0.0f, dot(normal, u.lightDirectionAmbient.xyz * rsqrt(l2))) : 0.0f;
-    color.rgb *= max(float3(0), u.ambientColor.rgb * u.lightDirectionAmbient.w + u.settings.x * diffuse);
+    float3 lighting = u.ambientColor.rgb * u.lightDirectionAmbient.w + u.settings.x * diffuse;
+    for (uint i = 0; i < 6; ++i) {
+        const float3 direction = u.extraDirections[i].xyz;
+        const float lengthSquared = dot(direction, direction);
+        if (lengthSquared > 1e-12f) {
+            lighting += u.extraColors[i].rgb * max(0.0f, dot(normal, direction * rsqrt(lengthSquared)));
+        }
+    }
+    color.rgb *= max(float3(0), lighting);
     if (scene.headlights[0].axisPower.w > 0.0f) {
         float beam = 0.0f;
         for (uint i = 0; i < 4; ++i) {

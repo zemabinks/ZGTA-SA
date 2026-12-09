@@ -92,6 +92,9 @@ func library()->NativeSkeletalAnimationLibrary {
     o = .init();o.samplerOverride=border;try run("no-map-skip-border-sample",plan:noMap,overrides:o)
     o = .init();o.textureOverride=image([0,255,0,255]);try run("override-without-source-map",plan:noMap,overrides:o)
     o = .init();o.tint.w=0.5;o.alphaCutoff=0.9;try run("actual-alpha-cutout",plan:base,overrides:o,expectEmpty:true)
+    o = .init();o.ambient=0.2
+    o.extraLights=[(direction:SIMD3(0,0,1),color:SIMD3(0.4,0.2,0.1)),(direction:SIMD3(0,1,0),color:SIMD3(0.1,0.3,0.2))]
+    try run("generated-directional-lighting",plan:base,overrides:o)
     print("PASS \(checks) authored material/texture checks, \(renders) actual static/skinned Metal renders; no retail claim")
  }
 }

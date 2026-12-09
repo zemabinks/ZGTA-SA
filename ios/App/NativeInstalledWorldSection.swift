@@ -136,6 +136,9 @@ final class NativeInstalledWorldSection {
     var residentModelCount: Int { geometry.residentModelCount }
     var residentPlacementCount: Int { geometry.residentPlacementCount }
     var submittedPersonalModelIDs: Set<Int> { geometry.submittedPersonalModelIDs }
+    func pointLights(context: NativeOriginalPointLights.Context, hour: Float) -> NativeOriginalPointLights.Frame {
+        geometry.pointLights(context: context, hour: hour)
+    }
     func trafficSignalLamps(eye: SIMD3<Float>, forward: SIMD3<Float>, matrix: simd_float4x4,
                             hour: Float, time: TimeInterval) -> [NativeInstalledWorldGeometry.SignalLamp] {
         geometry.trafficSignalLamps(eye: eye, forward: forward, matrix: matrix, hour: hour, time: time)

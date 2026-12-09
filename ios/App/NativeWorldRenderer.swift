@@ -742,6 +742,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var nearWaterOrigin: SIMD2<Float>?
     private var renderClock=NativeGameFrameClock()
     private var atmosphereMilliseconds: Double = 0
+    private var pointLightFrame: NativeOriginalPointLights.Frame?
+    private var pointLightFrameCounter: UInt32 = 0
+    private var pointLightRandomState: UInt32 = 1
+    var installedPointLightTrace: String {
+        let frame=pointLightFrame
+        let lights=frame?.lighting(at:camera+SIMD3(0,0,1),interior:isInterior)
+        return "\(frame?.sources.count ?? 0):\(lights?.directions.count ?? 0)"
+    }
     private var atmosphereAir: Float = 0
     private var roadWetness: Float = 0
     private var atmosphereSnapshot: NativeAtmosphere.Snapshot?
@@ -10152,6 +10160,17 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         guard let drawable = view.currentDrawable,let pass = view.currentRenderPassDescriptor,
               let command = queue.makeCommandBuffer() else { return }
+        pointLightFrame = nil
+        if usesClassicPlayerMovement, usesInstalledGameplay, let section=installedSection,
+           let spriteBrightness=conditions?.spriteBrightness {
+            pointLightFrameCounter &+= 1
+            pointLightRandomState = pointLightRandomState &* 214013 &+ 2531011
+            pointLightFrame=section.pointLights(context:.init(
+                milliseconds:UInt32(atmosphereMilliseconds.truncatingRemainder(dividingBy:4294967296)),
+                night:night,rain:roadWetness,wetRoads:roadWetness,camera:eye,
+                spriteBrightness:spriteBrightness,frameCounter:pointLightFrameCounter,
+                randomNumber:(pointLightRandomState>>16)&0x7fff),hour:hour)
+        }
         let sceneColours=usesClassicPlayerMovement && usesInstalledGameplay ? conditions?.sceneColours:nil
         let sceneTarget=sceneColours == nil ? nil:sceneColourRenderer?.target(for:drawable.texture)
         if let sceneTarget {
@@ -11618,9 +11637,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                             configuration:originalCar.lightingSuspension,now:ProcessInfo.processInfo.systemUptime,
                             query:{self.remoteSuspensionContact($0,lighting:true)})
                     } else { lightSamples=[] }
-                    let carLighting = usesInstalledGameplay && !isInterior ?
+                    let baseCarLighting = usesInstalledGameplay && !isInterior ?
                         conditions?.entityLighting?.modelLighting(contacts: lightSamples,
                             hour: gameHour, sun: atmosphereSnapshot?.sunDirection, flash: weatherSnapshot?.flash == true) ?? modelLighting : modelLighting
+                    let carOrigin=SIMD3(transform.columns.3.x,transform.columns.3.y,transform.columns.3.z)
+                    let carLighting=pointLightFrame?.lighting(at:carOrigin,interior:isInterior).applying(to:baseCarLighting) ?? baseCarLighting
                     if recordIsolatedDrawing, context.own != nil || installedVehicleLightingTrace.isEmpty {
                         let bytes=lightSamples.map{$0.map{String($0)} ?? "u"}.joined(separator:",")
                         installedVehicleLightingTrace=String(format:"%d;%@;%@;%.4f;%.4f,%.4f,%.4f;%.4f",
@@ -11749,6 +11770,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     overrides.diffuse = pedestrianLighting.diffuse
                     overrides.ambientColor = pedestrianLighting.ambientColor
                     overrides.lightDirection = pedestrianLighting.direction
+                    let lighting=pointLightFrame?.lighting(at:position+SIMD3(0,0,1),interior:isInterior)
+                        .applying(to:pedestrianLighting) ?? pedestrianLighting
+                    overrides.ambient = lighting.ambient
+                    overrides.diffuse = lighting.diffuse
+                    overrides.extraLights = lighting.extraLights
                 }
                 do {for index in customPed.plan.model.draws.indices {
                     try customPed.encode(drawIndex:index,pose:pose,encoder:encoder,pipelines:pipelines,viewProjection:matrix,worldTransform:transform,overrides:overrides,environment:environment)

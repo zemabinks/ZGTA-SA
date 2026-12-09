@@ -217,6 +217,7 @@
 		A64B5589688C90EA754FB851 /* NativeOrdinaryShot.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6C5D87FE62A8C0068AF150F /* NativeOrdinaryShot.swift */; };
 		A735637C1C630175F04ADC07 /* NativeResourceManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12F1BA289D7C0E61816D3501 /* NativeResourceManifest.swift */; };
 		A779B2A175F4D6ECC87BCEFD /* NativeISOAvatarInstallation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F50E6476B4E8B0451C35A40 /* NativeISOAvatarInstallation.swift */; };
+		A839CF9CEBB0C2389EE50DE3 /* NativeOriginalPointLights.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9A10448089E93647301A735 /* NativeOriginalPointLights.swift */; };
 		AC142BDE71BBAAEC4B56EEC4 /* NativeVehicleExitInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94E53F124C7A9E15EB5934C6 /* NativeVehicleExitInput.swift */; };
 		ACD126EF6D1B8AB684EC440E /* NativeGameViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2326D5F1610E7F3B8859A41D /* NativeGameViewController.swift */; };
 		AF39B033F5AA876CBF1B1CE8 /* NativeShotOwners.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7F42905A700AC462F629CA8 /* NativeShotOwners.swift */; };
@@ -629,6 +630,7 @@
 		F7AB2EE2715D069B4256282D /* NativeAmbientTrafficMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeAmbientTrafficMotion.swift; sourceTree = "<group>"; };
 		F83783A396CB487011E9D69B /* NativeRenderWarePedModel.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = NativeRenderWarePedModel.metal; sourceTree = "<group>"; };
 		F9910D3BADE96802B5B7E345 /* ServerAddress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerAddress.swift; sourceTree = "<group>"; };
+		F9A10448089E93647301A735 /* NativeOriginalPointLights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeOriginalPointLights.swift; sourceTree = "<group>"; };
 		FB7AD54B37E4C86B0B7ED1D6 /* NativeOriginalGameplayHUD.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeOriginalGameplayHUD.swift; sourceTree = "<group>"; };
 		FE7334A48CDD530946D30BD0 /* NativeGameInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeGameInput.swift; sourceTree = "<group>"; };
 		FFC2396B7BFB625F6486B4A9 /* NativeISOWeaponModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeISOWeaponModels.swift; sourceTree = "<group>"; };
@@ -785,6 +787,7 @@
 				1298637AC99F8DA1E8AD7053 /* NativeOriginalNavigationLoader.swift */,
 				09B484AEEB8A9F62DFE3318D /* NativeOriginalParticleResources.swift */,
 				55A6E6479AC471A172927812 /* NativeOriginalPathQuery.swift */,
+				F9A10448089E93647301A735 /* NativeOriginalPointLights.swift */,
 				7725D22BC6BEF46A56AC653F /* NativeOriginalRadioTimeline.swift */,
 				858C7A618CCBEB653BC9D151 /* NativeOriginalSourceStore.swift */,
 				E53A1F90CF7D942759EAE94D /* NativeOriginalVehicleSFX.swift */,
@@ -1224,6 +1227,7 @@
 				585ED6B5A3899D15D4CF08BD /* NativeOriginalNavigationLoader.swift in Sources */,
 				DC18328E273FFC773BFF201A /* NativeOriginalParticleResources.swift in Sources */,
 				73C61A2D1172DB01AC40F635 /* NativeOriginalPathQuery.swift in Sources */,
+				A839CF9CEBB0C2389EE50DE3 /* NativeOriginalPointLights.swift in Sources */,
 				F6F681F192554E69D5393602 /* NativeOriginalRadioTimeline.swift in Sources */,
 				9668E5FC32082F9CE29E8573 /* NativeOriginalSourceStore.swift in Sources */,
 				BADC697803A03015FDB49596 /* NativeOriginalVehicleHandling.swift in Sources */,

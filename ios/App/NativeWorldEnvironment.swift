@@ -84,6 +84,7 @@ final class NativeWorldEnvironment {
         var diffuse: Float = 0
         var direction = SIMD3<Float>(0, 0, 1)
         var ambientColor = SIMD3<Float>(repeating: 1)
+        var extraLights: [(direction: SIMD3<Float>, color: SIMD3<Float>)] = []
     }
 
     /// Physical entities start with brightness1 in the original. A real COL
@@ -136,6 +137,7 @@ final class NativeWorldEnvironment {
         var shadowStrength: Float = 0
         var entityLighting: EntityLighting? = nil
         var sceneColours: SceneColours? = nil
+        var spriteBrightness: Float? = nil
     }
 
     private struct Document: Decodable {
@@ -201,11 +203,17 @@ final class NativeWorldEnvironment {
             let clip = row[(27 + offset)..<(29 + offset)]
             let water = row[(36 + offset)..<(40 + offset)]
             let shadow = row[24 + offset]
+            let sprite = row[23 + offset]
             let post = Array(row[(40+offset)..<(48+offset)])
             guard rgb.allSatisfy({ (0...255).contains($0) }), water.allSatisfy({ (0...255).contains($0) }),
                   post.allSatisfy({ (0...255).contains($0) }),
+                  (0...255).contains(sprite),
                   (0...255).contains(shadow), clip.first! > 0 else { throw Error.invalidTable }
-            colors[weather].append(Array(rgb) + Array(clip) + Array(water) + [shadow])
+            // Original stores a signed byte after the x87 scaled rounding.
+            // Keep the scanned Float input, without an extra Float rounding
+            // before truncation at values such as0.35.
+            let packedSprite=Int8(bitPattern:UInt8(Int(Double(sprite)*10+0.5)&255))
+            colors[weather].append(Array(rgb) + Array(clip) + Array(water) + [shadow,Float(packedSprite)])
             sceneColours[weather].append(.init(first:SIMD4(Float(Int(post[1]) & 255),Float(Int(post[2]) & 255),
                 Float(Int(post[3]) & 255),Float(Int(post[0]*2) & 255)),
                 second:SIMD4(Float(Int(post[5]) & 255),Float(Int(post[6]) & 255),
@@ -225,7 +233,7 @@ final class NativeWorldEnvironment {
                 lights[weather].append(nil)
             }
         }
-        try install(Document(hours: [0, 5, 6, 7, 12, 19, 20, 22], weatherNames: names, colors: colors))
+        try install(Document(hours: [0, 5, 6, 7, 12, 19, 20, 22], weatherNames: names, colors: colors),originalFields:true)
         originalLights = lights
         originalSceneColours = sceneColours
     }
@@ -248,14 +256,14 @@ final class NativeWorldEnvironment {
         try install(JSONDecoder().decode(Document.self, from: data))
     }
 
-    private func install(_ document: Document) throws {
+    private func install(_ document: Document, originalFields: Bool = false) throws {
         guard document.hours.count == 8, document.hours.first == 0,
               zip(document.hours, document.hours.dropFirst()).allSatisfy({ $0 < $1 }),
               document.hours.allSatisfy({ $0.isFinite && $0 < 24 }),
               document.weatherNames.count == 23, document.colors.count == 23,
               document.colors.allSatisfy({ weather in
                   weather.count == 8 && weather.allSatisfy { row in
-                      [12, 13].contains(row.count) && row.allSatisfy { $0.isFinite }
+                      (originalFields ? row.count==14:[12,13].contains(row.count)) && row.allSatisfy { $0.isFinite }
                   }
               }), Set(document.colors.flatMap { $0.map(\.count) }).count == 1,
               document.colors.allSatisfy({ $0.allSatisfy { $0.count == 12 || (0...255).contains($0[12]) } }) else { throw Error.invalidTable }
@@ -328,7 +336,8 @@ final class NativeWorldEnvironment {
                           waterColor: SIMD4(result[8] / 255, result[9] / 255,
                                             result[10] / 255, result[11] / 255),
                           farClip: far, fogStart: result[7], shadowStrength: result.count > 12 ? result[12] : 0,
-                          entityLighting: entityLight,sceneColours:sceneColours)
+                          entityLighting: entityLight,sceneColours:sceneColours,
+                          spriteBrightness:result.count>13 ? result[13]:nil)
     }
 
     /// Camera waterline coverage from the qualified PC camera writer. Query

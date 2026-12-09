@@ -137,8 +137,29 @@ struct NativeRenderWareDFF {
         let inverseBindMatrices: [simd_float4x4]
     }
     struct Light {
+        struct Configuration {
+            let effectIndex: Int
+            let coronaFarClip: Float
+            let pointRange: Float
+            let coronaSize: Float
+            let shadowSize: Float
+            let flashMode: UInt8
+            let reflection: Bool
+            let flare: UInt8
+            let shadowStrength: UInt8
+            let flags: UInt16
+            let coronaTexture: String?
+            let shadowTexture: String?
+            let shadowZDistance: Int8
+            let directionOffset: SIMD3<Int8>
+        }
         let position: SIMD3<Float>
         let color: SIMD4<UInt8>
+        let configuration: Configuration?
+
+        init(position: SIMD3<Float>, color: SIMD4<UInt8>, configuration: Configuration? = nil) {
+            self.position=position;self.color=color;self.configuration=configuration
+        }
     }
     struct Geometry {
         let flags: UInt16
@@ -764,20 +785,53 @@ private final class DFFDecoder {
         var data = reader(chunk)
         let count = try count(data.u32(), maximum: 256, field: "2DFX records")
         var lights: [DFF.Light] = []
-        for _ in 0..<count {
+        for index in 0..<count {
             let position = try data.v3()
             let type = try data.u32()
             let size = Int(try data.u32())
             try data.require(size)
             if type == 0, size == 76 || size == 80 {
-                lights.append(.init(position: position, color: try data.rgba()))
-                try data.skip(size - 4)
-            } else {
-                try data.skip(size)
+                var payload=DFFReader(bytes:data.bytes,offset:data.offset,end:data.offset+size)
+                let color=try payload.rgba()
+                // Optional effect parameters must not erase a valid legacy
+                // signal position/colour when their floats are malformed.
+                let configuration=try? decodeLightConfiguration(&payload,size:size,index:index)
+                lights.append(.init(position:position,color:color,configuration:configuration))
             }
+            try data.skip(size)
         }
         try data.finished("2DFX plugin")
         return lights
+    }
+
+    private func decodeLightConfiguration(_ data: inout DFFReader, size: Int,
+                                          index: Int) throws -> DFF.Light.Configuration {
+        let far=try data.f32(),range=try data.f32(),corona=try data.f32(),shadow=try data.f32()
+        let flash=try data.u8(),reflection=try data.u8(),flare=try data.u8(),strength=try data.u8()
+        let first=try data.u8()
+        func texture(_ value: inout DFFReader) throws -> String? {
+            try value.require(24)
+            let bytes=value.bytes[value.offset..<(value.offset+24)].prefix{$0 != 0}
+            try value.skip(24)
+            return bytes.isEmpty ? nil:String(bytes:bytes,encoding:.ascii)
+        }
+        let coronaTexture=try texture(&data),shadowTexture=try texture(&data)
+        let shadowZ=Int8(bitPattern:try data.u8()),second=try data.u8()
+        let direction: SIMD3<Int8>
+        if size==80 {
+            direction=try SIMD3(Int8(bitPattern:data.u8()),Int8(bitPattern:data.u8()),Int8(bitPattern:data.u8()))
+            try data.skip(2)
+        } else {
+            // The76-byte form includes one padding byte. The original does
+            // not interpret it as a partial direction vector.
+            direction=SIMD3(0,0,100)
+            try data.skip(1)
+        }
+        try data.finished("light effect")
+        return .init(effectIndex:index,coronaFarClip:far,pointRange:range,coronaSize:corona,shadowSize:shadow,
+            flashMode:flash,reflection:reflection != 0,flare:flare,shadowStrength:strength,
+            flags:UInt16(first)|UInt16(second)<<8,coronaTexture:coronaTexture,shadowTexture:shadowTexture,
+            shadowZDistance:shadowZ,directionOffset:direction)
     }
 
     private func restoreMissingUVs(_ source: [SIMD2<Float>], missing: Set<Int>, positions: [SIMD3<Float>],

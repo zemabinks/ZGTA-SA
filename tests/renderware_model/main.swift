@@ -48,13 +48,17 @@ require(MemoryLayout<Model.Vertex>.offset(of: \.normal) == 16, "normal ABI")
 require(MemoryLayout<Model.Vertex>.offset(of: \.uv) == 32, "UV ABI")
 require(MemoryLayout<Model.Vertex>.offset(of: \.nightColor) == 40, "night color ABI")
 require(MemoryLayout<Model.Vertex>.offset(of: \.color) == 48, "color ABI")
-require(MemoryLayout<Model.Uniforms>.stride == 288, "Metal uniform ABI")
+require(MemoryLayout<Model.Uniforms>.stride == 480, "Metal uniform ABI")
 require(MemoryLayout<Model.Uniforms>.offset(of: \.settings) == 224, "settings ABI")
 require(MemoryLayout<Model.Uniforms>.offset(of: \.textureBasis) == 240, "texture basis ABI")
 require(MemoryLayout<Model.Uniforms>.offset(of: \.textureOffset) == 256, "texture offset ABI")
 require(MemoryLayout<Model.Uniforms>.offset(of: \.nightShare) == 264, "night share ABI")
 require(MemoryLayout<Model.Uniforms>.offset(of: \.alphaMaximum) == 268, "alpha interval ABI preserved")
 require(MemoryLayout<Model.Uniforms>.offset(of: \.ambientColor) == 272, "ambient RGB ABI")
+require(MemoryLayout<Model.Uniforms>.offset(of: \.extraDirection0) == 288 &&
+        MemoryLayout<Model.Uniforms>.offset(of: \.extraDirection5) == 368 &&
+        MemoryLayout<Model.Uniforms>.offset(of: \.extraColor0) == 384 &&
+        MemoryLayout<Model.Uniforms>.offset(of: \.extraColor5) == 464, "six original directional slots ABI")
 require(MemoryLayout<Model.Headlight>.stride == 48 &&
         MemoryLayout<Model.Headlight>.offset(of: \.occluder) == 32, "Metal headlight ABI")
 require(MemoryLayout<Model.Environment>.stride == 224, "Metal scene ABI")
@@ -321,9 +325,11 @@ if !cpuOnly, let device = MTLCreateSystemDefaultDevice() {
         encoder.setViewport(MTLViewport(originX: 0,originY: 0,width: 4,height: 4,znear: 0,zfar: 1))
         var viewProjection = modelTransform.inverse
         viewProjection.columns.3.z += 0.5
-        try subject.encode(drawIndex: 0,encoder: encoder,pipelines: pipelines,
-            viewProjection: viewProjection,modelTransform: modelTransform,overrides: overrides,
-            environment: environment)
+        do {
+            try subject.encode(drawIndex: 0,encoder: encoder,pipelines: pipelines,
+                viewProjection: viewProjection,modelTransform: modelTransform,overrides: overrides,
+                environment: environment)
+        } catch { encoder.endEncoding(); throw error }
         encoder.endEncoding()
         guard let staging = device.makeBuffer(length: 256*4,options: .storageModeShared),
               let copy = command.makeBlitCommandEncoder() else { fatalError("material readback staging") }
@@ -363,6 +369,27 @@ if !cpuOnly, let device = MTLCreateSystemDefaultDevice() {
     solidPixels(try drawPixels(blueSurface, overrides: coloredLight),
         SIMD4(83.0/1020*0.25,142.0/1020*0.5,167.0/1020*0.75,1),
         "ambient RGB preserves the independent original channels and alpha")
+    var pointLight = coloredLight
+    pointLight.extraLights = [(direction:SIMD3(0,0,1),color:SIMD3(0.5,0.25,0.125))]
+    solidPixels(try drawPixels(blueSurface,overrides:pointLight),
+        SIMD4(83.0/255*(0.25*0.25+0.5),142.0/255*(0.25*0.5+0.25),167.0/255*(0.25*0.75+0.125),1),
+        "actual generated directional RGB adds to original ambient without changing alpha")
+    pointLight.extraLights = [(direction:SIMD3(0,0,-1),color:SIMD3(repeating:1))]
+    solidPixels(try drawPixels(blueSurface,overrides:pointLight),
+        SIMD4(83.0/1020*0.25,142.0/1020*0.5,167.0/1020*0.75,1),
+        "a generated light behind the original normal does not illuminate the front")
+    pointLight.extraLights = (0..<6).map { _ in (direction:SIMD3<Float>(0,0,1),color:SIMD3<Float>(0.05,0.025,0.0125)) }
+    solidPixels(try drawPixels(blueSurface,overrides:pointLight),
+        SIMD4(83.0/255*(0.25*0.25+0.3),142.0/255*(0.25*0.5+0.15),167.0/255*(0.25*0.75+0.075),1),
+        "all six interior directional slots reach the actual fragment shader")
+    pointLight.extraLights = []
+    solidPixels(try drawPixels(blueSurface,overrides:pointLight),
+        SIMD4(83.0/1020*0.25,142.0/1020*0.5,167.0/1020*0.75,1),
+        "subsequent unlit draw does not inherit another object's point lights")
+    pointLight.extraLights = [(direction:SIMD3(.nan,0,1),color:SIMD3(repeating:1))]
+    failure("nonfinite generated directional") { _ = try drawPixels(blueSurface,overrides:pointLight) }
+    pointLight.extraLights = (0..<7).map { _ in (direction:SIMD3<Float>(0,0,1),color:SIMD3<Float>(repeating:1)) }
+    failure("generated directional budget") { _ = try drawPixels(blueSurface,overrides:pointLight) }
     var spotScene = Model.Environment()
     let pointingAtSurface = Model.Headlight(originRange: SIMD4(0, -4, 1.5, 14),
         axisPower: SIMD4(simd_normalize(SIMD3<Float>(0, 4, -1.5)), 1.05))

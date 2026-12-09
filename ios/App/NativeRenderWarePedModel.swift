@@ -178,6 +178,7 @@ enum NativeRenderWarePedModel {
                 lightDirectionAmbient: SIMD4(overrides.lightDirection, overrides.ambient),
                 settings: SIMD4(overrides.diffuse, max(0, min(1, overrides.alphaCutoff)), overrides.ignoreVertexColor ? 1:0, boundTexture == nil ? 0:1),
                 ambientColor: SIMD4(overrides.ambientColor, 1))
+            try uniforms.setExtraLights(overrides.extraLights)
             let blend = overrides.blendOverride ?? (material.usesBlending || materialColor.w < 1 || overrides.tint.w < 1)
             encoder.setRenderPipelineState(blend ? pipelines.blended : pipelines.opaque)
             encoder.setDepthStencilState(blend ? pipelines.blendedDepth : pipelines.opaqueDepth)
