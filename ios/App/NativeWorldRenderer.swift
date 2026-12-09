@@ -11761,6 +11761,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 }
             }
             var actorDrawSubmitted=false
+            var heldModelLighting: NativeWorldEnvironment.ModelLighting? = nil
             if let customPed {
                 guard let pose,let pipelines=localAvatar?.pipelines ?? fixedPlayer?.gpu.pipelines ?? legacyPedPipelines else{continue}
                 var overrides=NativeRenderWareModel.DrawOverrides();overrides.tint.w=opacity
@@ -11775,6 +11776,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     overrides.ambient = lighting.ambient
                     overrides.diffuse = lighting.diffuse
                     overrides.extraLights = lighting.extraLights
+                    heldModelLighting = lighting
                 }
                 do {for index in customPed.plan.model.draws.indices {
                     try customPed.encode(drawIndex:index,pose:pose,encoder:encoder,pipelines:pipelines,viewProjection:matrix,worldTransform:transform,overrides:overrides,environment:environment)
@@ -12026,7 +12028,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     if try section.encodeHeldWeapon(heldWeapon, encoder: encoder, matrix: matrix,
                                                     transform: transform * attachment, opacity: opacity,
                                                     barrel: queued?.ownFoot == true ? minigunBarrel :
-                                                        queued?.identity.flatMap { remoteFootAnimations[$0]?.1.minigunBarrel }) {
+                                                        queued?.identity.flatMap { remoteFootAnimations[$0]?.1.minigunBarrel },
+                                                    lighting: heldModelLighting, environment: environment) {
                         installedHeldWeaponsEncoded.insert(heldWeapon)
                     }
                     if let identity = queued?.identity,
@@ -12037,7 +12040,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     if heldMuzzle?.twin == true, queued?.seatedDriver != true, let pose,
                        let actor = skeletalActors[name], let left = actor.transform(bone:34,in:pose) {
                         try section.encodeHeldWeapon(heldWeapon, encoder: encoder, matrix: matrix,
-                            transform: transform * left * NativeWeaponMuzzle.attachment(left:true), opacity: opacity)
+                            transform: transform * left * NativeWeaponMuzzle.attachment(left:true), opacity: opacity,
+                            lighting: heldModelLighting, environment: environment)
                         if let identity = queued?.identity,
                            weaponFlashes.visible(identity: identity, weapon: heldWeapon, left: true, at: weaponFlashTime) {
                             try section.encodeWeaponFlash(heldWeapon, encoder: encoder, matrix: matrix,

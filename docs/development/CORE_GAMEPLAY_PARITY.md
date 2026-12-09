@@ -1,3 +1,20 @@
+## Original held-weapon lighting: scoped 758/759 integration
+
+Both weapon hands now reuse their character's original ambient, sun and nearby
+point-light contribution, together with the active fog/headlight environment.
+This corrects weapons appearing fully lit beside a dark character. Placement,
+opacity, animated minigun barrels and the separate luminous muzzle flash remain
+intact. The reference is the original
+[weapon render pass](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/VisibilityPlugins.cpp).
+
+The actual contact/held encoder and literal hand-call checks pass; both preceding
+owners compile and reproduce the lighting failure. SDK759 and its preserving
+iPhone update pass. A short original-resource night check verifies both pistols,
+normal walking and exact isolated-state restoration. Eleven selected frames from
+847 decoded have no RTP gaps. This is scoped integration, not matched original-PC
+photometry, motion timing or complete weapon/material parity. Full final-head CI
+is required. Jetpack/canopy and pickup lighting remain separate audit work.
+
 ## Original model point lights: scoped 754/756 integration
 
 Original DFF light metadata, original-table sprite brightness, resident-world
@@ -9,7 +26,7 @@ observations and three clear native screenshots verify night/day/night switching
 normal walking telemetry and exact restoration pass. A packet gap corrupts much
 of the separately decoded movie, so continuous motion/transition capture is not
 accepted. Full final-head CI remains required. Coronas, light shadows, dynamic
-scenery, matched RNG phases, attached-weapon lighting and complete visual parity
+scenery, matched RNG phases and complete visual parity
 remain open. See [the scope and references](../research/rendering/ORIGINAL_POINT_LIGHTS.md).
 
 ## Original scene colour passes: scoped 751/752 integration

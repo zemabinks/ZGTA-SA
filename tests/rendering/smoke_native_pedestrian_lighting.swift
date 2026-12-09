@@ -10,9 +10,57 @@ enum NativeRemoteSuspension {
     enum Contact {case unavailable,clear,hit(distance:Double,normal:SIMD3<Double>,lighting:UInt8?=nil)}
 }
 struct Overrides {
+    var transform=matrix_identity_float4x4
+    var tint=SIMD4<Float>(repeating:1)
     var ambient:Float=1,diffuse:Float=0
     var ambientColor=SIMD3<Float>(repeating:1),lightDirection=SIMD3<Float>(0,0,1)
     var extraLights:[(direction:SIMD3<Float>,color:SIMD3<Float>)]=[]
+}
+enum NativeRenderWareModel {
+    typealias DrawOverrides=Overrides
+    struct Environment {var tag=0}
+    struct Pipelines {}
+}
+struct MTLRenderCommandEncoder {}
+struct NativeMinigunBarrel {
+    var angle:Float
+    func correction(frame:simd_float4x4)->simd_float4x4 {simd_float4x4(simd_quatf(angle:angle,axis:SIMD3(0,1,0)))}
+}
+enum NativeWeaponMuzzle {
+    static func attachment(left:Bool)->simd_float4x4 {
+        var m=matrix_identity_float4x4;m.columns.3.x=left ? 0.04:0;return m
+    }
+}
+final class WeaponDrawSpy {
+    struct Instance {var frameName:String?;var frameTransform=matrix_identity_float4x4}
+    struct Draw {var instance:Int}
+    struct Plan {var instances=[Instance(frameName:"body"),Instance(frameName:"minigun2")];var draws=[Draw(instance:0),Draw(instance:1)]}
+    struct Submission {var overrides:Overrides;var environment:NativeRenderWareModel.Environment;var transform:simd_float4x4}
+    var plan=Plan(),submissions:[Submission]=[]
+    func encode(drawIndex:Int,encoder:MTLRenderCommandEncoder,pipelines:NativeRenderWareModel.Pipelines,
+                viewProjection:simd_float4x4,modelTransform:simd_float4x4,overrides:Overrides,
+                environment:NativeRenderWareModel.Environment = .init())throws {
+        submissions.append(.init(overrides:overrides,environment:environment,transform:modelTransform))
+    }
+}
+final class HeldSection {
+    var heldWeapons:[Int:WeaponDrawSpy]=[:]
+    var pipelines=NativeRenderWareModel.Pipelines()
+    // ACTUAL_HELD_OWNER
+}
+func renderHeld(_ section:HeldSection,weapon:Int,leftHand:Bool,lighting:NativeWorldEnvironment.ModelLighting?,
+                scene:NativeRenderWareModel.Environment,own:Bool=true)throws->Bool {
+    struct Queue {var ownFoot:Bool;var identity:String?}
+    struct Motion {var minigunBarrel:NativeMinigunBarrel?}
+    let queued:Queue? = .init(ownFoot:own,identity:"other")
+    let remoteFootAnimations:[String:(Int,Motion)]=["other":(0,.init(minigunBarrel:.init(angle:0.75)))]
+    let heldWeapon=weapon,encoder=MTLRenderCommandEncoder(),opacity:Float=0.75
+    let matrix=matrix_identity_float4x4,transform=matrix_identity_float4x4,attachment=matrix_identity_float4x4,left=matrix_identity_float4x4
+    let heldModelLighting=lighting,environment=scene,minigunBarrel=NativeMinigunBarrel(angle:0.25)
+    if leftHand {
+        // ACTUAL_LEFT_HAND
+    }
+        // ACTUAL_RIGHT_HAND
 }
 struct Atmosphere {var sunDirection=SIMD3<Float>(0,1,1)}
 struct Weather {var flash=false}
@@ -23,6 +71,7 @@ final class Renderer {
     var atmosphereSnapshot:Atmosphere?=Atmosphere(),weatherSnapshot:Weather?=Weather()
     var night:Float=0,gameHour:Float=12
     var pointLightFrame:NativeOriginalPointLights.Frame?
+    var lastHeldLighting:NativeWorldEnvironment.ModelLighting?
     var isInterior=false
     var contact:NativeRemoteSuspension.Contact = .hit(distance:0.45,normal:SIMD3(0,0,1),lighting:0)
     var rays:[NativeRemoteSuspension.Ray]=[]
@@ -33,8 +82,10 @@ final class Renderer {
     // ACTUAL_HELPER
     func draw(identity:String?="own",position:SIMD3<Float> = SIMD3(10,20,30),fallback:NativeWorldEnvironment.ModelLighting)->Overrides {
         var overrides=Overrides()
+        var heldModelLighting:NativeWorldEnvironment.ModelLighting? = nil
         let queuedIdentity=identity
         // ACTUAL_BINDING
+        lastHeldLighting=heldModelLighting
         return overrides
     }
 }
@@ -96,6 +147,35 @@ func run()throws {
     let car=light.modelLighting(contacts:[255,255,255,255],hour:12,sun:nil,flash:false)!
     let same=light.modelLighting(contactBrightness:0.5,hour:12,sun:nil,flash:false)!
     try near(car.ambient,same.ambient,"Shared lighting refactor changed vehicle brightness")
+    renderer.usesClassicPlayerMovement=true;renderer.usesInstalledGameplay=true
+    var sources=NativeOriginalPointLights.Frame(camera:SIMD3(10,20,31))
+    sources.register(.init(kind:.point,position:SIMD3(10,20,33),radius:10,color:SIMD3(0.5,0.2,0.1)))
+    renderer.pointLightFrame=sources
+    let body=renderer.draw(fallback:fallback),inherited=renderer.lastHeldLighting!
+    try near(inherited.ambient,body.ambient,"Held lighting did not come from this character draw")
+    try check(inherited.extraLights.count==1 && inherited.extraLights[0].color==SIMD3(0.5,0.2,0.1),"Held light cache discarded original coloured directions")
+    let section=HeldSection(),model=WeaponDrawSpy();section.heldWeapons=[22:model,38:model]
+    for (weapon,leftHand,own) in [(22,false,true),(22,true,true),(38,false,true),(38,false,false)] {
+        model.submissions=[]
+        try check(try renderHeld(section,weapon:weapon,leftHand:leftHand,lighting:inherited,scene:.init(tag:77),own:own),"Original held weapon failed to submit")
+        try check(model.submissions.count==2,"Held weapon material parts disappeared")
+        for (index,draw) in model.submissions.enumerated() {
+            try near(draw.overrides.ambient,inherited.ambient,"Held weapon retained full default ambient")
+            try near(draw.overrides.diffuse,inherited.diffuse,"Held weapon lost inherited sun lighting")
+            try check(draw.overrides.ambientColor==inherited.ambientColor && draw.overrides.lightDirection==inherited.direction,"Held weapon lost original RGB/direction")
+            try check(draw.overrides.extraLights.count==1 && draw.overrides.extraLights[0].color==inherited.extraLights[0].color,"Held weapon discarded nearby lamp light")
+            try check(draw.environment.tag==77,"Held weapon discarded the active world environment")
+            try near(draw.overrides.tint.w,0.75,"Lighting changed weapon opacity")
+            try near(draw.transform.columns.3.x,leftHand ? 0.04:0,"Lighting changed hand placement")
+            let expected:Float=weapon==38 && index==1 ? (own ? 0.25:0.75):0
+            try near(draw.overrides.transform.columns.0.x,cos(expected),"Lighting changed minigun barrel correction/owner")
+        }
+    }
+    model.submissions=[]
+    try check(try section.encodeHeldWeapon(22,encoder:.init(),matrix:matrix_identity_float4x4,transform:matrix_identity_float4x4,opacity:1),"Default weapon draw failed")
+    try check(model.submissions.allSatisfy{$0.overrides.ambient==1 && $0.overrides.extraLights.isEmpty && $0.environment.tag==0},"Preview/default weapon acquired unrelated actor lighting")
+    renderer.usesInstalledGameplay=false;_ = renderer.draw(fallback:fallback)
+    try check(renderer.lastHeldLighting==nil,"A different render mode retained the last original character's weapon light")
 }
 do {try run();print("PASS \(checks) actual pedestrian contact/lighting and literal shader-binding checks; authored contacts, not GPU/retail acceptance")}
 catch {print("FAIL:",error);exit(2)}
