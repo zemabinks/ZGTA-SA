@@ -1,3 +1,35 @@
+## Original pedestrian lighting: scoped 747 integration
+
+Original-mode pedestrians now consume the active environment's object ambient
+colour and directional multiplier, instead of the generic native day/night
+light. Real bounded static COL queries update each character's contact brightness;
+airborne or missing support retains it. New entities use the original physical
+constructor's brightness1. A separate eight-query budget prioritizes the local
+player and rotates the remaining visible identities, with bounded retained state.
+Shared skins do not share contact brightness, and hosted rendering keeps its policy.
+The source references are the pinned [physical lighting](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Entity/Physical.cpp)
+and [renderer setup](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Renderer.cpp).
+Actual contact-owner and literal shader-binding tests, the preceding renderer's
+compiled runtime witness, shared vehicle lighting and actual Rapier contact
+regressions pass. SDK and physical rendering acceptance remain pending. Generated
+point-light multipliers, seated/vehicle contact transfer, full interior coverage,
+matched original contact timing and complete pedestrian lighting parity remain open.
+
+## Original underwater environment: scoped 742 audit
+
+Original-mode rendering now samples waved water 0.4m ahead of the actual camera
+and blends across the original 1.2m waterline band. The existing hourly weather20
+table supplies underwater sky, fog, draw distance, water and entity lighting,
+after interior colours. The player swimming flag does not choose this profile;
+hosted movement keeps its existing environment. The camera writer and constants
+were examined read-only in the qualified owned PC reference. The table blend
+agrees with the pinned [timecycle reconstruction](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/TimeCycle.cpp).
+Focused actual-decoder/helper and literal-renderer tests cover boundaries,
+hourly/interior lighting, invalid inputs, wave-clock order and hosted isolation.
+Original data stays private. SDK, rendered iPhone acceptance and complete same-head
+CI remain required. Matched original waterline footage, post effects, water
+clipping, clouds/particles and full underwater appearance remain open.
+
 ## Original underwater root movement: scoped 737 audit
 
 The actual original swim block, read from the existing owned PC animation

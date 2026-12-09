@@ -1027,7 +1027,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var remoteSuspensionConfigurations = [Int: NativeRemoteSuspension.Configuration]()
     private var remoteSuspensionRayBudget = 0
     private var vehicleLightingRayBudget = 0
+    private var pedestrianLightingRayBudget = 0
     private let vehicleLightingContacts = NativeVehicleLightingContacts()
+    private var pedestrianLightingContacts = NativeWorldEnvironment.PedestrianLightingContacts()
     private(set) var installedVehicleLightingTrace = ""
     private var vehicleInfo: [String: [String: String]] = [:]
     private var activeVehicleModel = "" {
@@ -10110,8 +10112,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             noRain = NativeWorldPlacement.CullZone.suppressesRain(zones, camera: eye, player: weatherPlayerRoot)
         } else { noRain = false }
         atmosphereAir = indoors ? 0 : eye.z < 900 ? min(1,atmosphereAir+delta) : max(0,atmosphereAir-delta)
+        waterWaves.set(timeMilliseconds: atmosphereMilliseconds,roughness: waterWaves.weatherRoughness(from: sampledWeatherFrom,to: sampledWeatherTo,blend: blend))
+        waterWaves.look(x: eye.x,y: eye.y)
+        let cameraWaterShare: Float = usesClassicPlayerMovement ? NativeWorldEnvironment.originalUnderwaterShare(
+            camera:eye,forward:forward,water:{ self.waterSurface(at:$0)?.height }) : 0
         conditions = environment?.sample(weatherFrom: sampledWeatherFrom, to: sampledWeatherTo, blend: blend,
-                                         hour: hour, altitude: eye.z, interiorSky: installedSection?.interiorSky)
+                                         hour: hour, altitude: eye.z, interiorSky: installedSection?.interiorSky,
+                                         underwater: cameraWaterShare)
         if recordIsolatedDrawing, installedSection?.originalWeather != nil {
             installedWaterWeather = "\(sampledWeatherFrom),\(sampledWeatherTo)"
         }
@@ -10138,8 +10145,6 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     return self.collisionFor(SIMD3(x,y,self.camera.z))?.height(x: x,y: y,near: z,maxDrop: drop)
                 })
             weatherSnapshot = indoors || noRain ? nil : weatherFrame
-            waterWaves.set(timeMilliseconds: atmosphereMilliseconds,roughness: waterWaves.weatherRoughness(from: sampledWeatherFrom,to: sampledWeatherTo,blend: blend))
-            waterWaves.look(x: eye.x,y: eye.y)
             view.clearColor = MTLClearColor(red: Double(conditions.skyBottom.x),green: Double(conditions.skyBottom.y),blue: Double(conditions.skyBottom.z),alpha: 1)
         }
         guard let drawable = view.currentDrawable,let pass = view.currentRenderPassDescriptor,
@@ -10871,6 +10876,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         synchronizeStockPedDemand()
         remoteSuspensionRayBudget = 64
         vehicleLightingRayBudget = 16
+        pedestrianLightingRayBudget = 8
         let riderTime = riderMonotonicNow()
         lastRiderDraw = riderTime
         let riderPoseInterval=riderPoseClock.interval(at:riderTime,
@@ -11530,6 +11536,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         groundVehicle?.retainTrainCarriageLayouts(trainLayoutIDs)
         let pedAtlasDrawSource=pedAtlasFamilies.isEmpty ? nil:fixedCJSourceIdentity()
+        pedestrianLightingContacts.beginFrame(identities:usesClassicPlayerMovement ? actorOverrides.compactMap(\.identity) : [],
+            source:installedSectionCollision.map(ObjectIdentifier.init))
         let modelLighting = NativeWorldEnvironment.modelLighting(hour: gameHour, sun: atmosphereSnapshot?.sunDirection,
             outdoors: !isInterior, flash: weatherSnapshot?.flash == true)
         for (name, position, angle, pitch, clip, elapsed, weapon, vehicleContext, occurrence) in modelInstances {
@@ -11719,10 +11727,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 guard let pose,let pipelines=localAvatar?.pipelines ?? fixedPlayer?.gpu.pipelines ?? legacyPedPipelines else{continue}
                 var overrides=NativeRenderWareModel.DrawOverrides();overrides.tint.w=opacity
                 if usesInstalledGameplay {
-                    overrides.ambient = modelLighting.ambient
-                    overrides.diffuse = modelLighting.diffuse
-                    overrides.ambientColor = modelLighting.ambientColor
-                    overrides.lightDirection = modelLighting.direction
+                    let pedestrianLighting=pedestrianModelLighting(identity:queued?.identity,position:position,fallback:modelLighting)
+                    overrides.ambient = pedestrianLighting.ambient
+                    overrides.diffuse = pedestrianLighting.diffuse
+                    overrides.ambientColor = pedestrianLighting.ambientColor
+                    overrides.lightDirection = pedestrianLighting.direction
                 }
                 do {for index in customPed.plan.model.draws.indices {
                     try customPed.encode(drawIndex:index,pose:pose,encoder:encoder,pipelines:pipelines,viewProjection:matrix,worldTransform:transform,overrides:overrides,environment:environment)
@@ -12380,9 +12389,25 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         NativeVehicleThermalEffects.render(emissions,into:effects)
     }
 
-    private func remoteSuspensionContact(_ ray:NativeRemoteSuspension.Ray, lighting: Bool = false)->NativeRemoteSuspension.Contact {
+    private func pedestrianModelLighting(identity: String?, position: SIMD3<Float>,
+                                         fallback: NativeWorldEnvironment.ModelLighting) -> NativeWorldEnvironment.ModelLighting {
+        guard usesClassicPlayerMovement, usesInstalledGameplay, let light=conditions?.entityLighting else {return fallback}
+        let brightness=pedestrianLightingContacts.brightness(identity:identity,night:night) {
+            let ray=NativeRemoteSuspension.Ray(origin:SIMD3<Double>(position+SIMD3(0,0,0.45)),
+                direction:SIMD3(0,0,-1),distance:0.95)
+            guard case .hit(_,let normal,let lighting)=remoteSuspensionContact(ray,pedestrianLighting:true),
+                  normal.z>=0.65 else{return nil}
+            return lighting
+        }
+        return light.modelLighting(contactBrightness:brightness,hour:gameHour,sun:atmosphereSnapshot?.sunDirection,
+            flash:weatherSnapshot?.flash == true) ?? fallback
+    }
+
+    private func remoteSuspensionContact(_ ray:NativeRemoteSuspension.Ray, lighting: Bool = false,
+                                         pedestrianLighting: Bool = false)->NativeRemoteSuspension.Contact {
         guard let vehicle=groundVehicle else{return .unavailable}
-        if lighting { guard vehicleLightingRayBudget>0 else{return .unavailable};vehicleLightingRayBudget-=1 }
+        if pedestrianLighting {guard pedestrianLightingRayBudget>0 else{return .unavailable};pedestrianLightingRayBudget-=1}
+        else if lighting { guard vehicleLightingRayBudget>0 else{return .unavailable};vehicleLightingRayBudget-=1 }
         else { guard remoteSuspensionRayBudget>0 else{return .unavailable};remoteSuspensionRayBudget-=1 }
         let origin=SIMD3<Float>(ray.origin),direction=SIMD3<Float>(ray.direction),distance=Float(ray.distance)
         let magnitude=simd_length(direction)

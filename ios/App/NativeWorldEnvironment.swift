@@ -18,8 +18,13 @@ final class NativeWorldEnvironment {
         func modelLighting(contacts: [UInt8?], hour: Float, sun: SIMD3<Float>?, flash: Bool) -> ModelLighting? {
             guard hour.isFinite, let contact = NativeWorldEnvironment.contactLighting(contacts,
                 night: NativeWorldEnvironment.nightShare(hour: hour)) else { return nil }
+            return modelLighting(contactBrightness:contact,hour:hour,sun:sun,flash:flash)
+        }
+
+        func modelLighting(contactBrightness: Float, hour: Float, sun: SIMD3<Float>?, flash: Bool) -> ModelLighting? {
+            guard hour.isFinite, contactBrightness.isFinite, (0...1).contains(contactBrightness) else { return nil }
             var result = NativeWorldEnvironment.modelLighting(hour: hour, sun: sun, outdoors: true, flash: false)
-            let factor = ((ambient.x + ambient.y + ambient.z)/3 + contact) * 0.95 + 0.05
+            let factor = ((ambient.x + ambient.y + ambient.z)/3 + contactBrightness) * 0.95 + 0.05
             result.ambient = factor
             result.ambientColor = flash ? SIMD3(repeating: 1) : objectAmbient
             result.diffuse = factor * directional
@@ -31,6 +36,45 @@ final class NativeWorldEnvironment {
         var diffuse: Float = 0
         var direction = SIMD3<Float>(0, 0, 1)
         var ambientColor = SIMD3<Float>(repeating: 1)
+    }
+
+    /// Physical entities start with brightness1 in the original. A real COL
+    /// contact replaces it; absent support retains the previous value in air
+    /// or water. Rotate a bounded query schedule rather than sharing by skin.
+    struct PedestrianLightingContacts {
+        private var values: [String:Float] = [:]
+        private var active: Set<String> = []
+        private var scheduled: Set<String> = []
+        private var cursor = 0
+        private var source: ObjectIdentifier?
+
+        mutating func beginFrame(identities: [String], source: ObjectIdentifier?, maximum: Int = 8) {
+            if self.source != source { values.removeAll(keepingCapacity:true);cursor=0;self.source=source }
+            let candidates=Set(identities.filter{ !$0.isEmpty && $0.utf8.count<=128 })
+            var ordered=candidates.filter{ $0 != "own" }.sorted()
+            ordered=Array(ordered.prefix(511))
+            active=Set(ordered)
+            if candidates.contains("own") {active.insert("own")}
+            values=values.filter{active.contains($0.key)}
+            scheduled.removeAll(keepingCapacity:true)
+            let budget=max(0,min(8,maximum))
+            if budget>0,active.contains("own") {scheduled.insert("own")}
+            let take=min(ordered.count,budget-scheduled.count)
+            if !ordered.isEmpty {
+                cursor %= ordered.count
+                for index in 0..<take {scheduled.insert(ordered[(cursor+index)%ordered.count])}
+                cursor=(cursor+take)%ordered.count
+            } else {cursor=0}
+        }
+
+        mutating func brightness(identity: String?, night: Float, query: () -> UInt8?) -> Float {
+            guard let identity,active.contains(identity) else {return 1}
+            if scheduled.remove(identity) != nil, let byte=query(),
+               let value=NativeWorldEnvironment.contactLighting(Array(repeating:byte,count:4),night:night) {
+                values[identity]=value
+            }
+            return values[identity] ?? 1
+        }
     }
 
     struct Conditions {
@@ -161,7 +205,8 @@ final class NativeWorldEnvironment {
     }
 
     func sample(weatherFrom: Int, to weatherTo: Int, blend: Float,
-                hour: Float, altitude: Float, interiorSky: UInt8? = nil) -> Conditions {
+                hour: Float, altitude: Float, interiorSky: UInt8? = nil,
+                underwater: Float = 0) -> Conditions {
         guard isLoaded else {
             return Conditions(skyTop: SIMD4(0.54, 0.70, 0.81, 1),
                               skyBottom: SIMD4(0.7, 0.8, 0.86, 1),
@@ -192,6 +237,17 @@ final class NativeWorldEnvironment {
             result.replaceSubrange(startsAt..<result.count, with: extra[startsAt...])
             if !originalLights.isEmpty { entityLight = originalLights[21 + index / 8][index % 8] }
         }
+        let waterShare = underwater.isFinite ? max(0,min(1,underwater)) : 0
+        if waterShare > 0 {
+            // The original camera blends the hourly underwater weather row,
+            // after extra/interior colours, rather than applying a fixed tint.
+            let water = weatherRow(20,bin:bin,next:next,share:share,altitude:height)
+            result = zip(result,water).map { $0*(1-waterShare)+$1*waterShare }
+            let waterLight = lightRow(20,bin:bin,next:next,share:share,altitude:height)
+            if waterShare == 1 { entityLight = waterLight }
+            else if let a = entityLight, let b = waterLight { entityLight = a.mixed(with:b,share:waterShare) }
+            else { entityLight = nil }
+        }
         var far = result[6]
         if height > 200 && far > 1000 {
             far = height <= 500 ? far + (1000 - far) * ((height - 200) / 300) : 1000
@@ -202,6 +258,20 @@ final class NativeWorldEnvironment {
                                             result[10] / 255, result[11] / 255),
                           farClip: far, fogStart: result[7], shadowStrength: result.count > 12 ? result[12] : 0,
                           entityLighting: entityLight)
+    }
+
+    /// Camera waterline coverage from the qualified PC camera writer. Query
+    /// the actual waved surface 0.4m in front of the eye, not the player root.
+    static func originalUnderwaterShare(camera: SIMD3<Float>, forward: SIMD3<Float>,
+                                        water: (SIMD3<Float>) -> Float?) -> Float {
+        guard (0..<3).allSatisfy({ camera[$0].isFinite && forward[$0].isFinite }) else { return 0 }
+        let probe = camera + forward * 0.4
+        guard (0..<3).allSatisfy({ probe[$0].isFinite }) else { return 0 }
+        guard let height = water(probe), height.isFinite else { return 0 }
+        // Preserve the stored Float inputs while avoiding an extra rounding
+        // of world height in the middle of the original x87 expression.
+        let halfBand = Double(Float(0.6))
+        return max(0,min(1,Float(1 - (Double(probe.z)-(Double(height)-halfBand)) * Double(Float(5.0/6)))))
     }
 
     private func lightRow(_ weather: Int, bin: Int, next: Int, share: Float, altitude: Float) -> EntityLighting? {
