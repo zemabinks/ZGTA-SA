@@ -1,26 +1,35 @@
-## 9 December 2026 — Original jump takeoff lifetime
+## 9 December 2026 — Original jump takeoff and momentum acceptance
 
-Bounded original-binary analysis and read-only PC observations qualify the
-8/s launch blend and completed full-weight 0.2-second clip. The native action
-was fading 150 ms before its end. The independently written original task now
-completes that clip before its 8/s handoff, retaining root travel and safely
-retiring interrupted or unavailable actions. The production animation gate
-passes 1,511 checks across fixed and jittered schedules; preceding source
-compiles and fails the runtime witness. Jump transitions and landing gates
-pass. Hardware acceptance remains pending. Earlier build680 short-tap
-integration and complete CI qualify merged PR84. Original jump mass is 70
-and air resistance is approximately 0.005714; observed height/travel differ
-with unmatched stat/frame timing. No physics tuning or full parity claim is
-made. Original resources, binaries and recordings remain private.
+The original takeoff completes its short clip and carries animation-built
+momentum into flight. The native action faded 150 ms early, and a public-source
+reconstruction error led to a comparison between squared velocity and unsquared
+target speed. Bounded original-binary analysis qualifies the actual squared
+comparison. The independent correction completes the clip, retains both axes
+of existing momentum and hands off at 8/s without changing the impulse constant.
 
-A second bounded binary inspection reveals that the original launch compares
-squared velocity with squared target speed. The public reconstruction omits
-that second square; the native translation consequently drops animation-driven
-takeoff momentum and can replace its direction. Correcting the units preserves
-both axes without a speed increase. Actual renderer, local CLP and Rapier gates
-retain 140 jump cases and six landings, and pass 36 takeoff witnesses across
-offline, classic and hosted modes. Preceding renderer code compiles and fails
-eight targeted momentum cases. Combined SDK688/device acceptance is pending.
+The actual animation gate passes 1,511 checks. Renderer/local CLP/Rapier gates
+pass 140 jump cases,36 momentum witnesses and six landings. Preceding sources
+compile and reproduce the fade failure and eight momentum failures. Landing,
+transition and collision gates pass. An additional support/gravity carrier had
+stale dependencies and a missing current support-frame member; correcting that
+fixture restores 95 support/gravity/fall/walk-off cases with zero differences.
+
+Build 688 passes the optimized SDK and same-identity physical update, preserving
+569 resource/save entries and four preference domains. Normal native 0.3.DL and
+original-PC 0.3.7R 5 standing jumps complete on owned open.mp. The native sequence
+reports and renders takeoff, air, landing and idle without heading reversal.
+The named native peer renders on the PC;41 selected PC frames,31 native sequence
+frames and 15 focused takeoff frames are reviewed. Native RTP has zero sequence
+gaps. All isolated phone/reference/server state restores and owned services close.
+Two earlier private setup attempts stop before phone mutation and are retained
+as failed attempts, not accepted gameplay evidence. Original resources stay local
+and no fresh ISO import is performed.
+
+Jump height/travel remain inaccurate in this trial: sampled rises 0.967/0.839 m
+and complete-action travel 4.805/4.408 m for native/PC. Statistics and frame timing
+are not matched. Launch gravity ordering and frame quantization need further
+investigation; no 1:1, GPU-FPS or absolute input-latency claim is made. Complete
+CI on the final source head is required before merge.
 
 ## 8 December 2026 — Original sprint handoff acceptance and short-tap correction
 

@@ -1,10 +1,11 @@
-Build 680 completes scoped physical short-tap integration with original PC SA-MP
-0.3.7 R5 on owned open.mp. PR84 is merged after both complete CI jobs pass on
-its exact head. Source work now prevents the short original jump-launch clip
-from fading before takeoff and corrects a squared-speed comparison that lost
-its existing horizontal momentum. Actual renderer/CLP/Rapier witnesses pass; the new device
-build and rendered comparison are pending. Jump trajectory, stat and timing
-parity remain open. See the [matrix](development/CORE_GAMEPLAY_PARITY.md).
+Build 688 completes normal takeoff, flight, landing and idle on iPhone 12Pro
+alongside original PC SA-MP 0.3.7R 5 on owned open.mp. The complete launch clip,
+retained momentum, stable heading and rendered native peer pass scoped review.
+All 569 recorded resource/save entries and four preference domains survive the
+in-place update, and exact test state restores. Focused gates pass, including
+95 support/gravity/fall/walk-off cases. Source CI on the final head is required
+before merge. Native jump height/travel still exceed this original-PC trial;
+stat and frame timing are not matched. See the [matrix](development/CORE_GAMEPLAY_PARITY.md).
 
 Build 668 passes the focused iPhone/native 0.3.DL versus original PC 0.3.7 R5
 sprint-to-run comparison on owned open.mp. The gradual handoff, rendered native

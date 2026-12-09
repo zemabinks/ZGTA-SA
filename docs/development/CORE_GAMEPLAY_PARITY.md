@@ -1,24 +1,31 @@
-## Jump takeoff: scoped 683–686 correction
+## Jump takeoff: scoped 683–690 correction and acceptance
 
-The original jump-launch association reaches its clip end at full weight. The
-native generic action rule instead starts fading 150 ms early, which removes
-most of this short clip before the physical launch. Original-player takeoff
-now retains its actual clip and root movement through completion, then fades
-at 8/s into air or retires after a blocked launch. Cancellation, replacement
-and missing clips preserve the appropriate owner; browser policy is separate.
-The actual production animation gate passes 1,511 checks and its previous-source
-runtime witness; jump transitions and landing regressions pass. Device build
-and visual acceptance are pending. Measured original mass and air resistance
-match the existing force conversion; jump height/travel, statistics and frame
-timing remain unresolved and no impulse calibration or 1:1 claim is made.
+The original short launch now completes before its 8/s airborne handoff.
+The original binary squares both speeds in its momentum comparison; correcting
+the native unit mismatch preserves both axes instead of replacing existing
+takeoff movement. Cancellation, replacement, missing clips and the separate
+browser policy retain their ownership.
 
-The qualified original binary also squares both speeds in its momentum test;
-the public reconstructed source uses an unsquared threshold here. Correcting
-the native unit mismatch preserves both axes of an existing takeoff near
-5.875 m/s. Actual renderer/local CLP/Rapier execution passes 140 existing jump
-cases, 36 momentum witnesses and six landings. The preceding renderer compiles
-and reproduces eight momentum failures. Combined build688 device acceptance
-and final-head complete CI remain pending; no impulse constant is changed.
+The production-animation gate passes 1,511 checks. Actual renderer/local CLP/
+Rapier execution passes 140 existing jump cases, 36 momentum witnesses and six
+landings; preceding sources compile and reproduce their respective failures.
+Landing, transition and collision gates pass. The support/gravity carrier now
+includes its current path-query dependencies and support-frame member; its
+95 actual-owner cases pass after that stale fixture is corrected.
+
+The optimized SDK and preserving physical build 688 update pass. Native 0.3.DL
+and actual original PC 0.3.7R 5 join owned open.mp and complete normal standing
+jumps. Reviewed native footage shows takeoff through landing/idle with no
+heading flip; the named native peer renders on the PC. All 41 selected PC frames,
+31 native sequence frames and 15 focused takeoff frames are reviewed; native RTP
+has zero sequence gaps. All test state restores and owned services close without
+a fresh ISO import. Final-head complete source CI is still required before merge.
+
+Height/travel parity remains open: sampled rises are 0.967/0.839 m and whole-action
+travel 4.805/4.408 m for native/PC. Statistics, frame timing and asynchronous samples
+are not matched. Original mass/air resistance agree with the force conversion;
+launch gravity order and frame quantization need further work. No impulse tuning,
+absolute input latency, GPU-FPS or full 1:1 claim follows from these observations.
 
 ## Sprint release and tap input: scoped 667–679 findings
 
