@@ -5754,7 +5754,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         return climbingMotion(delta:delta,state:state,intended:motion,advance:false) ?? motion
                     }
                     if character?.hasJumpClearance(feet: state.feet) != false {
-                        motion.jump = 6.07;jumping = true
+                        motion.jump = usesClassicPlayerMovement ? NativeOriginalJumpProfile.initial.verticalVelocity : 6.07;jumping = true
                         motion.applyGravityOnLaunch = usesClassicPlayerMovement
                         obstacleJump = character?.hasForwardJumpObstacle(feet:state.feet,heading:Double(actorHeading)) == true
                     }
@@ -5828,7 +5828,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
             footAirTime = 0;footAirFall = 0;footAirFell = false;footJumped = false;footJumpMinimum = 0
         }
-        let originalLaunchSpeed = jumping && usesClassicPlayerMovement ? animator.originalJumpHorizontalSpeed : nil
+        let originalLaunchSpeed = jumping && usesClassicPlayerMovement ? NativeOriginalJumpProfile.initial.horizontalVelocity(unmodified:animator.originalJumpHorizontalSpeed) : nil
         let frame = animator.update(delta:delta,input:animation);footAnimationFrame = frame
         // The classic landing task emits its contact sound for a moving
         // jump too. The animation owner already emits stationary/collapse
@@ -5876,8 +5876,19 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 }
             }
             if state.propped { footAirVelocity = .zero }
-            let magnitude = sqrt(simd_length_squared(footAirVelocity)+state.rising*state.rising)
-            footAirVelocity *= pow(max(0,1-magnitude/8750),50*delta)
+            motion.airResistanceHorizontalSpeed = nil
+            if usesClassicPlayerMovement && motion.verticalOverride == nil && !motion.held {
+                // Gravity precedes uniform vector drag in the original.
+                // Give both axes the same undamped horizontal speed.
+                let speed=simd_length(footAirVelocity)
+                let acceleration=(character?.world.legacyGravityAcceleration ?? 20)-motion.upwardAcceleration
+                let vertical=(jumping ? motion.jump:state.rising)-acceleration*delta
+                motion.airResistanceHorizontalSpeed=speed
+                footAirVelocity *= NativeCharacterMotor.airResistance(horizontalSpeed:speed,verticalSpeed:vertical,delta:delta)
+            } else {
+                let magnitude=sqrt(simd_length_squared(footAirVelocity)+state.rising*state.rising)
+                footAirVelocity *= pow(max(0,1-magnitude/8750),50*delta)
+            }
             travel = SIMD3(Float(footAirVelocity.x*delta),Float(footAirVelocity.y*delta),0)
         } else if delta > 0 {
             travel += footLocomotion.groundMomentum(delta:delta)

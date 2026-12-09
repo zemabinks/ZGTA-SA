@@ -70,7 +70,7 @@ for label,root in prior+[('current',BASE)]:
  def save():(work/'report.json').write_text(json.dumps(report,indent=2)+'\n')
  save()
  try:
-  command=['xcrun','swiftc',*(['-D','INSTALLED_PLAYER_MODE'] if label!='historical' else []),'-parse-as-library','-whole-module-optimization','-Onone','-num-threads','1','-module-cache-path',str(out/'modules'),'-I',str(BASE/'native-physics/include'),*[str(root/'ios/App'/f'{n}.swift')for n in physics],str(work/'main.swift'),str(library),'-framework','Security','-framework','CoreFoundation','-o',str(work/'verify')]
+  command=['xcrun','swiftc',*(['-D','INSTALLED_PLAYER_MODE'] if label!='historical' else []),*(['-D','ORIGINAL_JUMP_BODY'] if 'NativeOriginalJumpProfile' in renderer else []),'-parse-as-library','-whole-module-optimization','-Onone','-num-threads','1','-module-cache-path',str(out/'modules'),'-I',str(BASE/'native-physics/include'),*[str(root/'ios/App'/f'{n}.swift')for n in physics],str(work/'main.swift'),str(library),'-framework','Security','-framework','CoreFoundation','-o',str(work/'verify')]
   r=subprocess.run(command,capture_output=True,text=True,timeout=600);(work/'compile.log').write_text(r.stdout+r.stderr);report['compileExit']=r.returncode;save();assert r.returncode==0,'Compile failure is not a reproduced gameplay difference'
   command=[str(work/'verify'),str(BASE),str(work/'actual-cases.json'),str(clips)]+(['legacy']if label=='historical'else ['momentum-before']if label=='momentum-before'else [])
   r=subprocess.run(command,capture_output=True,text=True,timeout=120);(work/'runtime.log').write_text(r.stdout+r.stderr);report['runtimeExit']=r.returncode;save();assert r.returncode==(0 if label=='current'else 42)

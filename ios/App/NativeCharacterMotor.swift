@@ -102,8 +102,15 @@ final class NativeCharacterMotor {
         self.world = world
         world.setEnabled(world.walker, false)
     }
-    static func gravity(_ velocity: Double, _ delta: Double,acceleration:Double=20) -> Double {
+    static func airResistance(horizontalSpeed:Double,verticalSpeed:Double,delta:Double) -> Double {
+        pow(max(0,1-hypot(horizontalSpeed,verticalSpeed)/8750),50*delta)
+    }
+    static func gravity(_ velocity: Double, _ delta: Double,acceleration:Double=20,
+                        horizontalSpeed:Double?=nil) -> Double {
         let value = velocity - acceleration * delta
+        if let horizontalSpeed {
+            return value * airResistance(horizontalSpeed:horizontalSpeed,verticalSpeed:value,delta:delta)
+        }
         return value * pow(max(0,1-abs(value)/8750),50*delta)
     }
     func setActive(_ active: Bool) {
@@ -245,10 +252,11 @@ final class NativeCharacterMotor {
     /// supplies 6.07 for the standard jump, or another positive impulse.
     func step(position: inout V,displacement: V,jump: Double,delta dt: Double,
               held: Bool,verticalOverride: Double? = nil,carrying: UInt64? = nil,
-              applyGravityOnLaunch: Bool = false) {
+              applyGravityOnLaunch: Bool = false,airResistanceHorizontalSpeed:Double? = nil) {
         guard dt > 0,dt.isFinite,position.x.isFinite,position.y.isFinite,position.z.isFinite,
               displacement.x.isFinite,displacement.y.isFinite,displacement.z.isFinite,
-              jump.isFinite,gravityAcceleration.isFinite,verticalOverride?.isFinite != false else {
+              jump.isFinite,gravityAcceleration.isFinite,verticalOverride?.isFinite != false,
+              airResistanceHorizontalSpeed.map({$0.isFinite && $0>=0}) != false else {
             clearContactEvents(); return
         }
         groundContactBody = nil
@@ -261,10 +269,10 @@ final class NativeCharacterMotor {
         else if grounded && rising <= 0 && (gravityAcceleration>=0 || jump>0) {
             rising = jump > 0 ? jump : 0
             if jump > 0 && applyGravityOnLaunch {
-                rising = Self.gravity(rising,dt,acceleration:gravityAcceleration)
+                rising = Self.gravity(rising,dt,acceleration:gravityAcceleration,horizontalSpeed:airResistanceHorizontalSpeed)
             }
         }
-        else { rising = held ? 0 : Self.gravity(rising,dt,acceleration:gravityAcceleration) }
+        else { rising = held ? 0 : Self.gravity(rising,dt,acceleration:gravityAcceleration,horizontalSpeed:airResistanceHorizontalSpeed) }
         let standing = !overridden && grounded && rising <= 0
         desired = V(displacement.x,standing ? 0 : rising*dt,displacement.z)
         delta = dt

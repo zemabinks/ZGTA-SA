@@ -95,7 +95,14 @@
      task.footLaunchRemaining = 0
      _ = task.frame(1.0/60)
      guard let launch = task.firstLaunch else { preconditionFailure("Expected a committed jump") }
-     let pcSpeed = sprintWeight > 0 ? 8.5 + 2.5*sprintWeight : 5 + 3.5*runWeight
+     var pcSpeed = sprintWeight > 0 ? 8.5 + 2.5*sprintWeight : 5 + 3.5*runWeight
+     #if ORIGINAL_JUMP_BODY
+     // Independently calculated fat0/muscle0 stock multiplier, not the
+     // production helper. Float32 storage differences fit this carrier's
+     // existing root/contact tolerance; the separate numeric gate is exact.
+     pcSpeed *= 191.0/190
+     precondition(abs(launch.z-(classic ? 6.103383377194405:6.07))<0.000001,"Wrong world-owned jump impulse")
+     #endif
      let hostedSprint = max(0, sprintWeight - 5.0/60)
      let hostedSpeed = hostedSprint > 0 ? 8.5 + 2.5*hostedSprint : 5
      let retainsMomentum = classic && originalRetains

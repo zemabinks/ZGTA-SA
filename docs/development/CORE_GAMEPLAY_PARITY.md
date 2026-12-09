@@ -1,3 +1,48 @@
+## Original body-derived jump: scoped 702–705 verification
+
+Original player takeoff now scales both the horizontal target and vertical
+force with the qualified fat/muscle modifier, then converts the stored force
+through the original mass and velocity boundaries. The verified initial 0/0
+attributes produce 6.103383377 m/s before gravity; hosted-browser impulse remains
+6.07. Validated profiles support other attribute values, but progression and
+account/stat updates are not connected to this initial profile yet.
+
+The actual profile and literal renderer policy pass 52 numeric/boundary checks;
+the preceding renderer compiles and fails the default-force runtime witness.
+Actual renderer/local CLP/controller/Rapier retains 140 jumps, 36 momentum
+witnesses and six landings, including original-mode force/target checks.
+All 95 support/gravity/fall/walk-off contexts pass. The optimized SDK and
+preserving physical build 704 update retain 569 resource/save entries and four
+preference domains. Normal original-resource takeoff through landing/idle works
+on owned open.mp with stable actor/camera headings; 39 full-sequence selected
+frames are reviewed and RTP has zero gaps. All test state restores and services
+close. No new ISO import is needed. Exact x87 precision, stat progression and
+matched original trajectories remain open. Whole final-head CI is required.
+
+## Original airborne drag: scoped 699–701 verification
+
+Original ordinary foot air now applies the same full-vector drag factor to
+horizontal and vertical velocity after gravity. The renderer forwards undamped
+horizontal speed to the motor; takeoff includes its actual impulse in that
+factor. Both input boundaries reject invalid speeds. Explicit vertical and held
+owners retain their force timing, and hosted-browser policy remains separate.
+Read-only original routines confirm gravity followed by one vector resistance.
+
+The actual renderer block and motor pass 246 vector/force/override checks;
+preceding owners compile and fail the horizontal/vertical runtime witnesses.
+Actual renderer/local CLP/controller/Rapier retains 140 jumps, 36 momentum
+witnesses and six landings. Force and presentation regressions pass; the browser
+default still matches 2,100 archived frames across 89,734 comparisons.
+
+The optimized SDK and preserving physical build 700 update retain 569 recorded
+resource/save entries and four preference domains. Normal original-resource
+takeoff, flight, landing and idle complete on owned open.mp with stable actor
+and camera headings. All 39 selected full-sequence frames are reviewed; RTP has
+zero gaps. Exact test state restores and owned services close. No new ISO import
+or desktop game is needed. This is scoped integration, not original trajectory
+parity: the retained PC time steps vary, and body-stat modifiers and complete
+frame quantization remain open. Whole final-head CI is required before merge.
+
 ## Original sprint energy: scoped 694–698 verification
 
 Original-player worlds now use the original full effort cost, stat-derived

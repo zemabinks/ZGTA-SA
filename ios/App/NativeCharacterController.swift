@@ -19,6 +19,9 @@ final class NativeCharacterController {
         /// Original foot takeoff receives this step's gravity before motion.
         /// Other jump/override owners retain their own force timing.
         var applyGravityOnLaunch = false
+        /// Original foot drag uses the full post-gravity velocity. This is
+        /// the horizontal speed before drag, not already-damped displacement.
+        var airResistanceHorizontalSpeed: Double? = nil
         var held = false
         var verticalOverride: Double? = nil
         var heldFeet: SIMD3<Float>? = nil
@@ -221,6 +224,7 @@ final class NativeCharacterController {
             guard Self.finite(input.displacement), input.jump.isFinite,
                   input.upwardAcceleration.isFinite,
                   input.verticalOverride?.isFinite != false,
+                  input.airResistanceHorizontalSpeed.map({$0.isFinite && $0>=0}) != false,
                   input.heldFeet.map(Self.finite) != false else {
                 pendingJump = 0; stepVelocity = .zero; movementAvailable = false
                 motor.clearContactEvents(); world.step(); presentation.reset(head: head); continue
@@ -252,7 +256,8 @@ final class NativeCharacterController {
                 let point = SwiftRapierWorld.gtaToRapier(input.displacement)
                 motor.step(position: &head, displacement: SIMD3<Double>(point)+(transferred ? .zero:supported.displacement), jump: input.jump, delta: Self.fixed,
                            held: input.held, verticalOverride: input.verticalOverride, carrying: carrying ?? supported.body,
-                           applyGravityOnLaunch: input.applyGravityOnLaunch)
+                           applyGravityOnLaunch: input.applyGravityOnLaunch,
+                           airResistanceHorizontalSpeed: input.airResistanceHorizontalSpeed)
                 captureCollisionSurfaces()
             }
             pendingJump = 0
