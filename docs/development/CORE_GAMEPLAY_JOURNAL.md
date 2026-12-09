@@ -13,6 +13,15 @@ and air resistance is approximately 0.005714; observed height/travel differ
 with unmatched stat/frame timing. No physics tuning or full parity claim is
 made. Original resources, binaries and recordings remain private.
 
+A second bounded binary inspection reveals that the original launch compares
+squared velocity with squared target speed. The public reconstruction omits
+that second square; the native translation consequently drops animation-driven
+takeoff momentum and can replace its direction. Correcting the units preserves
+both axes without a speed increase. Actual renderer, local CLP and Rapier gates
+retain 140 jump cases and six landings, and pass 36 takeoff witnesses across
+offline, classic and hosted modes. Preceding renderer code compiles and fails
+eight targeted momentum cases. Combined SDK688/device acceptance is pending.
+
 ## 8 December 2026 — Original sprint handoff acceptance and short-tap correction
 
 The corrected build 668 completes normal sprint, continued-forward run and

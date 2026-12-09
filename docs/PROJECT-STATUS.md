@@ -1,7 +1,8 @@
 Build 680 completes scoped physical short-tap integration with original PC SA-MP
 0.3.7 R5 on owned open.mp. PR84 is merged after both complete CI jobs pass on
 its exact head. Source work now prevents the short original jump-launch clip
-from fading before takeoff. Focused runtime regressions pass; the new device
+from fading before takeoff and corrects a squared-speed comparison that lost
+its existing horizontal momentum. Actual renderer/CLP/Rapier witnesses pass; the new device
 build and rendered comparison are pending. Jump trajectory, stat and timing
 parity remain open. See the [matrix](development/CORE_GAMEPLAY_PARITY.md).
 

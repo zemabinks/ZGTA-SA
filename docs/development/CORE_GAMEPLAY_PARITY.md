@@ -12,6 +12,14 @@ and visual acceptance are pending. Measured original mass and air resistance
 match the existing force conversion; jump height/travel, statistics and frame
 timing remain unresolved and no impulse calibration or 1:1 claim is made.
 
+The qualified original binary also squares both speeds in its momentum test;
+the public reconstructed source uses an unsquared threshold here. Correcting
+the native unit mismatch preserves both axes of an existing takeoff near
+5.875 m/s. Actual renderer/local CLP/Rapier execution passes 140 existing jump
+cases, 36 momentum witnesses and six landings. The preceding renderer compiles
+and reproduces eight momentum failures. Combined build688 device acceptance
+and final-head complete CI remain pending; no impulse constant is changed.
+
 ## Sprint release and tap input: scoped 667–679 findings
 
 Build 668 physically verifies the gradual sprint-to-run handoff alongside the

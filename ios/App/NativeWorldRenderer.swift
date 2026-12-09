@@ -5838,9 +5838,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 let horizontal = SIMD2(velocity.x, -velocity.z)
                 if obstacleJump {
                     footAirVelocity = .zero
-                } else if let speed = originalLaunchSpeed, inherited == nil, simd_length_squared(horizontal) >= 50 * speed {
-                    // The PC task compares squared current speed to its unsquared
-                    // threshold in 50 Hz units. Retain both axes on a fast takeoff.
+                } else if let speed = originalLaunchSpeed, inherited == nil, simd_length_squared(horizontal) >= speed * speed {
+                    // The original task squares both speeds. Keep existing
+                    // takeoff momentum above the target, including both axes.
                     footAirVelocity = horizontal
                 } else {
                     let speed = originalLaunchSpeed ?? (frame.sprintShare > 0 ? 8.5+2.5*frame.sprintShare : 5+3.5*min(1,max(0,locomotion.ratio-1)))
