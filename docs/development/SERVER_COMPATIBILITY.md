@@ -208,8 +208,9 @@ Installed mode verifies the legacy catalogues through the app's local resource
 store. When an original ISO installation supplies the active world, the legacy
 session loads the installed map and characters. Development mode uses the
 configured Mac resource server. Both modes send gameplay to the selected UDP
-server. See [HOSTING.md](../../HOSTING.md) for required
-skin and weapon sidecars and [NATIVE_BUILD.md](../../NATIVE_BUILD.md) for Go/Rust/SDK
+server. Installed original-resource sessions do not require a Mac asset server.
+See [HOSTING.md](../../HOSTING.md) for the optional development-resource
+skin/weapon sidecar setup and [NATIVE_BUILD.md](../../NATIVE_BUILD.md) for Go/Rust/SDK
 requirements.
 
 When a server requests a stock object outside the installed world packs, the

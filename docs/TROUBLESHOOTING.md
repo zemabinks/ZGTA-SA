@@ -8,16 +8,21 @@ Use this page when setup or gameplay doesn't behave as expected. ZGTA:SA is an *
 | --- | --- |
 | **Where is the iPhone IPA?** | There is **no published public IPA** yet. The repository contains source code. See [Start here](START-HERE.md). |
 | **I selected my ISO but the game won't start** | Use **Game → Game Files → Import Original ISO** with a compatible classic PC 1.0 US installer image and let conversion finish. Diagnostic raw extraction is separate. Check the actual installation error and available storage; see [Game files](GAME-FILES.md). |
-| **The iPhone can't connect to my Mac** | Use the Mac's **LAN IP**, not `127.0.0.1`; keep the server running; connect both devices to the same network and check the firewall. |
+| **The iPhone can't connect to my Mac** | This applies when the Mac hosts your gameplay server or optional development resources. Use its **LAN IP**, not `127.0.0.1`; keep that server running and check the network/firewall. Installed ISO resources themselves do not require a Mac asset server. |
 | **The browser page doesn't load** | Keep `python3 host.py serve` running and visit `http://127.0.0.1:8766/` on the host computer. |
 | **Setup reports missing files** | Run `python3 host.py doctor`; upstream public archive files might be unavailable. Source checkout alone has no game assets. |
-| **Installed mode says resources are missing** | Return to **GAME → GAME FILES**, use **VERIFY INSTALLED FILES** and repair/import a compatible prepared package. It won't quietly load missing resources over the network. |
+| **Installed mode says resources are missing** | Return to **Game → Game Files**, use **Verify Installed Files**, and follow the relevant local ISO upgrade/repair or compatible package-import action. See [Game files](GAME-FILES.md). It won't quietly load missing resources from a Mac server. |
 | **I rebuilt in Xcode and can't find resources** | Check that you updated the same app identity and selected the intended installed-resource world in **Game → Game Files**. Only use **Use Development Resources** for the Mac-resource route. Deleting the app or resetting Simulator can remove its local data. |
 | **I can join open.mp but some models/menus are wrong** | External-server compatibility is partial; a custom server may require unsupported extensions. See [Multiplayer](MULTIPLAYER.md). |
 | **A ghost car appears, or the passenger doesn't follow** | This is a known class of multiplayer synchronization problem. Record which client drove, who entered which seat, the server version and what each screen showed. |
 | **I updated and lost a local profile** | Check whether the same server, app installation and account identity are in use. Do not delete the old installation before backing up important app/server data. |
 
 ## Check the Mac development server
+
+These commands apply to browser hosting and the optional development-resource
+workflow. A native player using an installed original ISO world does not need
+to run a Mac asset server. Online play still requires the selected gameplay
+server to be reachable.
 
 From the ZGTA-SA project folder in Terminal, run:
 

@@ -38,7 +38,11 @@ If a join code is required, find the server's `local-only/selfhost/join-code.txt
 4. Enter the join code if required.
 5. Choose **PLAY ON THIS SERVER**.
 
-The native app also needs compatible prepared game resources; see [Game files](GAME-FILES.md). Both clients must join **the same independent server**.
+The native app needs compatible game resources: a locally installed original
+ISO world, or the optional prepared development-resource route. Installed ISO
+resources do not require a separate Mac asset server; see [Game files](GAME-FILES.md).
+Both clients must join **the same independent gameplay server**. If that server
+runs on your Mac, the Mac must remain available as the gameplay host.
 
 **Important:** connecting successfully does not guarantee every animation, passenger seat, vehicle appearance or customization is correct yet. These are ongoing compatibility and real-device test targets.
 
