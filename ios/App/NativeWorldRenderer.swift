@@ -5754,7 +5754,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         return climbingMotion(delta:delta,state:state,intended:motion,advance:false) ?? motion
                     }
                     if character?.hasJumpClearance(feet: state.feet) != false {
-                        motion.jump = 6.07;jumping = true
+                        motion.jump = usesClassicPlayerMovement ? NativeOriginalJumpProfile.initial.verticalVelocity : 6.07;jumping = true
                         motion.applyGravityOnLaunch = usesClassicPlayerMovement
                         obstacleJump = character?.hasForwardJumpObstacle(feet:state.feet,heading:Double(actorHeading)) == true
                     }
@@ -5828,7 +5828,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
             footAirTime = 0;footAirFall = 0;footAirFell = false;footJumped = false;footJumpMinimum = 0
         }
-        let originalLaunchSpeed = jumping && usesClassicPlayerMovement ? animator.originalJumpHorizontalSpeed : nil
+        let originalLaunchSpeed = jumping && usesClassicPlayerMovement ? NativeOriginalJumpProfile.initial.horizontalVelocity(unmodified:animator.originalJumpHorizontalSpeed) : nil
         let frame = animator.update(delta:delta,input:animation);footAnimationFrame = frame
         // The classic landing task emits its contact sound for a moving
         // jump too. The animation owner already emits stationary/collapse

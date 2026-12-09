@@ -1,6 +1,39 @@
 import Foundation
 import simd
 
+/// Stock player jump attributes, separate from account/stat progression.
+/// The original task scales horizontal target and vertical force together.
+struct NativeOriginalJumpProfile {
+    let fat:Float
+    let muscle:Float
+    static let initial=NativeOriginalJumpProfile()
+    private init() {fat=0;muscle=0}
+    init?(fat:Float,muscle:Float) {
+        guard fat.isFinite,muscle.isFinite,(0...1000).contains(fat),(0...1000).contains(muscle)else{return nil}
+        self.fat=fat;self.muscle=muscle
+    }
+    var modifier:Double {
+        // The fat fraction crosses a Float32 argument boundary before max;
+        // the task stores each scaled speed/force later. Use Double between
+        // those Float32 boundaries; exact x87 extended precision remains a
+        // separate reference concern beyond the qualified numeric witnesses.
+        let fatFraction=Double(Float((Double(fat)-200)/800))
+        let muscleTerm=(Double(muscle)-50)*Double(Float(-0.1))/950
+        return max(Double(Float(0.8)),1+max(0,fatFraction)*Double(Float(-0.2))+muscleTerm)
+    }
+    var verticalVelocity:Double {
+        let force=Float(8.5*modifier)
+        // The original stores force/mass in its Float32 velocity vector;
+        // convert its world-units-per-50Hz-tick to native metres/second.
+        return Double(force/Float(70))*50
+    }
+    func horizontalVelocity(unmodified:Double)->Double {
+        let legacy=Float(unmodified/50)
+        guard legacy.isFinite,legacy>=0 else{return 0}
+        return Double(Float(Double(legacy)*modifier))*50
+    }
+}
+
 /// The public 9737 on-foot controller's input acceleration and facing rules.
 /// Headings at this boundary use the native protocol: zero +Y, positive +X.
 /// Browser headings have the opposite sign; root travel is GTA side/forward.
