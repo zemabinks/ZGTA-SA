@@ -25,13 +25,14 @@ struct LightingSection {
 }
 final class Carrier {
  var groundVehicle:Ground?=Ground(),remoteSuspensionRayBudget=64,isInterior=false
- var vehicleLightingRayBudget=16,installedSectionCollision:LightingSection?
+ var vehicleLightingRayBudget=16,pedestrianLightingRayBudget=8,installedSectionCollision:LightingSection?
  var character:Person?,collisionRequests=NativeCollisionRequests(),activeDetails=Set<String>(),desiredPhysicsCells=Set<String>(),loads=[String]()
  func loadCollision(name:String){loads.append(name)}
  func retireUnretainedCollisionLoads(){}
  // ACTUAL_CONTACT_METHOD
  func query(_ ray:NativeRemoteSuspension.Ray)->NativeRemoteSuspension.Contact{remoteSuspensionContact(ray)}
  func lightQuery(_ ray:NativeRemoteSuspension.Ray)->NativeRemoteSuspension.Contact{remoteSuspensionContact(ray,lighting:true)}
+ func pedestrianQuery(_ ray:NativeRemoteSuspension.Ray)->NativeRemoteSuspension.Contact{remoteSuspensionContact(ray,pedestrianLighting:true)}
 }
 enum Transform {
  // ACTUAL_TRANSFORM_METHOD
@@ -127,6 +128,15 @@ metadata.owned.insert(mapCollider);world.step();carrier.vehicleLightingRayBudget
 let mapFrame=NativeRemoteSuspension.sample(config,model:matrix,query:carrier.lightQuery)!
 check(mapFrame.lightingSamples==Array(repeating:0xA5,count:4),"Installed kinematic COL support was rejected")
 check(mapFrame.offsets != lightFrame.offsets,"Kinematic COL was skipped for a lower fixed surface")
+let pedRay=NativeRemoteSuspension.Ray(origin:SIMD3(0,0,1),direction:SIMD3(0,0,-1),distance:2)
+let carBudget=carrier.vehicleLightingRayBudget,visualBudget=carrier.remoteSuspensionRayBudget
+if case .hit(_,let normal,let byte)=carrier.pedestrianQuery(pedRay) {
+ check(byte==0xA5 && normal.z>0.99,"Actual pedestrian ray lost the owned COL lighting/normal")
+} else {fatalError("Actual pedestrian ray did not reach owned map support")}
+check(carrier.vehicleLightingRayBudget==carBudget && carrier.remoteSuspensionRayBudget==visualBudget,
+      "Pedestrian contact consumed a vehicle projection budget")
+carrier.pedestrianLightingRayBudget=0
+if case .unavailable=carrier.pedestrianQuery(pedRay){checks+=1}else{fatalError("Pedestrian query budget bypassed")}
 let foreign=world.addBody(kind:.kinematicPosition,position:SIMD3(0,0.35,0))!
 _=world.addBox(halfExtents:SIMD3(3,0.02,3),body:foreign);world.step();carrier.vehicleLightingRayBudget=16
 let foreignFrame=NativeRemoteSuspension.sample(config,model:matrix,query:carrier.lightQuery)!
