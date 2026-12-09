@@ -1,3 +1,32 @@
+## Jump takeoff: scoped 683–690 correction and acceptance
+
+The original short launch now completes before its 8/s airborne handoff.
+The original binary squares both speeds in its momentum comparison; correcting
+the native unit mismatch preserves both axes instead of replacing existing
+takeoff movement. Cancellation, replacement, missing clips and the separate
+browser policy retain their ownership.
+
+The production-animation gate passes 1,511 checks. Actual renderer/local CLP/
+Rapier execution passes 140 existing jump cases, 36 momentum witnesses and six
+landings; preceding sources compile and reproduce their respective failures.
+Landing, transition and collision gates pass. The support/gravity carrier now
+includes its current path-query dependencies and support-frame member; its
+95 actual-owner cases pass after that stale fixture is corrected.
+
+The optimized SDK and preserving physical build 688 update pass. Native 0.3.DL
+and actual original PC 0.3.7R 5 join owned open.mp and complete normal standing
+jumps. Reviewed native footage shows takeoff through landing/idle with no
+heading flip; the named native peer renders on the PC. All 41 selected PC frames,
+31 native sequence frames and 15 focused takeoff frames are reviewed; native RTP
+has zero sequence gaps. All test state restores and owned services close without
+a fresh ISO import. Final-head complete source CI is still required before merge.
+
+Height/travel parity remains open: sampled rises are 0.967/0.839 m and whole-action
+travel 4.805/4.408 m for native/PC. Statistics, frame timing and asynchronous samples
+are not matched. Original mass/air resistance agree with the force conversion;
+launch gravity order and frame quantization need further work. No impulse tuning,
+absolute input latency, GPU-FPS or full 1:1 claim follows from these observations.
+
 ## Sprint release and tap input: scoped 667–679 findings
 
 Build 668 physically verifies the gradual sprint-to-run handoff alongside the
@@ -5,8 +34,8 @@ original PC client on owned open.mp. The original process retains -1/+1 blend
 rates; both players render, all test state restores and source CI passes.
 Original short taps also decay without the browser's two-tick reservation.
 The independently written source correction passes 1,177 actual-owner gait/input
-checks, and the previous controller fails the new runtime witness. Hardware
-acceptance of this newer input change is pending. Stamina/stat curves, matched
+checks, and the previous controller fails the new runtime witness. Scoped physical build680
+short-tap integration subsequently passes; PR84 is merged after complete CI. Stamina/stat curves, matched
 input timing and full pose parity remain open. See the
 [journal](CORE_GAMEPLAY_JOURNAL.md).
 

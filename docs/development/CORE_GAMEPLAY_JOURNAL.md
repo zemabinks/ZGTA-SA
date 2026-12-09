@@ -1,3 +1,36 @@
+## 9 December 2026 — Original jump takeoff and momentum acceptance
+
+The original takeoff completes its short clip and carries animation-built
+momentum into flight. The native action faded 150 ms early, and a public-source
+reconstruction error led to a comparison between squared velocity and unsquared
+target speed. Bounded original-binary analysis qualifies the actual squared
+comparison. The independent correction completes the clip, retains both axes
+of existing momentum and hands off at 8/s without changing the impulse constant.
+
+The actual animation gate passes 1,511 checks. Renderer/local CLP/Rapier gates
+pass 140 jump cases,36 momentum witnesses and six landings. Preceding sources
+compile and reproduce the fade failure and eight momentum failures. Landing,
+transition and collision gates pass. An additional support/gravity carrier had
+stale dependencies and a missing current support-frame member; correcting that
+fixture restores 95 support/gravity/fall/walk-off cases with zero differences.
+
+Build 688 passes the optimized SDK and same-identity physical update, preserving
+569 resource/save entries and four preference domains. Normal native 0.3.DL and
+original-PC 0.3.7R 5 standing jumps complete on owned open.mp. The native sequence
+reports and renders takeoff, air, landing and idle without heading reversal.
+The named native peer renders on the PC;41 selected PC frames,31 native sequence
+frames and 15 focused takeoff frames are reviewed. Native RTP has zero sequence
+gaps. All isolated phone/reference/server state restores and owned services close.
+Two earlier private setup attempts stop before phone mutation and are retained
+as failed attempts, not accepted gameplay evidence. Original resources stay local
+and no fresh ISO import is performed.
+
+Jump height/travel remain inaccurate in this trial: sampled rises 0.967/0.839 m
+and complete-action travel 4.805/4.408 m for native/PC. Statistics and frame timing
+are not matched. Launch gravity ordering and frame quantization need further
+investigation; no 1:1, GPU-FPS or absolute input-latency claim is made. Complete
+CI on the final source head is required before merge.
+
 ## 8 December 2026 — Original sprint handoff acceptance and short-tap correction
 
 The corrected build 668 completes normal sprint, continued-forward run and

@@ -178,6 +178,7 @@ final class NativeFootAnimation {
         var gaitRestart: GaitRestart?
         var originalSprintStop = false
         var originalWalkStart = false
+        var originalJumpLaunch = false
     }
     private struct Script {
         var clip: String
@@ -550,7 +551,9 @@ final class NativeFootAnimation {
             launchPhase = Float(phase) + 0.367
             if launchPhase > 1 { launchPhase -= 1 }
         }
-        return min(0.5, start(launchPhase >= 0.5 ? "launchR" : "launch"))
+        let length = start(launchPhase >= 0.5 ? "launchR" : "launch")
+        if length > 0 { action?.originalJumpLaunch = style.originalPlayerTiming }
+        return min(0.5, length)
     }
     func cancelQueuedLaunch() {
         if action?.kind=="launch" || action?.kind=="launchR" {action=nil}
@@ -881,6 +884,13 @@ final class NativeFootAnimation {
                 // resetting the continuing gait clock.
                 if previous >= length || input.originalMovementRequested == true { current.ending = true }
                 current.weight = fade(current.weight, !current.ending, 0, 8)
+            } else if current.originalJumpLaunch {
+                // Original takeoff completes before its task hands over to
+                // the airborne association. A short launch must not inherit
+                // the browser action's 150 ms early fade and disappear while
+                // the character is still waiting for the launch marker.
+                if previous >= length { current.ending = true }
+                current.weight = fade(current.weight, !current.ending, 8, 8)
             } else if current.gaitRestart == .atClipEnd {
                 // Original land associations finish before auto-removal.
                 // JUMP_LAND's task callback overrides the normal fade rate.

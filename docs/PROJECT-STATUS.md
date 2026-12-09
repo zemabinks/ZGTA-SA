@@ -1,9 +1,18 @@
+Build 688 completes normal takeoff, flight, landing and idle on iPhone 12Pro
+alongside original PC SA-MP 0.3.7R 5 on owned open.mp. The complete launch clip,
+retained momentum, stable heading and rendered native peer pass scoped review.
+All 569 recorded resource/save entries and four preference domains survive the
+in-place update, and exact test state restores. Focused gates pass, including
+95 support/gravity/fall/walk-off cases. Source CI on the final head is required
+before merge. Native jump height/travel still exceed this original-PC trial;
+stat and frame timing are not matched. See the [matrix](development/CORE_GAMEPLAY_PARITY.md).
+
 Build 668 passes the focused iPhone/native 0.3.DL versus original PC 0.3.7 R5
 sprint-to-run comparison on owned open.mp. The gradual handoff, rendered native
 peer and restored test state are verified. PR82 and PR83 are merged after both
 complete CI jobs pass on their exact final heads. Short-tap input now has focused
-regressions and a historical failure witness; device acceptance of that newer
-correction is pending. See the [journal](development/CORE_GAMEPLAY_JOURNAL.md).
+regressions, a historical failure witness and subsequent scoped build680 device
+acceptance. See the [journal](development/CORE_GAMEPLAY_JOURNAL.md).
 
 Build 663 restores original WALK_START, proportional 4/s walk/run coasting,
 ordinary 3.5/s input preparation, and the separate 4/s run association before

@@ -4,7 +4,9 @@
   let root=URL(fileURLWithPath:CommandLine.arguments[1])
   let output=URL(fileURLWithPath:CommandLine.arguments[2])
   let legacy=CommandLine.arguments.dropFirst(3).contains("legacy")
+  let momentumBefore=CommandLine.arguments.dropFirst(3).contains("momentum-before")
   var rows=[[String:Any]](),differences=0
+  var momentumDifferences=0
   var takeoffs = [[String:Any]](), landings = [[String:Any]]()
   #if INSTALLED_PLAYER_MODE
   if !legacy {
@@ -61,15 +63,22 @@
      }
      precondition(contact, "Jump never reached ground contact")
     }
-    for (incomingGTA, support, runWeight, sprintWeight) in [
-     (SIMD2(2.0, 0), false, 0.0, 0.0),
-     (SIMD2(15.7, 0), false, 0.0, 0.0),
-     (SIMD2(15.9, 0), false, 0.0, 0.0),
-     (SIMD2(-19.0, -9), false, 0.0, 0.0),
-     (SIMD2(22.0, 0), true, 0.0, 0.0),
-     (SIMD2(0.0, 0), false, 0.75, 0.0),
-     (SIMD2(0.0, 0), false, 1.0, 0.4),
-     (SIMD2(0.0, 0), false, 1.0, 1.0)
+    // Authored witnesses straddle the original 5 m/s target, including
+    // the observed approximately5.875 m/s takeoff and a two-axis vector.
+    // Explicit outcomes avoid copying the production comparison into the gate.
+    for (incomingGTA, support, runWeight, sprintWeight, originalRetains) in [
+     (SIMD2(2.0, 0), false, 0.0, 0.0, false),
+     (SIMD2(4.9, 0), false, 0.0, 0.0, false),
+     (SIMD2(5.1, 0), false, 0.0, 0.0, true),
+     (SIMD2(5.875, 0), false, 0.0, 0.0, true),
+     (SIMD2(-3.6, -3.6), false, 0.0, 0.0, true),
+     (SIMD2(15.7, 0), false, 0.0, 0.0, true),
+     (SIMD2(15.9, 0), false, 0.0, 0.0, true),
+     (SIMD2(-19.0, -9), false, 0.0, 0.0, true),
+     (SIMD2(22.0, 0), true, 0.0, 0.0, false),
+     (SIMD2(0.0, 0), false, 0.75, 0.0, false),
+     (SIMD2(0.0, 0), false, 1.0, 0.4, false),
+     (SIMD2(0.0, 0), false, 1.0, 1.0, false)
     ] {
      let task = try ClimbRuntimeHarness(root:root, top:0.1, depth:2)
      task.installedPlayerMode = mode
@@ -89,13 +98,16 @@
      let pcSpeed = sprintWeight > 0 ? 8.5 + 2.5*sprintWeight : 5 + 3.5*runWeight
      let hostedSprint = max(0, sprintWeight - 5.0/60)
      let hostedSpeed = hostedSprint > 0 ? 8.5 + 2.5*hostedSprint : 5
-     let retainsMomentum = classic && !support && simd_length_squared(incoming) >= 50*pcSpeed
+     let retainsMomentum = classic && originalRetains
      let expected = retainsMomentum ? incoming : SIMD2(support ? 3 : 0, classic ? pcSpeed : hostedSpeed)
-     precondition(simd_distance(SIMD2(launch.x,launch.y),expected)<0.11,
-                  "Wrong launch velocity for incoming \(incomingGTA), mode=\(mode), support=\(support), sprint=\(sprintWeight): \(launch) expected \(expected)")
+     let mismatch = simd_distance(SIMD2(launch.x,launch.y),expected)>=0.11
+     if mismatch {
+      momentumDifferences += 1
+      precondition(momentumBefore,"Wrong original launch momentum for incoming \(incomingGTA), mode=\(mode): \(launch) expected \(expected)")
+     }
      takeoffs.append(["mode":String(describing:mode),"carrier":support,"incoming":[incoming.x,incoming.y],
                       "run":runWeight,"sprint":sprintWeight,"expected":[expected.x,expected.y],
-                      "actual":[launch.x,launch.y]])
+                      "actual":[launch.x,launch.y],"differs":mismatch])
     }
    }
   }
@@ -195,10 +207,11 @@
     }
    }
   }
-  let report:[String:Any]=["status":differences>0 ? "ACTUAL_NATIVE_FORWARD_JUMP_DIFFERENCES":"PASS","cases":rows,"momentum":takeoffs,"landings":landings,"differences":differences,"scope":"Actual byte-preserved Renderer, local original CLP, native controller/motor and Rapier. Authored beam removal after actual launch admission isolates later physical gravity. Pinned community reconstruction establishes this contract; no original-PC timing, complete collision policy, normal App, hardware or full1:1 acceptance."]
+  let report:[String:Any]=["status":differences+momentumDifferences>0 ? "ACTUAL_NATIVE_FORWARD_JUMP_DIFFERENCES":"PASS","cases":rows,"momentum":takeoffs,"landings":landings,"differences":differences,"momentumDifferences":momentumDifferences,"scope":"Actual byte-preserved Renderer, local original CLP, native controller/motor and Rapier. Authored beam removal after actual launch admission isolates later physical gravity. Original-binary analysis qualifies the squared momentum comparison; no original-PC timing, complete collision policy, normal App, hardware or full1:1 acceptance."]
   try JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]).write(to:output)
   print("Actual forward jump:",rows.count,"cases;",differences,"differences")
   precondition(differences==(legacy ? 40:0),"Unexpected actual-owner result")
-  exit(differences>0 ? 42:0)
+  precondition(momentumDifferences==(momentumBefore ? 8:0),"Unexpected original-momentum witness result")
+  exit(differences+momentumDifferences>0 ? 42:0)
  }
 }

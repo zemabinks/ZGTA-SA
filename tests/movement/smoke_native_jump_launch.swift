@@ -12,6 +12,75 @@ func selected(_ e:NativeFootAnimation,_ input:NativeFootAnimation.Input)throws->
     guard let blend=f.blends.first(where:{names.contains($0.clip) && $0.weight>0})else{throw LandingFailure.failed("missing launch pose")}
     return blend.clip
 }
+
+func originalTakeoff() throws {
+    let library = try fixture(launchTravel:0.4)
+    let names = Set(["ped/jump_launch", "ped/jump_launch_r"])
+    let style = NativeFootAnimationStyle().usingOriginalPlayerTiming(true)
+    for schedule in [[1.0/15],[1.0/30],[1.0/60],[1.0/120],[1.0/144],[0.011,0.029,0.017,0.023]] {
+        for airborne in [false,true] {
+            let e = seeded(library,0,style)
+            var input = NativeFootAnimation.Input()
+            let length = e.launch()
+            var elapsed = 0.0, index = 0, travel = 0.0
+            while elapsed < length {
+                let dt = min(schedule[index % schedule.count], length-elapsed)
+                let f = e.update(delta:dt,input:input)
+                elapsed += dt; index += 1
+                guard let b = f.blends.first(where:{ names.contains($0.clip) && $0.weight>0 }) else {
+                    throw LandingFailure.failed("original takeoff faded before launch completion")
+                }
+                try near(b.weight,min(1,8*elapsed),"original takeoff faded before launch completion")
+                try near(b.time,elapsed,"original takeoff clock")
+                try near(f.travel.y,Double(Float(dt/length*0.4))*b.weight,"original takeoff root lost its association",1e-6)
+                travel += f.travel.y
+                let frozen = e.update(delta:0,input:input)
+                try near(frozen.travel.y,0,"zero-time launch replayed root")
+                try check(e.gateHasMovementAction,"zero-time launch retired the task")
+            }
+            try check(travel>0.27 && travel<0.4,"original takeoff lost most of its root travel")
+            if airborne { input.air = "jump" }
+            var fade = 1.0, retired = false
+            for _ in 0..<30 {
+                let f = e.update(delta:0.01,input:input)
+                fade = max(0,fade-0.08)
+                let b = f.blends.first(where:{names.contains($0.clip)})
+                try near(b?.weight ?? 0,fade,"original takeoff handoff did not fade at8/s")
+                try near(f.travel.y,0,"completed takeoff replayed its root")
+                if !e.gateHasMovementAction { retired = true; break }
+            }
+            try check(retired,"completed or blocked original launch never retired")
+            cases += 1
+        }
+    }
+    for interruption in ["cancel","reset","replace"] {
+        let e = seeded(library,0,style)
+        _ = e.launch(); _ = e.update(delta:0.08,input:.init())
+        if interruption == "cancel" { e.cancelQueuedLaunch() }
+        else if interruption == "reset" { e.resetMovementTask() }
+        else { try check(e.roll(1),"launch replacement failed") }
+        let f = e.update(delta:0.01,input:.init())
+        try check(!f.blends.contains{names.contains($0.clip)},"interrupted launch retained its association")
+    }
+    // The independently selected original task must not change the browser
+    // profile's existing early-fade behavior.
+    let browser = seeded(library,0)
+    _ = browser.launch()
+    for _ in 0..<20 { _ = browser.update(delta:0.01,input:.init()) }
+    try check(!browser.gateHasMovementAction,"browser launch lifetime changed")
+    let missing = try fixture(omitLaunch:true)
+    let candidate = seeded(missing,0,style), control = seeded(missing,0,style)
+    try check(candidate.roll(1) && control.roll(1),"missing-launch replacement setup")
+    try near(candidate.launch(),0,"missing launch manufactured a delay")
+    for _ in 0..<70 {
+        let a = candidate.update(delta:0.01,input:.init())
+        let b = control.update(delta:0.01,input:.init())
+        try near(a.travel.y,b.travel.y,"missing launch relabeled the previous action")
+        try near(a.blends.first{$0.clip=="ped/crouch_roll_r"}?.weight ?? 0,
+                 b.blends.first{$0.clip=="ped/crouch_roll_r"}?.weight ?? 0,
+                 "missing launch changed another action's fade")
+    }
+}
 do{
     let l=try fixture()
     // With no active gait association, a randomized initialization phase does
@@ -94,5 +163,6 @@ do{
         }
     }
     try check(completed,"interrupted landing launch never completed")
+    try originalTakeoff()
     print("PASS jump launch: \(checks) checks, \(cases) authored cases; no rendered/retail claim")
 }catch{print("FAIL jump launch after \(checks): \(error)");exit(2)}

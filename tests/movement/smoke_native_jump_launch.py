@@ -12,7 +12,9 @@ import argparse,hashlib,json,os,subprocess,tempfile,time
 
 ROOT=Path(__file__).resolve().parents[2]
 p=argparse.ArgumentParser(description=__doc__)
-p.add_argument('--negative-root',type=Path)
+negative=p.add_mutually_exclusive_group()
+negative.add_argument('--negative-root',type=Path)
+negative.add_argument('--negative-foot-source',type=Path)
 args=p.parse_args()
 os.setpriority(os.PRIO_PROCESS,0,15)
 out=ROOT/'local-only/research/jump-launch-126';out.mkdir(parents=True,exist_ok=True)
@@ -21,6 +23,7 @@ paths=[ROOT/'ios/App'/(name+'.swift') for name in names]+[Path(__file__).resolve
 helpers=ROOT/'tests/movement/smoke_native_landing_gait.swift'
 paths.append(helpers)
 if args.negative_root:paths.append(args.negative_root.resolve()/'ios/App/NativeFootAnimation.swift')
+if args.negative_foot_source:paths.append(args.negative_foot_source.resolve())
 before={str(v):hashlib.sha256(v.read_bytes()).hexdigest() for v in paths}
 actor=paths[0].read_text()
 common=actor[:actor.index('struct NativeSkinVertex')].replace('import Metal','')
@@ -31,7 +34,8 @@ harness=helpers.read_text().split('let kinds=')[0]+'\n'+(ROOT/'tests/movement/sm
 rows=[]
 with tempfile.TemporaryDirectory(prefix='gate-',dir=out) as directory:
     work=Path(directory)
-    for label,source in ([('historical',args.negative_root.resolve()/'ios/App/NativeFootAnimation.swift')] if args.negative_root else [])+[('current',paths[4])]:
+    historical = args.negative_foot_source or (args.negative_root.resolve()/'ios/App/NativeFootAnimation.swift' if args.negative_root else None)
+    for label,source in ([('historical',historical)] if historical else [])+[('current',paths[4])]:
         original=source.read_text()
         marker='final class NativeFootAnimation {'
         assert original.count(marker)==1
@@ -51,7 +55,9 @@ with tempfile.TemporaryDirectory(prefix='gate-',dir=out) as directory:
         row=dict(label=label,exitCode=result.returncode,seconds=time.monotonic()-start,generatedSourceSHA256=hashlib.sha256(text.encode()).hexdigest(),output=result.stdout)
         rows.append(row)
         (out/'attempts.json').write_text(json.dumps(rows,indent=2)+'\n')
-        if label=='historical':assert result.returncode==2 and 'idle launch used a randomized gait phase' in result.stdout,row
+        if label=='historical':
+            witness = 'original takeoff faded before launch completion' if args.negative_foot_source else 'idle launch used a randomized gait phase'
+            assert result.returncode==2 and witness in result.stdout,row
         else:assert result.returncode==0 and 'PASS' in result.stdout,row
 assert all(hashlib.sha256(Path(name).read_bytes()).hexdigest()==digest for name,digest in before.items())
 report=dict(status='PASS',actualNice=os.getpriority(os.PRIO_PROCESS,0),results=rows,sourceHashes=before,sourceUnchanged=True,
