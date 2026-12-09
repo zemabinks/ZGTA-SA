@@ -5525,7 +5525,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let pace:Double
         if health>0 {
             if swimController.under {stamina.prepareUnderwater()}
-            let profile = NativeSprintController.Profile.forMode(swimController.under ? .underwater : .water)
+            let profile = NativeSprintController.Profile.forMode(swimController.under ? .underwater : .water,originalPlayer:usesClassicPlayerMovement)
             pace = sprintController.control(profile,ticks:50*delta,tapped:pendingSprintTap,held:running,
                 staminaLeft:stamina.left,take:{ [self] in stamina.take($0) })
         } else {pace=0}
@@ -5533,7 +5533,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let previousStrokeEffort: Double
         if swimController.usesOriginalStrokeControl, swimController.under,
            let stroke = footAnimationFrame?.blends.first(where: { $0.clip == "swim/swim_under" }) {
-            previousStrokeEffort = stroke.weight * swimController.pace
+            previousStrokeEffort = stroke.weight * (footAnimator?.originalSwimStrokeRate ?? 1)
         } else {
             previousStrokeEffort = 0
         }

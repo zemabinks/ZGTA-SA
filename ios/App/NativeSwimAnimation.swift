@@ -23,6 +23,10 @@ final class NativeSwimAnimation {
     private var pitch: Double = 0
     private var weights = Array(repeating: 0.0,count:8)
     private var times = Array(repeating: 0.0,count:8)
+    var usesOriginalPlayerTiming = false {
+        didSet { if oldValue != usesOriginalPlayerTiming { times[4] = 0; strokeSpeed = 1 } }
+    }
+    private(set) var strokeSpeed: Double = 1
     private let names = ["tread","breast","crawl","glide","under","dive","jumpout","climb"]
     private let clips = ["swim/swim_tread","swim/swim_breast","swim/swim_crawl","swim/swim_glide","swim/swim_under","swim/swim_dive_under","swim/swim_jumpout","ped/climb_jump"]
     private let rates: [(Double,Double)] = [(8,4),(2,1),(2,1),(4,2),(4,2),(8,4),(8,4),(8,4)]
@@ -36,7 +40,7 @@ final class NativeSwimAnimation {
         if state != previous {
             if state == 4 { times[5] = 0 }
             if state == 7 { times[6] = 0;times[7] = 0 }
-            if state == 5 && weights[4] <= 0 { times[4] = 0 }
+            if state == 5 && weights[4] <= 0 { times[4] = 0; strokeSpeed = 1 }
             previous = state
         }
         if state == 7 && available,let length = duration(clips[6]),times[6] >= 0.25*length { selected = "climb" }
@@ -46,16 +50,23 @@ final class NativeSwimAnimation {
         } else {
             pitch += min(3*dt,max(-3*dt,target-pitch))
         }
-        guard amount > 0 else { weights = Array(repeating:0,count:8);pitch = 0;return Frame(blends:[],figurePitch:0) }
+        guard amount > 0 else { weights = Array(repeating:0,count:8);pitch = 0;strokeSpeed = 1;return Frame(blends:[],figurePitch:0) }
         var result: [NativeSkeletalBlend] = []
         for index in names.indices {
             weights[index] = index == 0 ? 1 : fade(weights[index],selected == names[index],rates[index])
             let clip = available ? clips[index] : index == 0 ? "ped/swim_tread" : ""
             guard !clip.isEmpty,let length = duration(clip),length > 0,weights[index] > 0 else { continue }
-            let speed: Double = index == 1 ? max(0.3,min(1,input?.rate ?? 1)) : index == 2 || index == 4 ? input?.pace ?? 1 : 1
-            times[index] += dt*speed
+            let originalStroke = usesOriginalPlayerTiming && index == 4
+            // The original underwater association finishes before restarting.
+            // Its first cycle runs at the default rate; subsequent cycles
+            // sample sprint once. A fading stroke retains that stored rate.
+            if originalStroke, dt > 0, selected == "under", times[index] >= length {
+                times[index] = 0; strokeSpeed = max(0.7,input?.pace ?? 1)
+            }
+            let speed: Double = originalStroke ? strokeSpeed : index == 1 ? max(0.3,min(1,input?.rate ?? 1)) : index == 2 || index == 4 ? input?.pace ?? 1 : 1
+            times[index] = originalStroke ? min(length,times[index]+dt*speed) : times[index]+dt*speed
             let once = index >= 5
-            let time = once ? min(times[index],length) : times[index].truncatingRemainder(dividingBy:length)
+            let time = once || originalStroke ? min(times[index],length) : times[index].truncatingRemainder(dividingBy:length)
             result.append(NativeSkeletalBlend(operation:.replace,clip:clip,time:time,weight:weights[index]*amount))
         }
         return Frame(blends:result,figurePitch:pitch)

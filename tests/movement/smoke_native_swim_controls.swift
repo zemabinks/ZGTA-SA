@@ -83,6 +83,8 @@ private final class SwimDispatch {
     var controllerGate=NativeControllerInputGate(), stamina=NativeStamina()
     let sprintController=NativeSprintController(), swimController=NativeSwimController()
     let swimAnimation = NativeSwimAnimation(duration: { _ in 1.5 })
+    var footAnimator: SwimDispatch? { self }
+    var originalSwimStrokeRate: Double { swimAnimation.strokeSpeed }
     var footAnimationFrame: NativeSwimAnimation.Frame?
     var coveredStrokeBlend = false
     var coveredReleaseBlend = false
@@ -90,6 +92,7 @@ private final class SwimDispatch {
 
     func install(mode: NativeInstalledPlayerMode) {
         installedPlayerMode = mode
+        swimAnimation.usesOriginalPlayerTiming = mode.usesClassicMovement
         precondition(groundVehicle?.world.original == mode.usesClassicMovement,"Mode did not route its gravity profile")
         swimController.enter(velocity:.zero,rising:0,depth:8)
     }
@@ -110,12 +113,12 @@ private final class SwimDispatch {
         // RUNNING
         // EDGE
         let previousBreathUnits = swimController.remainingBreath
-        let previousPace = swimController.pace
+        let previousStoredRate = swimAnimation.strokeSpeed
         let weight = footAnimationFrame?.blends.first(where: { $0.clip == "swim/swim_under" })?.weight ?? 0
         // EFFORT
         let sample=swimController.step(delta:delta,depth:8,strokeEffort:previousStrokeEffort)!
         let state = swimController.state
-        let expectedRate = usesClassicPlayerMovement ? 1 + previousPace * weight : (state == .under ? 2 : 1)
+        let expectedRate = usesClassicPlayerMovement ? 1 + previousStoredRate * weight : (state == .under ? 2 : 1)
         let expectedUnits = max(0,previousBreathUnits - 50 * delta * expectedRate)
         // The original owner stores Float32 units at its destination's
         // stat-derived capacity. The browser retains Float64/1150 units.

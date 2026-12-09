@@ -1,3 +1,30 @@
+## Original swimming hold and stroke clock: scoped 733–734 verification
+
+A normal original-PC surface entry, dive and twelve-second held stroke was
+observed with a separate read-only observer. All 450 qualified playing-stroke
+samples retain sprint counter1 and association rate1; 42 selected actual game
+frames show dive, stroke, glide and surfacing. Health stays100, inputs release,
+and the test restores its files/configuration and closes its window/server.
+This is a scoped held-input reference, not a matched trajectory comparison.
+
+Native original-mode water controls previously promoted a long hold into the
+browser's repeated-tap boost. Original surface/underwater profiles now keep the
+base held rate while retaining actual repeated presses. The original underwater
+animation also starts at rate1 and samples its next rate only when restarting
+a completed cycle. A fading stroke retains its stored rate, which now supplies
+oxygen effort. Hosted/browser timing keeps its separate owner.
+
+The actual animation/counter passes53 focused checks; both preceding owners
+compile and fail their respective witnesses. The actual remote-foot owner
+passes2,883 checks, breath/destination checks pass94, and existing swimming,
+controls and88,691 archived-browser comparisons pass. Physical735/736 acceptance
+and the whole final-head workflow are required before integration. Actual
+stroke-root displacement, repeated-tap retail timing, full diving/turning,
+multiplayer pause and matched depletion/drowning timing remain open. The
+cycle-boundary policy is cross-checked against the pinned
+[TaskSimpleSwim reconstruction](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Tasks/TaskTypes/TaskSimpleSwim.cpp);
+its existence alone does not establish complete retail fidelity.
+
 ## Original breath budget: scoped 722–723 qualification
 
 The original PC multiplayer client was observed with stamina999, lung999 and
