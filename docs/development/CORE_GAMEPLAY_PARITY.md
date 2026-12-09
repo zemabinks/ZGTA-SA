@@ -1,3 +1,27 @@
+## Original sprint energy: scoped 694–698 verification
+
+Original-player worlds now use the original full effort cost, stat-derived
+Float32 budget, fresh-start threshold and recovery boundary. The qualified
+original SA-MP reference reports stamina 999 and energy 3147.000244; offline
+initialization uses stamina 100. Hosted-browser policy retains its existing
+budget. World changes transfer remaining effort proportionally and reset the
+sprint counter without refilling an exhausted player.
+
+Actual stamina/counter and literal renderer-selection tests cover six fixed or
+jittered 20-second schedules, fatigue, recovery overshoot, profile handoffs and
+the unchanged browser policy. Existing gait and presentation regressions pass.
+The optimized SDK and preserving build 697 update retain 569 resource/save
+entries and four preference domains. Normal W+Space on the physical iPhone
+completes 25 seconds on the existing original runway, followed by RUN_STOP and
+idle. Late samples remain SPRINT_CIVI; 40 uniformly selected frames across the
+whole stream are reviewed, with zero RTP sequence gaps. All isolated phone and
+server state restores; no new ISO import or desktop game is needed.
+
+This verifies sustained native integration, not matched retail exhaustion
+timing or speed. Custom stat progression, swimming/bike fatigue, original tired
+animations and complete gameplay parity remain open. Whole final-head CI is
+required before integration.
+
 ## Original launch gravity: scoped 691–693 verification
 
 An admitted original foot jump now receives gravity on its first movement tick.
