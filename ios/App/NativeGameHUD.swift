@@ -458,6 +458,11 @@ final class NativeGameHUD: UIView {
         health.colour = UIColor(red: 180 / 255, green: 25 / 255, blue: 29 / 255, alpha: 1)
         armour.colour = UIColor(white: 225 / 255, alpha: 1)
         breath.colour = UIColor(red: 172 / 255, green: 203 / 255, blue: 241 / 255, alpha: 1)
+        for (bar, name) in [(health,"health"), (armour,"armour"), (breath,"breath")] {
+            bar.isAccessibilityElement = true
+            bar.accessibilityIdentifier = "game." + name
+            bar.accessibilityTraits.insert(.updatesFrequently)
+        }
         weapon.heavy = false; weapon.textAlignment = .center
         weapon.textColor = breath.colour
         vehicle.menuFont = true; vehicle.heavy = true; vehicle.textAlignment = .right
@@ -506,7 +511,9 @@ final class NativeGameHUD: UIView {
         armour.accessibilityLabel = "Armour \(protection)"
     }
     func updateBreath(_ value: Int?) {
-        breath.isHidden = value == nil || value! >= 100
+        // The swim owner returns100 while submerged with full breath; nil
+        // alone means the full/recovered bar should no longer be shown.
+        breath.isHidden = value == nil
         breath.progress = Float(max(0, min(100, value ?? 100))) / 100
         breath.accessibilityLabel = "Breath \(value ?? 100)"
     }

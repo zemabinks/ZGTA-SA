@@ -5,7 +5,8 @@ The original PC multiplayer client was observed with stamina999, lung999 and
 oxygen off. Native previously used1150 for every destination. Original modes
 now select their stat-derived budget, preserve breath across profile changes,
 and test the recovery cap before adding. Original stored units use Float32;
-the HUD clamps the displayed percentage. Browser/independent-server behavior
+the HUD clamps the displayed percentage, shows full breath underwater, and
+exposes its vitals bars to accessibility. Browser/independent-server behavior
 keeps its separate1150 budget. Skill progression remains open.
 
 The actual controller and literal destination selection pass94 checks,
