@@ -25,7 +25,8 @@ reports=[]
 prior=([('historical',args.negative_root.resolve())]if args.negative_root else [('momentum-before',BASE)]if args.negative_renderer_source else [])
 for label,root in prior+[('current',BASE)]:
  helper=runpy.run_path(str(root/'tests/movement/smoke_native_climb_runtime.py'),run_name='forward_jump_helpers')
- rendererPath=args.negative_renderer_source.resolve() if label=='momentum-before' else root/'ios/App/NativeWorldRenderer.swift'
+ rendererPath=root/'ios/App/NativeWorldRenderer.swift'
+ if (negativeRenderer:=getattr(globals().get('args'),'negative_renderer_source',None)) and globals().get('label')=='momentum-before':rendererPath=negativeRenderer.resolve()
  function=helper['function'];renderer=rendererPath.read_text()
  methods=['func jump(', 'private func combatEligibility(','var canEmitFootWeaponShot:','var canEmitFootCombatMarker:','var hasNativeFootWeaponTiming:','private func footMotion(','private func beginClimb(','private func climbingMotion(','private func emitFootWeaponEvents(','func cancelWeaponInput(','func cancelGameplayInput(','func letGoOfLedge(','private var activeFootWeaponProfile:','private var activeMeleeDefinition:','var hasNativeFootMeleeTiming:','var canNativeFootMeleeGuard:','private func meleeControls(','private func advanceMelee(','private func cancelFootAimForTask(']
  extracted='\n\n'.join(function(renderer,m)for m in methods)
