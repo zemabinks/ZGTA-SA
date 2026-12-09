@@ -310,6 +310,7 @@ enum NativeRenderWareModel {
         var diffuse: Float = 0
         var ambientColor = SIMD3<Float>(repeating: 1)
         var lightDirection = SIMD3<Float>(0, 0, 1)
+        var extraLights: [(direction: SIMD3<Float>, color: SIMD3<Float>)] = []
         var textureOverride: MTLTexture?
         var samplerOverride: MTLSamplerState?
         /// Replaces the source material color; tint remains a separate multiplier.
@@ -335,6 +336,34 @@ enum NativeRenderWareModel {
         var nightShare: Float = 0
         var alphaMaximum: Float = .greatestFiniteMagnitude
         var ambientColor = SIMD4<Float>(repeating: 1)
+        var extraDirection0 = SIMD4<Float>.zero
+        var extraDirection1 = SIMD4<Float>.zero
+        var extraDirection2 = SIMD4<Float>.zero
+        var extraDirection3 = SIMD4<Float>.zero
+        var extraDirection4 = SIMD4<Float>.zero
+        var extraDirection5 = SIMD4<Float>.zero
+        var extraColor0 = SIMD4<Float>.zero
+        var extraColor1 = SIMD4<Float>.zero
+        var extraColor2 = SIMD4<Float>.zero
+        var extraColor3 = SIMD4<Float>.zero
+        var extraColor4 = SIMD4<Float>.zero
+        var extraColor5 = SIMD4<Float>.zero
+
+        mutating func setExtraLights(_ lights: [(direction: SIMD3<Float>, color: SIMD3<Float>)]) throws {
+            guard lights.count <= 6, lights.allSatisfy({ light in
+                (0..<3).allSatisfy { light.direction[$0].isFinite && light.color[$0].isFinite }
+            }) else { throw Failure.malformed("extra directional lighting") }
+            func direction(_ index: Int) -> SIMD4<Float> {
+                index < lights.count ? SIMD4(lights[index].direction, 0) : .zero
+            }
+            func color(_ index: Int) -> SIMD4<Float> {
+                index < lights.count ? SIMD4(lights[index].color, 0) : .zero
+            }
+            extraDirection0=direction(0);extraDirection1=direction(1);extraDirection2=direction(2)
+            extraDirection3=direction(3);extraDirection4=direction(4);extraDirection5=direction(5)
+            extraColor0=color(0);extraColor1=color(1);extraColor2=color(2)
+            extraColor3=color(3);extraColor4=color(4);extraColor5=color(5)
+        }
     }
     struct Pipelines {
         let opaque: MTLRenderPipelineState
@@ -479,6 +508,7 @@ enum NativeRenderWareModel {
                                     settings: SIMD4(overrides.diffuse, max(0, min(1, overrides.alphaCutoff)), overrides.ignoreVertexColor ? 1:0, boundTexture == nil ? 0:1),
                                     textureBasis: textureTransform.basis, textureOffset: textureTransform.offset,
                                     nightShare: overrides.nightShare, ambientColor: SIMD4(overrides.ambientColor, 1))
+            try uniforms.setExtraLights(overrides.extraLights)
             let blend = overrides.blendOverride ?? (material.usesBlending || materialColor.w < 1 || overrides.tint.w < 1)
             encoder.setRenderPipelineState(blend ? pipelines.blended : pipelines.opaque)
             encoder.setDepthStencilState(blend ? pipelines.blendedDepth : pipelines.opaqueDepth)

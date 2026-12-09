@@ -1,3 +1,17 @@
+## Original model point lights: scoped 754/756 integration
+
+Original DFF light metadata, original-table sprite brightness, resident-world
+registration and per-object Metal directions are implemented. Authored CPU,
+literal streaming and actual static/skinned GPU checks pass; genuine owner-local
+model records also pass decoding. The existing original resource installation
+is reused. SDK756 and the preserving iPhone update pass. Actual light-state
+observations and three clear native screenshots verify night/day/night switching;
+normal walking telemetry and exact restoration pass. A packet gap corrupts much
+of the separately decoded movie, so continuous motion/transition capture is not
+accepted. Full final-head CI remains required. Coronas, light shadows, dynamic
+scenery, matched RNG phases, attached-weapon lighting and complete visual parity
+remain open. See [the scope and references](../research/rendering/ORIGINAL_POINT_LIGHTS.md).
+
 ## Original scene colour passes: scoped 751/752 integration
 
 Original ISO rendering now retains the original table's two post-effect colours,

@@ -10,6 +10,7 @@ from tests.resources.smoke_native_actor_selection import extract
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--negative-renderer',type=Path);a=p.parse_args();os.setpriority(os.PRIO_PROCESS,0,15)
     paths=[ROOT/'ios/App'/n for n in ['NativeWorldEnvironment.swift','NativeWorldRenderer.swift','ServerAddress.swift']]+[Path(__file__),Path(__file__).with_suffix('.swift')]
+    paths += [ROOT/'ios/App/NativeRenderWareDFF.swift',ROOT/'ios/App/NativeOriginalPointLights.swift']
     if a.negative_renderer:paths.append(a.negative_renderer)
     held={str(p.resolve()):hashlib.sha256(p.read_bytes()).hexdigest()for p in paths}
     renderer=(a.negative_renderer or paths[1]).read_text()
@@ -27,7 +28,7 @@ def main():
     carrier=paths[4].read_text().replace('    // ACTUAL_HELPER',helper).replace('        // ACTUAL_BINDING','        let modelLighting=fallback\n'+binding)
     out=ROOT/'local-only/research/pedestrian-lighting'/str(time.time_ns());out.mkdir(parents=True);(out/'main.swift').write_text(carrier)
     with(out/'compile.log').open('x')as log:
-        built=subprocess.run(['xcrun','swiftc','-Onone','-whole-module-optimization','-j','1','-num-threads','1','-module-cache-path',str(ROOT/'local-only/swift-modules'),str(paths[0]),str(paths[2]),str(out/'main.swift'),'-o',str(out/'verify')],stdout=log,stderr=subprocess.STDOUT,timeout=180)
+        built=subprocess.run(['xcrun','swiftc','-Onone','-whole-module-optimization','-j','1','-num-threads','1','-module-cache-path',str(ROOT/'local-only/swift-modules'),str(ROOT/'ios/App/NativeRenderWareDFF.swift'),str(ROOT/'ios/App/NativeOriginalPointLights.swift'),str(paths[0]),str(paths[2]),str(out/'main.swift'),'-o',str(out/'verify')],stdout=log,stderr=subprocess.STDOUT,timeout=180)
     report={'compilerExit':built.returncode,'negativeRenderer':bool(a.negative_renderer),'inputs':held,'scope':'Real environment/contact owner and literal renderer helper/shader assignments with authored query boundaries. No Rapier/GPU or complete original lighting claim.'}
     if built.returncode==0:
         ran=subprocess.run([str(out/'verify')],capture_output=True,text=True,timeout=30);report.update(exit=ran.returncode,output=ran.stdout+ran.stderr);(out/'runtime.log').write_text(report['output'])

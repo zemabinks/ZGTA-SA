@@ -7,7 +7,7 @@ import Darwin
 // functions are compiled from the application sources by the Python runner.
 final class MTLRenderCommandEncoder {}
 enum NativeWorldEnvironment {
-    struct ModelLighting {var ambient:Float=1,diffuse:Float=0;var direction=SIMD3<Float>(0,0,1);var ambientColor=SIMD3<Float>(repeating:1)}
+    struct ModelLighting {var ambient:Float=1,diffuse:Float=0;var direction=SIMD3<Float>(0,0,1);var ambientColor=SIMD3<Float>(repeating:1);var extraLights:[(direction:SIMD3<Float>,color:SIMD3<Float>)]=[]}
 }
 enum NativeRenderWareDFF {
     struct Material {var color:SIMD4<UInt8>;var textureName:String?}
@@ -33,6 +33,7 @@ enum NativeRenderWareModel {
         var ambient:Float=1,diffuse:Float=0
         var lightDirection=SIMD3<Float>(0,0,1)
         var ambientColor=SIMD3<Float>(repeating:1)
+        var extraLights:[(direction:SIMD3<Float>,color:SIMD3<Float>)]=[]
         var materialColorOverride:SIMD4<Float>?,textureOverride:Int?
         var ignoreVertexColor=false
     }
@@ -108,13 +109,14 @@ LITERAL_BINDING
                 owner.car.submissions=[]
                 let context=VehicleDrawContext(source:.own(.init(input:input)),token:"authored",appearanceCode:"411.1.0.0.",roll:0,origin:0,exactTransform:nil,heldDoorID:nil)
                 let submitted=try render(owner,context:context,carFrame:frame,
-                    modelLighting:.init(ambient:ambient,diffuse:diffuse,direction:SIMD3(1,0,0),ambientColor:SIMD3(0.25,0.5,0.75)),roadCarScene:scene)
+                    modelLighting:.init(ambient:ambient,diffuse:diffuse,direction:SIMD3(1,0,0),ambientColor:SIMD3(0.25,0.5,0.75),extraLights:[(direction:SIMD3(0,0,1),color:SIMD3(1,0,0))]),roadCarScene:scene)
                 try check(submitted && owner.car.submissions.count==2,"ISO material draws missing")
                 for (index,draw) in owner.car.submissions.enumerated(){
                     let lit=index==1 && !missing
                     try near(draw.state.ambient,burnt ? 0.18:lit ? 1:ambient,"scorched ambient not dispatched: "+name)
                     try near(draw.state.diffuse,burnt || lit ? 0:diffuse,"scorched directional light not disabled: "+name)
                     try check(draw.state.ambientColor==(burnt || lit ? SIMD3(repeating:1):SIMD3(0.25,0.5,0.75)),"scorch/lamp RGB override leaked: "+name)
+                    try check(draw.state.extraLights.count==(burnt || lit ? 0:1),"generated point lights leaked into scorched or self-lit materials: "+name)
                     try check(draw.environment.headlights==(burnt ? []:scene.headlights),"scorched draw kept point-light additions: "+name)
                     try check(draw.environment.fog==scene.fog,"damage changed weather/fog")
                     try check(draw.state.transform.columns.3==SIMD4(2,3,4,1),"damage changed joint transform")

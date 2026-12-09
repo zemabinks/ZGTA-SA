@@ -60,6 +60,14 @@ final class NativeInstalledWorldGeometry {
         let center: SIMD3<Float>
         let placement: Int
     }
+    private struct PointEmitter {
+        let placement: Int
+        let instance: Int
+        let light: NativeRenderWareDFF.Light
+        let transform: simd_float4x4
+        let frameTransform: simd_float4x4
+        let seed: UInt16
+    }
     private struct NearDetail {
         let placement: Int
         let origin: SIMD3<Float>
@@ -98,6 +106,7 @@ final class NativeInstalledWorldGeometry {
         var solid: [Draw] = []
         var transparent: [Draw] = []
         var trafficSignals: [TrafficSignal] = []
+        var pointEmitters: [PointEmitter] = []
         var replacements: [Int: AppliedReplacement] = [:]
         var textureOverlays: [Int: AppliedTextures] = [:]
         var replacementPlacementBounds: [Int: NativeRenderWareModel.Bounds] = [:]
@@ -414,6 +423,19 @@ final class NativeInstalledWorldGeometry {
             if let signal = TrafficSignal(placement: index, row: row, plan: plan) {
                 next.trafficSignals.append(signal)
             }
+            if row.transform.columns.2.z >= 0.96 {
+                var seed = UInt32(truncatingIfNeeded: row.model) ^ 2166136261
+                for value in [row.transform.columns.3.x, row.transform.columns.3.y, row.transform.columns.3.z] {
+                    seed = (seed ^ value.bitPattern) &* 16777619
+                }
+                for (instanceIndex, instance) in plan.instances.enumerated() {
+                    for light in plan.geometries[instance.geometry].lights where (light.configuration?.pointRange ?? 0) > 0 {
+                        next.pointEmitters.append(.init(placement: index, instance: instanceIndex, light: light,
+                            transform: row.transform * instance.frameTransform, frameTransform: instance.frameTransform,
+                            seed: UInt16(truncatingIfNeeded: seed ^ (seed >> 16))))
+                    }
+                }
+            }
             for (partIndex, part) in plan.draws.enumerated() {
                 let geometry = plan.geometries[plan.instances[part.instance].geometry]
                 let material = geometry.parts[part.part].material
@@ -509,6 +531,52 @@ final class NativeInstalledWorldGeometry {
 
     deinit { upload?.cancel() }
 
+    /// Read only the resident scene. Original model bytes are decoded on the
+    /// upload queue, rather than reopening IMG or TXD files every frame.
+    func pointLights(context: NativeOriginalPointLights.Context, hour: Float) -> NativeOriginalPointLights.Frame {
+        var frame = NativeOriginalPointLights.Frame(camera: context.camera)
+        let distant = distantPlacements(eye: context.camera, hour: hour)
+        var poses: [Int: [simd_float4x4]] = [:]
+        for emitter in scene.pointEmitters {
+            if frame.sources.count == 32 { break }
+            let row = placements[emitter.placement]
+            guard row.hours?.contains(hour) ?? true, region.isVisible(modelID: row.model, atHour: hour) else { continue }
+            switch row.detail {
+            case .ordinary: break
+            case .near(_, let proxy): if distant.contains(proxy) { continue }
+            case .proxy(_, let origin, let far):
+                if !distant.contains(emitter.placement) || simd_distance_squared(context.camera, origin) > far * far { continue }
+            }
+            var sample = context
+            // An entity keeps its seed across streaming swaps. This native
+            // seed is stable, but does not claim the PC loader's RNG phase.
+            sample.seed = emitter.seed
+            sample.randomNumber = (((context.randomNumber ^ UInt32(emitter.seed)) &* 214013 &+ 2531011) >> 16) & 0x7fff
+            var transform = emitter.transform
+            if let rig = region.rigidAnimations[row.model] ?? scene.distantAnimations[row.model] {
+                if poses[row.model] == nil { poses[row.model] = rig.localOverrides(at: Float(context.milliseconds) / 1000) }
+                guard let transforms = poses[row.model], transforms.indices.contains(emitter.instance) else { continue }
+                transform = row.transform * transforms[emitter.instance] * emitter.frameTransform
+            }
+            let origin = SIMD3(row.transform.columns.3.x, row.transform.columns.3.y, row.transform.columns.3.z)
+            if let source = NativeOriginalPointLights.source(emitter.light, transform: transform,
+                entityOrigin: origin, context: sample, entityTransform: row.transform) {
+                frame.register(source)
+            }
+        }
+        return frame
+    }
+
+    private func distantPlacements(eye: SIMD3<Float>, hour: Float) -> Set<Int> {
+        Set(scene.indices.filter { index in
+            guard case .proxy(let children, _, _) = placements[index].detail else { return false }
+            return children.allSatisfy { child in
+                child.hours?.contains(hour) == false || !scene.indices.contains(child.placement) ||
+                    simd_distance_squared(eye, child.origin) >= child.distance * child.distance
+            }
+        })
+    }
+
     func trafficSignalLamps(eye: SIMD3<Float>, forward: SIMD3<Float>, matrix: simd_float4x4,
                             hour: Float, time: TimeInterval) -> [SignalLamp] {
         guard !scene.trafficSignals.isEmpty else { return [] }
@@ -563,13 +631,7 @@ final class NativeInstalledWorldGeometry {
         }
         let frustum = NativeRenderWareModel.Frustum(matrix)
         var visible = [Bool](repeating: false, count: placements.count)
-        let distant = Set(scene.indices.filter { index in
-            guard case .proxy(let children, _, _) = placements[index].detail else { return false }
-            return children.allSatisfy { child in
-                child.hours?.contains(hour) == false || !scene.indices.contains(child.placement) ||
-                    simd_distance_squared(eye, child.origin) >= child.distance * child.distance
-            }
-        })
+        let distant = distantPlacements(eye: eye, hour: hour)
         for i in scene.indices {
             let placement = placements[i]
             let replacementBounds = scene.replacementPlacementBounds[i]

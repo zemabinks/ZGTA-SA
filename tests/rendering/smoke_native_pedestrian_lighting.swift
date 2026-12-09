@@ -12,6 +12,7 @@ enum NativeRemoteSuspension {
 struct Overrides {
     var ambient:Float=1,diffuse:Float=0
     var ambientColor=SIMD3<Float>(repeating:1),lightDirection=SIMD3<Float>(0,0,1)
+    var extraLights:[(direction:SIMD3<Float>,color:SIMD3<Float>)]=[]
 }
 struct Atmosphere {var sunDirection=SIMD3<Float>(0,1,1)}
 struct Weather {var flash=false}
@@ -21,6 +22,8 @@ final class Renderer {
     var conditions:NativeWorldEnvironment.Conditions?
     var atmosphereSnapshot:Atmosphere?=Atmosphere(),weatherSnapshot:Weather?=Weather()
     var night:Float=0,gameHour:Float=12
+    var pointLightFrame:NativeOriginalPointLights.Frame?
+    var isInterior=false
     var contact:NativeRemoteSuspension.Contact = .hit(distance:0.45,normal:SIMD3(0,0,1),lighting:0)
     var rays:[NativeRemoteSuspension.Ray]=[]
     func remoteSuspensionContact(_ ray:NativeRemoteSuspension.Ray,lighting:Bool=false,pedestrianLighting:Bool=false)->NativeRemoteSuspension.Contact {

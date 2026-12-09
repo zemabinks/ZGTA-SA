@@ -215,6 +215,7 @@ final class NativeInstalledRoadCar {
             state.diffuse = lighting.diffuse
             state.ambientColor = lighting.ambientColor
             state.lightDirection = lighting.direction
+            state.extraLights = lighting.extraLights
             let alpha = Float(material.color.w) / 255
             if material.textureName?.lowercased() == "vehiclelights128" {
                 // Lamp material RGB identifies the lens. The unlit dictionary
@@ -227,6 +228,7 @@ final class NativeInstalledRoadCar {
                     state.ambient = 1
                     state.diffuse = 0
                     state.ambientColor = SIMD3(repeating: 1)
+                    state.extraLights = []
                 }
             } else if let paint, let colors, let slot = NativeRenderWareVehicle.paintSlot(material.color),
                       let rgb = paint.encodedColor(slot: slot, colors: colors) {
@@ -236,6 +238,7 @@ final class NativeInstalledRoadCar {
                 state.ambient = 0.18
                 state.diffuse = 0
                 state.ambientColor = SIMD3(repeating: 1)
+                state.extraLights = []
             }
             try car.encode(drawIndex: i, encoder: encoder, pipelines: pipelines, viewProjection: matrix,
                            modelTransform: transform, overrides: state, environment: materialScene)
