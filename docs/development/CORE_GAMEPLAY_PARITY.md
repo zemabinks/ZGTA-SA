@@ -1,3 +1,34 @@
+## Original air assistance and landing rates: scoped 706–709 verification
+
+Original minimum-forward assistance now spends its budget only when it corrects
+forward speed, counting truncated step milliseconds. A long unassisted ascent
+therefore retains assistance for a later collision. Ordinary original landings
+also apply the body modifier once after selecting their initial sprint rate;
+hard-fall and hosted-browser tasks retain their existing owners.
+
+The actual assistance block and CLP landing owner pass 111 focused checks,
+including 43 landing-rate cases. Both preceding implementations compile and
+fail their respective runtime witnesses. Actual renderer/controller/Rapier
+coverage retains 140 jumps, 36 momentum witnesses and six landings, and adds
+three long-flight/late-wall cases. Existing landing-gait regressions pass.
+
+The preserving iPhone build 708 update retains 569 recorded resource/save
+entries and four preference domains. Normal sprint, jump, landing, continued
+sprint and stop complete alongside an original PC SA-MP 0.3.7-R5 client on the
+owned open.mp server; the native client uses 0.3.DL. Both clients render the
+other player. All 55 selected PC frames, 40 whole-stream native selections and
+71 additional dense native selections are reviewed. The native stream has zero
+RTP sequence gaps, headings remain stable, and both players stop with health
+100 and released inputs. Exact prior test state restores and owned services
+close. Existing installed resources are reused without a Mac asset server.
+
+Read-only original observations confirm initial ordinary landing rates of
+1.0052632093 and, with sprint, 2.0105264187. They also expose a remaining launch
+animation rate difference. Full movement-state ownership at landing, animation
+blending, stat progression and matched original trajectories remain open;
+similar travel distances are not proof of parity. Whole final-head CI is
+required before integration.
+
 ## Original body-derived jump: scoped 702–705 verification
 
 Original player takeoff now scales both the horizontal target and vertical
