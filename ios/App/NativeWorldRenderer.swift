@@ -5876,8 +5876,19 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                 }
             }
             if state.propped { footAirVelocity = .zero }
-            let magnitude = sqrt(simd_length_squared(footAirVelocity)+state.rising*state.rising)
-            footAirVelocity *= pow(max(0,1-magnitude/8750),50*delta)
+            motion.airResistanceHorizontalSpeed = nil
+            if usesClassicPlayerMovement && motion.verticalOverride == nil && !motion.held {
+                // Gravity precedes uniform vector drag in the original.
+                // Give both axes the same undamped horizontal speed.
+                let speed=simd_length(footAirVelocity)
+                let acceleration=(character?.world.legacyGravityAcceleration ?? 20)-motion.upwardAcceleration
+                let vertical=(jumping ? motion.jump:state.rising)-acceleration*delta
+                motion.airResistanceHorizontalSpeed=speed
+                footAirVelocity *= NativeCharacterMotor.airResistance(horizontalSpeed:speed,verticalSpeed:vertical,delta:delta)
+            } else {
+                let magnitude=sqrt(simd_length_squared(footAirVelocity)+state.rising*state.rising)
+                footAirVelocity *= pow(max(0,1-magnitude/8750),50*delta)
+            }
             travel = SIMD3(Float(footAirVelocity.x*delta),Float(footAirVelocity.y*delta),0)
         } else if delta > 0 {
             travel += footLocomotion.groundMomentum(delta:delta)

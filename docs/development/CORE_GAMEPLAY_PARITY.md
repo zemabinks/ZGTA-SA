@@ -1,3 +1,27 @@
+## Original airborne drag: scoped 699–701 verification
+
+Original ordinary foot air now applies the same full-vector drag factor to
+horizontal and vertical velocity after gravity. The renderer forwards undamped
+horizontal speed to the motor; takeoff includes its actual impulse in that
+factor. Both input boundaries reject invalid speeds. Explicit vertical and held
+owners retain their force timing, and hosted-browser policy remains separate.
+Read-only original routines confirm gravity followed by one vector resistance.
+
+The actual renderer block and motor pass 246 vector/force/override checks;
+preceding owners compile and fail the horizontal/vertical runtime witnesses.
+Actual renderer/local CLP/controller/Rapier retains 140 jumps, 36 momentum
+witnesses and six landings. Force and presentation regressions pass; the browser
+default still matches 2,100 archived frames across 89,734 comparisons.
+
+The optimized SDK and preserving physical build 700 update retain 569 recorded
+resource/save entries and four preference domains. Normal original-resource
+takeoff, flight, landing and idle complete on owned open.mp with stable actor
+and camera headings. All 39 selected full-sequence frames are reviewed; RTP has
+zero gaps. Exact test state restores and owned services close. No new ISO import
+or desktop game is needed. This is scoped integration, not original trajectory
+parity: the retained PC time steps vary, and body-stat modifiers and complete
+frame quantization remain open. Whole final-head CI is required before merge.
+
 ## Original sprint energy: scoped 694–698 verification
 
 Original-player worlds now use the original full effort cost, stat-derived

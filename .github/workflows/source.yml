@@ -154,6 +154,7 @@ jobs:
       - run: python3 tests/ui/smoke_native_player_gait.py
       - run: python3 tests/movement/smoke_native_original_gaits.py
       - run: python3 tests/movement/smoke_native_original_launch_forces.py
+      - run: python3 tests/movement/smoke_native_original_air_drag.py
       - run: python3 tests/movement/smoke_native_original_stamina.py
       - run: python3 tests/movement/smoke_native_original_sprint_stop.py
       - run: python3 tests/movement/smoke_native_original_walk_start.py
