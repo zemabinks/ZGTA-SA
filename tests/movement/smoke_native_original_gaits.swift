@@ -99,8 +99,20 @@ func run() throws {
     for mode in [NativeSprintController.Mode.bike,.water,.underwater] {
         let a = NativeSprintController.Profile.forMode(mode)
         let b = NativeSprintController.Profile.forMode(mode, originalPlayer: true)
-        try require(a.hook == b.hook && a.gain == b.gain && a.costHeld == b.costHeld && a.costTapped == b.costTapped,
-                    "Foot policy changed another activity's sprint profile")
+        try require(a.gain == b.gain && a.costHeld == b.costHeld && a.costTapped == b.costTapped &&
+                    a.press == b.press && a.held == b.held && a.loose == b.loose && a.over == b.over && a.most == b.most,
+                    "Original water hold changed shared sprint values")
+        switch mode {
+        case .bike:
+            try require(a.hook == b.hook && a.tapGraceTicks == b.tapGraceTicks,
+                        "Original water hold changed bicycle input policy")
+        case .water,.underwater:
+            // Qualified original surface/underwater holds stay at counter1.
+            // Only explicit presses may request the faster water stroke.
+            try require(!b.hook && b.tapGraceTicks == 0 && a.hook && a.tapGraceTicks == 2,
+                        "Original swimming retained the browser hold/tap reservation")
+        case .foot: break
+        }
     }
     let original = selectedProfile(original: true)
     let hosted = selectedProfile(original: false)
