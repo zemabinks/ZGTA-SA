@@ -16,6 +16,9 @@ final class NativeCharacterController {
     struct Motion {
         var displacement: SIMD3<Float>
         var jump: Double = 0
+        /// Original foot takeoff receives this step's gravity before motion.
+        /// Other jump/override owners retain their own force timing.
+        var applyGravityOnLaunch = false
         var held = false
         var verticalOverride: Double? = nil
         var heldFeet: SIMD3<Float>? = nil
@@ -248,7 +251,8 @@ final class NativeCharacterController {
                 motor.gravityAcceleration=(world.legacyGravityAcceleration ?? 20)-input.upwardAcceleration
                 let point = SwiftRapierWorld.gtaToRapier(input.displacement)
                 motor.step(position: &head, displacement: SIMD3<Double>(point)+(transferred ? .zero:supported.displacement), jump: input.jump, delta: Self.fixed,
-                           held: input.held, verticalOverride: input.verticalOverride, carrying: carrying ?? supported.body)
+                           held: input.held, verticalOverride: input.verticalOverride, carrying: carrying ?? supported.body,
+                           applyGravityOnLaunch: input.applyGravityOnLaunch)
                 captureCollisionSurfaces()
             }
             pendingJump = 0

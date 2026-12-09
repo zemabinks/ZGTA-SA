@@ -244,7 +244,8 @@ final class NativeCharacterMotor {
     /// Input `displacement` is horizontal travel for this fixed step; `jump`
     /// supplies 6.07 for the standard jump, or another positive impulse.
     func step(position: inout V,displacement: V,jump: Double,delta dt: Double,
-              held: Bool,verticalOverride: Double? = nil,carrying: UInt64? = nil) {
+              held: Bool,verticalOverride: Double? = nil,carrying: UInt64? = nil,
+              applyGravityOnLaunch: Bool = false) {
         guard dt > 0,dt.isFinite,position.x.isFinite,position.y.isFinite,position.z.isFinite,
               displacement.x.isFinite,displacement.y.isFinite,displacement.z.isFinite,
               jump.isFinite,gravityAcceleration.isFinite,verticalOverride?.isFinite != false else {
@@ -257,7 +258,12 @@ final class NativeCharacterMotor {
         previousEasing = easing; easing *= exp(-12*dt)
         if abs(easing) < 1e-4 { easing = 0 }
         if let verticalOverride { rising = held && verticalOverride < 0 ? 0 : verticalOverride }
-        else if grounded && rising <= 0 && (gravityAcceleration>=0 || jump>0) { rising = jump > 0 ? jump : 0 }
+        else if grounded && rising <= 0 && (gravityAcceleration>=0 || jump>0) {
+            rising = jump > 0 ? jump : 0
+            if jump > 0 && applyGravityOnLaunch {
+                rising = Self.gravity(rising,dt,acceleration:gravityAcceleration)
+            }
+        }
         else { rising = held ? 0 : Self.gravity(rising,dt,acceleration:gravityAcceleration) }
         let standing = !overridden && grounded && rising <= 0
         desired = V(displacement.x,standing ? 0 : rising*dt,displacement.z)
