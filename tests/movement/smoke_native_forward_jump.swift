@@ -8,6 +8,7 @@
   var rows=[[String:Any]](),differences=0
   var momentumDifferences=0
   var takeoffs = [[String:Any]](), landings = [[String:Any]]()
+  var assistance = [[String:Any]]()
   #if INSTALLED_PLAYER_MODE
   if !legacy {
    for mode in [NativeInstalledPlayerMode.offline, .classicMultiplayer, .hostedMultiplayer] {
@@ -51,7 +52,11 @@
        guard let pose = task.footAnimationFrame?.blends.first(where: { $0.clip == "ped/jump_land" }) else {
         preconditionFailure("No moving landing in \(mode)")
        }
-       let expectedTime = dt * (heldAtContact || !classic ? 2 : 1)
+       var expectedRate:Double=heldAtContact || !classic ? 2:1
+       #if ORIGINAL_LANDING_BODY_RATE
+       if classic {expectedRate=heldAtContact ? 2.010526418685913:1.0052632093429565}
+       #endif
+       let expectedTime = dt*expectedRate
        precondition(abs(pose.time - expectedTime) < 1e-8 && task.footSprintPace >= 1,
                     "Landing speed for \(mode), held=\(heldAtContact), time=\(pose.time), pace=\(task.footSprintPace)")
        landings.append(["mode":String(describing:mode), "heldAtContact":heldAtContact,
@@ -116,6 +121,36 @@
                       "run":runWeight,"sprint":sprintWeight,"expected":[expected.x,expected.y],
                       "actual":[launch.x,launch.y],"differs":mismatch])
     }
+   }
+  }
+  #endif
+  #if INSTALLED_PLAYER_MODE && ORIGINAL_AIR_ASSIST_BUDGET
+  if !legacy {
+   for mode in [NativeInstalledPlayerMode.offline,.classicMultiplayer,.hostedMultiplayer] {
+    let task=try ClimbRuntimeHarness(root:root,top:0.1,depth:2)
+    task.installedPlayerMode=mode
+    precondition(task.world.setOriginalGravityProfile(true) && task.world.setLegacyGravity(0))
+    let walker=task.character!;walker.reset(feet:[50,0,0],active:true,grounded:true)
+    task.actorHeading=0;task.heading=0;task.footLocomotion.reset(heading:0)
+    task.footLaunchRemaining=0
+    for _ in 0..<97 {_=task.frame(1/60)}
+    precondition(task.firstLaunch != nil && !walker.state.grounded && task.climb==nil)
+    let original=mode != .hostedMultiplayer,before=task.footJumpMinimum
+    precondition(original ? abs(before)<1e-10:abs(before-1)<1e-10,"Unassisted original flight spent the minimum-force budget")
+    let position=SwiftRapierWorld.gtaToRapier(walker.state.feet)+SIMD3(0,10,-2)
+    let wall=task.world.addBox(halfExtents:SIMD3(3,30,0.15),position:position)!
+    task.world.setColliderGroups(wall,collision:0x0087ffff,solver:0xffffffff)
+    task.world.setColliderQueryMetadata(wall,surface:2,material:17)
+    var correctionFrame:Int?
+    for frame in 0..<90 {
+     _=task.frame(1/60)
+     if original && task.footJumpMinimum>before+1e-10 {correctionFrame=frame;break}
+     if !original && frame==60 {break}
+    }
+    precondition(!walker.state.grounded && task.climb==nil,"Authored late wall replaced the air task")
+    if original {precondition(correctionFrame != nil && task.footJumpMinimum<0.1,"Real late wall contact did not acquire retained assistance")}
+    else {precondition(abs(task.footJumpMinimum-before)<1e-10,"Hosted air acquired original assistance lifetime")}
+    assistance.append(["mode":String(describing:mode),"unassistedTicks":97,"beforeWall":before,"afterWall":task.footJumpMinimum,"correctionFrame":correctionFrame.map{$0 as Any} ?? NSNull()])
    }
   }
   #endif
@@ -214,7 +249,7 @@
     }
    }
   }
-  let report:[String:Any]=["status":differences+momentumDifferences>0 ? "ACTUAL_NATIVE_FORWARD_JUMP_DIFFERENCES":"PASS","cases":rows,"momentum":takeoffs,"landings":landings,"differences":differences,"momentumDifferences":momentumDifferences,"scope":"Actual byte-preserved Renderer, local original CLP, native controller/motor and Rapier. Authored beam removal after actual launch admission isolates later physical gravity. Original-binary analysis qualifies the squared momentum comparison; no original-PC timing, complete collision policy, normal App, hardware or full1:1 acceptance."]
+  let report:[String:Any]=["status":differences+momentumDifferences>0 ? "ACTUAL_NATIVE_FORWARD_JUMP_DIFFERENCES":"PASS","cases":rows,"momentum":takeoffs,"landings":landings,"assistance":assistance,"differences":differences,"momentumDifferences":momentumDifferences,"scope":"Actual byte-preserved Renderer, local original CLP, native controller/motor and Rapier. Authored beam removal isolates later gravity; a separate zero-gravity flight/late-wall scenario exercises assistance ownership. Original-binary analysis qualifies the squared momentum comparison; no original-PC timing, complete collision policy, normal App, hardware or full1:1 acceptance."]
   try JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]).write(to:output)
   print("Actual forward jump:",rows.count,"cases;",differences,"differences")
   precondition(differences==(legacy ? 40:0),"Unexpected actual-owner result")

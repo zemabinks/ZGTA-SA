@@ -5812,7 +5812,10 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         } else {
             if footAirTime > 0 && (footJumped || footAirTime > 0.35) {
                 animation.land = footAirFell ? (footAirFall > 20 ? "koSkidBack" : "collapse") : locomotion.ratio > 1.5 && locomotion.pushing ? "land" : "fallLand"
-                if usesClassicPlayerMovement { animation.originalLandingSprintHeld = running }
+                if usesClassicPlayerMovement {
+                    animation.originalLandingSprintHeld = running
+                    animation.originalLandingBodyModifier = NativeOriginalJumpProfile.initial.modifier
+                }
                 // The prior task's requested horizontal speed matches the
                 // archived landing input; committed speed is already stopped
                 // by this tick's grounded collision and is not that input.
@@ -5861,7 +5864,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             if footJumped && !climbJump && state.rising > 0 && footJumpMinimum < 1 {
                 let forward = SIMD2(sin(locomotion.heading),cos(locomotion.heading)),along = simd_dot(footAirVelocity,forward)
                 if along < 2.5 { footAirVelocity += forward*(2.5-along) }
-                footJumpMinimum += delta
+                if !usesClassicPlayerMovement || along < 2.5 {
+                    // Original assistance counts only corrected ticks, in
+                    // truncated milliseconds, rather than total jump time.
+                    footJumpMinimum += usesClassicPlayerMovement ? floor(delta*1000)/1000:delta
+                }
             }
             if !jumping,!state.grounded,let character {
                 // The motor resolves vertical motion. Retire the horizontal

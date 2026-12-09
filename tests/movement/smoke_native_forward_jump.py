@@ -70,7 +70,12 @@ for label,root in prior+[('current',BASE)]:
  def save():(work/'report.json').write_text(json.dumps(report,indent=2)+'\n')
  save()
  try:
-  command=['xcrun','swiftc',*(['-D','INSTALLED_PLAYER_MODE'] if label!='historical' else []),*(['-D','ORIGINAL_JUMP_BODY'] if 'NativeOriginalJumpProfile' in renderer else []),'-parse-as-library','-whole-module-optimization','-Onone','-num-threads','1','-module-cache-path',str(out/'modules'),'-I',str(BASE/'native-physics/include'),*[str(root/'ios/App'/f'{n}.swift')for n in physics],str(work/'main.swift'),str(library),'-framework','Security','-framework','CoreFoundation','-o',str(work/'verify')]
+  features=[('INSTALLED_PLAYER_MODE',label!='historical'),
+            ('ORIGINAL_JUMP_BODY','NativeOriginalJumpProfile' in renderer),
+            ('ORIGINAL_AIR_ASSIST_BUDGET','floor(delta*1000)/1000' in renderer),
+            ('ORIGINAL_LANDING_BODY_RATE','animation.originalLandingBodyModifier = ' in renderer)]
+  defines=[argument for name,enabled in features if enabled for argument in ['-D',name]]
+  command=['xcrun','swiftc',*defines,'-parse-as-library','-whole-module-optimization','-Onone','-num-threads','1','-module-cache-path',str(out/'modules'),'-I',str(BASE/'native-physics/include'),*[str(root/'ios/App'/f'{n}.swift')for n in physics],str(work/'main.swift'),str(library),'-framework','Security','-framework','CoreFoundation','-o',str(work/'verify')]
   r=subprocess.run(command,capture_output=True,text=True,timeout=600);(work/'compile.log').write_text(r.stdout+r.stderr);report['compileExit']=r.returncode;save();assert r.returncode==0,'Compile failure is not a reproduced gameplay difference'
   command=[str(work/'verify'),str(BASE),str(work/'actual-cases.json'),str(clips)]+(['legacy']if label=='historical'else ['momentum-before']if label=='momentum-before'else [])
   r=subprocess.run(command,capture_output=True,text=True,timeout=120);(work/'runtime.log').write_text(r.stdout+r.stderr);report['runtimeExit']=r.returncode;save();assert r.returncode==(0 if label=='current'else 42)
@@ -79,8 +84,12 @@ for label,root in prior+[('current',BASE)]:
   assert momentum == (0 if label == 'historical' else 36)
   assert actual['momentumDifferences']==(8 if label=='momentum-before'else 0)
   assert len(actual['landings']) == (0 if label=='historical' else 6)
+  assistCases=len(actual.get('assistance',[]))
+  assert assistCases==(3 if label!='historical' and 'floor(delta*1000)/1000' in renderer else 0)
+  report['assistanceCases']=assistCases
   report.update(landingCases=len(actual['landings']),momentumCases=momentum,momentumDifferences=actual['momentumDifferences'],status='EXPECTED_OLD_DIFFERENCES'if label!='current'else'PASS',cases=140,differences=actual['differences'])
  finally:
+  if report['status']=='RUNNING':report['status']='FAIL'
   report.update(sourceHeld=all(sha(Path(p))==h for p,h in frozen.items()),completedAt=time.time(),path=str(work));save()
  assert report['sourceHeld'];reports.append(report)
 (out/'report.json').write_text(json.dumps(dict(status='PASS',results=reports,actualNice=os.getpriority(os.PRIO_PROCESS,0),scope='Actual selected Renderer/CLP/controller/Rapier owners; authored beam removal after admission isolates first free in-air force ticks. Original-binary analysis qualifies the squared momentum comparison; no original-PC timing, normal App, hardware or complete animation parity claim.'),indent=2)+'\n')

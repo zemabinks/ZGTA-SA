@@ -118,9 +118,10 @@ final class NativeFootAnimation {
         var pace: Double = 1
         var air: String?
         var land: String?
-        /// Sampled on contact by the installed offline on-foot task. Other
+        /// Sampled on contact by the original-player on-foot task. Other
         /// destinations and special activities keep their own landing timing.
         var originalLandingSprintHeld: Bool?
+        var originalLandingBodyModifier: Double = 1
         var alignKnockRecoveryToPose = false
         var canStartKnockRecovery = true
         var crouch = false
@@ -705,6 +706,12 @@ final class NativeFootAnimation {
                 // separate hard-fall/get-up sequence always runs at its own speed.
                 let canAccelerate = input.originalLandingSprintHeld.map { $0 && simpleLanding } ?? true
                 if canAccelerate && input.sprint && ratio >= 1.5 { action?.speed = 2 }
+                if simpleLanding && input.originalLandingSprintHeld != nil {
+                    // The original land task stores this rate once, after
+                    // its sprint acceleration. Other tasks keep their rate.
+                    let speed=Float((action?.speed ?? 1)*input.originalLandingBodyModifier)
+                    if speed.isFinite && speed>0 {action?.speed=Double(speed)}
+                }
                 if ["koSkidBack","fallFront"].contains(landing) { action?.down = 0.7 }
             }
             airTime = 0; fell = false
