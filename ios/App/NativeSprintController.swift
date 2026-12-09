@@ -66,21 +66,46 @@ final class NativeSprintController {
     }
 }
 
-/// Stamina/breath budget used by the public on-foot controller. Swimming's
+/// Separate browser effort and original sprint-energy policies. Swimming's
 /// oxygen timer is separate; this budget governs sprint effort and recovery.
 struct NativeStamina {
     private(set) var value: Double = 150
+    private(set) var originalStaminaStat: Double?
+    var maximum: Double {
+        guard let stat = originalStaminaStat else { return 150 }
+        // The original modifier uses its Float32 .001 coefficient and stores
+        // the resulting time budget as Float32. Keep those data boundaries.
+        return Double(Float(150 + stat * Double(Float(0.001)) * 3000))
+    }
     var tireless = false
     var laden = false
-    var left: Double { value+90 }
+    var left: Double { originalStaminaStat == nil ? value+90 : value }
+    /// Select a world profile without refilling an exhausted player. This
+    /// transfers remaining effort proportionally; it is not a stat-level-up API.
+    @discardableResult
+    mutating func selectOriginalProfile(staminaStat: Double?) -> Bool {
+        guard staminaStat?.isFinite != false else { return false }
+        let next = staminaStat.map { min(1000,max(0,$0)) }
+        guard originalStaminaStat != next else { return false }
+        let fraction = min(1,max(0,(value+150)/(maximum+150)))
+        originalStaminaStat = next
+        value = -150 + fraction*(maximum+150)
+        return true
+    }
     mutating func take(_ amount: Double) -> Bool {
         if amount <= 0 { return true }
         if laden { return false }
         if tireless { return true }
         guard value > -150 else { return false }
-        value = max(-150,value-amount/3);return true
+        value = max(-150,value-(originalStaminaStat == nil ? amount/3 : amount));return true
     }
-    mutating func rest(_ amount: Double) { value = min(150,value+amount) }
+    mutating func rest(_ amount: Double) {
+        if originalStaminaStat != nil {
+            // The original checks the cap before adding, allowing the last
+            // recovery update to cross it. Subsequent updates do not add more.
+            if value < maximum { value += amount }
+        } else { value = min(150,value+amount) }
+    }
     /// Public pedestrian swim steering restores a nonpositive effort budget
     /// before underwater sprint control. Underwater effort itself costs zero;
     /// retaining an exhausted foot budget would suppress its input response.
@@ -92,5 +117,5 @@ struct NativeStamina {
         guard ticks.isFinite, ticks > 0, ratio.isFinite else { return }
         rest(ticks * (ratio > 1 ? 0.15 : 0.5))
     }
-    mutating func reset() { value = 150 }
+    mutating func reset() { value = maximum }
 }

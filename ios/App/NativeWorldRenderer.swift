@@ -1657,7 +1657,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         didSet {
             swimController.usesOriginalStrokeControl = usesClassicPlayerMovement
             _ = groundVehicle?.world.setOriginalGravityProfile(usesClassicPlayerMovement)
+            configureInstalledStamina()
         }
+    }
+    private func configureInstalledStamina() {
+        // Original Stats.Init starts at100. The qualified original SA-MP
+        // reference initializes999; body-stat progression remains separate.
+        let stat: Double? = installedPlayerMode == .classicMultiplayer ? 999 : usesClassicPlayerMovement ? 100 : nil
+        if stamina.selectOriginalProfile(staminaStat: stat) { sprintController.reset() }
     }
     private var installedOffline: Bool { installedPlayerMode == .offline }
     private var usesClassicPlayerMovement: Bool { installedPlayerMode?.usesClassicMovement == true }
