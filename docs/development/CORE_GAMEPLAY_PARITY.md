@@ -1,3 +1,24 @@
+## Original scene colour passes: 751 implementation, device acceptance pending
+
+Original ISO rendering now retains the original table's two post-effect colours,
+including alpha byte conversion, hour/weather/altitude/interior interpolation
+and the camera's underwater blend. The native renderer preserves an offscreen
+scene, copies it to the drawable, then performs two additive passes that each
+sample the unchanged source. This follows the pinned
+[PC post-effect behaviour](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/PostEffects.cpp),
+independently implemented in Swift and Metal. The player's retained contact
+lighting controls the original timed colour multiplier. Prepared browser tables
+without these original fields retain their existing render path.
+
+Actual original-table parsing and authored temporal/contact checks pass. Actual
+Metal pixel checks cover both additive passes, unchanged-source sampling,
+orientation, saturation, alpha and target resizing. The Mac's discrete GPU needs
+an explicit texture-to-buffer readback; direct shared-texture readback produced
+an invalid blank test result and was replaced with that supported path.
+Full application build, physical acceptance and whole CI remain required.
+Water ripple/green-depth effects, other original post effects, global display
+brightness, generated point lights and complete photometric parity remain open.
+
 ## Original pedestrian lighting: scoped 747 integration
 
 Original-mode pedestrians now consume the active environment's object ambient
@@ -11,7 +32,10 @@ The source references are the pinned [physical lighting](https://github.com/gta-
 and [renderer setup](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Renderer.cpp).
 Actual contact-owner and literal shader-binding tests, the preceding renderer's
 compiled runtime witness, shared vehicle lighting and actual Rapier contact
-regressions pass. SDK and physical rendering acceptance remain pending. Generated
+regressions pass. SDK748 and the physical iPhone/nativeDL-to-rendered-PC037R5
+nighttime test pass within their scope: original characters render and exchange
+normal sprint/jump/landing movement, with all test state restored. The original
+scene and character remain visibly brighter; full same-head CI is still required. Generated
 point-light multipliers, seated/vehicle contact transfer, full interior coverage,
 matched original contact timing and complete pedestrian lighting parity remain open.
 
@@ -26,8 +50,9 @@ were examined read-only in the qualified owned PC reference. The table blend
 agrees with the pinned [timecycle reconstruction](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/TimeCycle.cpp).
 Focused actual-decoder/helper and literal-renderer tests cover boundaries,
 hourly/interior lighting, invalid inputs, wave-clock order and hosted isolation.
-Original data stays private. SDK, rendered iPhone acceptance and complete same-head
-CI remain required. Matched original waterline footage, post effects, water
+Original data stays private. SDK744 and physical normal-dive/ascent/above-water
+return acceptance pass, preserving the original installation. Complete same-head
+CI remains required. Matched original waterline footage, post effects, water
 clipping, clouds/particles and full underwater appearance remain open.
 
 ## Original underwater root movement: scoped 737 audit
