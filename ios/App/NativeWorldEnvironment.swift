@@ -4,6 +4,54 @@ import simd
 /// Interpolates the eight daily samples for each authored weather. The table
 /// can come from the installed PC disc or an existing prepared resource.
 final class NativeWorldEnvironment {
+    /// Original table values remain in byte units until the render boundary.
+    /// Interpolation precedes the original CRGBA truncation and RGB scaling.
+    struct SceneColours {
+        var first: SIMD4<Float>
+        var second: SIMD4<Float>
+
+        func mixed(with other: Self, share: Float) -> Self {
+            .init(first:first*(1-share)+other.first*share,
+                  second:second*(1-share)+other.second*share)
+        }
+    }
+
+    struct SceneColourState {
+        private(set) var retainedLighting: Float = 0.35
+
+        mutating func reset() {retainedLighting=0.35}
+
+        mutating func prepare(_ colours: SceneColours, lighting: EntityLighting?,
+                              contactBrightness: Float?, delta: Float) -> SceneColours {
+            var multiplier: Float = 1
+            if let lighting,let contactBrightness,contactBrightness.isFinite,
+               (0...1).contains(contactBrightness) {
+                let ambient=(lighting.ambient.x+lighting.ambient.y+lighting.ambient.z)/3
+                let a=colours.first,b=colours.second
+                let target=(ambient+contactBrightness)*((a.x+a.y+a.z)/765*0.5+0.5)+(b.x+b.y+b.z)/765*0.5
+                if target.isFinite {
+                    // The original timer caps a frame at three 50Hz units.
+                    let step=(delta.isFinite ? max(0,min(0.06,delta)):0)*50*0.0005
+                    let distance=target-retainedLighting
+                    if abs(distance)>=step {retainedLighting += distance<=0 ? -step:step}
+                    else {retainedLighting=target}
+                    retainedLighting=min(0.35,retainedLighting)
+                    multiplier += 1-retainedLighting/0.35
+                }
+            }
+            func bytes(_ raw: SIMD4<Float>) -> SIMD4<Float> {
+                var result=SIMD4<Float>.zero
+                for i in 0..<4 {
+                    guard raw[i].isFinite else {continue}
+                    let byte=Int(max(0,min(255,raw[i])))
+                    result[i]=Float((i==3 ? byte:Int(Float(byte)*multiplier)) & 255)/255
+                }
+                return result
+            }
+            return .init(first:bytes(colours.first),second:bytes(colours.second))
+        }
+    }
+
     struct EntityLighting {
         var ambient: SIMD3<Float>
         var objectAmbient: SIMD3<Float>
@@ -48,6 +96,8 @@ final class NativeWorldEnvironment {
         private var cursor = 0
         private var source: ObjectIdentifier?
 
+        func retainedBrightness(identity: String) -> Float {values[identity] ?? 1}
+
         mutating func beginFrame(identities: [String], source: ObjectIdentifier?, maximum: Int = 8) {
             if self.source != source { values.removeAll(keepingCapacity:true);cursor=0;self.source=source }
             let candidates=Set(identities.filter{ !$0.isEmpty && $0.utf8.count<=128 })
@@ -85,6 +135,7 @@ final class NativeWorldEnvironment {
         let fogStart: Float
         var shadowStrength: Float = 0
         var entityLighting: EntityLighting? = nil
+        var sceneColours: SceneColours? = nil
     }
 
     private struct Document: Decodable {
@@ -96,6 +147,7 @@ final class NativeWorldEnvironment {
     private var hours: [Float] = []
     private var colors: [[[Float]]] = []
     private var originalLights: [[EntityLighting?]] = []
+    private var originalSceneColours: [[SceneColours]] = []
     private(set) var weatherNames: [String] = []
     private var request: NativeResourceTask?
     var isLoaded: Bool { !colors.isEmpty }
@@ -114,6 +166,7 @@ final class NativeWorldEnvironment {
         }
         var names: [String] = [], colors: [[[Float]]] = []
         var lights: [[EntityLighting?]] = []
+        var sceneColours: [[SceneColours]] = []
         for line in text.split(whereSeparator: \.isNewline) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.hasPrefix("////") {
@@ -123,6 +176,7 @@ final class NativeWorldEnvironment {
                 names.append(name)
                 colors.append([])
                 lights.append([])
+                sceneColours.append([])
                 continue
             }
             let values = trimmed.prefix(while: { $0 != "/" }).split(whereSeparator: \.isWhitespace)
@@ -147,9 +201,15 @@ final class NativeWorldEnvironment {
             let clip = row[(27 + offset)..<(29 + offset)]
             let water = row[(36 + offset)..<(40 + offset)]
             let shadow = row[24 + offset]
+            let post = Array(row[(40+offset)..<(48+offset)])
             guard rgb.allSatisfy({ (0...255).contains($0) }), water.allSatisfy({ (0...255).contains($0) }),
+                  post.allSatisfy({ (0...255).contains($0) }),
                   (0...255).contains(shadow), clip.first! > 0 else { throw Error.invalidTable }
             colors[weather].append(Array(rgb) + Array(clip) + Array(water) + [shadow])
+            sceneColours[weather].append(.init(first:SIMD4(Float(Int(post[1]) & 255),Float(Int(post[2]) & 255),
+                Float(Int(post[3]) & 255),Float(Int(post[0]*2) & 255)),
+                second:SIMD4(Float(Int(post[5]) & 255),Float(Int(post[6]) & 255),
+                Float(Int(post[7]) & 255),Float(Int(post[4]*2) & 255))))
             if offset == 0, row.prefix(6).allSatisfy({ (0...255).contains($0) }),
                let directional = row.last, (0...255).contains(directional) {
                 // PC stores a byte after truncating the float and scaling by
@@ -167,6 +227,7 @@ final class NativeWorldEnvironment {
         }
         try install(Document(hours: [0, 5, 6, 7, 12, 19, 20, 22], weatherNames: names, colors: colors))
         originalLights = lights
+        originalSceneColours = sceneColours
     }
 
     deinit { request?.cancel() }
@@ -201,6 +262,7 @@ final class NativeWorldEnvironment {
         hours = document.hours + [24]
         colors = document.colors
         originalLights = []
+        originalSceneColours = []
         weatherNames = document.weatherNames
     }
 
@@ -224,6 +286,11 @@ final class NativeWorldEnvironment {
         let to = weatherRow(weatherTo, bin: bin, next: next, share: share, altitude: height)
         var result = zip(from, to).map { $0 * (1 - weatherBlend) + $1 * weatherBlend }
         var entityLight: EntityLighting?
+        var sceneColours: SceneColours?
+        if !originalSceneColours.isEmpty {
+            sceneColours=sceneColourRow(weatherFrom,bin:bin,next:next,share:share,altitude:height)
+                .mixed(with:sceneColourRow(weatherTo,bin:bin,next:next,share:share,altitude:height),share:weatherBlend)
+        }
         let firstLight = lightRow(weatherFrom, bin: bin, next: next, share: share, altitude: height)
         let lastLight = lightRow(weatherTo, bin: bin, next: next, share: share, altitude: height)
         if weatherBlend == 0 { entityLight = firstLight }
@@ -236,6 +303,7 @@ final class NativeWorldEnvironment {
             let startsAt = extra.prefix(3).allSatisfy { $0 == 0 } ? 6 : 0
             result.replaceSubrange(startsAt..<result.count, with: extra[startsAt...])
             if !originalLights.isEmpty { entityLight = originalLights[21 + index / 8][index % 8] }
+            if !originalSceneColours.isEmpty {sceneColours=originalSceneColours[21+index/8][index%8]}
         }
         let waterShare = underwater.isFinite ? max(0,min(1,underwater)) : 0
         if waterShare > 0 {
@@ -247,6 +315,9 @@ final class NativeWorldEnvironment {
             if waterShare == 1 { entityLight = waterLight }
             else if let a = entityLight, let b = waterLight { entityLight = a.mixed(with:b,share:waterShare) }
             else { entityLight = nil }
+            if let current=sceneColours {
+                sceneColours=current.mixed(with:sceneColourRow(20,bin:bin,next:next,share:share,altitude:height),share:waterShare)
+            }
         }
         var far = result[6]
         if height > 200 && far > 1000 {
@@ -257,7 +328,7 @@ final class NativeWorldEnvironment {
                           waterColor: SIMD4(result[8] / 255, result[9] / 255,
                                             result[10] / 255, result[11] / 255),
                           farClip: far, fogStart: result[7], shadowStrength: result.count > 12 ? result[12] : 0,
-                          entityLighting: entityLight)
+                          entityLighting: entityLight,sceneColours:sceneColours)
     }
 
     /// Camera waterline coverage from the qualified PC camera writer. Query
@@ -292,6 +363,16 @@ final class NativeWorldEnvironment {
             return value.mixed(with: clear, share: amount)
         }
         return value
+    }
+
+    private func sceneColourRow(_ weather: Int, bin: Int, next: Int, share: Float, altitude: Float) -> SceneColours {
+        let id=originalSceneColours.indices.contains(weather) ? weather:10
+        var result=originalSceneColours[id][bin].mixed(with:originalSceneColours[id][next],share:share)
+        if weather==2 || weather==3 {
+            result=result.mixed(with:sceneColourRow(weather-2,bin:bin,next:next,share:share,altitude:altitude),
+                                share:max(0,min(1,(altitude-20)/200)))
+        }
+        return result
     }
 
     private func weatherRow(_ weather: Int, bin: Int, next: Int,
