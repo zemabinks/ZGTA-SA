@@ -166,7 +166,8 @@ final class NativeSwimController {
     }
     func step(delta: Double,depth: Double?,grounded: Bool = false,heading: Double = 0,
               feet: V? = nil,jump: Bool = false,ledge: (() -> V?)? = nil,dead: Bool = false,
-              strokeEffort: Double = 0, surfaceSubmergence: Double = 0.55) -> Output? {
+              strokeEffort: Double = 0, surfaceSubmergence: Double = 0.55,
+              originalMoveVelocity: SIMD2<Double>? = nil) -> Output? {
         guard on,delta > 0,delta.isFinite else { return nil }
         var result = Output();let dive = diveRequested;diveRequested = false
         if var hauling = haul {
@@ -224,8 +225,15 @@ final class NativeSwimController {
                 angle = clamp(angle+0.05*delta,-80*Double.pi/180,80*Double.pi/180)
                 let stroke = usesOriginalStrokeControl ? sprint >= 1 : (sprint != 0 || push > 0.5)
                 state = stroke ? .under : .glide
-                let speed = state == .under ? underSpeed*max(1,sprint) : 0
+                // Original resistance consumes the preceding animation's local
+                // root shift, including a stroke fading into glide. The browser
+                // and missing-resource fallback retain their average-speed path.
+                let root = usesOriginalStrokeControl ? originalMoveVelocity.flatMap {
+                    $0.x.isFinite && $0.y.isFinite ? $0 : nil
+                } : nil
+                let speed = root?.y ?? (state == .under ? underSpeed*max(1,sprint) : 0)
                 forward *= cos(angle)*speed;forward.y = sin(angle)*speed+0.5
+                if let root { forward += V(cos(heading),0,-sin(heading))*root.x }
                 velocity = velocity*drag+forward*(1-drag)
                 if surface < 0.65 && angle > Double.pi/4 {
                     state = .tread;floatTurn = 0;surfaceOffset = 0.55

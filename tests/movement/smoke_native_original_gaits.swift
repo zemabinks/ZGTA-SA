@@ -41,6 +41,71 @@ func selectedProfile(original: Bool) -> NativeSprintController.Profile {
     let usesClassicPlayerMovement = original
     return /* ACTUAL_FOOT_SPRINT_PROFILE */
 }
+func checkSwimMotionReset() throws {
+    // Invented nonlinear root tracks exercise the actual CLP decoder and
+    // foot-task owner. A direct SwimAnimation test cannot catch dependencies
+    // lost when the owning foot task is reset on a normal player spawn.
+    var data = Data()
+    [UInt32(0x31504c43),3,0,1].forEach { word($0,&data) }
+    for (name, keys) in [
+        ("ped/idle_stance",[(Float(0),Float(0)),(1.5,0)]),
+        ("swim/swim_tread",[(Float(0),Float(0)),(1.5,0)]),
+        ("swim/swim_under",[(Float(0),Float(0)),(0.25,0.1),(0.75,1.3),(1.5,2.4)])
+    ] {
+        text(name,&data);scalar(1.5,&data)
+        [UInt32(1),0,UInt32(keys.count),1].forEach { word($0,&data) }
+        for (at,position) in keys {
+            [at,0,0,0,1,0,position,0].forEach { scalar($0,&data) }
+        }
+    }
+    guard let library=NativeSkeletalAnimationLibrary(data:data) else {
+        throw GaitFailure.failed("Actual CLP decoder rejected authored swimming tracks")
+    }
+    for original in [true,false] {
+        for schedule in [[1.0/15],[1.0/30],[1.0/60],[1.0/120],[0.007,0.013,0.031,0.009]] {
+            let owner=NativeFootAnimation(library:library,
+                style:NativeFootAnimationStyle().usingOriginalPlayerTiming(original),random:{0.5})
+            var input=NativeFootAnimation.Input()
+            input.swimming=true;input.swim=NativeSwimAnimation.Input(state:5)
+            func observe() throws -> [SIMD2<Double>] {
+                var elapsed=0.0,index=0,velocities:[SIMD2<Double>]=[]
+                while elapsed < 2-1e-10 {
+                    let dt=min(schedule[index%schedule.count],2-elapsed)
+                    _=owner.update(delta:dt,input:input)
+                    if original {
+                        guard let velocity=owner.originalSwimRootVelocity else {
+                            throw GaitFailure.failed("Foot-task reset dropped the original swimming root sampler")
+                        }
+                        try require(velocity.y.isFinite,"Swimming root velocity became nonfinite")
+                        velocities.append(velocity)
+                    } else {
+                        try require(owner.originalSwimRootVelocity == nil,"Hosted foot task acquired original swimming motion")
+                    }
+                    elapsed+=dt;index+=1
+                }
+                return velocities
+            }
+            let before=try observe()
+            for _ in 0..<3 {
+                owner.resetMovementTask()
+                try require(owner.originalSwimRootVelocity == nil,"Foot-task reset retained stale root velocity")
+                _=owner.update(delta:0,input:input)
+                try require(owner.originalSwimRootVelocity == nil,"Zero-time spawn invented root velocity")
+                let after=try observe()
+                try require(after.count == before.count,"Reset changed the root observation schedule")
+                for (a,b) in zip(before,after) {
+                    try near(a.x,b.x,"Reset changed swimming lateral root motion")
+                    try near(a.y,b.y,"Reset changed swimming stroke phase motion")
+                }
+            }
+            if original {
+                let values=before.map(\.y)
+                try require((values.max() ?? 0)-(values.min() ?? 0)>0.5,
+                            "Nonlinear swimming track collapsed to an average speed")
+            }
+        }
+    }
+}
 func total(_ engine: NativeFootAnimation, ratio: Double, pace: Double = 1,
            schedule: [Double], seconds: Double = 2) -> Double {
     var input = NativeFootAnimation.Input(); input.ratio = ratio; input.pace = pace
@@ -151,6 +216,7 @@ func run() throws {
 }
 do {
     try run()
+    try checkSwimMotionReset()
     print("PASS \(checks) actual original/hosted gait, root travel, sprint entry and held-input checks; authored tracks, not retail or GPU acceptance")
 } catch {
     print("FAIL:", error)

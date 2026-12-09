@@ -5537,6 +5537,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         } else {
             previousStrokeEffort = 0
         }
+        let previousSwimRootVelocity = usesClassicPlayerMovement && footAnimationFrame != nil
+            ? footAnimator?.originalSwimRootVelocity : nil
         swimController.steer(push:push,sprint:pace >= 1 ? pace : 0,dive:pendingDive,pitch:Double(cameraPitch))
         pendingDive = false
         if swimController.turns && (push > 0 || swimController.under) {
@@ -5555,7 +5557,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let surfaceSubmergence = usesClassicPlayerMovement && !swimController.under
             ? NativeSwimAnimation.surfaceSubmergence(footAnimationFrame?.blends ?? []) : 0.55
         let result = swimController.step(delta:delta,depth:depth,grounded:state.grounded,heading:-Double(actorHeading),
-            feet:feet,jump:jumping,ledge:{ [weak self] in self?.swimmingLedge(feet:feet,heading:-Double(self?.actorHeading ?? 0),surface:feet.y+(depth ?? 0)) },dead:health <= 0,strokeEffort:previousStrokeEffort,surfaceSubmergence:surfaceSubmergence)
+            feet:feet,jump:jumping,ledge:{ [weak self] in self?.swimmingLedge(feet:feet,heading:-Double(self?.actorHeading ?? 0),surface:feet.y+(depth ?? 0)) },dead:health <= 0,strokeEffort:previousStrokeEffort,surfaceSubmergence:surfaceSubmergence,
+            originalMoveVelocity:previousSwimRootVelocity)
         if swimController.consumeSplash() { onSplash?() }
         guard let result else { return intended }
         if usesClassicPlayerMovement, health > 0, let depth,
