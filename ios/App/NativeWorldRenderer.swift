@@ -4566,8 +4566,19 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
     var legacyFootWireAnimation: String? {
         if let clip = footWireAnimation { return clip }
-        guard footWireAirborne, health > 0, !swimming, footWireAction == 0 else { return nil }
-        return footJumped ? NativeSAMPProtocol.AirAnimation.jump.clip : NativeSAMPProtocol.AirAnimation.glide.clip
+        guard health > 0, !swimming, footWireAction == 0, footAnimator?.floored != true else { return nil }
+        // Takeoff is already committed by the fixed motor. Do not send a
+        // ground gait during the browser field's first50ms air debounce.
+        if footWireAirborne || (footJumped && footAirTime > 0) {
+            return footJumped ? NativeSAMPProtocol.AirAnimation.jump.clip : NativeSAMPProtocol.AirAnimation.glide.clip
+        }
+        if let clip = footAnimator?.jumpTransitionClip { return clip + "/h/0" }
+        // A real ground association retires the peer's preceding air pose.
+        // Use the rendered canonical gait; unsupported styles keep their
+        // existing path rather than inventing another model's animation.
+        return footAnimationFrame?.blends.filter {
+            $0.weight > 0 && NativeSAMPProtocol.GroundAnimation(clip: $0.clip + "/l/1") != nil
+        }.max(by: { $0.weight < $1.weight }).map { $0.clip + "/l/1" }
     }
     var footWireAirborne:Bool {climb==nil && !personalFlight.on && footAirTime>0.05}
     var footWireDown:Int {driving ? 0:footAnimator?.reportedDown ?? 0}
@@ -11159,7 +11170,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                         velocity:SIMD3<Double>(player.velocity),movement:Double(player.movementRatio),originalMovementRequested:player.legacyFootMovementRequested,airborne:player.airborne,crouching:player.crouching,
                         weapon:player.weapon,weaponAnimation:skill.flatMap { installedWeaponAnimations[player.weapon]?[$0] },aim:player.aim.map(Double.init),aimYaw:Double(player.legacyAimYaw ?? 0),action:player.action,shots:player.shotCount,latestShots:latestStreamShots[player.id],life:Double(player.life),
                         armour:Double(player.armour),down:player.down,paused:player.paused,pitch:Double(player.pitch),
-                        usesOriginalSwimPitch:usesClassicPlayerMovement,roll:Double(player.roll),script:player.scriptAnimation,legacyAirClip:player.legacyAirClip,legacyStream:player.legacyStream,
+                        usesOriginalSwimPitch:usesClassicPlayerMovement,roll:Double(player.roll),script:player.scriptAnimation,legacyAirClip:player.legacyAirClip,
+                        legacyJumpTransition:player.legacyJumpTransition,originalBodyModifier:NativeOriginalJumpProfile.initial.modifier,legacyStream:player.legacyStream,
                         nearFlooredTarget:groundContext,meleeKeys:player.legacyMeleeKeys,meleeStyle:player.legacyFightingStyle,struck:humanShots.recentStrike(player.id,at:riderTime).map{
                             .init(weapon:$0.weapon,origin:$0.origin,piece:$0.piece,atMilliseconds:$0.atMilliseconds)
                         }, support: support)

@@ -156,6 +156,7 @@ struct RemotePlayer {
     var legacyAlarm: Bool?
     var legacySirenInstalled = false
     var legacyAirClip: String?
+    var legacyJumpTransition: String?
     var legacyFootSupport: (id:UInt16,offset:SIMD3<Float>)?
     var swimState:Int { let base=action&63;return (10...16).contains(base) ? base-9:0 }
     var burning:Bool {action&64 != 0}

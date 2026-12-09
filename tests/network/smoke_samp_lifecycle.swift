@@ -139,6 +139,35 @@ do {
         }
         try client.receive(remoteFoot(17,SIMD3(10,20,31),animation:1189))
         check(visible.first?.airborne == false && visible.first?.legacyAirClip == nil,"Standing packet retained the previous jump")
+        for (id,kind) in [(UInt16(1197),"launch"),(1198,"launchR"),(1196,"land"),(1133,"fallLand"),(1129,"collapse")] {
+            try client.receive(remoteFoot(17,SIMD3(10,20,31),keys:8,animation:id))
+            check(visible.first?.legacyJumpTransition == kind && visible.first?.airborne == false,
+                  "Original ground transition was discarded or marked airborne")
+            check(visible.first?.legacyMeleeKeys == 8,"Landing lost the separately held sprint key")
+            try client.receive(remoteFoot(17,SIMD3(10,20,31),action:2,animation:id))
+            check(visible.first?.legacyJumpTransition == nil,"Jetpack inherited an ordinary ground task")
+        }
+        try client.receive(remoteFoot(17,SIMD3(10,20,31),animation:1189))
+        check(visible.first?.legacyJumpTransition == nil,"Ground transition survived a fresh idle packet")
+        // Independently observed original launch/air/contact/idle contract.
+        // Check the production selection AND encoded bytes, not a local mock.
+        var transitionFoot = NativeSAMPProtocol.Foot(position:.zero,heading:0)
+        for (wire,id,flags) in [("ped/jump_launch/h/0",UInt16(1197),UInt16(0x8008)),
+                               ("ped/jump_launch_r/h/0",1198,0x8008),
+                               ("ped/jump_glide/l/1",1195,0x8008),
+                               ("ped/fall_land/h/0",1133,0x8064),
+                               ("ped/jump_land/h/0",1196,0x8064),
+                               ("ped/idle_stance/l/1",1189,0x80e8)] {
+            transitionFoot.setAutomaticAnimation(wire)
+            check(transitionFoot.animation == id && transitionFoot.animationFlags == flags,
+                  "Automatic association ID/flags disagree with the original client")
+            let bytes=try NativeSAMPProtocol.onFoot(transitionFoot)
+            check(Array(bytes.suffix(4)) == [UInt8(truncatingIfNeeded:id),UInt8(id>>8),UInt8(truncatingIfNeeded:flags),UInt8(flags>>8)],
+                  "On-foot encoder lost the automatic association flags")
+        }
+        transitionFoot.setAutomaticAnimation("ped/handsup/l/1")
+        check(transitionFoot.animation == 0 && transitionFoot.animationFlags == 0,
+              "Unsupported scripted action retained the preceding jump metadata")
         for (i, id) in [1543,1538,1539,1540,1544,1541,1542].enumerated() {
             let index = UInt16(id)
             try client.receive(remoteFoot(17, SIMD3(10,20,31), animation:index))

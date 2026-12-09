@@ -179,6 +179,10 @@ enum NativeSAMPProtocol {
     enum AirAnimation: UInt16 {
         case fall = 1130, glide = 1132, jump = 1195
 
+        // Automatic-association values observed on the original client;
+        // the low byte is the blend delta, not the clip playback speed.
+        var automaticFlags: UInt16 { self == .jump ? 0x8008 : 0x8004 }
+
         var clip: String {
             switch self {
             case .fall: return "ped/fall_fall/h/0"
@@ -194,6 +198,52 @@ enum NativeSAMPProtocol {
             case Self.jump.clip: self = .jump
             default: return nil
             }
+        }
+    }
+
+    /// Ground associations are separate from airborne detection. In
+    /// particular, JUMP_LAUNCH still belongs to the grounded takeoff task.
+    enum GroundAnimation: UInt16, CaseIterable {
+        case collapse = 1129, fallLand = 1133, idle = 1189
+        case land = 1196, launch = 1197, launchR = 1198
+        case run = 1231, sprint = 1246, walk = 1266
+
+        var transition: String? {
+            switch self {
+            case .launch: return "launch"
+            case .launchR: return "launchR"
+            case .land: return "land"
+            case .fallLand: return "fallLand"
+            case .collapse: return "collapse"
+            default: return nil
+            }
+        }
+        var clip: String {
+            let name: String
+            switch self {
+            case .collapse: name = "fall_collapse"
+            case .fallLand: name = "fall_land"
+            case .idle: name = "idle_stance"
+            case .land: name = "jump_land"
+            case .launch: name = "jump_launch"
+            case .launchR: name = "jump_launch_r"
+            case .run: name = "run_player"
+            case .sprint: name = "sprint_civi"
+            case .walk: name = "walk_player"
+            }
+            return "ped/" + name + (transition == nil ? "/l/1" : "/h/0")
+        }
+        var automaticFlags: UInt16 {
+            switch self {
+            case .launch, .launchR: return 0x8008
+            case .land, .fallLand, .collapse: return 0x8064
+            case .idle: return 0x80e8 // Original 1000/s idle blend in the byte-sized field.
+            case .walk, .run, .sprint: return 0x8002
+            }
+        }
+        init?(clip: String?) {
+            guard let clip, let match = Self.allCases.first(where: { $0.clip == clip }) else { return nil }
+            self = match
         }
     }
 
@@ -267,6 +317,13 @@ enum NativeSAMPProtocol {
         var health:UInt8=100,armour:UInt8=0,weapon:UInt8=0,action:UInt8=0
         var specialKeys:UInt8=0
         var keys:UInt16=0,lr:Int16=0,ud:Int16=0,animation:UInt16=0,animationFlags:UInt16=0
+        mutating func setAutomaticAnimation(_ clip: String?) {
+            if let air = AirAnimation(clip: clip) {
+                animation = air.rawValue; animationFlags = air.automaticFlags
+            } else if let ground = GroundAnimation(clip: clip) {
+                animation = ground.rawValue; animationFlags = ground.automaticFlags
+            } else { animation = 0; animationFlags = 0 }
+        }
         var support:UInt16=0,supportOffset=SIMD3<Float>.zero
     }
     /// Native heading grows clockwise from north. The GTA wire quaternion is
