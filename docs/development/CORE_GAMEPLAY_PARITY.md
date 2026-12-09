@@ -1,3 +1,21 @@
+## Legacy multiplayer takeoff/contact: scoped 715 verification
+
+Actual original-PC sync sends grounded launch and landing associations as well
+as the airborne pose, with nonzero automatic-association flags. Native sync now
+publishes those task-owned transitions and a real ground gait to retire the air
+pose. Incoming ground IDs remain grounded. The remote animator preserves the
+selected takeoff foot, samples contact once, retains sprint input separately
+from stopped velocity, and coalesces a late explicit landing with an already
+inferred contact. A new takeoff supersedes a flight whose contact packet was
+lost. Scripts, special activities and suspended observations retain ownership.
+
+The actual CLP/remote controller passes 2,883 checks including 15/30/60/120 Hz,
+duplicate packets, suspension and lost/late contact. The preceding controller
+compiles and fails the missing-grounded-launch witness. Both legacy protocol
+versions pass 1,144 client/adapter checks including transition IDs and encoded
+flags. These are CPU/decoder results; bidirectional rendered physical-device
+acceptance is required separately. Complete animation and gameplay parity is open.
+
 ## Original launch clock and retained sprint landing: scoped 710–714 verification
 
 Releasing forward during a sprint jump while keeping Sprint held reproduced a

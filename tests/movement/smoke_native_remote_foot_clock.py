@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--negative-root', type=Path)
+    parser.add_argument('--negative-transition-source', type=Path)
     parser.add_argument('--owned-library', type=Path)
     parser.add_argument('--owned-definitions', type=Path)
     args = parser.parse_args()
@@ -69,7 +70,7 @@ def main():
             command = ['xcrun','swiftc','-O','-whole-module-optimization','-num-threads','1',
                        '-module-cache-path',str(out/'modules'),str(p),'-o',str(binary)]
             started = time.monotonic()
-            if label == 'current': command[2:2] = ['-D','LEGACY_AIR_ANIMATION']
+            if label in {'current','previous-transitions'}: command[2:2] = ['-D','LEGACY_AIR_ANIMATION']
             built = subprocess.run(command,capture_output=True,text=True,timeout=240)
             (out/(label+'-compile.log')).write_text(built.stdout+built.stderr)
             if built.returncode: raise RuntimeError(label+' compilation failed; see retained log')
@@ -82,6 +83,8 @@ def main():
             results.append(row)
             if label=='historical':
                 assert executed.returncode==2 and 'elapsed root travel lost' in executed.stdout,row
+            elif label=='previous-transitions':
+                assert executed.returncode==2 and 'Stock grounded takeoff missing' in executed.stdout,row
             else: assert executed.returncode==0 and 'PASS' in executed.stdout,row
         if args.negative_root:
             old = args.negative_root.resolve()/'ios/App'
@@ -108,6 +111,15 @@ def main():
                 return CALL
             }
         }'''.replace('CALL',call)
+        if args.negative_transition_source:
+            old=args.negative_transition_source.read_text()
+            # Only add newly transported snapshot fields so the preceding
+            # controller compiles against the same witnesses. Its transition
+            # selection, timing and animation implementation stay unchanged.
+            marker='        var legacyAirClip: String?'
+            assert old.count(marker)==1 and 'var legacyJumpTransition:' not in old
+            old=old.replace(marker,marker+'\n        var legacyJumpTransition: String?\n        var originalBodyModifier: Double = 1',1)
+            run('previous-transitions',old,adapter)
         run('current',paths[6].read_text(),adapter)
     assert before=={p:hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in before}
     report=dict(status='PASS',results=results,sourceUnchanged=True,sourceHashes=before,

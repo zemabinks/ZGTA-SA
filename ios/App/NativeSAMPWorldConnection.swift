@@ -319,6 +319,9 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                     row.airborne = true
                     row.legacyAirClip = air.clip
                 }
+                if vehicleID == nil, !p.serverReportedDeath, p.health > 0, p.action == 0, swim == nil {
+                    row.legacyJumpTransition = NativeSAMPProtocol.GroundAnimation(rawValue: p.footAnimation.id)?.transition
+                }
                 if vehicleID == nil, !p.serverReportedDeath, p.health > 0, p.action == 0, swim == nil, !row.airborne {
                     row.legacyFootMovementRequested = p.footAxes != .zero
                 }
@@ -604,9 +607,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
             if let swim {
                 foot.animation = swim.association.index
                 foot.pitch = number("pitch")
-            } else if let air = NativeSAMPProtocol.AirAnimation(clip: message["anim"] as? String) {
-                foot.animation = air.rawValue
-            }
+            } else { foot.setAutomaticAnimation(message["anim"] as? String) }
             if foot.health > 0, swim == nil, !(60...62).contains(action),
                let support = message["on"] as? [String: Any], let text = support["v"] as? String {
                 if let id = UInt16(text), (1..<2000).contains(id), let vehicle = client.vehicles[id] {

@@ -55,6 +55,8 @@ final class NativeRemoteFootAnimation {
         var roll: Double = 0
         var script: String?
         var legacyAirClip: String?
+        var legacyJumpTransition: String?
+        var originalBodyModifier: Double = 1
         var legacyStream: (receivedAt: Double, firing: Bool)?
         var nearFlooredTarget = false
         var meleeKeys:UInt16?
@@ -75,6 +77,7 @@ final class NativeRemoteFootAnimation {
     private var hitUntil: Double = -.infinity
     private var deathClip: String?
     private var previousScript: String?
+    private var previousJumpTransition: String?
     private var fired: Int?
     private var flight: Flight?
     private var ground: Double?
@@ -302,7 +305,32 @@ final class NativeRemoteFootAnimation {
         var input = NativeFootAnimation.Input()
         input.originalMovementRequested = !state.airborne && !state.riding && state.life > 0 && !state.paused && action == 0
             ? state.originalMovementRequested : nil
-        input.ratio = min(2,state.movement);input.sprint = state.movement >= 3
+        input.ratio = min(2,state.movement)
+        input.sprint = state.meleeKeys.map { $0 & 8 != 0 && state.movement > 1.5 } ?? (state.movement >= 3)
+        let transitionChanged = state.legacyJumpTransition != previousJumpTransition
+        // Observe an edge even while paused or owned by another task. A
+        // later display/resume must not replay a missed launch or landing.
+        previousJumpTransition = state.legacyJumpTransition
+        let legacyGround = state.meleeKeys != nil && !state.airborne && !state.riding &&
+            !state.paused && state.life > 0 && !state.crouching && action == 0 && script == nil
+        if legacyGround, transitionChanged, let transition = state.legacyJumpTransition,
+           !animator.floored, !animator.acting {
+            if transition == "launch" || transition == "launchR" {
+                // A new takeoff supersedes the last flight even if its
+                // intervening contact packet was lost or not drawn.
+                flight = nil
+                _ = animator.launch(originalBodyModifier: state.originalBodyModifier, rightFoot: transition == "launchR")
+            } else if ["land", "fallLand", "collapse"].contains(transition),
+                      flight != nil || animator.jumpTransitionKind != transition {
+                // A velocity-inferred contact may already own this same
+                // landing. Its later explicit packet must not rewind it.
+                input.land = transition
+            }
+        }
+        if legacyGround {
+            input.originalLandingSprintHeld = state.meleeKeys.map { $0 & 8 != 0 }
+            input.originalLandingBodyModifier = state.originalBodyModifier
+        }
         if input.sprint && animator.sprintSpeed > 0 {
             input.pace = min(1.3,max(1,hypot(velocity.x,velocity.y)/animator.sprintSpeed))
         }
@@ -358,7 +386,7 @@ final class NativeRemoteFootAnimation {
         } else {
             ground = state.position.z
             if let previous = flight {
-                if previous.jumped || now-previous.at > 350 {
+                if input.land == nil && (previous.jumped || now-previous.at > 350) {
                     input.land = previous.fell ? (previous.fastest > 20 ? "koSkidBack":"collapse") : state.movement > 1.5 && state.movement > 0.05 ? "land":"fallLand"
                 }
                 flight = nil

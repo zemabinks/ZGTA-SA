@@ -338,6 +338,14 @@ final class NativeFootAnimation {
     var fallen: Bool { death.map { $0.time >= duration($0.clip) } == true }
     var acting: Bool { script.map { !$0.ending } == true }
     var tagged: String? { script.flatMap { $0.ending ? nil : $0.tag } }
+    /// Publish the task that owns takeoff/contact, rather than a fading
+    /// association or a velocity guess. Ordinary gait is selected separately.
+    var jumpTransitionKind: String? {
+        guard death == nil, script == nil, let action, !action.ending,
+              ["launch", "launchR", "land", "fallLand", "collapse"].contains(action.kind) else { return nil }
+        return action.kind
+    }
+    var jumpTransitionClip: String? { jumpTransitionKind == nil ? nil : action?.clip }
     var acted: Bool { script.map { $0.ending || (!$0.loop && $0.time >= duration($0.clip)) } ?? true }
     var stunned: Bool { flinching.map { $0.stun && death == nil && $0.time < duration($0.clip) } == true }
     var armedWith: Int? { weapon?.id }
@@ -543,7 +551,7 @@ final class NativeFootAnimation {
         guard abs(backMatch - frontMatch) > 0.0001 else { return fallback }
         return backMatch > frontMatch ? "getUp" : "getUpFront"
     }
-    @discardableResult func launch(originalBodyModifier: Double = 1) -> Double {
+    @discardableResult func launch(originalBodyModifier: Double = 1, rightFoot: Bool? = nil) -> Double {
         airWeights.w=0;airTimes.w=0
         // Use the last evaluated gait associations. Idle/random initialization
         // alone is not an active association and cannot select the launch foot.
@@ -555,7 +563,7 @@ final class NativeFootAnimation {
             launchPhase = Float(phase) + 0.367
             if launchPhase > 1 { launchPhase -= 1 }
         }
-        let length = start(launchPhase >= 0.5 ? "launchR" : "launch")
+        let length = start((rightFoot ?? (launchPhase >= 0.5)) ? "launchR" : "launch")
         guard length > 0 else { return 0 }
         action?.originalJumpLaunch = style.originalPlayerTiming
         if style.originalPlayerTiming {

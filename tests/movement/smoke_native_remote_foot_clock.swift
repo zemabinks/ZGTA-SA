@@ -16,7 +16,7 @@ func number(_ n:Float,_ data:inout Data){word(n.bitPattern,&data)}
 func string(_ s:String,_ data:inout Data){var n=UInt16(s.utf8.count).littleEndian;withUnsafeBytes(of:&n){data.append(contentsOf:$0)};data.append(contentsOf:s.utf8)}
 func fixture()throws->NativeSkeletalAnimationLibrary {
     var names=["ped/idle_stance","ped/walk_player","ped/run_player","ped/sprint_civi",
-        "ped/jump_launch","ped/jump_glide","ped/fall_glide","ped/fall_fall","ped/fall_land","ped/jump_land",
+        "ped/jump_launch","ped/jump_launch_r","ped/jump_glide","ped/fall_glide","ped/fall_fall","ped/fall_land","ped/jump_land","ped/fall_collapse",
         "ped/run_stop","ped/run_stopr","ped/walk_start","ped/climb_jump","ped/climb_idle","ped/climb_pull","ped/climb_stand","ped/climb_jump_b",
         "ped/climb_stand_finish","ped/climb_jump2fall","ped/swim_tread","ped/ko_shot_front",
         "ped/idle_armed","ped/handsup","invented/fire","invented/reload",
@@ -81,6 +81,78 @@ func advance(_ owner:DrawOwner,_ state:NativeRemoteFootAnimation.Snapshot,_ sche
     return(travel,steps,final)
 }
 #if LEGACY_AIR_ANIMATION
+func checkStockGroundTransitions(_ library: NativeSkeletalAnimationLibrary) throws {
+    let style=NativeFootAnimationStyle().usingOriginalPlayerTiming(true)
+    for fps in [15,30,60,120] {
+        for (kind,clip) in [("launch","ped/jump_launch"),("launchR","ped/jump_launch_r")] {
+            let owner=DrawOwner(engine(library,style))
+            var state=NativeRemoteFootAnimation.Snapshot(movement:3,originalMovementRequested:true,meleeKeys:8)
+            state.originalBodyModifier=1.125
+            var time=10.0
+            _=owner.sample(time,true,state)
+            for _ in 0..<fps {time+=1/Double(fps);_=owner.sample(time,true,state)}
+            state.legacyJumpTransition=kind
+            time+=1/Double(fps)
+            let first=owner.sample(time,true,state)!
+            try check(first.blends.contains{$0.clip==clip && $0.weight>0},"Stock grounded takeoff missing " + kind)
+            try check(owner.engine.animator.tagged==nil,"Ground takeoff became a scripted task")
+            let before=first.blends.first{$0.clip==clip}!.time
+            time+=1/Double(fps)
+            let next=owner.sample(time,true,state)!
+            try near(next.blends.first{$0.clip==clip}!.time-before,1.125/Double(fps),"Repeated launch packet restarted the task")
+            _=owner.sample(time,true,state)
+            _=owner.sample(time+8,false,state)
+            time+=9
+            let resumed=owner.sample(time,true,state)!
+            try near(resumed.blends.first{$0.clip==clip}!.time,next.blends.first{$0.clip==clip}!.time,"Suspension replayed a launch")
+            state.legacyJumpTransition=nil;state.legacyAirClip="ped/jump_glide/l/1";state.airborne=true
+            state.originalMovementRequested=nil;state.velocity=SIMD3(0,0,1)
+            for _ in 0..<fps {time+=1/Double(fps);_=owner.sample(time,true,state)}
+            state.airborne=false;state.legacyAirClip=nil;state.legacyJumpTransition="fallLand"
+            state.velocity = .zero;state.movement=0;state.originalMovementRequested=false
+            time+=1/Double(fps)
+            let landed=owner.sample(time,true,state)!
+            let landedTime=landed.blends.first{$0.clip=="ped/fall_land"}!.time
+            try near(landedTime,2.25/Double(fps),"Released forward input lost retained sprint landing speed",1e-7)
+            time+=1/Double(fps)
+            let held=owner.sample(time,true,state)!
+            try near(held.blends.first{$0.clip=="ped/fall_land"}!.time-landedTime,2.25/Double(fps),"Repeated landing packet restarted contact",1e-7)
+            for _ in 0..<(fps*2) {time+=1/Double(fps);_=owner.sample(time,true,state)}
+            let final=owner.sample(time,true,state)!
+            try check(!final.blends.contains{$0.weight>0 && [clip,"ped/jump_glide","ped/fall_land"].contains($0.clip)},"Held ground packet kept a completed transition alive")
+        }
+    }
+    for kind in ["land","fallLand","collapse"] {
+        let actor=engine(library,style)
+        var state=NativeRemoteFootAnimation.Snapshot(legacyJumpTransition:kind,meleeKeys:0)
+        let frame=actor.update(delta:1/60,nowMilliseconds:1000,snapshot:state)
+        try check(actor.animator.jumpTransitionClip != nil && !frame.blends.isEmpty,"A first-visible ground contact required an earlier air packet")
+        state.paused=true;state.legacyJumpTransition="launchR"
+        _=actor.update(delta:0,nowMilliseconds:1100,snapshot:state)
+        state.paused=false
+        let resumed=actor.update(delta:1/60,nowMilliseconds:1200,snapshot:state)
+        try check(!resumed.blends.contains{$0.clip=="ped/jump_launch_r" && $0.weight>0},"Resume replayed a transition observed while paused")
+    }
+    let scripted=engine(library,style)
+    let manual=NativeRemoteFootAnimation.Snapshot(script:"ped/handsup/l/1",legacyJumpTransition:"launch",meleeKeys:8)
+    let frame=scripted.update(delta:1/60,nowMilliseconds:1000,snapshot:manual)
+    try check(scripted.animator.tagged=="ped/handsup/l/1" && !frame.blends.contains{$0.clip=="ped/jump_launch" && $0.weight>0},"Ground sync replaced a manual script owner")
+    let packets=engine(library,style)
+    var state=NativeRemoteFootAnimation.Snapshot(airborne:true,legacyAirClip:"ped/jump_glide/l/1",meleeKeys:0)
+    _=packets.update(delta:0.2,nowMilliseconds:1000,snapshot:state)
+    state.airborne=false;state.legacyAirClip=nil
+    let inferred=packets.update(delta:0.05,nowMilliseconds:1050,snapshot:state)
+    state.legacyJumpTransition="fallLand"
+    let explicit=packets.update(delta:0.05,nowMilliseconds:1100,snapshot:state)
+    try near(explicit.blends.first{$0.clip=="ped/fall_land"}!.time-inferred.blends.first{$0.clip=="ped/fall_land"}!.time,0.05,"Explicit contact rewound an inferred landing")
+    state.legacyJumpTransition=nil;state.airborne=true;state.legacyAirClip="ped/jump_glide/l/1"
+    _=packets.update(delta:0.2,nowMilliseconds:1300,snapshot:state)
+    // Drop every contact packet and receive the next grounded takeoff.
+    state.airborne=false;state.legacyAirClip=nil;state.legacyJumpTransition="launchR"
+    let relaunched=packets.update(delta:1/60,nowMilliseconds:1317,snapshot:state)
+    try check(packets.animator.jumpTransitionKind=="launchR" && relaunched.blends.contains{$0.clip=="ped/jump_launch_r" && $0.weight>0},"Lost contact packet turned the next launch into another landing")
+}
+
 func checkMovingRoofPoses(_ library: NativeSkeletalAnimationLibrary) throws {
     let rider = DrawOwner(engine(library))
     var state = NativeRemoteFootAnimation.Snapshot(velocity: SIMD3(0, -16, 0), movement: 1, weapon: 22, aim: 0)
@@ -262,6 +334,7 @@ do {
         try check(!retired.blends.contains{$0.clip.hasPrefix("ped/run_stop") && $0.weight>0},
                   "Remote skid survived task replacement")
     }
+    try checkStockGroundTransitions(library)
     try checkStockAirPoses(library)
     for (offset, name) in ["tread","breast","crawl","dive_under","under","glide","jumpout"].enumerated() {
         let owner = engine(library)
