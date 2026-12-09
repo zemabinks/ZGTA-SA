@@ -1,9 +1,16 @@
+Build 680 completes scoped physical short-tap integration with original PC SA-MP
+0.3.7 R5 on owned open.mp. PR84 is merged after both complete CI jobs pass on
+its exact head. Source work now prevents the short original jump-launch clip
+from fading before takeoff. Focused runtime regressions pass; the new device
+build and rendered comparison are pending. Jump trajectory, stat and timing
+parity remain open. See the [matrix](development/CORE_GAMEPLAY_PARITY.md).
+
 Build 668 passes the focused iPhone/native 0.3.DL versus original PC 0.3.7 R5
 sprint-to-run comparison on owned open.mp. The gradual handoff, rendered native
 peer and restored test state are verified. PR82 and PR83 are merged after both
 complete CI jobs pass on their exact final heads. Short-tap input now has focused
-regressions and a historical failure witness; device acceptance of that newer
-correction is pending. See the [journal](development/CORE_GAMEPLAY_JOURNAL.md).
+regressions, a historical failure witness and subsequent scoped build680 device
+acceptance. See the [journal](development/CORE_GAMEPLAY_JOURNAL.md).
 
 Build 663 restores original WALK_START, proportional 4/s walk/run coasting,
 ordinary 3.5/s input preparation, and the separate 4/s run association before

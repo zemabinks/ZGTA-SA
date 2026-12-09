@@ -10,7 +10,7 @@ func near(_ a:Double,_ b:Double,_ message:String,_ tolerance:Double=1e-7)throws{
 func word(_ n:UInt32,_ data:inout Data){var n=n.littleEndian;withUnsafeBytes(of:&n){data.append(contentsOf:$0)}}
 func number(_ n:Float,_ data:inout Data){word(n.bitPattern,&data)}
 func string(_ s:String,_ data:inout Data){var n=UInt16(s.utf8.count).littleEndian;withUnsafeBytes(of:&n){data.append(contentsOf:$0)};data.append(contentsOf:s.utf8)}
-func fixture(_ omitLanding:Bool=false, directionalRecovery:Bool=false)throws->NativeSkeletalAnimationLibrary{
+func fixture(_ omitLanding:Bool=false, directionalRecovery:Bool=false, launchTravel:Float=0, omitLaunch:Bool=false)throws->NativeSkeletalAnimationLibrary{
     var clips:[(String,Float,Float)]=[("idle_stance",1.7,0),("walk_player",0.73,0.68),("run_player",0.55,1.63),("sprint_civi",0.48,2.17),
         ("walk_armed",0.63,0.7),("run_armed",0.51,1.72),("idle_armed",1.5,0),
         ("run_stop",0.42,0.2),("run_stopr",0.44,0.22),("gunmove_fwd",0.58,0.8),
@@ -21,11 +21,13 @@ func fixture(_ omitLanding:Bool=false, directionalRecovery:Bool=false)throws->Na
         ("jump_launch",0.2,0),("jump_launch_r",0.2,0),("jump_glide",0.6,0),("fall_fall",0.6,0),("handsup",1.1,0)]
     if !omitLanding{clips += [("jump_land",0.62,0.17),("fall_land",0.71,0.13),("fall_collapse",0.87,0.22)]}
     if directionalRecovery { clips.append(("getup_front",0.82,0.1)) }
+    if omitLaunch { clips.removeAll { $0.0.hasPrefix("jump_launch") } }
     var data=Data();[UInt32(0x31504c43),UInt32(clips.count),0,1].forEach{word($0,&data)}
     for (name,length,travel) in clips{
         string("ped/"+name,&data);number(length,&data);word(1,&data);word(0,&data);word(2,&data);word(1,&data)
         let inverted = directionalRecovery && (name == "ko_skid_back" || name == "getup_front")
-        for (at,position) in [(Float(0),Float(0)),(length,travel)] {
+        let rootTravel = name.hasPrefix("jump_launch") ? launchTravel : travel
+        for (at,position) in [(Float(0),Float(0)),(length,rootTravel)] {
             number(at,&data)
             let rotation: [Float] = inverted ? [1,0,0,0] : [0,0,0,1]
             (rotation + [0,position,0]).forEach{number($0,&data)}

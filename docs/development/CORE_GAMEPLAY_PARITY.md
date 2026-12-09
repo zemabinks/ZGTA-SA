@@ -1,3 +1,17 @@
+## Jump takeoff: scoped 683–686 correction
+
+The original jump-launch association reaches its clip end at full weight. The
+native generic action rule instead starts fading 150 ms early, which removes
+most of this short clip before the physical launch. Original-player takeoff
+now retains its actual clip and root movement through completion, then fades
+at 8/s into air or retires after a blocked launch. Cancellation, replacement
+and missing clips preserve the appropriate owner; browser policy is separate.
+The actual production animation gate passes 1,511 checks and its previous-source
+runtime witness; jump transitions and landing regressions pass. Device build
+and visual acceptance are pending. Measured original mass and air resistance
+match the existing force conversion; jump height/travel, statistics and frame
+timing remain unresolved and no impulse calibration or 1:1 claim is made.
+
 ## Sprint release and tap input: scoped 667–679 findings
 
 Build 668 physically verifies the gradual sprint-to-run handoff alongside the
@@ -5,8 +19,8 @@ original PC client on owned open.mp. The original process retains -1/+1 blend
 rates; both players render, all test state restores and source CI passes.
 Original short taps also decay without the browser's two-tick reservation.
 The independently written source correction passes 1,177 actual-owner gait/input
-checks, and the previous controller fails the new runtime witness. Hardware
-acceptance of this newer input change is pending. Stamina/stat curves, matched
+checks, and the previous controller fails the new runtime witness. Scoped physical build680
+short-tap integration subsequently passes; PR84 is merged after complete CI. Stamina/stat curves, matched
 input timing and full pose parity remain open. See the
 [journal](CORE_GAMEPLAY_JOURNAL.md).
 

@@ -1,3 +1,18 @@
+## 9 December 2026 — Original jump takeoff lifetime
+
+Bounded original-binary analysis and read-only PC observations qualify the
+8/s launch blend and completed full-weight 0.2-second clip. The native action
+was fading 150 ms before its end. The independently written original task now
+completes that clip before its 8/s handoff, retaining root travel and safely
+retiring interrupted or unavailable actions. The production animation gate
+passes 1,511 checks across fixed and jittered schedules; preceding source
+compiles and fails the runtime witness. Jump transitions and landing gates
+pass. Hardware acceptance remains pending. Earlier build680 short-tap
+integration and complete CI qualify merged PR84. Original jump mass is 70
+and air resistance is approximately 0.005714; observed height/travel differ
+with unmatched stat/frame timing. No physics tuning or full parity claim is
+made. Original resources, binaries and recordings remain private.
+
 ## 8 December 2026 — Original sprint handoff acceptance and short-tap correction
 
 The corrected build 668 completes normal sprint, continued-forward run and

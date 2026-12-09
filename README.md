@@ -1,6 +1,6 @@
 # ZGTA:SA
 
-> **Development checkpoint — 8 December 2026:** Build 668 passes a scoped original-PC/iPhone sprint-to-run comparison on owned open.mp. Original start, coast and sprint transition changes are merged after both complete final-head CI jobs pass. Source work now corrects short sprint-tap decay; its latest hardware acceptance is pending. Full 1:1 gameplay and crossplay remain unfinished. See the [gameplay matrix](docs/development/CORE_GAMEPLAY_PARITY.md).
+> **Development checkpoint — 9 December 2026:** Build 680 passes scoped short sprint-tap integration beside the original PC client on owned open.mp; PR84 is merged after both complete final-head CI jobs pass. The next source change preserves the full original jump takeoff before its airborne handoff. Its focused regressions pass; device acceptance is pending. Full 1:1 gameplay and crossplay remain unfinished. See the [gameplay matrix](docs/development/CORE_GAMEPLAY_PARITY.md).
 
 **An experimental GTA: San Andreas free-roam and multiplayer project for iPhone and iPad, built with Swift and Apple's Metal graphics API.**
 
