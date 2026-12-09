@@ -11,7 +11,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--reference',type=Path);args=parser.parse_args()
     os.setpriority(os.PRIO_PROCESS,0,15)
     controllers=['NativeGunAnimation','NativeSwimAnimation','NativeFlightAnimation','NativeFootAnimation','NativePedestrianReaction','NativeRemoteFootAnimation','NativeAmbientPedestrianProtocol','NativeAmbientTrafficProtocol','NativeOrdinaryShot','NativeHumanShots']
-    names=['NativeSkeletalActor',*controllers,'NativeMultiplayerClient','NativeActorAnimation','NativeOriginalWorldCommands','NativeWorldRenderer']
+    names=['NativeSkeletalActor',*controllers,'NativeMultiplayerClient','NativeActorAnimation','NativeOriginalWorldCommands','NativeWorldRenderer','NativeFootLocomotion']
     sources={n:ROOT/'ios/App'/(n+'.swift')for n in names}
     packet_fixture=ROOT/'tests/network/smoke_native_remote_motion.swift'
     clip_fixture=ROOT/'tests/movement/smoke_native_remote_struck.swift'
@@ -26,6 +26,9 @@ def main():
     common+='\n'+'\n'.join(sources[n].read_text()for n in controllers)
     common+='\n'+(ROOT/'ios/App/NativeWeaponAttachment.swift').read_text()
     common+='\n'+'\n'.join((ROOT/'ios/App'/(n+'.swift')).read_text() for n in ['NativeMelee','NativeMeleeInput'])
+    # The literal renderer snapshot now forwards the real original body
+    # profile. Include its production value type rather than a test constant.
+    common+='\n'+block(sources['NativeFootLocomotion'].read_text(),'struct NativeOriginalJumpProfile {')
     network=sources['NativeMultiplayerClient'].read_text();common+='\n'+'\n'.join(block(network,n)for n in ['struct NativeVehicleSeatSession {','struct RemotePlayer {','struct RemoteVehicle {','struct NativeHealthPrediction {'])
     common+='\n'+block(sources['NativeActorAnimation'].read_text(),'struct NativePedestrianMotion {')+'\n'+sources['NativeOriginalWorldCommands'].read_text()
     owner=block(packet_fixture.read_text(),'private final class PacketOwner {').replace('// ACTUAL_PACKET',block(network,'    private func updateRows(').replace('ProcessInfo.processInfo.systemUptime','receiptTime'))
