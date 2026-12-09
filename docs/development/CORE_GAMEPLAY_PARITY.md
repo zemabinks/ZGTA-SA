@@ -1,3 +1,20 @@
+## Original underwater root movement: scoped 737 audit
+
+The actual original swim block, read from the existing owned PC animation
+archive, converts and samples through the native IFP/CLP implementations.
+Its underwater root varies substantially through the cycle; native resistance
+previously used only the average. Original underwater motion now consumes the
+preceding animation's weighted local root interval, retaining forward/side axes
+and a released stroke's fade. Loop seams and completed-stroke restarts preserve
+forward displacement. Hosted movement retains its existing policy.
+
+Authored phase, axis, fade and cadence witnesses and a private actual-CLP replay
+exercise the actual sampler/controller. The preceding animation and resistance
+owners each compile and fail the relevant runtime witness. Original resources
+and sampled curves remain local. SDK, physical integration and whole final-head
+CI are required before integration. Matched retail trajectories, surface/dive
+root displacement, collision edges and complete swimming parity remain open.
+
 ## Original swimming hold and stroke clock: scoped 733–734 verification
 
 A normal original-PC surface entry, dive and twelve-second held stroke was

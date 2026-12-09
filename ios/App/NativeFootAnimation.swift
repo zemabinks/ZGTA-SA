@@ -195,8 +195,11 @@ final class NativeFootAnimation {
     }
     private struct Flinch { var clip: String; var time: Double = 0; var stun: Bool }
     private let library: NativeSkeletalAnimationLibrary
-    private lazy var swimAnimation = NativeSwimAnimation(duration:{ [unowned self] in self.duration($0) })
+    private lazy var swimAnimation = NativeSwimAnimation(
+        rootPosition:{ [unowned self] clip,time in self.library.travel(clip,at:time) },
+        duration:{ [unowned self] in self.duration($0) })
     var originalSwimStrokeRate: Double { swimAnimation.strokeSpeed }
+    var originalSwimRootVelocity: SIMD2<Double>? { swimAnimation.rootVelocity }
     private lazy var flightAnimation = NativeFlightAnimation(duration:{ [unowned self] in self.library.duration(of:$0) })
     private var baseStyle: NativeFootAnimationStyle
     private(set) var style: NativeFootAnimationStyle

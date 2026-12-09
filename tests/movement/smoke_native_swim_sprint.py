@@ -138,7 +138,8 @@ def installed_controls():
     assert 'NativeInstalledPlayerMode(offline: self.installedWorld == .offline,' in view
     assert 'legacySAMP: self.network.legacy is NativeSAMPWorldConnection)' in view
     assert 'playerMode: playerMode)' in view and 'installedPlayerMode = playerMode' in world
-    assert 'strokeEffort:previousStrokeEffort,surfaceSubmergence:surfaceSubmergence)' in world
+    assert 'strokeEffort:previousStrokeEffort,surfaceSubmergence:surfaceSubmergence,' in world
+    assert 'originalMoveVelocity:previousSwimRootVelocity)' in world
     assert 'diveDuration:library.duration(of:"swim/swim_dive_under")' in world
     assert 'surfaceSwimStick: surfaceSwimStick)' in view
     assert 'guard self.mouseOwnsCameraLook else' in view
