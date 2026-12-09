@@ -1,5 +1,28 @@
 # Existing SA-MP, open.mp and original browser servers
 
+## Availability and verification scope — 9 December 2026
+
+| Destination | Current boundary |
+| --- | --- |
+| SA-MP 0.3.7 / 0.3.DL / open.mp | Owned stock-server protocol tests and selected actual rendered PC/iPhone open.mp driving, passenger, combat and movement cases pass. This does not qualify every public server, custom client, launcher, voice/CEF plugin or anti-cheat extension. |
+| Independent ZGTA:SA server | Selected browser/native shared-world and downloaded-scenery cases pass. Wider synchronization and gameplay coverage remain in development. |
+| Original browser service | Guest entry and nearby players/vehicles have scoped iPhone testing. Service availability, authentication and live vehicle/combat/mission coverage are separate, incomplete requirements. |
+
+Install compatible original resources on the iPhone for the native ISO route;
+a Mac asset origin is optional development tooling. Server artwork uses its own
+supported download/cache path. All clients must join the same destination/server.
+See the [player joining guide](../MULTIPLAYER.md) and [resource guide](../GAME-FILES.md).
+
+Public main includes PR95's combined underwater environment and pedestrian
+lighting. The native 0.3.DL iPhone build 748 and original PC 0.3.7-R5 session on owned open.mp
+renders the original characters through normal sprint/jump/landing and returns
+to rest with exact test state restored. This is scoped movement/lighting
+integration, not matched retail timing or full crossplay acceptance.
+
+The detailed cases below retain their original profiles and limits. Older
+headless-peer cases do not become rendered-client acceptance because a later,
+different scenario used a rendered PC client.
+
 ### Stopped reciprocal PC/native roles
 
 Physical native build 635 using 0.3.DL and an actual stock PC 0.3.7 R5 client

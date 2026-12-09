@@ -9,8 +9,8 @@ This is for **developers/testers with a Mac**. There is currently **no packaged 
 - A Mac with **full Xcode** installed, opened once so the license and iOS/Simulator components are available.
 - **XcodeGen** to generate the Xcode project.
 - The project's Rust toolchain for native physics and the Go toolchain for the SA-MP transport.
-- Python 3.9+ and Node.js 22+ for resource preparation and the independent host.
-- The appropriate **owned or otherwise authorized game resources**, already prepared into the native data format (or access to an existing development Mac asset server).
+- Python 3.9+ for the build tooling; Node.js 22+ is also needed for the optional browser/independent host workflow.
+- Your own compatible **original GTA San Andreas 1.0 US PC ISO** for on-device installation after building. Already prepared resources or a development Mac asset server are alternative routes, not prerequisites for building the app.
 
 Read [NATIVE_BUILD.md](../../NATIVE_BUILD.md) for exact tested compiler versions, instructions and build switches. Do not assume only installing Xcode is sufficient.
 
@@ -44,7 +44,9 @@ This uses project-local toolchain paths where supported; you don't need to chang
 
 ## Step 3: Prepare data for the native renderer
 
-Follow the [hosting/native asset preparation instructions](../../HOSTING.md#native-ios-clients). The documented source-preparation path is:
+**Recommended original-resource route:** build and install the app, then use **Game → Game Files → Import Original ISO** on the iPhone. Conversion runs on the device. Follow [Game files](../GAME-FILES.md) for storage, persistence and repair. You can compile the source without bundling original game content; optional original menu artwork also has source-only fallbacks.
+
+**Optional Mac/browser resource route:** follow the [hosting/native asset preparation instructions](../../HOSTING.md#native-ios-clients). Its preparation commands are:
 
 ```sh
 python3 -m venv local-only/venv
@@ -52,7 +54,7 @@ local-only/venv/bin/python -m pip install -r requirements-native.txt
 local-only/venv/bin/python host.py setup --native
 ```
 
-If you have no usable local browser archive yet, the hosting guide describes `--download`. **It depends on source availability.** Raw original ISO extraction is **not yet** a replacement for this prepared-resource pipeline.
+If you have no usable local browser archive yet, the hosting guide describes `--download`. **It depends on source availability.** This browser/archive pipeline is separate from the playable native ISO installer. Diagnostic raw ISO extraction alone is also separate from playable installation.
 
 When developing against an existing Mac resource server, the app can reuse its verified cache. You should not have to reimport gigabytes after every normal Xcode rebuild. See [Game files](../GAME-FILES.md).
 
@@ -101,8 +103,8 @@ To create/open the source project manually, follow [NATIVE_BUILD.md](../../NATIV
 2. Select a compatible iPhone or Simulator target.
 3. For a physical iPhone, set valid signing under the app target.
 4. Build and run the application.
-5. Open **GAME → GAME FILES** and choose your verified local resources or **USE DEVELOPMENT RESOURCES** with your Mac's server.
-6. Open **MULTIPLAYER** and connect to a compatible independent or experimental supported server.
+5. Open **Game → Game Files → Import Original ISO**, or choose your already installed/prepared resources. Use **Use Development Resources** only for the optional Mac-server route.
+6. Choose **Game → Play Offline**, or use [Multiplayer](../MULTIPLAYER.md) to join the intended supported destination.
 
 **Important:** the Mac address in an iPhone screen must be its **LAN IP**; `127.0.0.1` on the iPhone is not your Mac.
 

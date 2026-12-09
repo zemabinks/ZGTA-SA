@@ -13,6 +13,17 @@ This page is for contributors, advanced testers and anyone who wants to understa
 - [Full native build details](../NATIVE_BUILD.md)
 - [Source license and third-party notices](../LICENSE)
 
+## Maintain the player guides with meaningful milestones
+
+Update the [public README](../README.md), relevant installation/multiplayer/modding/
+troubleshooting guides and [project status](PROJECT-STATUS.md) when a meaningful
+player-facing milestone changes their instructions or availability. Keep the
+README player-friendly and capability-based; put build-specific evidence in
+the status and parity documents. Distinguish public main, tested development
+branches and planned work, and preserve the limits of each verification.
+Do not describe a successful build, decoder test or selected crossplay case as
+complete original-game fidelity or universal server/mod compatibility.
+
 ## Systems and compatibility
 
 For development on an external drive, put its mount path in the ignored

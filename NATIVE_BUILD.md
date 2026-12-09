@@ -112,13 +112,15 @@ for the separately verified join/gameplay boundaries.
 
 ### Install original resources from Files
 
-Open **Game → Game Files → Install from Original ISO** in the native app.
+Open **Game → Game Files → Import Original ISO** in the native app.
 Choose the playable installation action and select a compatible original
 San Andreas PC installer ISO in Files. The app extracts and validates the
 cabinet and game archives on the device. Allow space for the temporary archives
 and the verified installation. Then open **Play Offline** from Game
-Files. Once installation succeeds, the saved world can reopen without the ISO
-or a Mac asset server.
+Files. Once installation succeeds, the saved world can reopen without the original
+Files URL or a Mac asset server. A verified retained source image supports selected
+local upgrades; earlier installations can use **Save Original Source** once.
+See the [installation and update guide](docs/GAME-FILES.md) for storage and repair.
 
 For SA-MP resources, import a locally supplied folder containing
 `SAMP.ide`, `SAMP.img` and `SAMPCOL.img`. **Add SA-MP Retail Textures From ISO**

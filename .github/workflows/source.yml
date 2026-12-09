@@ -123,6 +123,7 @@ jobs:
       - run: python3 tests/rendering/smoke_native_timecycle_lighting.py
       - run: python3 tests/rendering/smoke_native_underwater_environment.py
       - run: python3 tests/rendering/smoke_native_pedestrian_lighting.py
+      - run: python3 tests/rendering/smoke_native_scene_colour.py
       - run: python3 tests/rendering/smoke_native_legacy_weather.py
       - run: python3 tests/vehicles/smoke_native_driveby_selection.py
       - run: python3 tests/vehicles/smoke_native_driveby_clock.py

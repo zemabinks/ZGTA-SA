@@ -1,6 +1,21 @@
 # ZGTA:SA feature and evidence matrix
 
-Updated 15 November 2026. This tracks the independent server in this repository.
+## Current reading guide — 9 December 2026
+
+For current native availability, start with the [player README](../../README.md),
+[project status](../PROJECT-STATUS.md), [gameplay parity checklist](CORE_GAMEPLAY_PARITY.md),
+[server report](SERVER_COMPATIBILITY.md) and [mod guide](MOD_COMPATIBILITY.md).
+Native on-device ISO installation, offline reopening, matching resource-preserving
+updates, selected offline ZIP mods, controller presets and selected rendered
+PC/iPhone crossplay have subsequent scoped verification. Full original gameplay,
+universal server/mod support and the expanded native roleplay experience remain
+unfinished. Distinguish integrated code from development branches in project status.
+
+## Historical independent-server feature audit
+
+The table below was recorded on 15 November 2026. Its case evidence and gaps are
+historical; it is not the latest native-client completeness report. It tracks
+the independent server in this repository.
 The archived browser client is under ignored `local-only/` on the host Mac.
 The publisher's private server implementation and database are unavailable.
 Client files can show a screen or a message format; they cannot establish the
@@ -46,7 +61,7 @@ public release using the original client or game assets, the host needs a
 distribution plan that respects the owners' rights. The source repository keeps
 those files out of GitHub.
 
-## Native iOS parity audit
+## Historical native iOS parity audit — 15 November 2026
 
 The current core-gameplay priority and evidence rules are tracked in
 [CORE_GAMEPLAY_PARITY.md](CORE_GAMEPLAY_PARITY.md). Static ledge climbing,

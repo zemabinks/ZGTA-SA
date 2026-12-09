@@ -180,6 +180,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var pedAtlasSource:String?
 
     private let skyPipeline: MTLRenderPipelineState?
+    private let sceneColourRenderer: NativeSceneColourRenderer?
+    private var sceneColourState=NativeWorldEnvironment.SceneColourState()
     private let atmospherePipelines: [String: MTLRenderPipelineState]
     private let waterPipeline: MTLRenderPipelineState?
     private let skyDepth: MTLDepthStencilState
@@ -3415,6 +3417,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         self.pedAtlasPipeline=pedAtlasPipeline;self.pedAtlasAnimatedPipeline=pedAtlasAnimatedPipeline;self.pedAtlasSkeletalPipeline=pedAtlasSkeletalPipeline
         self.pedNativePipeline=pedNativePipeline;self.pedNativeAnimatedPipeline=pedNativeAnimatedPipeline;self.pedNativeSkeletalPipeline=pedNativeSkeletalPipeline
         self.skyPipeline = skyPipeline
+        sceneColourRenderer=NativeSceneColourRenderer(device:device,library:library,format:view.colorPixelFormat)
         self.atmospherePipelines = atmospherePipelines
         self.waterPipeline = waterPipeline
         self.skyDepth = skyDepth
@@ -10148,7 +10151,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             view.clearColor = MTLClearColor(red: Double(conditions.skyBottom.x),green: Double(conditions.skyBottom.y),blue: Double(conditions.skyBottom.z),alpha: 1)
         }
         guard let drawable = view.currentDrawable,let pass = view.currentRenderPassDescriptor,
-              let command = queue.makeCommandBuffer(),let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return }
+              let command = queue.makeCommandBuffer() else { return }
+        let sceneColours=usesClassicPlayerMovement && usesInstalledGameplay ? conditions?.sceneColours:nil
+        let sceneTarget=sceneColours == nil ? nil:sceneColourRenderer?.target(for:drawable.texture)
+        if let sceneTarget {
+            pass.colorAttachments[0].texture=sceneTarget
+            pass.colorAttachments[0].storeAction = .store
+        } else {sceneColourState.reset()}
+        guard let encoder = command.makeRenderCommandEncoder(descriptor:pass) else{return}
         encoder.setCullMode(.none)
         if let skyPipeline,let conditions {
             let below = atmosphereSnapshot?.belowColor ?? SIMD3(conditions.skyBottom.x,conditions.skyBottom.y,conditions.skyBottom.z)
@@ -10226,7 +10236,14 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         drawObjective(encoder: encoder,matrix: matrix)
         drawInstalledDoorMarker(eye: eye, right: right, hour: hour, matrix: matrix, encoder: encoder)
-        encoder.endEncoding(); command.present(drawable); command.commit(); onFrame?()
+        encoder.endEncoding()
+        if let sceneTarget,let sceneColours {
+            let colours=sceneColourState.prepare(sceneColours,lighting:conditions?.entityLighting,
+                contactBrightness:pedestrianLightingContacts.retainedBrightness(identity:"own"),delta:delta)
+            guard sceneColourRenderer?.encode(command:command,source:sceneTarget,output:drawable.texture,
+                first:colours.first,second:colours.second)==true else{return}
+        }
+        command.present(drawable); command.commit(); onFrame?()
     }
 
     private func drawWorldMeshes(matrix: simd_float4x4, encoder: MTLRenderCommandEncoder) {

@@ -106,6 +106,12 @@ internet routing and a live public domain have not been configured or tested.
 
 ## Native iOS clients
 
+For standalone native play, [build the iOS app](NATIVE_BUILD.md) and import your
+compatible original PC ISO directly on the iPhone. Normal installed-resource
+gameplay does not need this Mac asset-preparation server. The browser archive
+and optional prepared-resource workflow below remain separate from that native
+installation. Online play still requires the selected gameplay server.
+
 To host the original-ISO walking section, use the East Los Santos spawn preset:
 
 ```sh
