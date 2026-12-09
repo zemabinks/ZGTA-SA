@@ -109,15 +109,18 @@ private final class SwimDispatch {
         // TOUCH_RUN
         // RUNNING
         // EDGE
-        let previousBreath = swimController.breath
+        let previousBreathUnits = swimController.remainingBreath
         let previousPace = swimController.pace
         let weight = footAnimationFrame?.blends.first(where: { $0.clip == "swim/swim_under" })?.weight ?? 0
         // EFFORT
         let sample=swimController.step(delta:delta,depth:8,strokeEffort:previousStrokeEffort)!
         let state = swimController.state
         let expectedRate = usesClassicPlayerMovement ? 1 + previousPace * weight : (state == .under ? 2 : 1)
-        let observed = (previousBreath - swimController.breath) * 1150
-        precondition(abs(observed - 50 * delta * expectedRate) < 1e-9, "Breath must follow the playing stroke for the active movement profile")
+        let expectedUnits = max(0,previousBreathUnits - 50 * delta * expectedRate)
+        // The original owner stores Float32 units at its destination's
+        // stat-derived capacity. The browser retains Float64/1150 units.
+        let storedUnits = usesClassicPlayerMovement ? Double(Float(expectedUnits)) : expectedUnits
+        precondition(abs(swimController.remainingBreath - storedUnits) < 1e-9, "Breath must follow the playing stroke for the active movement profile")
         if weight > 0 && weight < 1 {
             if state == .under { coveredStrokeBlend = true }
             if state == .glide { coveredReleaseBlend = true }

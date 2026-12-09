@@ -1,3 +1,20 @@
+## Original breath budget: scoped 722–723 qualification
+
+The original PC multiplayer client was observed with stamina999, lung999 and
+3997.000244 breath units across 616 stable read-only samples, with infinite
+oxygen off. Native previously used1150 for every destination. Original modes
+now select their stat-derived budget, preserve breath across profile changes,
+and test the recovery cap before adding. Original stored units use Float32;
+the HUD clamps the displayed percentage. Browser/independent-server behavior
+keeps its separate1150 budget. Skill progression remains open.
+
+The actual controller and literal destination selection pass94 checks,
+including fixed60Hz ticks across seven display schedules. The previous owner
+compiles and fails the observed-capacity witness. The archived-browser
+comparison passes88,691 checks, and existing stroke/control, recovery and
+stamina regressions pass. Native underwater device acceptance and matched
+original swimming/depletion/drowning timing are required separately.
+
 ## Legacy multiplayer takeoff/contact: scoped 715 verification
 
 Actual original-PC sync sends grounded launch and landing associations as well

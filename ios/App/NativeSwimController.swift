@@ -4,6 +4,19 @@ import simd
 /// Literal public module 19863.dp movement/oxygen state, using Rapier Y-up
 /// axes and browser yaw. Caller supplies water depth above the player's feet.
 final class NativeSwimController {
+    struct OriginalBreathProfile: Equatable {
+        let stamina: Float
+        let lungCapacity: Int
+        init?(stamina: Double, lungCapacity: Int) {
+            guard stamina.isFinite, (0...1000).contains(stamina), (0...1000).contains(lungCapacity) else { return nil }
+            self.stamina = Float(stamina); self.lungCapacity = lungCapacity
+        }
+        var maximum: Double {
+            // Original stat case8 adds the integer lung stat and Float32
+            // stamina before scaling; the player data stores a Float32.
+            Double(Float(1000 + (Double(stamina) + Double(lungCapacity)) * Double(Float(0.0005)) * 3000))
+        }
+    }
     typealias V = SIMD3<Double>
     enum State: Int { case tread = 1, breast, crawl, dive, under, glide, out }
     struct Output {
@@ -30,6 +43,7 @@ final class NativeSwimController {
     private var ashoreTime: Double = 0
     private var surfaceOffset: Double = 0.55
     private var oxygen: Double = 1150
+    private var originalBreathProfile: OriginalBreathProfile?
     private var splashed = false
     private var haul: Haul?
     private var push: Double = 0
@@ -64,7 +78,34 @@ final class NativeSwimController {
         angle = atan2(Double(front) - Double(rear), 2)
     }
     var pace: Double { max(1,sprint) }
-    var breath: Double { oxygen/1150 }
+    var maximumBreath: Double { originalBreathProfile?.maximum ?? 1150 }
+    var remainingBreath: Double { oxygen }
+    var breath: Double { min(1, max(0, oxygen/maximumBreath)) }
+    /// A destination/profile transfer preserves available breath rather
+    /// than granting a refill. Ordinary ticks and skill gains are separate.
+    @discardableResult
+    func selectOriginalBreathProfile(staminaStat: Double?, lungCapacity: Int = 0) -> Bool {
+        let next: OriginalBreathProfile?
+        if let staminaStat {
+            guard let profile = OriginalBreathProfile(stamina: staminaStat, lungCapacity: lungCapacity) else { return false }
+            next = profile
+        } else { next = nil }
+        guard next != originalBreathProfile else { return false }
+        let share = breath
+        originalBreathProfile = next
+        storeBreath(share * maximumBreath)
+        return true
+    }
+    private func storeBreath(_ value: Double) {
+        oxygen = originalBreathProfile == nil ? value : Double(Float(value))
+    }
+    private func recoverBreath(ticks: Double) {
+        if originalBreathProfile != nil {
+            // Original recovery tests the cap before adding. Retain its
+            // bounded overshoot; a later recovery tick must not lower it.
+            if oxygen < maximumBreath { storeBreath(oxygen + 2 * ticks) }
+        } else { oxygen = min(1150, oxygen + 2 * ticks) }
+    }
     /// Match the pedestrian status owner: keep the bar while oxygen recovers
     /// after surfacing or leaving water, and show it whenever underwater.
     var displayBreath: Int? { under || breath < 1 ? Int(ceil(100 * breath)) : nil }
@@ -98,8 +139,11 @@ final class NativeSwimController {
         if let crawl,crawl > 0 { crawlSpeed = crawl }
         if let under,under > 0 { underSpeed = under }
     }
-    func ashore(_ delta: Double) { oxygen = min(1150,oxygen+100*delta) }
-    func revive() { oxygen = 1150 }
+    func ashore(_ delta: Double) {
+        guard delta.isFinite, delta > 0 else { return }
+        recoverBreath(ticks: 50 * delta)
+    }
+    func revive() { oxygen = maximumBreath }
     func enters(_ depth: Double?) -> Bool { depth.map { $0 > 1.6 } ?? false }
     func enter(velocity: V,rising: Double,depth: Double) {
         on = true;haul = nil;self.velocity = V(velocity.x,rising,velocity.z)
@@ -205,7 +249,7 @@ final class NativeSwimController {
                 let multiplier = usesOriginalStrokeControl ? 1 + max(0, strokeEffort) : (state == .under ? 2 : 1)
                 if usesOriginalStrokeControl {
                     if oxygen > 0 {
-                        oxygen = max(0, oxygen - ticks * multiplier)
+                        storeBreath(max(0, oxygen - ticks * multiplier))
                     } else {
                         // The PC player breath task issues a whole-number damage
                         // factor only when this simulation tick starts out of air.
@@ -217,7 +261,7 @@ final class NativeSwimController {
                     oxygen = max(0, oxygen - ticks * multiplier)
                     if oxygen <= 0 { result.hurt = 49.5 * delta }
                 }
-            } else { oxygen = min(1150,oxygen+2*ticks) }
+            } else { recoverBreath(ticks: ticks) }
         }
         if desiredOffset > 0 {
             // In PC units the target vertical speed is capped at 0.1 per
