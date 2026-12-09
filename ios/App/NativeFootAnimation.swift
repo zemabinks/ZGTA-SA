@@ -196,6 +196,7 @@ final class NativeFootAnimation {
     private struct Flinch { var clip: String; var time: Double = 0; var stun: Bool }
     private let library: NativeSkeletalAnimationLibrary
     private lazy var swimAnimation = NativeSwimAnimation(duration:{ [unowned self] in self.duration($0) })
+    var originalSwimStrokeRate: Double { swimAnimation.strokeSpeed }
     private lazy var flightAnimation = NativeFlightAnimation(duration:{ [unowned self] in self.library.duration(of:$0) })
     private var baseStyle: NativeFootAnimationStyle
     private(set) var style: NativeFootAnimationStyle
@@ -1010,6 +1011,7 @@ final class NativeFootAnimation {
             add(clip, lastBlockAt, blockBlend, replace: true)
         } else { parryTime = nil }
         if poiseBlend > 0, let clip = weapon?.clip("poise") { add(clip, 0, poiseBlend, replace: true) }
+        swimAnimation.usesOriginalPlayerTiming = style.originalPlayerTiming
         let swim = swimAnimation.update(delta:dt,input:death == nil ? input.swim : nil)
         for blend in swim.blends { add(blend.clip,blend.time,blend.weight,replace:true) }
         let flight=flightAnimation.update(delta:dt,input:death == nil ? input.fly:nil,position:input.position,heading:input.heading)

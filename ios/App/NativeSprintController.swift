@@ -26,8 +26,12 @@ final class NativeSprintController {
                     profile.tapGraceTicks = 0
                 }
             case .bike: profile.costHeld = 0; profile.costTapped = 0.4; profile.gain = 1; profile.hook = false
-            case .water: profile.costTapped = 0.3
-            case .underwater: profile.costHeld = 0; profile.costTapped = 0; profile.gain = 1
+            case .water:
+                profile.costTapped = 0.3
+                if originalPlayer { profile.hook = false; profile.tapGraceTicks = 0 }
+            case .underwater:
+                profile.costHeld = 0; profile.costTapped = 0; profile.gain = 1
+                if originalPlayer { profile.hook = false; profile.tapGraceTicks = 0 }
             }
             return profile
         }
