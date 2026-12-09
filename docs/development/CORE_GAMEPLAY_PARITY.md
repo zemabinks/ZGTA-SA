@@ -1,3 +1,30 @@
+## Original launch gravity: scoped 691–693 verification
+
+An admitted original foot jump now receives gravity on its first movement tick.
+The task-owned flag passes through the actual controller to the motor; browser
+jumps and explicit vertical overrides retain their force timing. The impulse
+constant is unchanged. The motor clock is fixed at 60 Hz; a diagnostic step
+counter does not establish that clock or GPU frame rate.
+
+The actual motor gate passes 30 force/order/override checks, including zero and
+reversed gravity; the previous algorithm compiles and fails the runtime witness.
+Actual renderer/controller/Rapier regressions retain 140 jump cases, 36 momentum
+witnesses and six landings. The browser default matches 2,100 archived reference
+frames across 89,734 comparisons (maximum error below 7e-10).
+
+The optimized SDK and same-identity build 692 update preserve 569 resource/save
+entries and four preference domains. A focused normal-input iPhone jump on the
+owned server completes takeoff, flight, landing and idle with stable heading;
+31 stream frames are reviewed and RTP has zero sequence gaps. All isolated state
+restores and the owned server closes. Existing resources and the prior PC
+recording are reused; a second desktop game and fresh ISO import are unnecessary.
+
+Sampled rise is 0.847 m versus the preceding native 0.967 m and retained PC
+0.839 m; whole-action travel is 4.611 m versus the retained PC 4.408 m. These
+captures have unmatched timing/statistics and sparse samples. Full-vector air
+drag, original frame quantization, stat modifiers and complete trajectory parity
+remain open. Complete CI on the final source head is required before merge.
+
 ## Jump takeoff: scoped 683–690 correction and acceptance
 
 The original short launch now completes before its 8/s airborne handoff.
@@ -14,7 +41,7 @@ includes its current path-query dependencies and support-frame member; its
 95 actual-owner cases pass after that stale fixture is corrected.
 
 The optimized SDK and preserving physical build 688 update pass. Native 0.3.DL
-and actual original PC 0.3.7R 5 join owned open.mp and complete normal standing
+and actual original PC 0.3.7 R5 join owned open.mp and complete normal standing
 jumps. Reviewed native footage shows takeoff through landing/idle with no
 heading flip; the named native peer renders on the PC. All 41 selected PC frames,
 31 native sequence frames and 15 focused takeoff frames are reviewed; native RTP

@@ -56,7 +56,8 @@ final class NativeCharacterMotor {
     func eased(_ alpha: Double = 1) -> Double { oldEasing + (newEasing - oldEasing) * alpha }
     func setEasing(previous: Double, current: Double) { oldEasing = previous; newEasing = current }
     func step(position: inout SIMD3<Double>, displacement: SIMD3<Double>, jump: Double,
-              delta: Double, held: Bool, verticalOverride: Double?, carrying: UInt64?) {
+              delta: Double, held: Bool, verticalOverride: Double?, carrying: UInt64?,
+              applyGravityOnLaunch: Bool = false) {
         position += displacement
         if let verticalOverride { rising = verticalOverride; position.y += verticalOverride * delta }
     }

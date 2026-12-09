@@ -5748,6 +5748,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     }
                     if character?.hasJumpClearance(feet: state.feet) != false {
                         motion.jump = 6.07;jumping = true
+                        motion.applyGravityOnLaunch = usesClassicPlayerMovement
                         obstacleJump = character?.hasForwardJumpObstacle(feet:state.feet,heading:Double(actorHeading)) == true
                     }
                 }
