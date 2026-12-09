@@ -69,6 +69,34 @@ private func landingRate(_ library:NativeSkeletalAnimationLibrary,kind:String,cl
     try near(same.time,after.time,"paused landing advanced body rate")
     cases+=1
 }
+private func retainedSprintLanding(_ library:NativeSkeletalAnimationLibrary,wasSprinting:Bool,
+                                  held:Bool,movingAtContact:Bool,dt:Double,reset:Bool=false)throws {
+    let style=NativeFootAnimationStyle().usingOriginalPlayerTiming(true)
+    let e=engine(library,style);var input=NativeFootAnimation.Input()
+    input.ratio=2;input.sprint=wasSprinting;input.originalMovementRequested=true
+    for _ in 0..<35 {_=e.update(delta:1/60,input:input)}
+    _=e.launch()
+    // Release during the launch and then in flight. The queued jump and air
+    // task must retain the ground state, even as the ordinary input changes.
+    input.ratio=0;input.sprint=false;input.originalMovementRequested=false
+    _=e.update(delta:0.05,input:input)
+    input.air="jump";input.originalMovementRequested=nil
+    for _ in 0..<12 {_=e.update(delta:1/60,input:input)}
+    if reset {e.resetMovementTask();_=e.update(delta:1/60,input:input)}
+    input.air=nil;input.land="fallLand";input.originalMovementRequested=movingAtContact
+    input.ratio=movingAtContact ? 2:0;input.sprint=movingAtContact
+    input.originalLandingSprintHeld=held;input.originalLandingBodyModifier=1.005263157973164
+    let first=e.update(delta:dt,input:input)
+    guard let pose=first.blends.first(where:{$0.clip=="ped/fall_land"})else{throw LandingFailure.failed("retained sprint landing did not start")}
+    let expected=wasSprinting && held && !reset ? 2.010526418685913:1.0052632093429565
+    try near(pose.time,dt*expected,"retained original sprint landing state",1e-9)
+    // A changed button/stick after contact must not resample the rate.
+    input.land=nil;input.sprint=false;input.ratio=0;input.originalLandingSprintHeld=false
+    let next=e.update(delta:dt,input:input)
+    guard let after=next.blends.first(where:{$0.clip=="ped/fall_land"})else{throw LandingFailure.failed("retained sprint landing disappeared")}
+    try near(after.time-pose.time,dt*expected,"landing resampled retained sprint state",1e-9)
+    cases+=1
+}
 @main enum OriginalAirTransitions {
     static func main() {
         do {
@@ -90,6 +118,12 @@ private func landingRate(_ library:NativeSkeletalAnimationLibrary,kind:String,cl
             }
             try landingRate(library,kind:"koSkidBack",clip:"ped/ko_skid_back",original:true,held:true,
                 modifier:1.005263157973164,expected:1,dt:1/60)
+            for wasSprinting in [true,false] {for held in [true,false] {for moving in [false,true] {
+                for dt in [1.0/15,1.0/60,1.0/144] {
+                    try retainedSprintLanding(library,wasSprinting:wasSprinting,held:held,movingAtContact:moving,dt:dt)
+                }
+            }}}
+            try retainedSprintLanding(library,wasSprinting:true,held:true,movingAtContact:false,dt:1/60,reset:true)
             print("PASS original air transitions: \(checks) checks, \(cases) landing-rate cases; no full landing-state or hardware claim")
         }catch{print("FAIL original air transitions: \(error)");exit(42)}
     }

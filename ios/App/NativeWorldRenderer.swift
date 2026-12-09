@@ -5441,7 +5441,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         // tasks above keep their own controls. Browser mode retains its rule.
         guard !usesClassicPlayerMovement || footWeaponDefinitions[equippedWeapon]?.flags?["heavy"] != true else { return }
         if let footAnimator {
-            footLaunchRemaining = footAnimator.launch()
+            footLaunchRemaining = footAnimator.launch(originalBodyModifier:
+                usesClassicPlayerMovement ? NativeOriginalJumpProfile.initial.modifier : 1)
             return
         }
         crouching = false

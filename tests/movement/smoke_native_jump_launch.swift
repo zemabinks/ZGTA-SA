@@ -13,6 +13,43 @@ func selected(_ e:NativeFootAnimation,_ input:NativeFootAnimation.Input)throws->
     return blend.clip
 }
 
+func originalLaunchRate() throws {
+    let style = NativeFootAnimationStyle().usingOriginalPlayerTiming(true)
+    let names = Set(["ped/jump_launch", "ped/jump_launch_r"])
+    for duration in [Float(0.2),Float(0.8)] {
+        let library = try fixture(launchTravel:0.4,launchDuration:duration)
+        for rate in [0.800000011920929,1,1.0052632093429565] {
+            for schedule in [[1.0/15],[1.0/60],[1.0/144],[0.011,0.029,0.017,0.023]] {
+                let player = seeded(library,0,style)
+                let delay = player.launch(originalBodyModifier:rate)
+                try near(delay,Double(duration)/rate,"original launch body rate and queued delay differ")
+                var elapsed=0.0,index=0
+                while elapsed < delay-1e-10 {
+                    let dt=min(schedule[index % schedule.count],delay-elapsed)
+                    let frame=player.update(delta:dt,input:.init())
+                    elapsed+=dt;index+=1
+                    guard let pose=frame.blends.first(where:{names.contains($0.clip) && $0.weight>0}) else {
+                        throw LandingFailure.failed("original launch retired before its rate-adjusted finish")
+                    }
+                    try near(pose.time,min(Double(duration),elapsed*rate),"original launch body rate clock")
+                    try near(pose.weight,min(1,8*elapsed),"launch blend used clip rate instead of elapsed time")
+                    let paused=player.update(delta:0,input:.init())
+                    try near(paused.travel.y,0,"paused body-rate launch replayed root")
+                }
+                cases+=1
+            }
+        }
+        let browser=seeded(library,0)
+        try near(browser.launch(originalBodyModifier:0.8),min(0.5,Double(duration)),"browser inherited original launch clock")
+    }
+    for invalid in [Double.nan,Double.infinity,-Double.infinity,0,-1,1e100,1e-300] {
+        let player=seeded(try fixture(),0,style)
+        try near(player.launch(originalBodyModifier:invalid),Double(Float(0.2)),"invalid launch modifier changed delay")
+        let pose=player.update(delta:0.05,input:.init()).blends.first{names.contains($0.clip)}
+        try near(pose?.time ?? -1,0.05,"invalid launch modifier changed playback")
+    }
+}
+
 func originalTakeoff() throws {
     let library = try fixture(launchTravel:0.4)
     let names = Set(["ped/jump_launch", "ped/jump_launch_r"])
@@ -164,5 +201,6 @@ do{
     }
     try check(completed,"interrupted landing launch never completed")
     try originalTakeoff()
+    try originalLaunchRate()
     print("PASS jump launch: \(checks) checks, \(cases) authored cases; no rendered/retail claim")
 }catch{print("FAIL jump launch after \(checks): \(error)");exit(2)}

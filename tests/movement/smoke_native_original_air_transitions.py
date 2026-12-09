@@ -7,10 +7,11 @@ ROOT=Path(__file__).resolve().parents[2]
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--negative-renderer-source',type=Path)
 p.add_argument('--negative-foot-source',type=Path)
+p.add_argument('--negative-ground-sprint-source',type=Path)
 args=p.parse_args();os.setpriority(os.PRIO_PROCESS,0,15)
 names=['NativeSkeletalActor','NativeGunAnimation','NativeSwimAnimation','NativeFlightAnimation','NativeSprintController','NativeFootAnimation','NativeWorldRenderer']
 paths=[ROOT/'ios/App'/(n+'.swift')for n in names]+[ROOT/'tests/movement/smoke_native_landing_gait.swift',Path(__file__),Path(__file__).with_suffix('.swift')]
-paths += [p.resolve()for p in [args.negative_renderer_source,args.negative_foot_source]if p]
+paths += [p.resolve()for p in [args.negative_renderer_source,args.negative_foot_source,args.negative_ground_sprint_source]if p]
 frozen={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in paths}
 actor=paths[0].read_text();common=actor[:actor.index('struct NativeSkinVertex')].replace('import Metal','')
 common+='\nfinal class NativeSkeletalActor {\n'+actor[actor.index('    struct OriginalAim {'):actor.index('    struct Pose {')]+'}\n'
@@ -27,6 +28,7 @@ out=ROOT/'local-only/research/original-air-transitions'/str(time.time_ns());out.
 cases=[]
 if args.negative_renderer_source:cases.append(('previous-renderer',paths[5],args.negative_renderer_source,'original assistance spent budget'))
 if args.negative_foot_source:cases.append(('previous-foot',args.negative_foot_source,paths[6],'original landing body rate'))
+if args.negative_ground_sprint_source:cases.append(('previous-ground-sprint',args.negative_ground_sprint_source,paths[6],'retained original sprint landing state'))
 cases.append(('current',paths[5],paths[6],None));results=[]
 for label,footPath,rendererPath,witness in cases:
     foot=footPath.read_text();adapter=False
