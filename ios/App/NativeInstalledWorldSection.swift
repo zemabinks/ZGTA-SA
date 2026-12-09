@@ -92,15 +92,23 @@ private struct NativeInstalledJetpack {
 
     func encode(_ jet: NativeFlightAnimation.Jet, encoder: MTLRenderCommandEncoder, pipelines: NativeRenderWareModel.Pipelines,
                 matrix: simd_float4x4, transform: simd_float4x4, opacity: Float,
+                lighting: NativeWorldEnvironment.ModelLighting?, environment: NativeRenderWareModel.Environment,
                 exhaust: (simd_float4x4) -> Void) throws {
         let poses = NativeFlightAssets.jetPose(jet, nodes: nodes)
         guard poses.count == nodes.count else { throw NativeRenderWareModel.Failure.malformed("invalid original jetpack pose") }
         for (index, draw) in mesh.plan.draws.enumerated() {
             let frame = frameByInstance[draw.instance]
-            let overrides = NativeRenderWareModel.DrawOverrides(transform: poses[frame] * inverseFrames[frame],
+            var overrides = NativeRenderWareModel.DrawOverrides(transform: poses[frame] * inverseFrames[frame],
                                                                 tint: SIMD4(1, 1, 1, opacity))
+            if let lighting {
+                overrides.ambient=lighting.ambient
+                overrides.diffuse=lighting.diffuse
+                overrides.ambientColor=lighting.ambientColor
+                overrides.lightDirection=lighting.direction
+                overrides.extraLights=lighting.extraLights
+            }
             try mesh.encode(drawIndex: index, encoder: encoder, pipelines: pipelines,
-                            viewProjection: matrix, modelTransform: transform, overrides: overrides)
+                            viewProjection: matrix, modelTransform: transform, overrides: overrides, environment: environment)
         }
         NativeFlightAssets.forEachNozzle(nodes: nodes, poses: poses, parent: transform, exhaust)
     }
@@ -798,6 +806,7 @@ final class NativeInstalledWorldSection {
                 ? barrel?.correction(frame: instance.frameTransform) ?? matrix_identity_float4x4 : matrix_identity_float4x4
             var overrides = NativeRenderWareModel.DrawOverrides(transform: rotation, tint: SIMD4(1, 1, 1, opacity))
             if let lighting {
+                overrides.alphaCutoff=20 / 255
                 overrides.ambient=lighting.ambient
                 overrides.diffuse=lighting.diffuse
                 overrides.ambientColor=lighting.ambientColor
@@ -844,10 +853,14 @@ final class NativeInstalledWorldSection {
     }
 
     func encodeJetpack(_ jet: NativeFlightAnimation.Jet, encoder: MTLRenderCommandEncoder, matrix: simd_float4x4,
-                       transform: simd_float4x4, opacity: Float, exhaust: (simd_float4x4) -> Void) throws -> Bool {
+                       transform: simd_float4x4, opacity: Float,
+                       lighting: NativeWorldEnvironment.ModelLighting? = nil,
+                       environment: NativeRenderWareModel.Environment = .init(),
+                       exhaust: (simd_float4x4) -> Void) throws -> Bool {
         guard let installedJetpack, jet.visible else { return false }
         try installedJetpack.encode(jet, encoder: encoder, pipelines: pipelines,
-                                    matrix: matrix, transform: transform, opacity: opacity, exhaust: exhaust)
+                                    matrix: matrix, transform: transform, opacity: opacity,
+                                    lighting: lighting, environment: environment, exhaust: exhaust)
         return true
     }
 }

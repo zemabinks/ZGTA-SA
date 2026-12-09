@@ -1,3 +1,23 @@
+## Original worn jetpack lighting and weapon cutouts: scoped 761/762 integration
+
+The original worn jetpack now inherits its character's ambient, sun and nearby
+lamp lighting through both native draw boundaries, including fog/headlights.
+Nozzle animation, attachment placement, opacity and luminous exhaust keep their
+existing paths. Original held weapons use alpha reference20; world pickups and
+preview calls retain their separate threshold. The reference is the original
+[pedestrian render order](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Entity/Ped/Ped.cpp)
+and the weapon render pass linked below.
+
+Focused actual contact/held/jetpack encoders and call bindings pass 141 checks;
+preceding owners compile and reproduce the new witnesses. Installed jetpack
+gameplay and remote animation/clock regressions pass. SDK762 and the preserving
+iPhone update pass. An original-resource midnight flight/landing run shows the
+worn pack, animated nozzles and exhaust: twelve selected frames from 983 decoded
+have no packet gaps. Health, released input and exact isolated-state restoration
+pass. Sampled descent heading stays stable. Original-PC photometry, matched
+takeoff/landing timing and complete flight parity remain open. No jetpack physics
+were changed by this rendering milestone. Full final-head CI is required.
+
 ## Original held-weapon lighting: scoped 758/759 integration
 
 Both weapon hands now reuse their character's original ambient, sun and nearby
@@ -13,7 +33,7 @@ iPhone update pass. A short original-resource night check verifies both pistols,
 normal walking and exact isolated-state restoration. Eleven selected frames from
 847 decoded have no RTP gaps. This is scoped integration, not matched original-PC
 photometry, motion timing or complete weapon/material parity. Full final-head CI
-is required. Jetpack/canopy and pickup lighting remain separate audit work.
+is required. Canopy and pickup lighting remain separate audit work.
 
 ## Original model point lights: scoped 754/756 integration
 
