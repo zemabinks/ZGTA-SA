@@ -1,62 +1,129 @@
 # ZGTA:SA
 
-> **Development checkpoint — 9 December 2026:** Build 688 completes a scoped iPhone/original-PC jump comparison on owned open.mp after correcting takeoff animation lifetime and momentum. Original resources and preferences are preserved; the rendered transition and peer are reviewed. Jump height/travel and full 1:1 gameplay remain unfinished. Final source CI is required before merge. See the [gameplay matrix](docs/development/CORE_GAMEPLAY_PARITY.md).
+**San Andreas, rebuilt for native iOS. Play offline. Play together. Make it your own.**
 
-**An experimental GTA: San Andreas free-roam and multiplayer project for iPhone and iPad, built with Swift and Apple's Metal graphics API.**
+ZGTA:SA is an independent, open-source project bringing the classic Grand Theft Auto: San Andreas free-roam and multiplayer experience to iPhone and iPad.
 
-ZGTA:SA is a work-in-progress, independently developed native iOS client, with an optional self-hosted browser world and experimental connections to other multiplayer services. The goal is a faithful San Andreas sandbox where players can see the same characters, vehicles, customizations and interactions, whichever supported client they use.
+Built with Swift and Metal, ZGTA:SA runs natively on your device. It is not a Windows emulator, cloud gaming service or remote desktop app. The goal is to preserve the original PC game's feel while making it comfortable to play with modern touch controls, controllers and multiplayer features.
 
-> **ZGTA:SA is available as source code.** Build the iOS development app and supply your own compatible original GTA: San Andreas PC ISO. On an iPhone 12 Pro, the app loaded an existing ISO installation, played offline with the Mac asset server stopped, and restored the player’s saved position after a cold launch. A fresh Files import on the current build remains to be verified. [Gameplay parity matrix](docs/development/CORE_GAMEPLAY_PARITY.md)
+> **Development status:** ZGTA:SA is still in active development. Source code is available, but there is currently no public ready-to-install IPA. Essential gameplay fidelity, server compatibility and performance are still being improved. You must provide your own compatible, legally obtained GTA San Andreas 1.0 US PC ISO.
 
-**[Start here](docs/START-HERE.md)** · **[Game files & ISO](docs/GAME-FILES.md)** · **[Play with friends](docs/MULTIPLAYER.md)** · **[Build for iPhone](docs/development/BUILD-IOS.md)** · **[Get help](docs/TROUBLESHOOTING.md)**
+**[Getting started](docs/START-HERE.md)** · **[Install game files](docs/GAME-FILES.md)** · **[Join multiplayer](docs/MULTIPLAYER.md)** · **[Build the iOS app](docs/development/BUILD-IOS.md)**
 
-## What is ZGTA:SA?
+## What can I do with ZGTA:SA?
 
-- **Native iOS game client:** Swift, UIKit, Metal, and native physics, animation, vehicle, combat and world systems. This is a reconstruction, not the original Windows executable running on iPhone.
-- **Your own multiplayer world:** a local server and browser client that can share a session with the native iOS client. Gameplay synchronization is still being improved.
-- **Other server options:** development-stage SA-MP/open.mp and original-browser-world adapters, each with different limitations.
-- **Original game resources:** tools for preparing owned San Andreas assets, verified local iOS resources and Mac-assisted development.
-
-**Focus:** essential PC 1.0 US gameplay fidelity, standard multiplayer characters, crossplay and roleplay. Native ZIP mod management and automatic server resources are development objectives; [current mod support is partial](docs/development/MOD_COMPATIBILITY.md). Story missions and optional CJ-specific activities are not multiplayer requirements.
-
-## What can I use today?
-
-| Option | Current availability |
+| Feature | Current status |
 | --- | --- |
-| **Mac/browser: self-hosted development world** | Source setup is available. Requires Python, Node.js, a compatible browser and the prepared game archive. |
-| **iPhone/iPad: native Metal client** | Build from source with Xcode. Target is **iOS/iPadOS 16+**; functionality varies by device and build. |
-| **Original GTA SA 1.0 US ISO import** | On-device conversion, retained world resources and offline native gameplay have scoped original-disc tests. Fresh full Files-picker/device acceptance remains open. |
-| **Verified prepared game files on iOS** | Development caching and an installed-resource mode exist; see the actual requirements and restrictions in the [game files guide](docs/GAME-FILES.md). |
-| **SA-MP/open.mp and original browser service** | Partial, experimental compatibility. **Not guaranteed on arbitrary servers.** |
+| Native iPhone/iPad gameplay | Working development implementation |
+| Import original PC ISO through Files | On-device installation tested on iPhone; a fresh complete import on every newer build is not implied |
+| Offline free-roam with installed resources | Tested without a Mac asset server |
+| Local game files and normal app updates | Resource retention and selected local upgrades tested |
+| Modern and Classic controller presets | Implemented; physical PlayStation testing is scoped and broader controller coverage remains open |
+| Automatic touchscreen hiding with a controller | Implemented and tested for selected scenarios |
+| Play with PC players on SA-MP/open.mp | Actual PC/iPhone driving, passenger and combat scenarios tested on private servers |
+| Play with browser users | Selected independent-server crossplay scenarios tested |
+| Native ZIP Mod Library | Selected offline PC resource replacements supported |
+| Automatic server artwork downloads | Selected compatible server resources tested |
+| Complete original gameplay fidelity | In progress; **1:1 accuracy has not been established** |
+| Custom controller remapping and per-server personal mods | Planned / in progress |
+| Expanded roleplay, character creation, proximity voice and ZPhone | Planned / in progress; some independent-server foundations exist, not a complete native roleplay experience |
 
-See the [dated project status](docs/PROJECT-STATUS.md) for what has actually been tested and what is still missing.
+See the [gameplay parity checklist](docs/development/CORE_GAMEPLAY_PARITY.md), [server compatibility report](docs/development/SERVER_COMPATIBILITY.md) and [mod guide](docs/development/MOD_COMPATIBILITY.md) for precise limitations. Tested scenarios do not guarantee every device, server or mod will work.
 
-## Quick start: try the Mac/browser development world
+## Getting started
 
-First install **Python 3.9+** and **Node.js 22+**. On your Mac, open Terminal and enter:
+### Download the app
 
-```sh
-git clone https://github.com/zemabinks/ZGTA-SA.git
-cd ZGTA-SA
-python3 host.py setup --download
-python3 host.py doctor
-python3 host.py serve
-```
+There is no public packaged iOS release yet. Check [GitHub Releases](https://github.com/zemabinks/ZGTA-SA/releases) for future release information.
 
-Keep Terminal open and open **http://127.0.0.1:8766/** in a compatible browser. The initial archive/setup needs the relevant source files to be accessible; this is not a substitute for owning the original PC game. For first-time users, the [step-by-step guide](docs/START-HERE.md) explains what each command does.
+If you want to test the development version today, follow the [iPhone build guide](docs/development/BUILD-IOS.md). Building from source currently requires a Mac, Xcode, the project's build tools and appropriate signing. Downloading the repository as a ZIP does not install an iPhone app.
 
-**Want the iPhone app instead?** There is no public IPA to download yet. Follow the [native build guide](docs/development/BUILD-IOS.md) and [game-file instructions](docs/GAME-FILES.md). Downloading this repository as a ZIP does **not** install an iPhone app.
+### What you need to play
 
-## Playing together
+- An iPhone or iPad. The current deployment target is iOS/iPadOS 16 or later; compatibility and performance vary by device. Most physical gameplay testing has been on iPhone 12 Pro.
+- Your own compatible **original GTA San Andreas 1.0 US PC ISO**. Mobile IPAs, console discs and Definitive Edition resources are different formats. Original game files are not included.
+- Enough free storage for the retained source ISO, installed game resources and temporary conversion files. The tested ISO alone is approximately 4.23 GB; this is not the total storage requirement.
+- An internet connection for online multiplayer. Installed offline gameplay does not require continuous internet access.
 
-ZGTA:SA's own server, external SA-MP/open.mp servers, and the original **play.samp.directory** service are **different multiplayer worlds**. They do not automatically share players. The aim is accurate cross-platform representation **when players are actually connected to the same supported server**.
+A Mac is needed for the current source-build workflow, not for normal gameplay using an installed original-resource world.
 
-On our open.mp test server, an iPhone using 0.3.7 drove an Infernus with a 0.3.DL Simulator passenger. Both clients rendered the other player in the correct seat and agreed on the car’s final position. The iPhone also joined play.samp.directory as a guest using its installed original map. [Hosting and joining guide](docs/MULTIPLAYER.md) · [Tested configurations and remaining limits](docs/development/SERVER_COMPATIBILITY.md)
+### Install once, play anytime
 
-## Source, safety and credits
+After installing a compatible build of ZGTA:SA:
 
-This repository contains **project source code and tools**, not Rockstar's game files, copyrighted archives, private website bundles, account data or compiled releases. Users must supply game content they are entitled to use. Do not upload original game files or credentials in issues.
+1. Open Game → Game Files → Import Original ISO.
+2. Select your own PC ISO through the iOS Files picker.
+3. Keep the source available while the app verifies and prepares its local game resources.
+4. Choose **Play** when conversion finishes. Later use **Game → Play Offline** or **Game Files → Play Offline**; multiplayer has its own join screen.
 
-Source is **AGPL-3.0-only**; third-party components have their own notices. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). This is an independent fan development effort, **not affiliated with or endorsed by Rockstar Games**.
+Once the game files are installed, you can close the app and reopen it without importing the ISO again. The native installer also retains a verified copy of the original source for future local resource updates. Older installations may offer Save Original Source to complete this one-time step.
 
-**For developers:** [Project map](docs/development/PROJECT-MAP.md) · [Technical documentation](docs/DEVELOPMENT.md) · [Detailed feature matrix](docs/development/FEATURE_MATRIX.md) · [Proposed safe repository cleanup](docs/development/REPOSITORY-CLEANUP.md).
+Normal in-place app updates are designed to retain your original game files, saves and settings. Selected automatic resource upgrades have already been tested without access to the original Files location. Full update compatibility remains a development objective; missing or damaged source data may require repair. Diagnostic raw extraction is separate from the playable ISO installer. Deleting the app can remove its local installation, so keep a separate backup of your ISO.
+
+**[Full installation and update guide](docs/GAME-FILES.md)**
+
+## Play multiplayer
+
+ZGTA:SA is being developed to let native mobile players play alongside compatible PC and browser players. There are three separate ways to play online:
+
+| Multiplayer destination | Who you can play with |
+| --- | --- |
+| SA-MP / open.mp | Players connected to the same compatible SA-MP 0.3.7, 0.3.DL or open.mp server |
+| Independent ZGTA:SA server | Friends using compatible native or browser clients on your own hosted world |
+| Original browser service | Players on the permitted `play.samp.directory` service, subject to its availability and supported login/gameplay features |
+
+### Join a SA-MP or open.mp server
+
+1. Install your original game files first.
+2. Open Multiplayer → Join SA-MP / open.mp. Choose the installed ISO route if the app offers a resource choice.
+3. Enter the server address and port (for example, `server.example:7777`).
+4. Enter your player name and server password, if required.
+5. Choose the server's supported protocol: 0.3.7 / open.mp or 0.3.DL.
+6. Join and follow the server's login, character selection or gameplay instructions where supported.
+
+You and your PC friends must be connected to the same server. A separate ZGTA:SA lobby does not automatically connect to an unrelated SA-MP server.
+
+Compatible downloadable artwork can be fetched and cached automatically in supported server configurations. Custom launchers, voice plugins, anti-cheat requirements and other server-specific extensions may not be supported. Not every public server will work, and server rules must be respected. Offline play and the independent server do not require Discord; external services can set their own account rules.
+
+**[Multiplayer guide](docs/MULTIPLAYER.md)** · **[Tested configurations](docs/development/SERVER_COMPATIBILITY.md)** · **[Host your own world](HOSTING.md)**
+
+## Play your way
+
+Use touchscreen controls, compatible physical controllers or keyboard and mouse where supported.
+
+In Options → Camera & Controls, choose Modern or Classic controller controls. With touchscreen controls set to Auto, connecting a supported physical gamepad hides the virtual gameplay buttons while keeping the game HUD visible. Disconnecting restores touch controls. Always Show is available for mixed input. Broader controller compatibility, individual action remapping and complete controller-only navigation are still being developed.
+
+### Personal mods
+
+Open Game → Mod Library → Import ZIP to import compatible PC resource mods. Selected vehicle, character, weapon and scenery models, textures, collision resources, animation replacements and handling changes are supported for offline use.
+
+Packages begin disabled. Enable compatible packages, change their priority, replace or remove them, or use Safe Mode to return to the original resources for the next offline session. The original installation remains separate. Broader resource formats and personal per-server profiles are still being developed. Windows ASI/DLL plugins and arbitrary CLEO/Lua scripts are not automatically compatible with native iOS.
+
+**[Mod compatibility and instructions](docs/development/MOD_COMPATIBILITY.md)**
+
+## Where we're going
+
+The long-term goal is a faithful native San Andreas sandbox with reliable PC crossplay and a modern roleplay experience:
+
+- Original movement, combat, vehicles, animations, physics, world behaviour, audio and camera mechanics, refined against the classic PC game.
+- Seamless one-time game installation, local resource upgrades, customizable controls and native mod management.
+- Persistent characters, appearance selection, inventories, money, possessions, skills and progression.
+- Jobs, shops, police and criminal roleplay, vehicle/property ownership, gangs, factions and territories.
+- Proximity voice chat and ZPhone, an in-game phone for communication and multiplayer services.
+- Independent, configurable multiplayer worlds with support for compatible custom content.
+
+These are development goals, not a list of completed features. **Core gameplay fidelity comes first.** Full original story campaign recreation is outside the primary objective.
+
+## Help, development and credits
+
+**[Troubleshooting](docs/TROUBLESHOOTING.md)** · **[Report a bug](https://github.com/zemabinks/ZGTA-SA/issues)**
+
+**[Development status](docs/PROJECT-STATUS.md)** · **[Detailed feature matrix](docs/development/FEATURE_MATRIX.md)**
+
+**[Developer documentation](docs/DEVELOPMENT.md)** · **[Native build details](NATIVE_BUILD.md)**
+
+When reporting a problem, include your device, OS, app/source version, server profile and steps to reproduce it. Never attach original game files, private save data, credentials or signing material.
+
+ZGTA:SA project source is licensed under AGPL-3.0-only; third-party components retain their own licenses. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).
+
+ZGTA:SA is an independent fan development project, not affiliated with or endorsed by Rockstar Games or Take-Two Interactive. Grand Theft Auto and San Andreas belong to their respective owners. This repository does not distribute original game assets, music, executables or ISO images. Players must provide content they are entitled to use.

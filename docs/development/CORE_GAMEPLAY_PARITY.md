@@ -1,4 +1,4 @@
-## Original scene colour passes: 751 implementation, device acceptance pending
+## Original scene colour passes: scoped 751/752 integration
 
 Original ISO rendering now retains the original table's two post-effect colours,
 including alpha byte conversion, hour/weather/altitude/interior interpolation
@@ -15,7 +15,7 @@ Metal pixel checks cover both additive passes, unchanged-source sampling,
 orientation, saturation, alpha and target resizing. The Mac's discrete GPU needs
 an explicit texture-to-buffer readback; direct shared-texture readback produced
 an invalid blank test result and was replaced with that supported path.
-Full application build, physical acceptance and whole CI remain required.
+SDK752 and the preserving iPhone update pass. A short physical midnight-airport check renders the changed original scene colours with unchanged HUD through normal sprint/jump/landing and release; 14 selected frames from 578 decoded have zero RTP gaps, and exact test state restores. The original PC750 recording is reused, not a new two-client acceptance. Full same-head CI is required before integration.
 Water ripple/green-depth effects, other original post effects, global display
 brightness, generated point lights and complete photometric parity remain open.
 

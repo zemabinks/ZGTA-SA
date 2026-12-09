@@ -19,6 +19,8 @@ ZGTA:SA needs game resources to display San Andreas. Supply your own compatible 
 3. Choose **GAME FILES**.
 4. Use the section that matches your resources below.
 
+**For a new native installation, start with [Install from your original PC ISO](#option-c--install-from-your-original-pc-iso).** The Mac-resource and prepared-folder options are alternative development workflows. Mobile IPAs, console discs and Definitive Edition packages are not interchangeable with the supported classic PC installer ISO.
+
 ### Option A — Reuse Mac resources for development
 
 Choose **USE DEVELOPMENT RESOURCES**. If you have already prepared a resource package on your Mac, enter that Mac's address in the development-resource field (for example `http://192.168.1.10:8766`) and choose **CACHE / REPAIR FROM MAC**.
@@ -54,9 +56,11 @@ file checks pass. Compatible targeted updates reuse it without reopening Files
 or reconverting the world; missing original wind/CULL weather data can update
 automatically during normal offline loading. Keep a separate backup of your ISO.
 
-Build 610 verifies saved-source recovery across an iPhone update, original weather
-conversion and cold offline reopening with the selected source URL unavailable.
-Fresh full-world import on that final build remains a separate acceptance task.
+Saved-source recovery across an iPhone update, original weather conversion and
+cold offline reopening have been tested with the selected Files URL unavailable.
+Subsequent matching updates have preserved the recorded installed resources,
+saves and preferences. A fresh complete import is not rerun on every build;
+broader installation and upgrade compatibility still needs verification.
 Changed source metadata requires content verification; it is not silently trusted.
 
 Offline play reads the retained installation without a Mac resource server.
@@ -90,6 +94,7 @@ raw extraction are separate workflows; see
 ## Keep your data safe
 
 - Keep a backup of your original legally obtained game files and your prepared assets.
+- Update the same app in place with a compatible bundle identity and signing. A different app identity can create a separate installation; it does not automatically inherit existing resources.
 - Normal app updates can retain the installed/cached resources; deleting the app or resetting the Simulator can remove its local data.
 - Do **not** publish the original ISO, derived proprietary assets, usernames, passwords or saved profiles to GitHub.
 - When changing installations, verify the new package before removing a working one.

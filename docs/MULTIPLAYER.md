@@ -4,8 +4,8 @@ ZGTA:SA has **three different multiplayer destinations**. They are **not one glo
 
 | Destination | What it means | Current state |
 | --- | --- | --- |
-| **Your own ZGTA:SA server** | Native iOS and the archived browser client join your independent self-hosted world | Available for development; full shared vehicles, passengers and visual parity still need testing. |
-| **SA-MP / open.mp server** | Native iOS talks to a compatible PC multiplayer server | Experimental client adapter; selected versions and scenarios tested, not every server/plugin. |
+| **Your own ZGTA:SA server** | Compatible native iOS and browser clients join your independent self-hosted world | Selected crossplay and downloaded-scenery scenarios tested; broader synchronization and gameplay remain in development. |
+| **SA-MP / open.mp server** | Native iOS and compatible PC clients join the same server | Actual rendered PC/iPhone driving, passenger and combat scenarios tested on owned servers. Arbitrary public servers and extensions are not guaranteed. |
 | **Original browser service** | Native iOS joins the world hosted at `play.samp.directory` | An iPhone 12 Pro joined as a guest, rendered nearby players and vehicles, and moved using touch. Live vehicle, combat and mission coverage remains open. |
 
 ## Option 1 — Host your own development lobby
@@ -38,21 +38,31 @@ If a join code is required, find the server's `local-only/selfhost/join-code.txt
 4. Enter the join code if required.
 5. Choose **PLAY ON THIS SERVER**.
 
-The native app also needs compatible prepared game resources; see [Game files](GAME-FILES.md). Both clients must join **the same independent server**.
+The native app needs compatible game resources: a locally installed original
+ISO world, or the optional prepared development-resource route. Installed ISO
+resources do not require a separate Mac asset server; see [Game files](GAME-FILES.md).
+Both clients must join **the same independent gameplay server**. If that server
+runs on your Mac, the Mac must remain available as the gameplay host.
 
 **Important:** connecting successfully does not guarantee every animation, passenger seat, vehicle appearance or customization is correct yet. These are ongoing compatibility and real-device test targets.
 
 ## Option 2 — Try SA-MP / open.mp
 
-In the native app's **MULTIPLAYER** screen, enter the address of a suitable **Mac asset origin** first if you are using development resources. Then choose **JOIN SA-MP / OPEN.MP**.
+1. [Install your original resources](GAME-FILES.md) on the iPhone first.
+2. Open **MULTIPLAYER → JOIN SA-MP / OPEN.MP** and choose the installed ISO resources when offered.
+3. Enter the game server's address and port, player name and optional server password.
+4. Choose the matching **0.3.7 / open.mp** or **0.3.DL** profile, then join.
+5. Follow the server's supported login, character-selection and spawn instructions.
 
-The dedicated form accepts a server address/port, nickname, optional server password and a protocol profile such as 0.3.7/open.mp or 0.3.DL. The *asset origin* supplies locally prepared models; the *game server* supplies multiplayer gameplay. Those are two different connections.
+Installed original resources supply the world locally. A Mac asset origin is needed only for the optional development-resource route. An asset origin and a gameplay server are different connections.
 
-Some controlled open.mp joins and custom-asset scenarios are documented, but **arbitrary public SA-MP servers are not guaranteed**. Server-specific launchers, custom anti-cheat, voice/CEF plugins and other extensions may be unsupported. See the [technical compatibility report](development/SERVER_COMPATIBILITY.md).
+Compatible server artwork can download and cache automatically for supported configurations. This does not imply support for every custom model, launcher, voice/CEF plugin, anti-cheat system or server script. See the [technical compatibility report](development/SERVER_COMPATIBILITY.md). The client cannot bypass a server's requirements.
 
 ## Option 3 — Try the original browser world
 
 Open **MULTIPLAYER → JOIN ORIGINAL BROWSER WORLD**. Choose **Installed original map** to use the San Andreas files already installed on your iPhone. When the service offers **Play as Guest**, enter an available name. If the name is taken, edit it and submit again. You can also choose **Sign in with Discord**.
+
+Offline play and the independent server do not require Discord. External services control their own account rules and availability. A failed login or HTTP 403 needs supported authentication or a service-side resolution; a prior guest-entry test does not guarantee current access or complete vehicle, combat and mission support.
 
 ## What “crossplay” means here
 

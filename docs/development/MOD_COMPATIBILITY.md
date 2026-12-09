@@ -1,5 +1,27 @@
 # Native mods and server resources
 
+## Start with an offline resource mod
+
+1. Install your original game resources first.
+2. Open **Game → Mod Library → Import ZIP** and select a compatible package in Files.
+3. Review its supported resources and preview where available. Imported packages begin disabled.
+4. Choose **Enable in offline play**, then start a new offline session.
+5. To troubleshoot, disable the package or use **Safe Mode** for the next offline session. **Replace ZIP**, **Remove package** and **Move to highest priority** manage the package and load order.
+
+Selected pedestrian, vehicle, weapon and scenery DFF/TXD replacements, textures,
+named COL collision, compatible PC ANP3 character animations and base
+`handling.cfg` rows are supported. These replace compatible installed resources;
+they do not automatically add new world placements. The original installation
+stays separate. Personal per-server profiles are still in development, and
+multiplayer uses its own supported server-resource pipeline. ASI/DLL plugins
+and arbitrary CLEO/Lua scripts are not executable native iOS mods.
+
+The following format notes describe the supported subset, not universal PC mod
+compatibility. See [installation](../GAME-FILES.md) and [multiplayer](../MULTIPLAYER.md)
+for the separate base-game and server workflows.
+
+## Supported formats and resolution
+
 Open **Game → Mod Library → Import ZIP** to add local static models. Put each
 DFF beside a same-named TXD anywhere inside the ZIP. Names are matched without
 regard to case. The library lists package size and opens each model in the
@@ -106,9 +128,9 @@ those fixes.
 The separately reviewed [III.VC.SA.WindowedMode](https://github.com/ThirteenAG/III.VC.SA.WindowedMode#readme)
 supports classic PC San Andreas 1.0 US through an ASI loader. Its window sizing
 and focus controls may help the CrossOver development reference. Version 3.0.8
-is evaluated as a testing option; it is not installed in the current comparison
-and is not native iOS functionality. Any later comparison profile must record
-its display/focus changes separately and preserve the original baseline.
+has been used in scoped windowed PC comparison sessions. It is development
+reference tooling, not native iOS functionality. Its display/focus changes are
+recorded separately and test-owned changes are restored after the session.
 
 ## Required integration design
 

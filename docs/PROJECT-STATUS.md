@@ -1,3 +1,29 @@
+# ZGTA:SA development status
+
+Reviewed **9 December 2026** against public main and retained physical-device evidence.
+The [README](../README.md) is the player overview; [the parity checklist](development/CORE_GAMEPLAY_PARITY.md) records detailed verification and remaining differences.
+
+## Available development functionality
+
+- **Native Swift/Metal iOS client:** build from source; iOS/iPadOS 16+ is the deployment target. No public packaged IPA is currently released.
+- **Original PC ISO installation on iPhone:** a compatible classic 1.0 US installer image converts supported resources on-device. Original-world offline play and cold reopening have been tested without a Mac asset server. A fresh complete import is not rerun on every build.
+- **Persistent local resources:** matching app updates and selected automatic saved-source upgrades preserve recorded resources/saves/preferences. This does not establish every future migration or signing arrangement.
+- **Multiplayer:** selected independent browser/native cases, owned stock 0.3.7/0.3.DL server cases and actual rendered PC/iPhone open.mp driving, passenger and combat scenarios are tested. Arbitrary public servers, plugins and full synchronization remain unverified. The original browser service is a separate, externally controlled destination.
+- **Controls and mods:** Modern/Classic controller presets, scoped physical PlayStation acceptance and automatic touch-control switching are implemented. The native ZIP library supports selected offline resource replacements, priority and Safe Mode. Broader remapping, controller coverage and personal per-server profiles remain in development.
+- **Roleplay:** independent-server foundations exist, but expanded native character creation, proximity voice, ZPhone and the full roleplay experience remain planned/in progress. Essential original gameplay is the current priority.
+
+## Current integration checkpoint
+
+Public main includes PR95's combined original camera-waterline/underwater environment and pedestrian COL-lighting work. Its whole exact-head workflow and both whole jobs passed; the merged tree matches the tested tree. Physical build 744/748 tests cover normal diving/ascent/above-water return and a rendered PC 0.3.7-R5/native 0.3.DL midnight sprint/jump session with restored test state.
+
+Original scene-colour passes also have scoped build 752 device rendering and normal-movement acceptance with retained resources. [PR96](https://github.com/zemabinks/ZGTA-SA/pull/96) records their source and integration review. The documentation revision includes that implementation; check the linked PR and selected source revision when comparing an older checkout. These device results do not establish a packaged public release or full photometric parity.
+
+**Complete 1:1 accuracy has not been verified.** Original point lights, remaining post effects, matched movement/animation/camera/physics timings, broader vehicles/combat, performance and crossplay coverage remain active work. The original comparison executable is an owner-local qualified comparison copy, not a pristine-certified retail reference. Original assets and private captures stay out of GitHub.
+
+## Earlier development checkpoints
+
+The notes below preserve historical evidence and the limits recorded at that time. Old build numbers or statements that CI was pending are not the current release/status summary.
+
 Build 688 completes normal takeoff, flight, landing and idle on iPhone 12Pro
 alongside original PC SA-MP 0.3.7R 5 on owned open.mp. The complete launch clip,
 retained momentum, stable heading and rendered native peer pass scoped review.

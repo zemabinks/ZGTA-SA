@@ -8,8 +8,10 @@ the publisher's game. See [FEATURE_MATRIX.md](docs/development/FEATURE_MATRIX.md
 coverage and limitations.
 
 The original website bundles, San Andreas assets, extracted catalogs, converted
-meshes, music and player data are excluded from GitHub. You need a local asset
-archive; cloning this repository alone does not include a playable world. The
+meshes, music and player data are excluded from GitHub. The browser-hosting
+workflow needs a local browser asset archive; native players can instead install
+their own compatible original PC ISO directly on the device. Cloning this
+repository alone does not include a playable world. The optional browser
 download tools use public asset URLs without account access. Their success
 depends on those URLs remaining available. They do not recover the publisher's
 private server implementation.
@@ -106,6 +108,12 @@ internet routing and a live public domain have not been configured or tested.
 
 ## Native iOS clients
 
+For standalone native play, [build the iOS app](NATIVE_BUILD.md) and import your
+compatible original PC ISO directly on the iPhone. Normal installed-resource
+gameplay does not need this Mac asset-preparation server. The browser archive
+and optional prepared-resource workflow below remain separate from that native
+installation. Online play still requires the selected gameplay server.
+
 To host the original-ISO walking section, use the East Los Santos spawn preset:
 
 ```sh
@@ -120,6 +128,13 @@ collision and walking character from its local ISO installation. It can render
 on-foot guests using installed skin 7. Other character and vehicle artwork needs
 additional local resources. A server placement outside the installed ground
 returns the client to the section screen. The default host spawn is Pershing Square.
+
+### Optional: prepared development resources
+
+The following Mac conversion and asset-server steps are for **Use Development
+Resources**. They are not required for native players using an installed original
+ISO world. The hosted walking-section example above has its own narrower
+resource coverage; see [Game files](docs/GAME-FILES.md) for the available routes.
 
 Create a Python environment for converters and optional owner-supplied radio:
 
@@ -203,14 +218,38 @@ can still join the room.
 
 ## Connecting the native app to an existing game server
 
-The asset origin and gameplay destination are separate. Keep your prepared Mac
-asset server available to the phone even when gameplay uses an external SA-MP
-server or the original browser world. Native models are not downloaded from an
-ordinary SA-MP server. Core compatibility remains in development; consult
+The gameplay server and the source of game files are separate:
+
+- **Locally installed original ISO resources:** the app reads the installed
+  world and supported original models from the iPhone. **No Mac asset server is
+  required**, including when joining a supported external SA-MP/open.mp server
+  or the original browser world. Multiplayer still needs an internet or LAN
+  connection to the chosen gameplay server.
+- **Optional development resources:** keep the configured Mac resource server
+  reachable when the app needs prepared resources that are not already cached.
+  This requirement applies only to **Use Development Resources**.
+
+Ordinary SA-MP servers do not supply the base San Andreas game files. Supported
+custom server artwork is a separate download path. Core compatibility remains
+in development; consult
 [SERVER_COMPATIBILITY.md](docs/development/SERVER_COMPATIBILITY.md) before promising support for
 a particular roleplay server.
 
-For the original-world weapon policy, upgrading an existing archive requires:
+In the app's Multiplayer panel, **JOIN SA-MP / OPEN.MP** accepts a host:port,
+nickname, optional server password, and 0.3.7/open.mp or 0.3.DL profile. The
+original-world entry uses the service's legitimate sign-in and that app-owned
+session. Our independent server's anonymous guest policy does not change
+another service's access requirements.
+
+If installed resources are missing, use the local verification and supported
+ISO upgrade/repair actions described in [Game files](docs/GAME-FILES.md).
+Installed mode does not silently switch to Mac asset streaming.
+
+### Optional development-resource sidecars
+
+The commands below apply to the **prepared development archive**, not to the
+on-device original ISO installation. To upgrade that archive's original-world
+weapon policy, run:
 
 ```sh
 node tools/assets/prepare_original_world_weapons.js
@@ -226,16 +265,11 @@ python3 tools/assets/prepare_native_samp_skins.py --peds /path/to/your/SA/data/p
 
 Both commands write only ignored `local-only/original-world-assets/` sidecars;
 `serve_local.js` exposes those exact native metadata routes. A missing skin is
-reported rather than silently substituting an unrelated pedestrian. The native
-connection form checks the required sidecars before attempting a legacy join.
-The Mac asset server may require its own join code; that is independent of the
-SA-MP server password and the original service's login.
-
-In the app's Multiplayer panel, **JOIN SA-MP / OPEN.MP** accepts a host:port,
-nickname, optional server password, and0.3.7/open.mp or0.3.DL profile. The
-original-world entry opens the service's own sign-in inside the app and uses
-that app-owned session. Our independent server's anonymous guest policy does
-not change another service's access requirements.
+reported rather than silently substituting an unrelated pedestrian. In this
+development-resource mode, the connection form checks the required sidecars
+before attempting a legacy join. Installed mode verifies its local catalogues
+instead. A development Mac asset server may require its own join code; that is
+independent of the gameplay server password and the original service's login.
 
 ## Accounts, backups and updates
 
