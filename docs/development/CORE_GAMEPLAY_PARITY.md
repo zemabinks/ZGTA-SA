@@ -1,3 +1,31 @@
+## Original launch clock and retained sprint landing: scoped 710–714 verification
+
+Releasing forward during a sprint jump while keeping Sprint held reproduced a
+slow native landing. The original PC client retained its sprint movement state
+and started `FALL_land` at 2.0105264; the native owner used the current stick
+state instead. Ordinary ground sprint state now survives queued launch and air,
+and the landing samples the held button once. Task resets and water, flight,
+script or death ownership retire that state. Browser behavior remains separate.
+
+Original launch playback also applies the stored body rate. Its queued physical
+takeoff uses the same clock, including compatible replacement clips longer than
+the browser's half-second delay. The actual CLP owner passes 4,197 launch checks;
+the retained-state gate passes 161 checks, including 68 landing cases. Both
+preceding owners compile and fail the relevant runtime witnesses. Actual
+renderer/controller/Rapier jump, momentum, landing and late-wall checks pass.
+
+The preserving iPhone 713 update retains 569 recorded resource/save entries and
+four preference domains. The same normal release-forward/held-Sprint sequence
+then completes beside the original PC 0.3.7-R5 client on owned open.mp, with the
+native client using 0.3.DL. Reviewed native footage shows the quicker landing
+and return to idle; 40 whole-stream selections, 46 dense selections and 27 PC
+selections are reviewed. Both peers render, headings remain stable, health is
+100, inputs release, RTP has zero sequence gaps and all test state restores.
+Installed original resources are reused. Sampled animation-selection intervals
+are observational, not exact retail duration or input-latency measurements.
+Full move-state, blending, trajectory and remote-animation parity remain open.
+Whole final-head CI is required before integration.
+
 ## Original air assistance and landing rates: scoped 706–709 verification
 
 Original minimum-forward assistance now spends its budget only when it corrects

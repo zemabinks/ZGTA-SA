@@ -223,6 +223,7 @@ final class NativeFootAnimation {
     private var stoppedRatio: Double = 0
     private var stoppedTime: Double = 0
     private var previousOriginalMovementRequested: Bool?
+    private var originalGroundSprintState: Bool?
     private var originalCoastWeights = SIMD3<Double>.zero
     private var originalCoastShare: Double = 0
     private var originalRunPreparation: Double = 0
@@ -472,6 +473,7 @@ final class NativeFootAnimation {
         airWeights = .zero;airTimes = .zero;airTime=0;fell=false
         stoppedRatio=0;stoppedTime=0;lastTravel = .zero
         previousOriginalMovementRequested=nil
+        originalGroundSprintState=nil
         originalCoastWeights = .zero; originalCoastShare = 0
         originalRunPreparation = 0
         sprint=0;strafe=0;crouch=0;crouchVelocity=0;crouchMoving=0;crouchPhase=0;crouchClip=nil
@@ -504,6 +506,7 @@ final class NativeFootAnimation {
     /// Keep movement phase, airborne history, gun/melee markers, reload, swim,
     /// flight, blends and death state owned by this same animator instance.
     func setModelStyle(_ value: NativeFootAnimationStyle) {
+        if style.originalPlayerTiming != value.originalPlayerTiming { originalGroundSprintState=nil }
         baseStyle = value; style = value
         if let selected = weapon?.style {
             for (key, name) in selected {
@@ -540,7 +543,7 @@ final class NativeFootAnimation {
         guard abs(backMatch - frontMatch) > 0.0001 else { return fallback }
         return backMatch > frontMatch ? "getUp" : "getUpFront"
     }
-    @discardableResult func launch() -> Double {
+    @discardableResult func launch(originalBodyModifier: Double = 1) -> Double {
         airWeights.w=0;airTimes.w=0
         // Use the last evaluated gait associations. Idle/random initialization
         // alone is not an active association and cannot select the launch foot.
@@ -553,7 +556,16 @@ final class NativeFootAnimation {
             if launchPhase > 1 { launchPhase -= 1 }
         }
         let length = start(launchPhase >= 0.5 ? "launchR" : "launch")
-        if length > 0 { action?.originalJumpLaunch = style.originalPlayerTiming }
+        guard length > 0 else { return 0 }
+        action?.originalJumpLaunch = style.originalPlayerTiming
+        if style.originalPlayerTiming {
+            let rate = Float(originalBodyModifier)
+            if rate.isFinite && rate > 0 { action?.speed = Double(rate) }
+            // The finish callback owns takeoff. Keep the queued physical
+            // launch on the same clock as its sampled animation, including
+            // compatible replacement clips longer than the browser delay.
+            return length / (action?.speed ?? 1)
+        }
         return min(0.5, length)
     }
     func cancelQueuedLaunch() {
@@ -607,6 +619,14 @@ final class NativeFootAnimation {
         let originalGroundOwner = style.originalPlayerTiming && input.originalMovementRequested != nil &&
             input.air == nil && input.strafe == nil && death == nil && !input.crouch &&
             !input.swimming && input.swim == nil && input.fly == nil && script == nil
+        if !style.originalPlayerTiming || death != nil || input.swimming || input.swim != nil || input.fly != nil || script != nil {
+            originalGroundSprintState=nil
+        } else if originalGroundOwner && input.land == nil && airTime == 0 && action?.originalJumpLaunch != true {
+            // Ordinary air/landing tasks retain the preceding ground move
+            // state. Releasing the stick in flight does not turn a sprint
+            // landing into a run; the held sprint button is sampled later.
+            originalGroundSprintState=input.sprint
+        }
         let originalWalkStartStyle = style.walk == "ped/walk_player" && style.run == "ped/run_player"
         // The original player reaches full run before the sprint association
         // blends in at2/s. The browser's early5/s transition is separate.
@@ -704,8 +724,10 @@ final class NativeFootAnimation {
                 else if landing == "koSkidBack", input.originalLandingSprintHeld != nil { step("collapse") }
                 // A held sprint can accelerate the original land task. The
                 // separate hard-fall/get-up sequence always runs at its own speed.
-                let canAccelerate = input.originalLandingSprintHeld.map { $0 && simpleLanding } ?? true
-                if canAccelerate && input.sprint && ratio >= 1.5 { action?.speed = 2 }
+                let wasSprinting = originalGroundSprintState ?? (input.sprint && ratio >= 1.5)
+                let accelerate = input.originalLandingSprintHeld.map { $0 && simpleLanding && wasSprinting }
+                    ?? (input.sprint && ratio >= 1.5)
+                if accelerate { action?.speed = 2 }
                 if simpleLanding && input.originalLandingSprintHeld != nil {
                     // The original land task stores this rate once, after
                     // its sprint acceleration. Other tasks keep their rate.
