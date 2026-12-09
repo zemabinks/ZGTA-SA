@@ -10110,8 +10110,13 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             noRain = NativeWorldPlacement.CullZone.suppressesRain(zones, camera: eye, player: weatherPlayerRoot)
         } else { noRain = false }
         atmosphereAir = indoors ? 0 : eye.z < 900 ? min(1,atmosphereAir+delta) : max(0,atmosphereAir-delta)
+        waterWaves.set(timeMilliseconds: atmosphereMilliseconds,roughness: waterWaves.weatherRoughness(from: sampledWeatherFrom,to: sampledWeatherTo,blend: blend))
+        waterWaves.look(x: eye.x,y: eye.y)
+        let cameraWaterShare: Float = usesClassicPlayerMovement ? NativeWorldEnvironment.originalUnderwaterShare(
+            camera:eye,forward:forward,water:{ self.waterSurface(at:$0)?.height }) : 0
         conditions = environment?.sample(weatherFrom: sampledWeatherFrom, to: sampledWeatherTo, blend: blend,
-                                         hour: hour, altitude: eye.z, interiorSky: installedSection?.interiorSky)
+                                         hour: hour, altitude: eye.z, interiorSky: installedSection?.interiorSky,
+                                         underwater: cameraWaterShare)
         if recordIsolatedDrawing, installedSection?.originalWeather != nil {
             installedWaterWeather = "\(sampledWeatherFrom),\(sampledWeatherTo)"
         }
@@ -10138,8 +10143,6 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
                     return self.collisionFor(SIMD3(x,y,self.camera.z))?.height(x: x,y: y,near: z,maxDrop: drop)
                 })
             weatherSnapshot = indoors || noRain ? nil : weatherFrame
-            waterWaves.set(timeMilliseconds: atmosphereMilliseconds,roughness: waterWaves.weatherRoughness(from: sampledWeatherFrom,to: sampledWeatherTo,blend: blend))
-            waterWaves.look(x: eye.x,y: eye.y)
             view.clearColor = MTLClearColor(red: Double(conditions.skyBottom.x),green: Double(conditions.skyBottom.y),blue: Double(conditions.skyBottom.z),alpha: 1)
         }
         guard let drawable = view.currentDrawable,let pass = view.currentRenderPassDescriptor,

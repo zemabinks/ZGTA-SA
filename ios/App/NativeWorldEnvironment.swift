@@ -161,7 +161,8 @@ final class NativeWorldEnvironment {
     }
 
     func sample(weatherFrom: Int, to weatherTo: Int, blend: Float,
-                hour: Float, altitude: Float, interiorSky: UInt8? = nil) -> Conditions {
+                hour: Float, altitude: Float, interiorSky: UInt8? = nil,
+                underwater: Float = 0) -> Conditions {
         guard isLoaded else {
             return Conditions(skyTop: SIMD4(0.54, 0.70, 0.81, 1),
                               skyBottom: SIMD4(0.7, 0.8, 0.86, 1),
@@ -192,6 +193,17 @@ final class NativeWorldEnvironment {
             result.replaceSubrange(startsAt..<result.count, with: extra[startsAt...])
             if !originalLights.isEmpty { entityLight = originalLights[21 + index / 8][index % 8] }
         }
+        let waterShare = underwater.isFinite ? max(0,min(1,underwater)) : 0
+        if waterShare > 0 {
+            // The original camera blends the hourly underwater weather row,
+            // after extra/interior colours, rather than applying a fixed tint.
+            let water = weatherRow(20,bin:bin,next:next,share:share,altitude:height)
+            result = zip(result,water).map { $0*(1-waterShare)+$1*waterShare }
+            let waterLight = lightRow(20,bin:bin,next:next,share:share,altitude:height)
+            if waterShare == 1 { entityLight = waterLight }
+            else if let a = entityLight, let b = waterLight { entityLight = a.mixed(with:b,share:waterShare) }
+            else { entityLight = nil }
+        }
         var far = result[6]
         if height > 200 && far > 1000 {
             far = height <= 500 ? far + (1000 - far) * ((height - 200) / 300) : 1000
@@ -202,6 +214,20 @@ final class NativeWorldEnvironment {
                                             result[10] / 255, result[11] / 255),
                           farClip: far, fogStart: result[7], shadowStrength: result.count > 12 ? result[12] : 0,
                           entityLighting: entityLight)
+    }
+
+    /// Camera waterline coverage from the qualified PC camera writer. Query
+    /// the actual waved surface 0.4m in front of the eye, not the player root.
+    static func originalUnderwaterShare(camera: SIMD3<Float>, forward: SIMD3<Float>,
+                                        water: (SIMD3<Float>) -> Float?) -> Float {
+        guard (0..<3).allSatisfy({ camera[$0].isFinite && forward[$0].isFinite }) else { return 0 }
+        let probe = camera + forward * 0.4
+        guard (0..<3).allSatisfy({ probe[$0].isFinite }) else { return 0 }
+        guard let height = water(probe), height.isFinite else { return 0 }
+        // Preserve the stored Float inputs while avoiding an extra rounding
+        // of world height in the middle of the original x87 expression.
+        let halfBand = Double(Float(0.6))
+        return max(0,min(1,Float(1 - (Double(probe.z)-(Double(height)-halfBand)) * Double(Float(5.0/6)))))
     }
 
     private func lightRow(_ weather: Int, bin: Int, next: Int, share: Float, altitude: Float) -> EntityLighting? {
