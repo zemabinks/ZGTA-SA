@@ -41,6 +41,7 @@ final class NativeSAMPClient {
     struct LocalSync {
         let root:SIMD3<Float>
         let occupancy:VehicleOccupancy
+        var lastEquippedAnimation: NativeSAMPProtocol.EquippedAnimation?
     }
     struct Player {
         let id: UInt16
@@ -371,7 +372,8 @@ final class NativeSAMPClient {
         health=Int(frame.health);armour=Int(frame.armour)
         let generation=gameplayGeneration,sent=send(data,reliability:7,channel:1)
         if sent,generation==gameplayGeneration,state == .spawned {
-            lastQueuedCar=nil;lastQueuedLocalSync = .init(root:frame.position,occupancy:.onFoot)
+            lastQueuedCar=nil;lastQueuedLocalSync = .init(root:frame.position,occupancy:.onFoot,
+                                                          lastEquippedAnimation:frame.lastEquippedAnimation)
         }
         return sent
     }

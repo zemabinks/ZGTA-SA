@@ -311,9 +311,35 @@ enum NativeSAMPProtocol {
         return (animation, support)
     }
 
-    // The stock client reports this automatic association while standing
-    // with an equipped jetpack. The low flag byte is its blend delta.
-    static let equippedIdle = (clip: "ped/jetpack_idle/l/1", index: UInt16(1192), flags: UInt16(0x80e8))
+    enum EquippedAnimation {
+        case freshIdle, blendedIdle, groundRun, airRun
+
+        init?(clip: String?, grounded: Bool, previous: Self?) {
+            switch clip {
+            case "ped/jetpack_idle/l/1":
+                self = grounded && (previous == nil || previous == .freshIdle) ? .freshIdle : .blendedIdle
+            case GroundAnimation.run.clip:
+                self = grounded ? .groundRun : .airRun
+            default: return nil
+            }
+        }
+
+        var index: UInt16 {
+            switch self {
+            case .freshIdle, .blendedIdle: return 1192
+            case .groundRun, .airRun: return GroundAnimation.run.rawValue
+            }
+        }
+
+        // The stock client changes the blend delta at takeoff and when
+        // settling back to idle after a ground run, even with the same clip ID.
+        var flags: UInt16 {
+            switch self {
+            case .freshIdle, .groundRun: return 0x80e8
+            case .blendedIdle, .airRun: return 0x8004
+            }
+        }
+    }
 
     struct Foot {
         var position: SIMD3<Float>;var heading: Float;var velocity=SIMD3<Float>.zero
@@ -321,11 +347,15 @@ enum NativeSAMPProtocol {
         var health:UInt8=100,armour:UInt8=0,weapon:UInt8=0,action:UInt8=0
         var specialKeys:UInt8=0
         var keys:UInt16=0,lr:Int16=0,ud:Int16=0,animation:UInt16=0,animationFlags:UInt16=0
-        mutating func setAutomaticAnimation(_ clip: String?, groundedJetpack: Bool = false) {
+        var lastEquippedAnimation: EquippedAnimation?
+        mutating func setAutomaticAnimation(_ clip: String?, groundedJetpack: Bool = false,
+                                            previousEquipped: EquippedAnimation? = nil) {
+            lastEquippedAnimation = nil
             if action == 2 {
-                let idle = groundedJetpack && clip == NativeSAMPProtocol.equippedIdle.clip
-                animation = idle ? NativeSAMPProtocol.equippedIdle.index : 0
-                animationFlags = idle ? NativeSAMPProtocol.equippedIdle.flags : 0
+                let pose = health > 0 ? EquippedAnimation(clip: clip, grounded: groundedJetpack, previous: previousEquipped) : nil
+                lastEquippedAnimation = health > 0 ? pose ?? previousEquipped : nil
+                animation = pose?.index ?? 0
+                animationFlags = pose?.flags ?? 0
                 return
             }
             if let air = AirAnimation(clip: clip) {

@@ -4586,8 +4586,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         return footAirFell ? NativeFootAnimation.fallingWireAnimation:nil
     }
     var legacyFootWireAnimation: String? {
-        if health > 0, (footWireAction & 63) == 60, nativeFootPoseClip == NativeSAMPProtocol.equippedIdle.clip {
-            return NativeSAMPProtocol.equippedIdle.clip
+        if health > 0, (60...62).contains(footWireAction & 63) {
+            return nativeFootPoseClip
         }
         if let clip = footWireAnimation { return clip }
         guard health > 0, !swimming, footWireAction == 0, footAnimator?.floored != true else { return nil }

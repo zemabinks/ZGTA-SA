@@ -628,8 +628,9 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 foot.animation = swim.association.index
                 foot.pitch = number("pitch")
             } else {
-                if (60...62).contains(action) { foot.action = 2 }
-                foot.setAutomaticAnimation(message["anim"] as? String, groundedJetpack: action == 60)
+                if foot.health > 0, (60...62).contains(action) { foot.action = 2 }
+                foot.setAutomaticAnimation(message["anim"] as? String, groundedJetpack: action == 60,
+                                           previousEquipped: client.lastQueuedLocalSync?.lastEquippedAnimation)
             }
             if foot.health > 0, swim == nil, !(60...62).contains(action),
                let support = message["on"] as? [String: Any], let text = support["v"] as? String {
