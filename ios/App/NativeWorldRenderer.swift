@@ -5616,8 +5616,12 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if personalFlight.on,!state.grounded,let character {
             for surface in character.collisionSurfaces {personalFlight.resolveCollision(normal:surface.normal,surfaceVelocity:surface.velocity)}
         }
-        let origin=SwiftRapierWorld.gtaToRapier(state.feet+SIMD3(0,0,0.1))
-        let height=character?.world.queryRay(origin:origin,direction:SIMD3(0,-1,0),distance:400,groups:0xffff0001).map{Double($0.distance)}
+        // Most on-foot ticks never need the flight controller's ground clearance.
+        lazy var height: Double? = {
+            let origin = SwiftRapierWorld.gtaToRapier(state.feet + SIMD3(0, 0, 0.1))
+            return self.character?.world.queryRay(origin: origin, direction: SIMD3(0, -1, 0),
+                                                  distance: 400, groups: 0xffff0001).map { Double($0.distance) }
+        }()
         personalFlight.steer(x:Double(sideways),y:Double(forward),open:pendingParachuteOpen,up:running,down:personalFlightDown,stop:personalFlightBrake)
         pendingParachuteOpen=false
         if !personalFlight.on,hasParachute,!state.grounded,personalFlight.dives(rising:state.rising,height:height) {
@@ -5625,7 +5629,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             cancelFootAimForTask()
             crouching=false;clearAction();footLaunchRemaining=nil
         }
-        if personalFlight.lifts,footAnimator?.busy != true {
+        if personalFlight.canTakeOff(grounded: state.grounded, original: usesClassicPlayerMovement), footAnimator?.busy != true {
             personalFlight.takeOff(heading:-Double(actorHeading),velocity:SIMD3(lastFootVelocity.x,state.rising,lastFootVelocity.z))
             crouching=false
         }

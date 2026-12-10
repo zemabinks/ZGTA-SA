@@ -36,6 +36,22 @@ func rendererSelection(original:Bool)->Bool {
     // ACTUAL_RENDERER_CALL
     return stepped
 }
+func checkOriginalCoast() throws {
+    // One 60 ms game step, starting with both horizontal and vertical momentum.
+    let cases: [(Double, V)] = [
+        (20, V(2.9758165670, 1.7474675125, -3.9677554227)),
+        (10, V(2.9748701009, 2.3419278527, -3.9664934679)),
+        (0, V(2.9736688838, 2.9357790615, -3.9648918451))
+    ]
+    for (gravity, expected) in cases {
+        let task = NativePersonalFlightController()
+        task.wear(true)
+        task.takeOff(heading: 0, velocity: V(3, 2, -4))
+        _ = task.step(delta: 0.06, gravityAcceleration: gravity, originalJetpack: true)
+        try check(simd_distance(task.linearVelocity, expected) < 1e-8,
+                  "Original airborne coast applied gravity, body drag or thrust out of order")
+    }
+}
 func run()throws {
     for (delta,speed,remaining) in anchors {
         let actual=try step(V(speed,0,0),delta:delta,original:true)
@@ -63,6 +79,19 @@ func run()throws {
     }
     try check(rendererSelection(original:true),"Original renderer did not select the original brake")
     try check(!rendererSelection(original:false),"Hosted renderer selected the original brake")
+    try checkOriginalCoast()
+    let worn = NativePersonalFlightController()
+    worn.wear(true)
+    worn.steer(y: 1)
+    try check(!worn.canTakeOff(grounded: true, original: true), "Walking started original jetpack flight")
+    try check(worn.canTakeOff(grounded: true, original: false), "Browser forward takeoff changed")
+    try check(worn.canTakeOff(grounded: false, original: true), "Airborne forward thrust was lost")
+    worn.steer(up: true)
+    try check(worn.canTakeOff(grounded: true, original: true), "Explicit lift did not start original flight")
+    worn.takeOff(heading: 0)
+    worn.steer(y: 1)
+    let landed = worn.step(delta: 1/60, grounded: true, originalJetpack: true)
+    try check(landed == nil && !worn.flying && worn.worn, "Forward input relaunched the pilot on landing")
 }
 do {try run();print("PASS \(checks) actual jetpack stopping/profile and literal renderer checks; authored inputs, no live-retail timing claim")}
 catch {print("FAIL:",error);exit(2)}

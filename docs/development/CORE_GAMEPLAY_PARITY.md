@@ -29,6 +29,25 @@ trajectories, collision/gravity ordering and complete flight parity remain open.
 Full final-head CI is required before integration. This is scoped normal-input
 iPhone integration, not physical-gamepad or matched original-PC flight acceptance.
 
+### Classic PC flight comparison
+
+The stock SA-MP 0.3.7-R5 client ran in the existing classic PC reference
+installation on a local open.mp server. With Mouse + Keys selected, Space
+produced upward thrust and a measured rise of 1.99 m. Forward input alone
+registered for 73 sampled frames with zero upward thrust. In original-resource
+mode the native player can now walk with the jetpack equipped and keep moving
+on landing. The lift control starts flight from the ground. Q+E activated the
+jetpack brake while standing. The same combination never activated it during
+the recorded lift and release. A Joypad-mode airborne comparison remains open.
+
+Across 26 consecutive airborne updates after thrust release, the PC character
+first accelerated under gravity, then slowed under pedestrian air resistance,
+received idle jetpack thrust, and finally slowed under jetpack damping. Using
+the recorded incoming velocities and game timesteps, that order predicted the
+next vertical velocity within 0.000001 m/s. The native original-resource mode
+now uses that order during unbraked airborne flight. This comparison covers a
+single coast and excludes ground contact.
+
 ## Original worn jetpack lighting and weapon cutouts: scoped 761/762 integration
 
 The original worn jetpack now inherits its character's ambient, sun and nearby

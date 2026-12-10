@@ -16,6 +16,9 @@ def main():
     if a.negative_controller:
         # Add only the new call boundary; the original body remains unchanged.
         source=source.replace('gravityAcceleration:Double=20)->Step?', 'gravityAcceleration:Double=20,originalJetpack:Bool=false)->Step?')
+        if 'func canTakeOff(' not in source:
+            # Older flight owners exposed only the ground-independent decision.
+            source += '\nextension NativePersonalFlightController { func canTakeOff(grounded: Bool, original: Bool) -> Bool { lifts } }\n'
     text=(a.negative_renderer or renderer).read_text();start=text.index('        let stepped=personalFlight.step(delta:delta,')
     cursor=text.index('(',start);depth=1;end=cursor+1
     while depth:

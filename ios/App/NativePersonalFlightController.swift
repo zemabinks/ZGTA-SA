@@ -63,7 +63,13 @@ final class NativePersonalFlightController {
         maximumFall = -rising;rise=rising;self.heading=heading
         self.velocity=V(velocity.x,0,velocity.z);open=false
     }
-    var lifts:Bool {worn && !flying && !chuting && (up || y != 0)}
+    private func requestsLift(grounded: Bool, original: Bool) -> Bool {
+        up || (y != 0 && !(original && grounded))
+    }
+    func canTakeOff(grounded: Bool, original: Bool) -> Bool {
+        worn && !flying && !chuting && requestsLift(grounded: grounded, original: original)
+    }
+    var lifts: Bool { canTakeOff(grounded: false, original: false) }
     func takeOff(heading:Double,velocity:V? = nil) {
         // A landed canopy is a presentation tail of the previous task, not
         // the phase of a newly started jetpack. Keep current pilot input and
@@ -160,7 +166,7 @@ final class NativePersonalFlightController {
         }
         let direction=axes
         stopping=brake && !grounded
-        jetVertical=stopping ? 0:down ? -1:up || y != 0 ? 1:0
+        jetVertical=stopping ? 0:down ? -1:requestsLift(grounded: grounded, original: original) ? 1:0
         let target = -1.309*y*(grounded ? 128.0/60*0.3515625:1)
         jetPitch=stopping ? jetPitch*pow(0.9,ticks):target+(jetPitch-target)*pow(0.9,ticks)
         if stopping {jetRoll=0}
@@ -175,6 +181,13 @@ final class NativePersonalFlightController {
             if original {velocity=Self.originalJetpackBraking(velocity,delta:delta)}
             else if speed<0.2 {velocity = .zero}else {force += velocity * (-10/speed)}
         } else {
+            if original && !grounded {
+                // In classic flight the pedestrian physics update precedes jetpack thrust.
+                // Resistance uses the full post-gravity speed in metres per second.
+                velocity.y -= gravity * delta
+                velocity *= pow(max(0, 1 - simd_length(velocity) / 8750), ticks)
+                force.y = 0
+            }
             force.y += 20*(jetVertical>=0 ? 0.8:0.4)
             if jetVertical>0 {
                 let thrust=0.6*20*Self.clamp(1-((height ?? 0)-100)/100)
