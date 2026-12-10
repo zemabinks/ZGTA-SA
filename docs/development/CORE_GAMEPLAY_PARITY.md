@@ -62,7 +62,19 @@ start when the player moves. Lift transfers control to flight. Removing the
 pack restores the character’s current gait. A library missing the equipped
 group retains its available gait. Replaying six locally supplied PC animation
 tracks verified the idle, start, run, airborne pose and removal in the native
-animation engine. A rendered iPhone comparison of this pose change is pending.
+animation engine. On iPhone 12 Pro build 773, the player walked 5.43 m on the
+ground with the pack equipped, then rose 8.81 m. The device reported the
+walk-start, walk and run tracks on the ground and the original jetpack idle in
+all 41 sampled airborne poses during lift and descent. Matching joint angles
+and travel speeds over the same terrain remains open.
+
+Two observations of another player at the same display time now preserve the
+last measured velocity while accepting a corrected position. Previously the
+second observation reset a steady 2 m/s velocity to zero and disturbed the
+jetpack leg swing. After a clock gap or suspension the estimate starts fresh.
+The remote animation test passed 2,940 checks. A separate replay of 5,400
+archived browser poses preserved the existing behavior at advancing timestamps.
+A live two-client comparison of this correction remains open.
 
 ## Original worn jetpack lighting and weapon cutouts: scoped 761/762 integration
 
@@ -723,7 +735,11 @@ bike transition still need direct PC comparisons.
 
 A held look-behind during the exit now advances the ordinary camera in the
 background. Releasing it returns to the same point in the transition as an
-uninterrupted exit. Aim and scope still take control immediately.
+uninterrupted exit. Aim and scope still take control immediately. On an iPhone
+12 Pro, a player entered the parked Infernus from the passenger side, took the
+driver seat, exited on the driver side and looked behind. The rendered view
+reversed for 312 ms. When the input was released the camera still had 3.89 m
+to travel. It settled over 52 distinct positions while the player stood still.
 
 The camera regression passes 5,549 checks at 15–144 Hz, including a former
 10.4678m cut witness, first-input responsiveness, elapsed phase and lifecycle
