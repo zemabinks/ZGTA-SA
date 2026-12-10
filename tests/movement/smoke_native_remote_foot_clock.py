@@ -56,7 +56,18 @@ def main():
     targets_end = renderer.index('\n', canopy_start)
     canopy_dispatch = renderer[canopy_start:targets_end] + '\n' + extract(renderer[targets_end:], '        for target in targets {')
     begin = renderer.index('barrel: queued?.ownFoot == true ?') + len('barrel: ')
-    end = renderer.index(') {',begin)
+    # Select this argument, not the remaining arguments of encodeHeldWeapon.
+    # The optional remote-owner expression contains a nested closure.
+    depth = 0
+    end = begin
+    while end < len(renderer):
+        token = renderer[end]
+        if depth == 0 and token in ',)': break
+        if token in '([{': depth += 1
+        elif token in ')]}': depth -= 1
+        assert depth >= 0, 'Unbalanced held-weapon barrel expression'
+        end += 1
+    assert end < len(renderer) and depth == 0, 'Unterminated barrel argument'
     barrel_read = renderer[begin:end].strip()
     assert 'remoteFootAnimations[$0]?.1.minigunBarrel' in barrel_read
     harness = paths[9].read_text().replace('// ACTUAL_CANOPY_DISPATCH',canopy_dispatch).replace('// ACTUAL_BARREL_READ',barrel_read)
@@ -73,7 +84,9 @@ def main():
             if label in {'current','previous-transitions'}: command[2:2] = ['-D','LEGACY_AIR_ANIMATION']
             built = subprocess.run(command,capture_output=True,text=True,timeout=240)
             (out/(label+'-compile.log')).write_text(built.stdout+built.stderr)
-            if built.returncode: raise RuntimeError(label+' compilation failed; see retained log')
+            if built.returncode:
+                print((built.stdout+built.stderr)[-6000:],file=_zgta_sys.stderr)
+                raise RuntimeError(label+' compilation failed; see retained log')
             command = [str(binary),label]+([str(args.owned_library)] if args.owned_library else [])
             if args.owned_definitions: command.append(str(args.owned_definitions))
             executed = subprocess.run(command,capture_output=True,text=True,timeout=60)

@@ -30,6 +30,16 @@ The original timecycle table's sprite-brightness field scales these lights,
 including hour, weather, interior and underwater interpolation. Older prepared
 browser tables do not acquire invented original light settings.
 
+Held weapons inherit the same character lighting on both hands, following the
+original weapon render pass. This includes nearby light directions and the
+active fog/headlight environment. Weapon placement, opacity, minigun rotation
+and the separate luminous flash retain their existing handling. The focused
+encoder/call checks and preserving SDK759 iPhone update pass. A short physical
+night check shows the original dual pistols following the dark character,
+with eleven selected frames from 847 decoded and no RTP gaps. This later check
+does not repair or qualify the earlier damaged recording, nor establish matched
+original-PC photometry. Accessory and pickup lighting remain separate work.
+
 ## Verification and limits
 
 Ten owner-local original generic lamp models, containing thirteen light records,
@@ -74,3 +84,4 @@ executable was used; that executable is not certified pristine retail.
 - [Point-light admission and object sampling](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/PointLights.cpp)
 - [Physical entity lighting setup](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Renderer.cpp)
 - [Original timecycle parsing](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/TimeCycle.cpp)
+- [Original weapon render pass](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/VisibilityPlugins.cpp)
