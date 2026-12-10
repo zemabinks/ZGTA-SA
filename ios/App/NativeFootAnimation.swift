@@ -485,6 +485,7 @@ final class NativeFootAnimation {
         fireHeld=false;gunControl=nil;swingTime = .infinity;swingAside=nil;parryTime=nil
     }
     func resetFlight() {flightAnimation.reset()}
+    func resetFlightMotionSample() { flightAnimation.resetMotionSample() }
     /// Hard task discontinuity. Keep equipment/style and death state, but do
     /// not replay an old jump, landing, aim/trigger or water/flight modifier.
     func resetMovementTask() {
