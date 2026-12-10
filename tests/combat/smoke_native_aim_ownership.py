@@ -39,7 +39,11 @@ def main():
     if 'private func reconcileAimOwnership()' in vc:gvc_methods+='\n'+method(vc,'private func reconcileAimOwnership()')
     swim=block(r,'if !swimController.on && swimController.enters(depth) {')
     chute=block(r,'if !personalFlight.on,hasParachute,!state.grounded,personalFlight.dives(')
-    takeoff=block(r,'if personalFlight.lifts,footAnimator?.busy != true')
+    # Select the actual condition that owns takeoff, including historical snapshots.
+    takeoff_call = r.index('personalFlight.takeOff(')
+    takeoff_start = r.rindex('if personalFlight.', 0, takeoff_call)
+    takeoff = block(r, r[takeoff_start:r.index('{', takeoff_start) + 1])
+    assert 'personalFlight.takeOff(' in takeoff and 'footAnimator?.busy != true' in takeoff
     flight_aim=block(r,'if personalFlight.flying && footWeaponDefinitions[equippedWeapon]?.arm != true') if not old else ''
     marker='gameCameraFrame=gameCamera.followFoot(.init(position:footPresentationPosition'
     if marker in r:start=r.index(marker)

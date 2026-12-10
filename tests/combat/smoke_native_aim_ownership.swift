@@ -77,7 +77,7 @@ final class Renderer {
         // ACTUAL_CHUTE_ENTRY
     }
     func enterClimb()->Bool {beginClimb(state:.init(),extended:false)}
-    func startFlight(state: NativeCharacterController.Output = .init()) {
+    func startFlight(state: NativeCharacterController.Output = .init(), usesClassicPlayerMovement: Bool = false) {
         personalFlight.wear(true);personalFlight.steer(up:true)
         // ACTUAL_TAKEOFF
         // ACTUAL_FLIGHT_AIM_GATE
@@ -250,12 +250,13 @@ for airborne in [false,true] {
 }
 // Arm metadata owns camera aim while actually flying, not merely wearing a
 // pack. Use the literal accepted takeoff/flight gate and genuine landing step.
+for original in [false, true] {
 for weapon in [22,23,34] {for owner in ["touch","controller"] {
     let r=try Renderer(),g=Owner(r);r.equippedWeapon=weapon;g.weapons.selected=weapon
     if owner=="touch"{g.toggleAim()}else{g.poll(held:true)}
     var cancellations=0;let callback=r.onFootAimCancelled
     r.onFootAimCancelled={cancellations+=1;callback?()}
-    r.startFlight();check(r.personalFlight.flying,"Real accepted takeoff did not start")
+    r.startFlight(usesClassicPlayerMovement: original);check(r.personalFlight.flying,"Real accepted takeoff did not start")
     let compatible=r.footWeaponDefinitions[weapon]!.arm
     check(r.canMaintainFootAim==compatible && g.aiming==compatible && r.aiming==compatible,"Incompatible flying weapon retained aim or valid arm gun lost it")
     check(cancellations==(compatible ? 0:1),"Flight aim cancellation not bound to actual arm ownership")
@@ -265,7 +266,7 @@ for weapon in [22,23,34] {for owner in ["touch","controller"] {
     check(!r.personalFlight.flying,"Real touchdown did not finish the flight task")
     g.poll(held:owner=="controller")
     check(g.aiming==compatible,"Touchdown revived incompatible canceled aim")
-}}
+}}}
 do {
     let r=try Renderer(),g=Owner(r);g.toggleAim();r.footAnimator?.busy=true;r.startFlight()
     check(!r.personalFlight.flying && g.aiming,"Rejected busy takeoff canceled grounded aim")
