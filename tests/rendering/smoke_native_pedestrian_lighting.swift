@@ -12,11 +12,13 @@ enum NativeRemoteSuspension {
 struct Overrides {
     var transform=matrix_identity_float4x4
     var tint=SIMD4<Float>(repeating:1)
+    var alphaCutoff:Float=1/255
     var ambient:Float=1,diffuse:Float=0
     var ambientColor=SIMD3<Float>(repeating:1),lightDirection=SIMD3<Float>(0,0,1)
     var extraLights:[(direction:SIMD3<Float>,color:SIMD3<Float>)]=[]
 }
 enum NativeRenderWareModel {
+    enum Failure:Error {case malformed(String)}
     typealias DrawOverrides=Overrides
     struct Environment {var tag=0}
     struct Pipelines {}
@@ -61,6 +63,31 @@ func renderHeld(_ section:HeldSection,weapon:Int,leftHand:Bool,lighting:NativeWo
         // ACTUAL_LEFT_HAND
     }
         // ACTUAL_RIGHT_HAND
+}
+enum NativeFlightAnimation {struct Jet {var visible=true}}
+enum NativeFlightAssets {
+    static func jetPose(_ jet:NativeFlightAnimation.Jet,nodes:[simd_float4x4])->[simd_float4x4]{nodes}
+    static func forEachNozzle(nodes:[simd_float4x4],poses:[simd_float4x4],parent:simd_float4x4,_ emit:(simd_float4x4)->Void){emit(parent*poses[0])}
+}
+struct JetpackDrawOwner {
+    var mesh=WeaponDrawSpy()
+    var nodes=[simd_float4x4(simd_quatf(angle:0.4,axis:SIMD3(0,1,0))),matrix_identity_float4x4]
+    var frameByInstance=[0,1]
+    var inverseFrames=[matrix_identity_float4x4,matrix_identity_float4x4]
+    // ACTUAL_JET_OWNER
+}
+struct JetSection {
+    var installedJetpack:JetpackDrawOwner? = .init()
+    var pipelines=NativeRenderWareModel.Pipelines()
+    // ACTUAL_JET_WRAPPER
+}
+func renderJet(_ section:JetSection,lighting:NativeWorldEnvironment.ModelLighting?,environment:NativeRenderWareModel.Environment,
+               exhaust: (simd_float4x4)->Void)throws->Bool {
+    let jet=NativeFlightAnimation.Jet(),encoder=MTLRenderCommandEncoder(),opacity:Float=0.6
+    let matrix=matrix_identity_float4x4,transform=matrix_identity_float4x4
+    var spine=matrix_identity_float4x4;spine.columns.3.z=1.25
+    let emitExhaust=exhaust
+    // ACTUAL_JET_CALL
 }
 struct Atmosphere {var sunDirection=SIMD3<Float>(0,1,1)}
 struct Weather {var flash=false}
@@ -161,6 +188,7 @@ func run()throws {
         try check(model.submissions.count==2,"Held weapon material parts disappeared")
         for (index,draw) in model.submissions.enumerated() {
             try near(draw.overrides.ambient,inherited.ambient,"Held weapon retained full default ambient")
+            try near(draw.overrides.alphaCutoff,20/255,"Held original weapon lost the PC alpha reference")
             try near(draw.overrides.diffuse,inherited.diffuse,"Held weapon lost inherited sun lighting")
             try check(draw.overrides.ambientColor==inherited.ambientColor && draw.overrides.lightDirection==inherited.direction,"Held weapon lost original RGB/direction")
             try check(draw.overrides.extraLights.count==1 && draw.overrides.extraLights[0].color==inherited.extraLights[0].color,"Held weapon discarded nearby lamp light")
@@ -173,7 +201,30 @@ func run()throws {
     }
     model.submissions=[]
     try check(try section.encodeHeldWeapon(22,encoder:.init(),matrix:matrix_identity_float4x4,transform:matrix_identity_float4x4,opacity:1),"Default weapon draw failed")
-    try check(model.submissions.allSatisfy{$0.overrides.ambient==1 && $0.overrides.extraLights.isEmpty && $0.environment.tag==0},"Preview/default weapon acquired unrelated actor lighting")
+    try check(model.submissions.allSatisfy{$0.overrides.ambient==1 && $0.overrides.extraLights.isEmpty && $0.environment.tag==0 && $0.overrides.alphaCutoff==1/255},"Preview/default weapon acquired unrelated actor lighting")
+    let jet=JetSection(),jetMesh=jet.installedJetpack!.mesh
+    var exhausts:[simd_float4x4]=[]
+    try check(try renderJet(jet,lighting:inherited,environment:.init(tag:88),exhaust:{exhausts.append($0)}),"Jetpack draw failed")
+    try check(jetMesh.submissions.count==2 && exhausts.count==1,"Jetpack lost geometry or exhaust")
+    for (i,draw) in jetMesh.submissions.enumerated() {
+        try near(draw.overrides.ambient,inherited.ambient,"Jetpack kept full default ambient")
+        try near(draw.overrides.diffuse,inherited.diffuse,"Jetpack discarded inherited sun")
+        try check(draw.overrides.ambientColor==inherited.ambientColor && draw.overrides.lightDirection==inherited.direction,"Jetpack discarded character RGB/direction")
+        try check(draw.overrides.extraLights.count==1 && draw.overrides.extraLights[0].color==inherited.extraLights[0].color,"Jetpack discarded original lamp directions")
+        try check(draw.environment.tag==88,"Jetpack discarded the world environment")
+        try near(draw.overrides.tint.w,0.6,"Jetpack lighting changed opacity")
+        try near(draw.overrides.transform.columns.0.x,i==0 ? cos(0.4):1,"Jetpack lighting changed nozzle animation")
+        try near(draw.transform.columns.3.z,1.25,"Jetpack lighting changed spine placement")
+        try near(draw.overrides.alphaCutoff,1/255,"Jetpack incorrectly acquired held-weapon alpha reference")
+    }
+    try near(exhausts[0].columns.3.z,1.25,"Exhaust detached from the animated parent")
+    jetMesh.submissions=[];exhausts=[]
+    try check(try renderJet(jet,lighting:nil,environment:.init(),exhaust:{exhausts.append($0)}),"Default jetpack failed")
+    try check(jetMesh.submissions.allSatisfy{$0.overrides.ambient==1 && $0.overrides.extraLights.isEmpty && $0.environment.tag==0},"Jetpack retained a previous actor light")
+    let hidden=NativeFlightAnimation.Jet(visible:false)
+    let count=jetMesh.submissions.count
+    try check(!(try jet.encodeJetpack(hidden,encoder:.init(),matrix:matrix_identity_float4x4,transform:matrix_identity_float4x4,opacity:1,exhaust:{_ in fatalError("Hidden jetpack emitted exhaust")})),"Hidden jetpack was submitted")
+    try check(jetMesh.submissions.count==count,"Hidden jetpack drew geometry")
     renderer.usesInstalledGameplay=false;_ = renderer.draw(fallback:fallback)
     try check(renderer.lastHeldLighting==nil,"A different render mode retained the last original character's weapon light")
 }

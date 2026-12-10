@@ -12071,7 +12071,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             }
             if let queued,queued.flight != nil || !queued.canopySamples.isEmpty,
                let identity=queued.identity,let pose,let actor=skeletalActors[name] {
-                drawFlightAttachments(queued.flight ?? .init(),identity:identity,actor:actor,pose:pose,transform:transform,matrix:matrix,encoder:encoder,opacity:opacity,canopySamples:queued.canopySamples)
+                drawFlightAttachments(queued.flight ?? .init(),identity:identity,actor:actor,pose:pose,transform:transform,matrix:matrix,encoder:encoder,opacity:opacity,canopySamples:queued.canopySamples,lighting:heldModelLighting,environment:environment)
             }
             encoder.setDepthStencilState(depth)
         }
@@ -12229,7 +12229,9 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     private func drawFlightAttachments(_ flight:NativeFlightAnimation.Frame,identity:String,actor:NativeSkeletalActor,pose:NativeSkeletalActor.Pose,
-                                       transform:simd_float4x4,matrix:simd_float4x4,encoder:MTLRenderCommandEncoder,opacity:Float=1,canopySamples:[NativeFlightAnimation.Canopy?] = []) {
+                                       transform:simd_float4x4,matrix:simd_float4x4,encoder:MTLRenderCommandEncoder,opacity:Float=1,canopySamples:[NativeFlightAnimation.Canopy?] = [],
+                                       lighting:NativeWorldEnvironment.ModelLighting? = nil,
+                                       environment:NativeRenderWareModel.Environment = .init()) {
         if installedSection == nil && (flightCanopyMesh == nil || flightJetMesh == nil) { loadFlightAssets() }
         let installedCanopy = installedSection?.flightCanopy
         let canopyActor = installedCanopy?.actor ?? flightCanopyActor
@@ -12272,7 +12274,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         }
         if let jet = flight.jet, let spine = actor.transform(bone: 3, in: pose), let section = installedSection {
             do {
-                if try section.encodeJetpack(jet, encoder: encoder, matrix: matrix, transform: transform * spine, opacity: opacity, exhaust: emitExhaust) {
+                if try section.encodeJetpack(jet, encoder: encoder, matrix: matrix, transform: transform * spine, opacity: opacity,
+                                             lighting: lighting, environment: environment, exhaust: emitExhaust) {
                     flightAudioVoices.append(.init(id: identity, sound: jet.sound,
                         position: SIMD3(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z), thrust: Float(jet.thrust)))
                 }

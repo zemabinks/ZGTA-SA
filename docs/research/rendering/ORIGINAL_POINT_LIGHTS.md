@@ -38,7 +38,17 @@ encoder/call checks and preserving SDK759 iPhone update pass. A short physical
 night check shows the original dual pistols following the dark character,
 with eleven selected frames from 847 decoded and no RTP gaps. This later check
 does not repair or qualify the earlier damaged recording, nor establish matched
-original-PC photometry. Accessory and pickup lighting remain separate work.
+original-PC photometry.
+
+The worn original jetpack also inherits the character's lighting and active
+environment, preserving its animated nozzle transforms and separate exhaust.
+Original held-weapon draws use alpha reference20 without changing the default
+pickup/preview threshold. Actual encoder/call regressions, SDK762 and its
+preserving iPhone update pass. An original-resource midnight lift, descent and
+landing run has twelve reviewed frames from 983 decoded with no packet gaps;
+health, released input and exact isolated-state restoration pass. This is scoped
+rendering integration, not matched original-PC photometry or flight timing.
+Canopy and pickup lighting remain separate work.
 
 ## Verification and limits
 
@@ -85,3 +95,4 @@ executable was used; that executable is not certified pristine retail.
 - [Physical entity lighting setup](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Renderer.cpp)
 - [Original timecycle parsing](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/TimeCycle.cpp)
 - [Original weapon render pass](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/VisibilityPlugins.cpp)
+- [Original pedestrian attachment render order](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Entity/Ped/Ped.cpp)
