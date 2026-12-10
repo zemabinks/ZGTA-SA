@@ -5988,7 +5988,18 @@ An open.mp trace then found that build 788 sent a single stationary update
 for the newly empty car. In build 791 the same runway test produced 75
 empty-car updates. The car travelled 86.95 m and the server retained the
 open driver-door state. The original PC car slowed sooner. The stopping
-distance and the door's visual appearance on a second client remain open.
+distance and the door's visual appearance still needed separate checks.
+
+Build 793 used the original wheel-friction coefficient in the installed
+car's fixed-step simulation. On the same runway it coasted 54.05 m.
+Across six half-second samples through three seconds, mean absolute error
+in speed lost against the stock PC trace fell from 3.88 to 0.56 m/s. The
+first vehicle samples were 25.72 m/s on PC and 27.10 m/s on iPhone.
+This comparison covers one car, surface and initial speed range. The
+server also observed the prone get-up (1156, flags 33000) on both clients.
+Remote animation tests at 30, 60 and 120 updates per second checked that
+repeated packets let the clip advance. The friction reference is the
+[original-game vehicle reconstruction](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Entity/Vehicle/Vehicle.cpp#L3283).
 
 Installed multiplayer now uses the occupied-door check for upright car
 exits. It probes from the end of the get-out animation, checks the current
