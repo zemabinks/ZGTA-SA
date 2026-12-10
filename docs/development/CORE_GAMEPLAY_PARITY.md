@@ -5984,8 +5984,11 @@ per second. The speed window comes from the
 On the iPhone 12 Pro, build 788 reached 26.2 m/s before exit. The first
 on-foot sample came 74 ms after input. The player travelled another
 16.56 m and played the left rollout and prone get-up before standing.
-The car could not be identified in the post-exit phone image. Its coasting
-and door appearance still need separate multiplayer verification.
+An open.mp trace then found that build 788 sent a single stationary update
+for the newly empty car. In build 791 the same runway test produced 75
+empty-car updates. The car travelled 86.95 m and the server retained the
+open driver-door state. The original PC car slowed sooner. The stopping
+distance and the door's visual appearance on a second client remain open.
 
 Installed multiplayer now uses the occupied-door check for upright car
 exits. It probes from the end of the get-out animation, checks the current
