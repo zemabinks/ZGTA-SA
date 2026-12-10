@@ -109,6 +109,7 @@ final class NativeVehicleDynamics {
         struct Drive {var throttle=0.0,steer=0.0;var handbrake=false;var accelerate:Double?,brake:Double?;var pedals:SIMD2<Double>?}
         var throttle = 0.0, steer = 0.0, lean = 0.0
         var handbrake = false, abandoned = false, pad = false
+        var originalCoastingFriction = false
         var controllerAxes: (steering: Bool, pitch: Bool)?
         var airbornePadControl: SIMD2<Double> {
             let axes = controllerAxes ?? (steering: pad, pitch: pad)
@@ -266,7 +267,7 @@ final class NativeVehicleDynamics {
     }
     private var move = Vector.zero, turn = Vector.zero, bodyCentre = Vector.zero
     private var forward = Vector(0,0,-1), right = Vector(1,0,0), up = Vector(0,1,0)
-    private var stepSize = 1.0, abandoned = false, slipping = false
+    private var stepSize = 1.0, reducedCoastingFriction = false, slipping = false
     private var contactPoints = Array(repeating: Vector.zero, count: 4)
     private var contactSpeeds = Array(repeating: Vector.zero, count: 4)
     private var random: () -> Double
@@ -465,7 +466,7 @@ final class NativeVehicleDynamics {
             longitudinal = -along / Double(grounded)
             var brakingLimit = brakeForce
             if !brakes && Swift.abs(gas) < 0.01 {
-                brakingLimit = configuration.kind == "plane" ? 0 : 0.9 / mass * stepSize / (abandoned ? 50.0 / 30 : 1)
+                brakingLimit = configuration.kind == "plane" ? 0 : 0.9 / mass * stepSize / (reducedCoastingFriction ? 50.0 / 30 : 1)
                 if mass < 500 { brakingLimit *= 0.1 }
                 else if table.model == 441 { brakingLimit *= 0.2 }
             }
@@ -600,7 +601,9 @@ final class NativeVehicleDynamics {
                 }
             }
         }
-        abandoned = input.abandoned
+        // Stock free-rolling tyre friction uses the same mass divisor after
+        // the driver leaves. Keep the 30 Hz factor for the browser profile.
+        reducedCoastingFriction = input.abandoned && !input.originalCoastingFriction
         steeringInput = Self.clamp(steeringInput + (-input.steer - steeringInput) / 5 * stepSize, -1, 1)
         let throttle = Self.clamp(input.throttle, -1, 1), velocity = simd_dot(move, forward)
         burnout = false

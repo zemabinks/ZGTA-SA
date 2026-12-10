@@ -356,6 +356,22 @@ final class NativeFootAnimation {
               ["launch", "launchR", "land", "fallLand", "collapse"].contains(action.kind) else { return nil }
         return action.kind
     }
+    /// Stock reports the base idle association through a vehicle rollout
+    /// and then the actual prone recovery association once that task starts.
+    var legacyRecoveryAssociation: String? {
+        guard death == nil, script == nil, let action, !action.ending else { return nil }
+        switch action.kind {
+        case "rollOutL", "rollOutR": return "ped/idle_stance/l/1"
+        case "getUpFront": return action.clip + "/h/0"
+        default: return nil
+        }
+    }
+
+    func beginRemoteProneRecovery() {
+        guard death == nil, script == nil, !floored, !busy else { return }
+        _ = start("getUpFront")
+    }
+
     var jumpTransitionClip: String? { jumpTransitionKind == nil ? nil : action?.clip }
     var acted: Bool { script.map { $0.ending || (!$0.loop && $0.time >= duration($0.clip)) } ?? true }
     var stunned: Bool { flinching.map { $0.stun && death == nil && $0.time < duration($0.clip) } == true }

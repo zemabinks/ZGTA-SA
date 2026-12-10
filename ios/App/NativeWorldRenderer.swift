@@ -4591,6 +4591,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             return nativeFootPoseClip
         }
         if let clip = footWireAnimation { return clip }
+        if health > 0, !swimming, footWireAction == 0, let recovery = footAnimator?.legacyRecoveryAssociation { return recovery }
         guard health > 0, !swimming, footWireAction == 0, footAnimator?.floored != true else { return nil }
         // Takeoff is already committed by the fixed motor. Do not send a
         // ground gait during the browser field's first50ms air debounce.

@@ -204,7 +204,7 @@ enum NativeSAMPProtocol {
     /// Ground associations are separate from airborne detection. In
     /// particular, JUMP_LAUNCH still belongs to the grounded takeoff task.
     enum GroundAnimation: UInt16, CaseIterable {
-        case collapse = 1129, fallLand = 1133, idle = 1189
+        case collapse = 1129, fallLand = 1133, getUpFront = 1156, idle = 1189
         case land = 1196, launch = 1197, launchR = 1198
         case run = 1231, sprint = 1246, walk = 1266
 
@@ -215,6 +215,7 @@ enum NativeSAMPProtocol {
             case .land: return "land"
             case .fallLand: return "fallLand"
             case .collapse: return "collapse"
+            case .getUpFront: return "getUpFront"
             default: return nil
             }
         }
@@ -222,6 +223,7 @@ enum NativeSAMPProtocol {
             let name: String
             switch self {
             case .collapse: name = "fall_collapse"
+            case .getUpFront: name = "getup_front"
             case .fallLand: name = "fall_land"
             case .idle: name = "idle_stance"
             case .land: name = "jump_land"
@@ -237,7 +239,7 @@ enum NativeSAMPProtocol {
             switch self {
             case .launch, .launchR: return 0x8008
             case .land, .fallLand, .collapse: return 0x8064
-            case .idle: return 0x80e8 // Original 1000/s idle blend in the byte-sized field.
+            case .idle, .getUpFront: return 0x80e8 // Original 1000/s idle blend in the byte-sized field.
             case .walk, .run, .sprint: return 0x8002
             }
         }

@@ -105,6 +105,7 @@ final class NativeUnattendedVehicle {
         car?.setTyres(damage.wheels);bike?.setTyres(damage.wheels)
         speedWas=V(current.linearVelocity)
         var input=Self.controls(velocity:speedWas!,wetness:wetness,held:held,fallen:fallen)
+        input.originalCoastingFriction = world.usesOriginalPhysicsProfile && definition.configuration.kind == "car"
         followingRoad = false
         if let roadDriver, !held, !damage.wrecked, !damage.burning, damage.health > 0 {
             let groundedWheels = output?.wheels.filter { $0.compression < 1 }.count ?? 0
