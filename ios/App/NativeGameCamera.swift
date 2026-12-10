@@ -428,7 +428,9 @@ final class NativeGameCamera {
     func followFoot(_ input: Foot,delta: Float,look: String? = nil) -> Frame? {
         footReverseReference=nil
         guard delta.isFinite,delta>=0,Self.finite(input.position) else{return nil}
-        if input.aiming || look != nil {footExitView=nil}
+        // A held glance is drawn after normal follow. Keep the exit clock running
+        // so releasing the control returns to the current point in the handoff.
+        if input.aiming {footExitView=nil}
         if var exit=footExitView,exit.base==nil {
             // Establish the new mode without absorbing the first post-exit
             // look input into the offset that is going to be retired.
@@ -486,8 +488,8 @@ final class NativeGameCamera {
     /// SA's reconstructed StartTransition preserves source/target/up/FOV,
     /// with a 1350ms exterior exit (800ms from bikes) and a separate 600ms
     /// target transition. This independently implemented offset transport
-    /// keeps live foot movement/look responsive. Its cosine envelope is a
-    /// compatibility approximation, pending direct classic-PC measurements.
+    /// keeps live foot movement/look responsive. Two stationary PC car exits
+    /// confirm the cosine phases. Moving exits and bike timing need separate comparison.
     private func footExitFrame(_ live:Frame,input:Foot,delta:Float)->Frame {
         guard var exit=footExitView,let base=exit.base else{return live}
         let duration=exit.bike ? 0.8:1.35,hold=exit.bike ? 0.02:0.25

@@ -12,8 +12,8 @@ compile and reproduce the new witnesses. The archived-browser flight replay and
 native physics-context regressions pass. SDK766 and the preserving iPhone update
 pass, retaining 569 resource/save entries and four preference domains. The exact
 app/team profile was renewed using the existing signing identity. Normal paired
-keyboard input exercises lift, braking, release, descent and landing in the
-retained original world. Nineteen settled brake-held samples keep the same
+keyboard input exercises lift, braking and release in the retained original
+world. The player reached the ground before the separate descent-key check. Nineteen settled brake-held samples keep the same
 reported height; health, released input and exact isolated-state restoration pass.
 Fifteen selected frames from 1,194 decoded are clear. One 17-packet capture gap
 discards three dependent pictures before a complete recovery picture; this
@@ -695,13 +695,21 @@ handoff a second time. Forced world replacement retains immediate reset policy.
 Live movement and look remain responsive, and the transported eye is checked
 against world collision, near-plane volume and missing streamed coverage.
 
-The independently implemented transition uses the reconstructed SA initialization
-values (exterior 1350ms, bike 800ms, target 600ms). Its cosine offset envelope and
-moving-input transport still need full direct classic-PC comparison. Capture626
-now observes a1350ms source and600ms target transition in the owned PC reference;
-this confirms the initialization values, not the complete native response.
+Two stationary driver exits in the classic PC reference show the eye holding
+for the first 337.5 ms of a 1,350 ms transition. The view already turns toward
+the pedestrian during that hold. The target finishes its cosine blend at 600 ms.
+Replaying the two recorded starting views and frame times through the native
+camera produced median eye errors below 0.02 mm and median view-direction errors
+below 0.002° across the two runs (59 and 61 frames). At individual recorded
+timestamps the differences reached 17.2 cm and 0.65°. The comparison uses a
+stationary pedestrian in open space. Moving exits, collision and the 800 ms
+bike transition still need direct PC comparisons.
 
-The actual camera gate passes 3,845 checks at 15–144Hz, including a former
+A held look-behind during the exit now advances the ordinary camera in the
+background. Releasing it returns to the same point in the transition as an
+uninterrupted exit. Aim and scope still take control immediately.
+
+The camera regression passes 5,549 checks at 15–144 Hz, including a former
 10.4678m cut witness, first-input responsiveness, elapsed phase and lifecycle
 cancellation. Existing entry, input, connection-owner and real Rapier exit gates
 pass. Optimized SDK608 and its preserving iPhone12Pro update retain 562 recorded
