@@ -25,18 +25,30 @@ var equipped = foot
 equipped.action = 2
 let equippedCases: [(String?, Bool, [UInt8])] = [
     ("ped/jetpack_idle/l/1", true, [0xa8, 0x04, 0xe8, 0x80]),
-    ("ped/run_player/l/1", true, [0, 0, 0, 0]),
-    ("ped/jetpack_idle/l/1", false, [0, 0, 0, 0]),
-    (nil, true, [0, 0, 0, 0])
+    ("ped/run_player/l/1", true, [0xcf, 0x04, 0xe8, 0x80]),
+    (nil, true, [0, 0, 0, 0]),
+    ("ped/jetpack_idle/l/1", true, [0xa8, 0x04, 0x04, 0x80]),
+    ("ped/jetpack_idle/l/1", false, [0xa8, 0x04, 0x04, 0x80]),
+    ("ped/run_player/l/1", false, [0xcf, 0x04, 0x04, 0x80]),
+    ("ped/walk_player/l/1", false, [0, 0, 0, 0])
 ]
 for (clip, grounded, expected) in equippedCases {
-    equipped.setAutomaticAnimation(clip, groundedJetpack: grounded)
+    equipped.setAutomaticAnimation(clip, groundedJetpack: grounded, previousEquipped: equipped.lastEquippedAnimation)
     let wire = try NativeSAMPProtocol.onFoot(equipped)
     check(Array(wire.suffix(4)) == expected, "Equipped association on the wire")
 }
 equipped.action = 0
 equipped.setAutomaticAnimation("ped/jetpack_idle/l/1", groundedJetpack: true)
 check(equipped.animation == 0 && equipped.animationFlags == 0, "Equipment pose leaked into ordinary movement")
+check(equipped.lastEquippedAnimation == nil, "Removing the pack retained the previous blend")
+equipped.action = 2
+equipped.setAutomaticAnimation("ped/jetpack_idle/l/1", groundedJetpack: true)
+check(equipped.animationFlags == 0x80e8, "Equipping again must start the fresh idle blend")
+equipped.setAutomaticAnimation("ped/jetpack_idle/l/1", groundedJetpack: false, previousEquipped: equipped.lastEquippedAnimation)
+check(equipped.animationFlags == 0x8004, "A direct lift must change the blend even without a ground run")
+equipped.health = 0
+equipped.setAutomaticAnimation("ped/jetpack_idle/l/1", groundedJetpack: false, previousEquipped: equipped.lastEquippedAnimation)
+check(equipped.animation == 0 && equipped.lastEquippedAnimation == nil, "Death retained an equipped association")
 let packet=try NativeSAMPProtocol.onFoot(foot);check(packet.count==69,"Onfoot wire length")
 var input=try NativeSAMPProtocol.Reader(packet);check(try input.integer(1)==207,"Onfoot packet ID");_=try input.integer(2);_=try input.integer(2);check(try input.integer(2)==40,"Real held keys");check(try input.vector()==foot.position,"Unchanged GTA coordinates")
 check(NativeSAMPAddress("samp://127.0.0.1:7777")?.display=="127.0.0.1:7777","Endpoint parsing")
