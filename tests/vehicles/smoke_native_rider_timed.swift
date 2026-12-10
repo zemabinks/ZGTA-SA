@@ -481,6 +481,7 @@ import Darwin
         for (offline, seat) in [(true, 0), (false, 0), (false, 1)] {
             try blockedDoorOwnershipChecks(fixture: fixture, offline: offline, seat: seat)
         }
+        try movingDriverExitChecks(fixture)
 
         var withoutExit = F.authored
         withoutExit.removeValue(forKey: "getOut")
@@ -533,6 +534,34 @@ import Darwin
         DispatchQueue.main.flush()
         try check(landing == clear && releases == 1 && owner.lastDoorTarget == nil,
                   "Missing animation must use the occupied door's physical clearance")
+    }
+
+    static func movingDriverExitChecks(_ fixture: Fixture) throws {
+        let owner = RendererCarrier()
+        let playback = try F.playback(fixture)
+        owner.usesClassicPlayerMovement = true
+        owner.usesInstalledGameplay = true
+        owner.riderDefinitions = .init(models: ["invented": fixture.0])
+        owner.ownRiderPlayback = playback
+        owner.nativeVehicleTransform = matrix_identity_float4x4
+        owner.nativeVehicleWheels = [(0, 0.8)]
+        let velocity = SIMD3<Float>(-26.4, 0, 0)
+        owner.groundVehicle?.nativeLinearVelocity = velocity
+        playback.sit()
+        var blocked = false, releases = 0, side: Int?, momentum: SIMD3<Float>?
+        func request() -> Bool {
+            owner.beginVehicleExit(onBlocked: { blocked = true }, onReady: {
+                releases += 1
+                side = owner.movingDriverExit?.side
+                momentum = owner.movingDriverExit?.velocity
+            })
+        }
+        try check(request() && blocked && releases == 0 && playback.inside, "Blocked moving exit must keep the seat")
+        owner.exitGround = SIMD3(-1.6, 0, 0)
+        try check(request() && releases == 1 && side == -1 && momentum == velocity, "Moving exit must release the driver with chassis momentum")
+        try check(owner.checkedDoorLanding == nil && owner.movingDriverExit == nil, "A later exit must not inherit the rollout")
+        owner.footAnimator?.available = false
+        try check(request() && releases == 1 && playback.state == .leaving, "A missing rollout track must keep the normal door path")
     }
 
     static func blockedDoorOwnershipChecks(fixture: Fixture, offline: Bool, seat: Int) throws {

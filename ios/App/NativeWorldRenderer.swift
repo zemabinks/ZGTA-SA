@@ -484,6 +484,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     private var pullingTrafficDriver = false
     private var ownRiderFeet:(position:SIMD3<Float>,heading:Float)?
     private var checkedDoorLanding: SIMD3<Float>?
+    private var movingDriverExit: (side: Int, velocity: SIMD3<Float>)?
     private var pendingExitPlacement:(()->Void)?
     private var vehicleExitSerial:UInt64=0
     private var pendingVehicleExit:(()->Void)?
@@ -6778,6 +6779,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let leaveOpen=isPassenger ? Self.sharedDoorOpen(part,damage:passengerFrame?.vehicle.damage ?? "") : part.map{groundVehicle?.damageController?.state.isOpen($0) ?? false} ?? false
         let side = ownRiderExitSide
         let vehicle = nativeVehicleTransform
+        if !allowDoorFallback, beginMovingDriverExit(playback, vehicle: vehicle, door: part, side: side,
+                                                     onBlocked: onBlocked, onReady: onReady) { return true }
         let checksDoor = usesInstalledGameplay && !allowDoorFallback && vehicleKind == "car" &&
             (vehicle?.columns.2.z ?? 0) > 0.75 &&
             (isPassenger || abs(drivingSpeed) < 1 || nativeVehicleWheels.contains(where: { $0.compression < 1 }))
@@ -6830,6 +6833,33 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         // A checked exit can be cancelled if the door becomes blocked while
         // the clip plays. Publish the legacy exit only when the seat releases.
         if !checksDoor { onStart?() }
+        return true
+    }
+
+    private func beginMovingDriverExit(_ playback: NativeRiderPlayback, vehicle: simd_float4x4?, door: Int?,
+                                       side: Int, onBlocked: (() -> Void)?, onReady: () -> Void) -> Bool {
+        guard usesClassicPlayerMovement, !isPassenger, vehicleKind == "car", health > 0,
+              let door, let vehicle, vehicle.columns.2.z > 0.75, let groundVehicle, groundVehicle.active,
+              nativeVehicleWheels.contains(where: { $0.compression < 1 }) else { return false }
+        let velocity = groundVehicle.nativeLinearVelocity
+        guard NativeVehicleExitInput.canRollOut(velocity: velocity) else { return false }
+        prepareFootAnimation()
+        guard footAnimator?.canRollOut(side) == true else { return false }
+        let target = playback.doorExitFeet(side: side, model: vehicle)
+        guard case .ready(let feet?) = resolveVehicleExit(wanted: target, requireClearance: true,
+                                                          side: side, occupiedDoorOnly: true) else {
+            onBlocked?()
+            return true
+        }
+        // Capture the door and momentum before the seat-release callback hands
+        // the body to unattended physics and publishes its damage/door state.
+        if let damage = groundVehicle.damageController?.state, damage.doors.indices.contains(door) {
+            damage.letGo(door, angle: damage.doors[door].open)
+        }
+        checkedDoorLanding = feet
+        movingDriverExit = (side, velocity)
+        defer { checkedDoorLanding = nil; movingDriverExit = nil }
+        onReady()
         return true
     }
 
@@ -7191,6 +7221,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let wrecked=wrecked || groundVehicle?.damageController?.state.wrecked == true
         let water=water || groundVehicle?.lostInWater == true
         let forced=ejection != nil || wrecked || water
+        let rollout = forced ? nil : movingDriverExit
         if forced { cancelOfflineVehicleCapture() }
         let exitCameraBike=vehicleKind=="bike" || vehicleKind=="bicycle"
         let exactFeet=ownRiderPlayback?.state == .stood ? ownRiderFeet:nil
@@ -7244,7 +7275,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
             if let exactFeet {heading=exactFeet.heading;actorHeading=exactFeet.heading}
             else {actorHeading=heading}
             verticalSpeed=0
-            character?.reset(feet:camera,active:true,grounded:false);characterActive=true
+            character?.reset(feet:camera,active:true,grounded:rollout != nil);characterActive=true
             if !forced {footAnimator?.resetMovementTask()}
         } else {
             camera.x += cos(heading) * 2.5
@@ -7256,9 +7287,16 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         beginFootExitBlend(allow:!forced && exactFeet != nil && placedFeet != nil,riderModel:blendModel)
         ownRiderPlayback=nil;ownRiderPrevious=nil;ownRiderCapture=nil;ownRiderFeet=nil
         headingContinuity.reset(facing:Double(actorHeading),locomotion:footLocomotion);footAnimationFrame = nil
-        if !forced,exactFeet != nil {primeFootExitAnimation()}
+        if let rollout {
+            _ = footAnimator?.rollOut(Double(rollout.side))
+            primeFootExitAnimation()
+        } else if !forced,exactFeet != nil {primeFootExitAnimation()}
         if footAnimationFrame==nil {pedestrian.perform("car_getout_lhs", duration: 1.0)}
         footAirTime = 0;footAirFall = 0;footAirFell=false;footJumped = false;footJumpMinimum=0;footLaunchRemaining=nil;footAirVelocity = .zero
+        if let rollout {
+            footLocomotion.setKnockMomentum(SIMD3<Double>(SwiftRapierWorld.gtaToRapier(rollout.velocity)))
+            footAirVelocity = SIMD2(Double(rollout.velocity.x), Double(rollout.velocity.y))
+        }
         let resumed=gameCamera.resumeFoot(from:gameCameraFrame,fallbackHeading:heading,fallbackPitch:cameraPitch,transition:!forced && exactFeet != nil,bike:exitCameraBike)
         heading=resumed.x;cameraPitch=resumed.y
         cameraWasDriving=false

@@ -592,6 +592,10 @@ final class NativeFootAnimation {
         if action?.kind=="launch" || action?.kind=="launchR" {action=nil}
     }
     @discardableResult func roll(_ side: Double) -> Bool { death == nil && !rolling && start(side > 0 ? "rollR" : "rollL") > 0 }
+    func canRollOut(_ side: Int) -> Bool {
+        guard death == nil, let clip = named(side > 0 ? "rollOutR" : "rollOutL") else { return false }
+        return duration(clip) > 0
+    }
     @discardableResult func rollOut(_ side: Double) -> Double {
         guard death == nil else { return 0 }
         let length = start(side > 0 ? "rollOutR" : "rollOutL")

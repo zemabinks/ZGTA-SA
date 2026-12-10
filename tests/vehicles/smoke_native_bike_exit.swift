@@ -26,6 +26,9 @@ final class BikeExitRenderer {
  func supportedCrawlLanding(_ feet:SIMD3<Float>)->SIMD3<Float>?{feet}
  var ownRiderSide = -1
  var checkedDoorLanding: SIMD3<Float>?
+ var movingDriverExit: (side: Int, velocity: SIMD3<Float>)?
+ var cancelledVehicleCaptures = 0
+ func cancelOfflineVehicleCapture() { cancelledVehicleCaptures += 1 }
  var ownRiderExitSide: Int { ownRiderSide }
  var passengerSeat:Int?,passengerFrame:Int?,passengerAccumulator=0.0
  var isPassenger:Bool{passengerSeat != nil}
