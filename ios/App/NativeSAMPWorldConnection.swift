@@ -569,6 +569,12 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 final.position=position;final.quaternion=rotation;final.health=hp
                 final.playerHealth=byte("life");final.armour=byte("armour");final.keys=0;final.lr=0;final.ud=0;final.specialKeys=0
                 guard client.sendCar(final),client.gameplayGeneration==generation,client.state == .spawned else{return false}
+                // The last door change can occur in the exit animation after
+                // the last driving update. Only the current driver can report it.
+                if let appearance = parked["damage"] as? String {
+                    _ = client.reportVehicleDamage(id, appearance: appearance)
+                    guard client.gameplayGeneration == generation, client.state == .spawned else { return false }
+                }
             }
             return client.exitVehicle(id, notify: message["notify"] as? Bool ?? true)
         case "respawn":client.requestRespawn();return true

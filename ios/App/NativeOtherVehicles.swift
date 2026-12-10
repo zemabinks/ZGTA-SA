@@ -352,8 +352,13 @@ final class NativeOtherVehicles {
                 let residentDriver = entry.roadDriver != nil && !wreck
                     && simd_distance_squared(entry.pose.position,viewer) < Self.registrationDistance * Self.registrationDistance
                 let mayPark = !localBurn && !entry.hauled && !residentDriver
+                // On foot there is no driven chassis to promote neighbours.
+                // The observer and wheel contacts still exist. A single
+                // missing centre ray must not park a moving car at the door.
+                let outsideViewer = simd_distance(entry.pose.position, viewer) > radius + 11
+                let supported = rig.output?.wheels.contains { $0.compression < 1 } == true
                 let shouldPark = mayPark && ((!rig.followingRoad && entry.rest > 1.5)
-                    || (far && below(entry.pose.position,400) == nil))
+                    || (far && outsideViewer && !supported && below(entry.pose.position,400) == nil))
                 if (wreck && !entry.source.offlineDamage) || shouldPark {
                     demote(entry);onMove?(entry.id,packet(entry))
                 }else if now-entry.sentAt>100 {

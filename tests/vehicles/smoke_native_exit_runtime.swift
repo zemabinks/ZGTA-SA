@@ -366,6 +366,25 @@ for model in ["420","411","522"] {
  check(controller.network.packets.isEmpty && controller.network.passengerPackets==[app.camera],"Passenger exit published a driver parked snapshot")
  check(app.character!.motor.fits(SIMD3<Double>(SwiftRapierWorld.gtaToRapier(app.camera)),excludingBody:shared),"Passenger exits into original hull or wall")
 }
+// A player on foot has no promotion centre. Releasing a moving car on a
+// gap in the centre ray must still leave a dynamic chassis moving nearby.
+do {
+ let app = try instance("420")
+ let fleet = app.groundVehicle!
+ let source = NativeOtherVehicles.Pose(id: "coasting", code: "420.0.0.0.", position: SIMD3(900, 0, 3), heading: 0, pitch: 0, roll: 0)
+ let position = SIMD3<Double>(SwiftRapierWorld.gtaToRapier(source.position))
+ fleet.others.park(source, physicalPose: .init(position: position, rotation: .init(angle: 0, axis: SIMD3(0,1,0))), linear: SIMD3(23,0,0))
+ let first = fleet.others.bodyID(source.id)!
+ check(fleet.world.raycast(origin: SIMD3<Float>(position), direction: SIMD3(0,-1,0), distance: 400, groups: 0xffff0001) == nil, "Coast fixture needs a missing centre ray")
+ for tick in 0..<12 {
+     fleet.others.synchronize([source], excluding: nil, near: source.position, delta: 1.0/60, now: Double(tick)*1000/60)
+     fleet.world.step()
+ }
+ let moved = fleet.otherVehicle(source.id)!
+ check(fleet.others.bodyID(source.id) == first && moved.dynamic && moved.position.x > source.position.x + 2, "A nearby moving car stopped at release while its driver rolled away")
+ fleet.others.synchronize([source], excluding: nil, near: source.position + SIMD3(200,0,0), delta: 1.0/60, now: 1000)
+ check(fleet.otherVehicle(source.id)?.dynamic == false, "A distant unsupported vehicle stayed active")
+}
 // A driver from displaced traffic checks the registered hull while the
 // player is on foot. Unavailable geometry keeps that hull and its occupant.
 do {
