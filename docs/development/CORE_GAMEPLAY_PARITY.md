@@ -1,3 +1,29 @@
+## Original jetpack near-stop braking: 765 implementation, hardware pending
+
+Original-mode jetpack braking now derives its near-stop decision from the
+current timestep, including the original reduced-impulse branch. The previous
+fixed cutoff could stop too early or reverse slow movement at some update rates.
+The renderer selects this policy for original gameplay; the prepared-browser
+profile retains its existing behaviour.
+
+Actual controller and literal-renderer tests cover seven update rates, slow
+vector motion, repeated stopping and profile selection. Both preceding owners
+compile and reproduce the new witnesses. The archived-browser flight replay and
+native physics-context regressions pass. SDK766 passes with frozen inputs.
+Installation and gameplay acceptance on the phone are pending: the current
+read-only inventory request reports that the phone is password protected.
+The last verified installed build is 762; a successful SDK build does not verify
+the new braking behaviour on hardware.
+
+The threshold arithmetic was checked read-only in the owner's qualified PC
+comparison executable, alongside the pinned
+[jetpack reconstruction](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Tasks/TaskTypes/TaskSimpleJetPack.cpp).
+The executable includes a mass multiplication omitted from that reconstruction;
+its later division cancels it, preserving the existing braking acceleration.
+No proprietary bytes or recovered source are distributed. Matched original-PC
+trajectories, collision/gravity ordering and complete flight parity remain open.
+Full final-head CI and scoped device acceptance are required before integration.
+
 ## Original worn jetpack lighting and weapon cutouts: scoped 761/762 integration
 
 The original worn jetpack now inherits its character's ambient, sun and nearby
