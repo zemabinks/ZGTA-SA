@@ -76,6 +76,24 @@ The remote animation test passed 2,940 checks. A separate replay of 5,400
 archived browser poses preserved the existing behavior at advancing timestamps.
 A live two-client comparison of this correction remains open.
 
+On the owned open.mp server, a stock PC 0.3.7-R5 client reported animation
+1192 (PED/JETPACK_IDLE), flags 33000, in all 59 samples taken while the
+equipped player stood in the same spot. With locally installed resources,
+iPhone 12 Pro build 778 rendered the same idle clip. The server received the
+same animation and flags through both native join profiles, with 35 matching
+samples on 0.3.DL and 27 on 0.3.7/open.mp by the time of capture. In a
+two-player session, the stock PC client rendered the named iPhone character
+wearing the pack and showed the change in position after a 3.30 m walk.
+The phone and server displacement agreed within 1 mm in that run. Matching
+individual walking poses and airborne animation reports still needs a moving
+stock-client comparison.
+
+When the renderer uses a fallback clip for a remote player, roster updates
+now preserve its playback time. Previously an update from another player could
+restart a running character's clip. The adapter regression covers both join
+profiles, including gait changes, model changes, stream-out, respawn and
+reconnection. This correction was tested separately after build 778.
+
 ## Original worn jetpack lighting and weapon cutouts: scoped 761/762 integration
 
 The original worn jetpack now inherits its character's ambient, sun and nearby

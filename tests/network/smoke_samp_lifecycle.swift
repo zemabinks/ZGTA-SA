@@ -396,6 +396,37 @@ do {
         let custom = NativeSAMPClient.Player(id: 4, name: "Custom", skin: 105, customSkin: 20001)
         client.onPlayers?([verified, missing, composite, custom])
         check(visible.map(\.id) == ["1"] && visible.first?.code == "s105", "Imported ISO rows must omit absent original and unprepared custom appearances")
+        let idleStarted = visible[0].animationStarted
+        let secondActor = NativeSAMPClient.Player(id: 5, name: "Other", skin: 7)
+        client.onPlayers?([secondActor, verified])
+        check(visible.last?.animationStarted == idleStarted, "Another player's update restarted the standing clip")
+        var runner = verified
+        runner.velocity.x = 2
+        let changedAt = ProcessInfo.processInfo.systemUptime
+        client.onPlayers?([runner])
+        let runStarted = visible[0].animationStarted
+        check(visible[0].animation == "run_player/l/1" && runStarted >= changedAt, "Changing gait retained the idle clock")
+        runner.position.x += 1
+        client.onPlayers?([runner, secondActor])
+        check(visible.first?.animationStarted == runStarted, "A position update restarted the running clip")
+        runner.skin = 7
+        let skinChangedAt = ProcessInfo.processInfo.systemUptime
+        client.onPlayers?([runner])
+        check(visible[0].animationStarted >= skinChangedAt, "A replacement model inherited the old model's clip phase")
+        client.onPlayers?([])
+        let streamedAt = ProcessInfo.processInfo.systemUptime
+        client.onPlayers?([runner])
+        check(visible[0].animationStarted >= streamedAt, "A restreamed player ID inherited the previous actor's phase")
+        var dead = runner
+        dead.serverReportedDeath = true
+        client.onPlayers?([dead])
+        let revivedAt = ProcessInfo.processInfo.systemUptime
+        client.onPlayers?([runner])
+        check(visible[0].animationStarted >= revivedAt, "A respawn inherited the pre-death clip phase")
+        client.onGameplayCommand?(.init(generation: client.gameplayGeneration, sequence: 0, command: .reset))
+        let newSessionAt = ProcessInfo.processInfo.systemUptime
+        client.onPlayers?([runner])
+        check(visible[0].animationStarted >= newSessionAt, "A new game session inherited a previous actor's clip phase")
         var ready: Set<Int> = [20002]
         adapter.importedPedestrianAvailable = { ready.contains($0) }
         client.onPlayers?([custom])
