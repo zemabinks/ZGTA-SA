@@ -84,9 +84,21 @@ same animation and flags through both native join profiles, with 35 matching
 samples on 0.3.DL and 27 on 0.3.7/open.mp by the time of capture. In a
 two-player session, the stock PC client rendered the named iPhone character
 wearing the pack and showed the change in position after a 3.30 m walk.
-The phone and server displacement agreed within 1 mm in that run. Matching
-individual walking poses and airborne animation reports still needs a moving
-stock-client comparison.
+The phone and server displacement agreed within 1 mm in that run.
+
+Two further runs measured which animations the moving PC client reported.
+With the pack equipped, 85 moving ground samples reported PED/RUN_PLAYER
+(1231, flags 33000). Releasing forward returned to PED/JETPACK_IDLE with
+flags 32772. Lifting straight off from a standing start produced that same
+idle and flag combination in 78 rising samples over an 11.52 m ascent.
+On iPhone 12 Pro build 783, the player ran 5.77 m and rose 9.13 m through
+the 0.3.DL join option, then landed. Through 0.3.7/open.mp the player ran
+5.87 m, rose 8.81 m and landed. In each session the server received 26
+matching ground-run reports and the blended idle after releasing forward.
+Above one metre it received 53 and 47 matching lift reports respectively.
+Both sessions used locally installed game resources. Matching individual
+joint angles and forward-flight gait timing still requires simultaneous
+pose measurements.
 
 When the renderer uses a fallback clip for a remote player, roster updates
 now preserve its playback time. Previously an update from another player could
