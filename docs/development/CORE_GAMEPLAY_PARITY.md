@@ -1,4 +1,4 @@
-## Original jetpack near-stop braking: 765 implementation, hardware pending
+## Original jetpack near-stop braking: scoped 765/766 integration
 
 Original-mode jetpack braking now derives its near-stop decision from the
 current timestep, including the original reduced-impulse branch. The previous
@@ -9,11 +9,15 @@ profile retains its existing behaviour.
 Actual controller and literal-renderer tests cover seven update rates, slow
 vector motion, repeated stopping and profile selection. Both preceding owners
 compile and reproduce the new witnesses. The archived-browser flight replay and
-native physics-context regressions pass. SDK766 passes with frozen inputs.
-Installation and gameplay acceptance on the phone are pending: the current
-read-only inventory request reports that the phone is password protected.
-The last verified installed build is 762; a successful SDK build does not verify
-the new braking behaviour on hardware.
+native physics-context regressions pass. SDK766 and the preserving iPhone update
+pass, retaining 569 resource/save entries and four preference domains. The exact
+app/team profile was renewed using the existing signing identity. Normal paired
+keyboard input exercises lift, braking, release, descent and landing in the
+retained original world. Nineteen settled brake-held samples keep the same
+reported height; health, released input and exact isolated-state restoration pass.
+Fifteen selected frames from 1,194 decoded are clear. One 17-packet capture gap
+discards three dependent pictures before a complete recovery picture; this
+recording does not qualify uninterrupted motion or exact original timing.
 
 The threshold arithmetic was checked read-only in the owner's qualified PC
 comparison executable, alongside the pinned
@@ -22,7 +26,8 @@ The executable includes a mass multiplication omitted from that reconstruction;
 its later division cancels it, preserving the existing braking acceleration.
 No proprietary bytes or recovered source are distributed. Matched original-PC
 trajectories, collision/gravity ordering and complete flight parity remain open.
-Full final-head CI and scoped device acceptance are required before integration.
+Full final-head CI is required before integration. This is scoped normal-input
+iPhone integration, not physical-gamepad or matched original-PC flight acceptance.
 
 ## Original worn jetpack lighting and weapon cutouts: scoped 761/762 integration
 
