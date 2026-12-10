@@ -5638,7 +5638,8 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         if ownedFacing {headingContinuity.external(personalFlight.chuting ? .parachute:.jetpack)}
         if personalFlight.chuting {stamina.restForLocomotion(ticks:50*delta,ratio:0)}
         let stepped=personalFlight.step(delta:delta,grounded:state.grounded,heading:-Double(heading),height:personalFlight.flying ? height:nil,
-                                       gravityAcceleration:character?.world.legacyGravityAcceleration ?? 20)
+                                       gravityAcceleration:character?.world.legacyGravityAcceleration ?? 20,
+                                       originalJetpack:usesClassicPlayerMovement)
         // Touchdown can finish the flight task without returning displacement.
         // Publish its final facing before the foot task resumes in this tick.
         if ownedFacing {actorHeading = -Float(personalFlight.heading)}

@@ -160,6 +160,7 @@ jobs:
       - run: python3 tests/movement/smoke_native_original_gaits.py
       - run: python3 tests/movement/smoke_native_original_launch_forces.py
       - run: python3 tests/movement/smoke_native_original_air_drag.py
+      - run: python3 tests/movement/smoke_native_original_jetpack_brake.py
       - run: python3 tests/movement/smoke_native_original_jump_body.py
       - run: python3 tests/movement/smoke_native_original_air_transitions.py
       - run: python3 tests/movement/smoke_native_original_stamina.py

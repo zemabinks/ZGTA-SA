@@ -90,11 +90,12 @@ final class NativePersonalFlightController {
         return ((value.truncatingRemainder(dividingBy:turn)+turn).truncatingRemainder(dividingBy:turn))-Double.pi
     }
     private var axes:(forward:V,right:V) {(V(-sin(heading),0,-cos(heading)),V(cos(heading),0,-sin(heading)))}
-    func step(delta:Double,grounded:Bool=false,heading:Double=0,height:Double?=nil,gravityAcceleration:Double=20)->Step? {
+    func step(delta:Double,grounded:Bool=false,heading:Double=0,height:Double?=nil,gravityAcceleration:Double=20,
+              originalJetpack:Bool=false)->Step? {
         let gravity=gravityAcceleration.isFinite ? gravityAcceleration:20
         if chuting {return parachuteStep(delta,grounded:grounded,gravity:gravity)}
         if chute==State.landed.rawValue {elapsed += delta;if elapsed>=2.17 {chute=0}}
-        return flying ? jetpackStep(delta,grounded:grounded,heading:heading,height:height,gravity:gravity):nil
+        return flying ? jetpackStep(delta,grounded:grounded,heading:heading,height:height,gravity:gravity,original:originalJetpack):nil
     }
     private func parachuteStep(_ delta:Double,grounded:Bool,gravity:Double)->Step {
         let ticks=25*delta,ease=1-pow(0.95,ticks)
@@ -136,7 +137,18 @@ final class NativePersonalFlightController {
         }
         return Step(move:movement,rise:rising,landed:landing)
     }
-    private func jetpackStep(_ delta:Double,grounded:Bool,heading:Double,height:Double?,gravity:Double)->Step? {
+    private static func originalJetpackBraking(_ velocity:V,delta:Double)->V {
+        guard delta.isFinite,delta>0 else{return velocity}
+        let speedSquared=simd_length_squared(velocity)
+        // PC timestep units are 50*seconds and velocity units are metres/50.
+        // The original force includes mass before ApplyMoveForce divides it out.
+        var decrement=10*delta
+        if decrement*decrement>speedSquared {decrement *= 0.75}
+        guard decrement*decrement<=speedSquared,speedSquared>0 else{return .zero}
+        return velocity*(1-decrement/sqrt(speedSquared))
+    }
+
+    private func jetpackStep(_ delta:Double,grounded:Bool,heading:Double,height:Double?,gravity:Double,original:Bool)->Step? {
         let ticks=50*delta
         let turnsWithStick = gamepadSteering && !jetpackTargeting && !grounded
         if turnsWithStick {
@@ -160,7 +172,8 @@ final class NativePersonalFlightController {
         if stopping {
             force.y += 20
             let speed=simd_length(velocity)
-            if speed<0.2 {velocity = .zero}else {force += velocity * (-10/speed)}
+            if original {velocity=Self.originalJetpackBraking(velocity,delta:delta)}
+            else if speed<0.2 {velocity = .zero}else {force += velocity * (-10/speed)}
         } else {
             force.y += 20*(jetVertical>=0 ? 0.8:0.4)
             if jetVertical>0 {
