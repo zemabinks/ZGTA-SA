@@ -42,7 +42,12 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
         pendingServerEnter.flatMap { client.vehicles[$0.id]?.model }
     }
     private var pendingServerEnter:(id:UInt16,seat:UInt8,generation:UInt64,streamed:Bool)?
-    private var lastPlayers:[NativeSAMPClient.Player]=[]
+    private struct FootClipClock {
+        let skin: Int
+        let clip: String
+        let started: Double
+    }
+    private var footClipClocks: [UInt16: FootClipClock] = [:]
     private var unsupportedSkins=Set<Int>()
     func canSimulateUnoccupiedVehicle(_ id:String)->Bool {
         guard let id=UInt16(id)else{return false}
@@ -127,7 +132,12 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
     func tick(now:Double){guard desired,active,now.isFinite,let retryAt,now>=retryAt else{return};self.retryAt=nil;client.connect()}
     private func install(){
         client.onGameplayCommand = { [weak self] event in
-            if event.command == .reset{self?.pendingServerEnter=nil;self?.trailerLinks=nil;self?.trailerRevision=0}
+            if event.command == .reset {
+                self?.pendingServerEnter = nil
+                self?.trailerLinks = nil
+                self?.trailerRevision = 0
+                self?.footClipClocks.removeAll()
+            }
             self?.onEvent?(["t":"sampGameplay","event":event])
         }
         client.onRoster = { [weak self] names in
@@ -240,7 +250,8 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
         client.onRawRPC = { [weak self]in self?.onEvent?(["t":"rpc","id":Int($0.id),"data":$0.data,"bits":$0.bits]) }
         client.onPlayers = { [weak self] values in
             guard let self else{return}
-            self.lastPlayers=values
+            let now = ProcessInfo.processInfo.systemUptime
+            var visibleFootClocks: [UInt16: FootClipClock] = [:]
             let rows=values.filter{$0.id != self.client.localID}.compactMap {p->RemotePlayer? in
                 // Zero has an unambiguous canonical player identity. The
                 // renderer admits its explicit composite profile separately;
@@ -292,7 +303,14 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                 let swim = vehicleID == nil && !p.serverReportedDeath && p.health > 0 && p.action == 0 && p.footSupport == nil
                     ? NativeSAMPProtocol.SwimAnimation(index: p.footAnimation.id) : nil
                 let clip = swim?.association.clip ?? (speed > 0.15 ? "run_player/l/1" : "idle_stance/l/1")
-                var row = RemotePlayer(id:String(p.id),name:p.name,position:position,code:code,heading:heading,pitch:pitch,roll:roll,speed:speed,steer:0,skin:skin,animation:clip,animationStarted:ProcessInfo.processInfo.systemUptime,weapon:p.weapon,vehicleID:p.vehicle.map(String.init),vehicleHealth:vehicle.map{Int(max(0,min(1000,$0.health)))} ?? 1000,movementRatio:min(3,footSpeed/2),velocity:p.velocity,packetReceivedAt:p.receivedAt,life:Double(p.health),armour:Double(p.armour))
+                var clipStarted = now
+                if vehicleID == nil, !p.serverReportedDeath, p.health > 0 {
+                    if let previous = self.footClipClocks[p.id], previous.skin == skin, previous.clip == clip {
+                        clipStarted = previous.started
+                    }
+                    visibleFootClocks[p.id] = FootClipClock(skin: skin, clip: clip, started: clipStarted)
+                }
+                var row = RemotePlayer(id:String(p.id),name:p.name,position:position,code:code,heading:heading,pitch:pitch,roll:roll,speed:speed,steer:0,skin:skin,animation:clip,animationStarted:clipStarted,weapon:p.weapon,vehicleID:p.vehicle.map(String.init),vehicleHealth:vehicle.map{Int(max(0,min(1000,$0.health)))} ?? 1000,movementRatio:min(3,footSpeed/2),velocity:p.velocity,packetReceivedAt:p.receivedAt,life:Double(p.health),armour:Double(p.armour))
                 if let swim { row.action = swim.rawValue }
                 // SA-MP special action 1 is a detected on-foot duck. Other SA-MP
                 // action numbers have different meanings in the browser protocol.
@@ -354,7 +372,9 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                     row.ridingSeat = passengerSeat
                 }
                 return row
-            };self.onPlayers?(rows)
+            }
+            self.footClipClocks = visibleFootClocks
+            self.onPlayers?(rows)
             self.flushServerEnter()
         }
         client.onVehicleCondition = { [weak self] id, health, damage in
@@ -607,7 +627,10 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
             if let swim {
                 foot.animation = swim.association.index
                 foot.pitch = number("pitch")
-            } else { foot.setAutomaticAnimation(message["anim"] as? String) }
+            } else {
+                if (60...62).contains(action) { foot.action = 2 }
+                foot.setAutomaticAnimation(message["anim"] as? String, groundedJetpack: action == 60)
+            }
             if foot.health > 0, swim == nil, !(60...62).contains(action),
                let support = message["on"] as? [String: Any], let text = support["v"] as? String {
                 if let id = UInt16(text), (1..<2000).contains(id), let vehicle = client.vehicles[id] {
@@ -620,8 +643,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                     foot.supportOffset = foot.position - root
                 }
             }
-            if swim == nil, message["crouch"]as?Bool==true{foot.action=1}
-            if (60...62).contains(action){foot.action=2}
+            if swim == nil, foot.action != 2, message["crouch"]as?Bool==true{foot.action=1}
             let sent=client.sendFoot(foot)
             deathAfterSync(sent,health:foot.health)
             return sent

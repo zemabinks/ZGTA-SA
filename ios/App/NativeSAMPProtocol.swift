@@ -311,13 +311,23 @@ enum NativeSAMPProtocol {
         return (animation, support)
     }
 
+    // The stock client reports this automatic association while standing
+    // with an equipped jetpack. The low flag byte is its blend delta.
+    static let equippedIdle = (clip: "ped/jetpack_idle/l/1", index: UInt16(1192), flags: UInt16(0x80e8))
+
     struct Foot {
         var position: SIMD3<Float>;var heading: Float;var velocity=SIMD3<Float>.zero
         var pitch: Float = 0
         var health:UInt8=100,armour:UInt8=0,weapon:UInt8=0,action:UInt8=0
         var specialKeys:UInt8=0
         var keys:UInt16=0,lr:Int16=0,ud:Int16=0,animation:UInt16=0,animationFlags:UInt16=0
-        mutating func setAutomaticAnimation(_ clip: String?) {
+        mutating func setAutomaticAnimation(_ clip: String?, groundedJetpack: Bool = false) {
+            if action == 2 {
+                let idle = groundedJetpack && clip == NativeSAMPProtocol.equippedIdle.clip
+                animation = idle ? NativeSAMPProtocol.equippedIdle.index : 0
+                animationFlags = idle ? NativeSAMPProtocol.equippedIdle.flags : 0
+                return
+            }
             if let air = AirAnimation(clip: clip) {
                 animation = air.rawValue; animationFlags = air.automaticFlags
             } else if let ground = GroundAnimation(clip: clip) {
