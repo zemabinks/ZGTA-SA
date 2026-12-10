@@ -194,7 +194,10 @@ final class NativeRemoteFootAnimation {
         }
         let before = displayTime, previous = displaySnapshot
         let elapsed = before.map { time - $0 } ?? 0
-        if elapsed < 0 || elapsed > 0.5 { previousSupport = nil }
+        if before == nil || elapsed < 0 || elapsed > 0.5 {
+            animator.resetFlightMotionSample()
+            previousSupport = nil
+        }
         var state = observed
         state.velocity = locomotionVelocity(observed, at: time)
         displayTime = time; displaySnapshot = state

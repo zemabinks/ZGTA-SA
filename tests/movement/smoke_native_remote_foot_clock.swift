@@ -401,6 +401,38 @@ do {
     let flight=flyer.sample(10.2,true,flying)!.flight!
     try near(flight.velocity.y,2,"flight endpoint subdivision velocity")
     try check(flight.bend.x.isFinite && flight.bend.y.isFinite,"flight finite")
+    // A redraw at the same instant may contain a corrected network position.
+    // It has no elapsed time from which to compute a new velocity.
+    let uninterruptedFlyer = DrawOwner(engine(library))
+    var ordinary = flying
+    ordinary.position = .zero
+    _ = uninterruptedFlyer.sample(10, true, ordinary)
+    ordinary.position = flying.position
+    _ = uninterruptedFlyer.sample(10.2, true, ordinary)
+    for index in 1...12 {
+        let t = 10.2 + Double(index) / 60
+        ordinary.position.y += 2.0 / 60
+        let expected = uninterruptedFlyer.sample(t, true, ordinary)!.flight!
+        flying.position.y += 2.0 / 60
+        _ = flyer.sample(t, true, flying)
+        flying.position.x += 0.125
+        let duplicate = flyer.sample(t, true, flying)!.flight!
+        try near(duplicate.velocity.y, expected.velocity.y, "Duplicate display sample erased remote velocity")
+        try near(duplicate.velocity.x, 0, "Correction at identical time produced lateral velocity")
+        try near(duplicate.bend.x, expected.bend.x, "Duplicate display sample disturbed forward leg swing")
+        try near(duplicate.bend.y, expected.bend.y, "Correction at identical time disturbed lateral leg swing")
+    }
+    for (time, reset) in [(15.0, false), (14.0, false), (14.1, true)] {
+        if reset { flyer.reset() }
+        flying.position.x += 100
+        let rebased = flyer.sample(time, true, flying)!.flight!
+        try near(simd_length(rebased.velocity), 0, "Clock discontinuity retained pre-gap velocity")
+        let stationary = flyer.sample(time + 0.01, true, flying)!.flight!
+        try near(simd_length(stationary.velocity), 0, "Clock discontinuity invented travel")
+        flying.position.y += 0.02
+        let moved = flyer.sample(time + 0.02, true, flying)!.flight!
+        try near(moved.velocity.y, 2, "Movement failed to resume after clock discontinuity")
+    }
     var canopy=steady;canopy.action=54;canopy.movement=0
     let parachute=DrawOwner(engine(library));_ = parachute.sample(10,true,canopy)
     let opening=parachute.sample(10.2,true,canopy)!
