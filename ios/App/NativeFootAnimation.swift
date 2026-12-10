@@ -204,6 +204,10 @@ final class NativeFootAnimation {
     var originalSwimStrokeRate: Double { swimAnimation.strokeSpeed }
     var originalSwimRootVelocity: SIMD2<Double>? { swimAnimation.rootVelocity }
     private lazy var flightAnimation = NativeFlightAnimation(duration:{ [unowned self] in self.library.duration(of:$0) })
+    private lazy var jetpackGait: NativeFootAnimationStyle? = {
+        let gait = NativeFootAnimationStyle(originalPlayerTiming: true, idle: "ped/jetpack_idle")
+        return [gait.idle, gait.walk, gait.run, gait.sprint].allSatisfy(library.contains) ? gait : nil
+    }()
     private var baseStyle: NativeFootAnimationStyle
     private(set) var style: NativeFootAnimationStyle
     private var phase: Double
@@ -631,10 +635,15 @@ final class NativeFootAnimation {
         let dt = max(0, delta.isFinite ? delta : 0)
         var ratio = death == nil ? min(2, max(0, input.ratio)) : 0
         func fade(_ value: Double, _ on: Bool, _ rise: Double, _ fall: Double) -> Double { min(1, max(0, value + (on ? rise : -fall) * dt)) }
+        let flightState = input.fly?.state
+        let wearingPack = flightState.map { (11...13).contains($0) } ?? false
+        let gait = style.originalPlayerTiming && wearingPack ? jetpackGait ?? style : style
+        // The equipped pack keeps drawing while the ground motor owns the feet.
+        let flightOwnsMovement = flightState != nil && flightState != 11
         let originalGroundOwner = style.originalPlayerTiming && input.originalMovementRequested != nil &&
             input.air == nil && input.strafe == nil && death == nil && !input.crouch &&
-            !input.swimming && input.swim == nil && input.fly == nil && script == nil
-        if !style.originalPlayerTiming || death != nil || input.swimming || input.swim != nil || input.fly != nil || script != nil {
+            !input.swimming && input.swim == nil && !flightOwnsMovement && script == nil
+        if !style.originalPlayerTiming || death != nil || input.swimming || input.swim != nil || flightOwnsMovement || script != nil {
             originalGroundSprintState=nil
         } else if originalGroundOwner && input.land == nil && airTime == 0 && action?.originalJumpLaunch != true {
             // Ordinary air/landing tasks retain the preceding ground move
@@ -642,7 +651,7 @@ final class NativeFootAnimation {
             // landing into a run; the held sprint button is sampled later.
             originalGroundSprintState=input.sprint
         }
-        let originalWalkStartStyle = style.walk == "ped/walk_player" && style.run == "ped/run_player"
+        let originalWalkStartStyle = gait.walk == "ped/walk_player" && gait.run == "ped/run_player"
         // The original player reaches full run before the sprint association
         // blends in at2/s. The browser's early5/s transition is separate.
         var sprintReady = style.originalPlayerTiming ? ratio >= 2 : ratio > 0.5
@@ -817,7 +826,7 @@ final class NativeFootAnimation {
             idleWeight = max(0,1 - weights[1] - weights[2] - weights[3])
             weights[0] = idleWeight
         }
-        let clips = [style.idle, style.walk, style.run, style.sprint]
+        let clips = [gait.idle, gait.walk, gait.run, gait.sprint]
         var rate: Double = 0, cycleTime: Double = 0, movingWeight: Double = 0
         gaitAssociationWeights = .zero
         for index in 1..<4 where clockWeights[index] > 0 && duration(clips[index]) > 0 {
@@ -825,7 +834,7 @@ final class NativeFootAnimation {
             // R6 compares prepared clip identity: armed styles can share the
             // very same run/sprint clip, so index-based multipliers are wrong.
             let runRate: Double = style.originalPlayerTiming ? 1 : 1.12
-            let multiplier: Double = clips[index] == style.sprint ? input.pace : clips[index] == style.run ? runRate : 1
+            let multiplier: Double = clips[index] == gait.sprint ? input.pace : clips[index] == gait.run ? runRate : 1
             rate += clockWeights[index] * multiplier / duration(clips[index]); movingWeight += clockWeights[index]
             cycleTime += clockWeights[index] * (multiplier > 0 ? duration(clips[index]) / multiplier : .infinity)
         }
@@ -839,8 +848,8 @@ final class NativeFootAnimation {
         let wrapped = phase >= 1
         phase = phase.truncatingRemainder(dividingBy: 1); idleTime += dt
         let stepping = death == nil && !input.swimming && input.swim == nil && input.air == nil && crouch < 0.5 && (weights[1] + weights[2] + weights[3]) > 0.5 && !(action.map { $0.weight > 0.5 } ?? false)
-        if stepping, let skates = style.skates {
-            let running = sprint > 0.5 || ratio > 1, clip = running ? style.run : style.walk
+        if stepping, let skates = gait.skates {
+            let running = sprint > 0.5 || ratio > 1, clip = running ? gait.run : gait.walk
             if wrapped { step(running ? "skateL" : "skateWalkL") }
             else if crossed((running ? skates.y : skates.x) / max(0.000001, duration(clip)), before, phase, false) { step(running ? "skateR" : "skateWalkR") }
         } else if stepping && footstep(before, phase, wrapped) { step(sprint > 0.5 ? "sprint" : ratio > 1 ? "run" : "walk") }
@@ -853,7 +862,7 @@ final class NativeFootAnimation {
         let gunStand = named("gunStand"), aimIdle = gunStand == nil ? 0 : 1 - (1 - gunBlend) * (1 - priorHeld)
         let guardedIdle = (1 - guardBlend) * (1 - priorGuard)
         let idleClips: [(String?, Double)] = [
-            (style.idle,idleWeight * (1 - aimIdle) * guardedIdle),
+            (gait.idle,idleWeight * (1 - aimIdle) * guardedIdle),
             (gunStand,idleWeight * aimIdle * guardedIdle),
             (weapon?.clip("guardIdle"),idleWeight * guardBlend),
             (priorWeapon?.definition.clip("guardIdle"),idleWeight * priorGuard * (1 - guardBlend))

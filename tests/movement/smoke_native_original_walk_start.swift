@@ -22,8 +22,9 @@ func text(_ value: String, _ data: inout Data) {
     withUnsafeBytes(of: &n) { data.append(contentsOf: $0) }
     data.append(contentsOf: value.utf8)
 }
-func authoredLibrary(start: Bool = true) throws -> NativeSkeletalAnimationLibrary {
+func authoredLibrary(start: Bool = true, packIdle: Bool = true) throws -> NativeSkeletalAnimationLibrary {
     var clips = [("idle_stance",0.0),("walk_player",2),("run_player",4),("sprint_civi",7),("ko_shot_front",0)]
+    if packIdle { clips.append(("jetpack_idle",0)) }
     if start { clips.append(("walk_start",0.3)) }
     var data = Data()
     [UInt32(0x31504c43),UInt32(clips.count),0,1].forEach { word($0, &data) }
@@ -89,6 +90,31 @@ func run() throws {
     }
     var idle = NativeFootAnimation.Input(); idle.originalMovementRequested = false
     var moving = idle; moving.originalMovementRequested = true; moving.ratio = 1
+    for state in [11,12,13] {
+        let wearer = engine()
+        var resting = idle; resting.fly = .init(state: state)
+        let first = wearer.update(delta: 0.02,input: resting)
+        try require(first.blends.contains { $0.clip == "ped/jetpack_idle" && $0.weight > 0.99 }, "Original pack lost its idle pose")
+        var walking = moving; walking.fly = resting.fly
+        let step = wearer.update(delta: 0.02,input: walking)
+        try require((start(step) != nil) == (state == 11), "Only a grounded pack can start a foot gait")
+        let removed = wearer.update(delta: 1,input: idle)
+        try require(!removed.blends.contains { $0.clip == "ped/jetpack_idle" }, "Removing the pack kept the equipped idle pose")
+    }
+    var equippedIdle = idle; equippedIdle.fly = .init(state:11)
+    let fallbackPack = engine(library:try authoredLibrary(packIdle:false))
+    try require(fallbackPack.update(delta:0.02,input:equippedIdle).blends.contains { $0.clip == "ped/idle_stance" }, "Incomplete library hid the resting player")
+    let civilianStyle = NativeFootAnimationStyle(originalPlayerTiming:true,walk:"ped/run_player",run:"ped/walk_player")
+    let civilian = NativeFootAnimation(library:library,style:civilianStyle)
+    _=civilian.update(delta:0.02,input:equippedIdle)
+    var equippedMove=moving; equippedMove.fly = .init(state:11)
+    try require(start(civilian.update(delta:0.02,input:equippedMove)) != nil, "Pack inherited the civilian skin's ordinary gait")
+    var lifting=equippedIdle; lifting.originalMovementRequested=nil; lifting.fly = .init(state:13)
+    try require(start(civilian.update(delta:0.02,input:lifting)) == nil, "Walking retained the feet after lift took control")
+    try require(civilian.style.walk == civilianStyle.walk && civilian.style.run == civilianStyle.run, "Pack changed the character's saved gait")
+    let hostedPack = engine(original:false)
+    var hostedIdle = idle; hostedIdle.fly = .init(state:11)
+    try require(hostedPack.update(delta:0.02,input:hostedIdle).blends.contains { $0.clip == "ped/idle_stance" }, "Pack pose changed hosted animation policy")
     for schedule in schedules {
         let e = engine(); _ = e.update(delta: 0.01,input: idle)
         let length = library.duration(of:"ped/walk_start")!

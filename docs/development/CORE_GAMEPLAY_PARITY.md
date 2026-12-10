@@ -48,6 +48,22 @@ next vertical velocity within 0.000001 m/s. The native original-resource mode
 now uses that order during unbraked airborne flight. This comparison covers a
 single coast and excludes ground contact.
 
+## Original jetpack idle pose and grounded walking
+
+A PC 1.0 US multiplayer capture shows the player using the jetpack animation
+group while standing, walking and flying. Full forward input on the ground
+progressed from the start association to the normal player run. The idle
+association remained active during the sampled vertical lift and coast.
+The group and association names are listed in the [animation enum reference](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Enums/AnimationEnums.h).
+
+The native original-game animation path now uses the installed jetpack idle,
+player walk, run and sprint tracks. Wearing the pack allows the normal ground
+start when the player moves. Lift transfers control to flight. Removing the
+pack restores the character’s current gait. A library missing the equipped
+group retains its available gait. Replaying six locally supplied PC animation
+tracks verified the idle, start, run, airborne pose and removal in the native
+animation engine. A rendered iPhone comparison of this pose change is pending.
+
 ## Original worn jetpack lighting and weapon cutouts: scoped 761/762 integration
 
 The original worn jetpack now inherits its character's ambient, sun and nearby
