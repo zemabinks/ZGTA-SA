@@ -12,8 +12,8 @@ compile and reproduce the new witnesses. The archived-browser flight replay and
 native physics-context regressions pass. SDK766 and the preserving iPhone update
 pass, retaining 569 resource/save entries and four preference domains. The exact
 app/team profile was renewed using the existing signing identity. Normal paired
-keyboard input exercises lift, braking, release, descent and landing in the
-retained original world. Nineteen settled brake-held samples keep the same
+keyboard input exercises lift, braking and release in the retained original
+world. The player reached the ground before the separate descent-key check. Nineteen settled brake-held samples keep the same
 reported height; health, released input and exact isolated-state restoration pass.
 Fifteen selected frames from 1,194 decoded are clear. One 17-packet capture gap
 discards three dependent pictures before a complete recovery picture; this
@@ -47,6 +47,34 @@ the recorded incoming velocities and game timesteps, that order predicted the
 next vertical velocity within 0.000001 m/s. The native original-resource mode
 now uses that order during unbraked airborne flight. This comparison covers a
 single coast and excludes ground contact.
+
+## Original jetpack idle pose and grounded walking
+
+A PC 1.0 US multiplayer capture shows the player using the jetpack animation
+group while standing, walking and flying. Full forward input on the ground
+progressed from the start association to the normal player run. The idle
+association remained active during the sampled vertical lift and coast.
+The group and association names are listed in the [animation enum reference](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Enums/AnimationEnums.h).
+
+The native original-game animation path now uses the installed jetpack idle,
+player walk, run and sprint tracks. Wearing the pack allows the normal ground
+start when the player moves. Lift transfers control to flight. Removing the
+pack restores the character’s current gait. A library missing the equipped
+group retains its available gait. Replaying six locally supplied PC animation
+tracks verified the idle, start, run, airborne pose and removal in the native
+animation engine. On iPhone 12 Pro build 773, the player walked 5.43 m on the
+ground with the pack equipped, then rose 8.81 m. The device reported the
+walk-start, walk and run tracks on the ground and the original jetpack idle in
+all 41 sampled airborne poses during lift and descent. Matching joint angles
+and travel speeds over the same terrain remains open.
+
+Two observations of another player at the same display time now preserve the
+last measured velocity while accepting a corrected position. Previously the
+second observation reset a steady 2 m/s velocity to zero and disturbed the
+jetpack leg swing. After a clock gap or suspension the estimate starts fresh.
+The remote animation test passed 2,940 checks. A separate replay of 5,400
+archived browser poses preserved the existing behavior at advancing timestamps.
+A live two-client comparison of this correction remains open.
 
 ## Original worn jetpack lighting and weapon cutouts: scoped 761/762 integration
 
@@ -695,13 +723,25 @@ handoff a second time. Forced world replacement retains immediate reset policy.
 Live movement and look remain responsive, and the transported eye is checked
 against world collision, near-plane volume and missing streamed coverage.
 
-The independently implemented transition uses the reconstructed SA initialization
-values (exterior 1350ms, bike 800ms, target 600ms). Its cosine offset envelope and
-moving-input transport still need full direct classic-PC comparison. Capture626
-now observes a1350ms source and600ms target transition in the owned PC reference;
-this confirms the initialization values, not the complete native response.
+Two stationary driver exits in the classic PC reference show the eye holding
+for the first 337.5 ms of a 1,350 ms transition. The view already turns toward
+the pedestrian during that hold. The target finishes its cosine blend at 600 ms.
+Replaying the two recorded starting views and frame times through the native
+camera produced median eye errors below 0.02 mm and median view-direction errors
+below 0.002° across the two runs (59 and 61 frames). At individual recorded
+timestamps the differences reached 17.2 cm and 0.65°. The comparison uses a
+stationary pedestrian in open space. Moving exits, collision and the 800 ms
+bike transition still need direct PC comparisons.
 
-The actual camera gate passes 3,845 checks at 15–144Hz, including a former
+A held look-behind during the exit now advances the ordinary camera in the
+background. Releasing it returns to the same point in the transition as an
+uninterrupted exit. Aim and scope still take control immediately. On an iPhone
+12 Pro, a player entered the parked Infernus from the passenger side, took the
+driver seat, exited on the driver side and looked behind. The rendered view
+reversed for 312 ms. When the input was released the camera still had 3.89 m
+to travel. It settled over 52 distinct positions while the player stood still.
+
+The camera regression passes 5,549 checks at 15–144 Hz, including a former
 10.4678m cut witness, first-input responsiveness, elapsed phase and lifecycle
 cancellation. Existing entry, input, connection-owner and real Rapier exit gates
 pass. Optimized SDK608 and its preserving iPhone12Pro update retain 562 recorded

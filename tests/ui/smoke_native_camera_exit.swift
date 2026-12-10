@@ -110,6 +110,26 @@ do {
     let moved=a.followFoot(.init(position:feet+offset,planarSpeed:2),delta:0)!,still=b.followFoot(foot,delta:0)!
     require(near(moved.source-still.source,offset,0.0005),"Foot translation froze during exit")
 }
+// A momentary glance must release back to the same point in the ongoing exit.
+// Compare the visible frame against a second camera with the same input clock.
+for hz in [15,30,60,120,144] {
+    let glanced=camera(), ordinary=camera()
+    _=seed(glanced);_=seed(ordinary)
+    let dt=1/Float(hz)
+    for tick in 0..<(hz*2) {
+        let held=tick<hz/5 || (tick>=hz/2 && tick<hz*3/4)
+        let baseline=ordinary.followFoot(foot,delta:dt)!
+        let shown=glanced.followFoot(foot,delta:dt,look:held ? "behind":nil)!
+        if held {
+            require(simd_distance(shown.source,baseline.source)>1,"Held glance did not change the view")
+        } else {
+            require(near(shown.source,baseline.source) && near(shown.target,baseline.target),
+                "Releasing look-behind discarded the remaining exit transition")
+        }
+        require(abs(NativeGameCamera.shortestAngle(glanced.radarHeading-ordinary.radarHeading))<0.0001,
+            "Glance changed the underlying exit camera heading")
+    }
+}
 // Every new lifecycle drops the old vehicle seed. A valid wall/streaming query
 // may shorten the intended eye immediately; continuity cannot bypass collision.
 for boundary in ["reset","vehicle","scope","lookBehind"] {
