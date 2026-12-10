@@ -5964,6 +5964,29 @@ left of the stopped Infernus. A second exit in the same car moved nearly ten
 metres after the button press and landed 1.59 metres left of the car.
 QuickTime captured both exit animations with normal touch controls.
 
+### Jumping out of a moving Infernus
+
+On the airport runway, the stock PC 0.3.7-R5 driver accelerated for 2.3 s
+and pressed exit for 140 ms. The server measured about 26 m/s at the exit
+request. The driver left the car in motion, rolled along the runway and got
+up from a prone position. The car continued ahead with the driver door open.
+With the same inputs and vehicle on iPhone build 783, the normal door
+animation kept the player attached for 1.77 s and nearly 29 m.
+
+Original-resource mode now chooses the installed driver-side rollout within
+the upright automobile's original horizontal speed window. It checks room
+at the occupied door, releases the seat, carries the player's momentum into
+on-foot collision, and hands the car to unattended vehicle physics. The loaded
+rollout and prone get-up tracks passed at 30, 60 and 120 simulated updates
+per second. The speed window comes from the
+[community vehicle reconstruction](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Entity/Vehicle/Vehicle.cpp#L1043).
+
+On the iPhone 12 Pro, build 788 reached 26.2 m/s before exit. The first
+on-foot sample came 74 ms after input. The player travelled another
+16.56 m and played the left rollout and prone get-up before standing.
+The car could not be identified in the post-exit phone image. Its coasting
+and door appearance still need separate multiplayer verification.
+
 Installed multiplayer now uses the occupied-door check for upright car
 exits. It probes from the end of the get-out animation, checks the current
 vehicle pose again before releasing the seat, and keeps the occupant seated
