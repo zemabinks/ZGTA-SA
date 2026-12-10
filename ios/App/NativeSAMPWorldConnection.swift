@@ -607,7 +607,10 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
             if let swim {
                 foot.animation = swim.association.index
                 foot.pitch = number("pitch")
-            } else { foot.setAutomaticAnimation(message["anim"] as? String) }
+            } else {
+                if (60...62).contains(action) { foot.action = 2 }
+                foot.setAutomaticAnimation(message["anim"] as? String, groundedJetpack: action == 60)
+            }
             if foot.health > 0, swim == nil, !(60...62).contains(action),
                let support = message["on"] as? [String: Any], let text = support["v"] as? String {
                 if let id = UInt16(text), (1..<2000).contains(id), let vehicle = client.vehicles[id] {
@@ -620,8 +623,7 @@ final class NativeSAMPWorldConnection:NativeLegacyWorldConnection {
                     foot.supportOffset = foot.position - root
                 }
             }
-            if swim == nil, message["crouch"]as?Bool==true{foot.action=1}
-            if (60...62).contains(action){foot.action=2}
+            if swim == nil, foot.action != 2, message["crouch"]as?Bool==true{foot.action=1}
             let sent=client.sendFoot(foot)
             deathAfterSync(sent,health:foot.health)
             return sent
