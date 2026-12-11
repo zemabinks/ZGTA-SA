@@ -149,6 +149,11 @@ do {
         }
         try client.receive(remoteFoot(17,SIMD3(10,20,31),animation:1189))
         check(visible.first?.legacyJumpTransition == nil,"Ground transition survived a fresh idle packet")
+        for (id,kind) in [(UInt16(1052),"rolloutLeft"),(1053,"rolloutRight")] {
+            try client.receive(remoteFoot(17,SIMD3(10,20,31),animation:id))
+            check(visible.first?.legacyJumpTransition == kind && visible.first?.airborne == false,
+                  "Original car rollout was lost on a native observer")
+        }
         // Independently observed original launch/air/contact/idle contract.
         // Check the production selection AND encoded bytes, not a local mock.
         var transitionFoot = NativeSAMPProtocol.Foot(position:.zero,heading:0)
@@ -157,6 +162,8 @@ do {
                                ("ped/jump_glide/l/1",1195,0x8008),
                                ("ped/fall_land/h/0",1133,0x8064),
                                ("ped/jump_land/h/0",1196,0x8064),
+                               ("ped/car_rollout_lhs/h/0",1052,0x80e8),
+                               ("ped/car_rollout_rhs/h/0",1053,0x80e8),
                                ("ped/idle_stance/l/1",1189,0x80e8)] {
             transitionFoot.setAutomaticAnimation(wire)
             check(transitionFoot.animation == id && transitionFoot.animationFlags == flags,

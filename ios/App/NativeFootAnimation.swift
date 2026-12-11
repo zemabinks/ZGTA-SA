@@ -356,12 +356,13 @@ final class NativeFootAnimation {
               ["launch", "launchR", "land", "fallLand", "collapse"].contains(action.kind) else { return nil }
         return action.kind
     }
-    /// Stock reports the base idle association through a vehicle rollout
-    /// and then the actual prone recovery association once that task starts.
+    /// Publish the actual rollout association to stock SA-MP observers. An
+    /// idle association here leaves the remote ped upright beside the moving
+    /// car even while our local actor plays the original rollout clip.
     var legacyRecoveryAssociation: String? {
         guard death == nil, script == nil, let action, !action.ending else { return nil }
         switch action.kind {
-        case "rollOutL", "rollOutR": return "ped/idle_stance/l/1"
+        case "rollOutL", "rollOutR": return action.clip + "/h/0"
         case "getUpFront": return action.clip + "/h/0"
         default: return nil
         }
