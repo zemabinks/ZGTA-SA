@@ -6781,7 +6781,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         let side = ownRiderExitSide
         let vehicle = nativeVehicleTransform
         if !allowDoorFallback, beginMovingDriverExit(playback, vehicle: vehicle, door: part, side: side,
-                                                     onBlocked: onBlocked, onReady: onReady) { return true }
+                                                     onStart: onStart, onBlocked: onBlocked, onReady: onReady) { return true }
         let checksDoor = usesInstalledGameplay && !allowDoorFallback && vehicleKind == "car" &&
             (vehicle?.columns.2.z ?? 0) > 0.75 &&
             (isPassenger || abs(drivingSpeed) < 1 || nativeVehicleWheels.contains(where: { $0.compression < 1 }))
@@ -6838,7 +6838,7 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
     }
 
     private func beginMovingDriverExit(_ playback: NativeRiderPlayback, vehicle: simd_float4x4?, door: Int?,
-                                       side: Int, onBlocked: (() -> Void)?, onReady: () -> Void) -> Bool {
+                                       side: Int, onStart: (() -> Void)?, onBlocked: (() -> Void)?, onReady: () -> Void) -> Bool {
         guard usesClassicPlayerMovement, !isPassenger, vehicleKind == "car", health > 0,
               let door, let vehicle, vehicle.columns.2.z > 0.75, let groundVehicle, groundVehicle.active,
               nativeVehicleWheels.contains(where: { $0.compression < 1 }) else { return false }
@@ -6860,6 +6860,11 @@ final class NativeWorldRenderer: NSObject, MTKViewDelegate {
         checkedDoorLanding = feet
         movingDriverExit = (side, velocity)
         defer { checkedDoorLanding = nil; movingDriverExit = nil }
+        // The stock client announces the exit while it still owns the driver
+        // seat. Let the remote client start its exit task before our first
+        // on-foot snapshot replaces the in-car state. The caller suppresses
+        // the later duplicate notification when this send succeeds.
+        onStart?()
         onReady()
         return true
     }
