@@ -548,17 +548,26 @@ import Darwin
         let velocity = SIMD3<Float>(-26.4, 0, 0)
         owner.groundVehicle?.nativeLinearVelocity = velocity
         playback.sit()
-        var blocked = false, releases = 0, side: Int?, momentum: SIMD3<Float>?
+        var blocked = false, releases = 0, announcements = 0, side: Int?, momentum: SIMD3<Float>?
+        var ordered = [String]()
         func request() -> Bool {
-            owner.beginVehicleExit(onBlocked: { blocked = true }, onReady: {
+            owner.beginVehicleExit(onStart: {
+                announcements += 1
+                ordered.append("notify")
+                // The wire exit must still find the driver in the car.
+                assert(owner.ownRiderPlayback?.inside == true)
+            }, onBlocked: { blocked = true }, onReady: {
                 releases += 1
+                ordered.append("release")
                 side = owner.movingDriverExit?.side
                 momentum = owner.movingDriverExit?.velocity
             })
         }
-        try check(request() && blocked && releases == 0 && playback.inside, "Blocked moving exit must keep the seat")
+        try check(request() && blocked && releases == 0 && announcements == 0 && playback.inside,
+                  "Blocked moving exit must keep the seat and suppress notification")
         owner.exitGround = SIMD3(-1.6, 0, 0)
-        try check(request() && releases == 1 && side == -1 && momentum == velocity, "Moving exit must release the driver with chassis momentum")
+        try check(request() && releases == 1 && announcements == 1 && ordered == ["notify", "release"] &&
+                  side == -1 && momentum == velocity, "Moving exit must notify before releasing the driver with chassis momentum")
         try check(owner.checkedDoorLanding == nil && owner.movingDriverExit == nil, "A later exit must not inherit the rollout")
         owner.footAnimator?.available = false
         try check(request() && releases == 1 && playback.state == .leaving, "A missing rollout track must keep the normal door path")

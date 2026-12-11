@@ -320,6 +320,8 @@ final class NativeRemoteFootAnimation {
            !animator.floored, !animator.acting {
             if transition == "getUpFront" {
                 animator.beginRemoteProneRecovery()
+            } else if transition == "rolloutLeft" || transition == "rolloutRight" {
+                _ = animator.rollOut(transition == "rolloutRight" ? 1 : -1)
             } else if transition == "launch" || transition == "launchR" {
                 // A new takeoff supersedes the last flight even if its
                 // intervening contact packet was lost or not drawn.

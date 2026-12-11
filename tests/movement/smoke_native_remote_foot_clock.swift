@@ -19,7 +19,7 @@ func fixture()throws->NativeSkeletalAnimationLibrary {
         "ped/jump_launch","ped/jump_launch_r","ped/jump_glide","ped/fall_glide","ped/fall_fall","ped/fall_land","ped/jump_land","ped/fall_collapse",
         "ped/run_stop","ped/run_stopr","ped/walk_start","ped/climb_jump","ped/climb_idle","ped/climb_pull","ped/climb_stand","ped/climb_jump_b",
         "ped/climb_stand_finish","ped/climb_jump2fall","ped/swim_tread","ped/ko_shot_front",
-        "ped/getup_front","ped/idle_armed","ped/handsup","invented/fire","invented/reload",
+        "ped/getup_front","ped/car_rollout_lhs","ped/car_rollout_rhs","ped/idle_armed","ped/handsup","invented/fire","invented/reload",
         "parachute/para_open_o","parachute/para_float_o","parachute/para_land_o"]
     names += ["fall_skydive","fall_skydive_accel","fall_skydive_l","fall_skydive_r","para_open","para_float","para_decel","para_steerl","para_steerr"].map{"parachute/"+$0}
     names += ["tread","breast","crawl","dive_under","under","glide","jumpout"].map { "swim/swim_" + $0 }
@@ -144,6 +144,20 @@ func checkStockGroundTransitions(_ library: NativeSkeletalAnimationLibrary) thro
             elapsed = pose!.time
         }
         try check(actor.animator.legacyRecoveryAssociation == "ped/getup_front/h/0", "Prone recovery lost the matching legacy association")
+    }
+    for (kind,clip) in [("rolloutLeft","ped/car_rollout_lhs"),("rolloutRight","ped/car_rollout_rhs")] {
+        let actor = engine(library, style)
+        let state = NativeRemoteFootAnimation.Snapshot(legacyJumpTransition:kind, meleeKeys:0)
+        var previous = 0.0
+        for n in 1...8 {
+            let frame = actor.update(delta:1/60, nowMilliseconds:1000+Double(n)*1000/60, snapshot:state)
+            guard let pose = frame.blends.first(where: { $0.clip == clip && $0.weight > 0 }) else {
+                throw ClockFailure.failed("Remote vehicle rollout did not play its original clip")
+            }
+            try check(pose.time > previous, "Repeated SA-MP rollout packet restarted the remote actor")
+            previous = pose.time
+        }
+        try check(actor.animator.legacyRecoveryAssociation == clip+"/h/0", "Rollout lost its matching wire association")
     }
     let scripted=engine(library,style)
     let manual=NativeRemoteFootAnimation.Snapshot(script:"ped/handsup/l/1",legacyJumpTransition:"launch",meleeKeys:8)
