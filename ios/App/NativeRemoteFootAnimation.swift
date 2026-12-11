@@ -318,7 +318,9 @@ final class NativeRemoteFootAnimation {
             !state.paused && state.life > 0 && !state.crouching && action == 0 && script == nil
         if legacyGround, transitionChanged, let transition = state.legacyJumpTransition,
            !animator.floored, !animator.acting {
-            if transition == "launch" || transition == "launchR" {
+            if transition == "getUpFront" {
+                animator.beginRemoteProneRecovery()
+            } else if transition == "launch" || transition == "launchR" {
                 // A new takeoff supersedes the last flight even if its
                 // intervening contact packet was lost or not drawn.
                 flight = nil

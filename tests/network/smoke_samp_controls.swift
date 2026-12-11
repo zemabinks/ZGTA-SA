@@ -348,8 +348,11 @@ func exercise(_ version:NativeSAMPProtocol.Version)throws->[String:Any] {
     }
     let vitalHP=multiplayer.legacyHealth,vitalAP=multiplayer.legacyArmour
     try begin("cache_exit")
-    multiplayer.sendExit(NativeSAMPPedCoordinates.feet(SIMD3(1510,-1720,13.5)),parked:parked,heading:0,pitch:0,roll:0,vehicle:car,vehicleHealth:840,
+    // Driver-side door opens during the last frame of the exit task.
+    let openDriverDoor = "0030000000000000000"
+    multiplayer.sendExit(NativeSAMPPedCoordinates.feet(SIMD3(1510,-1720,13.5)),parked:parked,heading:0,pitch:0,roll:0,vehicle:car,vehicleHealth:840,vehicleDamage:openDriverDoor,
         legacyRotation:version == .dl ? finalQ:nil)
+    try require(wire.vehicles[UInt16(car.id)!]?.damage.nativeAppearance == openDriverDoor, "Exit lost the driver door state before giving up damage ownership")
     try require(multiplayer.vehicles[car.id]?.legacySiren?.value==true && multiplayer.vehicles[car.id]?.legacySiren?.revision==signalRevision,
                 "Driver release restored the stale boarding signal or invented a server command")
     try require(multiplayer.vehicles[car.id]?.health==840 && (multiplayer.vehicles[car.id]?.position).map{close($0,parked,0.003)}==true,

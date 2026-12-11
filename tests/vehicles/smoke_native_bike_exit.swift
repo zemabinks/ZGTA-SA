@@ -26,6 +26,9 @@ final class BikeExitRenderer {
  func supportedCrawlLanding(_ feet:SIMD3<Float>)->SIMD3<Float>?{feet}
  var ownRiderSide = -1
  var checkedDoorLanding: SIMD3<Float>?
+ var movingDriverExit: (side: Int, velocity: SIMD3<Float>)?
+ var cancelledVehicleCaptures = 0
+ func cancelOfflineVehicleCapture() { cancelledVehicleCaptures += 1 }
  var ownRiderExitSide: Int { ownRiderSide }
  var passengerSeat:Int?,passengerFrame:Int?,passengerAccumulator=0.0
  var isPassenger:Bool{passengerSeat != nil}
@@ -135,6 +138,28 @@ let library=NativeSkeletalAnimationLibrary(data:try Data(contentsOf:root.appendi
 let profiles=try NativeFootWeaponAnimation.load(data:Data(contentsOf:root.appendingPathComponent("local-only/site/game/native/foot-animation.json")))
 var checks=0
 func check(_ ok:Bool,_ message:String){checks+=1;if !ok{FileHandle.standardError.write(Data("FAIL bike exit: \(message)\n".utf8));exit(1)}}
+for rate in [30, 60, 120] {
+    let app = try BikeExitRenderer(root: root, model: "411", library: library, profile: profiles[0]!)
+    let controller = BikeExitController()
+    controller.renderer = app
+    let landing = SIMD3<Float>(8.4, 20, 2)
+    app.checkedDoorLanding = landing
+    app.movingDriverExit = (-1, SIMD3(-26.4, 0, 0))
+    controller.voluntaryExit()
+    check(!app.driving && app.character!.state.grounded && app.camera == landing, "Rollout did not release to the checked door")
+    check(app.health == 100 && app.footExitPrimeCount == 1, "Rollout damaged the player or missed the first foot pose")
+    var clips = Set<String>(), travel = SIMD3<Float>.zero
+    var input = NativeFootAnimation.Input()
+    input.alignKnockRecoveryToPose = true
+    let delta = 1.0 / Double(rate)
+    for _ in 0..<(5 * rate) {
+        let frame = app.footAnimator!.update(delta: delta, input: input)
+        clips.formUnion(frame.blends.filter { $0.weight > 0.5 }.map { $0.clip })
+        travel += app.footLocomotion.groundMomentum(delta: delta)
+    }
+    check(clips.contains("ped/car_rollout_lhs") && clips.contains("ped/getup_front"), "Rollout and prone recovery must play from the loaded tracks")
+    check(travel.x < -10 && abs(travel.y) < 0.001 && travel.z == 0, "Rollout momentum must follow the departing vehicle")
+}
 for model in ["522","481"]{for force in [0.0,100,2500]{for velocity:SIMD3<Double> in [SIMD3(12,0,0),SIMD3(-12,0,0),SIMD3(0,0,12),SIMD3(0,0,-12)]{
  let app=try BikeExitRenderer(root:root,model:model,library:library,profile:profiles[0]!)
  let feet=SIMD3<Float>(10.5,20.2,2.3);app.ownRiderFeet=ExitFeet(position:feet+SIMD3(0,0,0.5),heading:app.actorHeading);app.ownRiderPlayback!.chosen=feet

@@ -366,6 +366,54 @@ for model in ["420","411","522"] {
  check(controller.network.packets.isEmpty && controller.network.passengerPackets==[app.camera],"Passenger exit published a driver parked snapshot")
  check(app.character!.motor.fits(SIMD3<Double>(SwiftRapierWorld.gtaToRapier(app.camera)),excludingBody:shared),"Passenger exits into original hull or wall")
 }
+// A player on foot has no promotion centre. Releasing a moving car on a
+// gap in the centre ray must still leave a dynamic chassis moving nearby.
+do {
+ let app = try instance("420")
+ let fleet = app.groundVehicle!
+ let source = NativeOtherVehicles.Pose(id: "coasting", code: "420.0.0.0.", position: SIMD3(900, 0, 3), heading: 0, pitch: 0, roll: 0)
+ let position = SIMD3<Double>(SwiftRapierWorld.gtaToRapier(source.position))
+ fleet.others.park(source, physicalPose: .init(position: position, rotation: .init(angle: 0, axis: SIMD3(0,1,0))), linear: SIMD3(23,0,0))
+ let first = fleet.others.bodyID(source.id)!
+ check(fleet.world.raycast(origin: SIMD3<Float>(position), direction: SIMD3(0,-1,0), distance: 400, groups: 0xffff0001) == nil, "Coast fixture needs a missing centre ray")
+ for tick in 0..<12 {
+     fleet.others.synchronize([source], excluding: nil, near: source.position, delta: 1.0/60, now: Double(tick)*1000/60)
+     fleet.world.step()
+ }
+ let moved = fleet.otherVehicle(source.id)!
+ check(fleet.others.bodyID(source.id) == first && moved.dynamic && moved.position.x > source.position.x + 2, "A nearby moving car stopped at release while its driver rolled away")
+ fleet.others.synchronize([source], excluding: nil, near: source.position + SIMD3(200,0,0), delta: 1.0/60, now: 1000)
+ check(fleet.otherVehicle(source.id)?.dynamic == false, "A distant unsupported vehicle stayed active")
+}
+// Match the two resource profiles on the same road, chassis and release
+// velocity. Original tyre friction acts before the low-speed brake takes over.
+do {
+ func coastingSpeeds(original: Bool) throws -> [Float] {
+     let app = try instance("411")
+     let fleet = app.groundVehicle!
+     fleet.exit()
+     check(fleet.world.setOriginalGravityProfile(original), "Could not switch vehicle physics profile")
+     check(fleet.world.setLegacyGravity(0.008), "Both coast runs need identical gravity")
+     let source = NativeOtherVehicles.Pose(id:"runway", code:"411.0.0.0.", position:SIMD3(0,0,0.65), heading:0, pitch:0, roll:0)
+     let pose = NativeUnattendedVehicle.Pose(position:SIMD3(0,0.65,0), rotation:.init(angle:0,axis:SIMD3(0,1,0)))
+     fleet.others.park(source, physicalPose:pose, linear:SIMD3(0,0,25.7))
+     var speeds:[Float] = []
+     for tick in 1...180 {
+         fleet.world.step()
+         fleet.others.synchronize([source],excluding:nil,near:source.position,delta:1.0/60,now:Double(tick)*1000/60)
+         if tick.isMultiple(of:60) {
+             let velocity = fleet.otherVehicle(source.id)!.velocity
+             speeds.append(hypot(velocity.x,velocity.y))
+         }
+     }
+     return speeds
+ }
+ let stock = try coastingSpeeds(original:true)
+ let browser = try coastingSpeeds(original:false)
+ for i in stock.indices {
+     check(stock[i] > 0 && stock[i] < browser[i]-1, "Original unattended friction did not slow the coasting car at second \(i+1): \(stock), \(browser)")
+ }
+}
 // A driver from displaced traffic checks the registered hull while the
 // player is on foot. Unavailable geometry keeps that hull and its occupant.
 do {

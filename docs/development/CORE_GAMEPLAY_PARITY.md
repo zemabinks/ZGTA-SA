@@ -5964,6 +5964,43 @@ left of the stopped Infernus. A second exit in the same car moved nearly ten
 metres after the button press and landed 1.59 metres left of the car.
 QuickTime captured both exit animations with normal touch controls.
 
+### Jumping out of a moving Infernus
+
+On the airport runway, the stock PC 0.3.7-R5 driver accelerated for 2.3 s
+and pressed exit for 140 ms. The server measured about 26 m/s at the exit
+request. The driver left the car in motion, rolled along the runway and got
+up from a prone position. The car continued ahead with the driver door open.
+With the same inputs and vehicle on iPhone build 783, the normal door
+animation kept the player attached for 1.77 s and nearly 29 m.
+
+Original-resource mode now chooses the installed driver-side rollout within
+the upright automobile's original horizontal speed window. It checks room
+at the occupied door, releases the seat, carries the player's momentum into
+on-foot collision, and hands the car to unattended vehicle physics. The loaded
+rollout and prone get-up tracks passed at 30, 60 and 120 simulated updates
+per second. The speed window comes from the
+[community vehicle reconstruction](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Entity/Vehicle/Vehicle.cpp#L1043).
+
+On the iPhone 12 Pro, build 788 reached 26.2 m/s before exit. The first
+on-foot sample came 74 ms after input. The player travelled another
+16.56 m and played the left rollout and prone get-up before standing.
+An open.mp trace then found that build 788 sent a single stationary update
+for the newly empty car. In build 791 the same runway test produced 75
+empty-car updates. The car travelled 86.95 m and the server retained the
+open driver-door state. The original PC car slowed sooner. The stopping
+distance and the door's visual appearance still needed separate checks.
+
+Build 793 used the original wheel-friction coefficient in the installed
+car's fixed-step simulation. On the same runway it coasted 54.05 m.
+Across six half-second samples through three seconds, mean absolute error
+in speed lost against the stock PC trace fell from 3.88 to 0.56 m/s. The
+first vehicle samples were 25.72 m/s on PC and 27.10 m/s on iPhone.
+This comparison covers one car, surface and initial speed range. The
+server also observed the prone get-up (1156, flags 33000) on both clients.
+Remote animation tests at 30, 60 and 120 updates per second checked that
+repeated packets let the clip advance. The friction reference is the
+[original-game vehicle reconstruction](https://github.com/gta-reversed/gta-reversed/blob/353a8eee5defb5fb1cc71d75e0ed9fe6dab59c13/source/game_sa/Entity/Vehicle/Vehicle.cpp#L3283).
+
 Installed multiplayer now uses the occupied-door check for upright car
 exits. It probes from the end of the get-out animation, checks the current
 vehicle pose again before releasing the seat, and keeps the occupant seated

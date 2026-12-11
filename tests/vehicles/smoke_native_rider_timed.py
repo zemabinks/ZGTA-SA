@@ -197,6 +197,8 @@ final class OtherPool {
 ''' + other_release + r'''
 }
 final class Ground {
+    var active = true
+    var nativeLinearVelocity = SIMD3<Float>.zero
     struct Output {var steering:Double=0}
     struct Other {var health=1000;var burning:Bool?}
     var output:Output?,bikeLean:Float=0,bicyclePedal:Int?,bicycleCrank:Float=0,bicycleHop:Float=0
@@ -209,6 +211,10 @@ final class Ground {
     func exit() {}
 }
 final class Coupling {func setOwnedVehicle(_ id:String?){}}
+final class MovingExitClip {
+    var available = true
+    func canRollOut(_ side: Int) -> Bool { available }
+}
 final class RendererCarrier {
 ''' + declarations + r'''
     let remoteRiderFootHandoff=RemotePoseOwnerSpy()
@@ -226,6 +232,10 @@ final class RendererCarrier {
     var ownRiderPlayback:NativeRiderPlayback?,ownRiderFeet:Feet?,ownRiderSide = -1
     var entryOrigin = SIMD3<Float>(10,20,5), entryStarted: Double = 0, controllingRCVehicle = false
     var usesInstalledGameplay = false
+    var usesClassicPlayerMovement = false
+    var footAnimator: MovingExitClip? = MovingExitClip()
+    func prepareFootAnimation() {}
+    var movingDriverExit: (side: Int, velocity: SIMD3<Float>)?
     var installedOffline = false
     var nativeVehicleTransform: simd_float4x4?
     var nativeVehicleWheels: [(index: Int, compression: Double)] = []
@@ -277,7 +287,7 @@ final class RendererCarrier {
     '    var boardingFacing:', '    private var boardingInProgress:', '    var passengerBoardingFeet:',
     '    var driverBoardingFeet:', '    private func startPassengerBoarding(', '    private func advancePassengerBoarding(',
     '    func finishServerSeatPlacement(', '    func requestServerVehicleExit(', '    private func finishInstalledVehicleExit(',
-    '    private var ownRiderExitSide:', '    private func startLocalExitPlayback(']) + r'''
+    '    private var ownRiderExitSide:', '    private func beginMovingDriverExit(', '    private func startLocalExitPlayback(']) + r'''
     func advancePassengerForTest(_ dt: Double) { advancePassengerBoarding(delta: dt) }
     var driverInputForTest:NativeRiderAnimation.Input{driverRiderInput}
     func checkInstalledExitForTest()->Bool{finishInstalledVehicleExit()}
@@ -378,6 +388,7 @@ def main():
         'NativeBoardingAnimation.swift','NativeRiderPlayback.swift','NativeWorldRenderer.swift']]
     paths += [ROOT/'tests/vehicles/smoke_native_rider_clock.swift',Path(__file__).resolve(),ROOT/'tests/vehicles/smoke_native_rider_timed.swift']
     shot_sources=[ROOT/'ios/App'/name for name in ['NativeAmbientPedestrianProtocol.swift','NativeAmbientTrafficProtocol.swift','NativeOrdinaryShot.swift','NativeRemoteGunAudio.swift','NativeWeaponFlash.swift']]
+    shot_sources.append(ROOT/'ios/App/NativeVehicleExitInput.swift')
     paths += shot_sources
     paths += [ROOT/'ios/App/NativeOtherVehicles.swift']
     if old is not None:

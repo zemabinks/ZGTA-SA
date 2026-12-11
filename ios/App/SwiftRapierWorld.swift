@@ -107,8 +107,8 @@ final class SwiftRapierWorld {
     enum MeshError: Error { case invalidHeader, invalidCounts, truncated, invalidVertex, invalidIndex }
     private let handle: OpaquePointer
     private let initialGravity:SIMD3<Float>
-    private var usesOriginalGravity = false
-    private var defaultGravity:SIMD3<Float>{usesOriginalGravity ? SIMD3(0,-20,0):initialGravity}
+    private(set) var usesOriginalPhysicsProfile = false
+    private var defaultGravity:SIMD3<Float>{usesOriginalPhysicsProfile ? SIMD3(0,-20,0):initialGravity}
     /// Nil preserves the existing browser/self-host force profile. A legacy
     /// session supplies the normalized GTA gravity operand.
     private(set) var legacyGravity:Float?
@@ -141,11 +141,11 @@ final class SwiftRapierWorld {
     /// Keep the browser baseline separate from an explicit server operand;
     /// changing resource/gameplay mode must never replace server authority.
     @discardableResult func setOriginalGravityProfile(_ original:Bool)->Bool {
-        if original==usesOriginalGravity{return true}
+        if original==usesOriginalPhysicsProfile{return true}
         let baseline=original ? SIMD3<Float>(0,-20,0):initialGravity
         let acceleration=legacyGravity.map{SIMD3<Float>(0,-2500*$0,0)} ?? baseline
         guard zgtaphys_world_set_gravity(handle,acceleration.x,acceleration.y,acceleration.z) != 0 else{return false}
-        usesOriginalGravity=original;return true
+        usesOriginalPhysicsProfile=original;return true
     }
 
     /// Original fixed-step manager ordering: parked force updates precede

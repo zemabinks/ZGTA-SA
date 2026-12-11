@@ -29,6 +29,12 @@ final class Stick {
 }
 var checks=0
 func check(_ value:Bool,_ message:String){checks+=1;if !value{print("FAIL:",message);exit(1)}}
+for (velocity, expected) in [(SIMD3<Float>(0, 0, 25), false),
+                             (SIMD3(15, 5, 0), true), (SIMD3(15, 4.9, 0), false),
+                             (SIMD3(-25, 25, 0), true), (SIMD3(25, 25.1, 0), false),
+                             (SIMD3(0, -26.4, 0), true), (SIMD3(.nan, 25, 0), false)] {
+    check(NativeVehicleExitInput.canRollOut(velocity: velocity) == expected, "moving car exit speed")
+}
 for condition in ["normal","ended","cancelled","began","stationary","window","bounds","newTouch","inactive","hidden"] {
     let stick=Stick(),touch=Touch();stick.activeTouch=touch
     stick.state.begin(at:CGPoint(x:100,y:80),bounds:stick.bounds)

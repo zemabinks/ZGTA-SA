@@ -32,6 +32,10 @@ let equippedCases: [(String?, Bool, [UInt8])] = [
     ("ped/run_player/l/1", false, [0xcf, 0x04, 0x04, 0x80]),
     ("ped/walk_player/l/1", false, [0, 0, 0, 0])
 ]
+var recovery = NativeSAMPProtocol.Foot(position: .zero, heading: 0)
+recovery.setAutomaticAnimation("ped/getup_front/h/0")
+check(recovery.animation == 1156 && recovery.animationFlags == 33000, "Stock prone get-up wire association or blend changed")
+check(NativeSAMPProtocol.GroundAnimation(rawValue: 1156)?.transition == "getUpFront", "Received prone get-up did not reach the native recovery task")
 for (clip, grounded, expected) in equippedCases {
     equipped.setAutomaticAnimation(clip, groundedJetpack: grounded, previousEquipped: equipped.lastEquippedAnimation)
     let wire = try NativeSAMPProtocol.onFoot(equipped)
